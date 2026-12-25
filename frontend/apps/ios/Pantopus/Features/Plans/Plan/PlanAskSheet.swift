@@ -54,6 +54,7 @@ struct PlanAskSheet: View {
                 .planButton(.primary)
                 .disabled(!canSend || isSending)
                 .accessibilityIdentifier("planAskSend")
+                .sendsOnCommandReturn(enabled: canSend, isSending: isSending, perform: send)
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s5)
@@ -63,11 +64,14 @@ struct PlanAskSheet: View {
         .scrollDismissesKeyboard(.interactively)
         // Just tall enough for everything, Send request included; taller than
         // the screen (large text) opens fully and scrolls.
-        .presentationDetents(contentHeight > 0 ? [.height(contentHeight), .large] : [.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad(
+            contentHeight > 0 ? [.height(contentHeight), .large] : [.large],
+            dragIndicator: .visible
+        )
         .presentationCornerRadius(26)
         // Opaque, as the boards draw the modal: the plan behind must not show through.
         .presentationBackground(Theme.Color.appSurface)
+        .keepsTypedWords(isChanged || isSending)
         .onAppear(perform: prefill)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planAskSheet")
@@ -98,10 +102,12 @@ struct PlanAskSheet: View {
                 Icon(.x, size: 16, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
                     .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                    .pointerLift(cornerRadius: Radii.pill)
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
+            .closesOnEscape(enabled: !isChanged && !isSending) { dismiss() }
         }
     }
 
@@ -179,6 +185,7 @@ struct PlanAskSheet: View {
                 .padding(.vertical, Spacing.s3)
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.Color.appSurfaceSunken))
                 .contentShape(Rectangle())
+                .pointerCardHover(cornerRadius: 14)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("I'll stay with my kids the whole time")
@@ -252,6 +259,15 @@ struct PlanAskSheet: View {
         return !ages.isEmpty && staysWithKids
     }
 
+    /// Something is typed or picked that isn't sent yet: only this sheet has it.
+    private var isChanged: Bool {
+        note != (previous?.note ?? "")
+            || partySize != (previous?.partySize ?? 1)
+            || kidsCount != (previous?.kidsCount ?? 1)
+            || ages != Set(previous?.kidsAgeBands ?? [])
+            || staysWithKids != (previous != nil && card.kind == .playdate)
+    }
+
     private func prefill() {
         guard let previous else { return }
         partySize = previous.partySize
@@ -262,6 +278,9 @@ struct PlanAskSheet: View {
     }
 
     private func send() {
+        guard !isSending else { return }
+        isSending = true
+        failed = nil
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let body = card.kind == .playdate
             ? AskToJoinBody(
@@ -273,11 +292,13 @@ struct PlanAskSheet: View {
             )
             : AskToJoinBody(partySize: partySize, note: trimmed.isEmpty ? nil : trimmed)
         Task {
-            isSending = true
-            failed = nil
-            let failure = await onSend(body)
-            isSending = false
-            if let failure { failed = failure } else { dismiss() }
+            if let failure = await onSend(body) {
+                failed = failure
+                isSending = false
+            } else {
+                // Still sending while the sheet goes, so the request goes once.
+                dismiss()
+            }
         }
     }
 }
@@ -338,6 +359,7 @@ struct PlanStepper: View {
             Icon(.plus, size: 16, color: Theme.Color.appText)
                 .frame(width: 40, height: 40)
                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.Color.appSurfaceSunken))
+                .pointerLift(cornerRadius: 9)
         }
         .buttonStyle(PlanPressReportingStyle { pressed in
             holding?.cancel()
@@ -362,6 +384,7 @@ struct PlanStepper: View {
             Icon(icon, size: 16, color: Theme.Color.appText)
                 .frame(width: 40, height: 40)
                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.Color.appSurfaceSunken))
+                .pointerLift(cornerRadius: 9)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

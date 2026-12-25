@@ -35,7 +35,7 @@ private func overline(_ text: String) -> some View {
         .padding(.top, Spacing.s2)
 }
 
-/// Sales · Paid by customers · Pantopus kept · Paid out to you.
+/// Sales · Paid by customers · Pantopus kept · Paid out to you, two by two.
 @MainActor
 struct StatementTiles: View {
     let totals: BusinessStatementDTO.Totals
@@ -43,34 +43,50 @@ struct StatementTiles: View {
     var body: some View {
         Grid(horizontalSpacing: Spacing.s3, verticalSpacing: Spacing.s3) {
             GridRow {
-                tile(
-                    "Sales",
-                    value: "\(totals.sales)",
-                    sub: "to \(totals.customers) \(totals.customers == 1 ? "customer" : "customers")",
-                    id: "sales"
-                )
-                tile(
-                    "Paid by customers",
-                    value: money(totals.paidCents),
-                    sub: totals.refundedCents > 0 ? "\(money(totals.refundedCents)) refunded" : nil,
-                    id: "paid"
-                )
+                sales
+                paid
             }
             GridRow {
-                tile(
-                    "Pantopus kept",
-                    value: money(totals.pantopusFeeCents),
-                    sub: totals.cardFeeCents > 0 ? "+ \(money(totals.cardFeeCents)) card fees" : nil,
-                    id: "kept"
-                )
-                tile(
-                    "Paid out to you",
-                    value: money(totals.paidOutCents),
-                    sub: "\(money(totals.waitingCents)) on its way",
-                    id: "paidOut"
-                )
+                kept
+                paidOut
             }
         }
+    }
+
+    private var sales: some View {
+        tile(
+            "Sales",
+            value: "\(totals.sales)",
+            sub: "to \(totals.customers) \(totals.customers == 1 ? "customer" : "customers")",
+            id: "sales"
+        )
+    }
+
+    private var paid: some View {
+        tile(
+            "Paid by customers",
+            value: money(totals.paidCents),
+            sub: totals.refundedCents > 0 ? "\(money(totals.refundedCents)) refunded" : nil,
+            id: "paid"
+        )
+    }
+
+    private var kept: some View {
+        tile(
+            "Pantopus kept",
+            value: money(totals.pantopusFeeCents),
+            sub: totals.cardFeeCents > 0 ? "+ \(money(totals.cardFeeCents)) card fees" : nil,
+            id: "kept"
+        )
+    }
+
+    private var paidOut: some View {
+        tile(
+            "Paid out to you",
+            value: money(totals.paidOutCents),
+            sub: "\(money(totals.waitingCents)) on its way",
+            id: "paidOut"
+        )
     }
 
     private func tile(_ label: String, value: String, sub: String?, id: String) -> some View {

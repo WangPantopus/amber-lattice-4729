@@ -290,6 +290,15 @@ public enum PlansEndpoints {
         Endpoint(method: .post, path: "\(base)/\(planId)/on-my-way", query: biz())
     }
 
+    /// `GET /api/plans/:id/tell?about=` — the message for the plan's chat and who finds it there; it sends nothing. For
+    /// the host. Route `backend/routes/plans.js`.
+    static func tell(_ ask: PlanTellAsk) -> Endpoint {
+        // "You told them at 10:38 PM" is said by the host's own clock.
+        var query = ["about": ask.about, "device_time_zone": TimeZone.current.identifier]
+        if let requestId = ask.requestId { query["request_id"] = requestId }
+        return Endpoint(method: .get, path: "\(base)/\(ask.planId)/tell", query: biz(query), cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
     /// `POST /api/plans/:id/still-coming` — `false` leaves the plan.
     /// Route `backend/routes/plans.js`.
     public static func stillComing(planId: String, coming: Bool) -> Endpoint {

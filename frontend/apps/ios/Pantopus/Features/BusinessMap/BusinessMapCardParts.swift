@@ -43,6 +43,8 @@ struct BusinessMapCardButton: Identifiable {
     let title: String
     let icon: PantopusIcon
     let spoken: String
+    /// What the button shares, for one whose `action` opens the share sheet: it opens from the button itself.
+    var shares: (isOpen: Binding<Bool>, words: String)?
     let action: () -> Void
 }
 
@@ -70,7 +72,17 @@ struct BusinessMapButtonRow: View {
         }
     }
 
+    @ViewBuilder
     private func cell(_ button: BusinessMapCardButton, filled: Bool) -> some View {
+        if let shares = button.shares {
+            face(button, filled: filled)
+                .systemShareSheet(isPresented: shares.isOpen, detents: [.medium, .large]) { [shares.words] }
+        } else {
+            face(button, filled: filled)
+        }
+    }
+
+    private func face(_ button: BusinessMapCardButton, filled: Bool) -> some View {
         Button(action: button.action) {
             Text(button.title)
                 .pulseFont(sized: 14, weight: .semibold)
@@ -88,6 +100,7 @@ struct BusinessMapButtonRow: View {
                         .stroke(filled ? Color.clear : Theme.Color.appBorderStrong, lineWidth: 1)
                 )
                 .contentShape(Rectangle())
+                .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(button.spoken)

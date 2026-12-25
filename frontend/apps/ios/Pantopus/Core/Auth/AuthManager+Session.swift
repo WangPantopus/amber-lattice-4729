@@ -86,9 +86,12 @@ extension AuthManager {
     /// it as it was: the account is still on this phone, one gesture away.
     func publishPushAccount(_ state: State) {
         switch state {
-        case let .signedIn(user): PushAccountMarker.write(userId: user.id)
+        case let .signedIn(user):
+            PushAccountMarker.write(userId: user.id)
+            CallCenter.shared.accountChanged(to: user.id)
         case .signedOut:
             PushAccountMarker.write(userId: nil)
+            CallCenter.shared.accountChanged(to: nil)
             // Nor does the share extension offer anyone's name, or keep what was shared.
             ShareInbox.write(account: nil)
             ShareInbox.clear()
@@ -634,6 +637,7 @@ extension AuthManager {
         ChatBadgeStore.shared.reset()
         MailBadgeStore.shared.reset()
         LinkPreviewStore.shared.clear()
+        ChatItemStore.shared.clear()
         ChatPhotoPreviews.shared.clear()
         AIConversationStore.shared.clear()
         SupportTrainReservationsStore.shared.reset()
@@ -653,6 +657,7 @@ extension AuthManager {
         // AI choice, were all still there for the next account on this phone. The postcard widget's letter and its
         // private photo stayed on the Home Screen. All of it goes with the session.
         PulseReinventedFlags.shared.signedOut()
+        TakenCareOfFlags.shared.signedOut()
         PostcardWidgetStore.clear()
         ReinventedCirclesModel.shared.signedOut()
         ReinventedPlacesYouFollow.shared.signedOut()
@@ -706,24 +711,29 @@ extension AuthManager {
     }
 
     /// What the last account left open or waiting in memory, which the next one on this phone would be shown: a
-    /// viewer or the Studio left open (their presenters outlive the tabs), a share's cover with the photos read for
-    /// it, a shared photo waiting for a card or for the Moments composer, a Moment the assistant wrote, the layers read
-    /// for posts, and the replies open over a Moment. A session the server ends can go while any of these is up. And one
-    /// thing kept on the phone: where the business map was left.
+    /// viewer or the Studio left open (their presenters outlive the tabs), what its Mailbox was to open at, a shared
+    /// photo waiting for a card or for the Moments composer, a Moment the assistant wrote, the layers read for posts,
+    /// the replies open over a Moment, and the replies half typed. A session the server ends can go while any of these
+    /// is up. And two things kept on the phone: where the business map was left, and what was searched for lately.
     private func closeWhatWasLeftOpen() {
+        // And a broadcast's saved draft.
+        BroadcastDraftStore.clearAll()
         BusinessMapModel.signedOut()
+        UniversalSearchRecents.signedOut()
         ReinventedViewerPresenter.shared.close()
-        ReinventedStudioPresenter.shared.close()
-        ShareInCoordinator.shared.presented = nil
+        ReinventedStudioPresenter.shared.abandon()
+        MailboxRootViewModel.signedOut()
         ShareInCardPhoto.shared.clear()
         MomentsNavigator.shared.pendingShare = nil
         MomentsNavigator.shared.pendingDraft = nil
         ReinventedPostLayersStore.shared.signedOut()
         MomentRepliesPrompt.shared.signedOut()
+        UnsentReplies.shared.signedOut()
         CustomerPapers.clear()
         CheckoutWindow.shared.closeAll()
-        // What it had in its bags at businesses.
+        // What it had in its bags at businesses, and a coupon riding along with a booking.
         StorefrontBags.shared.signedOut()
+        BookingCoupon.shared.signedOut()
     }
 
     // MARK: - Helpers

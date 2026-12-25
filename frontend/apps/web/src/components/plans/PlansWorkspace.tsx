@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { plans } from '@pantopus/api';
-import { useAreaPicker } from '@/hooks/useAreaPicker';
+import { AREA_MIN_CHARS, useAreaPicker } from '@/hooks/useAreaPicker';
 import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { toast } from '@/components/ui/toast-store';
@@ -345,11 +345,17 @@ function Workspace({ pathname, children }: { pathname: string; children: ReactNo
               {area.showAreaPicker && (
                 <div className="mt-2 space-y-1">
                   <input
+                    autoCorrect="off"
                     className={fieldClass}
                     aria-label="Search area"
                     placeholder="Search city or area"
                     value={area.areaQuery}
                     onChange={(e) => area.setAreaQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter') return;
+                      e.preventDefault();
+                      if (!area.areaSearching && area.areaSuggestions[0]) area.selectAreaSuggestion(area.areaSuggestions[0]);
+                    }}
                   />
                   <button
                     className="flex min-h-10 items-center gap-2 text-sm font-medium text-primary-700"
@@ -358,6 +364,18 @@ function Workspace({ pathname, children }: { pathname: string; children: ReactNo
                     <LocateFixed size={16} />
                     Use my location
                   </button>
+                  {area.areaSearchFailed ? (
+                    <p role="alert" className="px-2 py-2 text-sm">
+                      {area.areaSearchFailed}{' '}
+                      <button type="button" className="font-medium text-primary-700" onClick={area.retryAreaSearch}>
+                        Try again
+                      </button>
+                    </p>
+                  ) : area.areaQuery.trim().length >= AREA_MIN_CHARS && !area.areaSuggestions.length ? (
+                    <p role="status" className="px-2 py-2 text-sm text-app-muted">
+                      {area.areaSearching ? 'Searching…' : 'No match. Check the spelling, or add the state.'}
+                    </p>
+                  ) : null}
                   {area.areaSuggestions.map((suggestion, i) => (
                     <button
                       key={suggestion.id ?? i}

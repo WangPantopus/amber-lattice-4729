@@ -40,8 +40,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.core.search.PlaceWords
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessSuggestionDto
 import app.pantopus.android.data.pulse.ReinventedPoint
+import app.pantopus.android.ui.components.SearchFailedLine
 import app.pantopus.android.ui.theme.BusinessMapPalette
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -63,7 +65,17 @@ internal data class BusinessMapSuggestActions(
     val onPickRecent: (String) -> Unit,
     val onClearRecents: () -> Unit,
     val onSubmit: () -> Unit,
+    val onRetry: () -> Unit,
 )
+
+/** The place among these suggestions that [words] name: an address, a ZIP code or a town ([PlaceWords]). */
+internal fun List<BusinessSuggestionDto>.placeNamed(words: String): BusinessSuggestionDto? =
+    PlaceWords.find(
+        words,
+        filter { it.kind == "address" || it.kind == "place" },
+        isStreet = { it.kind == "address" },
+        names = { listOf(it.title, "${it.title}, ${it.subtitle.orEmpty()}") },
+    )
 
 /**
  * Floating instant autocomplete panel below the business map search bar: shows recent searches when
@@ -76,6 +88,8 @@ internal fun BusinessMapSuggestOverlay(
     query: String,
     suggestions: List<BusinessSuggestionDto>,
     loading: Boolean,
+    /** Why the suggestions couldn't be read; null when they were. */
+    problem: String?,
     recents: List<String>,
     actions: BusinessMapSuggestActions,
     modifier: Modifier = Modifier,
@@ -157,6 +171,14 @@ internal fun BusinessMapSuggestOverlay(
                     fontSize = 14.sp,
                     color = PantopusColors.appTextSecondary,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                )
+            }
+            problem?.let {
+                SearchFailedLine(
+                    onRetry = actions.onRetry,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    message = it,
+                    retryTestTag = "businessMap.suggest.retry",
                 )
             }
             suggestions.forEachIndexed { index, item ->

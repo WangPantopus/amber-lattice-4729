@@ -398,6 +398,8 @@ public struct BusinessProfileDetailDTO: Decodable, Sendable, Hashable {
     /// null or non-string member must not fail the whole decode. Callers
     /// coerce with `EditBusinessPageMapper.stringMap`.
     public let socialLinks: [String: JSONValue]?
+    /// How it takes orders for pickup (Wave D), on its own team's read; nil from a server without storefronts.
+    public let commerceSettings: CommerceSettingsDTO?
 
     private enum CodingKeys: String, CodingKey {
         case businessUserId = "business_user_id"
@@ -419,6 +421,7 @@ public struct BusinessProfileDetailDTO: Decodable, Sendable, Hashable {
         case primaryLocation = "primary_location"
         case attributes
         case socialLinks = "social_links"
+        case commerceSettings = "commerce_settings"
     }
 }
 
@@ -570,6 +573,8 @@ public struct BusinessCatalogItemDTO: Decodable, Sendable, Hashable, Identifiabl
 /// owner/staff catalog read. Route `backend/routes/businesses.js:2386`.
 public struct BusinessCatalogItemsResponse: Decodable, Sendable, Hashable {
     public let items: [BusinessCatalogItemDTO]
+    /// What each item says about being ordered for pickup, by its id (Wave D).
+    public let storefrontItems: [String: StorefrontItemFieldsDTO]
 
     private enum CodingKeys: String, CodingKey {
         case items
@@ -578,6 +583,8 @@ public struct BusinessCatalogItemsResponse: Decodable, Sendable, Hashable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         items = try c.decodeIfPresent([BusinessCatalogItemDTO].self, forKey: .items) ?? []
+        let rows = c.lossyList(BusinessPublicResponse.StorefrontItem.self, forKey: .items)
+        storefrontItems = Dictionary(rows.map { ($0.id, $0.fields) }) { first, _ in first }
     }
 }
 
@@ -631,7 +638,7 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
         case id
     }
 
-    private struct StorefrontItem: Decodable {
+    fileprivate struct StorefrontItem: Decodable {
         let id: String
         let fields: StorefrontItemFieldsDTO
 
@@ -738,9 +745,39 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
     public let commerceSettings: CommerceSettingsDTO?
     /// Orders waiting to be accepted, for a member with `orders.manage`; nil for anyone else.
     public let pendingOrders: Int?
+    /// Refunds customers asked for and nobody answered yet (`order_help`); nil while there are none.
+    public let refundAsks: RefundAsks?
+    /// Tables people asked for and nobody answered yet (`table_requests`); nil while there are none.
+    public let tableRequests: TableRequests?
+
+    public struct TableRequests: Decodable, Sendable, Hashable {
+        /// "A table for 7 on Saturday?", or "3 table requests".
+        public let line: String
+        /// The only one.
+        public let requestId: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case line
+            case requestId = "request_id"
+        }
+    }
+
+    public struct RefundAsks: Decodable, Sendable, Hashable {
+        /// "1 refund asked for".
+        public let line: String
+        /// Where only one waits; for several the line opens them all.
+        public let orderId: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case line
+            case orderId = "order_id"
+        }
+    }
 
     private enum CodingKeys: String, CodingKey {
         case profile, onboarding, access, features
+        case refundAsks = "refund_asks"
+        case tableRequests = "table_requests"
         case commerceSettings = "commerce_settings"
         case pendingOrders = "pending_orders_count"
     }
@@ -753,6 +790,8 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
         features = container.lenient(BusinessDashboardFeaturesDTO.self, forKey: .features)
         commerceSettings = container.lenient(CommerceSettingsDTO.self, forKey: .commerceSettings)
         pendingOrders = container.lenientCount(forKey: .pendingOrders)
+        refundAsks = container.lenient(RefundAsks.self, forKey: .refundAsks)
+        tableRequests = container.lenient(TableRequests.self, forKey: .tableRequests)
     }
 }
 

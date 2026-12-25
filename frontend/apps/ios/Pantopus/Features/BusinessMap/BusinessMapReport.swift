@@ -15,6 +15,8 @@ struct BusinessMapReportDialog: ViewModifier {
     let listing: BusinessMapListingRef
     let name: String
     @Binding var isPresented: Bool
+    /// The card's "Report a problem".
+    let place: DialogPlace
     @State private var askingNote = false
     @State private var note = ""
     @State private var said: String?
@@ -30,7 +32,11 @@ struct BusinessMapReportDialog: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .confirmationDialog("What\u{2019}s wrong with \(name)?", isPresented: $isPresented, titleVisibility: .visible) {
+            .confirmationDialog(
+                "What\u{2019}s wrong with \(name)?",
+                isPresented: place.isPresented(isPresented ? listing.id : nil) { isPresented = false },
+                titleVisibility: .visible
+            ) {
                 ForEach(Self.kinds, id: \.key) { kind in
                     Button(kind.title) { send(kind.key, note: nil) }
                 }
@@ -87,10 +93,16 @@ struct BusinessMapSuggestSheet: View {
     @State private var sending = false
     @State private var errorMessage: String?
     @State private var submittedName: String?
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 680
+
+    /// The name it opened with: what was searched for.
+    private let firstName: String
 
     init(initialName: String? = nil, near: CLLocationCoordinate2D? = nil) {
         self.near = near
-        _name = State(initialValue: initialName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+        firstName = initialName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        _name = State(initialValue: firstName)
     }
 
     private var cleanState: String {
@@ -152,7 +164,7 @@ struct BusinessMapSuggestSheet: View {
                             .autocorrectionDisabled()
                             .onChange(of: street) { _, typed in suggestions.textChanged(typed) }
                             .accessibilityIdentifier("businessMap.suggest.street")
-                        if !suggestions.suggestions.isEmpty {
+                        if !suggestions.suggestions.isEmpty || suggestions.problem != nil {
                             AddressSuggestionList(suggestions: suggestions, identifier: "businessMap.suggest.addressSuggestion") { picked in
                                 Task { await fill(from: picked) }
                             }
@@ -209,6 +221,7 @@ struct BusinessMapSuggestSheet: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }
+                            .disabled(sending)
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(sending ? "Sending…" : "Submit") { submit() }
@@ -217,7 +230,23 @@ struct BusinessMapSuggestSheet: View {
                 }
             }
         }
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.large])
+        // The system's own colour under a form. On the open Duo, shorter than the screen, it was glass: the map shone
+        // through the fields.
+        .presentationBackground(Color(uiColor: .systemGroupedBackground))
         .accessibilityIdentifier("businessMap.suggestSheet")
+        // Cancel drops what was typed without asking, so Esc is Cancel only while nothing was.
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(submittedName == nil && !hasNothingTyped, isBusy: sending)
+        .closesOnEscape(submittedName == nil ? "Cancel" : "Done", enabled: submittedName != nil || (!sending && hasNothingTyped)) {
+            dismiss()
+        }
+        .sendsOnCommandReturn("Submit", enabled: isReady && submittedName == nil, isSending: sending, perform: submit)
+    }
+
+    private var hasNothingTyped: Bool {
+        name == firstName && [street, city, stateCode, zipcode, phone, website, note].allSatisfy(\.isEmpty)
     }
 
     private func fill(from suggestion: GeoSuggestion) async {

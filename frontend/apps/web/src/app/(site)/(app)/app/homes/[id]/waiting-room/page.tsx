@@ -10,8 +10,14 @@ import {
 import { getAuthToken } from '@pantopus/api';
 import { useQuery } from '@tanstack/react-query';
 import { myClaimsQuery } from '@/lib/myHomes';
+import { HIT_AREA, placeHomeQuery } from '@/components/archetypes/place';
 import { useMailAvailable } from '@/components/place/fastVerify/useVerifyOptions';
+import { ownerHref } from '@/components/place/fastVerify/version2';
+import { claimOwnerCheck, ownerStep } from '@/components/place/fastVerify/ownerCheck';
+import OwnerCheckPanel from '@/components/place/fastVerify/OwnerCheckPanel';
 import { useHomeAccess } from '@/hooks/useHomeAccess';
+import { useResidencyProgress } from '@/components/homes/useResidencyProgress';
+import { residencyNextStep } from '@/components/homes/residencyGuidance';
 import { removalLink } from '@/components/home/member-removals/removalModel';
 import ErrorState from '@/components/ui/ErrorState';
 
@@ -50,6 +56,7 @@ function WaitingRoomContent() {
   const { id: homeId } = useParams<{ id: string }>();
   const searchParams = useSearchParams();
   const { access, loading, error, denied, needsVerification, reload } = useHomeAccess(homeId);
+  const residency = useResidencyProgress(homeId);
 
   // The Place verify flow routes here with ?return=place; the param is
   // preserved across the method pages so the verified resident lands back
@@ -58,9 +65,14 @@ function WaitingRoomContent() {
   const returnQuery = returnToPlace ? '?return=place' : '';
   const mailAvailable = useMailAvailable(homeId);
   const checkOwnership = !!access && !needsVerification && !returnToPlace;
-  const claims = useQuery({ ...myClaimsQuery(), enabled: checkOwnership });
-  const ownerPending = claims.data?.claims.some(c => c.home_id === homeId && c.claim_type === 'owner' && c.status === 'under_review');
-  const verifiedDest = returnToPlace ? '/app/place?verified=1'
+  const claims = useQuery(myClaimsQuery());
+  const ownerClaim = claims.data?.claims.find(c => c.home_id === homeId && c.claim_type === 'owner' && c.status === 'under_review') ?? null;
+  const ownerPending = !!ownerClaim;
+  // VERIFY2: where an owner's ID and title check stands. It is the page for someone already let in; anyone still being let in
+  // (a postcard on its way, an approval to wait for) sees it above that status.
+  const ownerCheck = ownerClaim ? claimOwnerCheck(ownerClaim) : null;
+  const showOwner = !!ownerCheck && ['checking', 'waiting', 'needs_document', 'person'].includes(ownerStep(ownerCheck));
+  const verifiedDest = returnToPlace ? `/app/place?verified=1&home=${encodeURIComponent(homeId)}`
     : ownerPending || claims.isError ? '/app/homes' : `/app/homes/${homeId}/dashboard`;
 
   useEffect(() => { if (!getAuthToken()) router.push('/login'); }, [router]);
@@ -68,15 +80,45 @@ function WaitingRoomContent() {
   // Auto-redirect once verified — back to /app/place if that's where we came from.
   useEffect(() => {
     if (!loading && access && !needsVerification && (!checkOwnership || !claims.isFetching)) {
+      if (showOwner && !returnToPlace) return;
       router.replace(verifiedDest);
     }
-  }, [loading, access, needsVerification, checkOwnership, claims.isFetching, router, verifiedDest]);
+  }, [loading, access, needsVerification, checkOwnership, claims.isFetching, showOwner, returnToPlace, router, verifiedDest]);
 
   const handleMoveOut = useCallback(() => {
     router.push(removalLink(homeId, 'self'));
   }, [homeId, router]);
 
-  if (loading) return <div className="flex items-center justify-center min-h-[50vh]"><div className="animate-spin h-8 w-8 border-2 border-emerald-600 border-t-transparent rounded-full" /></div>;
+  const status = (access as any)?.verification_status || 'unverified';
+  // The access answer still says "pending approval" after the household said no; the residency answer knows.
+  const waitingForAnswer = !error && status === 'pending_approval';
+  if (loading || (waitingForAnswer && residency.loading)) return <div className="flex items-center justify-center min-h-[50vh]"><div className="animate-spin h-8 w-8 border-2 border-emerald-600 border-t-transparent rounded-full" /></div>;
+  const ownerPage = ownerClaim ? ownerHref(homeId, ownerClaim.id) : '';
+  const ownerPanel = showOwner && ownerCheck && ownerClaim ? (
+    <OwnerCheckPanel
+      homeId={homeId}
+      owner={{ ...ownerCheck, claim_id: ownerCheck.claim_id ?? ownerClaim.id }}
+      identity={ownerClaim.approval?.identity}
+      onStart={() => router.push(ownerPage)}
+      onUpload={() => router.push(`${ownerPage}&upload=1`)}
+    />
+  ) : null;
+  if (ownerPanel && (denied || (access && !needsVerification && !returnToPlace))) {
+    return (
+      <div className="max-w-lg mx-auto px-4 py-6">
+        <div className="flex items-center gap-3 mb-8">
+          <button onClick={() => router.back()} aria-label="Back" className={`p-1.5 hover:bg-app-hover rounded-lg transition ${HIT_AREA.s30}`}>
+            <ArrowLeft className="w-5 h-5 text-app-text" />
+          </button>
+          <p className="text-xl font-bold text-app-text">Verification Center</p>
+        </div>
+        {ownerPanel}
+        <button onClick={() => router.push(denied ? '/app/homes' : `/app/place${placeHomeQuery(homeId)}`)} className="mt-8 w-full py-3 border border-app-border rounded-xl text-sm font-semibold text-app-text-secondary hover:bg-app-hover transition">
+          Done
+        </button>
+      </div>
+    );
+  }
   if (error) {
     return (
       <div className="max-w-lg mx-auto px-4 py-6">
@@ -92,8 +134,12 @@ function WaitingRoomContent() {
     );
   }
 
-  const status = (access as any)?.verification_status || 'unverified';
-  const config = getStatusConfig(status, access);
+  const progress = waitingForAnswer ? residency.progress : null;
+  const turnedDown = progress && (progress.next_step === 'resubmit' || ['review', 'ended', 'declined'].includes(progress.probation || ''))
+    ? residencyNextStep(progress, homeId) : null;
+  const config: StatusConfig = turnedDown
+    ? { icon: AlertCircle, iconColor: '#f59e0b', iconBg: 'bg-amber-100', title: turnedDown.title, body: turnedDown.body }
+    : getStatusConfig(status, access);
   const StatusIcon = config.icon;
 
   return (
@@ -104,6 +150,8 @@ function WaitingRoomContent() {
         </button>
         <h1 className="text-xl font-bold text-app-text">Verification Center</h1>
       </div>
+
+      {ownerPanel ? <div className="mb-8 rounded-2xl border border-app-border bg-app-surface p-4">{ownerPanel}</div> : null}
 
       <div className="flex flex-col items-center text-center">
         {/* Status icon */}
@@ -148,13 +196,13 @@ function WaitingRoomContent() {
               onClick={() => router.push(`/app/homes/${homeId}/verify-residency${returnQuery}`)} />
           )}
 
-          {(status === 'pending_approval' || status === 'unverified' || status === 'provisional') && (
+          {!turnedDown && (status === 'pending_approval' || status === 'unverified' || status === 'provisional') && (
             <ActionCard icon={ShieldCheck} label="Landlord verification"
               desc={status === 'pending_approval' ? 'Check your approval status' : 'Request landlord approval'}
               onClick={() => router.push(`/app/homes/${homeId}/verify-landlord${returnQuery}`)} />
           )}
 
-          {status === 'suspended_challenged' && (
+          {(status === 'suspended_challenged' || turnedDown) && (
             <ActionCard icon={Clock} label="Residency status" desc="See what happens next"
               onClick={() => router.push(`/app/homes/${homeId}/residency`)} />
           )}
@@ -173,10 +221,10 @@ function WaitingRoomContent() {
           <button onClick={() => window.open('mailto:help@pantopus.com?subject=Verification%20Help', '_blank')} className="flex items-center justify-center gap-2 w-full py-2.5 text-sm text-app-text-secondary hover:text-app-text">
             <HelpCircle className="w-4 h-4" /> Request help
           </button>
-          <button onClick={() => router.push('/app/place')} className="w-full py-3 border border-app-border rounded-xl text-sm font-semibold text-app-text-secondary hover:bg-app-hover transition">
+          <button onClick={() => router.push(`/app/place${placeHomeQuery(homeId)}`)} className="w-full py-3 border border-app-border rounded-xl text-sm font-semibold text-app-text-secondary hover:bg-app-hover transition">
             Done
           </button>
-          <button onClick={reload} className="w-full py-2 text-xs text-emerald-600 font-medium hover:text-emerald-700">
+          <button onClick={() => { void reload(); void residency.refresh(); }} className="w-full py-2 text-xs text-emerald-600 font-medium hover:text-emerald-700">
             Refresh status
           </button>
         </div>

@@ -76,13 +76,15 @@ export const money = (cents: number): string => new Intl.NumberFormat('en-US', {
   style: 'currency', currency: 'USD',
 }).format(cents / 100);
 
-export function receiptText(r: RefundRequest): string {
+/** `returned`: their bank has sent a refund of this payment back since. */
+export function receiptText(r: RefundRequest, returned = false): string {
   const amount = money(r.amountCents);
   if (r.operation === 'release') {
     if (r.status === 'succeeded') return `${amount} authorization hold released. This was not a captured charge.`;
     if (r.status === 'failed' || r.status === 'canceled') return 'The authorization hold release did not complete.';
     return `${amount} authorization hold release is pending.`;
   }
+  if (r.status === 'succeeded' && returned) return `Refund of ${amount}. How it stands is above.`;
   if (r.status === 'succeeded') return `${amount} refund completed. Your bank may take additional time to show it.`;
   if (r.status === 'requires_action') return `${amount} refund needs additional action. Check its status or contact support.`;
   if (r.status === 'failed' || r.status === 'canceled') return `${amount} refund did not complete.`;

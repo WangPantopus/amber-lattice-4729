@@ -324,6 +324,16 @@ extension ReinventedPulseModel {
         }
     }
 
+    /// Without a place opened (the row at Around me's end) or closed.
+    func show(noPlace: Bool) async {
+        guard noPlace != self.noPlace else { return }
+        self.noPlace = noPlace
+        // Opened from the row at the list's end: the new list keeps its "Without a place" band (the server's `no_place`) in
+        // view when its first page holds it. Sent to its top like any other new list, what the tap opened was out of sight.
+        if noPlace { place.sought = .init(rows: ["band-no_place"], pages: 0) }
+        await refresh()
+    }
+
     /// The row that shows `row` in the list now: itself, or for a piece of a Retake, a sky piece or a pinboard, the
     /// group's one row (keyed by whichever piece of it comes first in this area's list).
     func shownRow(_ row: String) -> String? {

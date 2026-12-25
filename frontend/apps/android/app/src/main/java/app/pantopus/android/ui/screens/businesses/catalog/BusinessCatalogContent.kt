@@ -2,8 +2,10 @@
 
 package app.pantopus.android.ui.screens.businesses.catalog
 
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemRequest
 import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPlace
 import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
 import app.pantopus.android.ui.theme.PantopusIcon
 import java.util.Locale
@@ -96,6 +98,8 @@ data class BusinessCatalogItemRow(
     val prepMinutes: Int? = null,
     /** What a customer picks with it: sizes, milks, extras. */
     val options: List<CatalogModifierGroupDto> = emptyList(),
+    /** The locations it is sold at; empty is every one. */
+    val soldAt: List<String> = emptyList(),
 ) {
     /** Online booking is for services, classes and rentals that are on the page. */
     val canBeBooked: Boolean
@@ -160,7 +164,14 @@ data class BusinessCatalogItemDraft(
     val prepWas: String = "",
     val options: List<CatalogOptionGroupDraft> = emptyList(),
     val optionsWas: List<CatalogOptionGroupDraft> = emptyList(),
+    /** The locations it is sold at; null is every one. [soldWas] is what it came with: only a change is sent. */
+    val soldAt: List<String>? = null,
+    val soldWas: List<String>? = null,
 ) {
+    /** Without the locations that were removed since: they are no longer where it is sold. */
+    fun soldAmong(places: List<StorefrontPlace>): BusinessCatalogItemDraft =
+        if (places.isEmpty()) this else copy(soldAt = soldAt?.filter { id -> places.any { it.id == id } })
+
     /** Only a product or a menu item with one price can go in a bag. */
     val canBeOrdered: Boolean
         get() =
@@ -180,6 +191,9 @@ data class BusinessCatalogItemDraft(
     /** What to fix in the options first; the form says it under them, since no one field is wrong. */
     val optionsError: String?
         get() = if (orderable == true && canBeOrdered) CatalogOptionGroupDraft.problem(options) else null
+
+    val soldAtError: String?
+        get() = "Choose the locations that have it, or every location.".takeIf { soldAt?.isEmpty() == true }
 
     val priceError: String?
         get() = if (kind == BusinessCatalogKind.Donation) null else dollarsError(price)
@@ -201,7 +215,7 @@ data class BusinessCatalogItemDraft(
             if (name.isBlank()) {
                 "Name is required"
             } else {
-                priceError ?: maxPriceError ?: durationError ?: stockError ?: prepError ?: optionsError
+                priceError ?: maxPriceError ?: durationError ?: stockError ?: prepError ?: optionsError ?: soldAtError
             }
 
     val isValid: Boolean get() = validationError == null
@@ -249,6 +263,7 @@ data class BusinessCatalogItemDraft(
             prepMinutes = prepMinutes.trim().toIntOrNull(),
             modifiers = options.mapNotNull { it.asGroup() },
             sendsMaking = orderable == true && canBeOrdered && (options != optionsWas || prepMinutes.trim() != prepWas.trim()),
+            soldAt = if (soldAt == soldWas) null else soldAt.orEmpty(),
         )
     }
 
@@ -276,6 +291,8 @@ data class BusinessCatalogItemDraft(
                 prepWas = row.prepMinutes?.toString().orEmpty(),
                 options = row.options.map(CatalogOptionGroupDraft::from),
                 optionsWas = row.options.map(CatalogOptionGroupDraft::from),
+                soldAt = row.soldAt.ifEmpty { null },
+                soldWas = row.soldAt.ifEmpty { null },
             )
 
         /** A new item that starts as [row]: everything but its place, its count and being featured, and all of it is sent. */
@@ -288,6 +305,7 @@ data class BusinessCatalogItemDraft(
                 imageWas = null,
                 prepWas = "",
                 optionsWas = emptyList(),
+                soldWas = null,
             )
 
         private const val MOST_NAME = 200
@@ -391,13 +409,12 @@ data class BusinessCatalogFilter(
     val isWhole: Boolean get() = words.isBlank() && show == Show.All && categoryId == null
 
     fun narrowed(rows: List<BusinessCatalogItemRow>): List<BusinessCatalogItemRow> {
-        val wanted = words.lowercase().split(Regex("\\s+")).filter(String::isNotEmpty)
+        val typed = TypedWords(words)
         return rows.filter { row ->
-            val said = listOfNotNull(row.name, row.description, row.categoryName, row.kind.label).joinToString(" ").lowercase()
             (show != Show.Active || row.status == BusinessCatalogStatus.Active) &&
                 (show != Show.Draft || row.status == BusinessCatalogStatus.Draft) &&
                 (categoryId == null || row.categoryId == categoryId) &&
-                wanted.all { it in said }
+                typed.foundIn(row.name, row.description, row.categoryName, row.kind.label)
         }
     }
 }

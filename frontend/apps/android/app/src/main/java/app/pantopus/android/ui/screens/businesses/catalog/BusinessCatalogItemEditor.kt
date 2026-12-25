@@ -30,6 +30,7 @@ import app.pantopus.android.ui.components.ChipPickerOption
 import app.pantopus.android.ui.components.ChipPickerStyle
 import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPlace
 import app.pantopus.android.ui.screens.shared.form.FormFieldGroup
 import app.pantopus.android.ui.screens.shared.form.FormShell
 import app.pantopus.android.ui.theme.PantopusColors
@@ -71,11 +72,14 @@ internal fun BusinessCatalogItemEditor(
     isCopy: Boolean = false,
     isUploadingPhoto: Boolean = false,
     onPickPhoto: PickItemPhoto = { _, _, _ -> },
+    /** Where the business sells; with more than one, the item says which have it. */
+    places: List<StorefrontPlace> = emptyList(),
     /** Opens online booking for this service (Wave C, launch cut #5); null leaves it out. */
     onOnlineBooking: (() -> Unit)? = null,
 ) {
     val original = initialDraft
-    var draft by remember(initialDraft) { mutableStateOf(initialDraft) }
+    // A location removed since is a change to save, or to put right when it was the only one.
+    var draft by remember(initialDraft) { mutableStateOf(initialDraft.soldAmong(places)) }
 
     FormShell(
         title = if (isEditing) "Edit item" else "New item",
@@ -209,6 +213,15 @@ internal fun BusinessCatalogItemEditor(
                         }
                     }
                 }
+            }
+
+            if (places.isNotEmpty() && (places.size > 1 || draft.soldAt != null)) {
+                CatalogItemPlacesField(
+                    places = places,
+                    isBought = draft.kind in PICKED_UP,
+                    soldAt = draft.soldAt,
+                    onChange = { draft = draft.copy(soldAt = it) },
+                )
             }
 
             if (onOnlineBooking != null) {

@@ -130,7 +130,8 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     public let paymentStateText: String?
     /// "Waiting for Sunrise Bakery to accept".
     public let statusText: String?
-    public let refundedCents: Int
+    /// Nil where this copy of the order doesn't say: a live message, or somebody who may not see the money. That isn't 0.
+    public let refundedCentsSaid: Int?
     public let refundedText: String?
     /// When it is picked up, for an order for later; nil for one as soon as possible.
     public let scheduledForAt: String?
@@ -150,6 +151,10 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     /// Nothing of it is on the buyer's own card: a gift card, or a reward, covers it.
     public var needsNoCard: Bool {
         paymentMode == .prepaid && amountDueCents == 0
+    }
+
+    public var refundedCents: Int {
+        refundedCentsSaid ?? 0
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -218,7 +223,7 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
         paymentState = c.lenient(StorefrontPaymentState.self, forKey: .paymentState) ?? .other
         paymentStateText = c.lenient(String.self, forKey: .paymentStateText)
         statusText = c.lenient(String.self, forKey: .statusText)
-        refundedCents = c.lenient(Int.self, forKey: .refundedCents) ?? 0
+        refundedCentsSaid = c.lenient(Int.self, forKey: .refundedCents)
         refundedText = c.lenient(String.self, forKey: .refundedText)
         scheduledForAt = c.lenient(String.self, forKey: .scheduledForAt)
         scheduledPickupText = c.lenient(String.self, forKey: .scheduledPickupText)
@@ -240,6 +245,14 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     public let review: EligibleReviewDTO?
     /// What its card on the Lock Screen says; nil for one never sent, and from an older server.
     public let card: LiveCardDTO<OrderActivityAttributes.ContentState>?
+    /// "Something was wrong": what can be done and how it stands; nil when there is nothing (`order_help`).
+    public let help: OrderHelpDTO?
+    /// "Paid with Visa ending 4242", once the card was charged.
+    public let paidWith: String?
+    /// "Picked up at 7:42 AM · $6.25", or that nobody marked it.
+    public let receiptLine: String?
+    /// The bank sent a refund back: shown in place of the one "Refunded" line.
+    public let refund: ReturnedRefundDTO?
 
     public var id: String {
         core.id
@@ -280,7 +293,9 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case business, review, card
+        case business, review, card, help, refund
+        case paidWith = "paid_with"
+        case receiptLine = "receipt_line"
         case canCancel = "can_cancel"
         case canReview = "can_review"
     }
@@ -292,6 +307,10 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         canCancel = c.lenient(Bool.self, forKey: .canCancel) ?? false
         review = c.lenient(Bool.self, forKey: .canReview) == true ? c.lenient(EligibleReviewDTO.self, forKey: .review) : nil
         card = c.lenient(LiveCardDTO<OrderActivityAttributes.ContentState>.self, forKey: .card)
+        help = c.lenient(OrderHelpDTO.self, forKey: .help)
+        paidWith = c.lenient(String.self, forKey: .paidWith)
+        receiptLine = c.lenient(String.self, forKey: .receiptLine)
+        refund = c.lenient(ReturnedRefundDTO.self, forKey: .refund)
     }
 }
 

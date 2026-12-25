@@ -45,6 +45,8 @@ data class AIRuleRunDto(
 @JsonClass(generateAdapter = true)
 data class AIRuleResponse(
     val rule: AIRuleDto,
+    /** Turned on while everything is paused (`taken_care_of`): on, and waiting until the person resumes. */
+    val paused: Boolean? = null,
 )
 
 /** `PATCH /api/ai/rules/:id`: switch it off or on, or give a weekly plan 12 more weeks. */

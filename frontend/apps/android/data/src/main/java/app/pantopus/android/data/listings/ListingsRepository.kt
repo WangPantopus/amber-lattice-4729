@@ -2,6 +2,7 @@ package app.pantopus.android.data.listings
 
 import app.pantopus.android.data.api.models.listings.CreateListingRequest
 import app.pantopus.android.data.api.models.listings.CreateListingResponse
+import app.pantopus.android.data.api.models.listings.DeleteItemSearchResponse
 import app.pantopus.android.data.api.models.listings.ListingDetailResponse
 import app.pantopus.android.data.api.models.listings.ListingSaveResponse
 import app.pantopus.android.data.api.models.listings.ListingsBrowseResponse
@@ -11,8 +12,12 @@ import app.pantopus.android.data.api.models.listings.ListingsNearbyResponse
 import app.pantopus.android.data.api.models.listings.MessageListingBody
 import app.pantopus.android.data.api.models.listings.MessageListingResponse
 import app.pantopus.android.data.api.models.listings.MyListingsResponse
+import app.pantopus.android.data.api.models.listings.SaveItemSearchBody
+import app.pantopus.android.data.api.models.listings.SaveItemSearchResponse
+import app.pantopus.android.data.api.models.listings.SavedItemSearchesResponse
 import app.pantopus.android.data.api.models.listings.UpdateListingRequest
 import app.pantopus.android.data.api.models.listings.UpdateListingResponse
+import app.pantopus.android.data.api.models.posts.PostSaveStateRequest
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.ListingsMutationApi
@@ -28,6 +33,7 @@ class ListingsRepository
         private val readApi: ListingsReadApi,
         private val mutationApi: ListingsMutationApi,
     ) {
+        @Suppress("LongParameterList")
         suspend fun nearby(
             latitude: Double,
             longitude: Double,
@@ -38,14 +44,22 @@ class ListingsRepository
             sort: String = "newest",
             limit: Int = 30,
             offset: Int = 0,
+            category: String? = null,
+            isWanted: Boolean? = null,
+            minPrice: Double? = null,
+            maxPrice: Double? = null,
         ): NetworkResult<ListingsNearbyResponse> =
             safeApiCall {
                 readApi.nearby(
                     latitude = latitude,
                     longitude = longitude,
                     radiusMiles = radiusMiles,
+                    category = category,
                     layer = layer,
                     isFree = isFree,
+                    minPrice = minPrice,
+                    maxPrice = maxPrice,
+                    isWanted = isWanted,
                     search = search,
                     sort = sort,
                     limit = limit,
@@ -90,6 +104,13 @@ class ListingsRepository
 
         suspend fun categories(): NetworkResult<ListingsCategoriesResponse> = safeApiCall { readApi.categories() }
 
+        suspend fun savedItemSearches(): NetworkResult<SavedItemSearchesResponse> = safeApiCall { readApi.savedItemSearches() }
+
+        suspend fun saveItemSearch(body: SaveItemSearchBody): NetworkResult<SaveItemSearchResponse> =
+            safeApiCall { mutationApi.saveItemSearch(body) }
+
+        suspend fun deleteItemSearch(id: String): NetworkResult<DeleteItemSearchResponse> = safeApiCall { mutationApi.deleteItemSearch(id) }
+
         /** Wraps `POST /api/listings`. Used by the Snap & Sell wizard. */
         suspend fun create(request: CreateListingRequest): NetworkResult<CreateListingResponse> =
             safeApiCall { mutationApi.create(request) }
@@ -101,9 +122,10 @@ class ListingsRepository
             request: UpdateListingRequest,
         ): NetworkResult<UpdateListingResponse> = safeApiCall { mutationApi.update(id, request) }
 
-        suspend fun save(id: String): NetworkResult<ListingSaveResponse> = safeApiCall { mutationApi.save(id) }
-
-        suspend fun unsave(id: String): NetworkResult<ListingSaveResponse> = safeApiCall { mutationApi.unsave(id) }
+        suspend fun save(
+            id: String,
+            saved: Boolean,
+        ): NetworkResult<ListingSaveResponse> = safeApiCall { mutationApi.save(id, PostSaveStateRequest(saved)) }
 
         suspend fun detail(id: String): NetworkResult<ListingDetailResponse> = safeApiCall { readApi.detail(id) }
 

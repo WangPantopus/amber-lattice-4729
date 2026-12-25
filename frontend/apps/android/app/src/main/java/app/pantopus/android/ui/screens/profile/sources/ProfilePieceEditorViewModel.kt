@@ -116,6 +116,7 @@ data class PieceEditorState(
     val suggested: List<SuggestedCredit> = emptyList(),
     /** The owner's connections, for "Add a person"; read when the sheet opens. */
     val connections: List<CreditCandidate> = emptyList(),
+    val connectionsFailed: Boolean = false,
     val creditSaving: Boolean = false,
     val creditNotice: String? = null,
     /** Counts each person added: the add sheet closes when it moves. */
@@ -245,7 +246,8 @@ class ProfilePieceEditorViewModel
         fun loadConnections() {
             if (_state.value.connections.isNotEmpty()) return
             viewModelScope.launch {
-                val result = relationships.list(status = "accepted", limit = CONNECTIONS_MOST)
+                val result = relationships.accepted()
+                _state.update { it.copy(connectionsFailed = result is NetworkResult.Failure) }
                 if (result is NetworkResult.Success) {
                     val people =
                         result.data.relationships.mapNotNull { row ->
@@ -675,7 +677,6 @@ class ProfilePieceEditorViewModel
         private companion object {
             const val PREVIEW_WAIT_MS = 700L
             const val PLACE_MOST = 80
-            const val CONNECTIONS_MOST = 100
             const val SKILL_MOST = 60
             const val MIN_URL = 11
             const val MAX_BYTES = 100L * 1024 * 1024

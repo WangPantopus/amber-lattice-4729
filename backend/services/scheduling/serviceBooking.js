@@ -12,6 +12,7 @@ const { money, payoutAccountReady, readByIds } = require('../businessMoney/share
 const { audit } = require('../businessActing');
 const { businessHosts, schedulesSetBy } = require('./availabilityService');
 const { loadBusinessHours } = require('./businessHours');
+const { bookedAt, listedAt } = require('../businessCommerce/soldAt');
 const { MODE_OF_WHERE, whereChoices, whereOf } = require('./bookingPlace');
 const { findPage, ensurePage, uniqueViolation } = require('./bookingPages');
 const { canManageOwner, ownerColumns, schedulingOn } = require('./schedulingShared');
@@ -109,7 +110,7 @@ async function readLink(itemId) {
 }
 
 /** The first place the catalog says offers the service. */
-const catalogPlace = (item) => (item.available_at_location_ids || [])[0] || null;
+const catalogPlace = (item) => listedAt(item)[0] || null;
 
 const pickedFor = (link) => (link?.assignees || []).filter((a) => a.is_active).sort((a, b) => a.priority - b.priority).map((a) => a.subject_id);
 
@@ -437,7 +438,7 @@ async function keepPaused(item, linkIds) {
  */
 async function syncServiceBooking(item) {
   const { data: links, error } = await supabaseAdmin.from('EventType')
-    .select('id, owner_type, is_active, price_cents, deposit_cents, pay_when, default_duration, durations').eq('catalog_item_id', item.id);
+    .select('id, owner_type, is_active, location_id, price_cents, deposit_cents, pay_when, default_duration, durations').eq('catalog_item_id', item.id);
   if (error) throw error;
   const shown = isBookedOnline(item);
   const waiting = Array.isArray(item.details?.booking_paused) ? item.details.booking_paused : [];
@@ -452,11 +453,20 @@ async function syncServiceBooking(item) {
     const { error: saveError } = await supabaseAdmin.from('EventType').update({
       ...serviceFields(item, { pay, deposit, duration: bookableMinutes(item.duration_minutes) || link.default_duration, link }),
       ...(!shown ? { is_active: false } : waiting.includes(link.id) ? { is_active: true } : {}),
+      location_id: await bookedAt(item, link.location_id),
       updated_at: new Date().toISOString(),
     }).eq('id', link.id);
     if (saveError) throw saveError;
   }
   if (!hidden && waiting.length) await keepPaused(item, []);
+}
+
+/** The same for many items at once, as after an import, a bulk change or a register's sync: only those that are booked are written. */
+async function syncServiceBookings(items) {
+  if (!items.length) return;
+  const linked = new Set((await readByIds(items.map((item) => item.id), (ids) => supabaseAdmin.from('EventType')
+    .select('catalog_item_id').in('catalog_item_id', ids))).map((link) => link.catalog_item_id));
+  for (const item of items) if (linked.has(item.id)) await syncServiceBooking(item);
 }
 
 // ── What others see ──────────────────────────────────────────
@@ -579,4 +589,4 @@ async function attachOwnerBooking(items) {
   });
 }
 
-module.exports = { readServiceBooking, setServiceBooking, syncServiceBooking, attachBooking, attachOwnerBooking, bookingSummary, bookingSlugs, isBookedOnline };
+module.exports = { readServiceBooking, setServiceBooking, syncServiceBooking, syncServiceBookings, attachBooking, attachOwnerBooking, bookingSummary, bookingSlugs, isBookedOnline };

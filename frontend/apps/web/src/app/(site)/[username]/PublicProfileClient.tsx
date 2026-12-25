@@ -40,6 +40,7 @@ import { isProfilePage } from '@/components/profile/sources/contract';
 import ShareSheet from '@/components/profile/sources/ShareSheet';
 import ProfileCardPage from '@/components/profile/sources/ProfileCard';
 import Cabinet from '@/components/reinvented/cabinet/Cabinet';
+import { shareStore } from '@/components/chat/send/share-store';
 
 type RelationshipState = 'none' | 'pending_sent' | 'pending_received' | 'connected' | 'blocked';
 type ProfileTab = 'posts' | 'about' | 'work' | 'missions';
@@ -1151,7 +1152,8 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
       setUsernamePromptOpen(true);
       return;
     }
-    await shareProfileLink(username);
+    // Another person's profile, or your own without the profile sheet: in a chat, or by its link.
+    shareStore.open({ kind: 'person', id: String(profile!.id), title: `${fullName} on Pantopus`, url: buildUserProfileShareUrl(username) });
   };
 
   // Where Sign in and Join bring someone back to: this profile.
@@ -1902,7 +1904,7 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
               {showOwnerOnly && (
                 <div className="flex flex-col gap-7 pb-4">
                   <MonthLine />
-                  <AccountSection />
+                  <AccountSection saved />
                 </div>
               )}
             </div>

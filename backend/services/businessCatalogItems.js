@@ -10,6 +10,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const storefrontPage = require('./businessCommerce/storefront');
 const serviceBooking = require('./scheduling/serviceBooking');
 const { readByIds } = require('./businessMoney/shared');
+const { MAX_LOCATIONS } = require('./businessCommerce/soldAt');
 
 const TABLE = 'BusinessCatalogItem';
 const COLUMNS = '*, category:category_id (id, name, slug)';
@@ -111,7 +112,9 @@ const bulkSchema = Joi.object({
   price_percent: Joi.number().min(-90).max(500).invalid(0)
     .messages({ 'number.min': 'Lower prices by 90% at most.', 'number.max': 'Raise prices by 500% at most.' }),
   price_round_cents: Joi.number().valid(1, 5, 10, 25, 50, 100),
-}).or('status', 'category_id', 'is_featured', 'price_percent');
+  // Where they are sold; empty is every location.
+  available_at_location_ids: Joi.array().items(Joi.string().uuid()).unique().max(MAX_LOCATIONS),
+}).or('status', 'category_id', 'is_featured', 'price_percent', 'available_at_location_ids');
 
 /**
  * One change to many items, all or none. What customers book follows its service, as after an edit of one item.
@@ -124,10 +127,8 @@ async function changeItems(businessId, { item_ids: itemIds, ...changes }) {
   });
   if (error) throw error;
   const rows = data || [];
-  if (changes.status !== undefined || changes.price_percent !== undefined) {
-    const linked = new Set((await readByIds(rows.map((row) => row.id), (ids) => supabaseAdmin.from('EventType')
-      .select('catalog_item_id').in('catalog_item_id', ids))).map((link) => link.catalog_item_id));
-    for (const row of rows) if (linked.has(row.id)) await serviceBooking.syncServiceBooking(row);
+  if (['status', 'price_percent', 'available_at_location_ids'].some((key) => changes[key] !== undefined)) {
+    await serviceBooking.syncServiceBookings(rows);
   }
   return {
     updated: rows.length,

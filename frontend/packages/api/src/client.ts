@@ -301,7 +301,8 @@ const isDev = process.env.NODE_ENV !== 'production';
 // including JSON strings retained for exact retries. Keep the entire exchange
 // out of development diagnostics; recursive field redaction cannot cover it.
 function isPrivateHomeRequest(url?: string): boolean {
-  try { return /^\/api\/homes(?:\/|$)/.test(new URL(url || '', 'http://localhost').pathname); }
+  // Ideas: the request can carry where the person is (docs/product/autopilot-v2/11-finding-things-contract.md, section 5).
+  try { return /^\/api\/(?:homes|ideas)(?:\/|$)/.test(new URL(url || '', 'http://localhost').pathname); }
   catch { return true; }
 }
 
@@ -827,6 +828,13 @@ function handleResponse<T>(response: HttpResponse<T>): HttpResponse<T> {
   return response;
 }
 
+/** `Retry-After` in seconds, when the server gave one as a number. */
+function retryAfterSeconds(response?: HttpResponse): number | undefined {
+  const value = Object.entries(response?.headers ?? {}).find(([name]) => name.toLowerCase() === 'retry-after')?.[1];
+  const seconds = Number(value);
+  return value != null && Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
+}
+
 type RequestFailure = { code?: string; message?: string; config?: SessionBoundRequest; response?: HttpResponse };
 
 async function handleRequestError(failure: unknown): Promise<HttpResponse> {
@@ -988,9 +996,11 @@ async function handleRequestError(failure: unknown): Promise<HttpResponse> {
   const readableMachineError = machineError && !looksLikeMachineCode(machineError) && !isServerInternal
     ? machineError
     : '';
+  // The website is released before the server: an address the server doesn't have yet is new, not the person's mistake.
+  const serverBehind = status === 404 && machineError === 'Route not found';
   const errorMessage = isValidationError && validationErrors.length > 0
     ? validationErrors[0]
-    : (
+    : serverBehind ? 'This isn’t ready yet. Please try again in a little while.' : (
         userFacingMessage ||
         readableMachineError ||
         transportMessage ||
@@ -1027,6 +1037,7 @@ async function handleRequestError(failure: unknown): Promise<HttpResponse> {
     message: errorMessage,
     code: errorCode,
     statusCode: status,
+    retryAfter: retryAfterSeconds(error.response),
     data: error.response?.data,
     validationErrors,
     validationDetails,
@@ -1056,7 +1067,7 @@ async function request<T = any>(config: ApiRequestConfig): Promise<HttpResponse<
   const merged = withDefaults(config);
   let response: HttpResponse<T>;
   try {
-    response = await dispatchRequest(await prepareRequest(merged), earlyReadAdapter);
+    response = await dispatchRequest(await prepareRequest(merged), merged.adapter || earlyReadAdapter);
   } catch (error) {
     return handleRequestError(error);
   }

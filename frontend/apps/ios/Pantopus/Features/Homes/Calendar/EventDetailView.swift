@@ -242,20 +242,24 @@ private struct LoadingShell: View {
             title: "Event",
             onBack: onBack,
             header: {
-                VStack(alignment: .leading, spacing: Spacing.s2) {
-                    Shimmer(width: 180, height: 22, cornerRadius: Radii.sm)
-                    Shimmer(width: 130, height: 12, cornerRadius: Radii.sm)
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        Shimmer(width: 180, height: 22, cornerRadius: Radii.sm)
+                        Shimmer(width: 130, height: 12, cornerRadius: Radii.sm)
+                    }
+                    HomeDetailPart(.panel) { skeletonCard(rows: 4) { iconRow } }
                 }
                 .padding(.horizontal, Spacing.s4)
             },
             body: {
                 VStack(spacing: Spacing.s3) {
-                    skeletonCard(rows: 4) { iconRow }
+                    HomeDetailPart(.page) { skeletonCard(rows: 4) { iconRow } }
                     skeletonCard(rows: 3) { avatarRow }
                 }
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        .headerBeside()
     }
 
     private func skeletonCard(
@@ -321,7 +325,7 @@ private struct ErrorShell: View {
                     tint: Theme.Color.errorBg,
                     accent: Theme.Color.error
                 )
-                .frame(height: 400)
+                .homeStateFrame()
             }
         )
     }
@@ -352,6 +356,11 @@ private struct LoadedShell: View {
         requestsRsvp && (myRsvp == nil || myRsvp == .noReply)
     }
 
+    /// People, a reply or notes to show beside the panel. With none, the when and where stay in the body.
+    private var hasMoreThanFacts: Bool {
+        event.assignedTo?.isEmpty == false || requestsRsvp || event.description?.isEmpty == false
+    }
+
     var body: some View {
         let category = CalendarEventCategory.from(eventType: event.eventType)
         return ContentDetailShell(
@@ -364,12 +373,21 @@ private struct LoadedShell: View {
                 Task { @MainActor in onEdit() }
             },
             header: {
-                EventHeader(event: event, category: category)
-                    .padding(.horizontal, Spacing.s4)
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    EventHeader(event: event, category: category)
+                    if hasMoreThanFacts {
+                        HomeDetailPart(.panel) { DetailGrid(event: event, category: category) }
+                    }
+                }
+                .padding(.horizontal, Spacing.s4)
             },
             body: {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
-                    DetailGrid(event: event, category: category)
+                    if hasMoreThanFacts {
+                        HomeDetailPart(.page) { DetailGrid(event: event, category: category) }
+                    } else {
+                        DetailGrid(event: event, category: category)
+                    }
                     if let assigned = event.assignedTo, !assigned.isEmpty {
                         AttendeesSection(
                             ids: assigned,
@@ -411,6 +429,8 @@ private struct LoadedShell: View {
                 }
             }
         )
+        // On a big screen: the event, its when and where and its buttons in a panel; who's coming and the notes beside it.
+        .headerBeside()
         .confirmationDialog(
             "Delete this event?",
             isPresented: $showsDeleteConfirm,
@@ -455,6 +475,7 @@ private struct SecondaryEditButton: View {
                     .stroke(Theme.Color.appBorderStrong, lineWidth: 1)
             )
             .opacity(isEnabled ? 1 : 0.5)
+            .pointerHighlight(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
@@ -484,6 +505,8 @@ private struct DeleteTextButton: View {
             .padding(.horizontal, Spacing.s2)
             .frame(minHeight: 44)
             .opacity(isEnabled ? 1 : 0.5)
+            .pointerClickArea()
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
@@ -892,6 +915,8 @@ private struct YourRsvpCard: View {
                         .frame(maxWidth: .infinity, minHeight: 34)
                         .background(selected == choice ? Theme.Color.homeSolid : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+                        .pointerClickArea()
+                        .pointerControl(filled: selected == choice, cornerRadius: Radii.sm)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("eventDetail_rsvp_\(choice.rawValue)")
@@ -930,6 +955,7 @@ private struct YourRsvpCard: View {
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(Theme.Color.homeDark)
                 }
+                .pointerHighlight(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             // "Change" is disabled offline (the POST would fail and silently

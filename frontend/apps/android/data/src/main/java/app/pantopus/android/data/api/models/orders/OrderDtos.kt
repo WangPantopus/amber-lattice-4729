@@ -121,6 +121,14 @@ data class BuyerOrderDto(
     @Json(name = "amount_due_text") val amountDueText: String? = null,
     /** What its card on the lock screen says; null for one never sent, and from an older server. */
     val card: LiveCardDto? = null,
+    /** "Paid with Visa ending 4242", once the card was charged (`order_help`, as the two below). */
+    @Json(name = "paid_with") val paidWith: String? = null,
+    /** "Picked up at 7:42 AM · $6.25". */
+    @Json(name = "receipt_line") val receiptLine: String? = null,
+    /** "Something was wrong": what can be done, and how it stands. */
+    val help: OrderHelpDto? = null,
+    /** Only once a bank sent a refund back. */
+    val refund: OrderRefundDto? = null,
 ) {
     val isOpen: Boolean get() = status !in OrderStatus.CLOSED
     val isPrepaid: Boolean get() = paymentMode == OrderPaymentMode.PREPAID
@@ -216,10 +224,16 @@ data class BusinessOrderDto(
     /** What the buyer's card paid or will pay. */
     @Json(name = "amount_due_cents") val amountDueCents: Int? = null,
     @Json(name = "amount_due_text") val amountDueText: String? = null,
+    /** Which location it is picked up at ("Downtown, Camas"), for a business with several. */
+    @Json(name = "pickup_place") val pickupPlace: String? = null,
     /** When to start making a scheduled order. */
     @Json(name = "start_prep_at") val startPrepAt: String? = null,
     /** Accepted for later: nothing to do for it yet. */
     @Json(name = "scheduled_hold") val scheduledHold: Boolean? = null,
+    /** Its customer asks for the money back, or left a note. */
+    @Json(name = "refund_ask") val refundAsk: RefundAskDto? = null,
+    /** "The bank sent back $3.00 of Maya's refund. Pantopus is repaying it, so don't refund it again." */
+    @Json(name = "returned_note") val returnedNote: String? = null,
 ) {
     val isPrepaid: Boolean get() = paymentMode == OrderPaymentMode.PREPAID
 }
@@ -232,6 +246,8 @@ data class BusinessOrderCountsDto(
     val ready: Int = 0,
     /** Orders for later still to come; null from a server without them. */
     val scheduled: Int? = null,
+    /** Orders whose customer asks for the money back; null for someone who may not refund, and from an older server. */
+    @Json(name = "refund_asks") val refundAsks: Int? = null,
 )
 
 /** One page of the business's queue, with the whole queue's counts and the store's settings. */
@@ -285,6 +301,13 @@ data class RefundOrderRequest(
     val reason: String? = null,
     val note: String? = null,
     @Json(name = "client_request_id") val clientRequestId: String,
+    /** The customer's request it answers; left out when the shop refunds by itself. */
+    @Json(name = "ask_id") val askId: String? = null,
+    /**
+     * What the sheet showed as refunded already: when a colleague refunded since, nothing goes back (`409
+     * REFUND_STATE_CHANGED`). Left out where the order didn't say it, as in a live message: missing isn't 0.
+     */
+    @Json(name = "expected_refunded_cents") val expectedRefundedCents: Int? = null,
 )
 
 /** Sold out, or back in stock; a null count is left out, which keeps what the item tracks. */
@@ -343,6 +366,8 @@ data class CommerceSettingsDto(
     @Json(name = "slot_interval_minutes") val slotIntervalMinutes: Int? = null,
     /** Null: no limit. */
     @Json(name = "max_orders_per_slot") val maxOrdersPerSlot: Int? = null,
+    /** "Stop getting requests like this" for tables; null until somebody has used it. */
+    @Json(name = "table_requests_off") val tableRequestsOff: Boolean? = null,
 ) {
     override fun toString(): String = "CommerceSettingsDto(orderingEnabled=$orderingEnabled)"
 }

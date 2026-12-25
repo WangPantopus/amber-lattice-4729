@@ -181,6 +181,8 @@ struct InviteeReviewContext {
     /// Nil for a link made for one booking, which has no page of its own.
     let page: PublicPageView?
     var draft: InviteeBookingDraft
+    /// Who the customer picked for this booking; nil is anyone.
+    var host: BookingHostDTO?
 }
 
 /// In-memory bridge for the D1 → D2 hand-off (not persisted — this is a
@@ -394,6 +396,8 @@ struct ConfirmBanner: View {
                             Icon(.arrowRight, size: 12, strokeWidth: 2.4, color: darkForeground)
                         }
                         .foregroundStyle(darkForeground)
+                        .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                     }
                     .buttonStyle(.plain)
                     .padding(.top, Spacing.s1)
@@ -442,18 +446,22 @@ struct ConfirmBanner: View {
 
 /// The sticky bottom action dock (blurred surface + top hairline).
 struct ConfirmFooter<Content: View>: View {
+    /// Where the page is in two columns, the buttons sit under the right-hand one, whose step they finish.
+    var underTrailingColumn = false
+    /// The page's side margin in one column.
+    var pageMargin: CGFloat = 13
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         VStack(spacing: Spacing.s2) {
             content()
         }
-        .padding(.horizontal, Spacing.s3)
+        .dockedAction(margin: Spacing.s3, underTrailingColumn: underTrailingColumn, pageMargin: pageMargin)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s5)
         .background(.ultraThinMaterial)
         .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorder).frame(height: 1).topBarSpansWindow()
         }
     }
 }
@@ -481,6 +489,7 @@ struct ConfirmPrimaryButton: View {
             .background(isDisabled ? Theme.Color.appSurfaceSunken : accent)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .shadow(color: isDisabled ? .clear : accent.opacity(0.28), radius: 8, y: 6)
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)
@@ -662,6 +671,8 @@ struct BookingSummaryCard: View {
                         .foregroundStyle(Theme.Color.appTextMuted)
                     Icon(answersOpen ? .chevronUp : .chevronDown, size: 15, color: Theme.Color.appTextMuted)
                 }
+                .marginRowPointer()
+                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 14)
             }
             .buttonStyle(.plain)
             if answersOpen {

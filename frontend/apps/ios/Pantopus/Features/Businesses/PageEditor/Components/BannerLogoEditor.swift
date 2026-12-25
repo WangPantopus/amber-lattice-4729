@@ -6,7 +6,7 @@
 //  variants: empty (dashed drop targets with "Add banner" / "Logo"
 //  labels) and filled (the real image with optional dirty rim +
 //  "New" chip + Change buttons). With `onPick`, each target opens the
-//  photo picker.
+//  photo picker, and takes a photo dragged onto it.
 //
 
 import PhotosUI
@@ -27,6 +27,8 @@ public struct EditBusinessBannerLogoEditor: View {
     @State private var logoSelection: PhotosPickerItem?
     @State private var showsBannerPicker = false
     @State private var showsLogoPicker = false
+    /// Where a dropped photo is on its way to.
+    @State private var dropping: BusinessMediaKind?
 
     public init(
         banner: EditBusinessPageBannerState,
@@ -65,9 +67,7 @@ public struct EditBusinessBannerLogoEditor: View {
         selection: Binding<PhotosPickerItem?>,
         @ViewBuilder label: () -> some View
     ) -> some View {
-        if onPick == nil {
-            label()
-        } else {
+        if let onPick {
             Button { isPresented.wrappedValue = true } label: {
                 label()
                     .overlay {
@@ -81,12 +81,28 @@ public struct EditBusinessBannerLogoEditor: View {
                                 .environment(\.colorScheme, .light)
                         }
                     }
+                    .pointerCardHover()
             }
             .buttonStyle(.plain)
-            .disabled(uploading != nil)
+            .disabled(isBusy)
             .photosPicker(isPresented: isPresented, selection: selection, matching: .images)
+            .acceptsDroppedPhotos(
+                limit: 1,
+                enabled: !isBusy,
+                cornerRadius: kind == .logo ? Radii.xl : Radii.lg,
+                isLoading: Binding(get: { dropping == kind }, set: { dropping = $0 ? kind : nil })
+            ) { photos in
+                if let photo = photos.first { onPick(kind, photo.data, photo.mimeType) }
+            }
             .accessibilityIdentifier("editBusinessPage.pick.\(kind.rawValue)")
+        } else {
+            label()
         }
+    }
+
+    /// One photo at a time: the server takes the next one when this one is in.
+    private var isBusy: Bool {
+        uploading != nil || dropping != nil
     }
 
     private func load(_ item: PhotosPickerItem?, as kind: BusinessMediaKind) {

@@ -31,6 +31,8 @@ export function takePageSource(): BusinessPageSource | null {
   const url = new URL(window.location.href);
   const raw = url.searchParams.get('source');
   if (raw == null) return null;
+  // Pantopus's own suggestion is the storefront's to read, with the rest of its link (storefront/Storefront.tsx).
+  if (raw === 'assistant') return null;
   url.searchParams.delete('source');
   try {
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);

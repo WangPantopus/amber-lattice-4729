@@ -27,6 +27,7 @@ const {
 } = require('../serializers/identitySerializers');
 const { applyLocationPrecision, leastPrecise } = require('../utils/locationPrivacy');
 const { loadHomeMirror } = require('../services/homeMirror');
+const { previewProfileAccess } = require('../utils/profilePreview');
 
 router.use(requireIdentityFirewallEnabled);
 
@@ -342,8 +343,38 @@ async function getPersonaPreview({ persona, viewer }) {
   };
 }
 
+// Whether this viewer could open the profile at all: the rule "Preview as" and a real visitor get.
+async function localProfileOpensFor(profile, context) {
+  const { data: account, error } = await supabaseAdmin
+    .from('User')
+    .select('id, account_type, profile_visibility')
+    .eq('id', profile.user_id)
+    .maybeSingle();
+  if (error) throw error;
+  let audience = 'neighbors';
+  if (context.isPublic) audience = 'anyone';
+  else if (context.isConnection || context.isHouseholdMember) audience = 'connections';
+  return (await previewProfileAccess(audience, account || { id: profile.user_id }, profile)).canOpen;
+}
+
 async function getLocalPreview({ profile, viewer }) {
   const context = viewerContext(viewer);
+  if (!(await localProfileOpensFor(profile, context))) {
+    return {
+      surface: 'local',
+      viewer: context.viewer,
+      viewerLabel: context.viewerLabel,
+      canOpen: false,
+      visible: null,
+      hidden: computeHiddenKeys(null),
+      profile: null,
+      context: {},
+      visibleSections: [],
+      protectedSections: [],
+      counts: { visiblePosts: 0, hiddenPosts: 0, visibleBroadcasts: 0, hiddenBroadcasts: 0 },
+      sample: { posts: [], broadcasts: [] },
+    };
+  }
   const persona = await getActivePersonaForUser(profile.user_id);
   const bridge = persona ? await getBridgeSetting(profile.user_id, persona.id) : null;
   const bridgePersona = bridge?.show_persona_on_local && persona
@@ -370,6 +401,7 @@ async function getLocalPreview({ profile, viewer }) {
     surface: 'local',
     viewer: context.viewer,
     viewerLabel: context.viewerLabel,
+    canOpen: true,
     // P2.7 — see getPersonaPreview; same additive contract.
     visible: localAuthor,
     hidden: computeHiddenKeys(localAuthor),

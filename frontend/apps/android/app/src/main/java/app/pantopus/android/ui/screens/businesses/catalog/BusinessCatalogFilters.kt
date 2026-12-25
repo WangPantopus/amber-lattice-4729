@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPlace
 import app.pantopus.android.ui.screens.businesses.create_business.steps.BusinessSearchField
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -48,6 +49,8 @@ internal data class CatalogMoreActions(
     val onRetryArchived: () -> Unit,
     val onCopy: ((BusinessCatalogItemRow) -> Unit)?,
     val onStatus: ((BusinessCatalogItemRow, BusinessCatalogStatus) -> Unit)?,
+    /** Where the business sells, to say which locations have an item. */
+    val places: List<StorefrontPlace> = emptyList(),
 )
 
 /**

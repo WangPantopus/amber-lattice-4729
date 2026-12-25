@@ -91,7 +91,7 @@ const {
   writeAuditLog,
   BUSINESS_ROLE_RANK,
 } = require('../utils/businessPermissions');
-const { RESERVED_USERNAMES, ENTITY_TYPES, VERIFICATION_STATUSES } = require('../utils/businessConstants');
+const { RESERVED_USERNAMES, ENTITY_TYPES, VERIFICATION_STATUSES, pointOf } = require('../utils/businessConstants');
 const { applyEntityTypeSideEffects } = require('../services/businessEntityService');
 const stripeService = require('../stripe/stripeService');
 const { calculateAndStoreCompleteness, calculateProfileCompleteness } = require('../utils/businessCompleteness');
@@ -134,6 +134,7 @@ const CATALOG_ITEM_STATUSES = ['active', 'draft', 'archived'];
 const PUBLIC_PAGE_ITEM_COLUMNS = 'id, name, description, kind, price_cents, price_max_cents, price_unit, duration_minutes, currency, image_url, image_file_id, is_featured, tags';
 // Storefront ordering (Wave D): the catalog's ordering fields, and the dashboard's keys.
 const storefrontPage = require('../services/businessCommerce/storefront');
+const soldAt = require('../services/businessCommerce/soldAt');
 // Pickup times are worked out from the opening hours: a change to them is not answered from the list kept before it.
 const { forget: forgetPickupSlots } = require('../services/businessCommerce/pickupSlots');
 const { pageExtras } = require('../services/businessCommerce/pageExtras');
@@ -399,7 +400,7 @@ const createCatalogItemSchema = Joi.object({
   gallery_file_ids: Joi.array().items(Joi.string().uuid()).max(20).optional(),
   status: Joi.string().valid(...CATALOG_ITEM_STATUSES).optional(),
   is_featured: Joi.boolean().optional(),
-  available_at_location_ids: Joi.array().items(Joi.string().uuid()).optional(),
+  available_at_location_ids: Joi.array().items(Joi.string().uuid()).unique().max(soldAt.MAX_LOCATIONS).optional(),
   tags: Joi.array().items(Joi.string().max(50)).max(20).optional(),
   details: Joi.object().optional(),
   sort_order: Joi.number().integer().min(0).optional(),
@@ -577,6 +578,11 @@ async function bootstrapOwnerSeat(businessUserId, actorId) {
   } catch (err) {
     logger.error('Owner seat bootstrap failed', { businessUserId, error: err.message || err });
   }
+}
+
+/** What the address check proved of a location: nothing while its house number, or all but its town, is unknown. */
+function provedTier(verdict) {
+  return verdict.decision.status === 'ok' && !(verdict.decision.reasons || []).includes('HOUSE_NUMBER_NOT_FOUND') ? 'bl1_deliverable' : 'bl0_none';
 }
 
 // The create wizard saves its address without coordinates. Looking the address up once gives the location its time
@@ -871,7 +877,11 @@ router.post('/', verifyToken, validate(createBusinessSchema), async (req, res) =
  * Used by the refactored creation wizard.
  */
 const createBusinessFullSchema = Joi.object({
-  username: Joi.string().min(3).max(40).regex(/^[a-z0-9_]+$/).required(),
+  // The account's column holds 30. A longer one (an app builds it from the business's name) is cut, and ends in a mark of
+  // the whole so two long names stay two and the same one is the same again.
+  username: Joi.string().min(3).max(40).regex(/^[a-z0-9_]+$/).required()
+    .custom((name) => (name.length <= 30 ? name
+      : `${name.slice(0, 23).replace(/_+$/, '')}_${createHash('sha256').update(name).digest('hex').slice(0, 6)}`)),
   name: Joi.string().min(1).max(100).required(),
   email: Joi.string().email().required(),
   business_type: Joi.string().valid(...Array.from(ENTITY_TYPES)).optional(),
@@ -1593,6 +1603,7 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
     const can = (permission) => access.isOwner || (access.permissions || []).includes(permission);
     const commerce = await require('../services/businessCommerce/orders').dashboardKeys(businessId, {
       orders: can('orders.manage'),
+      bookings: can('bookings.manage'),
       settings: { manage: can('catalog.manage'), money: can('finance.manage'), pause: can('orders.manage') },
     }).catch((err) => {
       logger.warn('Business dashboard: ordering keys unread', { businessId, error: err.message });
@@ -2079,7 +2090,7 @@ router.post('/:businessId/locations', verifyToken, validate(createLocationSchema
       decision_reasons: verdict.decision.reasons || [],
       capabilities: verdict.decision.allowed_capabilities || { map_pin: false, show_in_nearby: false, receive_mail: true, enable_payouts: false },
       required_verification: verdict.decision.required_verification || [],
-      location_verification_tier: status === 'ok' ? 'bl1_deliverable' : 'bl0_none',
+      location_verification_tier: provedTier(verdict),
       service_area: body.service_area || null,
       show_exact_location: body.show_exact_location === true,
     };
@@ -2089,16 +2100,16 @@ router.post('/:businessId/locations', verifyToken, validate(createLocationSchema
     let resolvedAccuracy = body.geocode_accuracy || 'address';
     if (verdict.coordinates) {
       locationData.location = formatLocationForDB(verdict.coordinates.lat, verdict.coordinates.lng);
-      resolvedProvider = verdict.validation_provider || 'google_validation';
-      resolvedAccuracy = verdict.geocode_accuracy || 'rooftop';
+      resolvedProvider = verdict.validation_provider || 'mapbox';
+      resolvedAccuracy = verdict.geocode_accuracy || 'address';
     } else if (body.latitude != null && body.longitude != null) {
       locationData.location = formatLocationForDB(body.latitude, body.longitude);
     } else {
-      const geo = await geocodeAddress(body.address, body.city, body.state, body.zipcode, body.country);
+      const geo = verdict.town_coordinates ? null : pointOf(await geocodeAddress(body.address, body.city, body.state, body.zipcode, body.country));
       if (geo) {
         locationData.location = formatLocationForDB(geo.latitude, geo.longitude);
         resolvedProvider = 'mapbox';
-        resolvedAccuracy = 'address';
+        resolvedAccuracy = geo.granularity || 'address';
         logger.info('Server-side geocoding succeeded for new location', { businessId, lat: geo.latitude, lon: geo.longitude });
       } else {
         logger.warn('Geocoding returned no result — location will be invisible in map discovery', { businessId, address: body.address, city: body.city });
@@ -2107,7 +2118,8 @@ router.post('/:businessId/locations', verifyToken, validate(createLocationSchema
 
     // Hours are read in the location's own time zone (Discover's open state, the apps' profile).
     const coords = parsePostGISPoint(locationData.location);
-    locationData.timezone = timezoneFromCoordinates(coords?.latitude, coords?.longitude, validTimezone(body.timezone));
+    const town = verdict.town_coordinates;
+    locationData.timezone = timezoneFromCoordinates(coords?.latitude ?? town?.lat, coords?.longitude ?? town?.lng, validTimezone(body.timezone));
 
     // Geocode provenance
     locationData.geocode_provider = resolvedProvider;
@@ -2264,7 +2276,7 @@ router.patch('/:businessId/locations/:locationId', verifyToken, validate(updateL
       // What was proved about the old address says nothing about the new one.
       updateData.address_id = verdict.canonical_address_id || null;
       updateData.address_hash = computeAddressHash(full.address, full.address2, full.city, full.state, full.zipcode, country);
-      updateData.location_verification_tier = verdict.decision.status === 'ok' ? 'bl1_deliverable' : 'bl0_none';
+      updateData.location_verification_tier = provedTier(verdict);
       updateData.verified_at = null;
     }
     if (newType) {
@@ -2294,9 +2306,14 @@ router.patch('/:businessId/locations/:locationId', verifyToken, validate(updateL
     // A place that moved and wasn't found by the check is looked up; one that has no point yet gets one when its address
     // is sent again as it is.
     if (!moved && (elsewhere || !existingLoc.location) && ['address', 'city', 'state', 'zipcode'].some((f) => body[f])) {
-      moved = await geocodeAddress(full.address, full.city, full.state, full.zipcode, country);
+      moved = verdict?.town_coordinates ? null : pointOf(await geocodeAddress(full.address, full.city, full.state, full.zipcode, country));
     }
     let locationChanging = false;
+    // Only its town was found: where the old address was says nothing about the new one, so it has no point for now.
+    const pointless = !moved && elsewhere && Boolean(existingLoc.location);
+    if (pointless) {
+      Object.assign(updateData, { location: null, display_location: null, geocode_accuracy: verdict?.geocode_accuracy || null });
+    }
     if (moved) {
       const block = elsewhere ? { blocked: false } : shouldBlockCoordinateOverwrite(existingLoc, { geocode_mode: 'permanent' }, 'PATCH /api/businesses/:id/locations/:locationId');
       if (block.blocked) {
@@ -2312,7 +2329,7 @@ router.patch('/:businessId/locations/:locationId', verifyToken, validate(updateL
         updateData.geocode_created_at = new Date().toISOString();
       }
     }
-    const point = locationChanging ? moved : parsePostGISPoint(existingLoc.location);
+    const point = locationChanging ? moved : pointless ? null : parsePostGISPoint(existingLoc.location);
 
     // The nearby point a place with a hidden address is found at: a new one only when it moved or has none, since
     // several points around one home would give the home away.
@@ -2400,7 +2417,12 @@ router.delete('/:businessId/locations/:locationId', verifyToken, async (req, res
       logger.error('Post-location-delete completeness calculation failed', { businessId, error: err.message });
     });
     await writeAuditLog(businessId, userId, 'delete_location', 'BusinessLocation', locationId, { label: removed.label });
-    res.json({ message: 'Location deleted' });
+    // What was sold only there is sold nowhere now: the owner is told, and chooses. The location is gone either way.
+    const unsold = await soldAt.leftWithout(businessId, locationId).catch((err) => {
+      logger.warn('Items of a deleted location unread', { businessId, error: err.message });
+      return 0;
+    });
+    res.json({ message: 'Location deleted', items_sold_nowhere: unsold });
   } catch (err) {
     logger.error('Delete location error', { error: err.message });
     res.status(500).json({ error: 'Failed to delete location' });
@@ -2969,7 +2991,7 @@ router.post('/:businessId/catalog/items', verifyToken, validate(createCatalogIte
     }
     const pricesProblem = catalogItems.priceProblem(req.body);
     if (pricesProblem) return res.status(400).json({ error: pricesProblem, code: 'VALIDATION', field: 'price_max_cents' });
-    const orderingProblem = storefrontPage.checkItem(req.body);
+    const orderingProblem = storefrontPage.checkItem(req.body) || await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
     if (orderingProblem) return res.status(400).json(orderingProblem);
 
     const { client_request_id: requestId, ...sent } = req.body;
@@ -3104,6 +3126,8 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
       const orderingProblem = storefrontPage.checkItem(req.body, stored);
       if (orderingProblem) return res.status(400).json(orderingProblem);
     }
+    const placesProblem = await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
+    if (placesProblem) return res.status(400).json(placesProblem);
 
     const { data: item, error } = await supabaseAdmin
       .from('BusinessCatalogItem')
@@ -3246,7 +3270,8 @@ router.post('/:businessId/catalog/items/reorder', verifyToken, validate(catalogI
 
 /**
  * POST /:businessId/catalog/items/bulk — one change to many items, all or none.
- * Body: { item_ids, and any of status, category_id (null: none), is_featured, price_percent (with price_round_cents) }.
+ * Body: { item_ids, and any of status, category_id (null: none), is_featured, price_percent (with price_round_cents),
+ * available_at_location_ids (empty: every location) }.
  * Archiving needs catalog.manage, as archiving one does.
  */
 router.post('/:businessId/catalog/items/bulk', verifyToken, validate(catalogItems.bulkSchema), async (req, res) => {
@@ -3258,6 +3283,8 @@ router.post('/:businessId/catalog/items/bulk', verifyToken, validate(catalogItem
       return res.status(403).json({ error: 'No permission to edit catalog' });
     }
 
+    const placesProblem = await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
+    if (placesProblem) return res.status(400).json(placesProblem);
     const result = await catalogItems.changeItems(businessId, req.body);
     const { item_ids: _ids, ...changes } = req.body;
     await writeAuditLog(businessId, userId, 'bulk_update_catalog', 'BusinessCatalogItem', null, { count: result.updated, changes });

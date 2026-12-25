@@ -47,20 +47,24 @@ final class ReinventedHomePrompt {
 
     /// While Pulse is in front: asks 8 seconds after the new post was shown or later, with nothing open over it, no
     /// finger on the screen and a quiet second (founder, 2026-12-21: it used to come over the post just made). Pulse left
-    /// before that ends this; coming back starts it again.
-    func askWhenQuiet() async {
+    /// before that ends this; coming back starts it again. `sceneID` is Pulse's window (`\.appSceneID`): with two, the
+    /// one in use asks, and once for both.
+    func askWhenQuiet(in sceneID: String?) async {
         guard let user, defaults.bool(forKey: Self.waits(user)) else { return }
         var quiet = 0
         while !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(250))
+            // Asked in the other window meanwhile.
+            guard defaults.bool(forKey: Self.waits(user)) else { return }
             // Set since the server offered it: nothing to ask any more.
             if RootTabOrder.knownHome(defaults: defaults) { return defaults.removeObject(forKey: Self.waits(user)) }
-            guard isDue, ReinventedFront.isClear, !ReinventedFront.isTouched else {
+            guard isDue, !isPresented, AppScenes.shared.takesLinks(in: sceneID),
+                  ReinventedFront.isClear(in: sceneID), !ReinventedFront.isTouched(in: sceneID) else {
                 quiet = 0
                 continue
             }
             quiet += 1
-            if quiet >= 4, await ask() {
+            if quiet >= 4, await ask(in: sceneID) {
                 defaults.set(true, forKey: Self.shown(user))
                 defaults.removeObject(forKey: Self.waits(user))
                 return
@@ -79,11 +83,11 @@ final class ReinventedHomePrompt {
     }
 
     /// Whether the question really came up: something else opening at that moment can keep it away.
-    private func ask() async -> Bool {
+    private func ask(in sceneID: String?) async -> Bool {
         answered = false
         isPresented = true
         try? await Task.sleep(for: .milliseconds(700))
-        if answered || (isPresented && !ReinventedFront.isClear) { return true }
+        if answered || (isPresented && !ReinventedFront.isClear(in: sceneID)) { return true }
         isPresented = false
         return false
     }
@@ -110,10 +114,11 @@ final class ReinventedHomePrompt {
 /// The offer over the signed-in tabs: "Set my Home" or "Not now".
 struct ReinventedHomePromptModifier: ViewModifier {
     @State private var prompt = ReinventedHomePrompt.shared
+    @Environment(\.appSceneID) private var sceneID
     let onSetHome: () -> Void
 
     func body(content: Content) -> some View {
-        content.alert(ReinventedHomePrompt.words, isPresented: $prompt.isPresented) {
+        content.alert(ReinventedHomePrompt.words, isPresented: AppScenes.shared.oneWindow($prompt.isPresented, "pulse.home", in: sceneID)) {
             Button("Set my Home") {
                 prompt.answer()
                 onSetHome()

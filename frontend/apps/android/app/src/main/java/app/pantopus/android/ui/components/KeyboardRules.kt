@@ -13,6 +13,11 @@ import androidx.compose.ui.focus.requestFocus
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toComposeRect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
@@ -353,6 +358,19 @@ private class FirstTapClosesKeyboardNode :
 
     override fun onCancelPointerInput() = Unit
 }
+
+/**
+ * A hardware keyboard's Enter runs [action] when the key comes back up, and both halves of the press stop
+ * here. A field acts on Enter's key-down; once that moved focus (signing in clears it), the key-up landed on
+ * the next focused control, so signing in also opened "Not you?"'s "Remove this account" dialog. The soft
+ * keyboard's Next / Go still arrive as `KeyboardActions`.
+ */
+fun Modifier.onHardwareEnter(action: () -> Unit): Modifier =
+    onPreviewKeyEvent { event ->
+        if (event.key != Key.Enter && event.key != Key.NumPadEnter) return@onPreviewKeyEvent false
+        if (event.type == KeyEventType.KeyUp) action()
+        true
+    }
 
 /** The text box that has focus in this window's content, in root coordinates; null when none has. */
 private fun View.focusedTextBox(): Rect? {

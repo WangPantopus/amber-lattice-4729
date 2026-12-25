@@ -91,6 +91,7 @@ export default function UnlistedView() {
             Your address
           </label>
           <input
+            autoCorrect="off"
             id="unlisted-address"
             value={address}
             onChange={(e) => setAddress(e.target.value)}

@@ -16,11 +16,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,8 +32,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -79,12 +84,16 @@ fun PantopusTextField(
     fieldTestTag: String? = null,
     containerColor: Color = PantopusColors.appSurface,
     keyboardOptions: KeyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
     enabled: Boolean = true,
     minLines: Int = 1,
+    /** A field opened to change what is in it: the cursor starts after the words, not before them. */
+    cursorAtEnd: Boolean = false,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
     val border = borderColor(state, isFocused)
+    val (typed, onType) = rememberTyped(value, cursorAtEnd, onValueChange)
 
     Column(
         modifier =
@@ -142,8 +151,8 @@ fun PantopusTextField(
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
             BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
+                value = typed,
+                onValueChange = onType,
                 enabled = enabled,
                 textStyle = PantopusTextStyle.body.copy(color = PantopusColors.appText),
                 cursorBrush = SolidColor(PantopusColors.primary600),
@@ -153,6 +162,7 @@ fun PantopusTextField(
                 visualTransformation =
                     if (isSecure) PasswordVisualTransformation() else VisualTransformation.None,
                 keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
                 // Test tag must land directly on BasicTextField — that's the
                 // node that owns the editable's RequestFocus / SetText
                 // semantic actions. Putting it on the outer wrapper meant
@@ -231,5 +241,22 @@ private fun PantopusTextFieldPreview() {
             onValueChange = {},
             state = PantopusFieldState.Error("Please enter a valid email address"),
         )
+    }
+}
+
+/** The field's words and cursor, kept as BasicTextField keeps a plain String, with a say in where the cursor starts. */
+@Composable
+internal fun rememberTyped(
+    value: String,
+    cursorAtEnd: Boolean,
+    onValueChange: (String) -> Unit,
+): Pair<TextFieldValue, (TextFieldValue) -> Unit> {
+    var held by remember { mutableStateOf(TextFieldValue(value, TextRange(if (cursorAtEnd) value.length else 0))) }
+    var last by remember(value) { mutableStateOf(value) }
+    return held.copy(text = value) to { typed ->
+        held = typed
+        val changed = typed.text != last
+        last = typed.text
+        if (changed) onValueChange(typed.text)
     }
 }

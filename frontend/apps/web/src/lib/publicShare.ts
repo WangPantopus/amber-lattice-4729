@@ -6,6 +6,7 @@ import type { CardEnvelope, CardJourneyGoal, CardSheetList, HolidayCards, SheetK
 import { ANDROID_PLAY_STORE_URL, API_BASE_URL, APP_NAME, IOS_APP_STORE_APP_ID, IOS_APP_STORE_URL, chosenUsername } from '@pantopus/utils';
 import { occasionWords } from '@/components/mailbox/cards/cardOccasions';
 import { launchFeatures } from '@/lib/featureFlags';
+import { publicReadLimit } from '@/lib/publicReadLimit';
 
 export type { CardSheetList, SheetKind, SheetLater } from '@pantopus/api';
 
@@ -32,11 +33,13 @@ export async function fetchPublicJson<T>(
   try {
     const response = await fetch(`${API_BASE}${path}`, options.noStore ? {
       cache: 'no-store',
+      signal: publicReadLimit(),
       headers: {
         Accept: 'application/json',
       },
     } : {
       next: { revalidate: 60 },
+      signal: publicReadLimit(),
       headers: {
         Accept: 'application/json',
       },
@@ -431,9 +434,8 @@ export type PublicPlanAnswer = {
 };
 
 export type PublicPlanForGuest = {
-  place: { name: string; address: string | null; latitude: number | null; longitude: number | null; link?: string | null };
+  place: { name: string; address: string | null; link?: string | null };
   guest_note: string | null;
-  going: string[];
   /** The bring list (H2), while the host has it on. */
   bring: PublicPlanBring | null;
   changed: 'time' | 'place' | 'both' | null;
@@ -441,6 +443,20 @@ export type PublicPlanForGuest = {
   chip_in?: PublicPlanChipIn | null;
   /** The gift exchange (the extras): whom this guest drew is in their own page only. */
   gift?: PublicPlanGift | null;
+  /** The plan changed and this guest hasn't answered since (`plan_messages`). Every word is the server's. */
+  still_coming?: PublicPlanStillComing | null;
+};
+
+export type PublicPlanStillComing = {
+  title: string;
+  line: string;
+  place: { name: string; address: string | null } | null;
+  group_line: string | null;
+  /** "Mill Café is holding a table.", for the plan's own place and time only. */
+  table_line?: string | null;
+  yes: string;
+  no: string;
+  after_no: string | null;
 };
 
 export type PublicPlanGift = plans.Gift;

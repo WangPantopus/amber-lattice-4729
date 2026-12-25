@@ -170,6 +170,51 @@ data class ConfirmClaimMemberResponse(
     val message: String? = null,
 )
 
+/**
+ * `GET /api/homes/:id/moved-out-reports` — "This person moved out", as the viewer sees it on Members. Who reported is
+ * never sent.
+ */
+@JsonClass(generateAdapter = true)
+data class MovedOutReportsDto(
+    /** An open report about the viewer. */
+    @Json(name = "about_you") val aboutYou: MovedOutAboutYouDto? = null,
+    /** User ids the viewer reported, still with Pantopus. */
+    val reported: List<String> = emptyList(),
+    /** User ids the viewer could report now. */
+    @Json(name = "can_report") val canReport: List<String> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class MovedOutAboutYouDto(
+    val id: String,
+    /** They already said they still live here. */
+    val answered: Boolean = false,
+)
+
+/** Body of `POST /api/homes/:id/moved-out-reports`. */
+@JsonClass(generateAdapter = true)
+data class MovedOutReportRequest(
+    @Json(name = "target_user_id") val targetUserId: String,
+)
+
+/** `{ reported: true }`. */
+@JsonClass(generateAdapter = true)
+data class MovedOutReportResponse(
+    val reported: Boolean = false,
+)
+
+/** Body of `POST …/moved-out-reports/:reportId/still-here`; the apps send no note. */
+@JsonClass(generateAdapter = true)
+data class MovedOutAnswerRequest(
+    val note: String? = null,
+)
+
+/** `{ answered: true }`. */
+@JsonClass(generateAdapter = true)
+data class MovedOutAnswerResponse(
+    val answered: Boolean = false,
+)
+
 /** Joined `User` record on a household-access request row. */
 @JsonClass(generateAdapter = true)
 data class HouseholdAccessRequesterDto(

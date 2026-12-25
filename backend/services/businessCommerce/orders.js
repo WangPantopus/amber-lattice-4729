@@ -314,10 +314,31 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     // buyer (the key is absent otherwise); and what is left for a card to pay.
     ...(loyaltyKey ? { loyalty: loyaltyKey } : {}),
     ...(priced.giftCard !== undefined ? { gift_card: tender.tenderPreview(priced.giftCard) } : {}),
+    ...(await suggestedKeys(ctx, body, { viewer, mode, priced, pickupTotal })),
     amount_due_cents: priced.dueCents, amount_due_text: shared.money(priced.dueCents),
     payment_required: mode === 'prepaid' && priced.dueCents > 0,
     fee_note: 'No fee is added.',
     warnings: warnings.map((w) => ({ code: w.code, message: w.message, ...(w.details ? { details: w.details } : {}) })),
+  };
+}
+
+/** "Ginger bowl" inside a sentence: "ginger bowl"; a name with other capitals stays as it is ("BLT", "Turkey Club"). */
+const inSentence = (name) => (/[A-Z]/.test(name.slice(1)) ? name : name.charAt(0).toLowerCase() + name.slice(1));
+
+/**
+ * For a bag that came from Pantopus's own suggestion (`way_in: "assistant"`, 14-ordering-contract.md, section 5): until when it
+ * can be canceled, and whether its price changed since it was shown (`seen_total_cents`: the things and their tax, without tip,
+ * coupon or reward). None of it for anyone else, nor with the switch off.
+ */
+async function suggestedKeys(ctx, body, { viewer, mode, priced, pickupTotal }) {
+  if (body.way_in !== 'assistant' || !(await require('../ideas/orders').ordersOn(viewer))) return {};
+  const seen = Number.isSafeInteger(body.seen_total_cents) && body.seen_total_cents > 0 ? body.seen_total_cents : null;
+  const what = priced.lines.length === 1 ? inSentence(priced.lines[0].name) : 'order';
+  return {
+    changed: seen !== null && seen !== pickupTotal
+      ? { title: `Your ${what} is ${shared.money(pickupTotal)} now`, line: `It was ${shared.money(seen)} when we found it.` } : null,
+    cancel_line: mode === 'prepaid' && ctx.settings.auto_accept_prepaid
+      ? `${ctx.business.name} accepts card orders right away, so you can't cancel after you pay.` : 'You can cancel until they accept.',
   };
 }
 
@@ -414,7 +435,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   const giftCardsOn = await require('./giftCards').enabledFor(viewer.id ? viewer : null);
   const answer = async (order, status, sheet = null) => {
     const fresh = (await readOrder(order.id)) || order;
-    const [view] = await views.buyerViews([fresh], { giftCards: giftCardsOn });
+    const [view] = await views.buyerViews([fresh], { giftCards: giftCardsOn, viewerId: viewer.id });
     return { status, body: { order: view, payment: sheet ? await payments.sheet(sheet.payment, sheet.clientSecret) : null, guest_receipt_token: token } };
   };
 
@@ -978,13 +999,74 @@ async function cancelRefunded(order) {
 
 /**
  * The business refunds a card order (wire contract 5.4): all of it, or a part. Delegates to the money engine
- * (businessMoney/refunds), whose rules and refusals are its own. Answers { order, refund }.
+ * (businessMoney/refunds), whose rules and refusals are its own. `askId`: the customer's request it answers, when it starts
+ * from one. `expectedRefundedCents`: what the order's page showed as refunded (`refunded_cents`, a gift card's part included),
+ * so that a new refund never comes on top of one that person hasn't seen. Answers { order, refund }.
  */
-async function refund(order, { amountCents = null, reason = null, note = null, clientRequestId, actorId, giftCards = false }) {
-  if (!UUID.test(String(clientRequestId || ''))) throw invalid('client_request_id', 'This refund could not be started. Reload and try again.');
+async function refund(order, { askId = null, ...asked }) {
+  if (!UUID.test(String(asked.clientRequestId || ''))) throw invalid('client_request_id', 'This refund could not be started. Reload and try again.');
+  const seen = asked.expectedRefundedCents ?? null;
+  if (seen !== null && !(Number.isSafeInteger(seen) && seen >= 0)) throw invalid('expected_refunded_cents', 'This refund could not be started. Reload and try again.');
+  if (!askId) return refundOnce(order, asked);
+  // Started from what the customer asked for (orderHelp.js): only while they still ask for it.
+  const key = String(asked.clientRequestId).toLowerCase();
+  const help = require('./orderHelp');
+  await help.startRefund(order, { askId: String(askId), key, actorId: asked.actorId, cents: Number.isSafeInteger(asked.amountCents) ? asked.amountCents : null });
+  try {
+    const done = await refundOnce(order, asked);
+    await require('./orderEvents').helpChanged(done.order).catch(() => null);
+    return done;
+  } catch (err) {
+    // A refusal: nothing went back. After anything else it may have, and the money itself says so.
+    if (err?.statusCode && err.statusCode < 500) await help.stopRefund(order, key);
+    throw err;
+  }
+}
+
+const JUST_NOW_MS = 10 * 60 * 1000;
+
+/**
+ * What was refunded on this order since somebody's page showed `expected` cents: { cents, text, by, line }, or null when nothing more
+ * was, or it can't be read. `by`: "You" or a first name, only where all of it is one person's on the shop's team and the reader may see
+ * who is on it. Never somebody at Pantopus.
+ */
+async function refundedSince(order, { expected, readerId }) {
+  try {
+    const [payment, back] = await Promise.all([order.payment_id ? payments.readPayment(order.payment_id) : null, tender.refundedOf([order])]);
+    const cents = (payment?.refunded_amount || 0) + (back.get(order.id) || 0) - expected;
+    if (!(cents > 0)) return null;
+    const none = { data: [] };
+    const [card, gift] = await Promise.all([
+      payment ? supabaseAdmin.from('PaymentRefundRequest').select('actor_id, actor_mode, amount_cents, created_at').eq('payment_id', payment.id).eq('operation', 'refund').eq('status', 'succeeded') : none,
+      order.gift_card_id ? supabaseAdmin.from('BusinessGiftCardLedger').select('actor_id:actor_user_id, amount_cents, created_at').eq('order_id', order.id).eq('entry_kind', 'refund_credit') : none,
+    ]);
+    if (card.error || gift.error) throw new Error((card.error || gift.error).message);
+    // The newest ones that together make that much. Anything else, like a refund made at Stripe, is nobody's.
+    const newest = [...card.data.map((row) => (row.actor_mode === 'policy' ? row : { ...row, actor_id: null })), ...gift.data].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    let sum = 0;
+    const since = newest.filter((row) => { const more = sum < cents; if (more) sum += row.amount_cents; return more; });
+    const actor = sum === cents && since.every((row) => row.actor_id && row.actor_id === since[0].actor_id) ? String(since[0].actor_id) : null;
+    let by = null;
+    if (actor === String(readerId)) by = 'You';
+    else if (actor) {
+      const may = await require('../../utils/businessPermissions').checkBusinessPermission(order.business_user_id, readerId, 'team.view').catch(() => null);
+      const first = may?.hasAccess === true ? (await shared.personNames([actor])).get(actor)?.first : null;
+      // Its word for a name it doesn't have.
+      by = first && first !== 'Customer' ? first : null;
+    }
+    const text = shared.money(cents);
+    const when = since.length && Date.now() - Date.parse(since[0].created_at) < JUST_NOW_MS ? 'a moment ago' : 'since you opened this order';
+    return { cents, text, by, line: `${by ? `${by} refunded ${text}` : `${text} was refunded`} ${when}.` };
+  } catch (err) {
+    logger.warn('businessCommerce.refunded_since_unread', { orderId: order.id, error: err.message });
+    return null;
+  }
+}
+
+async function refundOnce(order, { amountCents = null, reason = null, note = null, clientRequestId, actorId, giftCards = false, expectedRefundedCents = null }) {
   // Paid in part or in full with a gift card, and accepted (until then the gift card's money is only held).
   if (order.payment_mode === 'prepaid' && order.accepted_at && order.gift_card_id && order.gift_card_applied_cents > 0) {
-    return refundWithGiftCard(order, { amountCents, reason, note, clientRequestId, actorId, giftCards });
+    return refundWithGiftCard(order, { amountCents, reason, note, clientRequestId, actorId, giftCards, expectedRefundedCents });
   }
   const payment = order.payment_mode === 'prepaid' ? await payments.readPayment(order.payment_id) : null;
   if (!payment || !payments.wasTaken(payment.payment_status)) {
@@ -995,7 +1077,7 @@ async function refund(order, { amountCents = null, reason = null, note = null, c
   const result = await require('../businessMoney/refunds').refundBusinessPayment({
     businessId: order.business_user_id, paymentId: payment.id, amountCents: amountCents ?? null,
     reason: ['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer',
-    note, clientRequestId, actorId,
+    note, clientRequestId, actorId, expectedRefundedCents,
   });
   const after = result.payment;
   const amount = result.refund?.amountCents ?? amountCents ?? payment.amount_total - (payment.refunded_amount || 0);
@@ -1029,7 +1111,7 @@ function refundSplitRefusal({ giftLeft, cardLeft, cardPart, refundable }) {
  * refunded is asked before anything goes back on the gift card, and each part is keyed by the request, so trying again
  * finishes the same refund and never makes a second one. `giftCards`: whether the caller may read gift-card keys.
  */
-async function refundWithGiftCard(order, { amountCents, reason, note, clientRequestId, actorId, giftCards }) {
+async function refundWithGiftCard(order, { amountCents, reason, note, clientRequestId, actorId, giftCards, expectedRefundedCents = null }) {
   const refunds = require('../businessMoney/refunds');
   const all = amountCents === null || amountCents === undefined;
   if (!all && !(Number.isSafeInteger(amountCents) && amountCents > 0)) throw invalid('amount_cents', 'Enter the amount to refund.');
@@ -1068,6 +1150,14 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
     // "all" only when the gift card had all it could take back.
     ? cardPart !== 0 || (all && giftLeft > 0)
     : earlier.data.idempotency_key !== splitKey)) throw reusedRefund();
+  // What was refunded when they looked, for a refund that isn't known yet, or whose card part never started: that much, and
+  // its own gift card part, is all that may have gone back.
+  const started = earlier.data ? earlier.data.amount_cents : 0;
+  if (expectedRefundedCents !== null && !prior.data && earlier.data?.idempotency_key !== giftKey
+    && (payment?.refunded_amount || 0) + giftBack !== expectedRefundedCents + started) {
+    throw fail(409, 'REFUND_STATE_CHANGED', started > 0 ? `${shared.money(started)} went back to the gift card. More was refunded on this order since, so nothing went to the card. Look at the order again.`
+      : 'More was refunded on this order since you opened it. Check what was refunded and try again.', { partly: started > 0 });
+  }
   if (!all && cardPart > cardLeft && !prior.data) {
     throw fail(422, 'VALIDATION', giftLeft + cardLeft > 0 ? `You can refund up to ${shared.money(giftLeft + cardLeft)} on this order.`
       : 'There is nothing left to refund on this order.', { field: 'amount_cents' });
@@ -1102,13 +1192,13 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
       result = await refunds.refundBusinessPayment({
         businessId: order.business_user_id, paymentId: payment.id, amountCents: cardAmount,
         reason: ['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer',
-        note, clientRequestId, actorId,
+        note, clientRequestId, actorId, expectedRefundedCents: expectedRefundedCents === null ? null : payment.refunded_amount || 0,
       });
     } catch (err) {
       // It was refundable a moment ago (a payout, a dispute or another refund came in between): the business is told
       // what did go back, never only that the refund was refused.
       if (giftPart > 0 && err?.statusCode && err.statusCode < 500) {
-        throw fail(err.statusCode, err.code || 'NOT_REFUNDABLE', `${shared.money(giftPart)} went back to the gift card. The rest, on the card: ${err.message}`, err.field ? { field: err.field } : {});
+        throw fail(err.statusCode, err.code || 'NOT_REFUNDABLE', `${shared.money(giftPart)} went back to the gift card. The rest, on the card: ${err.message}`, { partly: true, ...(err.field ? { field: err.field } : {}) });
       }
       throw err;
     }
@@ -1176,6 +1266,8 @@ const QUEUE_FILTERS = {
   // Orders for a pickup time still to come, soonest first (they are also under placed and in_progress, as before).
   scheduled: ['placed', 'accepted'],
 };
+// `refund_asks`, beside these: the orders somebody asked their money back for, all at once and no more than this.
+const MOST_ASKING = 100;
 
 // A cursor's time goes into a filter as text, so it is taken only in the one form the database writes: digits, and
 // nothing a filter could read as its own (no quotes, commas or brackets, which Date.parse alone lets through).
@@ -1223,20 +1315,37 @@ async function queueCounts(businessUserId) {
   return { placed: placed.count || 0, in_progress: progress.count || 0, ready: ready.count || 0, scheduled: scheduled.error ? 0 : scheduled.count || 0 };
 }
 
+/** The refund requests that wait at this business: [{ request, order }], the first to end first. Says so in the log when it can't be read. */
+async function askingAt(businessUserId) {
+  try {
+    return (await require('./orderHelp').waitingAt([businessUserId])).get(businessUserId) || [];
+  } catch (err) {
+    logger.warn('order_help.count_unread', { businessUserId, error: err.message });
+    throw err;
+  }
+}
+
 /** The business's queue (addendum O7). `perms`: { manage, refund, finance, settings: { manage, money, pause } }. */
 async function listForBusiness(businessUserId, { status = 'active', cursor = null, limit = null } = {}, perms = {}, { giftCards = false } = {}) {
-  const statuses = QUEUE_FILTERS[status];
+  const asking = status === 'refund_asks';
+  if (asking && !perms.refund) throw fail(403, 'FORBIDDEN', "You don't have permission to refund orders.");
+  const statuses = asking ? [] : QUEUE_FILTERS[status];
   if (!statuses) throw invalid('status', 'Choose which orders to show.');
   const history = status === 'completed';
   const scheduled = status === 'scheduled';
   // Only orders that reached the business: an unpaid checkout that ran out of time was never one.
   let query = supabaseAdmin.from('BusinessOrder').select('*').eq('business_user_id', businessUserId).in('status', statuses).not('placed_at', 'is', null);
   if (scheduled) query = query.gt('scheduled_for_at', new Date().toISOString());
-  const [found, counts, read] = await Promise.all([
-    page(query, { column: scheduled ? 'scheduled_for_at' : history ? 'closed_at' : 'placed_at', ascending: !history, cursor, limit: limitOf(limit, 50, 100) }),
+  const [listed, counts, asked, read] = await Promise.all([
+    asking ? null : page(query, { column: scheduled ? 'scheduled_for_at' : history ? 'closed_at' : 'placed_at', ascending: !history, cursor, limit: limitOf(limit, 50, 100) }),
     queueCounts(businessUserId),
+    // Whose refund request waits, the first to end first (orderHelp.js), for staff who may refund. Unread, only its count is missing.
+    perms.refund ? askingAt(businessUserId).catch(() => null) : null,
     settingsOf.read(businessUserId),
   ]);
+  if (asking && !asked) throw unavailable();
+  if (asked) counts.refund_asks = asked.length;
+  const found = listed || { rows: asked.map(({ order }) => order).slice(0, MOST_ASKING), next_cursor: null };
   const { rows } = found;
   return {
     orders: await views.businessViews(businessUserId, rows, { perms, payoutReady: read.payoutReady, giftCards }),
@@ -1271,7 +1380,7 @@ async function listMine(userId, { status = 'all', cursor = null, limit = null } 
     supabaseAdmin.from('BusinessOrder').select('id', { count: 'exact', head: true }).eq('customer_user_id', userId).in('status', views.OPEN),
   ]);
   if (active.error) throw unavailable();
-  return { orders: await views.buyerViews(found.rows, { withReview: true, giftCards }), next_cursor: found.next_cursor, active_count: active.count || 0 };
+  return { orders: await views.buyerViews(found.rows, { withReview: true, giftCards, viewerId: userId }), next_cursor: found.next_cursor, active_count: active.count || 0 };
 }
 
 /** The order a buyer may open: their account's, or the one their guest receipt token opens. Null otherwise. */
@@ -1289,8 +1398,8 @@ async function orderOfReceipt(guestToken) {
   return found?.row || null;
 }
 
-async function viewForBuyer(order, { giftCards = false } = {}) {
-  const [view] = await views.buyerViews([order], { withReview: true, giftCards });
+async function viewForBuyer(order, { giftCards = false, viewerId = null } = {}) {
+  const [view] = await views.buyerViews([order], { withReview: true, giftCards, viewerId });
   return view;
 }
 
@@ -1315,6 +1424,19 @@ async function dashboardKeys(businessUserId, perms = {}) {
   const read = await settingsOf.read(businessUserId);
   const out = { commerce_settings: settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings || {} }) };
   if (perms.orders) out.pending_orders_count = await events.pendingCount(businessUserId);
+  // "1 refund asked for", for staff who may refund (orderHelp.js); nothing while none is.
+  if (perms.orders && perms.settings?.money) {
+    const help = require('./orderHelp');
+    const asked = await askingAt(businessUserId).catch(() => []);
+    if (asked.length) out.refund_asks = { count: asked.length, line: help.countWords(asked.length), order_id: asked.length === 1 ? asked[0].order.id : null };
+  }
+  // "A table for 7 on Saturday?", for staff who run orders or bookings (services/tables); nothing while none waits.
+  if (perms.orders || perms.bookings) {
+    const tables = require('../tables');
+    const waiting = await tables.waitingAt([businessUserId]).then((found) => found.get(businessUserId) || [])
+      .catch((err) => { logger.warn('tables.count_unread', { businessUserId, error: err.message }); return []; });
+    if (waiting.length) out.table_requests = { count: waiting.length, line: tables.countWords(waiting), request_id: waiting.length === 1 ? waiting[0].id : null };
+  }
   return out;
 }
 
@@ -1490,5 +1612,5 @@ module.exports = {
   preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, decline, buyerCancel, expire, cancelRefunded, refund,
   quickStockToggle, listForBusiness, viewForBusiness, orderOfBusiness, listMine, orderOfBuyer, orderOfReceipt, viewForBuyer, readOrder,
   dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepScheduledPrep, sweepStale, pickupSlots, context, lowStock,
-  pickupReason, DECLINE_WORDS,
+  pickupReason, DECLINE_WORDS, refundedSince,
 };

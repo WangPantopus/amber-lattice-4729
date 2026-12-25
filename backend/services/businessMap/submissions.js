@@ -48,6 +48,8 @@ const GROUP_LABELS = {
 };
 
 const DUPLICATE_RADIUS_M = 100;
+// All of a downtown block: some have over a thousand listings.
+const DUPLICATE_READ_MOST = 6000;
 
 // Where an approved listing comes from, as its card says it.
 const SOURCE_LABEL = 'Suggested on Pantopus';
@@ -195,6 +197,9 @@ async function getApprovedSubmission(pantopusId) {
 
 const STREET_PARTS = ['number', 'pre', 'name', 'suffix', 'post'];
 
+/** Where an address may have its number last ("Calle Luna 123"), or a road's kilometer ("Carr. 2 Km 14.7"). */
+const inPuertoRico = (state, zip) => state === 'PR' || /^00[679]/.test(zip || '');
+
 /**
  * Whether somebody on Pantopus lives at this street address: however the line is written, with or without a ZIP, and
  * with a unit added to a house's own address. A home in a unit doesn't count against the shop on the ground floor.
@@ -206,7 +211,8 @@ async function isPantopusHome({ street, city, state, zipcode }, record = null) {
   if (zip && await isPantopusHomeAddress(computeAddressHash(street, '', city, state, zip, 'US'))) return true;
   const asked = addressKey.parse(street, '', { state, zip });
   if (!asked) return false;
-  const homes = getSupabaseAdmin().from('Home').select('address, address2').ilike('address', `${escapeIlike(asked.number)} %`);
+  const number = escapeIlike(asked.number.replace(/^KM/, ''));
+  const homes = getSupabaseAdmin().from('Home').select('address, address2').ilike('address', inPuertoRico(state, zip) ? `%${number}%` : `${number} %`);
   const { data, error } = await (zip ? homes.like('zipcode', `${zip}%`) : homes.ilike('city', escapeIlike(city))).limit(500);
   if (error) throw error;
   const written = [asked, record?.address].filter(Boolean);
@@ -246,7 +252,7 @@ async function findDuplicateNearby({ name, lat, lng, addressHash, except = null 
   if (map) {
     const view = catalog.viewOf({ south: lat - dLat, north: lat + dLat, west: lng - dLng, east: lng + dLng });
     if (view) {
-      const { rows } = catalog.rowsInView(map.handle, view, { most: 200 });
+      const { rows } = catalog.rowsInView(map.handle, view, { most: DUPLICATE_READ_MOST });
       for (const { row } of rows) {
         if (row.open_status === 'closed' || row.pantopus_id === except) continue;
         if (!Number.isFinite(row.lat) || !Number.isFinite(row.lng)) continue;
@@ -335,7 +341,9 @@ async function createSubmission({ userId, body }) {
 
   // Reject PO boxes, CMRAs, and addresses without a house number
   const poCheck = detectCMRA_POBox({ address: street });
-  if (poCheck.is_po_box || poCheck.is_cmra || !normalizeStreet(street, zipcode)) {
+  const numbered = normalizeStreet(street, zipcode)
+    || (inPuertoRico(state, zipcode) && ['street', 'kilometer'].includes(addressKey.parse(street, '', { state, zip: zipcode })?.form));
+  if (poCheck.is_po_box || poCheck.is_cmra || !numbered) {
     return {
       status: 422,
       body: {

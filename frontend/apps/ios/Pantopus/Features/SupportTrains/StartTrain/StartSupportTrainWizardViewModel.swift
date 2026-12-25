@@ -117,6 +117,13 @@ public final class StartSupportTrainWizardViewModel: WizardModel {
         )
     }
 
+    /// The train's dates as they stand: the whole schedule while it is being made and, once it is launched, the ones the
+    /// server saved (`savedDateCount`). The ones it skips had already passed where the train is, so they are the first.
+    var trainSlots: [StartSupportTrainSlot] {
+        guard step == .success, let savedDateCount else { return generatedSlots }
+        return generatedSlots.suffix(savedDateCount)
+    }
+
     /// The range is longer than a schedule can be: said, not cut silently (B8).
     public var scheduleTooLong: Bool {
         let days = Calendar.current.dateComponents([.day], from: startDate, to: endDate).day ?? 0
@@ -201,6 +208,7 @@ public final class StartSupportTrainWizardViewModel: WizardModel {
     }
 
     public func selectBeneficiary(_ recipient: MailRecipientDTO) {
+        searchTask?.cancel()
         selectedBeneficiary = recipient
         beneficiaryQuery = displayName(recipient)
         beneficiaryResults = []
@@ -456,8 +464,10 @@ public final class StartSupportTrainWizardViewModel: WizardModel {
         defer { isSearchingBeneficiary = false }
         do {
             let response: MailComposeRecipientsResponse = try await api.request(
-                MailComposeEndpoints.recipients(query: query)
+                MailComposeEndpoints.recipients(query: query, homeId: HomesStoreReads.knownHomeId)
             )
+            // A newer search, or a pick, stopped this one.
+            guard !Task.isCancelled else { return }
             beneficiaryResults = response.recipients
             beneficiarySearchFailed = false
         } catch {

@@ -94,6 +94,47 @@ public enum AIEndpoints {
         Endpoint(method: .get, path: "/api/ai/needs-you")
     }
 
+    // MARK: - The simpler Today and "Taken care of" (`taken_care_of`; autopilot-v2/10-first-part-contract.md)
+
+    /// The phone's own zone, which the server writes times in for someone whose home or place it doesn't know.
+    private static var deviceZone: [String: String] {
+        ["device_time_zone": TimeZone.current.identifier]
+    }
+
+    /// `GET /api/ai/needs-you?view=today` — one thing first, the rest in the server's order. `homeId`: the home Today
+    /// shows, whose later tasks "Coming up at home" has. `opens`: what this app can open; the rest never leads. `kept`: the
+    /// thing the app goes on showing first: `more_line_kept` is about all the others.
+    /// Route `backend/routes/ai.js`.
+    public static func needsYouToday(homeId: String?, opens: [String], kept: String? = nil) -> Endpoint {
+        var query = ["view": "today", "opens": opens.joined(separator: ",")].merging(deviceZone) { mine, _ in mine }
+        if let homeId { query["home_id"] = homeId }
+        if let kept { query["kept"] = kept }
+        return Endpoint(method: .get, path: "/api/ai/needs-you", query: query)
+    }
+
+    /// `GET /api/ai/taken-care-of` — the whole page and the page about each thing. Route `backend/routes/ai.js`.
+    public static func takenCareOf() -> Endpoint {
+        Endpoint(method: .get, path: "/api/ai/taken-care-of", query: deviceZone)
+    }
+
+    /// `GET /api/ai/taken-care-of/earlier?before=` — what was done before today. Route `backend/routes/ai.js`.
+    public static func takenCareOfEarlier(before: String?) -> Endpoint {
+        var query = deviceZone
+        if let before { query["before"] = before }
+        return Endpoint(method: .get, path: "/api/ai/taken-care-of/earlier", query: query)
+    }
+
+    /// `POST /api/ai/taken-care-of/pause` or `/resume` — both answer the whole page, already changed.
+    /// Route `backend/routes/ai.js`.
+    public static func takenCareOf(paused: Bool) -> Endpoint {
+        Endpoint(method: .post, path: "/api/ai/taken-care-of/\(paused ? "pause" : "resume")", query: deviceZone)
+    }
+
+    /// `DELETE /api/ai/follow-ups/:id` — a check-back that hasn't come yet. Route `backend/routes/ai.js`.
+    public static func deleteFollowUp(id: String) -> Endpoint {
+        Endpoint(method: .delete, path: "/api/ai/follow-ups/\(id)")
+    }
+
     // MARK: - What Pantopus does for you (phase 3 contract §18.5)
 
     /// `GET /api/ai/rules` — the person's standing rules with their last 5

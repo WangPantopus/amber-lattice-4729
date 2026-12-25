@@ -19,6 +19,7 @@ import WithdrawModal from "../../../../../../components/wallet/WithdrawModal";
 import WalletTransactionList from "../../../../../../components/wallet/WalletTransactionList";
 import SchedulingConnectPanel from "@/components/scheduling/payments/SchedulingConnectPanel";
 import { launchFeatures, webFeatureFlags } from "@/lib/featureFlags";
+import RefundNote, { REFUND_CAME_BACK } from '@/components/money/RefundNote';
 
 function PaymentSettingsPageContent() {
   const router = useRouter();
@@ -635,8 +636,9 @@ function TransactionHistory() {
                         {tx.created_at
                           ? new Date(tx.created_at).toLocaleDateString()
                           : ""}{" "}
-                        {status ? `· ${String(status).replace(/_/g, " ")}` : ""}
+                        {tx.refund_note ? `· ${REFUND_CAME_BACK.toLowerCase()}` : status ? `· ${String(status).replace(/_/g, " ")}` : ""}
                       </p>
+                      <RefundNote note={tx.refund_note} className="text-xs" />
                     </div>
                     <span
                       className={`ml-auto text-sm font-semibold ${

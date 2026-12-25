@@ -17,6 +17,8 @@ struct StoryTalkSection: View {
     let talk: PulsePostDetailViewModel
     let story: AroundYouStoryCardDTO
     let style: StoryReaderStyle
+    /// The reply box got the keyboard.
+    let onWriting: @MainActor () -> Void
     let onOpenProfile: @MainActor (String) -> Void
     @FocusState private var composerFocused: Bool
     @State private var commentPendingDelete: String?
@@ -32,32 +34,14 @@ struct StoryTalkSection: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("storyTalk")
-        .onChange(of: composerFocused) { _, focused in talk.isComposing = focused }
+        .onChange(of: composerFocused) { _, focused in
+            talk.isComposing = focused
+            if focused { onWriting() }
+        }
         .task { await giveKeyboardBack() }
-        .confirmationDialog(
-            "Delete this reply?",
-            isPresented: Binding(get: { commentPendingDelete != nil }, set: { if !$0 { commentPendingDelete = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button("Delete", role: .destructive) {
-                if let id = commentPendingDelete { Task { await talk.deleteComment(commentId: id) } }
-                commentPendingDelete = nil
-            }
-            Button("Cancel", role: .cancel) { commentPendingDelete = nil }
-        }
-        .confirmationDialog(
-            "Why are you reporting this reply?",
-            isPresented: Binding(get: { commentPendingReport != nil }, set: { if !$0 { commentPendingReport = nil } }),
-            titleVisibility: .visible
-        ) {
-            ForEach(PulsePostDetailView.reportReasons, id: \.token) { reason in
-                Button(reason.label) {
-                    if let id = commentPendingReport { Task { await talk.reportComment(commentId: id, reason: reason.token) } }
-                    commentPendingReport = nil
-                }
-            }
-            Button("Cancel", role: .cancel) { commentPendingReport = nil }
-        }
+        // An open story's box is left alone when a reply went (`UnsentReplies.went`), as an open post's is.
+        .onAppear { talk.screens.screenDidAppear() }
+        .onDisappear { talk.screens.screenDidDisappear() }
     }
 
     private var content: PulsePostDetailContent? {
@@ -113,6 +97,7 @@ struct StoryTalkSection: View {
             .frame(minHeight: 44)
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(ink.border, lineWidth: 1))
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(content == nil)
@@ -128,6 +113,7 @@ struct StoryTalkSection: View {
                 .frame(minHeight: 44)
                 .background(ink.primaryFill, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .contentShape(Rectangle())
+                .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(content == nil)
@@ -164,6 +150,7 @@ struct StoryTalkSection: View {
                     .background(mine ? ink.primaryTintStrong : ink.surfaceRaised, in: Capsule())
                     .overlay(Capsule().strokeBorder(mine ? ink.primary : ink.border, lineWidth: 1))
                     .contentShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .disabled(content == nil)
@@ -195,6 +182,7 @@ struct StoryTalkSection: View {
                                 .scaledFont(13, weight: .semibold, relativeTo: .footnote)
                                 .foregroundStyle(ink.primary)
                                 .frame(minHeight: 44)
+                                .pointerHighlightsWords()
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("storyMoreReplies")
@@ -211,8 +199,10 @@ struct StoryTalkSection: View {
                 .foregroundStyle(ink.textSecondary)
         } else if case .conversation = talk.state {
             // The reinvented Pulse conversation keeps its own page: the replies open there.
-            Button("Open the conversation") {
+            Button {
                 DeepLinkRouter.shared.handle(path: "/posts/\(talk.postId)")
+            } label: {
+                Text("Open the conversation").pointerHighlightsWords()
             }
             .scaledFont(13, weight: .semibold, relativeTo: .footnote)
             .foregroundStyle(ink.primary)
@@ -225,10 +215,41 @@ struct StoryTalkSection: View {
         }
     }
 
+    /// A reply's Delete or Report asks at that button.
+    private func questions(ofReply id: String) -> some View {
+        let place = DialogPlace.button(id)
+        return Color.clear
+            .confirmationDialog(
+                "Delete this reply?",
+                isPresented: place.isPresented(commentPendingDelete) { commentPendingDelete = nil },
+                titleVisibility: .visible
+            ) {
+                Button("Delete", role: .destructive) {
+                    if let id = commentPendingDelete { Task { await talk.deleteComment(commentId: id) } }
+                    commentPendingDelete = nil
+                }
+                Button("Cancel", role: .cancel) { commentPendingDelete = nil }
+            }
+            .confirmationDialog(
+                "Why are you reporting this reply?",
+                isPresented: place.isPresented(commentPendingReport) { commentPendingReport = nil },
+                titleVisibility: .visible
+            ) {
+                ForEach(PulsePostDetailView.reportReasons, id: \.token) { reason in
+                    Button(reason.label) {
+                        if let id = commentPendingReport { Task { await talk.reportComment(commentId: id, reason: reason.token) } }
+                        commentPendingReport = nil
+                    }
+                }
+                Button("Cancel", role: .cancel) { commentPendingReport = nil }
+            }
+    }
+
     private func commentRow(_ comment: PostCommentRow) -> some View {
         let id = comment.id
         let ask: @MainActor () -> Void = { commentPendingDelete = id }
         let flag: @MainActor () -> Void = { commentPendingReport = id }
+        let dialogs: @MainActor () -> AnyView = { AnyView(questions(ofReply: id)) }
         // Your own reply can be deleted; someone else's reported.
         var delete: (@MainActor () -> Void)?
         var report: (@MainActor () -> Void)?
@@ -251,11 +272,14 @@ struct StoryTalkSection: View {
             onReply: reply,
             onToggleLike: like,
             onDelete: delete,
-            onReport: report
+            onReport: report,
+            askingDialogs: dialogs
         )
     }
+}
 
-    private func composer(_ ink: ReaderInk) -> some View {
+private extension StoryTalkSection {
+    func composer(_ ink: ReaderInk) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if let target = talk.replyTarget {
                 HStack(spacing: Spacing.s2) {
@@ -269,10 +293,12 @@ struct StoryTalkSection: View {
                         Icon(.x, size: 12, color: ink.textSecondary)
                             .frame(width: 44, height: 32)
                             .contentShape(Rectangle())
+                            .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Cancel reply")
                     .accessibilityIdentifier("storyCancelReply")
+                    .closesOnEscape("Cancel reply") { talk.cancelReply() }
                 }
                 .padding(.leading, Spacing.s3)
                 .background(ink.surfaceSunken, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
@@ -314,17 +340,19 @@ struct StoryTalkSection: View {
                         canSend ? ink.primaryFill : ink.primaryFill.opacity(0.45),
                         in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     )
+                    .pointerLift(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSend)
                 .keepsKeyboardOnTap()
                 .accessibilityLabel("Send reply")
                 .accessibilityIdentifier("storySendReply")
+                .sendsOnCommandReturn("Reply", enabled: canSend, isSending: talk.isSendingComment) { Task { await talk.sendComment() } }
             }
         }
     }
 
-    private var canSend: Bool {
+    var canSend: Bool {
         !talk.isSendingComment && !talk.composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }

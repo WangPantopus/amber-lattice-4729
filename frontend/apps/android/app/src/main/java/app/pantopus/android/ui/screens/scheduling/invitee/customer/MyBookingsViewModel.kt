@@ -2,12 +2,15 @@
 
 package app.pantopus.android.ui.screens.scheduling.invitee.customer
 
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.scheduling.BookingDto
 import app.pantopus.android.data.api.models.scheduling.BookingMoneyDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.reviews.ReviewsRepository
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingRepository
@@ -19,13 +22,17 @@ import app.pantopus.android.ui.screens.scheduling.invitee.edge.formatWhenRange
 import app.pantopus.android.ui.screens.scheduling.invitee.edge.parseInstant
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -49,7 +56,24 @@ class MyBookingsViewModel
         private val flags: SchedulingFeatureFlags = SchedulingFeatureFlags(),
         /** Which finished visits can be reviewed now; without it none is offered. */
         private val reviews: ReviewsRepository? = null,
+        network: NetworkMonitor? = null,
     ) : ViewModel() {
+        val online: StateFlow<Boolean> = network?.isOnline ?: MutableStateFlow(true)
+
+        /** Times businesses suggested for bookings (`booking_new_time`), soonest booking first; none without the switch. */
+        private val _newTimes = MutableStateFlow<List<NewTimeUi>>(emptyList())
+        val newTimes: StateFlow<List<NewTimeUi>> = _newTimes.asStateFlow()
+
+        /** The one whose new time was tapped elsewhere: it stands on top, the others below it, soonest first. */
+        private var firstNewTime: String? = null
+
+        /** The time each booking was answered for, until the list no longer has it: it isn't asked about twice. */
+        private val answered = mutableMapOf<String, String>()
+        private var changedAt = -REST_MS
+
+        /** An answered card goes, and the next one takes its place under the finger. */
+        fun justChanged(): Boolean = SystemClock.uptimeMillis() - changedAt < REST_MS
+
         private val _tab = MutableStateFlow(MyBookingsTab.Upcoming)
         val tab: StateFlow<MyBookingsTab> = _tab.asStateFlow()
 
@@ -86,6 +110,7 @@ class MyBookingsViewModel
             private set
 
         fun start() {
+            NewTimeFirst.take()?.let { firstNewTime = it }
             if (started) {
                 refresh()
             } else {
@@ -113,11 +138,47 @@ class MyBookingsViewModel
                         showIfNew(r.data.bookings)
                     }
                     all = r.data.bookings
+                    showNewTimes(r.data.bookings)
                     rebuild()
                     readReviewable()
                 }
                 // What is on screen stays there when it can't be read again.
                 is NetworkResult.Failure -> if (all == null) _state.value = MyBookingsUiState.Error("Couldn't load your bookings.")
+            }
+        }
+
+        private fun showNewTimes(bookings: List<BookingDto>) {
+            answered.entries.removeAll { (id, time) -> bookings.firstOrNull { it.id == id }?.newTime?.startAt != time }
+            val sending = _newTimes.value.associate { it.bookingId to it.sending }
+            val inOrder = bookings.sortedWith(compareBy<BookingDto>({ it.id != firstNewTime }, { parseInstant(it.startAt) ?: Instant.MAX }))
+            val next =
+                inOrder.mapNotNull { booking ->
+                    val time = booking.newTime?.takeIf { it.startAt != answered[booking.id] } ?: return@mapNotNull null
+                    NewTimeUi(booking.id, time, sending[booking.id])
+                }
+            if (next.map { it.bookingId to it.time.startAt } != _newTimes.value.map { it.bookingId to it.time.startAt }) {
+                changedAt = SystemClock.uptimeMillis()
+            }
+            _newTimes.value = next
+        }
+
+        /** Yes or no to the time that was on the screen; the list, read again, says how the booking stands. */
+        fun answerNewTime(
+            shown: NewTimeUi,
+            accept: Boolean,
+        ) {
+            if (justChanged() || _newTimes.value.any { it.sending != null }) return
+            _newTimes.update { all -> all.map { if (it.bookingId == shown.bookingId) it.copy(sending = accept) else it } }
+            viewModelScope.launch {
+                // Once pressed it is sent, also when the page is left meanwhile.
+                val result = withContext(NonCancellable) { repo.answerNewTime(shown.bookingId, shown.time.startAt, accept) }
+                val error = (result as? NetworkResult.Failure)?.error
+                if (error == null) answered[shown.bookingId] = shown.time.startAt
+                _toast.value = newTimeWords(error, "Changed to ${shown.time.line}".takeIf { accept } ?: "Your booking stays as it was")
+                readJob?.cancelAndJoin()
+                fetch()
+                _newTimes.update { all -> all.map { it.copy(sending = null) }.filter { it.time.startAt != answered[it.bookingId] } }
+                changedAt = SystemClock.uptimeMillis()
             }
         }
 
@@ -221,15 +282,16 @@ class MyBookingsViewModel
             }
             val now = Instant.now()
             val zone = ZoneId.systemDefault()
-            val wanted = _query.value.trim()
-            if (wanted.isNotEmpty()) {
+            // Every word of the search is in the row: the service, the business or the day.
+            val wanted = TypedWords(_query.value)
+            if (!wanted.isEmpty) {
                 val (upcoming, past) = bookings.partition { it.isUpcoming(now) }
                 val found =
                     listOf(
                         "Upcoming" to upcoming.sortedBy { parseInstant(it.startAt) }.map { it.toRow(zone) },
                         "Past" to past.map { it.toRow(zone, true) },
                     )
-                        .map { (name, rows) -> MyBookingGroup(name, rows.filter { it.matches(wanted) }) }
+                        .map { (name, rows) -> MyBookingGroup(name, rows.filter { wanted.foundIn(it.title, it.subtitle) }) }
                         .filter { it.rows.isNotEmpty() }
                 _state.value = MyBookingsUiState.Loaded(_tab.value, found, searching = true)
                 return
@@ -243,10 +305,6 @@ class MyBookingsViewModel
                 }
             _state.value = MyBookingsUiState.Loaded(_tab.value, groups, toPay.map { it.toRow(zone) })
         }
-
-        /** Every word of the search is in the row: the service, the business or the day. */
-        private fun MyBookingRow.matches(text: String): Boolean =
-            text.split(' ').filter { it.isNotBlank() }.all { word -> listOf(title, subtitle).any { it.contains(word, ignoreCase = true) } }
 
         private fun upcomingGroups(
             bookings: List<BookingDto>,
@@ -377,6 +435,7 @@ class MyBookingsViewModel
             }
 
         private companion object {
+            const val REST_MS = 500L
             const val STATUS_PENDING = "pending"
             const val STATUS_COMPLETED = "completed"
 
@@ -391,4 +450,15 @@ class MyBookingsViewModel
             const val THIS_MONTH_DAYS = 31L
             val TERMINAL_STATUSES = setOf("cancelled", "canceled", "declined")
         }
+    }
+
+/** What to say after an answer to a suggested time: [done], or why not; a lost answer isn't called a failure. */
+internal fun newTimeWords(
+    error: NetworkError?,
+    done: String?,
+): String? =
+    when {
+        error == null -> done
+        (error.code ?: 0) in 400..499 -> error.message
+        else -> "We couldn't tell if that went through. This is how it stands now."
     }

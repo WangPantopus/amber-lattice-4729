@@ -58,11 +58,7 @@ func neighborTemplateIcon(_ name: String) -> PantopusIcon {
 /// `relativeTime` — minute/hour/day granularity, falls back to "just now"
 /// for unparseable or future stamps. Parses ISO-8601 with an offset.
 func neighborRelativeTime(_ iso: String) -> String {
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    let then = formatter.date(from: iso)
-        ?? ISO8601DateFormatter().date(from: iso)
-    guard let then else { return "just now" }
+    guard let then = PlacePresentation.parseISO(iso) else { return "just now" }
     let mins = max(0, Int((Date().timeIntervalSince(then) / 60).rounded()))
     if mins < 1 { return "just now" }
     if mins < 60 { return "\(mins)m ago" }
@@ -70,23 +66,6 @@ func neighborRelativeTime(_ iso: String) -> String {
     if hrs < 24 { return "\(hrs)h ago" }
     let days = Int((Double(hrs) / 24).rounded())
     return "\(days)d ago"
-}
-
-/// A tappable Place-dashboard entry row (icon tile · title/subtitle ·
-/// chevron) — the verified-neighbor messaging affordances.
-struct PlaceMessagesActionRow: View {
-    let icon: PantopusIcon
-    let title: String
-    let subtitle: String
-    var onTap: () -> Void
-
-    var body: some View {
-        Button(action: onTap) {
-            PlaceActionRowLabel(icon: icon, title: title, subtitle: subtitle)
-                .placeCard()
-        }
-        .buttonStyle(.plain)
-    }
 }
 
 /// The inside of a Place entry row: icon tile · title/subtitle · chevron.
@@ -116,6 +95,7 @@ struct PlaceActionRowLabel: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+        .pointerRowHover(cornerRadius: Radii.md)
     }
 }
 

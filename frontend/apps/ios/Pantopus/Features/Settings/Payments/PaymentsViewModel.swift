@@ -497,7 +497,8 @@ public final class PaymentsViewModel {
             title: title(for: entry, isPayout: isPayout),
             meta: meta(for: entry, isPayout: isPayout, isOutgoing: isOutgoing),
             amount: "\(isOutgoing ? "-" : "+")\(centsToCurrency(entry.amountCents))",
-            isOutgoing: isOutgoing
+            isOutgoing: isOutgoing,
+            refundNote: entry.refundNote
         )
     }
 
@@ -521,7 +522,11 @@ public final class PaymentsViewModel {
     ) -> String {
         var parts: [String] = []
         if let date = shortDate(entry.createdAt) { parts.append(date) }
-        if let status = entry.status, !status.isEmpty { parts.append(humanised(status)) }
+        if entry.refundNote != nil {
+            parts.append(RefundNote.cameBack)
+        } else if let status = entry.status, !status.isEmpty {
+            parts.append(humanised(status))
+        }
         if !isPayout {
             let counterparty = isOutgoing ? entry.payee?.displayName : entry.payer?.displayName
             if let counterparty {

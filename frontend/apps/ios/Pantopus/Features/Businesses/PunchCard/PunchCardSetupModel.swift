@@ -27,6 +27,8 @@ final class PunchCardSetupModel {
     private(set) var isSaving = false
     private(set) var error: String?
     var toast: ToastMessage?
+    /// How often it was saved since it was opened: the row beside it reads how the card stands again.
+    private(set) var saves = 0
 
     // What is on the form.
     var isOn = true
@@ -43,6 +45,8 @@ final class PunchCardSetupModel {
     var expires = false
     var expiresDays = 90
 
+    /// What the form held when it was last read or saved.
+    private var saved: [String] = []
     private let api: APIClient
 
     init(businessId: String, api: APIClient = .shared) {
@@ -63,7 +67,8 @@ final class PunchCardSetupModel {
                 state = .failed(message: "Couldn't load your punch card. Please try again.")
                 return
             }
-            take(answer)
+            // Read again each time its tab comes back: on a big screen, where that is one tap away, what is being typed stays.
+            if WideLayout.isBigScreen, isDirty { stats = answer.stats } else { take(answer) }
             state = .loaded
         } catch let failure as StorefrontFailure {
             guard !Task.isCancelled, state != .loaded else { return }
@@ -71,7 +76,20 @@ final class PunchCardSetupModel {
         } catch {}
     }
 
+    /// Something on the form isn't saved.
+    var isDirty: Bool {
+        state == .loaded && canEdit && onForm != saved
+    }
+
+    private var onForm: [String] {
+        [
+            "\(isOn)", kind.rawValue, title, "\(orders)", spendText, minOrderText,
+            rewardKind.rawValue, rewardText, "\(percent)", capText, "\(expires)", "\(expiresDays)"
+        ]
+    }
+
     private func take(_ answer: LoyaltyOverviewDTO) {
+        defer { saved = onForm }
         stats = answer.stats
         guard let program = answer.program else { return }
         exists = true
@@ -124,6 +142,7 @@ final class PunchCardSetupModel {
                 LoyaltyEndpoints.save(businessId: businessId, body: body), api: api
             )
             take(answer)
+            saves += 1
             toast = ToastMessage(text: isOn ? "Your punch card is on." : "Saved. Your punch card is off.", kind: .success)
         } catch let failure as StorefrontFailure {
             error = BusinessOrdersViewModel.words(for: failure, or: "Couldn't save your punch card. Try again.")

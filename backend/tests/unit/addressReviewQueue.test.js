@@ -60,7 +60,7 @@ describe('resolveCase', () => {
   function seedOpenCase(overrides = {}) {
     seedTable('AddressReviewCase', [{
       id: 'case-1', address_id: 'addr-1', user_id: 'user-1',
-      verdict_status: 'MIXED_USE', reasons: [], status: 'open', ...overrides,
+      verdict_status: 'MIXED_USE', reasons: [], status: 'open', resolved_at: null, ...overrides,
     }]);
   }
 
@@ -101,9 +101,9 @@ describe('resolveCase', () => {
 describe('listOpenCases', () => {
   test('returns only cases awaiting a reviewer', async () => {
     seedTable('AddressReviewCase', [
-      { id: 'c1', status: 'open', created_at: '2026-08-01T00:00:00Z', verdict_status: 'MIXED_USE', reasons: [] },
-      { id: 'c2', status: 'approved', created_at: '2026-08-02T00:00:00Z', verdict_status: 'OK', reasons: [] },
-      { id: 'c3', status: 'in_review', created_at: '2026-08-03T00:00:00Z', verdict_status: 'LOW_CONFIDENCE', reasons: [] },
+      { id: 'c1', status: 'open', resolved_at: null, created_at: '2026-08-01T00:00:00Z', verdict_status: 'MIXED_USE', reasons: [] },
+      { id: 'c2', status: 'approved', resolved_at: '2026-08-02T01:00:00Z', created_at: '2026-08-02T00:00:00Z', verdict_status: 'OK', reasons: [] },
+      { id: 'c3', status: 'in_review', resolved_at: null, created_at: '2026-08-03T00:00:00Z', verdict_status: 'LOW_CONFIDENCE', reasons: [] },
     ]);
 
     const { cases } = await service.listOpenCases();

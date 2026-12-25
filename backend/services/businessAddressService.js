@@ -22,6 +22,8 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const { VERIFICATION_RANK, PANTOPUS_VERIFIED_STATUSES, INTENT_TO_TYPE, HIDDEN_ADDRESS_TYPES } = require('../utils/businessConstants');
 const { sameBusinessName } = require('../utils/businessNameMatch');
 const parsePostGISPoint = require('../utils/parsePostGISPoint');
+const { resolveUsState } = require('../utils/usState');
+const addressKey = require('./propertyRecords/addressKey');
 const {
   CMRA_BUSINESS_NAMES,
   CMRA_KEYWORDS,
@@ -41,7 +43,7 @@ const {
 const MULTI_TENANT_KEYWORDS = /\b(tower|towers|plaza|center|centre|building|bldg|complex|mall|atrium|pavilion|suites|offices|professional\s+(?:building|center|centre|park))\b(?=[\s.]*(?:$|[,#\d]|[a-z]\b))/i;
 
 /** Granularity values we consider sufficiently precise. */
-const ACCEPTABLE_GRANULARITY = new Set(['rooftop', 'parcel', 'point', 'address', 'interpolation', 'intersection', 'street']);
+const ACCEPTABLE_GRANULARITY = new Set(['rooftop', 'parcel', 'point', 'address', 'interpolation', 'interpolated', 'intersection', 'street', 'approximate']);
 
 // ── Step 0: Normalize + Geocode ──────────────────────────────
 
@@ -81,13 +83,16 @@ async function normalizeAndGeocode(input) {
       normalized.state,
       normalized.zip,
       country,
+      { orThrow: true },
     );
 
     if (result && result.latitude != null && result.longitude != null) {
       coordinates = { lat: result.latitude, lng: result.longitude };
-      granularity = 'address';
+      granularity = result.granularity || 'address';
     }
   } catch (err) {
+    // Nobody could look: "try again", never "we couldn't find this address".
+    if (err.code === 'GEOCODER_UNAVAILABLE') throw err;
     logger.warn('Geocode failed in business address pipeline', { error: err.message });
   }
 
@@ -114,7 +119,8 @@ function checkDeliverability(geocodeResult) {
     return { deliverable: false, status: 'low_confidence', reasons };
   }
 
-  return { deliverable: true, status: 'ok', reasons: [] };
+  // The street is there and the house number isn't known (a new building, often): listed, but not said to be proved.
+  return { deliverable: true, status: 'ok', reasons: geocodeResult.granularity === 'street' ? ['HOUSE_NUMBER_NOT_FOUND'] : [] };
 }
 
 // ── Step 2: Missing Suite Detection ──────────────────────────
@@ -214,6 +220,8 @@ function inferLocationType(input, cmraResult) {
 function foldAddressPart(part) {
   const cleaned = String(part == null ? '' : part)
     .toLowerCase()
+    // "Bayamón" is Bayamon.
+    .normalize('NFD').replace(/\p{M}+/gu, '')
     .replace(/[^a-z0-9 ]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -233,9 +241,41 @@ function foldUnit(part) {
     .trim();
 }
 
-/** The street part of a premises, folded: the street line and the unit. */
-function streetKey(line1, line2) {
-  return `${foldAddressPart(line1)}|${foldUnit(line2)}`;
+// A house number as people write it: "123", "123A", Queens' "37-12", Hawaii's "92-1001", Wisconsin's "N5678" and "W123N456".
+const HOUSE_NUMBER = /^\s*([a-z]{0,2}\d[a-z0-9]*(?:-\d[a-z0-9]*)?)(?=[\s,.]|$)/i;
+
+/**
+ * Puerto Rico writes one address two ways, "Calle Luna 123" and "123 Calle Luna", and a road's by its kilometer
+ * ("Carr. 2 Km 14.7"): there a line is read into its parts. Null anywhere else, and for a line that can't be read.
+ */
+function puertoRicanStreet(line1, { state, zip } = {}) {
+  if (stateOf(state) !== 'PR' && !/^00[679]/.test(zip5Of(zip))) return null;
+  const read = addressKey.parse(line1, '', { state: 'PR', zip: zip5Of(zip) });
+  return read && (read.form === 'street' || read.form === 'kilometer') ? read : null;
+}
+
+/** One street and number are in several urbanizaciones of a ZIP: two that are both named have to be the same one. */
+function sameUrbanization(a, b) {
+  const [x, y] = [a, b].map((place) => puertoRicanStreet(place.line1, place)?.urbanization);
+  return !x || !y || x === y;
+}
+
+/**
+ * The street part of a premises, folded: the street line and the unit. "37-12 75th St" and "3712 75th St" are one.
+ * `where`: its { state, zip }.
+ */
+function streetKey(line1, line2, where) {
+  const read = puertoRicanStreet(line1, where);
+  if (read) return `${[read.number, read.pre, read.name, read.suffix, read.post].join(' ')}|${foldUnit(line2) || foldUnit(read.unit)}`;
+  const joined = String(line1 == null ? '' : line1).replace(HOUSE_NUMBER, (number) => number.replace(/-/g, ''));
+  return `${foldAddressPart(joined)}|${foldUnit(line2)}`;
+}
+
+/** A state as its two letters, however it was typed ("Washington", "wa", "Wash." stays as typed). */
+function stateOf(state) {
+  const typed = String(state || '').trim().toUpperCase();
+  if (typed === 'PUERTO RICO') return 'PR';
+  return typed.length === 2 ? typed : (typed && resolveUsState(typed)) || typed;
 }
 
 /** The five-digit ZIP, or '' when there isn't one (blank, or fewer than five digits). */
@@ -255,9 +295,8 @@ function zip5Of(zip) {
  */
 function sameLocality(a, b) {
   const agree = (x, y) => !x || !y || x === y;
-  const state = (s) => String(s || '').trim().toUpperCase();
   return agree(foldAddressPart(a.city), foldAddressPart(b.city))
-    && agree(state(a.state), state(b.state))
+    && agree(stateOf(a.state), stateOf(b.state))
     && agree(zip5Of(a.zip), zip5Of(b.zip));
 }
 
@@ -267,8 +306,9 @@ function sameLocality(a, b) {
  *
  * @returns {Promise<{ rows: object[] } | { error: string }>}
  */
-async function rowsAtHouseNumber(table, columns, normalized, { activeOnly = false, limit = 50 } = {}) {
-  const houseNumber = (String(normalized.line1 || '').trim().match(/^\d+/) || [])[0];
+async function rowsAtHouseNumber(table, columns, normalized, { activeOnly = false, limit = 1000 } = {}) {
+  const read = puertoRicanStreet(normalized.line1, normalized);
+  const houseNumber = read ? read.number.replace(/^KM/, '') : (String(normalized.line1 || '').match(HOUSE_NUMBER) || [])[1];
   if (!houseNumber) return { rows: [] };
   const zip5 = zip5Of(normalized.zip);
   // The city's first word as a prefix, so "Camas." and "camas" both find "Camas"; sameLocality compares it in full.
@@ -277,8 +317,11 @@ async function rowsAtHouseNumber(table, columns, normalized, { activeOnly = fals
   if (zip5) lookups.push(['zipcode', `${zip5}%`]);
   if (cityWord) lookups.push(['city', `${cityWord}%`]);
   const found = new Map();
-  for (const [column, pattern] of lookups) {
-    let query = supabaseAdmin.from(table).select(columns).ilike('address', `${houseNumber} %`).ilike(column, pattern);
+  // "37-12" is on file with its hyphen or without it.
+  const spellings = [...new Set([houseNumber, houseNumber.replace(/-/g, '')])];
+  if (/^\d{4,5}$/.test(houseNumber)) spellings.push(`${houseNumber.slice(0, -2)}-${houseNumber.slice(-2)}`);
+  for (const [column, pattern, number] of lookups.flatMap((lookup) => spellings.map((number) => [...lookup, number]))) {
+    let query = supabaseAdmin.from(table).select(columns).ilike('address', read ? `%${number}%` : `${number} %`).ilike(column, pattern);
     if (activeOnly) query = query.eq('is_active', true);
     const { data, error } = await query.limit(limit);
     if (error) return { error: error.message };
@@ -320,15 +363,17 @@ async function findHouseholdAtAddress(hash, normalized) {
       return { unknown: true };
     }
 
-    const wanted = streetKey(normalized.line1, normalized.line2);
+    const wanted = streetKey(normalized.line1, normalized.line2, normalized);
     // A suite doesn't make a house a different place: a home recorded with no
     // unit matches its street address with any unit, so typing "Suite 1" at
     // someone's house can't walk past this probe. A home in another unit of
     // the same building is still a different premises.
-    const wantedWithoutUnit = streetKey(normalized.line1, '');
+    const wantedWithoutUnit = `${streetKey(normalized.line1, '', normalized).split('|')[0]}|`;
     const fieldMatches = near.rows.filter((h) => {
       if (!sameLocality(normalized, { city: h.city, state: h.state, zip: h.zipcode })) return false;
-      const homeKey = streetKey(h.address, h.address2);
+      const at = { line1: h.address, state: h.state, zip: h.zipcode };
+      if (!sameUrbanization(normalized, at)) return false;
+      const homeKey = streetKey(h.address, h.address2, at);
       return homeKey === wanted || (foldUnit(h.address2) === '' && homeKey === wantedWithoutUnit);
     });
     candidateIds = [...new Set([...candidateIds, ...fieldMatches.map((h) => h.id)])];
@@ -380,11 +425,12 @@ async function otherBusinessLocationsAt(normalized, hash, businessUserId) {
   }
 
   const near = await rowsAtHouseNumber('BusinessLocation', 'id, business_user_id, address, address2, city, state, zipcode',
-    normalized, { activeOnly: true, limit: 200 });
+    normalized, { activeOnly: true });
   if (near.error) return { error: near.error };
-  const wanted = streetKey(normalized.line1, normalized.line2);
+  const wanted = streetKey(normalized.line1, normalized.line2, normalized);
   near.rows
-    .filter((loc) => streetKey(loc.address, loc.address2) === wanted
+    .filter((loc) => streetKey(loc.address, loc.address2, { state: loc.state, zip: loc.zipcode }) === wanted
+      && sameUrbanization(normalized, { line1: loc.address, state: loc.state, zip: loc.zipcode })
       && sameLocality(normalized, { city: loc.city, state: loc.state, zip: loc.zipcode }))
     .forEach(keep);
 
@@ -471,7 +517,7 @@ async function checkConflicts(normalized, hash, businessUserId, businessName = n
     const others = await otherBusinessLocationsAt(normalized, hash, businessUserId);
     if (others.error) {
       logger.warn('Conflict check query failed', { error: others.error });
-      return { ...NO_CONFLICT };
+      return { ...UNCHECKED_CONFLICT };
     }
     if (others.rows.length === 0) return { ...NO_CONFLICT };
 
@@ -502,7 +548,7 @@ async function checkConflicts(normalized, hash, businessUserId, businessName = n
     return { ...NO_CONFLICT };
   } catch (err) {
     logger.warn('Conflict check failed', { error: err.message });
-    return { ...NO_CONFLICT };
+    return { ...UNCHECKED_CONFLICT };
   }
 }
 
@@ -745,7 +791,11 @@ async function validateBusinessAddress(input) {
     const deliverability = checkDeliverability(geocodeResult);
     allReasons.push(...deliverability.reasons);
 
-    if (!deliverability.deliverable) {
+    // One of which only the town was found goes on, with no point: every check below still has to pass.
+    const roughly = deliverability.status === 'low_confidence';
+    const point = roughly ? null : geocodeResult.coordinates;
+
+    if (!deliverability.deliverable && !roughly) {
       const verdict = buildVerdict(
         null,
         geocodeResult.normalized,
@@ -808,6 +858,8 @@ async function validateBusinessAddress(input) {
       finalStatus = conflictResult.status;
     } else if (typeResult.status !== 'ok') {
       finalStatus = typeResult.status;
+    } else if (roughly) {
+      finalStatus = deliverability.status;
     }
 
     // ── Step 6: Capabilities ──
@@ -833,7 +885,7 @@ async function validateBusinessAddress(input) {
 
     // ── Upsert canonical address ──
     const canonicalId = await findOrCreateCanonicalAddress(
-      geocodeResult.normalized, geocodeResult.hash, geocodeResult.coordinates,
+      geocodeResult.normalized, geocodeResult.hash, point,
       {
         is_multi_tenant: suiteCheck.needs_suite,
         is_cmra: cmraCheck.is_cmra,
@@ -843,17 +895,24 @@ async function validateBusinessAddress(input) {
       },
     );
 
-    const verdict = buildVerdict(
-      canonicalId,
-      geocodeResult.normalized,
-      geocodeResult.coordinates,
-      finalStatus,
-      typeResult.location_type,
-      capabilities,
-      requiredVerification,
-      allReasons,
-      [],
-    );
+    const verdict = {
+      ...buildVerdict(
+        canonicalId,
+        geocodeResult.normalized,
+        point,
+        finalStatus,
+        typeResult.location_type,
+        capabilities,
+        requiredVerification,
+        allReasons,
+        [],
+      ),
+      // Where the point came from and how near it is, as it is kept with the location.
+      validation_provider: 'mapbox',
+      geocode_accuracy: geocodeResult.granularity,
+      // Good for its time zone, never for a pin.
+      town_coordinates: point ? null : geocodeResult.coordinates,
+    };
 
     await logDecision(input, verdict);
     return verdict;

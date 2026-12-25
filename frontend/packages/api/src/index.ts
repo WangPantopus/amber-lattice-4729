@@ -58,6 +58,7 @@ export * as gigs from './endpoints/gigs';
 export * as homes from './endpoints/homes';
 export type { MyHome, MyHomeOccupancy } from './endpoints/homes';
 export * as chat from './endpoints/chat';
+export * as calls from './endpoints/calls'; // Voice calls between two people
 export * as files from './endpoints/files';
 export * as mailbox from './endpoints/mailbox';
 export * as mailboxV2 from './endpoints/mailboxV2';
@@ -77,6 +78,10 @@ export * as penNames from './endpoints/penNames';       // Made-up names for Pul
 export type { PenNameMe, OwnPenName, PenNameCard as PenNameCardData, PenNameCheck, PenNameRefusal } from './endpoints/penNames';
 export * as posts from './endpoints/posts';                 // Scoped feeds & posts
 export * as plans from './endpoints/plans';
+export * as tableRequests from './endpoints/tableRequests'; // Asking a café for a table, and its answers (contract 15; off unless the server says)
+export * as homeAway from './endpoints/homeAway'; // Home while you're away (contract 16; off unless the server says)
+export * as planMessages from './endpoints/planMessages'; // Telling a plan's group about the forecast (contract 15; off unless the server says)
+export * as support from './endpoints/support'; // Writing to the team
 export * as businesses from './endpoints/businesses';       // Business profiles
 export * as storefrontOrders from './endpoints/storefrontOrders'; // Ordering from a business's page, and its order queue (Wave D)
 export * as loyalty from './endpoints/loyalty'; // A business's punch card, and the cards a person has (Phase C1)
@@ -106,6 +111,8 @@ export * as hub from './endpoints/hub';                     // Hub (Mission Cont
 export * as location from './endpoints/location';           // Viewing Location
 export * as listings from './endpoints/listings';           // Marketplace Listings
 export * as savedPlaces from './endpoints/savedPlaces';    // Saved Places
+export * as saved from './endpoints/saved';                // Everything a person saved, in one list
+export * as goTo from './endpoints/goTo';                  // The screens a search asks for
 export * as aroundYou from './endpoints/aroundYou';        // Around you Magazine, Story Reader, topic mutes
 export type {
   StoryTopicId, MagazineTopicId, StoryGeoTier, StoryRightsTier, StoryBriefStatus, StorySourceAccess, StoryHero,
@@ -117,6 +124,7 @@ export type {
 export type {
   AreaToday, TodayArea, AroundYou, AroundYouSection, AroundYouItem, AroundYouList, AroundYouListPage, AroundYouListQuery,
 } from './endpoints/savedPlaces';
+export type { GoToPlace } from './endpoints/goTo';
 export type { RelationshipAction, RelationshipCommand, RelationshipReceipt, RelationshipReview, RelationshipResponse } from './endpoints/homeOwnership';
 export type { ResidencyReviewAction, ResidencyReviewRole, ResidencyReviewCommand, ResidencyReviewReceipt, ResidencyReview, ResidencyReviewResponse } from './endpoints/homes';
 export * as homeOwnership from './endpoints/homeOwnership'; // Home Ownership (claims, owners, quorum, disputes)
@@ -151,6 +159,7 @@ export * as featureFlags from './endpoints/featureFlags';          // P0.8 — F
 export * as magicTask from './endpoints/magicTask';                // Magic Task — AI-powered task posting
 export * as ai from './endpoints/ai';                              // AI Agent — chat, drafts, place brief
 export * as mailCompose from './endpoints/mailCompose';            // Mail Compose — four-moment flow
+export * as chatItems from './endpoints/chatItems';                // Anything Pantopus in a chat
 export * as linkPreview from './endpoints/linkPreview';            // Link preview (OG metadata)
 export * as supportTrains from './endpoints/supportTrains';        // Support Train (activities)
 export * as scheduling from './endpoints/scheduling';              // Calendarly scheduling (host)
@@ -234,7 +243,7 @@ export type { GigBid, GigCluster, GigStack, BrowseSections, BrowseResponse } fro
 export type { PriceBenchmark, RebookableGig } from './endpoints/gigs';
 
 // Types from listings (marketplace redesign)
-export type { Listing, ListingLayer, ListingType, ListingCategory, ListingCondition, ListingStatus, ListingCreator, MarketplaceBrowseParams, MarketplaceBrowseResponse, MarketplaceDiscoverResponse, MarketplaceAutocompleteResponse, ListingCategoryCluster, ListingOffer, ListingOfferStatus, ReputationScore, PriceSuggestion, TransactionReview } from './endpoints/listings';
+export type { Listing, ListingLayer, ListingType, ListingCategory, ListingCondition, ListingStatus, ListingCreator, MarketplaceBrowseParams, MarketplaceBrowseResponse, MarketplaceDiscoverResponse, MarketplaceAutocompleteResponse, ListingCategoryCluster, ListingOffer, ListingOfferStatus, ReputationScore, PriceSuggestion, TransactionReview, SavedSearch, ItemSearchFilters } from './endpoints/listings';
 
 // Types from businesses
 export type { BusinessUser, BusinessProfile, BusinessLocation, BusinessDiscoverItem, MapBusinessMarker, BusinessInsights, DiscoverySearchResult, DiscoverySearchResponse, CatalogCategory, CatalogItem, CatalogPreviewItem, MatchedItem, ItemSearchResult, DiscoverySort, EndorsementInfo, OnboardingChecklistItem, OnboardingStatus, VerificationEvidence, VerificationStatus, FoundingOfferStatus, FoundingSlotClaim, BusinessDashboardResponse, BusinessInvoice, InvoiceLineItem, InvoiceRecipient, BusinessPage, BusinessMembership, BusinessReview, BusinessHours, BusinessSpecialHours, MapBusinessesResponse, BusinessMapGroup, MapListing, MapListingCell, ListingOfficialLine, BusinessListing, SearchListing, ListingReportKind, BusinessMapSearchResponse, BusinessSuggestKind, BusinessSuggestion, BusinessSuggestResponse, PublicCatalogItem, PublicBusinessBooking, BusinessLiveMoment, MapLatestMoment, InsightsPeriod, InsightsTrend, InsightsCapabilities, InsightsViewSource, InsightsActionTaps, InsightsFunnel, InsightsTopMoment, InsightsPresence, InsightsServices, InsightsCustomers, InsightsRevenue, InsightsActionQueue, LocalPotential, LocalPotentialRadius, LocalPotentialTier, BusinessPublicEvent, BusinessPublicEventSource, BusinessPageSource, InquirySource } from './endpoints/businesses';
@@ -458,7 +467,7 @@ export type {
   ProfileOwnsBlock, ProfileRecordChartBlock, ProfileMoreCloserBlock, ProfilePieceRead, ProfileMonthRead, ProfileLinkPiece, ProfileShareLink, ProfileMark,
   ProfileLinkCard, ProfileLinkSignIn, ProfileCredit, ProfileAttachment, ProfilePieceOffer, ProfilePieceFields, ProfileMyPieces,
   ProfileAsk, ProfileSuggestedCredit, ProfileRoleLine, ProfileRoleFields,
-  ProfileCircleRead, ProfileCircleGroup, ProfileShelfObject, ProfileWallBlock, ProfileWallFrame,
+  ProfileCircleRead, ProfileCircleGroup, ProfileCover, ProfileCoverFrame, ProfileShelfObject, ProfileWallBlock, ProfileWallFrame,
   ProfileMet, ProfileHandshakeThem, ProfileDistance, ProfileAskBox, ProfileAskAnswer,
 } from './endpoints/profilePage';
 export type { RecordWatch, RecordWatchEvaluation } from './endpoints/recordWatch';
@@ -473,7 +482,10 @@ export type { RentReport } from './endpoints/realRent';
 
 // Faster home verification (FASTVERIFY): the verify sheet's choices and the fast checks, behind database flags.
 export * as homeVerify from './endpoints/homeVerify';
-export type { VerifyOptions, VerifyOption, VerifyOptionId, VerifyLevel, FastCheckKind } from './endpoints/homeVerify';
+export type {
+  VerifyOptions, VerifyOption, VerifyOptionId, VerifyLevel, FastCheckKind, OwnerCheck, SaleQuestion, IdCheckState,
+  OwnerNoticeState, OwnerObjectionReason,
+} from './endpoints/homeVerify';
 
 // Place — Unlisted: the address-removal surface (Wave 4)
 export * as unlisted from './endpoints/unlisted';

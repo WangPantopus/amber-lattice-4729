@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { messageChanged } from '@/components/chat/items/itemCards';
+import { isRoomEcho } from '@/lib/chatEcho';
 import * as api from '@pantopus/api';
 import type { ChatMessage as BaseChatMessage, ChatRoomWithDetails, User } from '@pantopus/types';
 import { getDateKey, formatDateLabel } from '@pantopus/ui-utils';
@@ -47,8 +49,18 @@ function compareMessages(a: ChatMessage, b: ChatMessage): number {
   return first.fraction.localeCompare(second.fraction) || String(a.id).localeCompare(String(b.id));
 }
 
+/**
+ * The order they're shown in: what is still on its way comes after everything that has arrived, in the order it was sent.
+ * Its time is this computer's and theirs the server's: sorted together, a text sent after a photo jumped above it when the
+ * photo was accepted. A message that failed stays at its own time.
+ */
+function compareRows(a: ChatMessage, b: ChatMessage): number {
+  const waiting = Number(Boolean((a as Record<string, any>)._optimistic)) - Number(Boolean((b as Record<string, any>)._optimistic));
+  return waiting || compareMessages(a, b);
+}
+
 function sortAsc(items: ChatMessage[]): ChatMessage[] {
-  return [...items].sort(compareMessages);
+  return [...items].sort(compareRows);
 }
 
 function clientMessageId(message: ChatMessage): string | undefined {
@@ -112,7 +124,7 @@ function insertMessageSorted(messages: ChatMessage[], incoming: ChatMessage): Ch
   let hi = result.length;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (compareMessages(result[mid], message) < 0) lo = mid + 1;
+    if (compareRows(result[mid], message) < 0) lo = mid + 1;
     else hi = mid;
   }
   result.splice(lo, 0, message);
@@ -291,7 +303,7 @@ export interface UseChatMessagesReturn {
    */
   sendRefusal: string | null;
   sendMessage: (text: string, files?: File[], draft?: ChatDraftCommit) => Promise<void>;
-  sendSharedMessage: (message: Pick<PendingChatSend, 'text' | 'metadata' | 'topicRequest'> & { messageType: 'gig_offer' | 'listing_offer' }) => Promise<void>;
+  sendSharedMessage: (message: Pick<PendingChatSend, 'text' | 'metadata' | 'topicRequest' | 'messageType'>) => Promise<void>;
   /** The message the next send replies to (the composer shows "Replying to …"), or null. */
   replyingTo: (ChatReplyTarget & { roomHref?: string }) | null;
   beginReply: (target: ChatReplyTarget) => void;
@@ -1107,6 +1119,7 @@ export function useChatMessages(opts: UseChatMessagesOptions): UseChatMessagesRe
         ? mergeMessageRecord(m, updated)
         : m
     ));
+    messageChanged(updated, String(data.messageId));
   }, [isCurrentScope, noteLiveChange]);
 
   type ReactionUpdatedPayload = {
@@ -1202,6 +1215,7 @@ export function useChatMessages(opts: UseChatMessagesOptions): UseChatMessagesRe
     let timer: ReturnType<typeof setTimeout> | undefined;
     const changed = (payload: { topics?: string[] }) => {
       if (!payload?.topics?.some((topic) => topic === 'chats' || activeRoomIds.some((id) => topic === `chat:${id}`))) return;
+      if (isRoomEcho(payload.topics)) return;
       if (timer) clearTimeout(timer);
       // The revision endpoint also repairs unknown DB-only changes. A burst of
       // socket events needs one lightweight delta, never a history reload.
@@ -1299,7 +1313,7 @@ export function useChatMessages(opts: UseChatMessagesOptions): UseChatMessagesRe
     } finally { if (isCurrentScope()) setSending(false); }
   }, [resolveSendTarget, currentUserId, isRoomMode, otherUserId, asBusinessUserId, topicId, isCurrentScope, initialMessageId]);
 
-  const sendSharedMessage = useCallback(async (message: Pick<PendingChatSend, 'text' | 'metadata' | 'topicRequest'> & { messageType: 'gig_offer' | 'listing_offer' }) => {
+  const sendSharedMessage = useCallback(async (message: Pick<PendingChatSend, 'text' | 'metadata' | 'topicRequest' | 'messageType'>) => {
     if (!isCurrentScope()) return;
     try {
       const target = resolveSendTarget();

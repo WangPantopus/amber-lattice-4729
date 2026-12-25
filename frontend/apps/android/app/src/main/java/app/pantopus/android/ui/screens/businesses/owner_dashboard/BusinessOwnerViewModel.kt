@@ -19,6 +19,7 @@ import app.pantopus.android.data.api.models.businessfounding.FoundingOfferStatus
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessMoneyRepository
+import app.pantopus.android.data.businesses.BusinessWaitingRepository
 import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.businessfounding.BusinessFoundingRepository
 import app.pantopus.android.data.profile.ProfileRepository
@@ -68,6 +69,7 @@ class BusinessOwnerViewModel
         private val prefs: SharedPreferences,
         savedStateHandle: SavedStateHandle,
         private val money: BusinessMoneyRepository,
+        private val waiting: BusinessWaitingRepository? = null,
     ) : ViewModel() {
         private val businessId: String =
             requireNotNull(savedStateHandle[BUSINESS_OWNER_BUSINESS_ID_KEY]) {
@@ -259,6 +261,8 @@ class BusinessOwnerViewModel
                     return@coroutineScope
                 }
                 val dashboard = (dash as NetworkResult.Success).data
+                waiting?.noteRefunds(businessId, dashboard.refundAsks)
+                waiting?.noteTables(businessId, dashboard.tableRequests)
                 val access = dashboard.access ?: BusinessAccessDto()
                 val publicData = publicRead.await()
                 val renderData =

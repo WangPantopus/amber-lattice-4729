@@ -22,6 +22,8 @@
 //   - nearbyNudges               → hourly at :27 (AI assistant phase 2)
 //   - assistantPickupRules       → hourly at :12 (AI assistant phase 3 standing rules)
 //   - processQuorumActions       → hourly at :33 (owner votes nobody opened)
+//   - homeVerifyV2OwnerChecks    → hourly at :27 (VERIFY2, home_verify_v2 only: owner checks whose 7 days are over)
+//   - homeVerifyV2SaleQuestions  → daily at 18:10 UTC (VERIFY2, home_verify_v2 only: "do you still live here?" after a sale)
 //   - fastCheckLocationLapse     → hourly at :17 (FASTVERIFY: a location check that missed its second match, told once)
 //   - momentsCleanup             → every 10 minutes (Moments: checks left behind, files 7 days after the end)
 //   - pulseStrands               → every 10 minutes (Pulse, reinvented: strands, "went because of you")
@@ -39,6 +41,7 @@
 //   - businessFileAlerts         → daily at 15:30 UTC (business file: a linked licence, bond or insurance ending or changing; business_file switch)
 //   - sweepOverdueInvoices       → daily at 17:05 UTC (business invoices past their due day: marked, one reminder each)
 //   - businessOrderSweeper       → every minute (storefront orders: unpaid checkouts, the 2-minute reminder, the accept deadline)
+//   - posSyncSweep               → hourly at :40 (Square and Shopify registers not read whole for 20 hours)
 //   - dispatchGoodsSweeper       → every 5 minutes (item dispatches: offers, approvals, handoffs and watches that ran out)
 //   - dispatchSweep              → every 5 minutes (Real-World Dispatch: held invite pushes, requests nobody took, the day-after capture)
 // ============================================================
@@ -154,6 +157,7 @@ const pulseConvergence = require('./pulseConvergence');
 const pulseSearchIndex = require('./pulseSearchIndex');
 const pulseBeams = require('./pulseBeams');
 const fastCheckLocationLapse = require('./fastCheckLocationLapse');
+const homeVerifyV2 = require('./homeVerifyV2');
 const momentsShareLater = require('./momentsShareLater');
 const cardMediaCleanup = require('./cardMediaCleanup');
 // The catalog importer's week-old reviews
@@ -167,6 +171,7 @@ const verifyFlaggedListings = require('./verifyFlaggedListings');
 const businessFileAlerts = require('./businessFileAlerts');
 const sweepOverdueInvoices = require('./sweepOverdueInvoices');
 const businessOrderSweeper = require('./businessOrderSweeper');
+const posSyncSweep = require('./posSyncSweep');
 const dispatchGoodsSweeper = require('./dispatchGoodsSweeper');
 // Real-World Dispatch (Stage 2): what the clock does for a dispatch
 const { runDispatchSweep } = require('./dispatchSweep');
@@ -1013,6 +1018,14 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Registers (Wave D) ───
+  // Hourly at :40: a Square or Shopify register nobody has read whole for 20 hours is read again, so a missed notice of a
+  // sale or a price is put right within a day. Nothing to do while neither is set up.
+  scheduleCron('40 * * * *', wrapJob('posSyncSweep', posSyncSweep), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // ─── Dispatch goods (Stage 2, Sub-Wave 2C) ───
   // Every 5 minutes: item offers and approvals that ran out, handoffs and returns nobody confirmed, things not
   // brought back, pickups nobody came for, and items and watches that lapsed.
@@ -1024,6 +1037,15 @@ function startJobs(options = {}) {
   // ─── Faster home verification ───
   // Hourly at :17: tell once each person whose location check missed its second match (FASTVERIFY).
   scheduleCron('17 * * * *', wrapJob('fastCheckLocationLapse', fastCheckLocationLapse), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+  // Hourly at :27 and daily at 18:10 UTC (VERIFY2; home_verify_v2 only).
+  scheduleCron('27 * * * *', wrapJob('homeVerifyV2OwnerChecks', homeVerifyV2.ownerChecks), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+  scheduleCron('10 18 * * *', wrapJob('homeVerifyV2SaleQuestions', homeVerifyV2.saleQuestions), {
     scheduled: true,
     timezone: 'UTC',
   });
@@ -1093,6 +1115,38 @@ function startJobs(options = {}) {
   // Every 5 minutes: check-backs the person asked for that are due, each claimed first so two
   // servers never run one, sent as requested nudges (services/ai/followUps.js).
   scheduleCron('*/5 * * * *', wrapJob('assistantFollowUps', () => require('../services/ai/followUps').runFollowUps()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Asking someone at home ───
+  // Every 5 minutes: closes the requests nobody answered in time and notes how the others ended
+  // (services/homeAsks.js). Whatever the switch your_week says: the other person was told when it ends.
+  scheduleCron('*/5 * * * *', wrapJob('homeAsks', () => require('../services/homeAsks').runHomeAsks()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Home while you're away ───
+  // Hourly, after the travel dates are brought up to date: forgets what was kept of trips that are long over
+  // (services/away). Whatever the switch home_while_away says.
+  scheduleCron('40 * * * *', wrapJob('homeWhileAway', () => require('../services/away').tidy()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Refunds asked for on an order ───
+  // Every 5 minutes: ends the requests a shop didn't answer in time and reminds it a day before
+  // (services/businessCommerce/orderHelp.js). Whatever the switch order_help says: both sides were told when it ends.
+  scheduleCron('*/5 * * * *', wrapJob('orderHelp', () => require('../services/businessCommerce/orderHelp').runOrderHelp()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Tables asked for at a café ───
+  // Every 5 minutes: ends requests and holds whose time has come, and reminds the person an hour before a hold ends
+  // (services/tables). Whatever the switch table_requests says: both sides were told when it ends.
+  scheduleCron('*/5 * * * *', wrapJob('tables', () => require('../services/tables').runTables()), {
     scheduled: true,
     timezone: 'UTC',
   });

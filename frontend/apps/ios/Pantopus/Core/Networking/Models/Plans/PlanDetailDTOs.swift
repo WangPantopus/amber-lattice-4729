@@ -136,16 +136,24 @@ public struct PlanDetailDTO: Decodable, Sendable, Hashable, Identifiable {
     public let chatOpen: Bool?
     /// The host's note when they cancelled.
     public let cancelNote: String?
+    /// In the answer to a change only: a café has a table for the plan as it was (contract 15, section 6.3).
+    public let tableQuestion: TableQuestionDTO?
+    /// The host's alone: how the table at the plan's café stands (contract 15, section 6.7).
+    public let tableRow: PlanTableRowDTO?
+    /// Whether the viewer saved it; nil from a server that can't save a plan, and on a list's row.
+    public let saved: Bool?
 
     public var id: String {
         card.id
     }
 
     enum CodingKeys: String, CodingKey {
-        case place, people
+        case place, people, saved
         case chatRoomId = "chat_room_id"
         case chatOpen = "chat_open"
         case cancelNote = "cancel_note"
+        case tableQuestion = "table_question"
+        case tableRow = "table_row"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -156,6 +164,9 @@ public struct PlanDetailDTO: Decodable, Sendable, Hashable, Identifiable {
         chatRoomId = try container.decodeIfPresent(String.self, forKey: .chatRoomId)
         chatOpen = try container.decodeIfPresent(Bool.self, forKey: .chatOpen)
         cancelNote = try container.decodeIfPresent(String.self, forKey: .cancelNote)
+        tableQuestion = try? container.decodeIfPresent(TableQuestionDTO.self, forKey: .tableQuestion)
+        tableRow = container.lenient(PlanTableRowDTO.self, forKey: .tableRow)
+        saved = try? container.decodeIfPresent(Bool.self, forKey: .saved)
     }
 
     /// The viewer's own request.
@@ -177,6 +188,9 @@ public struct PlanDetailDTO: Decodable, Sendable, Hashable, Identifiable {
         chatRoomId = nil
         chatOpen = nil
         cancelNote = nil
+        tableQuestion = nil
+        tableRow = nil
+        saved = nil
     }
 }
 

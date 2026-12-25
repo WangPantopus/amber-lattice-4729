@@ -104,6 +104,11 @@ class ComposeBroadcastViewModel
          *  the composer usable; only the recents surface shows an error. */
         fun load() {
             performSend = { draft, _ -> realPublish(draft) }
+            // The words saved earlier for this Beacon, back in the page.
+            BroadcastDraftStore.draft(personaId)?.takeIf { _state.value.draft.isEmpty }?.let { kept ->
+                lastSavedDraft = kept
+                _state.update { it.copy(draft = kept, isDirty = false) }
+            }
             _recentsLoading.value = true
             _recentsError.value = null
             viewModelScope.launch {
@@ -186,16 +191,12 @@ class ComposeBroadcastViewModel
                 }
 
             if (files.isEmpty()) return
-            if (messageId == null) error(MEDIA_PARTIAL_FAILURE)
-            when (val upload = uploadRepository.uploadPostMediaFiles(messageId, files)) {
-                // The echo is the post's reconciled slot table, so a transport
-                // success is not the same as every attachment landing — see
-                // [mediaUploadIsComplete].
-                is NetworkResult.Success ->
-                    if (!mediaUploadIsComplete(upload.data, hosted.size + files.size)) {
-                        error(MEDIA_PARTIAL_FAILURE)
-                    }
-                is NetworkResult.Failure -> error(MEDIA_PARTIAL_FAILURE)
+            // The echo is the post's reconciled slot table, so a transport
+            // success is not the same as every attachment landing — see
+            // [mediaUploadIsComplete].
+            val upload = messageId?.let { uploadRepository.uploadPostMediaFiles(it, files) } as? NetworkResult.Success
+            if (upload == null || !mediaUploadIsComplete(upload.data, hosted.size + files.size)) {
+                throw BroadcastPostedWithoutMedia()
             }
         }
 
@@ -244,8 +245,10 @@ class ComposeBroadcastViewModel
             update { it.copy(scheduledAtMillis = null, scheduledLabel = null) }
         }
 
+        /** Keeps the words and who they are for on this phone ([BroadcastDraftStore]), to go on with later. */
         fun saveDraft() {
             lastSavedDraft = _state.value.draft
+            BroadcastDraftStore.save(personaId, lastSavedDraft)
             _state.update { it.copy(isDirty = false) }
         }
 
@@ -265,22 +268,28 @@ class ComposeBroadcastViewModel
             viewModelScope.launch {
                 try {
                     performSend(snapshot, at)
-                    lastSavedDraft = ComposeBroadcastDraft(audience = snapshot.audience)
-                    _state.update {
-                        it.copy(
-                            draft = lastSavedDraft,
-                            scheduledAtMillis = null,
-                            scheduledLabel = null,
-                            phase = ComposePhase.Idle,
-                            isDirty = false,
-                        )
-                    }
+                    emptied(snapshot.audience, ComposePhase.Idle)
                     onSent()
+                } catch (posted: BroadcastPostedWithoutMedia) {
+                    // It is posted: with the words still here, a second tap on Send would post them again.
+                    emptied(snapshot.audience, ComposePhase.Error(posted.message.orEmpty()))
+                    load()
                 } catch (error: Throwable) {
                     _state.update {
                         it.copy(phase = ComposePhase.Error(error.message ?: "Couldn't send broadcast. Try again."))
                     }
                 }
+            }
+        }
+
+        private fun emptied(
+            audience: BroadcastAudience,
+            phase: ComposePhase,
+        ) {
+            BroadcastDraftStore.clear(personaId)
+            lastSavedDraft = ComposeBroadcastDraft(audience = audience)
+            _state.update {
+                it.copy(draft = lastSavedDraft, scheduledAtMillis = null, scheduledLabel = null, phase = phase, isDirty = false)
             }
         }
 
@@ -307,6 +316,9 @@ class ComposeBroadcastViewModel
 
 /** RN's partial-success copy when the post lands but its media doesn't. */
 internal const val MEDIA_PARTIAL_FAILURE = "Your update was posted, but some media failed to upload."
+
+/** The broadcast is out, and its photos or videos aren't: there is nothing left to send again. */
+internal class BroadcastPostedWithoutMedia : Exception(MEDIA_PARTIAL_FAILURE)
 
 /**
  * Attachments that are already hosted — they ride the publish body's

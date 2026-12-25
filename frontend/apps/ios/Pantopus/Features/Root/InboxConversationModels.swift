@@ -86,7 +86,7 @@ final class InboxConversationModels {
     func post(for route: InboxRoute, postId: String, userId: String) -> PulsePostDetailViewModel {
         if self.userId != userId { retain(routes: [], userId: userId) }
         if let model = posts[route] { return model }
-        let model = PulsePostDetailViewModel(postId: postId, currentUserId: userId.isEmpty ? nil : userId)
+        let model = UnsentReplies.shared.page(postId: postId, viewerId: userId.isEmpty ? nil : userId)
         posts[route] = model
         return model
     }
@@ -97,6 +97,23 @@ final class InboxConversationModels {
         let model = PublicProfileViewModel(userId: profileId)
         profiles[route] = model
         return model
+    }
+
+    /// Whether something still being written, or paid, is open on these routes (as `holdsUnsent` in the Pulse tab).
+    func holdsUnsent(in routes: [InboxRoute]) -> Bool {
+        routes.contains { route in
+            switch route {
+            case .composeGig, .composeListing, .composePost, .composePostDraft, .startSupportTrain, .editPost, .invoice: true
+            case .post: Self.isWritten(posts[route]?.composerText) || posts[route]?.selectedReplyAttachment != nil
+            case let .conversation(chat):
+                Self.isWritten(models[chat]?.composerText) || models[chat]?.queuedAttachments.isEmpty == false
+            case .compose, .search, .publicProfile, .businessProfile: false
+            }
+        }
+    }
+
+    private static func isWritten(_ text: String?) -> Bool {
+        text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
     }
 
     func retain(routes: [InboxRoute], userId: String) {

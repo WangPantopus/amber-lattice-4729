@@ -50,10 +50,12 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.profile.ProfilePieceRepository
 import app.pantopus.android.ui.components.PrimaryButton
+import app.pantopus.android.ui.components.SearchFailedLine
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.profile.ProfileAvatar
 import app.pantopus.android.ui.screens.profile.profileLargeText
@@ -672,6 +674,8 @@ internal fun AddCreditSheet(
     notice: String?,
     onDismiss: () -> Unit,
     onAdd: (candidate: CreditCandidate, role: String?, relation: String) -> Unit,
+    /** Reads the connections again; null unless they couldn't be read. */
+    onRetryConnections: (() -> Unit)? = null,
 ) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var chosen by remember { mutableStateOf<CreditCandidate?>(null) }
@@ -709,8 +713,16 @@ internal fun AddCreditSheet(
                     placeholder = { Text("Find a connection") },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                val shown = connections.filter { filter.isBlank() || it.name.contains(filter.trim(), ignoreCase = true) }.take(30)
-                if (shown.isEmpty()) Text("No connections match.", style = SourcesType.caption)
+                val shown =
+                    remember(connections, filter) {
+                        val words = TypedWords(filter)
+                        connections.filter { words.foundIn(it.name) }.take(30)
+                    }
+                if (onRetryConnections != null) {
+                    SearchFailedLine(onRetry = onRetryConnections, message = "Couldn't load your connections.")
+                } else if (shown.isEmpty()) {
+                    Text("No connections match.", style = SourcesType.caption)
+                }
                 shown.forEach { c -> CandidateRow(c) { chosen = c } }
                 SourcesOverline("Someone not on Pantopus")
                 OutlinedTextField(

@@ -70,8 +70,12 @@ public struct PulseComposeContentState: Equatable {
     public var canTakePhoto: Bool
     /// "Repost with your words": the quoted post's card under the text box (PULSEREPOST contract §8).
     public var quoted: PulseQuotedPost?
+    /// The preview beside the form has the quoted post in its card: the form leaves its own copy out.
+    public var isQuoteInPreview = false
     /// "Post as" (made-up names): nil when the composer doesn't offer it.
     public var postAs: PulseComposePostAs?
+    /// The new Pulse's Post, which opens on the words: who sees it, its kind and the place. Nil for every other composer.
+    var shortPost: PulseShortPostState?
 
     public init(
         activeIntent: PulseComposeIntent,
@@ -200,6 +204,8 @@ public struct PulseComposeContentActions {
     public var onTakePhoto: () -> Void
     /// "Change" beside "Posting to …" ("Repost with your words"): back to picking where the post goes. Nil hides it.
     public var onChangeTarget: (() -> Void)?
+    /// The short Post's choices, and "More options" (`withShortPost`).
+    var onShortPost: (PulseShortPostChange) -> Void = { _ in }
     /// A choice in "Post as".
     public var onSelectVoice: (PenNameVoice) -> Void = { _ in }
     /// The Stamp, Play and Illuminate bar ("Pulse, reinvented"): a button pressed, and "Remove all".
@@ -302,57 +308,10 @@ public struct PulseComposeContent: View {
         // Single container — `.toolbar(placement: .keyboard)` on a `Group`
         // registers once per child and stacks duplicate Done buttons.
         VStack(alignment: .leading, spacing: Spacing.s5) {
-            if let chosen = state.postAs?.chosen {
-                PostingAsBanner(penName: chosen)
-                    .padding(.horizontal, Spacing.s4)
-            }
-            if state.isFlowMode {
-                flowContextHeader
+            if let short = state.shortPost, short.isShort {
+                shortSections(short)
             } else {
-                intentPicker
-                identitySection
-            }
-            if let postAs = state.postAs, postAs.showsChoice {
-                PostAsRow(voice: postAs.voice, me: postAs.me, onSelect: actions.onSelectVoice)
-                    .padding(.horizontal, Spacing.s4)
-            }
-            precheckBanners
-            // The assist writes a post from photos; a post under a made-up name is words only.
-            if let assist = state.assist, state.postAs?.chosen == nil {
-                PulseComposeAssistCard(
-                    assist: assist,
-                    hasMaterial: state.assistHasMaterial,
-                    photoCount: state.assistPhotoCount,
-                    canUndo: state.assistCanUndo,
-                    canTakePhoto: state.canTakePhoto,
-                    onSuggest: {
-                        // The suggestion replaces the text being typed, so the keyboard goes first.
-                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                        actions.onSuggest()
-                    },
-                    onUndo: actions.onUndoSuggestion,
-                    onTakePhoto: actions.onAssistTakePhoto,
-                    onChoosePhotos: actions.onAssistChoosePhotos
-                )
-            }
-            intentSpecificSection
-            // "Repost with your words": the quoted post under the text box, read-only.
-            if let quoted = state.quoted {
-                PulseQuotedPostView(quoted: quoted, accessibilityID: "pulseQuoteComposerCard")
-                    .padding(.horizontal, Spacing.s4)
-            }
-            beforeYouAskSection
-            photosSection
-            // Place tags are create-only (PostUpdateRequest carries no
-            // location fields), so hide the row in edit mode — offering a
-            // picker whose input the Save path drops would lose data.
-            // A post under a made-up name floats over its area: no tagged place.
-            if !state.isIntentLocked, state.postAs?.chosen == nil {
-                locationSection
-            }
-            // The audience is fixed after posting (edits don't send it), so edit mode shows no selector, like web.
-            if !state.isIntentLocked, !state.isFlowMode || !state.isNetworkTarget {
-                visibilitySection
+                formSections
             }
         }
         // The Done bar above the keyboard belongs to a view behind the form, not to the form: declared on the form,
@@ -374,6 +333,115 @@ public struct PulseComposeContent: View {
         .task { await returnToField() }
     }
 
+    /// The whole form.
+    @ViewBuilder
+    private var formSections: some View {
+        if let chosen = state.postAs?.chosen {
+            PostingAsBanner(penName: chosen)
+                .padding(.horizontal, Spacing.s4)
+        }
+        if state.isFlowMode {
+            flowContextHeader
+        } else {
+            intentPicker
+            identitySection
+        }
+        if let postAs = state.postAs, postAs.showsChoice {
+            PostAsRow(voice: postAs.voice, me: postAs.me, onSelect: actions.onSelectVoice)
+                .padding(.horizontal, Spacing.s4)
+        }
+        precheckBanners
+        // The assist writes a post from photos; a post under a made-up name is words only.
+        if let assist = state.assist, state.postAs?.chosen == nil {
+            PulseComposeAssistCard(
+                assist: assist,
+                hasMaterial: state.assistHasMaterial,
+                photoCount: state.assistPhotoCount,
+                canUndo: state.assistCanUndo,
+                canTakePhoto: state.canTakePhoto,
+                onSuggest: {
+                    // The suggestion replaces the text being typed, so the keyboard goes first.
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    actions.onSuggest()
+                },
+                onUndo: actions.onUndoSuggestion,
+                onTakePhoto: actions.onAssistTakePhoto,
+                onChoosePhotos: actions.onAssistChoosePhotos
+            )
+        }
+        intentSpecificSection
+        // "Repost with your words": the quoted post under the text box, read-only.
+        if let quoted = state.quoted, !state.isQuoteInPreview {
+            PulseQuotedPostView(quoted: quoted, accessibilityID: "pulseQuoteComposerCard")
+                .padding(.horizontal, Spacing.s4)
+        }
+        beforeYouAskSection
+        photosSection
+        // Place tags are create-only (PostUpdateRequest carries no
+        // location fields), so hide the row in edit mode — offering a
+        // picker whose input the Save path drops would lose data.
+        // A post under a made-up name floats over its area: no tagged place.
+        if !state.isIntentLocked, state.postAs?.chosen == nil {
+            locationSection
+        }
+        // The audience is fixed after posting (edits don't send it), so edit mode shows no selector, like web.
+        if !state.isIntentLocked, !state.isFlowMode || !state.isNetworkTarget {
+            visibilitySection
+        }
+    }
+
+    /// "Pulse, made simple", step 2: the words with the keyboard up, a photo, who sees it, its kind and the place. The
+    /// rest of the form is behind "More options", with everything kept.
+    @ViewBuilder
+    private func shortSections(_ short: PulseShortPostState) -> some View {
+        precheckBanners
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            if short.asksWhere {
+                PulseShortPostWhere(short: short, onChange: actions.onShortPost)
+            }
+            bodyField(label: "Your post", placeholder: shortPlaceholder(short), minHeight: 132, showsLabel: false)
+            if !state.photos.isEmpty { attachmentStrip }
+            ClaimChipFlow(spacing: Spacing.s2) {
+                if state.photos.isEmpty {
+                    addAttachmentMenu { PulseShortPostPill(icon: .imagePlus, label: "Photo") }
+                }
+                PulseShortPostChoices(short: short) { change in
+                    actions.onShortPost(change)
+                    if change.keepsWriting, state.fields[.body]?.value.isEmpty != false { isBodyFieldFocused = true }
+                }
+            }
+        }
+        .padding(.horizontal, Spacing.s4)
+        beforeYouAskSection
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            locationRows
+            Button { actions.onShortPost(.moreOptions) } label: {
+                HStack(spacing: Spacing.s2) {
+                    Icon(.slidersHorizontal, size: 16, strokeWidth: 2, color: Theme.Color.primaryInk)
+                    Text("More options")
+                        .pantopusTextStyle(.body)
+                        .foregroundStyle(Theme.Color.primaryInk)
+                    Spacer(minLength: Spacing.s2)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                .pointerRowHover(outset: Spacing.s2)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the whole form. What you wrote stays.")
+            .accessibilityIdentifier("shortPostMore")
+        }
+        .padding(.horizontal, Spacing.s4)
+    }
+
+    private func shortPlaceholder(_ short: PulseShortPostState) -> String {
+        switch short.kind {
+        case nil: "Share with your connections…"
+        case .localUpdate: "What's happening?"
+        case let kind?: kind.placeholder
+        }
+    }
+
     /// A fold or a turn rebuilt the screen while a field had the keyboard: that field gets it back, once it is in the
     /// window (closed, the window takes a moment to settle on the outer screen).
     private func returnToField() async {
@@ -392,9 +460,16 @@ public struct PulseComposeContent: View {
 
     @ViewBuilder
     private var flowContextHeader: some View {
-        if let purpose = state.composePurpose {
+        if let short = state.shortPost {
+            // A post that opened on its words keeps its two choices here: who sees it, and its kind.
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                ClaimChipFlow(spacing: Spacing.s2) { PulseShortPostChoices(short: short, onChange: actions.onShortPost) }
+                if short.asksWhere { PulseShortPostWhere(short: short, onChange: actions.onShortPost) }
+            }
+            .padding(.horizontal, Spacing.s4)
+        } else if let purpose = state.composePurpose {
             HStack(spacing: Spacing.s2) {
-                Icon(purposeFlowIcon(purpose), size: 16, strokeWidth: 2, color: Theme.Color.primary600)
+                Icon(purpose.icon, size: 16, strokeWidth: 2, color: Theme.Color.primary600)
                 Text(purpose.shownLabel)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
@@ -405,7 +480,7 @@ public struct PulseComposeContent: View {
         if let area = state.skyArea {
             // The Sky: "Around Camas, WA" and "Pin it at a place" in place of "Posting to …".
             PulseSkyPlaceLine(area: area, pinnedAt: state.skyPinnedAt, onPin: actions.onAddLocation, onChangeTarget: actions.onChangeTarget)
-        } else if let label = state.postingTargetLabel {
+        } else if let label = state.postingTargetLabel, state.shortPost == nil {
             HStack(spacing: Spacing.s2) {
                 Icon(.mapPin, size: 14, strokeWidth: 2, color: Theme.Color.appTextSecondary)
                 Text("Posting to \(label)")
@@ -490,6 +565,7 @@ public struct PulseComposeContent: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button(action: actions.onDismissPrecheckNudge) {
                     Icon(.x, size: 14, strokeWidth: 2, color: Theme.Color.appTextSecondary)
+                        .pointerHighlight(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss suggestion")
@@ -576,20 +652,6 @@ public struct PulseComposeContent: View {
         return parts.joined(separator: " · ")
     }
 
-    private func purposeFlowIcon(_ purpose: PulseComposePurpose) -> PantopusIcon {
-        switch purpose {
-        case .ask: .helpCircle
-        case .headsUp: .megaphone
-        case .recommend: .star
-        case .lostFound: .search
-        case .localUpdate: .fileText
-        case .neighborhoodWin: .crown
-        case .visitorGuide: .compass
-        case .event: .calendar
-        case .deal: .tag
-        }
-    }
-
     // MARK: - Intent picker
 
     private var intentPicker: some View {
@@ -629,6 +691,7 @@ public struct PulseComposeContent: View {
                     .stroke(active ? .clear : Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+            .pointerControl(filled: active, cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(locked)
@@ -643,7 +706,8 @@ public struct PulseComposeContent: View {
     private var identitySection: some View {
         FormFieldGroup("Posting as") {
             HStack(spacing: Spacing.s2) {
-                ForEach(PulseComposeIdentity.allCases, id: \.rawValue) { identity in
+                // Not as a business: those never start a post, and the server refuses it.
+                ForEach([PulseComposeIdentity.personal, .home], id: \.rawValue) { identity in
                     identityChip(identity)
                 }
             }
@@ -671,6 +735,7 @@ public struct PulseComposeContent: View {
                     .stroke(active ? accent.fg : Theme.Color.appBorder, lineWidth: active ? 1.5 : 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(identity.label) identity")
@@ -711,7 +776,7 @@ public struct PulseComposeContent: View {
 
     private var askSection: some View {
         FormFieldGroup(PulseComposePurpose.ask.shownLabel) {
-            textField(.title, label: "Title", placeholder: "What do you need?")
+            textField(.title, label: state.shortPost == nil ? "Title" : "Title (optional)", placeholder: "What do you need?")
             categoryChipRow
             bodyField(label: "Details", placeholder: "Share what you're looking for…", minHeight: 96)
         }
@@ -791,14 +856,21 @@ public struct PulseComposeContent: View {
     }
 
     private var eventSection: some View {
-        FormFieldGroup("Event") {
-            textField(.title, label: "Title", placeholder: "What's happening?")
+        // Opened from the short Post: the words written there stay first, and the title asks for something else.
+        let fromWords = state.shortPost != nil
+        return FormFieldGroup("Event") {
+            if fromWords { eventDetails }
+            textField(.title, label: "Title", placeholder: fromWords ? "Name the event" : "What's happening?")
             dateField
             eventEndDateField
             textField(.eventLocation, label: "Location", placeholder: "Where?")
             locationSuggestions(.eventLocation)
-            bodyField(label: "Details", placeholder: "Add anything attendees should know…", minHeight: 96)
+            if !fromWords { eventDetails }
         }
+    }
+
+    private var eventDetails: some View {
+        bodyField(label: "Details", placeholder: "Add anything attendees should know…", minHeight: 96)
     }
 
     @ViewBuilder private var eventEndDateField: some View {
@@ -816,30 +888,35 @@ public struct PulseComposeContent: View {
                         .accessibilityIdentifier("composePulseField_eventEndDate_clear")
                 }
             }
-            DatePicker(
-                "End time",
-                selection: Binding(
-                    get: { Self.parseDate(snapshot.value) ?? Date() },
-                    set: { actions.onUpdateField(.eventEndDate, Self.formatDate($0)) }
-                ),
-                in: Date()...,
-                displayedComponents: [.date, .hourAndMinute]
-            )
-            .labelsHidden()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Spacing.s3)
-            .frame(minHeight: 44)
-            .background(Theme.Color.appSurface)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                    .stroke(
-                        snapshot.error != nil ? Theme.Color.error : Theme.Color.appBorder,
-                        lineWidth: 1
-                    )
-            )
-            .opacity(snapshot.value.isEmpty ? 0.65 : 1)
-            .accessibilityIdentifier("composePulseField_eventEndDate")
+            if snapshot.value.isEmpty {
+                unsetDateButton("End time", id: "composePulseField_eventEndDate", hasError: snapshot.error != nil) {
+                    actions.onUpdateField(.eventEndDate, Self.formatDate(Self.nextHour(after: Self.parseDate(eventStart))))
+                }
+            } else {
+                DatePicker(
+                    "End time",
+                    selection: Binding(
+                        get: { Self.parseDate(snapshot.value) ?? Date() },
+                        set: { actions.onUpdateField(.eventEndDate, Self.formatDate($0)) }
+                    ),
+                    in: Date()...,
+                    displayedComponents: [.date, .hourAndMinute]
+                )
+                .labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(Spacing.s3)
+                .frame(minHeight: 44)
+                .background(Theme.Color.appSurface)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                        .stroke(
+                            snapshot.error != nil ? Theme.Color.error : Theme.Color.appBorder,
+                            lineWidth: 1
+                        )
+                )
+                .accessibilityIdentifier("composePulseField_eventEndDate")
+            }
             if let error = snapshot.error {
                 Text(error)
                     .pantopusTextStyle(.caption)
@@ -854,29 +931,35 @@ public struct PulseComposeContent: View {
             Text("Date & time")
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
-            DatePicker(
-                "Date & time",
-                selection: Binding(
-                    get: { Self.parseDate(snapshot.value) ?? Date() },
-                    set: { actions.onUpdateField(.eventDate, Self.formatDate($0)) }
-                ),
-                in: Date()...,
-                displayedComponents: [.date, .hourAndMinute]
-            )
-            .labelsHidden()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Spacing.s3)
-            .frame(minHeight: 44)
-            .background(Theme.Color.appSurface)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                    .stroke(
-                        snapshot.error != nil ? Theme.Color.error : Theme.Color.appBorder,
-                        lineWidth: 1
-                    )
-            )
-            .accessibilityIdentifier("composePulseField_eventDate")
+            if snapshot.value.isEmpty {
+                unsetDateButton("Date and time", id: "composePulseField_eventDate", hasError: snapshot.error != nil) {
+                    actions.onUpdateField(.eventDate, Self.formatDate(Self.nextHour(after: nil)))
+                }
+            } else {
+                DatePicker(
+                    "Date & time",
+                    selection: Binding(
+                        get: { Self.parseDate(snapshot.value) ?? Date() },
+                        set: { actions.onUpdateField(.eventDate, Self.formatDate($0)) }
+                    ),
+                    in: Date()...,
+                    displayedComponents: [.date, .hourAndMinute]
+                )
+                .labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(Spacing.s3)
+                .frame(minHeight: 44)
+                .background(Theme.Color.appSurface)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                        .stroke(
+                            snapshot.error != nil ? Theme.Color.error : Theme.Color.appBorder,
+                            lineWidth: 1
+                        )
+                )
+                .accessibilityIdentifier("composePulseField_eventDate")
+            }
             if let error = snapshot.error {
                 Text(error)
                     .pantopusTextStyle(.caption)
@@ -987,6 +1070,7 @@ public struct PulseComposeContent: View {
                             .frame(maxWidth: .infinity, minHeight: 36)
                             .background(state.lostFoundKind == kind ? Theme.Color.primary600 : Theme.Color.appSurface)
                             .foregroundStyle(state.lostFoundKind == kind ? Theme.Color.appTextInverse : Theme.Color.appText)
+                            .pointerControl(filled: state.lostFoundKind == kind, cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(kind.rawValue.capitalized) item")
@@ -1000,6 +1084,48 @@ public struct PulseComposeContent: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         }
+    }
+
+    /// A date that isn't set yet. An empty picker would show today as if it were, and picking the day it shows changes
+    /// nothing, so today could never be chosen: unset, the field is a button that sets one; the picker then adjusts it.
+    private func unsetDateButton(
+        _ name: String,
+        id: String,
+        hint: String = "Sets a time. You can then change it.",
+        hasError: Bool = false,
+        set: @escaping () -> Void
+    ) -> some View {
+        Button(action: set) {
+            Text("Tap to pick")
+                .pantopusTextStyle(.body)
+                .foregroundStyle(Theme.Color.appTextMuted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(Spacing.s3)
+                .frame(minHeight: 44)
+                .background(Theme.Color.appSurface)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                        .stroke(hasError ? Theme.Color.error : Theme.Color.appBorder, lineWidth: 1)
+                )
+                .pointerHighlight(cornerRadius: Radii.md)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(name), not set")
+        .accessibilityHint(hint)
+        .accessibilityIdentifier(id)
+    }
+
+    /// The start picked for the event, which its end follows.
+    private var eventStart: String {
+        state.fields[.eventDate]?.value ?? ""
+    }
+
+    /// The next full hour, or an hour after the start that was picked.
+    private static func nextHour(after start: Date?) -> Date {
+        if let start, start > Date() { return start.addingTimeInterval(3600) }
+        let hour = Calendar.current.dateInterval(of: .hour, for: Date())
+        return hour?.end ?? Date().addingTimeInterval(3600)
     }
 
     @ViewBuilder private var lastSeenDateField: some View {
@@ -1018,26 +1144,11 @@ public struct PulseComposeContent: View {
                 }
             }
             if snapshot.value.isEmpty {
-                // An empty picker would show today, and picking the day it shows changes nothing, so today
-                // could never be chosen. Unset, the field is a button that sets today; the picker then adjusts it.
-                Button { actions.onUpdateField(.lostLastSeenDate, Self.formatISO(Date())) } label: {
-                    Text("Tap to pick")
-                        .pantopusTextStyle(.body)
-                        .foregroundStyle(Theme.Color.appTextMuted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(Spacing.s3)
-                        .frame(minHeight: 44)
-                        .background(Theme.Color.appSurface)
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                                .stroke(Theme.Color.appBorder, lineWidth: 1)
-                        )
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Last seen date, not set")
-                .accessibilityHint("Sets today. You can then change it.")
-                .accessibilityIdentifier("composePulseField_lostLastSeenDate")
+                unsetDateButton(
+                    "Last seen date",
+                    id: "composePulseField_lostLastSeenDate",
+                    hint: "Sets today. You can then change it."
+                ) { actions.onUpdateField(.lostLastSeenDate, Self.formatISO(Date())) }
             } else {
                 DatePicker(
                     "Last seen date",
@@ -1104,7 +1215,7 @@ public struct PulseComposeContent: View {
         FormFieldGroup(announceSectionTitle) {
             // "Repost with your words" on a plain post: the words alone, no headline (the view-model's rule).
             if !isPlainQuote {
-                textField(.title, label: "Headline", placeholder: "What's the news?")
+                textField(.title, label: state.shortPost == nil ? "Headline" : "Headline (optional)", placeholder: "What's the news?")
             }
             if !state.isFlowMode, !state.isIntentLocked {
                 audienceChipRow
@@ -1197,35 +1308,86 @@ public struct PulseComposeContent: View {
     private var attachmentsSection: some View {
         FormFieldGroup("Attachments (optional)") {
             VStack(alignment: .leading, spacing: Spacing.s2) {
-                ScrollView(.horizontal) { HStack(spacing: Spacing.s2) {
-                    ForEach(state.photos) { photo in
-                        photoThumbnail(photo)
-                    }
-                    if state.photos.count < pulseComposeMaxPhotos {
-                        Menu {
-                            if state.canTakePhoto {
-                                Button("Take photo", action: actions.onTakePhoto)
-                            }
-                            Button("Photos and videos", action: actions.onPickPhotos)
-                            Button("PDF document", action: actions.onPickDocuments)
-                        } label: {
-                            Icon(.plus, size: 20, color: Theme.Color.appTextSecondary)
-                                .frame(width: 64, height: 64)
-                        }
-                        .accessibilityIdentifier("composePulseAddPhoto")
-                    }
-                }
-                }
-                Text("Up to \(pulseComposeMaxPhotos) photos, Live Photos, videos, or PDFs. Tap an attachment to remove it.")
+                attachmentTiles
+                Text("Up to \(pulseComposeMaxPhotos) photos, Live Photos, videos, or PDFs."
+                    + (addTileStandsAlone ? "" : " Tap an attachment to remove it."))
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                 // "Pulse, reinvented": Stamp, Play and Illuminate on the first photo. Only in the composer the new
                 // Pulse's + opened, while the switch is on.
-                if let bar = state.layersBar {
-                    ReinventedPostLayersBarView(bar: bar, onOpen: actions.onOpenLayers, onRemoveAll: actions.onRemoveLayers)
+                layersBar
+            }
+        }
+    }
+
+    private var attachmentTiles: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: Spacing.s2) {
+                ForEach(state.photos) { photo in
+                    photoThumbnail(photo)
+                }
+                if state.photos.count < pulseComposeMaxPhotos {
+                    addAttachmentMenu { addAttachmentTile }
                 }
             }
         }
+    }
+
+    /// The ways to add: the camera, the library and a PDF, from the form's tile or the short Post's "Photo".
+    private func addAttachmentMenu(@ViewBuilder label: () -> some View) -> some View {
+        Menu {
+            if state.canTakePhoto {
+                Button("Take photo", action: actions.onTakePhoto)
+            }
+            Button("Photos and videos", action: actions.onPickPhotos)
+            Button("PDF document", action: actions.onPickDocuments)
+        } label: {
+            label()
+        }
+        .accessibilityLabel("Add photos, videos or a PDF")
+        .accessibilityIdentifier("composePulseAddPhoto")
+    }
+
+    @ViewBuilder private var layersBar: some View {
+        if let bar = state.layersBar {
+            ReinventedPostLayersBarView(bar: bar, onOpen: actions.onOpenLayers, onRemoveAll: actions.onRemoveLayers)
+        }
+    }
+
+    /// The short Post's attachments: what was added, with the way to add more.
+    private var attachmentStrip: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            attachmentTiles
+            layersBar
+        }
+    }
+
+    /// Nothing is attached yet on a big screen: the tile says what it is for.
+    private var addTileStandsAlone: Bool {
+        WideLayout.isBigScreen && state.photos.isEmpty
+    }
+
+    /// The way to add: a plus on phones; on a big screen a tile with an edge, with words while it stands alone (photos can
+    /// be dragged onto the composer from the app beside it).
+    private var addAttachmentTile: some View {
+        HStack(spacing: Spacing.s2) {
+            Icon(addTileStandsAlone ? .imagePlus : .plus, size: 20, color: Theme.Color.appTextSecondary)
+            if addTileStandsAlone {
+                Text("Add or drop photos here")
+                    .pantopusTextStyle(.small)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+        }
+        .padding(.horizontal, addTileStandsAlone ? Spacing.s4 : Spacing.s0)
+        .frame(width: addTileStandsAlone ? nil : 64, height: 64)
+        .background {
+            if WideLayout.isBigScreen {
+                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                    .strokeBorder(Theme.Color.appBorderStrong, style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+            }
+        }
+        .contentShape(Rectangle())
+        .pointerHighlight(cornerRadius: Radii.md)
     }
 
     private func photoThumbnail(_ photo: PulseComposePhoto) -> some View {
@@ -1261,6 +1423,7 @@ public struct PulseComposeContent: View {
                     )
                     .padding(2)
             }
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Remove attachment")
@@ -1271,17 +1434,21 @@ public struct PulseComposeContent: View {
 
     /// Instagram-style place tag — `PlacePickerSheet` feeds the tag.
     private var locationSection: some View {
-        FormFieldGroup("Location (optional)") {
-            if let tag = state.selectedPlaceTag {
-                selectedLocationRow(tag)
-                if let warning = state.eligibilityWarning {
-                    locationRefusal(warning)
-                } else if state.isPhotoPlaced {
-                    photoPlacedNote
-                }
-            } else {
-                addLocationRow
+        FormFieldGroup("Location (optional)") { locationRows }
+    }
+
+    @ViewBuilder private var locationRows: some View {
+        if let tag = state.selectedPlaceTag {
+            selectedLocationRow(tag)
+            if let warning = state.eligibilityWarning {
+                locationRefusal(warning)
+            } else if state.isPhotoPlaced {
+                photoPlacedNote
             }
+        } else {
+            addLocationRow
+            // The whole form says it at its top.
+            if let warning = state.eligibilityWarning, state.shortPost?.isShort == true { locationRefusal(warning) }
         }
     }
 
@@ -1302,6 +1469,7 @@ public struct PulseComposeContent: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(minHeight: 32)
                         .contentShape(Rectangle())
+                        .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .padding(.leading, Spacing.s5)
@@ -1346,6 +1514,7 @@ public struct PulseComposeContent: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerRowHover(outset: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add location")
@@ -1373,6 +1542,7 @@ public struct PulseComposeContent: View {
                     Spacer(minLength: Spacing.s2)
                 }
                 .contentShape(Rectangle())
+                .pointerRowHover(outset: Spacing.s1)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Change location, \(tag.name)")
@@ -1381,6 +1551,7 @@ public struct PulseComposeContent: View {
                 Icon(.x, size: 16, strokeWidth: 2, color: Theme.Color.appTextSecondary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Remove location")
@@ -1441,6 +1612,8 @@ public struct PulseComposeContent: View {
             }
             .padding(.horizontal, Spacing.s2)
             .frame(minHeight: 44)
+            .pointerClickArea()
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(caption.map { "\(option.label), \($0)" } ?? option.label)
@@ -1483,12 +1656,14 @@ public struct PulseComposeContent: View {
     }
 
     @ViewBuilder
-    private func bodyField(label: String, placeholder: String, minHeight: CGFloat) -> some View {
+    private func bodyField(label: String, placeholder: String, minHeight: CGFloat, showsLabel: Bool = true) -> some View {
         let snapshot = state.fields[.body] ?? FormFieldState(id: "body", originalValue: "")
         VStack(alignment: .leading, spacing: Spacing.s1) {
-            Text(label)
-                .pantopusTextStyle(.caption)
-                .foregroundStyle(Theme.Color.appTextSecondary)
+            if showsLabel {
+                Text(label)
+                    .pantopusTextStyle(.caption)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
             ZStack(alignment: .topLeading) {
                 TextEditor(text: Binding(
                     get: { actions.fieldValue?(.body) ?? snapshot.value },
@@ -1553,6 +1728,7 @@ public struct PulseComposeContent: View {
                         .stroke(isActive ? .clear : Theme.Color.appBorder, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                .pointerControl(filled: isActive, cornerRadius: Radii.pill)
         }
         return Group {
             if isLocked {

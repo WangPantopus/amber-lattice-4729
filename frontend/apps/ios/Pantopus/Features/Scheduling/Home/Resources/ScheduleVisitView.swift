@@ -32,12 +32,22 @@ struct ScheduleVisitView: View {
                 case .loading:
                     loadingBody
                 case let .error(message):
-                    errorBody(message)
+                    // On a big screen they stand over the page (below).
+                    if !WideLayout.isBigScreen { errorBody(message) }
                 case .ready:
                     readyBody
                 }
             }
         )
+        // The form's two columns take an iPad's whole window, as the other pages' do.
+        .wideColumnsScreen()
+        // Couldn't load: on a big screen the words stand in the middle of the page, clear of the half-folded Duo's crease,
+        // as on the other pages of the home's calendar.
+        .overlay {
+            if WideLayout.isBigScreen, case let .error(message) = viewModel.loadState {
+                errorBody(message).centeredClearOfFold()
+            }
+        }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.scheduleVisit")
         .task { await viewModel.load() }
@@ -55,10 +65,15 @@ struct ScheduleVisitView: View {
 
     @ViewBuilder private var readyBody: some View {
         explainer
-        detailsGroup
-        hostsGroup
-        whenGroup
-        accessGroup
+        // The form's groups: on a big screen they flow into two columns (`FormShell`), as field groups do.
+        Group {
+            detailsGroup
+            hostsGroup
+            whenGroup
+            accessGroup
+        }
+        .padding(.horizontal, Spacing.s4)
+        .formColumnGroup()
     }
 
     private var explainer: some View {
@@ -83,8 +98,8 @@ struct ScheduleVisitView: View {
 
     /// Sections render via the local `SectionCard` (Home-green overline,
     /// matching the spec's `Section` overline color H.accent700 and Android),
-    /// not the shared `FormFieldGroup` (gray overline). Horizontally inset to
-    /// align with the FormShell's section gutter.
+    /// not the shared `FormFieldGroup` (gray overline). `readyBody` insets them
+    /// to align with the FormShell's section gutter.
     private var detailsGroup: some View {
         SectionCard {
             TextField("e.g. Plumber visit", text: $viewModel.title)
@@ -108,7 +123,6 @@ struct ScheduleVisitView: View {
                 Spacer()
             }
         }
-        .padding(.horizontal, Spacing.s4)
     }
 
     private var hostsGroup: some View {
@@ -133,6 +147,8 @@ struct ScheduleVisitView: View {
                             Spacer()
                             SelectionCheck(isOn: viewModel.whoIsHome.contains(member.id))
                         }
+                        .marginRowPointer()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 6)
                     }
                     .buttonStyle(.plain)
                     if index < viewModel.members.count - 1 {
@@ -144,7 +160,6 @@ struct ScheduleVisitView: View {
                 fieldError(error)
             }
         }
-        .padding(.horizontal, Spacing.s4)
     }
 
     private var whenGroup: some View {
@@ -157,7 +172,6 @@ struct ScheduleVisitView: View {
             Divider().background(Theme.Color.appBorderSubtle)
             CounterRow(label: "Visit length", value: $viewModel.durationHours, unit: "hr", range: 1...12)
         }
-        .padding(.horizontal, Spacing.s4)
     }
 
     private var accessGroup: some View {
@@ -171,13 +185,14 @@ struct ScheduleVisitView: View {
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
         }
-        .padding(.horizontal, Spacing.s4)
     }
 
     private var loadingBody: some View {
-        VStack(spacing: Spacing.s3) {
-            ForEach(0..<3, id: \.self) { _ in
+        // In two columns where the form's groups will be; elsewhere one under another.
+        WideColumns {
+            ForEach(0..<3, id: \.self) { index in
                 Shimmer(height: 90, cornerRadius: Radii.lg)
+                    .schedulingSection(index == 1 ? .trailing : .leading, order: index, spacing: Spacing.s3)
             }
         }
         .padding(.horizontal, Spacing.s4)
@@ -236,6 +251,8 @@ struct SelectChipIcon: View {
                     .stroke(isOn ? .clear : Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)

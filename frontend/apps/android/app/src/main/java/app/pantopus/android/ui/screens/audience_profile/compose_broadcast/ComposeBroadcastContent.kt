@@ -32,6 +32,14 @@ enum class BroadcastAudience(
     ;
 
     val isRestricted: Boolean get() = this != AllBeacons
+
+    companion object {
+        /**
+         * The ones to choose from. Not Gold: a Beacon has three tiers so far (Follower, Member, Insider), and the server
+         * refuses a broadcast for a fourth.
+         */
+        val offered: List<BroadcastAudience> = entries.filter { it != GoldOnly }
+    }
 }
 
 /**
@@ -252,6 +260,9 @@ data class ComposeBroadcastUiState(
     val isOverLimit: Boolean get() = characterCount > maxCharacterCount
     val hasRecentBroadcasts: Boolean get() = recentBroadcasts.isNotEmpty()
     val isSending: Boolean get() = phase == ComposePhase.Sending
+
+    /** Closing the page now would lose something: words not saved yet, or photos, which a draft doesn't keep. */
+    val losesOnClose: Boolean get() = isDirty || draft.media.isNotEmpty()
 
     val canSend: Boolean
         get() = phase != ComposePhase.Sending && !draft.isEmpty && !isOverLimit

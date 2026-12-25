@@ -61,7 +61,7 @@ struct ReinventedPulseRail: View {
                 }
                 railButton(.locateFixed, label: "Back to where I am", id: "myPlace", lit: false) {
                     map.lookMoved()
-                    ReinventedSearchedPlace.shared.clear()
+                    map.searched.clear()
                     card = nil
                     map.goToPhone()
                 }
@@ -148,6 +148,7 @@ struct ReinventedPulseRail: View {
             .background(Circle().fill(lit ? AnyShapeStyle(Theme.Color.primarySolid) : AnyShapeStyle(.regularMaterial)))
             .overlay(Circle().stroke(Theme.Color.appBorder.opacity(lit ? 0 : 0.6), lineWidth: 0.5))
             .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
+            .pointerLift(cornerRadius: Radii.pill)
             // 44 pt to the finger, 36 drawn.
             .frame(width: 44, height: 44)
             .contentShape(Circle())
@@ -177,6 +178,7 @@ struct ReinventedPulseRail: View {
                                 .padding(.horizontal, 10)
                                 .frame(height: 28)
                                 .background(Capsule().fill(on ? Theme.Color.primarySolid : Theme.Color.appSurface))
+                                .pointerLift(cornerRadius: Radii.pill)
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
                         }
@@ -221,6 +223,7 @@ struct ReinventedFilterPill: View {
                     .frame(minHeight: 32)
                     // 32 drawn, 44 to the finger.
                     .contentShape(Rectangle().inset(by: -6))
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens what is filtered")
@@ -230,6 +233,7 @@ struct ReinventedFilterPill: View {
                     .frame(width: 32, height: 32)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .frame(width: 32, height: 32)
@@ -244,6 +248,8 @@ struct ReinventedFilterPill: View {
 /// The search lens opened: unified 5-type autocomplete + starter chips + Ask the map + Atlas search.
 struct ReinventedLensField: View {
     let map: ReinventedMapModel
+    /// Its words, and what was found for them, kept with the page (`ReinventedPulseOver`).
+    @Bindable var suggest: ReinventedPulseSuggestModel
     let onClose: () -> Void
     let onSearchAtlas: (String) -> Void
     /// A place or street address picked: the map goes there. Nil offers no places.
@@ -252,30 +258,41 @@ struct ReinventedLensField: View {
     var pickers = ReinventedPulseLensPickers()
     /// Where nothing on the map can be asked (Explore): the field finds places only.
     var placesOnly = false
-    @State private var text = ""
-    @State private var suggest = ReinventedPulseSuggestModel()
+    /// Over the map beside the list window.
+    var sideBySide = false
+    /// How tall the suggestions are together, read only where a big screen is possible.
+    @State private var listed: CGFloat = 0
+    /// How often Return was pressed over the places found: the one the words name is picked.
+    @State private var returns = 0
+    /// Return was pressed on these words, and nothing has come of it yet.
+    @State private var returned = false
     @FocusState private var typing: Bool
-    private let ask = ReinventedMapAsk.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: Spacing.s2) {
                 Icon(.search, size: 16, strokeWidth: 2.2, color: Theme.Color.appTextSecondary)
-                TextField(placesOnly ? "Find a town, place, or address" : "Ask the map, or search places, posts, businesses…", text: $text)
+                TextField(hint, text: $suggest.text)
                     .pulseFont(sized: 14)
                     .foregroundStyle(Theme.Color.appText)
+                    .autocorrectionDisabled()
                     .submitLabel(.search)
                     .focused($typing)
-                    .onSubmit { askMap(text) }
-                    .onChange(of: text) { _, now in
+                    .onSubmit { pressReturn() }
+                    // The words turn out to be a question, with no places under them to pick from.
+                    .onChange(of: suggest.result?.isQuestionIntent) { _, isQuestion in
+                        if returned, isQuestion == true { ask(suggest.text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                    }
+                    .onChange(of: suggest.text) { _, now in
+                        returned = false
                         if !placesOnly {
-                            suggest.update(query: now, region: map.shownRegion ?? ReinventedLivingMap.shared.region, time: map.time)
+                            suggest.update(query: now, region: region, time: map.time)
                         }
                     }
                     .accessibilityIdentifier("reinventedPulse.lens.field")
-                if ask.asking || suggest.loading { ProgressView().controlSize(.small) }
+                if map.ask.asking || suggest.loading { ProgressView().controlSize(.small) }
                 Button("Cancel") {
-                    text = ""
+                    suggest.text = ""
                     suggest.reset()
                     onClose()
                 }
@@ -288,7 +305,7 @@ struct ReinventedLensField: View {
             .frame(height: 40)
             .background(Capsule().fill(.regularMaterial))
 
-            let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let words = suggest.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if words.isEmpty, !placesOnly {
                 ReinventedPulseStarterChips(
                     recents: suggest.recents,
@@ -303,9 +320,21 @@ struct ReinventedLensField: View {
                             suggestion(icon: .sparkles, "Ask the map: \u{201C}\(words)\u{201D}", id: "ask") { askMap(words) }
                             Divider()
                         }
-                        if let onPlace, !isQuestion { ReinventedLensPlaces(words: words, onPlace: onPlace) }
+                        if let onPlace, !isQuestion {
+                            ReinventedLensPlaces(
+                                words: words,
+                                region: region,
+                                returns: returns,
+                                businesses: suggest.result?.businesses.map(\.title) ?? [],
+                                onPlace: onPlace,
+                                onNoPlace: asking(words)
+                            )
+                        }
                         if !placesOnly, let res = suggest.result, res.hasResults {
                             ReinventedPulseSuggestRows(response: res, pickers: wrappedPickers)
+                        }
+                        if !placesOnly, let problem = suggest.problem {
+                            RefreshNotice(text: problem) { suggest.searchAgain() }
                         }
                         if !placesOnly, !isQuestion {
                             suggestion(icon: .sparkles, "Ask the map: \u{201C}\(words)\u{201D}", id: "ask") { askMap(words) }
@@ -315,8 +344,9 @@ struct ReinventedLensField: View {
                             onSearchAtlas(words)
                         }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if WideLayout.mayBeBigScreen { listed = $0 } }
                 }
-                .frame(maxHeight: 340)
+                .frame(maxHeight: suggestionsHeight)
                 .background(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).fill(.regularMaterial))
             }
         }
@@ -324,6 +354,22 @@ struct ReinventedLensField: View {
             suggest.loadRecents()
             typing = true
         }
+    }
+
+    /// The map on screen, for what is near to come first.
+    private var region: MKCoordinateRegion? {
+        map.shownRegion ?? map.inWindow.living.region
+    }
+
+    private var hint: String {
+        placesOnly ? "Find a town, place, or address" : "Ask the map, or search places, posts, businesses…"
+    }
+
+    /// On a big screen as tall as what they list (at 340 pt, one place stood over a blank card), beside the list as far as
+    /// the room above the keyboard goes.
+    private var suggestionsHeight: CGFloat {
+        guard WideLayout.isBigScreen else { return 340 }
+        return sideBySide ? listed : min(listed, 340)
     }
 
     private var wrappedPickers: ReinventedPulseLensPickers {
@@ -350,11 +396,36 @@ struct ReinventedLensField: View {
         )
     }
 
+    /// The places found for the words are under the field: Return picks among them first.
+    private var listsPlaces: Bool {
+        onPlace != nil && suggest.result?.isQuestionIntent != true
+            && !suggest.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     private func askMap(_ raw: String) {
         let words = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // An address is somewhere to go, not a question.
+        if listsPlaces, TypedPlace(words).isAddressOrZip { returns += 1 } else { ask(words) }
+    }
+
+    /// Return: the place the words name, else the map is asked.
+    private func pressReturn() {
+        guard listsPlaces else { return askMap(suggest.text) }
+        returned = true
+        returns += 1
+    }
+
+    /// What Return does on words that name no place: nothing where only places are found.
+    private func asking(_ words: String) -> (() -> Void)? {
+        guard !placesOnly else { return nil }
+        return { ask(words) }
+    }
+
+    private func ask(_ words: String) {
+        returned = false
         guard !words.isEmpty, !placesOnly else { return }
         suggest.recordRecent(words)
-        ask.ask(words, on: map)
+        map.ask.ask(words, on: map)
         onClose()
     }
 
@@ -371,6 +442,7 @@ struct ReinventedLensField: View {
             .padding(.horizontal, Spacing.s3)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("reinventedPulse.lens.\(id)")

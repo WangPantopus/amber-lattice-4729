@@ -179,7 +179,9 @@ struct MailboxHero: View {
         Group {
             if model.flagUp, let onFlag {
                 Button(action: onFlag) {
-                    card.contentShape(Rectangle())
+                    card
+                        .contentShape(Rectangle())
+                        .pointerCardHover(cornerRadius: Radii.xl2)
                 }
                 .buttonStyle(MailPieceButtonStyle())
                 .accessibilityHint("Opens Sent.")

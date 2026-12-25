@@ -52,6 +52,8 @@ data class TransactionDto(
     @Json(name = "starts_at") val startsAt: String? = null,
     @Json(name = "amount_text") val amountText: String? = null,
     @Json(name = "refunded_text") val refundedText: String? = null,
+    /** The person's bank sent a refund back: what became of the money, in a sentence ([detailText] says the same). */
+    @Json(name = "refund_note") val refundNote: String? = null,
     @Json(name = "needs_action") val needsAction: Boolean = false,
     val action: TransactionActionDto? = null,
     @Json(name = "can_review") val canReview: Boolean = false,

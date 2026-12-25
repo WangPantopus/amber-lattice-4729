@@ -42,6 +42,8 @@ public final class BusinessProfileViewModel {
 
     /// Transient toast surface.
     public var toastMessage: String?
+    /// How long it stays at least: longer for what the person has to know before going on.
+    var toastSeconds = 2.0
 
     /// What the viewer can review here now (business Wave C); nil hides "Write a review".
     public private(set) var reviewAsk: EligibleReviewDTO?
@@ -557,7 +559,7 @@ extension BusinessProfileViewModel {
             businessId: business.id,
             header: header,
             stats: buildStats(business: business, reviewsResponse: reviewsResponse, isNewlyClaimed: isNewlyClaimed),
-            categories: buildCategories(profile?.categories ?? []),
+            categories: Self.categoryChips(profile?.categories ?? []),
             allCategories: profile?.categories ?? [],
             about: about,
             aboutChips: buildAboutChips(profile: profile),
@@ -640,7 +642,7 @@ extension BusinessProfileViewModel {
         BusinessProfileHeader(
             displayName: name,
             handle: business.username,
-            locality: localityString(business: business, location: location),
+            locality: Self.localityString(business: business, location: location),
             // The business's own verification, as on My businesses and the owner
             // header. `business.verified` is the account row's flag, not the
             // business's verification, so it never earns the mark on its own.
@@ -656,7 +658,8 @@ extension BusinessProfileViewModel {
 
     // MARK: Categories
 
-    private func buildCategories(_ categories: [String]) -> [BusinessCategoryChip] {
+    /// The chips under the header, from the business's categories; the preview of a page being made draws them too.
+    static func categoryChips(_ categories: [String]) -> [BusinessCategoryChip] {
         categories.prefix(4).enumerated().map { index, name in
             BusinessCategoryChip(
                 id: name,
@@ -668,12 +671,12 @@ extension BusinessProfileViewModel {
         }
     }
 
-    private func matches(_ name: String, _ keywords: [String]) -> Bool {
+    private static func matches(_ name: String, _ keywords: [String]) -> Bool {
         let lower = name.lowercased()
         return keywords.contains { lower.contains($0) }
     }
 
-    private func categoryIcon(_ name: String) -> PantopusIcon {
+    private static func categoryIcon(_ name: String) -> PantopusIcon {
         let mapping: [(keywords: [String], icon: PantopusIcon)] = [
             (["clean"], .sparkles),
             (["handy", "repair", "fix"], .wrench),
@@ -689,7 +692,7 @@ extension BusinessProfileViewModel {
         return .tag
     }
 
-    private func categoryAccent(_ name: String) -> BusinessCategoryAccent {
+    private static func categoryAccent(_ name: String) -> BusinessCategoryAccent {
         if matches(name, ["clean"]) { return .cleaning }
         if matches(name, ["handy", "repair", "fix"]) { return .handyman }
         if matches(name, ["pet", "dog", "cat"]) { return .pet }
@@ -784,7 +787,7 @@ extension BusinessProfileViewModel {
             id: item.id,
             name: item.name,
             detail: item.description,
-            priceLabel: priceLabel(for: item),
+            priceLabel: Self.priceLabel(for: item),
             unit: nil,
             icon: .tag,
             asksQuote: mayAsk && item.canAskQuote == true,
@@ -793,7 +796,25 @@ extension BusinessProfileViewModel {
         )
     }
 
-    private func priceLabel(for item: BusinessCatalogItemDTO) -> String {
+    /// Things on its menu that the page's first 300 don't have, by their ids: without those that are gone,
+    /// and nil when nobody could tell.
+    func menuItems(_ ids: [String], places: [Storefront.Place]) async -> [StorefrontItem]? {
+        guard case let .loaded(content) = state, let handle = content.header.handle,
+              let answer: BusinessCatalogItemsResponse = try? await client.request(
+                  BusinessesEndpoints.menuItems(username: handle, ids: ids)
+              ) else { return nil }
+        return answer.items.map { item in
+            StorefrontItem(
+                item,
+                service: buildService(item, mayAsk: false, mayBook: false),
+                fields: answer.storefrontItems[item.id],
+                places: places
+            )
+        }
+    }
+
+    /// The page beside the editor (`EditBusinessPagePreview`) words its prices the same.
+    nonisolated static func priceLabel(for item: BusinessCatalogItemDTO) -> String {
         let currency = item.currency?.uppercased() ?? "USD"
         let symbol = currency == "USD" ? "$" : ""
         let formatDollars: (Int) -> String = { cents in
@@ -887,7 +908,7 @@ extension BusinessProfileViewModel {
 
     // MARK: Misc
 
-    private func localityString(
+    nonisolated static func localityString(
         business: BusinessUserDetailDTO,
         location: BusinessLocationDTO?
     ) -> String? {

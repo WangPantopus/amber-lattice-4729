@@ -63,6 +63,7 @@ import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.screens.feed.pulse.PulseRepostChooserSheet
 import app.pantopus.android.ui.screens.feed.pulse.PulseToastAction
 import app.pantopus.android.ui.screens.feed.pulse.toastButton
+import app.pantopus.android.ui.screens.inbox.items.SendInChat
 import app.pantopus.android.ui.screens.mailbox.cards.ChristmasCardDoorsViewModel
 import app.pantopus.android.ui.screens.moments.MomentRingsHolder
 import app.pantopus.android.ui.screens.profile.sources.ProfilePageAction
@@ -229,7 +230,6 @@ fun PublicProfileScreen(
             )
         }
     val sheetState = rememberModalBottomSheetState()
-    val reportSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showReportSheet by remember { mutableStateOf(false) }
     var showBlockConfirm by remember { mutableStateOf(false) }
     var showUnblockConfirm by remember { mutableStateOf(false) }
@@ -567,6 +567,13 @@ fun PublicProfileScreen(
                 val canOfferFollow = canFollow && relationshipLoaded && !isBlockedByViewer
                 OverflowSheetContent(
                     // The header's "Share profile" opens this sheet, so it shares first.
+                    onSendInChat =
+                        loaded?.takeIf { !it.isOwner && !isBlockedByViewer }?.let { shown ->
+                            {
+                                viewModel.setShowOverflow(false)
+                                SendInChat.open("person", shown.profile.id)
+                            }
+                        },
                     shareUrl = profileShareUrl(state),
                     isOwnProfile = loaded?.isOwner == true,
                     isBlockedByViewer = isBlockedByViewer,
@@ -659,7 +666,6 @@ fun PublicProfileScreen(
                     userId = loaded.content.profile.id,
                     handle = loaded.content.header.handle,
                     displayName = loaded.content.header.displayName,
-                    sheetState = reportSheetState,
                     onDismiss = { showReportSheet = false },
                     onSubmitted = {
                         showReportSheet = false
@@ -1483,6 +1489,7 @@ private data class OverflowFollow(
 
 @Composable
 private fun OverflowSheetContent(
+    onSendInChat: (() -> Unit)?,
     shareUrl: String?,
     isOwnProfile: Boolean,
     isBlockedByViewer: Boolean,
@@ -1498,6 +1505,7 @@ private fun OverflowSheetContent(
         modifier = Modifier.fillMaxWidth().padding(bottom = Spacing.s5),
         verticalArrangement = Arrangement.spacedBy(Spacing.s1),
     ) {
+        onSendInChat?.let { OverflowSheetRow(label = "Send in a chat", onClick = it) }
         shareUrl?.let { url -> OverflowSheetRow(label = "Share profile", onClick = { onShare(url) }) }
         follow?.let {
             // Unfollow keeps its confirm (10-30); Follow is one tap, as in the Connect sheet.

@@ -37,7 +37,7 @@ struct OwnerNavRow: View {
                     Text(subtitle)
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                 }
                 Spacer(minLength: Spacing.s2)
                 Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
@@ -45,6 +45,7 @@ struct OwnerNavRow: View {
             .padding(.horizontal, 14)
             .padding(.vertical, Spacing.s3)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .background(Theme.Color.appSurface)

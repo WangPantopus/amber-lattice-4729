@@ -183,7 +183,7 @@ public struct PersonaPostDTO: Decodable, Sendable, Hashable, Identifiable {
     public let mediaLiveURLs: [String]
 
     enum CodingKeys: String, CodingKey {
-        case id, body, visibility
+        case id, body, content, visibility
         case createdAt = "created_at"
         case targetTierRank = "target_tier_rank"
         case deliveredCount = "delivered_count"
@@ -196,11 +196,13 @@ public struct PersonaPostDTO: Decodable, Sendable, Hashable, Identifiable {
 
     /// Hand-rolled because the synthesized decoder can't fall back to `[]`
     /// for the three non-optional media arrays when the serializer omits the
-    /// key. Every other field keeps the synthesized behaviour verbatim.
+    /// key. The route sends the raw `Post` row (`backend/routes/personas.js:1018`), whose words are `content`; `body` is
+    /// the broadcast channel's name for them, as in `BeaconPostDTO`.
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         body = try c.decodeIfPresent(String.self, forKey: .body)
+            ?? c.decodeIfPresent(String.self, forKey: .content)
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt)
         visibility = try c.decodeIfPresent(String.self, forKey: .visibility)
         targetTierRank = try c.decodeIfPresent(Int.self, forKey: .targetTierRank)

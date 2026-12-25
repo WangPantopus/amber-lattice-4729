@@ -129,6 +129,7 @@ struct ProfileWhenWhere: View {
                     Icon(.chevronDown, size: 16, color: Theme.Color.appTextSecondary)
                 }
                 .profileEditorBox()
+                .pointerCardHover(cornerRadius: 12)
                 .contentShape(Rectangle())
             }
             .accessibilityLabel("When, \(whenText)")
@@ -213,6 +214,7 @@ struct ProfileEditorAttachments: View {
                 Icon(.x, size: 12, strokeWidth: 2.5, color: Theme.Color.appSurface)
                     .frame(width: 22, height: 22)
                     .background(Theme.Color.appText, in: Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -254,11 +256,13 @@ struct ProfileEditorLinkCard: View {
                         .padding(.horizontal, 14)
                         .frame(minHeight: 44)
                         .background(Theme.Color.appSurfaceSunken, in: Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 Spacer(minLength: 0)
                 Button("Take off", role: .destructive, action: onRemove)
                     .scaledFont(14)
                     .frame(minHeight: 44)
+                    .pointerHighlightsWords()
             }
         }
         .padding(Spacing.s3)
@@ -365,4 +369,48 @@ struct ProfileOwnerWorkCard: View {
                 .accessibilityIdentifier("profileAddPiece")
         }
     }
+}
+
+extension ProfilePieceEditor {
+    /// Asked at "Remove piece".
+    func removeDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog("Remove this piece?", isPresented: place.isPresented($confirmingRemove), titleVisibility: .visible) {
+            Button("Remove piece", role: .destructive) {
+                Task { if await model.remove() { onFinished(.removed) } }
+            }
+            Button("Keep it", role: .cancel) {}
+        } message: {
+            Text("It goes from your Work, and the files only it holds go with it.")
+        }
+    }
+}
+
+extension View {
+    /// Asked before a piece's changes are dropped: from the screen on a phone. On a big screen, where a dialog is a
+    /// bubble at the page's middle without its "Keep changing", an alert.
+    func leaveQuestion(isPresented: Binding<Bool>, leave: @escaping @MainActor () -> Void) -> some View {
+        confirmationDialog(
+            "Leave without saving?",
+            isPresented: asked(isPresented, onBigScreen: false),
+            titleVisibility: .visible
+        ) { leaveAnswers(leave) }
+            .alert("Leave without saving?", isPresented: asked(isPresented, onBigScreen: true)) {
+                leaveAnswers(leave)
+            }
+    }
+}
+
+/// `isAsked`, answered only on a big screen, or only elsewhere: a Duo that folds moves the question over.
+@MainActor
+private func asked(_ isAsked: Binding<Bool>, onBigScreen: Bool) -> Binding<Bool> {
+    Binding(
+        get: { isAsked.wrappedValue && WideLayout.isBigScreen == onBigScreen },
+        set: { shown in if !shown, WideLayout.isBigScreen == onBigScreen { isAsked.wrappedValue = false } }
+    )
+}
+
+@MainActor @ViewBuilder
+private func leaveAnswers(_ leave: @escaping @MainActor () -> Void) -> some View {
+    Button("Leave without saving", role: .destructive, action: leave)
+    Button("Keep changing", role: .cancel) {}
 }

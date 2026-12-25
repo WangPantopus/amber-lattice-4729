@@ -54,9 +54,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.InviteLinks
 import app.pantopus.android.ui.components.RefreshOnStoreChange
+import app.pantopus.android.ui.components.SearchFailedLine
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.shareText
+import app.pantopus.android.ui.screens.inbox.group.GroupMark
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -88,17 +90,21 @@ fun NewMessageScreen(
     connectionsOnly: Boolean = false,
     // Messages' own picker: a search that finds nobody offers to invite a business.
     invitesBusinesses: Boolean = false,
+    // Messages' own picker: starts a group chat, for those who may (`group_chats`).
+    onNewGroup: (() -> Unit)? = null,
     viewModel: NewMessageViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val searchText by viewModel.searchText.collectAsStateWithLifecycle()
     val isSearching by viewModel.isSearching.collectAsStateWithLifecycle()
     val destination by viewModel.destination.collectAsStateWithLifecycle()
+    val mayStartGroup by viewModel.mayStartGroup.collectAsStateWithLifecycle()
 
     LifecycleResumeEffect(Unit) {
         viewModel.includesGroups = withGroups
         viewModel.connectionsOnly = connectionsOnly
         viewModel.load()
+        if (onNewGroup != null) viewModel.checkGroups()
         onPauseOrDispose { }
     }
     RefreshOnStoreChange(viewModel::load)
@@ -124,6 +130,7 @@ fun NewMessageScreen(
             onChange = viewModel::updateSearch,
             onClear = viewModel::clearSearch,
         )
+        if (onNewGroup != null && mayStartGroup) NewGroupRow(onClick = onNewGroup)
         // While typing, the first tap on the people below only puts the keyboard away.
         Box(modifier = Modifier.fillMaxSize().firstTapClosesKeyboard()) {
             when (val s = state) {
@@ -142,6 +149,7 @@ fun NewMessageScreen(
                         isSearching = isSearching,
                         queryLength = searchText.trim().trimStart('@').length,
                         inviteName = searchText.takeIf { invitesBusinesses },
+                        onRetrySearch = (viewModel::retrySearch).takeIf { s.searchFailed },
                     )
                 NewMessageUiState.SearchFailed ->
                     ErrorFrame(
@@ -153,6 +161,32 @@ fun NewMessageScreen(
                     ErrorFrame(message = s.message, onRetry = viewModel::refresh)
             }
         }
+    }
+}
+
+@Composable
+private fun NewGroupRow(onClick: () -> Unit) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s3)
+                .clip(RoundedCornerShape(Radii.xl))
+                .background(PantopusColors.appSurface)
+                .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.xl))
+                .clickable(role = Role.Button, onClick = onClick)
+                .heightIn(min = 60.dp)
+                .padding(horizontal = 14.dp, vertical = Spacing.s2)
+                .testTag("newMessageNewGroup"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) {
+        GroupMark()
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = "New group", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+            Text(text = "Chat with several people at once", fontSize = 12.sp, color = PantopusColors.appTextSecondary)
+        }
+        PantopusIconImage(icon = PantopusIcon.ChevronRight, contentDescription = null, size = Radii.xl, tint = PantopusColors.appTextMuted)
     }
 }
 
@@ -261,7 +295,7 @@ private fun SearchBar(
                             color = PantopusColors.appText,
                         ),
                     cursorBrush = SolidColor(PantopusColors.primary600),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                     // The keyboard's Search key puts the keyboard away: the results are already showing.
                     keyboardActions = KeyboardActions(onSearch = { defaultKeyboardAction(ImeAction.Done) }),
                     singleLine = true,
@@ -510,6 +544,8 @@ private fun LoadedFrame(
     queryLength: Int,
     inviteName: String?,
     onTap: (NewMessageContactRow) -> Unit,
+    /** The people search failed: said under the rows this phone found, with a way to try again. */
+    onRetrySearch: (() -> Unit)? = null,
 ) {
     if (sections.isEmpty()) {
         SearchEmptyState(isSearching, queryLength, inviteName)
@@ -525,6 +561,9 @@ private fun LoadedFrame(
     ) {
         items(items = sections, key = { it.id.key }) { section ->
             SectionCard(section = section, onTap = onTap)
+        }
+        if (onRetrySearch != null) {
+            item(key = "searchFailed") { SearchFailedLine(onRetry = onRetrySearch, modifier = Modifier.testTag("newMessageSearchFailed")) }
         }
     }
 }

@@ -1,6 +1,6 @@
 # Contracts for daily routines, shared plans and delegated action
 
-**Foundation contract (#6981).** The hardened [restore migration](../../../supabase/migrations/20261224053000_autopilot_v2_foundation_restore.sql) reapplies the six foundation tables after the [original migration](../../../supabase/migrations/20261224040000_autopilot_v2_foundation.sql) and [undo migration](../../../supabase/migrations/20261224040100_autopilot_v2_foundation_undo.sql) from #6982, incorporating all pre-merge SQL fixes (explicit opt-in defaults, midnight unresolved-exposure carryover, `currency`, frozen terms and unsettled-delete guards, `claim_attempt_dispatch`, strict terminal release proofs, explicit merchant SMS consent evidence, and handoff/place-context fields). This PR adds no runtime code. Section 6 lists compatibility and verification gates before enabling flags.
+**Foundation contract (#6981).** The hardened [restore migration](../../../supabase/migrations/20261225191842_autopilot_v2_foundation_restore.sql) reapplies the six foundation tables after the [original migration](../../../supabase/migrations/20261224040000_autopilot_v2_foundation.sql) and [undo migration](../../../supabase/migrations/20261224040100_autopilot_v2_foundation_undo.sql) from #6982, incorporating all pre-merge SQL fixes (explicit opt-in defaults, midnight unresolved-exposure carryover, `currency`, frozen terms and unsettled-delete guards, `claim_attempt_dispatch`, strict terminal release proofs, explicit merchant SMS consent evidence, and handoff/place-context fields). This PR adds no runtime code. Section 6 lists compatibility and verification gates before enabling flags.
 
 ## 1. Vertical build sequence and reuse
 
@@ -197,11 +197,11 @@ Every implementation PR must run regression checks covering:
 5. Existing business storefront orders (`orders.js`), payments (`orderPayments.js`), and order notifications (`orderEvents.js`).
 6. Turning Autopilot flags back off after an account has started using them (preserving Stop, receipts, and recovery on open items).
 
-### Hardened invariants enforced in `20261224053000_autopilot_v2_foundation_restore.sql`
+### Hardened invariants enforced in `20261225191842_autopilot_v2_foundation_restore.sql`
 
 The hardened migration in this PR closes every SQL gap identified during review before merge:
 
-| Requirement | Enforced in `20261224053000` | Remaining service / PR-level gate |
+| Requirement | Enforced in `20261225191842` | Remaining service / PR-level gate |
 |---|---|---|
 | **Explicit weekly opt-in** | `week_plan_enabled` and `week_plan_email_enabled` default `false`. | PR-2/PR-4 require explicit user opt-in and verified destination before any push/email; gate unflagged fields in `hub.js`. |
 | **`Needs you` compatibility** | `AgentRequest.origin` widened additively; existing `'nudge'` preserved. | PR-4 emits weekly review as `origin='nudge', kind='week_plan'` (or updates `needsYou.js` atomically in the same PR). |

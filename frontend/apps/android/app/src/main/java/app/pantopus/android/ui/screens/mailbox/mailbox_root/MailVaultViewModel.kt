@@ -15,6 +15,7 @@ import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.screens.mailbox.components.mailMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -137,18 +138,24 @@ class MailVaultViewModel
                 }
             }
 
+        /** Typing searches a moment after the last letter, as all mail's search does; an empty box brings the shelf back. */
         fun onQueryChange(text: String) {
+            val asked = _query.value.trim()
             _query.value = text.take(MAX_QUERY)
-            if (text.isBlank()) clearSearch()
+            if (text.isBlank()) return clearSearch()
+            if (_query.value.trim() != asked) search(after = TYPING_PAUSE_MS)
         }
 
-        /** Search what's filed for the words typed (on the keyboard's search key). */
+        /** The keyboard's search key, or Try again: at once. */
         fun submitSearch() {
+            if (_query.value.isBlank()) clearSearch() else search(after = 0)
+        }
+
+        /** The pieces found last stay listed until the answer for the new words. */
+        private fun search(after: Long) {
             val text = _query.value.trim()
-            if (text.isEmpty()) return clearSearch()
-            searchOffset = 0
-            _search.value = MailVaultSearch(text, emptyList(), searching = true, error = null, canLoadMore = false)
-            runSearch(text)
+            _search.value = MailVaultSearch(text, _search.value?.results.orEmpty(), searching = true, error = null, canLoadMore = false)
+            runSearch(text, after)
         }
 
         /** The next matches, after Show more, or Try again after a failed search. */
@@ -165,10 +172,18 @@ class MailVaultViewModel
             _search.value = null
         }
 
-        private fun runSearch(text: String) {
+        /** The first matches for [text] when [after] says how long to wait for more letters; the next ones when it is null. */
+        private fun runSearch(
+            text: String,
+            after: Long? = null,
+        ) {
             searchJob?.cancel()
             searchJob =
                 viewModelScope.launch {
+                    if (after != null) {
+                        delay(after)
+                        searchOffset = 0
+                    }
                     val found = mutableListOf<DrawerMail>()
                     var more = true
                     var failure: NetworkError? = null
@@ -193,7 +208,7 @@ class MailVaultViewModel
                     val current = _search.value?.takeIf { it.text == text } ?: return@launch
                     _search.value =
                         current.copy(
-                            results = (current.results + found).distinctBy { it.id },
+                            results = ((if (after == null) current.results else emptyList()) + found).distinctBy { it.id },
                             searching = false,
                             error = failure?.mailMessage(network.isOnline.value, doing = "search your Vault"),
                             canLoadMore = failure == null && more,
@@ -227,6 +242,7 @@ class MailVaultViewModel
 
             /** The server takes at most 100 characters of search text. */
             private const val MAX_QUERY = 100
+            private const val TYPING_PAUSE_MS = 300L
             private const val SEARCH_PAGE = 50
             private const val ENOUGH_RESULTS = 10
             private const val PAGES_PER_LOOK = 4

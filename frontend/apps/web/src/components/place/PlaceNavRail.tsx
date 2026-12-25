@@ -26,12 +26,15 @@ import {
   Compass,
 } from 'lucide-react';
 import { PlaceHomeContext, placeHomeQuery } from '@/components/archetypes/place';
+import { ShimmerBlock } from '@/components/ui/Shimmer';
 
 export interface PlaceNavRailProps {
   /** 'overview' | a detail slug ('today', 'risk', …) | 'pulse'. */
   active: string;
-  /** Detail slugs that don't apply to this viewer (a guest has no Money signals). */
+  /** Entries that don't apply to this viewer (a guest has no Money signals). */
   hidden?: string[];
+  /** Entries not known yet to apply: a bar keeps their place, so none shows and then goes. */
+  unsure?: string[];
 }
 
 const NAV_ITEMS: Array<{ key: string; href: string; label: string; icon: LucideIcon }> = [
@@ -45,7 +48,7 @@ const NAV_ITEMS: Array<{ key: string; href: string; label: string; icon: LucideI
   { key: 'identity', href: '/app/place/identity', label: 'Identity', icon: BadgeCheck },
 ];
 
-export default function PlaceNavRail({ active, hidden = [] }: PlaceNavRailProps) {
+export default function PlaceNavRail({ active, hidden = [], unsure = [] }: PlaceNavRailProps) {
   const switchedHome = useContext(PlaceHomeContext);
   const homeQuery = placeHomeQuery(switchedHome);
   return (
@@ -58,6 +61,9 @@ export default function PlaceNavRail({ active, hidden = [] }: PlaceNavRailProps)
             for another of your homes. */}
         {NAV_ITEMS.filter(({ key }) => !hidden.includes(key) && (key !== 'today' || !!switchedHome)).map(({ key, href, label, icon: Icon }) => {
           const isActive = active === key;
+          if (unsure.includes(key) && !isActive) {
+            return <li key={key} aria-hidden className="flex h-9 items-center px-3"><ShimmerBlock className="h-3.5 w-28" /></li>;
+          }
           return (
             <li key={key}>
               <Link
@@ -89,7 +95,7 @@ export default function PlaceNavRail({ active, hidden = [] }: PlaceNavRailProps)
           <Compass size={17} strokeWidth={2} className={active === 'scout' ? 'text-app-home' : 'text-app-text-muted'} />
           Before you sign
         </Link>
-        <Link
+        {hidden.includes('pulse') ? null : <Link
           href={`/app/place/pulse${homeQuery}`}
           aria-current={active === 'pulse' ? 'page' : undefined}
           className={`flex items-center gap-2.5 rounded-[10px] px-3 py-2 text-[13.5px] font-semibold -tracking-[0.005em] transition-colors ${
@@ -100,7 +106,7 @@ export default function PlaceNavRail({ active, hidden = [] }: PlaceNavRailProps)
         >
           <Activity size={17} strokeWidth={2} className={active === 'pulse' ? 'text-app-home' : 'text-app-text-muted'} />
           Today&apos;s Pulse
-        </Link>
+        </Link>}
       </div>
     </nav>
   );

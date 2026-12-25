@@ -13,6 +13,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const priceIntelligenceService = require('../services/marketplace/priceIntelligenceService');
 const reputationService = require('../services/marketplace/reputationService');
 const savedSearchService = require('../services/marketplace/savedSearchService');
+const { LISTING_CATEGORIES, LISTING_LAYERS } = require('../constants/marketplace');
 
 /**
  * GET /api/marketplace/price-suggestion
@@ -178,26 +179,36 @@ router.get('/seller-analytics', verifyToken, async (req, res) => {
 // ============ SAVED SEARCHES ============
 
 const createSavedSearchSchema = Joi.object({
-  query: Joi.string().max(200).allow('', null),
-  filters: Joi.object().required(),
-  label: Joi.string().max(100).allow('', null),
+  query: Joi.string().trim().max(200).allow('', null),
+  filters: Joi.object({
+    category: Joi.string().valid(...LISTING_CATEGORIES).allow(null),
+    layer: Joi.string().valid(...LISTING_LAYERS).allow(null),
+    is_free: Joi.boolean().allow(null),
+    is_wanted: Joi.boolean().allow(null),
+    min_price: Joi.number().min(0).max(10000000).allow(null),
+    max_price: Joi.number().min(0).max(10000000).allow(null),
+  }).default({}),
+  label: Joi.string().trim().max(100).allow('', null),
+  latitude: Joi.number().min(-90).max(90).required(),
+  longitude: Joi.number().min(-180).max(180).required(),
+  radius_miles: Joi.number().greater(0).max(savedSearchService.MAX_RADIUS_MILES).required(),
+  notify: Joi.boolean().default(true),
 });
 
 /**
  * POST /api/marketplace/saved-searches
- * Create a saved search for the authenticated user.
+ * Saves a search for items: its words and filters, how far to look from a point, and whether to tell of new ones.
+ * 201 for a new one; 200 with `updated` when the same words and filters were saved before.
  */
 router.post('/saved-searches', verifyToken, validate(createSavedSearchSchema), async (req, res) => {
   try {
-    const { query, filters, label } = req.body;
-    const { search } = await savedSearchService.createSavedSearch({
-      userId: req.user.id,
-      query,
-      filters,
-      label,
+    const { query, filters, label, latitude, longitude, radius_miles: radiusMiles, notify } = req.body;
+    const { search, updated } = await savedSearchService.createSavedSearch({
+      userId: req.user.id, query, filters, label, latitude, longitude, radiusMiles, notify,
     });
-    res.status(201).json({ search });
+    res.status(updated ? 200 : 201).json({ search, updated });
   } catch (err) {
+    if (err.status === 400) return res.status(400).json({ error: err.message });
     logger.error('Create saved search error', { error: err.message });
     res.status(500).json({ error: 'Failed to create saved search' });
   }

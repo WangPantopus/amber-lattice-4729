@@ -26,7 +26,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import PostMetadata, { aroundStory } from './PostMetadata';
 import { PostReactionPill } from './PostReactions';
 import { hasSignals, PostSignalPill } from '@/components/reinvented/signals/PostSignals';
-import { canSharePost, sharePostLink } from './sharePostLink';
+import { canSendPost, sharePost } from './sharePostLink';
 import RepostChooser from './RepostChooser';
 import QuotedPostCard from './QuotedPostCard';
 import { readQuotedPost, repostedByText } from './repost';
@@ -739,18 +739,9 @@ function PostCard({
         )}
 
         {/* Share */}
-        {canSharePost(post) && (
+        {canSendPost(post) && (
           <button
-            onClick={async () => {
-              try {
-                if (!await sharePostLink(post)) return;
-              } catch {
-                showToast?.('Failed to share post. Please try again.');
-                return;
-              }
-              showToast?.('Post link shared. Only people with access can open it.');
-              void api.posts.sharePost(post.id).catch(() => {});
-            }}
+            onClick={() => sharePost(post, () => { void api.posts.sharePost(post.id).catch(() => {}); })}
             aria-label="Share post"
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-app-muted hover-bg-app transition"
           >

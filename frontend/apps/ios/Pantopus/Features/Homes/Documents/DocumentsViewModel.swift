@@ -34,6 +34,11 @@ public enum DocumentsFilter: String, CaseIterable, Sendable {
     case shared
 }
 
+/// A home's papers ask who's holding the phone first, as its access codes do (founder, 2026-12-23).
+enum DocumentsCopy {
+    static let guardReason = "Verify to see documents"
+}
+
 /// Pure projection: one DTO → display fields. Tested directly so the
 /// chip / banner / row mapping doesn't need a SwiftUI view to exercise.
 public struct DocumentRowProjection: Sendable, Equatable {
@@ -141,7 +146,7 @@ final class DocumentsViewModel: ListOfRowsDataSource {
     /// without a re-fetch.
     private var documents: [HomeDocumentDTO]?
 
-    private let homeId: String
+    let homeId: String
     private let api: APIClient
     private let onOpenDocument: @Sendable (HomeDocumentDTO) -> Void
     private let onUpload: @Sendable () -> Void
@@ -342,7 +347,9 @@ final class DocumentsViewModel: ListOfRowsDataSource {
             chips: chips(for: projection) + extraChips,
             metaTail: projection.sharedWithCount > 0
                 ? "Shared \(projection.sharedWithCount)"
-                : projection.sizeLabel
+                : projection.sizeLabel,
+            // The kebab is View today, on the list and in search.
+            secondaryOpensRow: true
         )
     }
 

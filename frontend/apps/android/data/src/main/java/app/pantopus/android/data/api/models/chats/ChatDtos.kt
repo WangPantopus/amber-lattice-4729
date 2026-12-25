@@ -82,6 +82,8 @@ data class UnifiedConversationDto(
     val id: String? = null,
     @Json(name = "room_type") val roomType: String? = null,
     @Json(name = "room_name") val roomName: String? = null,
+    /** False once a group or a plan's chat is closed. */
+    @Json(name = "is_active") val isActive: Boolean? = null,
     @Json(name = "gig_id") val gigId: String? = null,
     @Json(name = "home_id") val homeId: String? = null,
     // shared
@@ -212,6 +214,10 @@ data class ChatMessageDto(
      * viewer. Left as it came so an unreadable one can't fail the page; `BusinessQuoteCards.parse` reads it.
      */
     val quote: Any? = null,
+    /** Anything else in Pantopus this message is about, as this reader may see it (`backend/services/chatItems`). */
+    val item: ChatItemCardDto? = null,
+    /** It has a card this copy doesn't carry (one sent to the whole room): [ChatItemCardDto] is asked for. */
+    @Json(name = "has_item") val hasItem: Boolean = false,
 )
 
 /** Body text — API may return canonical `message` or alias `message_text`. */
@@ -232,6 +238,12 @@ data class ChatAttachmentDto(
     @Json(name = "file_type") val fileType: String? = null,
     @Json(name = "live_video_file_id") val liveVideoFileId: String? = null,
     @Json(name = "live_photo_file_id") val livePhotoFileId: String? = null,
+    /** Upright, in pixels; null on older messages, like the two below. */
+    val width: Int? = null,
+    val height: Int? = null,
+    @Json(name = "duration_ms") val durationMs: Long? = null,
+    /** A small copy of a photo, or a video's first frame. */
+    @Json(name = "thumbnail_url") val thumbnailUrl: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -403,11 +415,15 @@ data class ChatRoomDetail(
     @Json(name = "is_active") val isActive: Boolean? = null,
     /** A `type: "plan"` room's plan (Nearby Plans). */
     @Json(name = "plan_id") val planId: String? = null,
+    /** What the reader may do in a group people started; null in any other room. */
+    val group: ChatRoomGroup? = null,
 )
 
 @JsonClass(generateAdapter = true)
 data class ChatRoomParticipant(
     @Json(name = "user_id") val userId: String? = null,
+    /** `owner`, `admin` or `member`. */
+    val role: String? = null,
     /** The local-identity projection (`serializeUserAsLocalIdentity`). */
     val user: ChatRoomParticipantIdentity? = null,
     @Json(name = "is_active") val isActive: Boolean? = null,
@@ -418,6 +434,7 @@ data class ChatRoomParticipant(
 @JsonClass(generateAdapter = true)
 data class ChatRoomParticipantIdentity(
     val displayName: String? = null,
+    val handle: String? = null,
     val avatarUrl: String? = null,
 )
 

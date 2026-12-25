@@ -1,7 +1,7 @@
 package app.pantopus.android.data.universalsearch
 
+import app.pantopus.android.data.api.models.universalsearch.GoToResponse
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchBusinessesResponse
-import app.pantopus.android.data.api.models.universalsearch.UniversalSearchGigsResponse
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchHomesResponse
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchPeopleResponse
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchProfilesResponse
@@ -14,7 +14,7 @@ import javax.inject.Singleton
 
 /**
  * S2 — thin wrapper around [UniversalSearchApi] returning the typed
- * [NetworkResult] taxonomy. Each of the five sources is called
+ * [NetworkResult] taxonomy. Each of the sources is called
  * independently so one failing surface never takes the screen down.
  */
 @Singleton
@@ -23,11 +23,8 @@ open class UniversalSearchRepository
     constructor(
         private val api: UniversalSearchApi,
     ) {
-        /** `GET api/gigs/search`. */
-        open suspend fun gigs(
-            query: String,
-            limit: Int,
-        ): NetworkResult<UniversalSearchGigsResponse> = safeApiCall { api.gigs(query, limit) }
+        /** `GET api/go-to`: the screens of Pantopus these words ask for. */
+        open suspend fun goTo(words: String): NetworkResult<GoToResponse> = safeApiCall { api.goTo(words) }
 
         /** `GET api/users/search` scoped to `type=people`. */
         open suspend fun people(

@@ -7,6 +7,8 @@ import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteCardDto
 import app.pantopus.android.data.api.models.chats.ChatAttachmentDto
+import app.pantopus.android.data.api.models.chats.ChatItemCardDto
+import app.pantopus.android.ui.screens.calls.ChatCallLine
 import app.pantopus.android.ui.screens.wallet.personmoney.PersonMoneyMode
 import app.pantopus.android.ui.theme.PantopusIcon
 import java.io.File
@@ -285,6 +287,8 @@ data class ChatQueuedAttachment(
     val bytes: ByteArray? = null,
     /** Where the picked file is on the phone (its content:// address): a photo sent to the assistant shows from it. */
     val sourceUri: String? = null,
+    /** A video's still, for the others in the chat to see before it plays. */
+    val poster: ByteArray? = null,
 )
 
 /**
@@ -370,24 +374,19 @@ data class ChatListingOfferCard(
     val imageUrl: String? = null,
 )
 
+/**
+ * Something in Pantopus a message is about: a thing someone sent, or a request. [card] is null when this copy of the
+ * message didn't bring it, and it is asked for once it is on screen.
+ */
 @Immutable
-data class ChatShareGigOption(
-    val id: String,
-    val title: String,
-    val category: String? = null,
-    val price: Double? = null,
-    val status: String? = null,
-)
-
-@Immutable
-data class ChatShareListingOption(
-    val id: String,
-    val title: String,
-    val category: String? = null,
-    val price: Double? = null,
-    val isFree: Boolean = false,
-    val condition: String? = null,
-    val imageUrl: String? = null,
+data class ChatItemBubble(
+    val messageId: String,
+    /** What was sent, "plan:<id>"; null for a request or a link. */
+    val ref: String?,
+    val card: ChatItemCardDto?,
+    val words: String,
+    /** The message's own, so a changed one (a request was answered) has its card read again. */
+    val revision: Long? = null,
 )
 
 /** A downloaded chat attachment, ready to open in another app. */
@@ -395,6 +394,8 @@ data class ChatOpenFile(
     val file: File,
     val mimeType: String,
     val liveFile: File? = null,
+    /** A video played from our server as it arrives; [file] is then not on the phone. */
+    val streamUrl: String? = null,
 )
 
 /** Body of a single bubble. */
@@ -438,6 +439,9 @@ sealed interface ChatBubbleBody {
     data class GigOfferCard(val card: ChatGigOfferCard) : ChatBubbleBody
 
     data class ListingOfferCard(val card: ChatListingOfferCard) : ChatBubbleBody
+
+    /** Anything else in Pantopus: one card for every kind, worked out by the server for this reader. */
+    data class Item(val item: ChatItemBubble) : ChatBubbleBody
 
     data class SystemLink(
         val label: String,
@@ -490,6 +494,8 @@ data class ChatBubbleContent(
     /** The photo of whoever sent an incoming message, in any thread; null for outgoing ones and senders without one. */
     val senderAvatarUrl: String? = null,
     val attachments: List<ChatAttachmentDto> = emptyList(),
+    /** The card of a Pantopus link among the message's words, drawn under them. */
+    val linkedItem: ChatItemBubble? = null,
 )
 
 @Immutable
@@ -553,6 +559,16 @@ sealed interface ChatTimelineRow {
 
     /** A business's quote, drawn as its live card (Wave C). */
     data class QuoteCard(override val messageId: String, val card: BusinessQuoteCardDto) : ChatTimelineRow {
+        override val rowId: String = "system_$messageId"
+    }
+
+    /** A voice call, written by the server and changed in place as it goes. */
+    data class VoiceCall(
+        override val messageId: String,
+        val line: ChatCallLine,
+        val isMine: Boolean,
+        val time: String?,
+    ) : ChatTimelineRow {
         override val rowId: String = "system_$messageId"
     }
 }

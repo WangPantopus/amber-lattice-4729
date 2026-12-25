@@ -35,6 +35,7 @@ struct InviteeRescheduleView: View {
                             .foregroundStyle(Theme.Color.appTextStrong)
                     }
                 }
+                .closesOnEscape("Cancel", perform: onClose)
                 .task { await viewModel.load() }
                 .accessibilityIdentifier("scheduling.inviteeReschedule")
                 .sheet(isPresented: $showTimezoneSheet) {
@@ -44,8 +45,9 @@ struct InviteeRescheduleView: View {
                         onSelect: { id in Task { await viewModel.changeTimezone(id) } },
                         onDone: { showTimezoneSheet = false }
                     )
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
+                    // A steady card on iPad: the search's results would otherwise grow and shrink it.
+                    .frame(idealHeight: 560)
+                    .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
                 }
                 .sheet(isPresented: $viewModel.showSlotTakenSheet) {
                     SlotTakenSheet(
@@ -56,8 +58,8 @@ struct InviteeRescheduleView: View {
                         onSelect: { viewModel.selectAlternative($0) },
                         onPickAnotherTime: { viewModel.showSlotTakenSheet = false }
                     )
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
+                    .dismissesOnEscape()
+                    .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
                 }
         }
     }
@@ -84,7 +86,7 @@ struct InviteeRescheduleView: View {
 
     private var pickerScroll: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            WideColumns {
                 SlotPicker(
                     state: viewModel.slotPickerState,
                     slots: viewModel.daySlots,
@@ -103,11 +105,11 @@ struct InviteeRescheduleView: View {
                     onJumpNextAvailable: { Task { await viewModel.jumpNextAvailable() } }
                 )
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.vertical, Spacing.s4)
         }
         .safeAreaInset(edge: .bottom) {
-            ConfirmFooter {
+            ConfirmFooter(underTrailingColumn: true, pageMargin: Spacing.s4) {
                 // By the button, so it shows wherever the times are scrolled to.
                 if let banner = viewModel.inlineBanner {
                     ConfirmBanner(tone: .warning, icon: .alertTriangle, title: "Couldn't reschedule", message: banner)

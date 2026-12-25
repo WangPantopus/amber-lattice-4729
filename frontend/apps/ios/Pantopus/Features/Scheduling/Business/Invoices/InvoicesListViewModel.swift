@@ -143,8 +143,22 @@ final class InvoicesListViewModel {
 
     // MARK: Actions
 
+    /// The invoice open beside the list on a big screen (`ListBesideDetail`); nil while none is.
+    var openedInvoiceId: String?
+    /// Set by the screen while an invoice opens beside the list (a big screen) instead of being pushed.
+    @ObservationIgnored var opensBeside = false
+
     func openInvoice(_ invoice: InvoiceDTO) {
-        push(.invoiceDetail(owner: owner, invoiceId: invoice.id))
+        if opensBeside {
+            openedInvoiceId = invoice.id
+        } else {
+            push(.invoiceDetail(owner: owner, invoiceId: invoice.id))
+        }
+    }
+
+    /// Pushes `route` onto the tab's stack: what the invoice open beside the list opens goes over both.
+    func open(_ route: SchedulingRoute) {
+        push(route)
     }
 
     func connectPayments() {
@@ -154,6 +168,26 @@ final class InvoicesListViewModel {
     func selectFilter(_ filter: InvoiceFilter) {
         selectedFilter = filter
         narrow()
+        // The chip's list closes the invoice open beside it, unless it has it too.
+        if let shown = openedInvoiceId, !sections.contains(where: { $0.invoices.contains { $0.id == shown } }) {
+            openedInvoiceId = nil
+        }
+    }
+
+    /// False once the list has none, or couldn't be read: nothing beside it then asks to pick one.
+    var mayHaveRows: Bool {
+        switch phase {
+        case .loading: true
+        case .loaded: !sections.isEmpty
+        case .empty, .gate, .error, .comingSoon: false
+        }
+    }
+
+    /// The oldest one overdue, else the oldest one sent and not paid; nil while a chip narrows the list.
+    var waitsLongest: InvoiceDTO? {
+        guard selectedFilter == .all else { return nil }
+        let oldestFirst = invoices.sorted { ($0.createdAt ?? "~") < ($1.createdAt ?? "~") }
+        return oldestFirst.first(where: InvoiceFilter.overdue.matches) ?? oldestFirst.first(where: InvoiceFilter.sent.matches)
     }
 
     private func narrow() {

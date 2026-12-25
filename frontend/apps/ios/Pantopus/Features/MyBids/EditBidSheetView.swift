@@ -108,6 +108,8 @@ public struct EditBidSheetView: View {
     private let onSubmit: Submit
     private let onCancel: @MainActor () -> Void
     private let failure: EditBidFailure?
+    /// The amount as the sheet opened with it.
+    private let openedAmount: String
     private let onSetUpPayouts: (@MainActor () -> Void)?
 
     @State private var amount: String
@@ -116,6 +118,7 @@ public struct EditBidSheetView: View {
     @State private var terms: String
     @State private var submitting: Bool = false
     @State private var errorText: String?
+    @State private var contentHeight: CGFloat = 0
 
     public init(
         target: EditBidSheetTarget,
@@ -136,6 +139,7 @@ public struct EditBidSheetView: View {
         } else {
             ""
         }
+        openedAmount = amountString
         _amount = State(initialValue: amountString)
         _message = State(initialValue: target.initialMessage ?? "")
         _eta = State(initialValue: target.initialProposedTime ?? "")
@@ -146,10 +150,13 @@ public struct EditBidSheetView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 header
-                amountField
-                messageField
-                etaField
-                termsField
+                // Two by two on an iPad and the open Duo: the short boxes on the left, the longer words on the right.
+                FittingColumns(minimum: 240, spacing: Spacing.s4) {
+                    amountField
+                    messageField
+                    etaField
+                    termsField
+                }
                 if let errorText, !errorText.isEmpty {
                     Text(errorText)
                         .pantopusTextStyle(.small)
@@ -170,6 +177,7 @@ public struct EditBidSheetView: View {
                                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                                     .stroke(Theme.Color.appBorder, lineWidth: 1)
                             )
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .disabled(submitting)
@@ -178,10 +186,19 @@ public struct EditBidSheetView: View {
                 actions
             }
             .padding(Spacing.s4)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         .background(Theme.Color.appBg)
+        .sendsOnCommandReturn(target.isEditing ? "Save Bid" : "Submit Bid", enabled: canSubmit && !submitting) {
+            Task { await submit() }
+        }
+        .closesOnEscape(enabled: isUntouched && !submitting, perform: onCancel)
+        // Nor does a tap beside the sheet drop what is typed, on a big screen. While it is being sent it stays, on a phone too:
+        // only it says when that failed.
+        .keepsTypedWords(!isUntouched, isBusy: submitting)
         .accessibilityIdentifier("edit-bid-sheet")
         .onAppear { failure?.clear() }
+        .presentationDetentsFittingContentOnIPad(MailPadLayout.sheetDetents(contentHeight: contentHeight))
     }
 
     // MARK: - Sections
@@ -275,6 +292,7 @@ public struct EditBidSheetView: View {
                         RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(submitting)
@@ -300,6 +318,7 @@ public struct EditBidSheetView: View {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .fill(canSubmit ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
                 )
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(!canSubmit || submitting)
@@ -320,7 +339,7 @@ public struct EditBidSheetView: View {
     }
 
     private func submit() async {
-        guard let value = parsedAmount() else { return }
+        guard !submitting, let value = parsedAmount() else { return }
         submitting = true
         defer { submitting = false }
         errorText = nil
@@ -407,6 +426,16 @@ public struct EditBidSheetView: View {
                 )
                 .accessibilityIdentifier(identifier)
         }
+    }
+}
+
+private extension EditBidSheetView {
+    /// Nothing typed yet: Esc, or a tap beside the sheet on a big screen, closes it only then.
+    var isUntouched: Bool {
+        amount == openedAmount
+            && message == target.initialMessage ?? ""
+            && eta == target.initialProposedTime ?? ""
+            && terms == target.initialTerms ?? ""
     }
 }
 

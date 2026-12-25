@@ -26,11 +26,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.identity.HomeMirrorDto
 import app.pantopus.android.ui.components.ErrorState
+import app.pantopus.android.ui.screens.homes.HomeCopyLifecycle
 import app.pantopus.android.ui.screens.place.components.placeCard
+import app.pantopus.android.ui.screens.place.components.placeColumn
 import app.pantopus.android.ui.screens.place.detail.PlaceDetailHeader
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -50,14 +51,11 @@ fun PlacePrivacyMirrorScreen(
     viewModel: PlacePrivacyMirrorViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    LifecycleResumeEffect(Unit) {
-        viewModel.load()
-        onPauseOrDispose { viewModel.suspendContent() }
-    }
+    HomeCopyLifecycle(viewModel::load, viewModel::suspendContent)
     Column(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("place.privacyMirror.screen")) {
         PlaceDetailHeader(title = "What others see", address = "", onBack = onBack)
         Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).placeColumn().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(

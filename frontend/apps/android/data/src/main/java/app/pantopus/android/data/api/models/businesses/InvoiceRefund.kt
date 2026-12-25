@@ -1,5 +1,8 @@
 package app.pantopus.android.data.api.models.businesses
 
+/** Where only two or three words fit (a chip, one line of a list), beside the server's note about what became of it. */
+const val REFUND_CAME_BACK = "Refund came back"
+
 /**
  * What was refunded of an invoice, read the same way on the payer's invoice, the business's lists and the bill in Mail.
  * The server keeps an invoice refunded in full `void`, with when it was paid, and one refunded in part `paid`, with

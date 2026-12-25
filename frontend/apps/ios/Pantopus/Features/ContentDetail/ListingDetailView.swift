@@ -12,6 +12,7 @@ import SwiftUI
 public struct ListingDetailView: View {
     @State private var viewModel: ListingDetailViewModel
     @State private var offerSheetVisible = false
+    @State private var sendingInChat: ChatItemRef?
     @State private var offerSending = false
     @State private var offerError: String?
     /// The buyer's open offer ("Your offer $X"): shown with Withdraw, as on web.
@@ -21,7 +22,10 @@ public struct ListingDetailView: View {
     /// The open-offer sheet's refused action (accept or withdraw), with the server's reason.
     @State private var myOfferError: String?
     @State private var toast: ToastMessage?
+    /// The toast is "Saved.": it has the way to Saved.
+    @State private var toastOpensSaved = false
     @State private var shareSheetVisible = false
+    @Environment(\.besideList) private var besideList
     private let onBack: @MainActor () -> Void
     private let onMessage: (@MainActor (ListingDTO) -> Void)?
     /// The seller's own "Message": their Messages inbox (a chat with
@@ -62,6 +66,10 @@ public struct ListingDetailView: View {
             onRetry: { Task { await viewModel.load() } },
             onMessageCounterparty: { handleMessage() }
         )
+        // From the photo's Share button: on an iPad the share list points at it.
+        .buttonDialogs(glass: photoDialogs)
+        .sendsInChat($sendingInChat)
+        .hearsSaved { viewModel.heard($0) }
         .task { await viewModel.load() }
         .sheet(isPresented: $offerSheetVisible) {
             MakeOfferSheet(
@@ -78,19 +86,27 @@ public struct ListingDetailView: View {
                 myOfferSheet(offer)
             }
         }
-        .sheet(isPresented: $shareSheetVisible) {
-            SystemShareSheet(items: [shareText])
+        .onChange(of: listedFacts) { old, new in
+            if old != nil, new != nil { besideList?.itemChanged() }
         }
         .overlay(alignment: .bottom) { toastOverlay }
     }
 
+    /// What My listings shows of this one: a change here (edited, an offer accepted) reads the rows beside it again.
+    private var listedFacts: [String?]? {
+        viewModel.rawListing.map { listing in
+            [listing.title, listing.status, listing.price.map { String($0) }, listing.isFree.map { String($0) }]
+        }
+    }
+
     @ViewBuilder private var toastOverlay: some View {
         if let toast {
-            ToastView(message: toast)
+            ToastView(message: toast, action: toastOpensSaved ? SavedDoor.toastAction("items") : nil)
                 .padding(.bottom, Spacing.s8)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
-                .dismissToast(after: toast, minimum: 2.5) {
+                .dismissToast(after: toast, minimum: toastOpensSaved ? 6 : 2.5) {
                     self.toast = nil
+                    toastOpensSaved = false
                 }
                 .accessibilityIdentifier("listing-detail-toast")
         }
@@ -104,11 +120,13 @@ public struct ListingDetailView: View {
     /// stay clean ("Message" + "View offers"). Buyers see no overflow at
     /// all (avoids signaling actions they can't perform).
     private var overflowItems: [ContentDetailOverflowItem] {
-        guard let onEditListing,
-              let listing = viewModel.rawListing,
-              viewModel.isOwnedByMe
-        else { return [] }
+        guard let listing = viewModel.rawListing else { return [] }
+        let send = ContentDetailOverflowItem(label: "Send in a chat", icon: .send, identifier: "listingDetail.sendInChat") {
+            sendingInChat = ChatItemRef(kind: "listing", id: listing.id)
+        }
+        guard let onEditListing, viewModel.isOwnedByMe else { return [send] }
         return [
+            send,
             ContentDetailOverflowItem(
                 label: "Edit listing",
                 icon: .pencil,
@@ -173,9 +191,12 @@ public struct ListingDetailView: View {
             let saving = !viewModel.isSaved
             Task {
                 let ok = await viewModel.toggleSave()
-                if !ok {
+                toastOpensSaved = ok && saving
+                if ok {
+                    toast = ToastMessage(text: saving ? "Saved." : "Removed from Saved.", kind: saving ? .success : .neutral)
+                } else {
                     toast = ToastMessage(
-                        text: saving ? "Couldn't save this listing." : "Couldn't remove the save.",
+                        text: saving ? "Couldn't save this item. Try again." : "Couldn't take it off Saved. Try again.",
                         kind: .error
                     )
                 }
@@ -183,6 +204,11 @@ public struct ListingDetailView: View {
         default:
             break
         }
+    }
+
+    private func photoDialogs(_ icon: PantopusIcon) -> AnyView? {
+        guard icon == .share else { return nil }
+        return AnyView(Color.clear.systemShareSheet(isPresented: $shareSheetVisible) { [shareText] })
     }
 
     private var shareText: String {
@@ -252,13 +278,15 @@ public struct ListingDetailView: View {
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
             }
             .buttonStyle(.plain)
             .disabled(withdrawing || accepting)
             .accessibilityIdentifier("listingDetailWithdrawOffer")
         }
         .padding(Spacing.s5)
-        .presentationDetents([.medium])
+        .presentationDetentsFittingContentOnIPad([.medium])
+        .dismissesOnEscape(enabled: !withdrawing && !accepting)
     }
 
     /// One request at a time; a refused withdrawal keeps the sheet open with the server's reason.
@@ -292,6 +320,7 @@ private extension ListingDetailView {
                 .frame(height: 48)
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift()
         }
         .buttonStyle(.plain)
         .disabled(accepting || withdrawing)
@@ -324,6 +353,9 @@ private struct MakeOfferSheet: View {
 
     @State private var amountText: String
     @State private var messageText = ""
+    /// The amount it opens with, to tell what has been typed.
+    private let startAmount: String
+    @Environment(\.dismiss) private var dismiss
 
     init(
         isFree: Bool,
@@ -341,6 +373,7 @@ private struct MakeOfferSheet: View {
         if !isFree, let price = askingPrice, price > 0 {
             start = price.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(price))" : String(format: "%.2f", price)
         }
+        startAmount = start
         _amountText = State(initialValue: start)
     }
 
@@ -375,24 +408,64 @@ private struct MakeOfferSheet: View {
                     .foregroundStyle(Theme.Color.error)
                     .accessibilityIdentifier("listingDetailOfferError")
             }
-            Button {
-                guard canSend else { return }
-                let message = messageText.trimmingCharacters(in: .whitespacesAndNewlines)
-                onSend(isFree ? nil : amount, message.isEmpty ? nil : message)
-            } label: {
-                Text(sending ? "Sending…" : "Send")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Theme.Color.appTextInverse)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(Theme.Color.primarySolid)
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            HStack(spacing: Spacing.s2) {
+                // Only where the sheet stays open over what is typed; elsewhere a swipe down closes it.
+                if WideLayout.isBigScreen { cancelButton }
+                sendButton
             }
-            .buttonStyle(.plain)
-            .disabled(!canSend)
-            .accessibilityIdentifier("listingDetailSendOffer")
         }
         .padding(Spacing.s5)
-        .presentationDetents([.medium])
+        .presentationDetentsFittingContentOnIPad([.medium])
+        .sendsOnCommandReturn("Send Offer", enabled: canSend, isSending: sending, perform: send)
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(!closesFreely, isBusy: sending)
+        .dismissesOnEscape(enabled: closesFreely)
+    }
+
+    private var cancelButton: some View {
+        Button { dismiss() } label: {
+            Text("Cancel")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Theme.Color.appText)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .background(Theme.Color.appSurface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                        .stroke(Theme.Color.appBorder, lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift()
+        }
+        .buttonStyle(.plain)
+        .disabled(sending)
+        .accessibilityIdentifier("listingDetailCancelOffer")
+    }
+
+    private var sendButton: some View {
+        Button(action: send) {
+            Text(sending ? "Sending…" : "Send")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Theme.Color.appTextInverse)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .background(Theme.Color.primarySolid)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift()
+        }
+        .buttonStyle(.plain)
+        .disabled(!canSend)
+        .accessibilityIdentifier("listingDetailSendOffer")
+    }
+
+    /// Nothing typed or on its way: Esc closes the sheet, and so does a tap beside it on a big screen.
+    private var closesFreely: Bool {
+        !sending && messageText.isEmpty && amountText == startAmount
+    }
+
+    private func send() {
+        guard canSend else { return }
+        let message = messageText.trimmingCharacters(in: .whitespacesAndNewlines)
+        onSend(isFree ? nil : amount, message.isEmpty ? nil : message)
     }
 }

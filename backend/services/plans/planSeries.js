@@ -19,6 +19,7 @@ const logger = require('../../utils/logger');
 const rules = require('./planRules');
 const planService = require('./planService');
 const planNotify = require('./planNotifications');
+const pauses = require('../ai/pauses');
 
 // planActions requires this module; it is read when called.
 const actions = () => require('./planActions');
@@ -82,7 +83,8 @@ function* datesAfter(repeat, after, zone) {
   const until = repeat.until ? day(repeat.until, zone) : null;
   const last = day(repeat.anchor, zone).plus({ days: LIMITS.maxDays });
   const skip = new Set(repeat.skip || []);
-  for (let date = after.startOf('day').plus({ days: 1 }); date <= last; date = date.plus({ days: 1 })) {
+  // A day whose midnight the clocks skip (Cairo, Beirut, Santiago) starts at 1 AM; the days after it start at midnight again.
+  for (let date = after.startOf('day').plus({ days: 1 }); date <= last; date = date.plus({ days: 1 }).startOf('day')) {
     if (until && date > until) return;
     if (matches(repeat, date) && !skip.has(date.toISODate())) yield date;
   }
@@ -422,12 +424,19 @@ async function postNext(plan, { now = Date.now() } = {}) {
 
 /** The Plans tick: every repeating plan that has ended and whose next date isn't posted yet. */
 async function runDue(now = Date.now()) {
-  const { data, error } = await supabaseAdmin.from('Plan').select(planService.PLAN_SELECT)
-    .not('repeat', 'is', null).is('series_next_at', null).eq('status', 'ended').limit(100);
+  // A person's plans wait while they have paused everything (ai/pauses.js); a business's are the business's, and go on.
+  const ended = (select, theirs) => theirs(supabaseAdmin.from('Plan').select(select(planService.PLAN_SELECT))
+    .not('repeat', 'is', null).is('series_next_at', null).eq('status', 'ended')).limit(100);
+  const [people, businesses] = await Promise.all([
+    pauses.dueRows('host_user_id', (select) => ended(select, (query) => query.is('business_user_id', null))),
+    ended((fields) => fields, (query) => query.not('business_user_id', 'is', null)),
+  ]);
+  const error = people.error || businesses.error;
   if (error) throw new Error(`Failed to read repeating plans: ${error.message}`);
   let posted = 0;
-  for (const plan of data || []) {
+  for (const plan of [...(people.data || []), ...(businesses.data || [])]) {
     try {
+      if (!plan.business_user_id && await pauses.isPaused(plan.host_user_id)) continue;
       if ((await postNext(plan, { now })).posted) posted += 1;
     } catch (err) {
       logger.warn('plans.series.post_failed', { planId: plan.post_id, error: err.message });
@@ -436,7 +445,25 @@ async function runDue(now = Date.now()) {
   return posted;
 }
 
+/** A person's own plans set to repeat whose next date is still to be posted: open ones, and ended ones that wait. */
+async function waitingOf(userId) {
+  const { data, error } = await supabaseAdmin.from('Plan').select(planService.PLAN_SELECT)
+    .eq('host_user_id', userId).is('business_user_id', null).not('repeat', 'is', null).is('series_next_at', null).in('status', ['open', 'ended']).limit(50);
+  if (error) throw new Error(`Failed to read repeating plans: ${error.message}`);
+  return data || [];
+}
+
+/** Resuming after a pause: a series whose last date went by meanwhile is over, without a notice that comes late. */
+async function closeFinished(userId, now = Date.now()) {
+  const over = (await waitingOf(userId)).filter((plan) => plan.status === 'ended' && !nextTimes(plan, now)).map((plan) => plan.post_id);
+  if (!over.length) return;
+  const { error } = await supabaseAdmin.from('Plan').update({ series_next_at: new Date(now).toISOString() }).in('post_id', over).is('series_next_at', null);
+  if (error) throw new Error(`Failed to close finished series: ${error.message}`);
+}
+
 module.exports = {
+  waitingOf,
+  closeFinished,
   FLAG,
   LIMITS,
   checkedRepeat,

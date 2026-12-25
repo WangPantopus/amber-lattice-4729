@@ -14,6 +14,11 @@ struct MailCampaignComposerSheet: View {
     @Bindable var viewModel: MailCampaignComposerViewModel
     let onClose: @MainActor () -> Void
     @State private var asksToDiscard = false
+    /// A photo dropped in is on its way here: Next waits for it.
+    @State private var isLoadingDrop = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The sheet's width, for the ticket beside the words on a wide sheet.
+    @State private var width: CGFloat = 0
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
@@ -21,20 +26,45 @@ struct MailCampaignComposerSheet: View {
             if let outcome = viewModel.outcome {
                 MailComposerOutcomeView(outcome: outcome, onDone: onClose)
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Spacing.s3) {
-                        loadedBody
+                // The first two steps on a wide sheet: the ticket as people will get it stays in view beside the formats
+                // and then its words. The fields keep their place either way, so resizing keeps where they were scrolled
+                // to and typed.
+                HStack(alignment: .top, spacing: Spacing.s0) {
+                    if showsTicketBeside {
+                        ScrollView {
+                            Group {
+                                if viewModel.prefill == .loading {
+                                    Shimmer(height: 220, cornerRadius: Radii.xl).accessibilityHidden(true)
+                                } else if viewModel.step == .format {
+                                    MailComposerFormatSample(viewModel: viewModel)
+                                } else {
+                                    LocalOfferTicket(model: viewModel.previewTicket)
+                                        .accessibilityIdentifier("mailOffers.composer.preview")
+                                }
+                            }
+                            .padding(Spacing.s4)
+                        }
+                        .frame(width: max(340, (width * 0.42).rounded()))
+                        .background(Theme.Color.appSurfaceSunken)
+                        Rectangle().fill(Theme.Color.appBorder).frame(width: 1)
                     }
-                    .padding(.horizontal, Spacing.s4)
-                    .padding(.top, Spacing.s3)
-                    .padding(.bottom, Spacing.s6)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: Spacing.s3) {
+                            loadedBody
+                        }
+                        .padding(.horizontal, Spacing.s4)
+                        .padding(.top, Spacing.s3)
+                        .padding(.bottom, Spacing.s6)
+                    }
                 }
                 if viewModel.prefill == .ready { footer }
             }
         }
         .background(Theme.Color.appBg)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // A swipe never takes what was written with it: Close asks first.
-        .interactiveDismissDisabled(viewModel.isWorking || viewModel.hasUnsavedAnswers)
+        .interactiveDismissDisabled(viewModel.isWorking || hasUnsaved)
         .alert(viewModel.isEditingDraft ? "Discard your changes?" : "Discard this mailer?", isPresented: $asksToDiscard) {
             Button("Discard", role: .destructive) { onClose() }
             Button("Keep editing", role: .cancel) {}
@@ -43,6 +73,12 @@ struct MailCampaignComposerSheet: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailOffers.composer")
+        .closesOnEscape(enabled: !viewModel.isWorking, perform: close)
+        .sendsOnCommandReturn(viewModel.primaryTitle, enabled: canGoOnByKey, isSending: viewModel.isWorking) { Task { await goOn() } }
+        .acceptsDroppedPhotos(limit: 1, enabled: takesPhoto, isLoading: $isLoadingDrop) { photos in
+            guard let photo = photos.first else { return }
+            Task { await viewModel.uploadPhoto(photo.data) }
+        }
         .task {
             await viewModel.loadSavedCampaign()
             await viewModel.loadLocations()
@@ -54,6 +90,13 @@ struct MailCampaignComposerSheet: View {
         .onChange(of: viewModel.isUnavailable) { _, gone in
             if gone { onClose() }
         }
+    }
+
+    /// The first two steps in a sheet wide enough for two columns (the shared rule): the ticket goes beside them, and its
+    /// shape while a saved one is read.
+    private var showsTicketBeside: Bool {
+        if case .failed = viewModel.prefill { return false }
+        return [.format, .offer].contains(viewModel.step) && WideLayout.splits(width: width, dynamicTypeSize: typeSize)
     }
 
     /// Everything typed that has a limit.
@@ -81,10 +124,36 @@ struct MailCampaignComposerSheet: View {
         ].joined(separator: "|")
     }
 
+    // MARK: - Keys and drops
+
+    private var canGoOn: Bool {
+        viewModel.canContinue && !isLoadingDrop
+    }
+
+    /// Next, or the free note's send. No key pays: funding a mailer is the button's alone.
+    private var canGoOnByKey: Bool {
+        canGoOn && viewModel.outcome == nil && (viewModel.step != .budget || viewModel.isNote)
+    }
+
+    private func goOn() async {
+        Keyboard.close()
+        await viewModel.advance()
+    }
+
+    /// The step with the photo is open, and none is on its way.
+    private var takesPhoto: Bool {
+        viewModel.step == .offer && viewModel.prefill == .ready && viewModel.outcome == nil && !viewModel.isUploadingPhoto
+    }
+
     // MARK: - Header
 
+    /// What was typed or picked, or a photo dropped here and still being read.
+    private var hasUnsaved: Bool {
+        viewModel.hasUnsavedAnswers || isLoadingDrop
+    }
+
     private func close() {
-        if viewModel.hasUnsavedAnswers {
+        if hasUnsaved {
             asksToDiscard = true
         } else {
             onClose()
@@ -152,6 +221,7 @@ struct MailCampaignComposerSheet: View {
             Icon(icon, size: 20, color: Theme.Color.appText)
                 .frame(width: 40, height: 40)
                 .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .disabled(viewModel.isWorking)
@@ -187,8 +257,12 @@ struct MailCampaignComposerSheet: View {
 
     @ViewBuilder private var stepBody: some View {
         switch viewModel.step {
-        case .format: MailComposerFormatStep(viewModel: viewModel)
-        case .offer: MailComposerOfferStep(viewModel: viewModel)
+        case .format:
+            MailComposerFormatStep(
+                viewModel: viewModel,
+                showsSample: WideLayout.isBigScreen && width > 0 && !showsTicketBeside
+            )
+        case .offer: MailComposerOfferStep(viewModel: viewModel, showsPreview: !showsTicketBeside)
         case .audience: MailComposerAudienceStep(viewModel: viewModel)
         case .budget: MailComposerBudgetStep(viewModel: viewModel)
         }
@@ -209,11 +283,9 @@ struct MailCampaignComposerSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("mailOffers.composer.hint")
             }
-            PrimaryButton(title: viewModel.primaryTitle, isLoading: viewModel.isWorking, isEnabled: viewModel.canContinue) {
-                Keyboard.close()
-                await viewModel.advance()
-            }
-            .accessibilityIdentifier(viewModel.step == .budget ? "mailOffers.composer.fund" : "mailOffers.composer.next")
+            PrimaryButton(title: viewModel.primaryTitle, isLoading: viewModel.isWorking, isEnabled: canGoOn) { await goOn() }
+                .accessibilityIdentifier(viewModel.step == .budget ? "mailOffers.composer.fund" : "mailOffers.composer.next")
+                .padBottomActionWidth()
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
@@ -231,9 +303,14 @@ private struct MailComposerOutcomeView: View {
     let outcome: MailCampaignComposerViewModel.Outcome
     let onDone: @MainActor () -> Void
 
+    /// On a big screen one block in the middle, Done right under its words; on a phone it is at the foot, by the thumb.
+    private var isOneBlock: Bool {
+        WideLayout.isBigScreen
+    }
+
     var body: some View {
         VStack(spacing: Spacing.s4) {
-            Spacer(minLength: Spacing.s6)
+            if !isOneBlock { Spacer(minLength: Spacing.s6) }
             Icon(isRefusal ? .alertTriangle : .checkCircle, size: 44, color: isRefusal ? Theme.Color.warning : Theme.Color.success)
                 .frame(width: 88, height: 88)
                 .background(isRefusal ? Theme.Color.warningBg : Theme.Color.successBg, in: Circle())
@@ -249,12 +326,16 @@ private struct MailComposerOutcomeView: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: Spacing.s6)
+                .frame(maxWidth: isOneBlock ? 480 : nil)
+            if !isOneBlock { Spacer(minLength: Spacing.s6) }
             PrimaryButton(title: "Done") { onDone() }
                 .accessibilityIdentifier("mailOffers.composer.done")
+                .padBottomActionWidth()
+                .padding(.top, isOneBlock ? Spacing.s2 : Spacing.s0)
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Fills the sheet; on the half-folded Duo the block keeps to one side of the crease.
+        .centeredClearOfFold()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailOffers.composer.success")
     }

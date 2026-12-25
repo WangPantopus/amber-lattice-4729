@@ -1,5 +1,7 @@
 package app.pantopus.android.data.api.models.plans
 
+import app.pantopus.android.data.api.models.tables.PlanTableRowDto
+import app.pantopus.android.data.api.models.tables.TableQuestionDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import java.time.Instant
@@ -279,6 +281,8 @@ data class PlanDto(
     @Json(name = "chat_open") val chatOpen: Boolean? = null,
     /** The host's note when they cancelled. */
     @Json(name = "cancel_note") val cancelNote: String? = null,
+    /** Whether the viewer saved it; null from a server that can't save a plan, and on a list's card. */
+    val saved: Boolean? = null,
     /** The viewer's own request, any status (top level of the card and the detail). */
     @Json(name = "my_request") val myRequest: PlanMyRequestDto? = null,
     // The host only.
@@ -326,6 +330,8 @@ data class PlanDto(
     @Json(name = "answers") val answers: PlanAnswersDto? = null,
     /** Plans for the holidays, H2 (contract 7): the bring list, for the host and people in; none without items. */
     @Json(name = "bring") val bring: PlanBringDto? = null,
+    /** For the host: a table at the café it meets at (`table_requests`); null when there is nothing useful to say. */
+    @Json(name = "table_row") val tableRow: PlanTableRowDto? = null,
     /** Plans for the holidays, H3 (contract 8): the occasion it was started from; its tag reads the occasion's name. */
     @Json(name = "occasion") val occasion: PlanOccasionRefDto? = null,
     /** Business track B1 (contract 9): a business's deal, with every word from the server; none without one. */
@@ -336,6 +342,8 @@ data class PlanDto(
     @Json(name = "pay_here") val payHere: PlanPayHereDto? = null,
     /** Business track B6: a tip after a paid plan, once, for 7 days after it ends. */
     @Json(name = "tip_later") val tipLater: PlanTipLaterDto? = null,
+    /** After a change of its time or place, while a café has a table for it: "Let the table go too?" */
+    @Json(name = "table_question") val tableQuestion: TableQuestionDto? = null,
 )
 
 /** `occasion` on a card (Plans for the holidays, H3). */
@@ -510,6 +518,7 @@ data class PlanRepeatInput(
 data class PlanCancelReply(
     @Json(name = "id") val id: String? = null,
     @Json(name = "next_plan_id") val nextPlanId: String? = null,
+    @Json(name = "table_question") val tableQuestion: TableQuestionDto? = null,
 )
 
 /** `nearest_elsewhere` (F4): the closest town with plans 5 to 15 miles away when the page is empty. */

@@ -66,7 +66,7 @@ public final class SupportTrainDetailViewModel {
     /// up — refresh on dismissal.
     private var pendingReserveRefresh = false
 
-    private let trainId: String
+    let trainId: String
     private let api: APIClient
     /// Only safe train/slot fields enter this memory-only store.
     private let store: ScreenStore
@@ -598,7 +598,10 @@ extension SupportTrainDetailViewModel {
                 restrictionChips: ((dto.dietaryRestrictions ?? []) + (dto.dietaryPreferences ?? []))
                     .map(Self.dietaryLabel),
                 contactlessPreferred: dto.contactlessPreferred ?? false,
-                timeZoneId: zoneId
+                timeZoneId: zoneId,
+                coveredDates: slots.filter { $0.isCovered && !isPast($0, today) }.compactMap(\.slotDate),
+                ownDates: slots.filter { mineSlotIds.contains($0.id) && !isPast($0, today) }.compactMap(\.slotDate),
+                today: dto.trainToday
             ),
             viewerRole: role,
             exactAddress: dto.address?.address?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false

@@ -18,6 +18,8 @@ public struct AvailabilityScheduleDTO: Decodable, Sendable, Hashable, Identifiab
     public let isDefault: Bool?
     public let createdAt: String?
     public let updatedAt: String?
+    /// The hours everyone is given at first, never saved: a business isn't booked by them. Nil from an older server.
+    public var neverSet: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -27,6 +29,7 @@ public struct AvailabilityScheduleDTO: Decodable, Sendable, Hashable, Identifiab
         case isDefault = "is_default"
         case createdAt = "created_at"
         case updatedAt = "updated_at"
+        case neverSet = "never_set"
     }
 }
 

@@ -7,14 +7,19 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.pantopus.android.core.notifications.LiveCards
@@ -28,6 +33,7 @@ import app.pantopus.android.data.analytics.PilotEvents
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.auth.OAuthSessionStore
 import app.pantopus.android.data.auth.TokenStorage
+import app.pantopus.android.data.away.HomeWhileAwayFeature
 import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
 import app.pantopus.android.data.chats.ActiveChatThread
 import app.pantopus.android.data.chats.ChatOutbox
@@ -45,6 +51,9 @@ import app.pantopus.android.data.scheduling.PublicSchedulingSwitch
 import app.pantopus.android.data.social.UserSocialRepository
 import app.pantopus.android.data.store.SavedCopyReadAhead
 import app.pantopus.android.data.store.StoreSync
+import app.pantopus.android.data.takencare.FindingThingsFeature
+import app.pantopus.android.data.takencare.TakenCareFeature
+import app.pantopus.android.data.takencare.YourWeekFeature
 import app.pantopus.android.push.ASSISTANT_RECIPIENT
 import app.pantopus.android.push.PushTokenSyncer
 import app.pantopus.android.push.ReminderActionReceiver
@@ -55,6 +64,8 @@ import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.closesKeyboardOnTapOrScroll
 import app.pantopus.android.ui.guidance.GuidanceDebug
 import app.pantopus.android.ui.navigation.PantopusNavHost
+import app.pantopus.android.ui.screens.calls.CallBar
+import app.pantopus.android.ui.screens.calls.CallManager
 import app.pantopus.android.ui.screens.feed.reinvented.after.PostcardWidgetSync
 import app.pantopus.android.ui.screens.mailbox.cards.ChristmasToday
 import app.pantopus.android.ui.theme.PantopusColors
@@ -133,6 +144,16 @@ class MainActivity : FragmentActivity() {
     /** "Pulse, reinvented"'s one server switch (founder, 2026-11-26): read at sign-in and on every foreground. */
     @Inject lateinit var pulseReinvented: PulseReinventedFeature
 
+    /** The simpler Today's one server switch, `taken_care_of` (founder, 2026-12-24): read the same way. */
+    @Inject lateinit var takenCare: TakenCareFeature
+
+    @Inject lateinit var findingThings: FindingThingsFeature
+
+    /** Your week (`your_week`), only while the simpler Today is on. */
+    @Inject lateinit var yourWeek: YourWeekFeature
+
+    @Inject lateinit var homeWhileAway: HomeWhileAwayFeature
+
     /** The business map's server switch (founder, 2026-12-09): read at sign-in and on every foreground. */
     @Inject lateinit var businessMap: BusinessMapFeature
 
@@ -144,6 +165,9 @@ class MainActivity : FragmentActivity() {
 
     /** The guidance cards' record: app opens (a cold start, or a return after 30 minutes) and the seen cards. */
     @Inject lateinit var guidance: GuidanceRepository
+
+    /** Voice calls ring and go on whatever screen is open. */
+    @Inject lateinit var callManager: CallManager
 
     /**
      * App-wide [ToastController]. Survives configuration changes via the
@@ -175,10 +199,12 @@ class MainActivity : FragmentActivity() {
         plansFeature.start()
         momentsFeature.start()
         pulseReinvented.start()
+        takenCare.start()
         businessMap.start()
         publicScheduling.start()
         postcardWidget.start()
         guidance.start()
+        callManager.start()
         observeAppLockPrivacyHold()
         lifecycleScope.launch {
             authRepository.state.collect { state ->
@@ -226,7 +252,8 @@ class MainActivity : FragmentActivity() {
                 // The app is always light: paint the band it leaves so a dark system
                 // theme's window background never sits behind dark status-bar icons.
                 // A tap or a scroll outside the text box puts the keyboard away, on every screen.
-                Box(
+                val call = callManager.showing.collectAsStateWithLifecycle().value
+                Column(
                     modifier =
                         Modifier
                             .closesKeyboardOnTapOrScroll()
@@ -236,8 +263,13 @@ class MainActivity : FragmentActivity() {
                             .windowInsetsPadding(WindowInsets.displayCutout)
                             .clipToBounds(),
                 ) {
-                    PantopusNavHost()
-                    ToastHost(controller = toastController)
+                    CallBar()
+                    // Under a call's bar the pages start below it, so it never lies over a Back or Close button.
+                    val belowBar = if (call?.hasBar == true) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier
+                    Box(Modifier.fillMaxWidth().weight(1f).then(belowBar)) {
+                        PantopusNavHost()
+                        ToastHost(controller = toastController)
+                    }
                 }
             }
         }
@@ -260,6 +292,10 @@ class MainActivity : FragmentActivity() {
         plansFeature.foregrounded()
         momentsFeature.foregrounded()
         pulseReinvented.foregrounded()
+        takenCare.foregrounded()
+        findingThings.refresh()
+        yourWeek.refresh()
+        homeWhileAway.refresh()
         businessMap.foregrounded()
         publicScheduling.foregrounded()
         postcardWidget.foregrounded()

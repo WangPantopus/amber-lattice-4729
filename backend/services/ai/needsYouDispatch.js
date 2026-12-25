@@ -57,8 +57,14 @@ function what(scopeOrCard) {
 
 // ─── The requester's side ──────────────────────────────────────────────────
 
+/** The person's open requests, read once for whoever needs them (their rows here, and their quotes in needsYouToday). */
+function myRequests(read) {
+  read.dispatchMine ||= v1().listMine({ user: userFor(read), status: 'active', limit: 50, orThrow: read.strict === true }).then((found) => listOf(found, 'dispatches'));
+  return read.dispatchMine;
+}
+
 async function requesterItems(read) {
-  const mine = listOf(await v1().listMine({ user: userFor(read), status: 'active', limit: 50 }), 'dispatches');
+  const mine = await myRequests(read);
   const items = [];
   for (const dto of mine) {
     // Items between people are the goods rows' (below), never listed twice.
@@ -206,7 +212,7 @@ async function goodsItems(read) {
   } catch {
     return [];
   }
-  const rows = await goods.needsYouFor(userFor(read));
+  const rows = await goods.needsYouFor(userFor(read), { orThrow: read.strict === true });
   return (Array.isArray(rows) ? rows : [])
     .filter((row) => ITEM_TITLES[row?.kind] && isUuid(row.dispatch_id))
     .map((row) => ({
@@ -224,4 +230,4 @@ const dispatchSources = [
   ['dispatch_goods', goodsItems],
 ];
 
-module.exports = { dispatchSources };
+module.exports = { dispatchSources, myRequests, businessSeats: seats };

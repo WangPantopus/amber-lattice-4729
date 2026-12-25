@@ -49,6 +49,7 @@ struct ProfileTileRow: View {
         if let action {
             Button(action: action) { row(chevron: true) }
                 .buttonStyle(.plain)
+                .pointerRowHover()
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
         } else {
@@ -110,6 +111,8 @@ struct ProfileShelfBlock: View {
     var onEdit: (() -> Void)?
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// How wide the shelf is, once it's laid out.
+    @State private var captionsWidth: CGFloat = 0
 
     var body: some View {
         if objects.isEmpty {
@@ -147,14 +150,17 @@ struct ProfileShelfBlock: View {
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .pointerHighlightsWords()
                             .accessibilityLabel("Change your shelf")
                             .accessibilityIdentifier("profileShelfChange")
                         }
                     }
                     .padding(.vertical, onEdit == nil ? 0 : -12)
                 }
-                if typeSize.isAccessibilitySize {
-                    // Five captions side by side break mid-word at the largest sizes: one object a row instead.
+                if let captionSize {
+                    shelf(captionSize: captionSize)
+                } else {
+                    // Five captions side by side break mid-word in larger text or a narrow column: one object a row.
                     ForEach(Array(objects.enumerated()), id: \.element.id) { index, object in
                         HStack(spacing: Spacing.s3) {
                             picture(object)
@@ -162,14 +168,12 @@ struct ProfileShelfBlock: View {
                                 .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
-                                caption(object, ink: inks[index])
+                                caption(object, ink: inks[index], size: plainCaptionSize)
                                 if oneInk == nil { inkWord(inks[index]) }
                             }
                         }
                         .accessibilityElement(children: .combine)
                     }
-                } else {
-                    shelf
                 }
                 // The web's HowLine: where the captions come from, once, when every object has the same ink.
                 if let oneInk {
@@ -182,10 +186,12 @@ struct ProfileShelfBlock: View {
                     .accessibilityElement(children: .combine)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { captionsWidth = $0 }
         }
     }
 
-    private var shelf: some View {
+    private func shelf(captionSize: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             // The things stand on the board.
             VStack(spacing: Spacing.s0) {
@@ -206,7 +212,7 @@ struct ProfileShelfBlock: View {
             HStack(alignment: .top, spacing: 4) {
                 ForEach(Array(objects.enumerated()), id: \.element.id) { index, object in
                     VStack(spacing: Spacing.s1) {
-                        caption(object, ink: inks[index])
+                        caption(object, ink: inks[index], size: captionSize)
                             .multilineTextAlignment(.center)
                         if oneInk == nil { inkWord(inks[index]) }
                     }
@@ -215,6 +221,42 @@ struct ProfileShelfBlock: View {
                 }
             }
         }
+    }
+
+    /// A caption's 12, grown with the reader's text size, in points on the screen.
+    private var plainCaptionSize: CGFloat {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize))
+        return UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 12, compatibleWith: traits)
+    }
+
+    /// One size for the whole shelf, small enough that its longest word stays in one piece; nil when that's under 10, or
+    /// in larger text, and each object has a row of its own. Set as it is: `scaledFont` grows a smaller size by another
+    /// system style, past what's measured here.
+    private var captionSize: CGFloat? {
+        guard typeSize < .xxLarge else { return nil }
+        var size = plainCaptionSize
+        guard captionsWidth > 0 else { return size }
+        let place = (captionsWidth - 4 * CGFloat(objects.count - 1)) / CGFloat(objects.count) - 1
+        // Measured again at each smaller size: the serif is drawn wider for its size as it shrinks.
+        for _ in 0..<3 {
+            let longest = longestWord(at: size)
+            guard longest > place else { break }
+            size *= place / longest
+        }
+        return size < 10 ? nil : size
+    }
+
+    /// How wide the captions' longest word is at this size.
+    private func longestWord(at size: CGFloat) -> CGFloat {
+        let plain = UIFont.systemFont(ofSize: size)
+        let italic = plain.fontDescriptor.withDesign(.serif)?.withSymbolicTraits(.traitItalic)
+        let serif = UIFont(descriptor: italic ?? plain.fontDescriptor, size: size)
+        let widths = zip(objects, inks).flatMap { object, ink in
+            object.caption.split(separator: " ").map { word in
+                (String(word) as NSString).size(withAttributes: [.font: ink == .said ? serif : plain]).width
+            }
+        }
+        return widths.max() ?? 0
     }
 
     /// Each object's ink, and the one ink when they all share it (then it is written once, under the shelf).
@@ -228,15 +270,15 @@ struct ProfileShelfBlock: View {
 
     /// A caption in its ink: a Said one in the person's serif, anything else plainly.
     @ViewBuilder
-    private func caption(_ object: ProfileShelfObjectDTO, ink: ProfileInk) -> some View {
+    private func caption(_ object: ProfileShelfObjectDTO, ink: ProfileInk, size: CGFloat) -> some View {
         if ink == .said {
             Text(object.caption)
-                .profileSaidFont(12)
+                .font(.system(size: size, design: .serif).italic())
                 .foregroundStyle(Theme.Color.appTextStrong)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
             Text(object.caption)
-                .scaledFont(12)
+                .font(.system(size: size))
                 .foregroundStyle(Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -313,6 +355,7 @@ struct ProfileMoreCloserBlock: View {
                                 .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                         .buttonStyle(.plain)
+                        .pointerLift(cornerRadius: 12)
                         .padding(.top, 6)
                         .accessibilityIdentifier("profileMoreCloserConnect")
                     }
@@ -357,6 +400,7 @@ struct ProfileNoticeRow: View {
                 }
             }
             .buttonStyle(.plain)
+            .pointerRowHoverPastEdges(vertical: 6)
             .disabled(onOpen == nil)
         }
         .accessibilityElement(children: .combine)

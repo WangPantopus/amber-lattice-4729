@@ -26,6 +26,13 @@ public struct CeremonialMailWizardView: View {
     }
 
     public var body: some View {
+        // For the letter beside the step, which follows its writer; it changes nothing where the step is alone.
+        ScrollViewReader { scroll in
+            wizard(scroll)
+        }
+    }
+
+    private func wizard(_ scroll: ScrollViewProxy) -> some View {
         WizardShell(model: viewModel) {
             stepBody
                 // A form's width on an iPad, centered.
@@ -45,6 +52,8 @@ public struct CeremonialMailWizardView: View {
                 .accessibilityIdentifier("ceremonialSubmitError")
             }
         }
+        // On a big screen the letter as its reader gets it, beside the step, filling in as it is written.
+        .livePreview { CeremonialLetterPreview(viewModel: viewModel, scroll: scroll) }
         .onChange(of: viewModel.pendingEvent) { _, event in
             handle(event)
         }
@@ -83,6 +92,14 @@ public struct CeremonialMailWizardView: View {
             recipientSearchField
             if !viewModel.recipientResults.isEmpty {
                 recipientResults
+            } else if let failure = viewModel.recipientSearchFailure {
+                RefreshNotice(text: failure) { viewModel.retryRecipientSearch() }
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            } else if viewModel.noRecipientFound {
+                Text("No one by that name. Check the spelling, or try their username.")
+                    .pantopusTextStyle(.small)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .accessibilityIdentifier("ceremonialRecipientNone")
             }
             if let selected = viewModel.selectedRecipient {
                 selectedRecipientCard(selected)
@@ -113,6 +130,7 @@ public struct CeremonialMailWizardView: View {
                     get: { viewModel.recipientQuery },
                     set: { viewModel.updateRecipientQuery($0) }
                 ))
+                .autocorrectionDisabled()
                 .font(Theme.Font.small)
                 .accessibilityIdentifier("ceremonialRecipientField")
                 if viewModel.isSearchingRecipients {
@@ -157,6 +175,7 @@ public struct CeremonialMailWizardView: View {
                     .padding(.vertical, 10)
                     // The whole row picks the recipient, not only its name and chevron.
                     .contentShape(Rectangle())
+                    .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("ceremonialRecipient_\(recipient.userId)")
@@ -233,6 +252,7 @@ public struct CeremonialMailWizardView: View {
                     .stroke(isSelected ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .pointerCardHover(cornerRadius: 10)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("ceremonialIntent_\(intent.rawValue)")
@@ -388,30 +408,31 @@ public struct CeremonialMailWizardView: View {
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .kerning(0.6)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Spacing.s2) {
-                    ForEach(options, id: \.0) { id, label in
-                        let isActive = id == selected
-                        Button {
-                            onSelect(id)
-                        } label: {
-                            Text(label)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(isActive ? Theme.Color.appTextInverse : Theme.Color.appTextStrong)
-                                .padding(.horizontal, Spacing.s3)
-                                .frame(height: 32)
-                                .background(isActive ? Theme.Color.primarySolid : Theme.Color.appSurface)
-                                .overlay(
-                                    Capsule().stroke(
-                                        isActive ? Theme.Color.primary600 : Theme.Color.appBorder,
-                                        lineWidth: 1
-                                    )
+            // All in sight on a big screen, on more lines where they need them; a phone's row scrolls sideways.
+            BizChipRow(spacing: WideLayout.isBigScreen ? Spacing.s3 : Spacing.s2) {
+                ForEach(options, id: \.0) { id, label in
+                    let isActive = id == selected
+                    Button {
+                        onSelect(id)
+                    } label: {
+                        Text(label)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(isActive ? Theme.Color.appTextInverse : Theme.Color.appTextStrong)
+                            .padding(.horizontal, Spacing.s3)
+                            .frame(height: 32)
+                            .background(isActive ? Theme.Color.primarySolid : Theme.Color.appSurface)
+                            .overlay(
+                                Capsule().stroke(
+                                    isActive ? Theme.Color.primary600 : Theme.Color.appBorder,
+                                    lineWidth: 1
                                 )
-                                .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("\(identifier)_\(id)")
+                            )
+                            .clipShape(Capsule())
+                            .pointerLift(cornerRadius: Radii.pill)
+                            .mailTapReach(vertical: 6)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("\(identifier)_\(id)")
                 }
             }
         }
@@ -473,6 +494,8 @@ public struct CeremonialMailWizardView: View {
                 // its native recorder.
             } label: {
                 voiceChip(label: "Record a postscript", icon: .send, accent: false)
+                    .pointerLift(cornerRadius: Radii.pill)
+                    .mailTapReach(vertical: 4)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("ceremonialVoiceRecord")
@@ -487,16 +510,20 @@ public struct CeremonialMailWizardView: View {
         case .uploaded:
             HStack {
                 voiceChip(label: "Voice postscript ready", icon: .check, accent: true)
-                Button("Remove") { viewModel.clearVoicePostscript() }
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
+                Button { viewModel.clearVoicePostscript() } label: {
+                    Text("Remove").mailWordHighlight(vertical: 6)
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.Color.appTextSecondary)
             }
         case let .error(message):
             VStack(alignment: .leading, spacing: Spacing.s1) {
                 voiceChip(label: message, icon: .alertCircle, accent: false)
-                Button("Try again") { viewModel.clearVoicePostscript() }
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.Color.primaryInk)
+                Button { viewModel.clearVoicePostscript() } label: {
+                    Text("Try again").mailWordHighlight(vertical: 6)
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.Color.primaryInk)
             }
         }
     }
@@ -601,6 +628,7 @@ public struct CeremonialMailWizardView: View {
                     .stroke(isActive ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .pointerCardHover(cornerRadius: 10)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("ceremonialTiming_\(timing.id)")
@@ -626,6 +654,101 @@ public struct CeremonialMailWizardView: View {
         }
         .frame(maxWidth: .infinity)
         .accessibilityIdentifier("ceremonialSuccess")
+    }
+}
+
+/// The letter as its reader gets it, beside the wizard's step on a big screen (`WizardShell.livePreview`): the sealed
+/// envelope on their porch and the words on its paper, filling in as the steps are done. Both are the reader's own
+/// drawing (`CeremonialLetterParts`), its greeting and closing included, so a writer doesn't write them twice.
+private struct CeremonialLetterPreview: View {
+    /// What the preview can be scrolled to.
+    private enum Place {
+        case start, paper
+    }
+
+    let viewModel: CeremonialMailViewModel
+    let scroll: ScrollViewProxy
+
+    /// The name the letter is signed with: the account's, or its username while it has no name yet.
+    private var senderName: String {
+        guard case let .signedIn(user) = AuthManager.shared.state else { return "" }
+        let name = user.displayName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? user.username : name
+    }
+
+    /// "How it arrives for Maya" once someone is picked.
+    private var arrivesCaption: String {
+        let name = viewModel.selectedRecipient?.name ?? viewModel.selectedRecipient?.username
+        let first = name?.split(separator: " ").first.map(String.init)
+        return "How it arrives" + (first.map { " for \($0)" } ?? "")
+    }
+
+    var body: some View {
+        let letter = viewModel.draftLetter(from: senderName)
+        VStack(alignment: .leading, spacing: Spacing.s5) {
+            if viewModel.step == .compose {
+                // The words first while they're being written, so they stay in view above the keyboard.
+                paper(letter)
+                envelope(letter)
+            } else {
+                envelope(letter)
+                paper(letter)
+            }
+        }
+        .id(Place.start)
+        // Written at its end, a letter longer than the preview keeps its last words in view; a change further up leaves
+        // the preview where it is.
+        .onChange(of: viewModel.bodyText) { old, new in
+            guard viewModel.step == .compose, new.hasPrefix(old) || old.hasPrefix(new) else { return }
+            scroll.scrollTo(Place.paper, anchor: .bottom)
+        }
+        .onChange(of: viewModel.step) { _, _ in scroll.scrollTo(Place.start, anchor: .top) }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("ceremonialLetterPreview")
+    }
+
+    private func envelope(_ letter: CeremonialMailLetter) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            caption(arrivesCaption)
+            VStack(spacing: Spacing.s5) {
+                CeremonialArrivalTitle(size: 20)
+                    .foregroundStyle(Color.white)
+                CeremonialEnvelope(letter: letter)
+                    .shadow(color: Color.black.opacity(0.42), radius: 14, y: 10)
+            }
+            .padding(.vertical, Spacing.s6)
+            .frame(maxWidth: .infinity)
+            .background { CeremonialPorchBackground(stationery: letter.stationery) }
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("The sealed envelope. \(viewModel.stationery.title) paper, \(viewModel.seal.title.lowercased()).")
+        }
+    }
+
+    private func paper(_ letter: CeremonialMailLetter) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            caption("How it reads")
+            CeremonialLetterWords(letter: letter, emptyNote: "Your words go here as you write them.")
+                .foregroundColor(letter.ink.color)
+                // The reader's own side margin.
+                .padding(.horizontal, 22)
+                .padding(.bottom, Spacing.s5)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background { CeremonialPaperBackground(stationery: letter.stationery) }
+                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .shadow(color: Color.black.opacity(0.12), radius: 10, y: 6)
+                .accessibilityElement(children: .combine)
+        }
+        .id(Place.paper)
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .kerning(0.6)
+            .textCase(.uppercase)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 

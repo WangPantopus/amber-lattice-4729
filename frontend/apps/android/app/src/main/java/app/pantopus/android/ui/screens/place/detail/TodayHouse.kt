@@ -48,10 +48,20 @@ data class TodayHouse(
     /** Today's "Needs you" list, as its card gets it. */
     val needsYou: List<AINeedsYouItemDto>?,
     val onOpenLink: (String) -> Unit,
+    /**
+     * The note on the door while Needs you shows one thing at a time (`taken_care_of`): the item that leads and how it
+     * opens, in place of the first of [needsYou]; null inside: nothing leads, so there is no note.
+     */
+    val leadNote: LeadNote? = null,
     /** The first of Today's Plans cards' plans: its title and how it opens; null with no card. */
     val plan: Pair<String, () -> Unit>?,
     /** The "Needs you" card under the picture (the Today tab draws it, with the rows only the page knows). */
     val card: @Composable (TodayHouseCard) -> Unit,
+)
+
+/** The door's note for the item that leads; without one there is no note. */
+data class LeadNote(
+    val lead: Pair<String, (() -> Unit)?>?,
 )
 
 /** What the page adds to the card under the picture. */
@@ -79,10 +89,11 @@ internal fun TodayHouse.sky(agendaTaskIds: Set<String>): SkyHouse {
     return SkyHouse(
         mailbox = mailbox,
         onMail = onOpenMail.takeIf { mailbox && unopenedMail > 0 },
-        note = first?.title,
-        onNote = first?.link?.let { link -> { onOpenLink(link) } },
+        note = if (leadNote != null) leadNote.lead?.first else first?.title,
+        onNote = if (leadNote != null) leadNote.lead?.second else first?.link?.let { link -> { onOpenLink(link) } },
         lantern = plan?.first,
         onLantern = plan?.second,
+        low = leadNote != null,
     )
 }
 

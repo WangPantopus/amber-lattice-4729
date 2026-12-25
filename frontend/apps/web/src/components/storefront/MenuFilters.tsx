@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import type { PublicCatalogItem } from '@pantopus/api';
+import { matchesTyped } from '@/lib/searchText';
 
 // A menu this long gets a search box of its own.
 const LONG_MENU = 20;
@@ -19,14 +20,8 @@ export function useMenu(catalog: PublicCatalogItem[]) {
   const [picked, setPicked] = useState<string | null>(null);
   const [words, setWords] = useState('');
   const category = picked && categories.includes(picked) ? picked : null;
-  const shown = useMemo(() => {
-    const wanted = words.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return catalog.filter((item) => {
-      if (category && item.category_name?.trim() !== category) return false;
-      const said = `${item.name} ${item.description ?? ''} ${item.category_name ?? ''} ${(item.tags ?? []).join(' ')}`.toLowerCase();
-      return wanted.every((word) => said.includes(word));
-    });
-  }, [catalog, category, words]);
+  const shown = useMemo(() => catalog.filter((item) => (!category || item.category_name?.trim() === category)
+    && matchesTyped(words, item.name, item.description, item.category_name, ...(item.tags ?? []))), [catalog, category, words]);
   return { categories, category, setCategory: setPicked, words, setWords, shown, searchable: catalog.length >= LONG_MENU };
 }
 
@@ -39,7 +34,7 @@ export default function MenuFilters({ menu }: { menu: ReturnType<typeof useMenu>
       {menu.searchable && (
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-app-text-muted" aria-hidden />
-          <input type="search" value={menu.words} onChange={(e) => menu.setWords(e.target.value)} aria-label="Search these items" placeholder="Search these items"
+          <input autoCorrect="off" type="search" value={menu.words} onChange={(e) => menu.setWords(e.target.value)} aria-label="Search these items" placeholder="Search these items"
             className="h-11 w-full rounded-xl border border-app-border bg-app-surface pl-9 pr-10 text-base text-app-text sm:text-sm [&::-webkit-search-cancel-button]:hidden" />
           {menu.words && (
             <button type="button" onClick={() => menu.setWords('')} aria-label="Clear the search" className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1.5 text-app-text-secondary hover:bg-app-hover"><X className="h-4 w-4" aria-hidden /></button>

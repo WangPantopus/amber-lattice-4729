@@ -3,6 +3,7 @@ package app.pantopus.android.ui.screens.wallet
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessInvoiceDto
+import app.pantopus.android.data.api.models.businesses.REFUND_CAME_BACK
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.businesses.BusinessInvoicesRepository
@@ -203,6 +204,7 @@ class ReceivedInvoicesViewModel
                 id = invoice.id,
                 title = invoice.askerName,
                 subtitle = whatFor?.let { "$it · ${projection.subtitle}" } ?: projection.subtitle,
+                statement = invoice.refundNote,
                 template = RowTemplate.StatusChip,
                 leading =
                     if (invoice.isPersonRequest) {
@@ -252,7 +254,13 @@ class ReceivedInvoicesViewModel
                 val due = InvoiceDetailViewModel.Projection.shortDate(invoice.dueDate, preservingDay = true)
                 if (invoice.state == "refunded" || invoice.state == "partly_refunded") {
                     val label = invoice.label?.takeIf { it.isNotBlank() } ?: "Refunded"
-                    return RowProjection(label, label, StatusChipVariant.Info, PantopusIcon.Undo2)
+                    // Once the bank sent it back, the sentence under the row says how it stands: here only when it was paid.
+                    val paid = InvoiceDetailViewModel.Projection.shortDate(invoice.paidAt)?.let { "Paid $it" } ?: label
+                    return if (invoice.refundNote == null) {
+                        RowProjection(label, label, StatusChipVariant.Info, PantopusIcon.Undo2)
+                    } else {
+                        RowProjection(paid, REFUND_CAME_BACK, StatusChipVariant.Neutral, PantopusIcon.Undo2)
+                    }
                 }
                 if (!isUnpaid(invoice)) {
                     val paid = InvoiceDetailViewModel.Projection.shortDate(invoice.paidAt)

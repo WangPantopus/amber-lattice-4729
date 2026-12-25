@@ -23,6 +23,7 @@ public struct AboutView: View {
             header: { headerView },
             body: { bodyContent }
         )
+        .headerBeside()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("aboutScreen")
     }

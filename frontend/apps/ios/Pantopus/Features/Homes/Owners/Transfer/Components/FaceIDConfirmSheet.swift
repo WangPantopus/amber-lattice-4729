@@ -54,6 +54,8 @@ public struct FaceIDConfirmSheet: View {
     public let coOwnerNames: String
     public let biometryLabel: String
     public let isAuthenticating: Bool
+    /// Drawn as a card in the middle of a big screen: no handle, and the host rounds its corners.
+    public let isCard: Bool
     public let onCancel: () -> Void
     public let onConfirm: () -> Void
 
@@ -64,6 +66,7 @@ public struct FaceIDConfirmSheet: View {
         coOwnerNames: String,
         biometryLabel: String = "Face ID",
         isAuthenticating: Bool,
+        isCard: Bool = false,
         onCancel: @escaping () -> Void,
         onConfirm: @escaping () -> Void
     ) {
@@ -73,17 +76,22 @@ public struct FaceIDConfirmSheet: View {
         self.coOwnerNames = coOwnerNames
         self.biometryLabel = biometryLabel
         self.isAuthenticating = isAuthenticating
+        self.isCard = isCard
         self.onCancel = onCancel
         self.onConfirm = onConfirm
     }
 
     public var body: some View {
         VStack(spacing: Spacing.s0) {
-            Capsule()
-                .fill(Theme.Color.appBorderStrong)
-                .frame(width: 38, height: 4)
-                .padding(.top, Spacing.s2 + 2)
-                .padding(.bottom, Spacing.s3 + 2)
+            if isCard {
+                Color.clear.frame(height: Spacing.s6)
+            } else {
+                Capsule()
+                    .fill(Theme.Color.appBorderStrong)
+                    .frame(width: 38, height: 4)
+                    .padding(.top, Spacing.s2 + 2)
+                    .padding(.bottom, Spacing.s3 + 2)
+            }
             header
                 .padding(.bottom, Spacing.s4)
             diffCard
@@ -94,16 +102,16 @@ public struct FaceIDConfirmSheet: View {
                 .padding(.bottom, Spacing.s3 + 2)
             buttons
                 .padding(.horizontal, Spacing.s4)
-                .padding(.bottom, Spacing.s8)
+                .padding(.bottom, isCard ? Spacing.s4 : Spacing.s8)
         }
         .frame(maxWidth: .infinity)
         .background(Theme.Color.appSurface)
         .clipShape(
             UnevenRoundedRectangle(
-                topLeadingRadius: Radii.xl2,
+                topLeadingRadius: isCard ? 0 : Radii.xl2,
                 bottomLeadingRadius: 0,
                 bottomTrailingRadius: 0,
-                topTrailingRadius: Radii.xl2,
+                topTrailingRadius: isCard ? 0 : Radii.xl2,
                 style: .continuous
             )
         )
@@ -247,6 +255,7 @@ public struct FaceIDConfirmSheet: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
                     .frame(maxWidth: .infinity, minHeight: 48)
+                    .pointerClickArea()
             }
             .background(Theme.Color.appSurface)
             .overlay(
@@ -254,6 +263,7 @@ public struct FaceIDConfirmSheet: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
             .frame(maxWidth: .infinity)
             .accessibilityIdentifier("faceIDConfirmCancel")
 
@@ -272,10 +282,12 @@ public struct FaceIDConfirmSheet: View {
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 48)
+                .pointerClickArea()
             }
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .shadow(color: Theme.Color.primary600.opacity(0.28), radius: 8, y: 4)
+            .pointerLift()
             .layoutPriority(1.5)
             .frame(maxWidth: .infinity)
             .disabled(isAuthenticating)

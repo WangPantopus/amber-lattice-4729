@@ -60,15 +60,18 @@ export default function SmartSearch({ value, onChange, onSearch }: SmartSearchPr
       setSuggestions({ titles: [], categories: [] });
       return;
     }
+    let cancelled = false;
     debounceRef.current = setTimeout(async () => {
       try {
         const result = await api.gigs.autocompleteGigs(q, 5);
+        if (cancelled) return;
         setSuggestions(result);
       } catch {
-        setSuggestions({ titles: [], categories: [] });
+        if (!cancelled) setSuggestions({ titles: [], categories: [] });
       }
     }, 200);
     return () => {
+      cancelled = true;
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
   }, [value]);
@@ -173,6 +176,7 @@ export default function SmartSearch({ value, onChange, onSearch }: SmartSearchPr
       </svg>
 
       <input
+        autoCorrect="off"
         ref={inputRef}
         value={value}
         onChange={(e) => onChange(e.target.value)}

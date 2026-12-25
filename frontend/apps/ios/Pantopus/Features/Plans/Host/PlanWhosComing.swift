@@ -6,7 +6,10 @@
 //  opened from the counts and the people line on the plan, and from the two
 //  H1 notices. The three counts; "Waiting for you" with Not this time and Let
 //  in; Coming; Maybe; Haven't answered; Can't make it; and "Remind {n} people".
-//  Remove is on a long-press of any row.
+//  Remove is on a long-press of any row. On a big screen "Waiting for you" has a
+//  column that stays in view beside everybody else (`PlanSideColumn`), each
+//  part's people are as many across as fit (`PlanGridLayout`), and one opens
+//  beside them (`PlanListBesideProfile`).
 //
 
 import SwiftUI
@@ -15,20 +18,29 @@ struct PlanWhosComingScreen: View {
     @State private var model: PlanWhosComingModel
     let onBack: () -> Void
     let onOpenProfile: (String) -> Void
+    /// A person was taken off the list: their profile closes if it is open beside it.
+    let onPersonLeft: (_ person: String, _ next: String?) -> Void
     let onOpenRequests: () -> Void
     @State private var showsInvite = false
     @Environment(\.dynamicTypeSize) private var typeSize
     /// A person from the link to let in at the host's home: the address goes with the yes, so it asks once.
     @State private var pendingAccept: PlanWhoRow?
+    /// How many people fit across: two or three on a big screen, one on a phone.
+    @State private var columns = 1
+    /// The person whose profile is open beside the list.
+    @Environment(\.planPersonBeside) private var personBeside
+    @Environment(\.planPersonOnKeys) private var personOnKeys
 
     init(
         planId: String,
         onOpenProfile: @escaping (String) -> Void,
+        onPersonLeft: @escaping (_ person: String, _ next: String?) -> Void,
         onOpenRequests: @escaping () -> Void,
         onBack: @escaping () -> Void
     ) {
         _model = State(initialValue: PlanWhosComingModel(planId: planId))
         self.onOpenProfile = onOpenProfile
+        self.onPersonLeft = onPersonLeft
         self.onOpenRequests = onOpenRequests
         self.onBack = onBack
     }
@@ -37,6 +49,7 @@ struct PlanWhosComingScreen: View {
         VStack(spacing: 0) {
             PlanNavBar(
                 title: "Who's coming",
+                plan: model.card?.title,
                 leading: .back,
                 onLeading: onBack,
                 trailingButton: model.card?.invites?.canInvite == true
@@ -52,10 +65,13 @@ struct PlanWhosComingScreen: View {
                 content
             }
         }
+        .readsPlanPageColumns($columns)
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
         .task { await model.load() }
         .refreshesOnStoreChange(affects: { PlansStoreReads.affects($0) }, perform: { await model.load() })
+        // Read again once a person's profile beside the list is closed, as on the way back from a pushed one.
+        .onChange(of: personBeside) { _, person in if person == nil { Task { await model.load() } } }
         .sheet(
             isPresented: $showsInvite,
             onDismiss: { Task { await model.load() } },
@@ -66,7 +82,7 @@ struct PlanWhosComingScreen: View {
             isPresented: Binding(get: { model.confirmRemove != nil }, set: { if !$0 { model.confirmRemove = nil } }),
             presenting: model.confirmRemove
         ) { row in
-            Button("Remove", role: .destructive) { Task { await model.remove(row) } }
+            Button("Remove", role: .destructive) { remove(row) }
             Button("Not now", role: .cancel) {}
         } message: { _ in
             Text("Their invitation will stop working.")
@@ -91,38 +107,12 @@ struct PlanWhosComingScreen: View {
         .accessibilityIdentifier("planWhosComing")
     }
 
-    // MARK: - States
-
-    private var loading: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            HStack(spacing: Spacing.s2) {
-                ForEach(0..<3, id: \.self) { _ in Shimmer(width: 110, height: 72, cornerRadius: 14) }
-            }
-            ForEach(0..<4, id: \.self) { _ in Shimmer(width: 360, height: 56, cornerRadius: Radii.lg) }
-            Spacer()
-        }
-        .padding(Spacing.s4)
-        .accessibilityElement()
-        .accessibilityLabel("Loading who's coming")
-    }
-
-    private func errorState(_ message: String) -> some View {
-        VStack(spacing: Spacing.s3) {
-            Text("Couldn't load who's coming").planFont(.bodyStrong).foregroundStyle(Theme.Color.appText)
-            Text(message).planFont(.small).foregroundStyle(Theme.Color.appTextSecondary).multilineTextAlignment(.center)
-            Button("Try again") { Task { await model.load() } }
-                .planButton(.secondary, size: .small)
-                .frame(maxWidth: 200)
-                .accessibilityIdentifier("planWhosComingRetry")
-            Spacer()
-        }
-        .padding(Spacing.s4)
-        .frame(maxWidth: .infinity)
-    }
-
     private var content: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
+            let sections = model.sections
+            // The answers owed beside everybody else; with none owed, or nobody else, one part under the other.
+            let owes = owesBeside(sections)
+            PlanSideColumn(columns: owes ? columns : 1) {
                 if let card = model.card, let answers = card.answerCounts {
                     PlanAnswerCounts(answers: answers, headcount: card.headcount, kidsWelcome: card.kidsWelcome)
                 }
@@ -133,41 +123,70 @@ struct PlanWhosComingScreen: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("planWhosComingError")
                 }
-                let sections = model.sections
                 if sections.isEmpty {
                     Text("Nobody's invited yet. Tap + to invite people.")
                         .planFont(.small)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }
-                ForEach(sections) { section in
-                    VStack(alignment: .leading, spacing: Spacing.s1) {
-                        Text.planOverline(section.title)
-                        if section.id == "waiting" {
-                            ForEach(section.rows) { waitingCard($0) }
-                        } else {
-                            PlanCardBox(padding: 0) {
-                                VStack(spacing: 0) {
-                                    ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, row in
-                                        if index > 0 { Divider().overlay(Theme.Color.appBorder).padding(.leading, 66) }
-                                        personRow(row)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("planWho.\(section.id)")
+                ForEach(sections.filter { $0.id == "waiting" }) { section in
+                    part(section) { waitingCards(section.rows, columns: owes ? 1 : columns) }
+                }
+            } main: {
+                ForEach(sections.filter { $0.id != "waiting" }) { section in
+                    part(section) { people(section.rows, across: across(section, owesBeside: owes)) }
                 }
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s2)
             .padding(.bottom, Spacing.s6)
         }
+        .keepsOpenPersonInView(columns: columns, people: peopleInLines, card: rowId, open: onOpenProfile)
         .refreshable { await model.load() }
         .safeAreaInset(edge: .bottom, spacing: 0) { footer }
     }
 
     // MARK: - Rows
+
+    private func part(_ section: PlanWhoSection, @ViewBuilder rows: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            Text.planOverline(section.title)
+            rows()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("planWho.\(section.id)")
+    }
+
+    private func owesBeside(_ sections: [PlanWhoSection]) -> Bool {
+        columns > 1 && sections.first?.id == "waiting" && sections.count > 1
+    }
+
+    /// How many of a part's people are beside each other.
+    private func across(_ section: PlanWhoSection, owesBeside: Bool) -> Int {
+        owesBeside && columns == 2 ? 1 : PlanPageWidth.columns(owesBeside ? columns - 1 : columns, for: section.rows.count)
+    }
+
+    private func waitingCards(_ rows: [PlanWhoRow], columns: Int) -> some View {
+        PlanGridLayout(columns: PlanPageWidth.columns(columns, for: rows.count), spacing: columns > 1 ? Spacing.s4 : Spacing.s1) {
+            // Cards beside each other are read one person at a time.
+            ForEach(rows) { waitingCard($0).accessibilityElement(children: .contain) }
+        }
+    }
+
+    /// A part's people in one card: a list, or two or three across, a line between each two under one another.
+    private func people(_ rows: [PlanWhoRow], across: Int) -> some View {
+        PlanCardBox(padding: 0) {
+            PlanGridLayout(columns: across, gap: 0) {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    VStack(spacing: 0) {
+                        if index >= across { Divider().overlay(Theme.Color.appBorder).padding(.leading, 66) }
+                        personRow(row)
+                    }
+                    .accessibilityElement(children: .contain)
+                    .id(row.id)
+                }
+            }
+        }
+    }
 
     private func waitingCard(_ row: PlanWhoRow) -> some View {
         PlanCardBox(padding: 14) {
@@ -176,6 +195,9 @@ struct PlanWhosComingScreen: View {
                     leading(row)
                     words(row)
                 }
+                .fixedSize(horizontal: false, vertical: true)
+                // Beside a taller card, the buttons are at the bottom of both.
+                .frame(maxHeight: .infinity, alignment: .top)
                 .accessibilityElement(children: .combine)
                 if row.opensRequests {
                     Button("See request", action: onOpenRequests)
@@ -232,8 +254,14 @@ struct PlanWhosComingScreen: View {
         .contentShape(Rectangle())
         Group {
             if let userId = accountId(row) {
-                Button { onOpenProfile(userId) } label: { content }
-                    .buttonStyle(.plain)
+                let isOpen = personBeside == userId
+                Button { onOpenProfile(userId) } label: {
+                    content
+                        .background { if isOpen || personOnKeys == userId { openHighlight } }
+                        .pointerRowHover(cornerRadius: Radii.lg)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isOpen ? .isSelected : [])
             } else {
                 content
             }
@@ -250,9 +278,35 @@ struct PlanWhosComingScreen: View {
         .accessibilityIdentifier("planWhoRow")
     }
 
+    /// Behind the person whose profile is open, inside the card's round corners.
+    private var openHighlight: some View {
+        RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).fill(Theme.Color.primary100).padding(Spacing.s1)
+    }
+
     /// The account behind a row, for its profile; a guest without an account has none.
     private func accountId(_ row: PlanWhoRow) -> String? {
         model.list?.invites.first { $0.id == row.inviteId }?.person?.userId
+    }
+
+    private func remove(_ row: PlanWhoRow) {
+        let person = accountId(row)
+        Task {
+            await model.remove(row)
+            if let person, rowId(of: person) == nil { onPersonLeft(person, nil) }
+        }
+    }
+
+    /// The people with a profile, as their rows lie on the page.
+    private var peopleInLines: [[String]] {
+        let sections = model.sections
+        let owes = owesBeside(sections)
+        return sections.filter { $0.id != "waiting" }.flatMap { section in
+            section.rows.inLines(of: across(section, owesBeside: owes)).map { line in line.compactMap { accountId($0) } }
+        }
+    }
+
+    private func rowId(of person: String) -> String? {
+        model.sections.flatMap(\.rows).first { accountId($0) == person }?.id
     }
 
     @ViewBuilder private func removeButton(_ row: PlanWhoRow) -> some View {
@@ -294,10 +348,46 @@ struct PlanWhosComingScreen: View {
             .overlay(Icon(icon, size: 18, color: Theme.Color.appTextStrong))
             .accessibilityHidden(true)
     }
+}
 
-    // MARK: - Footer
+// MARK: - States
 
-    @ViewBuilder private var footer: some View {
+private extension PlanWhosComingScreen {
+    var loading: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            HStack(spacing: Spacing.s2) {
+                ForEach(0..<3, id: \.self) { _ in Shimmer(width: 110, height: 72, cornerRadius: 14) }
+            }
+            // As many across as the people will be.
+            PlanGridLayout(columns: columns, spacing: Spacing.s3) {
+                ForEach(0..<(4 * columns), id: \.self) { _ in Shimmer(width: nil, height: 56, cornerRadius: Radii.lg) }
+            }
+            Spacer()
+        }
+        .padding(Spacing.s4)
+        .accessibilityElement()
+        .accessibilityLabel("Loading who's coming")
+    }
+
+    func errorState(_ message: String) -> some View {
+        VStack(spacing: Spacing.s3) {
+            Text("Couldn't load who's coming").planFont(.bodyStrong).foregroundStyle(Theme.Color.appText)
+            Text(message).planFont(.small).foregroundStyle(Theme.Color.appTextSecondary).multilineTextAlignment(.center)
+            Button("Try again") { Task { await model.load() } }
+                .planButton(.secondary, size: .small)
+                .frame(maxWidth: 200)
+                .accessibilityIdentifier("planWhosComingRetry")
+            Spacer()
+        }
+        .padding(Spacing.s4)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: - Footer
+
+private extension PlanWhosComingScreen {
+    @ViewBuilder var footer: some View {
         if let title = model.remindTitle {
             let reminded = model.list?.remind?.remindedToday == true
             VStack(spacing: Spacing.s2) {
@@ -307,6 +397,7 @@ struct PlanWhosComingScreen: View {
                 .planButton(.primary)
                 .disabled(reminded || model.working.contains("remind"))
                 .accessibilityIdentifier("planWhoRemind")
+                .padBottomActionWidth()
                 if (model.list?.remind?.unopenedLinks ?? 0) > 0, !reminded {
                     Text("A text invite that hasn't been opened has nobody to remind")
                         .planFont(.caption)
@@ -315,16 +406,17 @@ struct PlanWhosComingScreen: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s2)
             .frame(maxWidth: .infinity)
-            .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
+            .background(Theme.Color.appSurface)
             .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
         }
     }
 
-    @ViewBuilder private var toastView: some View {
+    @ViewBuilder var toastView: some View {
         if let toast = model.toast {
             ToastView(message: ToastMessage(text: toast))
                 .padding(.bottom, 96)

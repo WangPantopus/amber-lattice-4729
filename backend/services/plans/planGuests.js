@@ -110,7 +110,6 @@ function stateOf(row) {
 
 const isGuest = (row) => Boolean(row && row.guest_name && !row.invitee_user_id);
 const isGuestIn = (row) => isGuest(row) && row.status === 'accepted' && !row.needs_host_ok;
-const firstOf = (name) => actions().firstOf(name);
 
 /** The web's origin, from the plan share link's shape. */
 const siteBase = () => planService.shareUrl('x').replace(/\/plans\/x$/, '');
@@ -175,7 +174,7 @@ async function guestRows(planIds) {
   const ids = [...new Set((planIds || []).filter(Boolean))];
   if (ids.length === 0) return out;
   const { data, error } = await supabaseAdmin.from('PlanInvite')
-    .select('id, post_id, channel, status, needs_host_ok, guest_name, guest_adults, guest_kids, answered_at')
+    .select('id, post_id, channel, status, needs_host_ok, guest_name, guest_adults, guest_kids, answered_at, changed_at, changed_reason')
     .in('post_id', ids).not('guest_name', 'is', null).is('invitee_user_id', null).in('status', ['accepted', 'maybe']);
   if (error) throw new Error(`Failed to load guests: ${error.message}`);
   for (const row of data || []) {
@@ -227,32 +226,18 @@ async function rowsByEmail(postId, email) {
 
 // ── What the page reads (GET /api/public/plans/:id) ──────────
 
-/** Where the plan is, for a guest who is in: never a business's (no guests there), never before they're in. */
+/**
+ * Where the plan is, for a guest who is in: never a business's (no guests there), never before they're in. Its name and address are what
+ * their page shows and what "Directions" opens with; the exact point isn't sent.
+ */
 async function placeFor(plan, hostFirst) {
   if (rules.isOnline(plan)) {
-    return { name: plan.place_name || 'Online', address: null, latitude: null, longitude: null, link: plan.online_link || null };
+    return { name: plan.place_name || 'Online', address: null, link: plan.online_link || null };
   }
   return {
     name: atHome(plan) ? `${hostFirst}'s place` : (plan.place_name || plan.area_label),
     address: plan.place_address || null,
-    latitude: Number(plan.place_latitude),
-    longitude: Number(plan.place_longitude),
   };
-}
-
-/** First names of the people going, besides the host and this guest: accounts in, then guests in. */
-async function goingNames(plan, exceptInviteId) {
-  const requests = (await actions().activeRequests(plan.post_id))
-    .filter((r) => r.status === 'accepted')
-    .sort((a, b) => new Date(a.decided_at || a.created_at) - new Date(b.decided_at || b.created_at));
-  const names = await actions().userNames(requests.map((r) => r.user_id));
-  const rows = ((await guestRows([plan.post_id])).get(plan.post_id) || [])
-    .filter((r) => r.status === 'accepted' && !r.needs_host_ok && r.id !== exceptInviteId)
-    .sort((a, b) => new Date(a.answered_at || 0) - new Date(b.answered_at || 0));
-  return [
-    ...requests.map((r) => firstOf(r.user_id ? names.get(String(r.user_id)) : r.guest_name)),
-    ...rows.map((r) => firstOf(r.guest_name)),
-  ];
 }
 
 /**
@@ -324,7 +309,6 @@ async function forPage(plan, { inviteToken = null, openToken = null, guestKey = 
     forGuest = {
       place: await placeFor(plan, hostFirst),
       guest_note: plan.guest_note || null,
-      going: await goingNames(plan, mine.id),
       // The bring list (H2), while the host has its switch.
       bring: await bringFor(plan, mine),
       // Chip in (the extras), while the host has its switch: the payment link reaches only people who are in.
@@ -333,9 +317,49 @@ async function forPage(plan, { inviteToken = null, openToken = null, guestKey = 
       ...(await giftFor(plan, mine)),
       // The plan's time or place changed since the guest last answered: 'time', 'place' or 'both'.
       changed: changedReason(mine),
+      // The question about it (15-friends-and-plans-contract.md, section 5), while the host has `plan_messages`.
+      ...(await stillComingFor(plan, mine, hostFirst)),
     };
   }
   return { live: true, answer, for_guest: forGuest, removed: false };
+}
+
+/**
+ * What changed, and the question about it, each thing said once: "Maya changed the time: Sunday at 9:00 AM" and "Meet at Mill Café
+ * then?". What it was before isn't kept, so it isn't said.
+ */
+function changeWords(reason, { hostFirst, place, online, day, at }) {
+  const when = `${day} at ${at}`;
+  if (reason === 'time') return { title: `${hostFirst} changed the time: ${when}`, line: online ? 'Join online then?' : `Meet at ${place.name} then?` };
+  if (reason === 'place') return { title: online ? `${hostFirst} changed how you join` : `${hostFirst} changed the place: ${place.name}`, line: `${online ? 'Join online' : 'Meet there'} on ${when}?` };
+  return { title: `${hostFirst} changed the time and ${online ? 'how you join' : 'the place'}`, line: online ? `Join online on ${when}?` : `Meet at ${place.name} on ${when}?` };
+}
+
+/**
+ * The question on a friend's page, from a change until the guest answers it. The yes and the no are the answers the page sends today. It
+ * names no reason. The key is there only while the host has the switch.
+ */
+async function stillComingFor(plan, row, hostFirst) {
+  const planTell = require('./planTell');
+  if (!(await planTell.isOn(plan.host_user_id))) return {};
+  if (!changedReason(row) || !(Date.parse(plan.post.event_date) > Date.now())) return { still_coming: null };
+  const [place, requests, rows, table] = await Promise.all([
+    placeFor(plan, hostFirst), actions().activeRequests(plan.post_id), guestRows([plan.post_id]),
+    require('../tables').heldLine(plan).catch((err) => { logger.warn('tables.line_unread', { planId: plan.post_id, error: err.message }); return null; }),
+  ]);
+  const { adults, kids } = headcountOf(plan, requests, rows.get(plan.post_id) || []);
+  const { day } = planTell.dayOf(plan);
+  const at = planTell.dateOf(plan).toFormat('h:mm a');
+  const online = rules.isOnline(plan);
+  return {
+    still_coming: {
+      ...changeWords(changedReason(row), { hostFirst, place, online, day, at }),
+      place: online ? null : { name: place.name, address: place.address },
+      // The host too.
+      group_line: `${adults + kids + 1} of you`, table_line: table,
+      yes: "I'll be there", no: "Can't make it", after_no: `${hostFirst} will know. You can change your answer until it starts.`,
+    },
+  };
 }
 
 /** What changed ('time', 'place' or 'both') since the guest last answered, or null. */
@@ -1156,7 +1180,7 @@ function addCardFields(card, plan, { role, requests, guestRows: rows, counts }) 
 }
 
 /** Guests in, for the plan's people line (H1, `guests=1`): no account, their typed name, their numbers. */
-function peopleEntries(plan, rows, { viewerIsHost }) {
+function peopleEntries(plan, rows, { viewerIsHost, asksAgain = false }) {
   return (rows || [])
     .filter((r) => r.status === 'accepted' && !r.needs_host_ok)
     .sort((a, b) => new Date(a.answered_at || 0) - new Date(b.answered_at || 0))
@@ -1172,6 +1196,8 @@ function peopleEntries(plan, rows, { viewerIsHost }) {
       is_host: false,
       on_my_way: false,
       guest: true,
+      // "Hasn't answered since the change", for the host with `plan_messages`, as for people with an account.
+      ...(viewerIsHost && asksAgain ? { reconfirm_needed: Boolean(changedReason(r)) } : {}),
     }));
 }
 
@@ -1202,7 +1228,8 @@ async function planChanged(plan, { timeMoved, placeChanged }) {
     try {
       const firstChange = !row.changed_at;
       const { error } = await supabaseAdmin.from('PlanInvite')
-        .update({ changed_at: nowIso(), changed_reason: reason, updated_at: nowIso() })
+        // One who hasn't answered yet about the other half is asked about both.
+        .update({ changed_at: nowIso(), changed_reason: [reason, null].includes(changedReason(row)) ? reason : 'both', updated_at: nowIso() })
         .eq('id', row.id);
       if (error) throw new Error(error.message);
       if (row.needs_host_ok) continue;
@@ -1533,6 +1560,7 @@ module.exports = {
   remind,
   sayMaybe,
   addCardFields,
+  headcountOf,
   peopleEntries,
   hostRowParts,
   planChanged,

@@ -3,7 +3,8 @@
 // the last good one stays live, when against the last good build of the same scope:
 //  - its total rows moved more than 5%;
 //  - more than 1% of the last build's Pantopus ids are gone (not live, and not folded into a live business);
-//  - any state lost more than 10% of its rows;
+//  - any state lost more than 10% of its rows (rows with no state only leave that group by finding one, or show in the
+//    other checks);
 //  - any source loaded under 90% of its last good load (a source that loaded nothing counts).
 // The first build after a change of what counts as a business (RULES, categories.cjs) has fewer rows on purpose: its
 // sources and ids get the wider limits below, once. Its total and its states get no such allowance.
@@ -48,7 +49,7 @@ function checkBuild(report, previous) {
   }
   for (const [state, count] of Object.entries(previous.counts.by_state || {})) {
     const nowCount = (report.counts.by_state || {})[state] || 0;
-    if (count >= 100 && nowCount < count * (1 - limits.state_lost)) {
+    if (state !== 'none' && count >= 100 && nowCount < count * (1 - limits.state_lost)) {
       refused.push(`${state} lost ${pct(1 - nowCount / count)} of its rows (${count} to ${nowCount}); the limit is 10%.`);
     }
   }

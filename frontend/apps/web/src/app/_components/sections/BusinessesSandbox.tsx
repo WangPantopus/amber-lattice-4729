@@ -16,6 +16,7 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { isLaunchCutPath } from '@/lib/featureFlags';
+import { searchFailedText } from '@/lib/searchText';
 import { tabKeyDown } from './sandboxTabs';
 import styles from './businesses.module.css';
 
@@ -417,6 +418,7 @@ function RecordPanel({
           <span className={styles.subKicker}>Is this your business? Claim it free in 60 seconds</span>
           <div className={styles.searchRow}>
             <input
+              autoCorrect="off"
               type="text"
               className={styles.searchInput}
               value={input}
@@ -437,7 +439,7 @@ function RecordPanel({
               <span>Phone searches need a sign-in. Try the business name or license number.</span>
             ) : search.isError ? (
               <span>
-                Couldn’t search right now. <Link href="/businesses">Open Businesses →</Link>
+                {searchFailedText(search.error, 'Couldn’t search right now.')} <Link href={`/businesses?q=${encodeURIComponent(query)}`}>Open Businesses →</Link>
               </span>
             ) : query && search.data && results.length === 0 ? (
               <span>

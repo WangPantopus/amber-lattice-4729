@@ -12,23 +12,34 @@ import SwiftUI
 
 @MainActor
 struct ServicesList: View {
+    /// How many a page shows before "See all".
+    static let shownFirst = 5
+    @Environment(\.savedProducts) private var savedProducts
+
     let services: [BusinessServiceRow]
     /// "Ask for a quote" on a service; nil where nothing can be asked (the owner's preview).
     var onAskQuote: (@MainActor (BusinessServiceRow) -> Void)?
     /// "Book" on a service a time can be picked for online.
     var onBook: (@MainActor (BusinessServiceBooking) -> Void)?
+    /// The one a link or Saved asked for.
+    var marked: String?
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
             ForEach(Array(services.enumerated()), id: \.element.id) { index, service in
                 VStack(alignment: .leading, spacing: Spacing.s0) {
-                    row(service)
+                    HStack(spacing: Spacing.s0) {
+                        row(service)
+                        SaveProductButton(id: service.id, name: service.name)
+                            .padding(.trailing, savedProducts == nil ? Spacing.s0 : Spacing.s2)
+                    }
                     if let booking = service.booking, let onBook {
                         book(service, booking, onBook)
                     } else if service.asksQuote, let onAskQuote {
                         askQuote(service, onAskQuote)
                     }
                 }
+                .markedOnPage(marked == service.id)
                 if index != services.count - 1 {
                     Rectangle()
                         .fill(Theme.Color.appBorderSubtle)
@@ -65,6 +76,7 @@ struct ServicesList: View {
                     .padding(.horizontal, Spacing.s4)
                     .frame(minHeight: 32)
                     .background(Theme.Color.businessSolid, in: Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
                     .hitArea(vertical: 6)
             }
             .buttonStyle(.plain)
@@ -84,6 +96,7 @@ struct ServicesList: View {
                 .padding(.horizontal, Spacing.s3)
                 .frame(minHeight: 32)
                 .background(Theme.Color.businessBg, in: Capsule())
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .hitArea(vertical: 6)
         }
         .buttonStyle(.plain)

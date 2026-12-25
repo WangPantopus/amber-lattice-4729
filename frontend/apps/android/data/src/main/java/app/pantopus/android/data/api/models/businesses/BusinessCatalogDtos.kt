@@ -104,6 +104,8 @@ data class BusinessCatalogManagedItemDto(
     /** How long it takes to make, and what a customer picks with it (Wave D). */
     @Json(name = "prep_minutes") val prepMinutes: Int? = null,
     val modifiers: List<CatalogModifierGroupDto>? = null,
+    /** Where it is sold; empty is every location. */
+    @Json(name = "available_at_location_ids") val soldAt: List<String>? = null,
 )
 
 /** `POST …/catalog/items/bulk` body for showing, hiding, archiving or putting back: all of them or none. */
@@ -181,6 +183,8 @@ data class BusinessCatalogItemRequest(
     val prepMinutes: Int? = null,
     val modifiers: List<CatalogModifierGroupDto> = emptyList(),
     val sendsMaking: Boolean = false,
+    /** Where it is sold, empty being every location; null leaves it as it is. */
+    val soldAt: List<String>? = null,
 )
 
 /** One `{ id, sort_order }` pair in the reorder body. */

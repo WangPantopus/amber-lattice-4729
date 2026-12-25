@@ -119,11 +119,11 @@ private fun ResidencySections(
     nonResident: Boolean,
     viewModel: PlaceDetailViewModel,
 ) {
-    // Verified by a fast check: letters and passes need the mailed code, so the page offers the postcard.
-    val mailCode = LocalPlaceDetailMailCode.current
+    // Verified by a fast check: letters and passes need more proof, so the page offers the way to it.
+    val neededProof = LocalPlaceDetailNeededProof.current
     PlaceDetailSectionLabel("Residency letter")
-    if (isVerified && mailCode != null) {
-        PlaceMailCodeCard("Verified residency letter", PantopusIcon.FileText, mailCode)
+    if (isVerified && neededProof != null) {
+        PlaceNeededProofCard("Verified residency letter", PantopusIcon.FileText, neededProof)
     } else if (isVerified) {
         LaunchedEffect(Unit) { viewModel.loadLetters() }
         ResidencyLetterSection(viewModel)
@@ -143,8 +143,8 @@ private fun ResidencySections(
     }
 
     PlaceDetailSectionLabel("Residency Pass")
-    if (isVerified && mailCode != null) {
-        PlaceMailCodeCard("Prove residency without sharing your address", PantopusIcon.IdCard, mailCode)
+    if (isVerified && neededProof != null) {
+        PlaceNeededProofCard("Prove residency without sharing your address", PantopusIcon.IdCard, neededProof)
     } else if (isVerified) {
         LaunchedEffect(Unit) { viewModel.loadClaims() }
         PlaceResidencyPassSection(viewModel)
@@ -340,7 +340,7 @@ private fun ResidencyLetterSection(
     // Guests and service providers can't issue letters (the server refuses them).
     canIssue: Boolean = true,
 ) {
-    var purpose by remember { mutableStateOf("") }
+    val drafts = viewModel.drafts
     val isIssuing by viewModel.isIssuing.collectAsStateWithLifecycle()
     val state by viewModel.letters.collectAsStateWithLifecycle()
 
@@ -348,20 +348,20 @@ private fun ResidencyLetterSection(
         // A failed revoke must be visible here too — the resident is
         // being told whether a document carrying their name and address
         // is still live.
-        PlaceActionToastLine(viewModel)
+        PlaceActionToastLine(viewModel, PlacePanel.LETTERS)
         PlaceDetailCard {
             if (canIssue) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("What is this letter for?", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
-                    OutlinedTextField(value = purpose, onValueChange = {
-                        purpose = it
+                    OutlinedTextField(value = drafts.letterPurpose, onValueChange = {
+                        drafts.letterPurpose = it
                     }, placeholder = { Text("e.g. New library card application") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     PrimaryButton(
                         title = if (isIssuing) "Issuing…" else "Generate a residency letter",
                         isLoading = isIssuing,
-                        isEnabled = !isIssuing && purpose.isNotBlank(),
+                        isEnabled = !isIssuing && drafts.letterPurpose.isNotBlank(),
                         onClick = {
-                            viewModel.issueLetter(purpose) { purpose = "" }
+                            viewModel.issueLetter(drafts.letterPurpose) { drafts.letterPurpose = "" }
                         },
                     )
                 }

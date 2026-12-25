@@ -166,28 +166,27 @@ enum PassOnEndpoints {
     }
 }
 
-/// Under a post in the new Pulse: "Pass it on", opening a short sheet for the passer's words.
+/// Under a post in the new Pulse: "Pass it on", opening a short sheet for the passer's words (`ReinventedPulseOver`).
 struct ReinventedPassItOn: View {
     let postId: String
     let travel: ReinventedTravelDTO
-    let viewer: String?
-    @State private var writing = false
-    @State private var passed = false
+    let pulse: ReinventedPulseModel
 
     var body: some View {
-        if travel.mayPass(viewer: viewer) {
+        if travel.mayPass(viewer: pulse.viewer) {
             Group {
-                if passed {
+                if pulse.over.passedOn.contains(postId) {
                     Text("Passed on, from where you are.")
                         .font(.system(size: 13.5))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 } else {
-                    Button { writing = true } label: {
+                    Button { pulse.over.shown = .passOn(postId: postId, kind: travel.postType) } label: {
                         Label { Text("Pass it on") } icon: { Icon(.send, size: 15, strokeWidth: 2.2, color: Theme.Color.primaryTint) }
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Theme.Color.primaryTint)
                             .frame(minHeight: 36)
                             .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("reinventedPulse.passOn.\(postId)")
@@ -195,13 +194,6 @@ struct ReinventedPassItOn: View {
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.bottom, Spacing.s2)
-            .sheet(isPresented: $writing) {
-                ReinventedPassOnSheet(postId: postId, kind: travel.postType) {
-                    writing = false
-                    passed = true
-                }
-                .presentationDetents([.medium])
-            }
         }
     }
 }
@@ -248,6 +240,10 @@ struct ReinventedPassOnSheet: View {
         }
         .padding(Spacing.s5)
         .background(Theme.Color.appBg)
+        // On a big screen a tap beside the sheet doesn't drop them; Cancel does. While they are being sent the sheet stays, on a
+        // phone too: only it says when that failed.
+        .keepsTypedWords(!words.isEmpty, isBusy: busy != nil)
+        .mailClosesOnEscape("Cancel", dropsWords: busy != nil || !words.isEmpty) { dismiss() }
     }
 
     private func send() async {

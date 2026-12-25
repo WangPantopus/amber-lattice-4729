@@ -27,7 +27,7 @@ internal fun StorefrontCheckoutHost(
     businessId: String,
     businessName: String,
     commerce: StorefrontCommerceDto?,
-    place: PickupPlace,
+    places: StorefrontPlaces,
     onClose: () -> Unit,
     /** An order reached the business: opens its tracker. */
     onPlaced: (orderId: String) -> Unit,
@@ -46,8 +46,10 @@ internal fun StorefrontCheckoutHost(
     val close by rememberUpdatedState(onClose)
     val gone by rememberUpdatedState(onSoldOut)
     LaunchedEffect(open, businessId) {
-        if (open) viewModel.open(businessId, businessName, commerce, pickupAt) else viewModel.close()
+        if (open) viewModel.open(businessId, businessName, commerce, places, pickupAt) else viewModel.close()
     }
+    // The page under the bag was read again: what is sold where may have changed.
+    LaunchedEffect(open, places) { if (open) viewModel.know(places) }
     LaunchedEffect(viewModel) {
         viewModel.placed.collect { orderId ->
             close()
@@ -74,7 +76,6 @@ internal fun StorefrontCheckoutHost(
         StorefrontCheckoutSheet(
             ui = ui,
             viewModel = viewModel,
-            place = place,
             onDismiss = { if (!ui.placing) onClose() },
             onVerify = onVerify,
             onVerifyPhone = { verifiesPhone = true },

@@ -316,6 +316,15 @@ public final class PulseComposeViewModel {
     /// Which way in the check counted (`resident`, `business`, `gps` or
     /// `photo`), when the draft may post to its place.
     public private(set) var eligibilityBasis: String?
+    /// Photos dropped on the composer are still arriving from the other app.
+    var isReceivingDrop = false
+    /// Dropped photos that arrived are being read and made ready to upload.
+    var isReadingDrop = false
+    /// Dropped photos are on their way into the attachments: Post waits for the last one.
+    var isAddingDropped: Bool {
+        isReceivingDrop || isReadingDrop
+    }
+
     /// The Sky (phase A): the town the post would float over, while the place check answers `sky: true`.
     public private(set) var skyArea: String?
     /// The place was checked to its end; a screen rebuilt by a fold or a turn doesn't check it again.
@@ -446,6 +455,11 @@ public final class PulseComposeViewModel {
     /// successful fetch.
     public private(set) var prefillState: PulseComposePrefillState
 
+    /// What a post already saved has that an edit doesn't send, for the preview beside the fields; nil for a new post.
+    private(set) var savedPost: PulseComposePostFacts?
+    /// The name and photo other people see on the person's posts, for the preview; nil until read.
+    private(set) var publicProfile: OwnLocalProfileResponse.Profile?
+
     /// Selector + identity baselines. Updated to the prefilled values
     /// after a successful edit-mode fetch so `isDirty` compares against
     /// the post's saved pose, not the create-mode defaults.
@@ -470,11 +484,32 @@ public final class PulseComposeViewModel {
     /// GPS-freshness gate passes even when drafting takes a while.
     private var freshGPSFix: UserCoordinate?
 
-    /// Step 1 target — set when entering via the three-step flow.
-    public let postingTarget: PulsePostingTarget?
+    /// Step 1 target — set when entering via the three-step flow. The short Post opens without one and gets it as the
+    /// place is found or picked (`retarget`).
+    public private(set) var postingTarget: PulsePostingTarget?
 
     /// Step 2 purpose — nil for connections-only posts.
     public private(set) var composePurpose: PulseComposePurpose?
+
+    /// "Pulse, made simple", step 2 (`PulseComposeViewModel+Short`): the new Pulse's + opened the composer on the words.
+    /// True for the draft's life, the whole form included.
+    let opensOnWords: Bool
+    /// The words, a photo, who sees it, its kind and the place; "More options" ends it for good.
+    var isShort: Bool
+    /// The kind picked for people nearby, kept while the post goes to connections, which has none.
+    var nearbyPurpose: PulseComposePurpose = .localUpdate
+    /// A kind with fields of its own opened the whole form, not "More options": another kind puts it away again.
+    @ObservationIgnored var openedByKind = false
+    /// Post was pressed with no place yet: "Where is this?" stands over the words.
+    var asksWhere = false
+    /// How often it was asked: each time the form shows its top, and VoiceOver says the question.
+    private(set) var timesAskedWhere = 0
+    /// Why the device's place couldn't be used, under "Where is this?".
+    var placeError: String?
+    /// The device's place and the person's homes, for who sees a short Post.
+    let places: PulsePostTargetPickerViewModel
+    /// The place was looked for as the composer opened: a screen rebuilt by a fold or a turn doesn't look again.
+    @ObservationIgnored var lookedForPlace = false
 
     /// C2 — when non-nil the create submit goes to
     /// `POST /api/businesses/:businessId/posts` instead of `POST /api/posts`,
@@ -504,6 +539,7 @@ public final class PulseComposeViewModel {
         prefillBody: String? = nil,
         prefillDraft: PulseComposeDraft? = nil,
         quote: PulseComposeQuote? = nil,
+        opensOnWords: Bool = false,
         api: APIClient = .shared,
         multipartUploader: MultipartUploader = .shared,
         locationProvider: any LocationProviding = DeviceLocationProvider.shared
@@ -511,7 +547,10 @@ public final class PulseComposeViewModel {
         self.taskShare = taskShare
         self.quote = postId == nil ? quote : nil
         // "Repost with your words" opens with the keyboard in the text box, ready for the words.
-        if postId == nil, quote != nil { keyboardField = .body }
+        if postId == nil, quote != nil || opensOnWords { keyboardField = .body }
+        self.opensOnWords = opensOnWords
+        isShort = opensOnWords
+        places = PulsePostTargetPickerViewModel(api: api, locationProvider: locationProvider)
         self.businessAuthorId = businessAuthorId
         self.locationProvider = locationProvider
         // A Connections post is stored as "general" (effectivePostType), so a new one starts on the
@@ -565,6 +604,11 @@ public final class PulseComposeViewModel {
         baselineVisibility = visibility
         baselineDealExpiresAt = dealExpiresAt
         baselineSafetyAlertKind = safetyAlertKind
+        // The short Post never showed a question's category: none goes with it unless it is picked in the whole form.
+        if opensOnWords {
+            askCategory = nil
+            baselineAskCategory = nil
+        }
     }
 
     /// A Pantopus AI post card's other fields, as current values like its
@@ -596,7 +640,24 @@ public final class PulseComposeViewModel {
 
     /// True when the draft screen was reached via target/purpose pickers.
     public var isFlowMode: Bool {
-        postingTarget != nil
+        postingTarget != nil || opensOnWords
+    }
+
+    /// Where a post that opened on its words goes, and its kind. What is written, picked and attached stays.
+    func retarget(_ target: PulsePostingTarget?, purpose: PulseComposePurpose?) {
+        if target != postingTarget {
+            identity = target.flatMap { PulseComposeIdentity(rawValue: $0.postAs) } ?? .personal
+            visibility = target?.isNetworkTarget == true ? .connections : .neighbors
+            baselineIdentity = identity
+            baselineVisibility = visibility
+            // What was said about the last place ("You're posting as a visitor") isn't about this one.
+            precheckDone = false
+            isVisitorPost = false
+        }
+        postingTarget = target
+        composePurpose = purpose
+        activeIntent = purpose?.legacyIntent ?? .announce
+        scheduleEarlierAnswers()
     }
 
     /// True iff this view-model is wired to edit an existing post.
@@ -762,6 +823,8 @@ public final class PulseComposeViewModel {
 
     public func selectPlaceTag(_ tag: PostPlaceTag) {
         selectedPlaceTag = tag
+        // A place answers "Where is this?" as well; Post asks again only if this person may not post there.
+        asksWhere = false
     }
 
     public func clearPlaceTag() {
@@ -808,6 +871,12 @@ public final class PulseComposeViewModel {
         return isCheckingPost
     }
 
+    /// It went out: the composer closes once the toast has shown.
+    var isSent: Bool {
+        if case .success = state { return true }
+        return false
+    }
+
     private func validator(for field: PulseComposeField) -> FormValidator {
         let rule = requiredFieldValidator(for: field)
         // Web and older posts can omit these fields. Unrelated edits preserve that valid state.
@@ -830,7 +899,8 @@ public final class PulseComposeViewModel {
     private func requiredFieldValidator(for field: PulseComposeField) -> FormValidator {
         switch field {
         case .title:
-            if titleOptional {
+            // A post that opened on its words needs no headline, in the whole form too.
+            if titleOptional || (opensOnWords && composePurpose?.hasOwnFields != true) {
                 .maxLength(FieldLimits.title)
             } else {
                 .all([.required("Title"), .maxLength(FieldLimits.title)])
@@ -974,6 +1044,8 @@ public final class PulseComposeViewModel {
     // MARK: - Submit
 
     private func retainSavedPost(_ postId: String, visibility savedVisibility: String?) {
+        // An edit's request names neither the place nor the quote the post went out with: the preview keeps them.
+        if savedPost == nil { savedPost = previewFacts(for: buildRequest()) }
         editingPostId = postId
         if let savedVisibility, let value = PulseComposeVisibility(rawValue: savedVisibility) {
             visibility = value
@@ -1003,7 +1075,8 @@ public final class PulseComposeViewModel {
     /// Send the create or update body. Returns true on success.
     @discardableResult
     public func submit() async -> Bool {
-        if isSubmitting { return false }
+        // A second tap in the moment before the composer closes sends nothing again.
+        if isSubmitting || isSent { return false }
         refusal = .server
         let sent = await send()
         if sent { making?.sent(from: .form) } else if let refusal { making?.refused(refusal, in: .form) }
@@ -1022,6 +1095,13 @@ public final class PulseComposeViewModel {
                 intent: activeIntent.rawValue,
                 field: invalidField.rawValue
             ))
+            return false
+        }
+        if needsPlace {
+            refusal = .place
+            placeError = nil
+            asksWhere = true
+            timesAskedWhere += 1
             return false
         }
         if !NetworkMonitor.shared.isOnline {
@@ -1196,9 +1276,18 @@ public final class PulseComposeViewModel {
         }
     }
 
+    /// Reads the name and photo other people see on the person's posts (their Local Profile), for the preview. The
+    /// account's own name stays private, so the preview says "You" until this answers. A saved post carries its own.
+    func loadPublicProfile() async {
+        guard publicProfile == nil, !isEditing else { return }
+        let own: OwnLocalProfileResponse? = try? await api.request(LocalProfileEndpoints.me)
+        if let own { publicProfile = own.profile }
+    }
+
     /// Seed every field + selector from the saved post. Re-baselines so
     /// the form starts in a non-dirty pose.
     private func apply(prefill post: PostDetailDTO) {
+        savedPost = PulseComposePostFacts(saved: post)
         if let penNameId = post.penNameId, let author = post.author ?? post.creator {
             editedPenName = PenNameDTO(id: penNameId, name: author.displayName, avatarURL: author.profilePictureURL)
         }
@@ -1780,7 +1869,7 @@ public final class PulseComposeViewModel {
     /// Where a Place post would go: the tagged place when there is one
     /// (it wins in `buildRequest`), else a place target's own point. Nil
     /// when the draft isn't going to a place.
-    private func eligibilityPoint() -> (latitude: Double, longitude: Double)? {
+    func eligibilityPoint() -> (latitude: Double, longitude: Double)? {
         guard !isEditing, businessAuthorId == nil, effectiveAudience == "nearby" else { return nil }
         if postingTarget.map({ !$0.isPlaceTarget }) == true { return nil }
         if let tag = selectedPlaceTag { return (tag.latitude, tag.longitude) }

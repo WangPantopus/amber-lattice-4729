@@ -96,14 +96,25 @@ struct PollResponseView: View {
                         conflictPrefillBanner
                     }
                     FindATimeOverline(text: "Mark which times work", color: Theme.Color.appTextSecondary)
-                    ForEach(viewModel.options) { option in
-                        pollSlot(option)
-                    }
+                    pollSlots
                 }
                 .padding(Spacing.s3)
             }
         }
         .safeAreaInset(edge: .bottom) { submitBar }
+    }
+
+    /// The proposed times: two across where the window holds two phone-wide columns, one under another elsewhere.
+    @ViewBuilder
+    private var pollSlots: some View {
+        if !viewModel.options.isEmpty {
+            WideColumns {
+                ForEach(Array(viewModel.options.enumerated()), id: \.element.id) { index, option in
+                    pollSlot(option)
+                        .schedulingSection(index.isMultiple(of: 2) ? .leading : .trailing, order: index, spacing: Spacing.s3)
+                }
+            }
+        }
     }
 
     /// Design info Banner (poll-response-frames `Banner tone="info"`): infoBg
@@ -211,6 +222,8 @@ struct PollResponseView: View {
                 .background(isOn ? accent : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                 .contentShape(Rectangle())
+                .pointerCardHover(cornerRadius: Radii.sm)
+                .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
         .disabled(viewModel.isClosed)
@@ -228,6 +241,9 @@ struct PollResponseView: View {
         ) {
             await viewModel.submit()
         }
+        // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
+        .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s3)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s3)
@@ -242,9 +258,7 @@ struct PollResponseView: View {
                 organizerHeader
                 closedBanner
                 FindATimeOverline(text: "Proposed times", color: Theme.Color.appTextMuted)
-                ForEach(viewModel.options) { option in
-                    pollSlot(option)
-                }
+                pollSlots
             }
             .padding(Spacing.s3)
         }
@@ -305,10 +319,11 @@ struct PollResponseView: View {
                     .frame(maxWidth: 250)
             }
             FindATimePrimaryButton(title: "Done", icon: .check) { dismiss() }
+                .centeredNoteWidth()
                 .padding(.top, Spacing.s2)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
     }
 
     // MARK: Loading
@@ -317,14 +332,17 @@ struct PollResponseView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 Shimmer(height: 64, cornerRadius: Radii.xl)
-                ForEach(0..<3, id: \.self) { _ in
-                    VStack(alignment: .leading, spacing: Spacing.s2) {
-                        Shimmer(width: 140, height: 13, cornerRadius: Radii.xs)
-                        Shimmer(height: 36, cornerRadius: Radii.lg)
+                WideColumns {
+                    ForEach(0..<3, id: \.self) { index in
+                        VStack(alignment: .leading, spacing: Spacing.s2) {
+                            Shimmer(width: 140, height: 13, cornerRadius: Radii.xs)
+                            Shimmer(height: 36, cornerRadius: Radii.lg)
+                        }
+                        .padding(Spacing.s4)
+                        .background(Theme.Color.appSurface)
+                        .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+                        .schedulingSection(index.isMultiple(of: 2) ? .leading : .trailing, order: index, spacing: Spacing.s3)
                     }
-                    .padding(Spacing.s4)
-                    .background(Theme.Color.appSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
                 }
             }
             .padding(Spacing.s3)

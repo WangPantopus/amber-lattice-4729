@@ -35,7 +35,7 @@ struct PackageEditorView: View {
             case let .error(message):
                 errored(message)
             case .loading, .ready:
-                form
+                form.ownBarOnly()
             }
         }
         .task { await model.load() }
@@ -62,6 +62,7 @@ struct PackageEditorView: View {
                 }
             }
         )
+        .livePreview { PackageLivePreview(model: model) }
     }
 
     private var cards: some View {
@@ -72,29 +73,35 @@ struct PackageEditorView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .padding(.horizontal, Spacing.s1)
             }
-            detailsCard
-            // Frame 4: when active buyers hold credits, warn and lock
-            // sessions/eligibility tiles — createpackage-frames.jsx:162-163.
-            if model.isLocked {
-                PkgNote(
-                    tone: .warning,
-                    icon: .lock,
-                    // swiftlint:disable:next line_length
-                    text: "\(model.activeBuyerCount) \(model.activeBuyerCount == 1 ? "person owns" : "people own") credits — you can't change sessions or eligibility while credits are active."
-                )
+            // Where the form holds two phone-wide columns, what the package is sits beside its price and terms;
+            // elsewhere one column in this order.
+            WideColumns {
+                detailsCard.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                // Frame 4: when active buyers hold credits, warn and lock
+                // sessions/eligibility tiles — createpackage-frames.jsx:162-163.
+                if model.isLocked {
+                    PkgNote(
+                        tone: .warning,
+                        icon: .lock,
+                        // swiftlint:disable:next line_length
+                        text: "\(model.activeBuyerCount) \(model.activeBuyerCount == 1 ? "person owns" : "people own") credits — you can't change sessions or eligibility while credits are active."
+                    )
+                    .schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                }
+                redeemCard.schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                sessionsCard.schedulingSection(.leading, order: 3, spacing: Spacing.s3)
+                priceCard.schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
+                if model.isEditing {
+                    PkgNote(
+                        tone: .info,
+                        icon: .info,
+                        text: "Changing the price creates a new Stripe price. Current buyers keep their terms."
+                    )
+                    .schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
+                }
+                expiryCard.schedulingSection(.trailing, order: 6, spacing: Spacing.s3)
+                activeCard.schedulingSection(.trailing, order: 7, spacing: Spacing.s3)
             }
-            redeemCard
-            sessionsCard
-            priceCard
-            if model.isEditing {
-                PkgNote(
-                    tone: .info,
-                    icon: .info,
-                    text: "Changing the price creates a new Stripe price. Current buyers keep their terms."
-                )
-            }
-            expiryCard
-            activeCard
             // Inline save failure keeps the form (and the user's edits)
             // mounted — a full-screen error here would discard them on Retry.
             if let saveError = model.saveError {
@@ -335,6 +342,7 @@ private struct EventTile: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .opacity(locked ? 0.6 : 1)
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(locked)

@@ -85,24 +85,33 @@ struct BusinessMapListingCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if !name.isEmpty { heading }
+            // The same row before and after the card's read comes in, so a share opened from its Invite stays open.
+            if hasButtons { BusinessMapButtonRow(buttons: buttons(model.detail)) }
             switch model.state {
             case .loading:
-                if !name.isEmpty { BusinessMapButtonRow(buttons: buttons(nil)) }
                 BusinessMapCardSkeleton()
             case let .loaded(detail):
                 loaded(detail)
             case .gone:
                 BusinessMapSmallLine(text: "This listing isn\u{2019}t on the map any more.")
             case .failed:
-                if !name.isEmpty { BusinessMapButtonRow(buttons: buttons(nil)) }
                 retry
             }
         }
         // Try again reads here too, so a card closed meanwhile no longer moves the map.
         .task(id: tries) { await read() }
-        .sheet(isPresented: $inviting) { inviteSheet }
-        .modifier(BusinessMapReportDialog(listing: listing, name: name, isPresented: $reporting))
         .accessibilityIdentifier("businessMap.listingCard")
+    }
+
+    private func reportDialog(_ place: DialogPlace) -> BusinessMapReportDialog {
+        BusinessMapReportDialog(listing: listing, name: name, isPresented: $reporting, place: place)
+    }
+
+    /// The row of buttons is there for every listing with a name (a link's comes with its card) except one that left the
+    /// map or is on Pantopus now.
+    private var hasButtons: Bool {
+        if case .gone = model.state { return false }
+        return !name.isEmpty && model.detail?.claimedBy == nil
     }
 
     /// Reads the card; the map goes to a listing that was opened by its id alone.
@@ -146,7 +155,6 @@ struct BusinessMapListingCard: View {
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("businessMap.card.openClaimed")
         } else {
-            BusinessMapButtonRow(buttons: buttons(detail))
             facts(detail)
             footer(detail)
         }
@@ -166,7 +174,10 @@ struct BusinessMapListingCard: View {
                 BusinessMapOpen.directions(to: point, name: name)
             })
         }
-        row.append(.init(id: "invite", title: "Invite", icon: .send, spoken: "Invite \(name) to Pantopus") { inviting = true })
+        let invite = BusinessMapOpen.inviteText(name: name).map { (isOpen: $inviting, words: $0) }
+        row.append(.init(id: "invite", title: "Invite", icon: .send, spoken: "Invite \(name) to Pantopus", shares: invite) {
+            inviting = true
+        })
         return row
     }
 
@@ -193,17 +204,17 @@ struct BusinessMapListingCard: View {
             lines.append(AnyView(Text([street, detail.city].compactMap { $0 }.joined(separator: ", "))))
         }
         if let phone = detail.phoneE164, let url = BusinessMapOpen.call(phone) {
-            lines.append(AnyView(Link(BusinessMapWords.phone(phone), destination: url).foregroundStyle(Theme.Color.primary600)))
+            lines.append(AnyView(link(BusinessMapWords.phone(phone), to: url)))
         }
         if let site = BusinessMapWords.webURL(detail.website) {
-            lines.append(AnyView(Link(BusinessMapWords.site(site), destination: site).foregroundStyle(Theme.Color.primary600)))
+            lines.append(AnyView(link(BusinessMapWords.site(site), to: site)))
         }
         let socials = detail.socials.compactMap { network, link in BusinessMapWords.webURL(link).map { (network, $0) } }
             .sorted { $0.0 < $1.0 }
         if !socials.isEmpty {
             lines.append(AnyView(HStack(spacing: Spacing.s3) {
                 ForEach(socials, id: \.0) { network, url in
-                    Link(BusinessMapWords.kindLabel(network), destination: url).foregroundStyle(Theme.Color.primary600)
+                    link(BusinessMapWords.kindLabel(network), to: url)
                 }
             }))
         }
@@ -215,6 +226,11 @@ struct BusinessMapListingCard: View {
             ))
         }
         return lines
+    }
+
+    private func link(_ words: String, to url: URL) -> some View {
+        Link(destination: url) { Text(words).pointerHighlight(outset: Spacing.s1) }
+            .foregroundStyle(Theme.Color.primary600)
     }
 
     private func footer(_ detail: BusinessListingDetail) -> some View {
@@ -234,6 +250,7 @@ struct BusinessMapListingCard: View {
                             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.primarySolid, lineWidth: 2)
                         )
                         .contentShape(Rectangle())
+                        .pointerLift(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("businessMap.card.claim")
@@ -244,9 +261,11 @@ struct BusinessMapListingCard: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("businessMap.card.report")
+            .dialogsOpenHere { $0.modifier(reportDialog(.button(listing.id))) }
             if let sources = model.attribution ?? map.attribution {
                 BusinessMapSmallLine(text: sources)
             }
@@ -259,6 +278,8 @@ struct BusinessMapListingCard: View {
                 .pulseFont(sized: 13, weight: .semibold)
                 .foregroundStyle(Theme.Color.primaryTint)
                 .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("businessMap.card.retry")
@@ -267,13 +288,6 @@ struct BusinessMapListingCard: View {
     private static func point(_ detail: BusinessListingDetail) -> CLLocationCoordinate2D? {
         guard let lat = detail.lat, let lng = detail.lng else { return nil }
         return CLLocationCoordinate2D(latitude: lat, longitude: lng)
-    }
-
-    @ViewBuilder private var inviteSheet: some View {
-        if let text = BusinessMapOpen.inviteText(name: name) {
-            SystemShareSheet(items: [text])
-                .presentationDetents([.medium, .large])
-        }
     }
 }
 

@@ -46,6 +46,7 @@ struct PayWalletLinks: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHover(cornerRadius: Radii.lg)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(identifier)

@@ -305,7 +305,38 @@ function setAuthMocks(overrides = {}) {
 const EMBEDDED_CHILDREN = {
   Home: { HomeOccupancy: 'home_id', HomeOwner: 'home_id', HomePermissionOverride: 'home_id', HomeQuorumAction: 'home_id',
     HomeOwnershipClaim: 'home_id' },
+  User: { LocalProfile: 'user_id' },
 };
+// To-one embeds, `alias:column(...)`: the row the column points at, or null.
+const EMBEDDED_PARENTS = { ChatRoom: { gig_id: 'Gig' }, ChatMessage: { room_id: 'ChatRoom' } };
+// What an embedded row embeds in turn (`room:room_id(gig:gig_id(...), members:ChatParticipant(...))`).
+const NESTED_CHILDREN = { ChatRoom: { ChatParticipant: 'room_id', Plan: 'chat_room_id' } };
+/** The top-level `alias:target(inner)` embeds of a select. */
+function embedsIn(fields) {
+  const found = [];
+  const text = String(fields);
+  const start = /(\w+):(\w+)(?:!\w+)?\(/g;
+  for (let match = start.exec(text); match; match = start.exec(text)) {
+    let depth = 1;
+    let at = start.lastIndex;
+    while (at < text.length && depth) { depth += text[at] === '(' ? 1 : text[at] === ')' ? -1 : 0; at += 1; }
+    found.push({ alias: match[1], target: match[2], inner: text.slice(start.lastIndex, at - 1) });
+    start.lastIndex = at;
+  }
+  return found;
+}
+function nested(table, row, inner) {
+  const out = { ...row };
+  for (const { alias, target, inner: deeper } of embedsIn(inner)) {
+    const parent = EMBEDDED_PARENTS[table]?.[target];
+    const child = NESTED_CHILDREN[table]?.[target];
+    if (parent) {
+      const found = getTable(parent).find((p) => row[target] && p.id === row[target]);
+      out[alias] = found ? nested(parent, found, deeper) : null;
+    } else if (child) out[alias] = getTable(target).filter((c) => c[child] === row.id).map((c) => ({ ...c }));
+  }
+  return out;
+}
 const embeddedValue = (row, column) => {
   const [name, jsonKey] = column.split('->>');
   return jsonKey ? row[name]?.[jsonKey] : row[name];
@@ -327,6 +358,7 @@ function createQueryBuilder(tableName) {
   let selectFields = '*';
   const postShareEmbeds = new Map();
   const childEmbeds = new Map(); // alias → { table, column, filters, limit } (EMBEDDED_CHILDREN)
+  const parentEmbeds = new Map(); // alias → { table, column } (EMBEDDED_PARENTS)
   // A filter on `alias.column` of a child embed goes to that embed; null for any other field.
   const childFilter = (field, test) => {
     const dot = String(field).indexOf('.');
@@ -369,6 +401,10 @@ function createQueryBuilder(tableName) {
         for (const match of String(fields).matchAll(/(\w+):(\w+)\(/g)) {
           if (children[match[2]]) childEmbeds.set(match[1], { table: match[2], column: children[match[2]], filters: [], limit: null });
         }
+      }
+      for (const { alias, target, inner } of EMBEDDED_PARENTS[tableName] ? embedsIn(fields) : []) {
+        const parent = EMBEDDED_PARENTS[tableName][target];
+        if (parent) parentEmbeds.set(alias, { table: parent, column: target, inner });
       }
       if (options?.count) isCountMode = true;
       if (options?.head) isHeadMode = true;
@@ -810,8 +846,12 @@ function createQueryBuilder(tableName) {
 
       // SELECT
       const withChildren = (row) => {
-        if (!childEmbeds.size) return row;
+        if (!childEmbeds.size && !parentEmbeds.size) return row;
         const out = { ...row };
+        for (const [alias, { table: parent, column, inner }] of parentEmbeds) {
+          const found = getTable(parent).find((p) => row[column] && p.id === row[column]);
+          out[alias] = found ? nested(parent, found, inner) : null;
+        }
         for (const [alias, { table: child, column, filters: childFilters, limit: max }] of childEmbeds) {
           const rows = getTable(child).filter((c) => c[column] === row.id && childFilters.every((fn) => fn(c)));
           out[alias] = (max == null ? rows : rows.slice(0, max)).map((c) => ({ ...c }));

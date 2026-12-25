@@ -43,6 +43,7 @@ struct ProfileWhoWasOnIt: View {
                         onRemove: { confirmingRemove = credit },
                         onChanged: { onChanged?() }
                     )
+                    .dialogsOpenHere { removeDialog($0, at: .button(credit.id)) }
                 }
             }
             if let keptOnce = piece.keptOnce {
@@ -58,9 +59,13 @@ struct ProfileWhoWasOnIt: View {
                 Text(problem).scaledFont(13).foregroundStyle(Theme.Color.error).padding(Spacing.s4)
             }
         }
-        .confirmationDialog(
+    }
+
+    /// Asked before your name goes, at your own choices.
+    private func removeDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
             "Take your name off this piece?",
-            isPresented: Binding(get: { confirmingRemove != nil }, set: { if !$0 { confirmingRemove = nil } }),
+            isPresented: place.isPresented($confirmingRemove),
             titleVisibility: .visible
         ) {
             Button("Take my name off", role: .destructive) {
@@ -126,6 +131,7 @@ struct ProfileWhoWasOnIt: View {
         if credit.party.userId != nil || credit.party.username != nil, let onOpenPerson {
             Button { onOpenPerson(credit.party) } label: { content }
                 .buttonStyle(.plain)
+                .pointerRowHover()
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
         } else {
@@ -262,6 +268,7 @@ private struct ProfileMyCreditChoices: View {
             Button("Take my name off", role: .destructive, action: onRemove)
                 .scaledFont(15, weight: .semibold)
                 .frame(minHeight: 44)
+                .pointerHighlightsWords()
                 .disabled(working)
         }
         .scaledFont(15)
@@ -351,6 +358,7 @@ private struct ProfileAskRow: View {
                         Button("See the piece") { onOpenPiece(ask) }
                             .scaledFont(14, weight: .semibold)
                             .frame(minHeight: 44)
+                            .pointerHighlightsWords()
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

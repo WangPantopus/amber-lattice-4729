@@ -29,6 +29,7 @@ final class GuidanceCenter {
     private(set) var tipsAvailable = false
 
     @ObservationIgnored private(set) var record = GuidanceRecord()
+    private(set) var open = GuidanceOpen()
     @ObservationIgnored private var account: String?
     @ObservationIgnored private var isBusinessAccount = false
     /// A card other than a tab's own showed during this app open.
@@ -102,7 +103,7 @@ final class GuidanceCenter {
         TodayHouseSwitch.shared.restore(account: newAccount)
         steps.reset()
         guard let newAccount else {
-            record = GuidanceRecord()
+            (record, open) = (GuidanceRecord(), GuidanceOpen())
             tipsAvailable = false
             return
         }
@@ -148,8 +149,8 @@ final class GuidanceCenter {
     /// A cold start or back after 30 minutes: the screen showing counts as a visit again.
     private func beginAppOpen() {
         record.opens += 1
-        otherCardThisOpen = false
-        lastVisited = nil
+        open = GuidanceOpen(isFirst: record.opens < 2, beganAt: .now)
+        (otherCardThisOpen, lastVisited) = (false, nil)
         if let entry = currentScreen { countVisit(entry) }
         save()
     }
@@ -238,9 +239,8 @@ final class GuidanceCenter {
 
     // MARK: - Screens
 
-    func screenAppeared(_ token: UUID, screen: GuidanceScreen, ready: Bool, variants: GuidanceVariants) {
+    func screenAppeared(_ token: UUID, entry: GuidanceScreenEntry) {
         screens.removeAll { $0.token == token }
-        let entry = GuidanceScreenEntry(screen: screen, ready: ready, variants: variants)
         screens.append((token, entry))
         if account != nil { countVisit(entry) }
         scheduleEvaluation()
@@ -274,9 +274,9 @@ final class GuidanceCenter {
         if screen == .today, variants.aroundYouSwitch { note(.todayAroundYou) }
     }
 
-    /// The screen on top: the last one to appear that is still showing.
+    /// The screen on top in the window in use: the last one to appear there that is still showing.
     private var currentScreen: GuidanceScreenEntry? {
-        screens.last?.entry
+        screens.last { $0.entry.isInWindowInUse }?.entry
     }
 
     // MARK: - Anchors

@@ -129,6 +129,9 @@ data class ShelfEditorState(
     val room: Int get() = (ProfileShelfRepository.MOST - items.size).coerceAtLeast(0)
     val dirty: Boolean get() = signature() != initial
 
+    /** Leaving now would drop something, so it is asked about first. */
+    val asksBeforeLeaving: Boolean get() = dirty && !saved
+
     fun signature(): List<String> = items.map { "${it.fileId ?: it.key}|${it.caption.trim()}" }
 
     fun withInitial(): ShelfEditorState = copy(initial = signature())
@@ -442,11 +445,14 @@ internal fun ProfileShelfEditor(
     LaunchedEffect(s.saved) { if (s.saved) onClose(true) }
     var confirmLeave by remember { mutableStateOf(false) }
     val leave: () -> Unit = {
-        if (s.dirty && !s.saved) {
-            confirmLeave = true
-        } else {
-            vm.discard()
-            onClose(false)
+        when {
+            // Only this page says when it couldn't be saved.
+            s.saving -> Unit
+            s.asksBeforeLeaving -> confirmLeave = true
+            else -> {
+                vm.discard()
+                onClose(false)
+            }
         }
     }
     BackHandler(onBack = leave)

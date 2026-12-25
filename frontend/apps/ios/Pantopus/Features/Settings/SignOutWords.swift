@@ -10,9 +10,18 @@ import Foundation
 
 @MainActor
 enum SignOutWords {
-    static var message: String {
-        "You'll need to sign in again to use your account. "
+    @MainActor static var message: String {
+        unsent + "You'll need to sign in again to use your account. "
             + "Signing out removes what Pantopus saved on this \(DeviceWords.plainName)." + cards
+    }
+
+    /// Messages still waiting to go out are deleted with everything else.
+    @MainActor private static var unsent: String {
+        switch ChatOutbox.shared.messages.count {
+        case 0: ""
+        case 1: "A message hasn't been sent yet. Signing out deletes it. "
+        case let count: "\(count) messages haven't been sent yet. Signing out deletes them. "
+        }
     }
 
     /// Only this phone has the keys that take back the cards made on it (`CardPageModel`).

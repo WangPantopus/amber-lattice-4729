@@ -14,10 +14,14 @@ struct StorefrontCheckoutTarget: Identifiable, Hashable {
     let businessId: String
     let businessName: String
     var places: [Storefront.Place] = []
+    /// The locations of each item that isn't sold at all of them.
+    var soldAt: [String: [String]] = [:]
     var takesCards = true
     var takesSchedule = false
     /// The pickup time a link asked for.
     var pickupAt: Date?
+    /// What of a suggestion couldn't go in the bag.
+    var missing: String?
 
     var id: String {
         businessId
@@ -26,12 +30,14 @@ struct StorefrontCheckoutTarget: Identifiable, Hashable {
 
 extension StorefrontCheckoutTarget {
     /// The bag at the business whose page this is; nil while it takes no orders.
-    init?(_ page: BusinessProfileContent, pickupAt: Date? = nil) {
-        guard let storefront = page.storefront else { return nil }
+    /// `menu`: the page's, with things from further down it.
+    init?(_ page: BusinessProfileContent, menu: Storefront? = nil, pickupAt: Date? = nil) {
+        guard let storefront = menu ?? page.storefront else { return nil }
         self.init(
             businessId: page.businessId,
             businessName: page.header.displayName,
             places: storefront.places,
+            soldAt: Dictionary(storefront.items.compactMap { item in item.soldAt.map { (item.id, $0) } }) { first, _ in first },
             takesCards: storefront.commerce.prepaidAvailable,
             takesSchedule: storefront.takesSchedule,
             pickupAt: pickupAt
@@ -53,6 +59,10 @@ struct StorefrontCheckoutSheet: View {
     @State var picksTime = false
     @State var typesGiftCode = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The sheet's width, for the bag in two columns on a wide sheet.
+    @State private var width: CGFloat = 0
+    let missing: String?
     private let onClose: (@MainActor () -> Void)?
 
     init(target: StorefrontCheckoutTarget, onClose: (@MainActor () -> Void)? = nil) {
@@ -60,10 +70,12 @@ struct StorefrontCheckoutSheet: View {
             businessId: target.businessId,
             businessName: target.businessName,
             places: target.places,
+            soldAt: target.soldAt,
             startsWith: target.takesCards ? .prepaid : .payAtPickup,
             takesSchedule: target.takesSchedule,
             pickupAt: target.pickupAt
         ))
+        missing = target.missing
         self.onClose = onClose
     }
 
@@ -77,13 +89,29 @@ struct StorefrontCheckoutSheet: View {
                 form
             }
         }
-        .interactiveDismissDisabled(model.isPlacing)
+        .keepsTypedWords(model.placed == nil && isTyping, isBusy: model.isPlacing)
         .presentationDragIndicator(.visible)
+        // A long form: a page-sized sheet on an iPad, where the bag lays out in two columns; phones keep their sheet.
+        .presentationSizingPageOnIPad()
+        // A sheet isn't in the screen's reading column: the placed order's bar stays inside the sheet.
+        .environment(\.readableColumnInsets, .zero)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .dismissesKeyboardOnTapOutside()
+        // The bag and its note are kept; a code or a tip being typed isn't. No key places an order: only the button does.
+        .closesOnEscape(enabled: !model.isPlacing && (model.placed != nil || !isTyping), perform: close)
+    }
+
+    private var isTyping: Bool {
+        (typesCode && !code.isEmpty) || (typesTip && !tipText.isEmpty) || typesGiftCode
     }
 
     func close() {
         if let onClose { onClose() } else { dismiss() }
+    }
+
+    /// A sheet wide enough for two columns (the shared rule).
+    private var isWide: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
     }
 
     private var form: some View {
@@ -91,21 +119,32 @@ struct StorefrontCheckoutSheet: View {
             Group {
                 if let bag = model.bag {
                     ScrollView {
-                        VStack(alignment: .leading, spacing: Spacing.s4) {
-                            pickup(bag)
-                            if model.takesSchedule { pickupTime(bag) }
-                            lines(bag)
-                            reward(bag)
-                            coupon(bag)
-                            payment
-                            giftCard(bag)
-                            if model.mode == .prepaid { tips }
-                            messages
-                            summary
-                            punchCardLine
+                        // On a wide sheet: where and what (pickup, time, the lines, reward, coupon) in one column, how
+                        // to pay and the total beside them. Elsewhere one column, in this order, as on a phone.
+                        WideColumns {
+                            VStack(alignment: .leading, spacing: Spacing.s4) {
+                                pickup()
+                                if model.takesSchedule { pickupTime(bag) }
+                                priceChanged
+                                lines(bag)
+                                reward(bag)
+                                coupon(bag)
+                            }
+                            .placeColumn(.leading, order: 0)
+                            VStack(alignment: .leading, spacing: Spacing.s4) {
+                                payment
+                                giftCard(bag)
+                                if model.mode == .prepaid { tips }
+                                messages
+                                summary
+                                punchCardLine
+                            }
+                            // In one column the gap is the stack's own; beside the other column it is left out.
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                         }
                         .padding(Spacing.s4)
-                        .frame(maxWidth: 640)
+                        .frame(maxWidth: isWide ? .infinity : 640)
                         .frame(maxWidth: .infinity)
                     }
                     .scrollDismissesKeyboard(.interactively)
@@ -176,7 +215,7 @@ extension StorefrontCheckoutSheet {
             .accessibilityAddTraits(.isHeader)
     }
 
-    func pickup(_ bag: StorefrontBag) -> some View {
+    func pickup() -> some View {
         card {
             HStack(alignment: .top, spacing: Spacing.s3) {
                 Icon(.store, size: 18, color: Theme.Color.business)
@@ -186,7 +225,14 @@ extension StorefrontCheckoutSheet {
                         .scaledFont(15, weight: .bold)
                         .foregroundStyle(Theme.Color.appText)
                         .fixedSize(horizontal: false, vertical: true)
-                    if let address = place(bag)?.address {
+                    if model.places.count > 1, let place = model.pickupPlace {
+                        Text(place.name)
+                            .scaledFont(14, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("checkout.placeName")
+                    }
+                    if let address = model.pickupPlace?.address {
                         Text(address)
                             .scaledFont(13)
                             .foregroundStyle(Theme.Color.appTextSecondary)
@@ -208,8 +254,8 @@ extension StorefrontCheckoutSheet {
             }
             if model.places.count > 1 {
                 Menu {
-                    ForEach(model.places) { place in
-                        Button(place.name) { model.setPlace(place.id) }
+                    Picker("Pick up at", selection: Binding(get: { model.pickupPlace?.id }, set: { model.setPlace($0) })) {
+                        ForEach(model.places) { Text($0.name).tag(Optional($0.id)) }
                     }
                 } label: {
                     HStack(spacing: Spacing.s1) {
@@ -218,6 +264,7 @@ extension StorefrontCheckoutSheet {
                         Icon(.chevronDown, size: 13, color: Theme.Color.business)
                     }
                     .foregroundStyle(Theme.Color.business)
+                    .pointerHighlight(outset: 6)
                     .hitArea(horizontal: 6, vertical: 12)
                 }
                 .accessibilityIdentifier("checkout.place")
@@ -250,6 +297,7 @@ extension StorefrontCheckoutSheet {
                     .padding(.horizontal, Spacing.s3)
                     .frame(minHeight: 46)
                     .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerCardHover()
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -262,7 +310,7 @@ extension StorefrontCheckoutSheet {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("checkout.when.lost")
                 } else if model.preview?.storeOpenNow == false {
-                    Text("\(model.businessName) is closed right now. They see your order and answer when they open.")
+                    Text("\(model.pickupPlaceName) is closed right now. They see your order and answer when they open.")
                         .scaledFont(13)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -270,10 +318,6 @@ extension StorefrontCheckoutSheet {
             }
         }
         .disabled(model.isPlacing)
-    }
-
-    func place(_ bag: StorefrontBag) -> Storefront.Place? {
-        model.places.first { $0.id == bag.locationId } ?? model.places.first
     }
 
     func lines(_ bag: StorefrontBag) -> some View {
@@ -309,7 +353,13 @@ extension StorefrontCheckoutSheet {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let left {
+                if let notHere = model.notHereWords(line) {
+                    Text(notHere)
+                        .scaledFont(12.5, weight: .semibold)
+                        .foregroundStyle(Theme.Color.error)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("checkout.line.notHere")
+                } else if let left {
                     Text(left > 0 ? "Only \(left) left" : "Sold out")
                         .scaledFont(12.5, weight: .semibold)
                         .foregroundStyle(Theme.Color.error)

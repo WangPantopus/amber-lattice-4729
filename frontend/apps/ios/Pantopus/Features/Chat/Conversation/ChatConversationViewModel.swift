@@ -61,9 +61,14 @@ public struct AIChatStreamRequest: Encodable, Sendable {
     /// assistant names its rows, not the old ones.
     /// `card_sheet`: this app opens "Send a card" and each occasion's own card (`pantopus://cards/birthday`).
     /// Then the drafts this build opens in the app's own composers (`AIComposerDraft.cardNames`).
+    /// Then `ask_bar`, while the simpler Today is on for the person: the assistant describes its Ask bar and "Taken care
+    /// of" in place of the four quick buttons. `idea`: one idea nearby as a card (`finding_things`); `order`:
+    /// one order to look at, the same way.
     public static var supportedCards: [String] {
         ["pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch", "new_menu"]
             + (LaunchFeatures.mailbox && LaunchFeatures.holidayCards ? ["card_sheet"] : [])
+            + (TakenCareOfFlags.isOnAnywhere ? ["ask_bar"] : [])
+            + (FindingThingsFlags.isOnAnywhere ? ["idea", "order"] : [])
             + AIComposerDraft.cardNames
     }
 
@@ -299,6 +304,7 @@ final class AIChatStreamClient: AIChatStreaming, @unchecked Sendable {
         if type == "action" {
             return actionCard(from: draft)
         }
+        if type == "idea" || type == "order" { return ChatAIDraftCard(idea: draft) }
         // A Moment, a letter or a Christmas card: the app's own composer opens it (AI everywhere contract, section 4).
         if AIComposerDraft.types.contains(type) {
             return AIComposerDraft.read(type: type, draft: draft).map { ChatAIDraftCard(type: type, valid: valid, opens: $0) }
@@ -495,9 +501,25 @@ public final class ChatConversationViewModel {
     /// The details drawer open over the thread, and the report form in it with what was chosen and typed. They
     /// belong to the thread, not to one screen of it: a fold or a turn rebuilds the screen, which shows them again.
     public var isShowingDetails = false
+
+    /// The group chat this room is, for its header and its page; nil in any other conversation.
+    private(set) var group: ChatRoomDetailResponse.Room?
+    /// The group's page, over or beside the conversation. Kept here, so a fold keeps what is typed in it.
+    var isShowingGroup = false
+    @ObservationIgnored private(set) lazy var groupDetails: GroupDetailsViewModel? = {
+        guard case let .room(roomId) = mode else { return nil }
+        return GroupDetailsViewModel(roomId: roomId, api: api) { [weak self] in await self?.refreshRoomAvailability(roomId: roomId) }
+    }()
+
+    /// A busy group is read again once it goes quiet: being removed right after a message comes with no line of its own.
+    @ObservationIgnored private var quietGroupTask: Task<Void, Never>?
     var isShowingReportForm = false
     var reportReason: String?
     var reportDetails = ""
+    /// What is open about money, a quote or a review, with what was typed in it: the thread's too, for the same reason.
+    let money = ChatMoneyPresenter()
+    let quoting = ChatQuotePresenter()
+    let reviewing = ChatReviewPresenter()
     public private(set) var isViewingSearchContext = false
     public private(set) var isViewingEarlierHistory = false
     private static let retainedMessageLimit = 600
@@ -546,6 +568,8 @@ public final class ChatConversationViewModel {
     /// `online` flag replaced by the live presence override when one has
     /// arrived.
     public var headerCounterparty: ChatCounterparty {
+        // A group goes by its name now, not the one it was opened with.
+        if let group, let name = group.name, !name.isEmpty { return .group(name: name, memberCount: group.group?.memberCount) }
         guard case let .person(name, initials, locality, verified, _) = counterparty else {
             return counterparty
         }
@@ -586,6 +610,8 @@ public final class ChatConversationViewModel {
     }
 
     public private(set) var topics: [ChatConversationTopic] = []
+    /// The topics' names are being read beside the thread's first messages (`load()`).
+    private var isReadingTopicNames = false
     private var topicsConfirmed = false
     public private(set) var selectedTopicId: String? {
         didSet {
@@ -646,10 +672,8 @@ public final class ChatConversationViewModel {
         didSet { if oldValue != queuedAttachments { scheduleDraftSave() } }
     }
 
-    public private(set) var shareableGigs: [ChatShareGigOption] = []
-    public private(set) var shareableListings: [ChatShareListingOption] = []
-    public private(set) var isLoadingShareOptions = false
-    public private(set) var shareOptionsError: String?
+    /// The room things from Pantopus go to, once the + menu has asked for it (`ChatConversationViewModel+Items`).
+    var itemRoomId: String?
     public private(set) var isSharingLocation = false
 
     /// Capability chips for the AI welcome card (tap-to-send). A thread
@@ -735,7 +759,7 @@ public final class ChatConversationViewModel {
         hasMore && oldestCursor != nil
     }
 
-    private let api: APIClient
+    let api: APIClient
     /// The thread as last seen this session, with a bounded encrypted recent
     /// copy for relaunch. Both are cleared when the account changes.
     private let store: ScreenStore
@@ -745,7 +769,7 @@ public final class ChatConversationViewModel {
     private let aiConversationStore: AIConversationStore
     private let locationProvider: any LocationProviding
     private let mode: ChatThreadMode
-    private let currentUserId: String
+    let currentUserId: String
     private let asBusinessUserId: String?
     private var sendingIdentityId: String {
         asBusinessUserId ?? currentUserId
@@ -818,6 +842,13 @@ public final class ChatConversationViewModel {
 
     private var messages: [ChatMessageDTO] = []
     private var pendingByClientId: [String: ChatMessageDTO] = [:]
+    /// Picked photos and videos being made ready for the composer, the last of them.
+    private var attachmentTask: Task<Void, Never>?
+    private var attachmentToken: UUID?
+    var isPreparingAttachments: Bool {
+        attachmentTask != nil
+    }
+
     /// Rows whose first appearance is timed (`ChatPerformance`): a send's
     /// sending bubble (true) or a live incoming message (false).
     @ObservationIgnored private var awaitingFirstRender: [String: Bool] = [:]
@@ -929,6 +960,9 @@ public final class ChatConversationViewModel {
     /// In-flight AI reply stream, held so the composer's stop button can
     /// cancel it mid-generation.
     private var aiStreamTask: Task<Void, Never>?
+    /// Whether the assistant is answering in any thread. Every thread continues the same conversation, and the server
+    /// saves all of it as it was when a turn began: of two turns at once, the one that ends last loses the other.
+    private static var isAITurnRunning = false
     private var aiConversationId: String?
     private var aiDraftsByMessageId: [String: [ChatAIDraftCard]] = [:]
     private var aiLinksByMessageId: [String: [ChatAILink]] = [:]
@@ -1139,8 +1173,21 @@ public final class ChatConversationViewModel {
         let recalled = await recallThread()
         guard !Task.isCancelled else { return }
         if recalled { ChatPerformance.mark("ThreadCached", rows: messages.count) }
-        await loadTopicsIfNeeded()
-        await fetch(recalled ? .merge : .reload)
+        if initialTopic == nil {
+            // The topics' names don't decide which messages to read: the newest ones don't wait for them.
+            let knownTopics = topics
+            isReadingTopicNames = true
+            async let topicNames: Void = loadTopicsIfNeeded()
+            await fetch(recalled ? .merge : .reload)
+            await topicNames
+            isReadingTopicNames = false
+            // Names that came after the messages: the headings they give go in now.
+            if topics != knownTopics, !messages.isEmpty { rebuild() }
+            refreshTopicsIfUnknown(in: messages)
+        } else {
+            await loadTopicsIfNeeded()
+            await fetch(recalled ? .merge : .reload)
+        }
         // A kept thread's quotes come with the cards they had then, and a quote runs out (or its day comes) without
         // its message changing, so the read above brings nothing for it: the ones that can still change are read.
         if recalled { quotes.refresh(in: messages) }
@@ -1195,6 +1242,8 @@ public final class ChatConversationViewModel {
 
     private func composerDraft() -> ChatComposerDraft? {
         guard let thread = draftThreadKey else { return nil }
+        // It went out from another window or tab on this chat: what is typed here now is a message of its own.
+        if ChatLocalStore.shared.isDraftSent(draftId) { draftId = Self.newClientMessageId() }
         return ChatComposerDraft(
             id: draftId,
             threadKey: thread,
@@ -1260,6 +1309,20 @@ public final class ChatConversationViewModel {
             guard !hasRestoredDraft, ChatLocalStore.shared.sessionVersion == version else { return }
             actionFailure = "Couldn't restore this draft. Reopen the conversation to try again."
         }
+    }
+
+    /// Another window or tab on this chat took this composer's draft up and has sent it. Left here as it was, it has gone
+    /// with the message; words typed here since stay, as a message of their own, and so does an edit: no message takes one.
+    private func letGoOfSentDraft() {
+        guard let sent = ChatOutbox.shared.sentDrafts[draftId] else { return }
+        draftId = Self.newClientMessageId()
+        guard editingMessageId == nil, let here = composerDraft(), sent.contains(where: here.holdsTheSame) else {
+            scheduleDraftSave()
+            return
+        }
+        setComposerTextSilently("")
+        queuedAttachments = []
+        replyingTo = nil
     }
 
     private func queueSharedAttachments() {
@@ -1615,6 +1678,8 @@ public final class ChatConversationViewModel {
     /// started while it wasn't looking): its topics are read again, as for a
     /// live message from one (`handleIncoming`).
     private func refreshTopicsIfUnknown(in messages: [ChatMessageDTO]) {
+        // Opening the thread reads them beside its messages, and asks again after.
+        guard !isReadingTopicNames else { return }
         let known = Set(topics.map(\.id))
         guard messages.contains(where: { $0.topicId.map { !known.contains($0) } == true }) else { return }
         scheduleTopicsRefresh()
@@ -1669,6 +1734,7 @@ public final class ChatConversationViewModel {
     /// with a client-side id; on success swaps to the server id, on
     /// failure marks the row as failed for the view's retry CTA.
     public func send() async {
+        await attachmentsReady()
         let hasQueuedFiles = queuedAttachments.contains { $0.data != nil }
         guard roomClosedNote == nil, !isSending, !isDeletingAIConversation, canSend || hasQueuedFiles else { return }
         ChatPerformance.signposter.emitEvent("SendTap")
@@ -1687,9 +1753,8 @@ public final class ChatConversationViewModel {
         }
         var replyDestination: String?
         if capturedReply != nil, capturedEdit == nil {
-            guard let room = await prepareReplySend(roomId: capturedReplyRoom, mutation: capturedMutation, session: sendSession)
-            else { return }
-            replyDestination = room
+            replyDestination = await prepareReplySend(roomId: capturedReplyRoom, mutation: capturedMutation, session: sendSession)
+            guard replyDestination != nil else { return }
         }
         let consumedDraft = usesDurableOutbox && editingMessageId == nil ? composerDraft() : nil
         if consumedDraft != nil { draftId = Self.newClientMessageId() }
@@ -1850,6 +1915,7 @@ public final class ChatConversationViewModel {
     }
 
     private func applyOutboxSnapshot() {
+        letGoOfSentDraft()
         let before = (pendingByClientId, failedClientIds, refusedClientIds)
         let held = ChatOutbox.shared.messages.filter { message in
             guard message.businessUserId == asBusinessUserId else { return false }
@@ -2068,7 +2134,7 @@ public final class ChatConversationViewModel {
     /// (`backend/routes/chats.js:159`), so a prefixed id fails the whole
     /// request with a 400. The `client_` prefix lives only on the local
     /// optimistic row id.
-    private static func newClientMessageId() -> String {
+    static func newClientMessageId() -> String {
         UUID().uuidString.lowercased()
     }
 
@@ -2099,6 +2165,7 @@ public final class ChatConversationViewModel {
         case let .room(destination):
             guard destination == roomId else { throw ChatReplyScopeError.differentAudience }
         case let .person(peerId):
+            if ChatDirectRooms.shared.isKnown(room: roomId, sender: sendingIdentityId, peer: peerId) { return roomId }
             do {
                 let detail: ChatRoomDetailResponse = try await api.request(
                     ChatEndpoints.room(roomId: roomId, asBusinessUserId: asBusinessUserId),
@@ -2108,6 +2175,7 @@ public final class ChatConversationViewModel {
                 guard detail.isDirectConversation(senderId: sendingIdentityId, peerId: peerId) else {
                     throw ChatReplyScopeError.differentAudience
                 }
+                ChatDirectRooms.shared.remember(room: roomId, sender: sendingIdentityId, peer: peerId)
             } catch {
                 // Offline Send still records the exact reply intent. The durable
                 // worker must validate it online before uploading any media.
@@ -2186,7 +2254,7 @@ public final class ChatConversationViewModel {
         }
         if !documents.isEmpty, !references.isEmpty {
             aiSentFiles[userMessage.id] = documents.map {
-                ChatSentFile(name: $0.filename, sizeLabel: Self.fileSizeLabel($0.data?.count))
+                ChatSentFile(name: $0.filename, sizeLabel: ChatMessageKinds.sizeLabel($0.data?.count))
             }
         }
         return AIOutgoing(
@@ -2195,6 +2263,12 @@ public final class ChatConversationViewModel {
             documentsOnly: photos.isEmpty && !documents.isEmpty,
             files: files
         )
+    }
+
+    /// Nothing asked yet, in any thread: a question that waits for another thread's joins the conversation that one starts.
+    private var isFirstQuestionEver: Bool {
+        aiConversationId == nil && aiConversationStore.conversationId(forUserId: currentUserId) == nil
+            && !aiConversationStore.didStartFresh(forUserId: currentUserId)
     }
 
     /// `sentAgain`: the question a reply couldn't answer before the identity
@@ -2215,18 +2289,12 @@ public final class ChatConversationViewModel {
         queuedAttachments.removeAll { sent in files.contains { $0.id == sent.id } }
         rebuild()
 
-        let request = AIChatStreamRequest(
-            message: text.isEmpty
-                ? (outgoing?.documentsOnly == true ? "What can you tell me about this document?" : "What can you tell me about this image?")
-                : text,
-            conversationId: aiConversationId,
-            // PDF references go with the photos' (phase 2 contract §7.1).
-            images: references.isEmpty ? nil : references,
-            // Every message of a thread opened from a screen (or a link or Siri naming one) says which.
-            context: aiTopic?.context ?? aiLaunchContext,
-            // Mail and the Wallet are read for the assistant only while their own screens would open.
-            identityChecked: AppLockManager.shared.passesSensitiveCheckNow
-        )
+        let message = text.isEmpty
+            ? (outgoing?.documentsOnly == true ? "What can you tell me about this document?" : "What can you tell me about this image?")
+            : text
+        // Every message of a thread opened from a screen (or a link or Siri naming one) says which.
+        let context = aiTopic?.context ?? aiLaunchContext
+        let isFirstEver = isFirstQuestionEver
         // The stream is consumed in a stored Task so the composer's stop
         // button (A15.3) can cancel it mid-generation via
         // `cancelAIStream()`; partial text already rendered is kept.
@@ -2234,12 +2302,21 @@ public final class ChatConversationViewModel {
         // Uploads succeeded: save the remaining composer, including words
         // typed during upload or the reply, instead of reviving sent inputs.
         scheduleDraftSave(immediate: true)
+        if Self.isAITurnRunning { aiStatus = "Finishing your other question…" }
         let task = Task { [weak self] in
+            guard await Self.takesAITurn() else {
+                self?.finalizeCancelledAIStream(assistantId: assistantId, partialText: "")
+                return
+            }
+            defer { Self.isAITurnRunning = false }
+            self?.aiStatus = nil
             var streamedText = ""
             // A turn ends with `done` or an `error`; a stream that just stops was cut off
             // (the server went away mid-turn).
             var ended = false
-            guard let client = self?.aiClient else { return }
+            guard let client = self?.aiClient,
+                  let request = self?.aiRequest(message, references: references, context: context, isFirstEver: isFirstEver)
+            else { return }
             do {
                 for try await event in client.streamChat(request) {
                     guard let self else { return }
@@ -2278,12 +2355,7 @@ public final class ChatConversationViewModel {
             } catch {
                 if !Task.isCancelled {
                     self?.giveBackIfUnanswered(assistantId: assistantId, text: text, files: files)
-                    self?.replaceLocalMessage(
-                        id: assistantId,
-                        text: "I lost the connection. Please try again.",
-                        type: "ai_reply",
-                        userId: "ai"
-                    )
+                    self?.replaceLocalMessage(id: assistantId, text: Self.lostConnection, type: "ai_reply", userId: "ai")
                 }
             }
             if Task.isCancelled {
@@ -2295,6 +2367,28 @@ public final class ChatConversationViewModel {
         aiStreamTask = nil
         aiStatus = nil
         isAIStreaming = false
+    }
+
+    /// Made as it is sent, never before the wait for another thread's answer: the identity check can run out meanwhile,
+    /// and the conversation can start.
+    private func aiRequest(
+        _ message: String,
+        references: [String],
+        context: AIChatContext?,
+        isFirstEver: Bool
+    ) -> AIChatStreamRequest {
+        if isFirstEver, aiConversationId == nil {
+            aiConversationId = aiConversationStore.conversationId(forUserId: currentUserId)
+        }
+        return AIChatStreamRequest(
+            message: message,
+            conversationId: aiConversationId,
+            // PDF references go with the photos' (phase 2 contract §7.1).
+            images: references.isEmpty ? nil : references,
+            context: context,
+            // Mail and the Wallet are read for the assistant only while their own screens would open.
+            identityChecked: AppLockManager.shared.passesSensitiveCheckNow
+        )
     }
 
     /// "Verify it's me" under a reply that couldn't look into Mail or the
@@ -2377,6 +2471,18 @@ public final class ChatConversationViewModel {
         if composerText.isEmpty { setComposerTextSilently(text) }
         let picked = queuedAttachments.filter { queued in !files.contains { $0.id == queued.id } }
         queuedAttachments = Array((files + picked).prefix(5))
+    }
+
+    private static let lostConnection = "I lost the connection. Please try again."
+
+    /// Waits until no other thread is being answered (Ask beside another screen keeps its reply coming), then takes the
+    /// turn. False when the question is stopped while it waits.
+    private static func takesAITurn() async -> Bool {
+        while isAITurnRunning {
+            guard await (try? Task.sleep(for: .milliseconds(150))) != nil else { return false }
+        }
+        isAITurnRunning = true
+        return true
     }
 
     private func finalizeCancelledAIStream(assistantId: String, partialText: String) {
@@ -2663,9 +2769,14 @@ public final class ChatConversationViewModel {
                 markReadRequestId = nil
                 scheduledReadBoundaries = [:]
                 markReadTask = nil
-                if boundaries.allSatisfy({ lastReadBoundaries[$0.key] == $0.value }) { scheduleMarkRead() }
+                if boundaries.allSatisfy({ self.lastReadBoundaries[$0.key] == $0.value }) { scheduleMarkRead() }
             }
         }
+    }
+
+    /// Whether a screen shows this thread now, not one covered by another page or tab.
+    var isOnScreen: Bool {
+        presentationCount > 0
     }
 
     /// A fold or a turn swaps the open thread's screen for a new one on the
@@ -2676,6 +2787,12 @@ public final class ChatConversationViewModel {
         presentationCount += 1
         pendingTeardown?.cancel()
         pendingTeardown = nil
+    }
+
+    /// The window the thread shows in (`\.appSceneID`): its messages' banners are held back only while that window is up.
+    func isInWindow(_ sceneID: String?) {
+        guard let sceneID else { return }
+        activeThreadTracker.setWindow(sceneID, owner: ObjectIdentifier(self))
     }
 
     /// The old screen can also leave before the new one appears: the thread
@@ -2696,6 +2813,7 @@ public final class ChatConversationViewModel {
     }
 
     public func teardown() {
+        quietGroupTask?.cancel()
         // Stopping while it heard every change since a read and owed none: it
         // has all of them until now (what changes next, `changedSinceCurrent()` sees).
         if currentAsOf != nil, liveSince != nil, fallbackRefreshTask == nil, historyRequestId == nil, !mergeAfterCurrentRead {
@@ -2705,6 +2823,7 @@ public final class ChatConversationViewModel {
         mergeAfterCurrentRead = false
         resetRoomJoins()
         scheduleDraftSave(immediate: true)
+        sendUnsentReadMark()
         outboxTask?.cancel()
         outboxTask = nil
         setVisibleReadBoundaries([])
@@ -2892,6 +3011,13 @@ public final class ChatConversationViewModel {
         setComposerTextSilently(words)
     }
 
+    /// An idea's "Change my ask": its own words, else the person's last question, back in the box, not sent.
+    func changeAsk(_ words: String?) {
+        let last = messages.last { $0.userId == currentUserId && $0.messageText?.isEmpty == false }?.messageText
+        guard let words = words ?? last else { return }
+        setComposerTextSilently(words)
+    }
+
     private func setComposerTextSilently(_ text: String) {
         isProgrammaticComposerWrite = true
         composerText = text
@@ -2998,6 +3124,61 @@ public final class ChatConversationViewModel {
     }
 
     public func queueAttachment(kind: ChatQueuedAttachmentKind, filename: String, mimeType: String, data: Data, liveVideo: Data? = nil) {
+        guard mode != .ai, attachmentTask != nil || ChatMediaPreparation.isNeeded(mimeType: mimeType, size: data.count) else {
+            queuePrepared(kind: kind, filename: filename, mimeType: mimeType, data: data, liveVideo: liveVideo)
+            return
+        }
+        prepareInTurn { [weak self] in
+            let ready = await ChatMediaPreparation.isNeeded(mimeType: mimeType, size: data.count)
+                ? ChatMediaPreparation.prepare(data: data, mimeType: mimeType, filename: filename)
+                : ChatMediaPreparation.Prepared(data: data, mimeType: mimeType, filename: filename, poster: nil)
+            guard let self else { return }
+            queuePrepared(
+                kind: kind, filename: ready.filename, mimeType: ready.mimeType, data: ready.data, liveVideo: liveVideo, poster: ready.poster
+            )
+        }
+    }
+
+    /// Photos and videos chosen from the library, still to be read.
+    func queuePicked(_ load: @escaping @MainActor () async -> (media: [PulseComposePhoto], error: String?)) {
+        prepareInTurn { [weak self] in
+            let picked = await load()
+            guard let self else { return }
+            for item in picked.media {
+                queueAttachment(
+                    kind: (item.mimeType ?? "").hasPrefix("image/") ? .image : .document,
+                    filename: item.filename ?? "photo.jpg",
+                    mimeType: item.mimeType ?? "image/jpeg",
+                    data: item.data,
+                    liveVideo: item.liveVideo
+                )
+            }
+            if let error = picked.error { actionFailure = error }
+        }
+    }
+
+    /// One after another, in the order they were picked. Send waits for them (`send()`).
+    private func prepareInTurn(_ work: @escaping @MainActor () async -> Void) {
+        let previous = attachmentTask
+        let token = UUID()
+        attachmentToken = token
+        attachmentTask = Task { [weak self] in
+            await previous?.value
+            await work()
+            if self?.attachmentToken == token { self?.attachmentTask = nil }
+        }
+    }
+
+    /// Photos and videos still being made ready belong to the message being sent.
+    private func attachmentsReady() async {
+        while let attachmentTask {
+            await attachmentTask.value
+        }
+    }
+
+    private func queuePrepared(
+        kind: ChatQueuedAttachmentKind, filename: String, mimeType: String, data: Data, liveVideo: Data?, poster: Data? = nil
+    ) {
         appendQueuedAttachment(
             ChatQueuedAttachment(
                 id: UUID().uuidString,
@@ -3005,118 +3186,38 @@ public final class ChatConversationViewModel {
                 filename: filename,
                 mimeType: mimeType,
                 data: data,
-                liveVideo: liveVideo
+                liveVideo: liveVideo,
+                poster: poster
             )
         )
-    }
-
-    public func loadShareableGigs() async {
-        isLoadingShareOptions = true
-        shareOptionsError = nil
-        defer { isLoadingShareOptions = false }
-        do {
-            let response: MyGigsResponse = try await api.request(GigsEndpoints.myGigs())
-            shareableGigs = response.gigs.map {
-                ChatShareGigOption(
-                    id: $0.id,
-                    title: $0.title,
-                    category: $0.category,
-                    price: $0.price,
-                    status: $0.status
-                )
-            }
-        } catch {
-            shareOptionsError = friendlyMessage(error)
-            shareableGigs = []
-        }
-    }
-
-    public func loadShareableListings() async {
-        isLoadingShareOptions = true
-        shareOptionsError = nil
-        defer { isLoadingShareOptions = false }
-        do {
-            let response: MyListingsResponse = try await api.request(ListingsEndpoints.myListings(limit: 100))
-            shareableListings = response.listings.compactMap { listing in
-                guard let title = listing.title, !title.isEmpty else { return nil }
-                let imageURL = listing.firstImage ?? listing.mediaUrls?.first
-                return ChatShareListingOption(
-                    id: listing.id,
-                    title: title,
-                    category: listing.category,
-                    price: listing.price,
-                    isFree: listing.isFree ?? false,
-                    condition: listing.condition,
-                    imageURL: imageURL
-                )
-            }
-        } catch {
-            shareOptionsError = friendlyMessage(error)
-            shareableListings = []
-        }
     }
 
     public func sendCurrentLocation() async {
-        guard !isSharingLocation, !isSending else { return }
+        guard !isSharingLocation, !isSending, let place = await currentPlace() else { return }
+        await sendRichMessage(messageText: place["address"]?.stringValue ?? "", messageType: "location", metadata: place)
+    }
+
+    /// Where the person is, with a readable name; nil when it can't be read. Also answers "Where are you?".
+    func currentPlace() async -> [String: JSONValue]? {
+        guard !isSharingLocation else { return nil }
         isSharingLocation = true
         defer { isSharingLocation = false }
-        guard let coordinate = await locationProvider.requestCurrent(timeoutSeconds: 4) else { return }
+        guard let coordinate = await locationProvider.requestCurrent(timeoutSeconds: 4) else { return nil }
         var address = String(format: "%.2f, %.2f", coordinate.latitude, coordinate.longitude)
-        do {
-            let response: GeoReverseResponse = try await api.request(
-                GeoEndpoints.reverse(latitude: coordinate.latitude, longitude: coordinate.longitude)
-            )
-            let locality = response.normalized.localityLabel
-            if !locality.isEmpty { address = locality }
-        } catch {
-            // keep coordinate fallback
+        // The coordinates stand in when the place has no name.
+        if let response: GeoReverseResponse = try? await api.request(
+            GeoEndpoints.reverse(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        ), !response.normalized.localityLabel.isEmpty {
+            address = response.normalized.localityLabel
         }
-        await sendRichMessage(
-            messageText: address,
-            messageType: "location",
-            metadata: [
-                "latitude": .number(coordinate.latitude),
-                "longitude": .number(coordinate.longitude),
-                "address": .string(address)
-            ]
-        )
-    }
-
-    public func sendGigOffer(_ gig: ChatShareGigOption) async {
-        var metadata: [String: JSONValue] = [
-            "gigId": .string(gig.id),
-            "title": .string(gig.title)
+        return [
+            "latitude": .number(coordinate.latitude),
+            "longitude": .number(coordinate.longitude),
+            "address": .string(address)
         ]
-        if let category = gig.category { metadata["category"] = .string(category) }
-        if let price = gig.price { metadata["price"] = .number(price) }
-        if let status = gig.status { metadata["status"] = .string(status) }
-        await sendRichMessage(
-            messageText: gig.title,
-            messageType: "gig_offer",
-            metadata: metadata,
-            topicForPerson: ("task", gig.id, gig.title)
-        )
     }
 
-    public func sendListingOffer(_ listing: ChatShareListingOption) async {
-        var metadata: [String: JSONValue] = [
-            "listingId": .string(listing.id),
-            "title": .string(listing.title),
-            "isFree": .bool(listing.isFree)
-        ]
-        if let category = listing.category { metadata["category"] = .string(category) }
-        if let price = listing.price { metadata["price"] = .number(price) }
-        if let condition = listing.condition { metadata["condition"] = .string(condition) }
-        if let imageURL = listing.imageURL { metadata["imageUrl"] = .string(imageURL) }
-        await sendRichMessage(
-            messageText: listing.title,
-            messageType: "listing_offer",
-            metadata: metadata,
-            topicForPerson: ("listing", listing.id, listing.title)
-        )
-    }
-
-    private func sendRichMessage(
+    func sendRichMessage(
         messageText: String,
         messageType: String,
         metadata: [String: JSONValue],
@@ -3825,11 +3926,14 @@ public final class ChatConversationViewModel {
             )
             let membership = response.room.participants?.first { $0.userId == sendingIdentityId }
             noteBusinessCustomer(in: response.room)
+            group = response.room.group != nil && !isBusinessReply ? response.room : nil
             if response.room.isActive == false {
-                // A Plan's chat has no one person to message instead; the server says only that it closed.
-                inactiveRoomNote = response.room.type == "plan"
-                    ? "This chat has closed."
-                    : "This chat has closed. Message them directly to keep talking."
+                // A Plan's chat and a group have no one person to message instead.
+                inactiveRoomNote = switch response.room.type {
+                case "plan": "This chat has closed."
+                case "group": "This group was closed. You can still read earlier messages."
+                default: "This chat has closed. Message them directly to keep talking."
+                }
             } else if response.room.type == "group",
                       membership?.isActive == false || membership?.leftAt?.isEmpty == false {
                 // The server's own sentence for a member who left (`sendRefusal`), so the line never changes.
@@ -3855,6 +3959,14 @@ public final class ChatConversationViewModel {
         return id?.isEmpty == false ? id : nil
     }
 
+    /// A line the server wrote. Some begin where a name should be: "added Priya" reads "Dan Reyes added Priya".
+    private func systemWords(_ message: ChatMessageDTO) -> String {
+        let text = message.messageText ?? ""
+        guard let first = text.first, ("a"..."z").contains(first) else { return text }
+        let who = message.userId == sendingIdentityId ? "You" : Self.senderName(of: message) ?? "Someone"
+        return "\(who) \(text)"
+    }
+
     /// A server-written line, or an invoice's or a person's request's live card (money loop contract 1a).
     private func systemRow(for message: ChatMessageDTO) -> ChatTimelineRow {
         if let card = quotes.card(for: message) {
@@ -3867,8 +3979,16 @@ public final class ChatConversationViewModel {
                 problem: quotes.problem(for: card.id)
             ))
         }
+        if let line = ChatCallLine(message) {
+            return .voiceCall(ChatCallRow(
+                id: message.id,
+                side: message.userId == sendingIdentityId ? .outgoing : .incoming,
+                line: line,
+                stamp: Self.stampLabel(for: message, currentUserId: sendingIdentityId, sent: true)
+            ))
+        }
         guard let invoiceId = Self.moneyInvoiceId(of: message), let card = moneyCard(for: message, invoiceId: invoiceId) else {
-            return .systemLine(ChatDayDivider(id: message.id, label: message.messageText ?? ""))
+            return .systemLine(ChatDayDivider(id: message.id, label: systemWords(message)))
         }
         return .moneyCard(ChatMoneyCardRow(
             id: message.id,
@@ -4166,6 +4286,18 @@ public final class ChatConversationViewModel {
         }
     }
 
+    /// Leaving within a moment of new messages showing used to call off their read mark, so the chat stayed unread on
+    /// every device. It goes now, on its own.
+    private func sendUnsentReadMark() {
+        guard !scheduledReadBoundaries.isEmpty, api === APIClient.shared,
+              scheduledReadBoundaries.contains(where: { lastReadBoundaries[$0.key] != $0.value }),
+              let endpoint = readEndpoint(boundaries: scheduledReadBoundaries, topicId: selectedTopicId) else { return }
+        let session = roomJoinAccountSession
+        Task { [api] in
+            _ = try? await api.request(endpoint, as: ChatReadResponse.self, expectedSessionGeneration: session)
+        }
+    }
+
     private func readEndpoint(boundaries: [String: String], topicId: String?) -> Endpoint? {
         if let topicId {
             switch mode {
@@ -4201,7 +4333,7 @@ public final class ChatConversationViewModel {
     /// created via `POST /api/chat/direct` and cached — never to a
     /// shared gig/group room surfaced by the aggregated fetch, which
     /// would misfile plain DMs and trip gig pre-bid send limits.
-    private func ensureRoomId() async throws -> String {
+    func ensureRoomId() async throws -> String {
         switch mode {
         case let .room(id):
             return id
@@ -4222,6 +4354,7 @@ public final class ChatConversationViewModel {
             defer { directRoomTask = nil }
             let roomId = try await task.value
             directRoomId = roomId
+            if asBusinessUserId == nil { ChatDirectRooms.shared.remember(room: roomId, sender: currentUserId, peer: otherUserId) }
             // Join the freshly resolved room so the socket delivers
             // `message:new` for replies that land in it.
             if !activeRoomIds.contains(roomId) {
@@ -4252,9 +4385,19 @@ public final class ChatConversationViewModel {
                 guard let self else { return }
                 // Membership changes and DB-only edits have no message event.
                 // Reuse the coalesced delta refresh to reconcile an open thread.
-                if namesUnheardChange(event) { scheduleFallbackRefresh() }
+                if namesUnheardChange(event) { scheduleFallbackRefresh() } else { checkGroupOnceQuiet(event) }
             }
         })
+    }
+
+    private func checkGroupOnceQuiet(_ event: SyncChangedEvent) {
+        guard group != nil, case let .room(roomId) = mode, event.topics.contains(ScreenTopic.chat(roomId)) else { return }
+        quietGroupTask?.cancel()
+        quietGroupTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            guard !Task.isCancelled else { return }
+            await self?.refreshRoomAvailability(roomId: roomId)
+        }
     }
 
     /// Whether a change signal names one of the thread's rooms with no live
@@ -4608,6 +4751,8 @@ public final class ChatConversationViewModel {
             joinActiveRoomsIfPossible()
         }
         guard activeRoomIds.contains(message.roomId) else { return }
+        // A line about the group ("added Priya", a new name) says its details changed.
+        if group != nil, message.messageType == "system" { Task { await refreshRoomAvailability(roomId: message.roomId) } }
         if let topicId = message.topicId, !topics.contains(where: { $0.id == topicId }) {
             scheduleTopicsRefresh()
         }
@@ -4667,6 +4812,7 @@ public final class ChatConversationViewModel {
             return
         }
         applyUpdatedMessage(updated)
+        if updated.hasItem { ChatItemStore.shared.messageChanged(messages.first { $0.id == event.id } ?? updated) }
     }
 
     private func handleRead(_ event: ChatRealtimeRead, recoverOtherRooms: Bool = true) {
@@ -4854,8 +5000,7 @@ public final class ChatConversationViewModel {
             return selectedTopicId == nil && !topics.isEmpty
         }()
         var rows: [ChatTimelineRow] = []
-        var lastDayKey: String?
-        var lastTopicId: String?
+        var (lastDayKey, lastTopicId): (String?, String?)
         for (index, message) in combined.enumerated() {
             let dayKey = Self.dayKey(for: message.createdAt)
             if dayKey != lastDayKey {
@@ -4921,7 +5066,8 @@ public final class ChatConversationViewModel {
                     ? (aiLinksByMessageId[message.id] ?? []).filter { !$0.asksIdentity || message.id == identityAskId }
                     : [],
                 attachments: message.attachments,
-                momentQuote: ChatMomentQuote(message.moment, side: side)
+                momentQuote: ChatMomentQuote(message.moment, side: side),
+                linkedItem: ChatMessageKinds.linkedItem(in: message)
             )))
         }
         state = .loaded(rows: rows)
@@ -4946,7 +5092,7 @@ public final class ChatConversationViewModel {
             return .textWithImages(text: message.messageText ?? "", imageURLs: photos, files: files)
         }
         if let sending = pendingPhotoBody(for: message) { return sending }
-        guard message.messageType == "ai_reply" else { return Self.bodyForMessage(message) }
+        guard message.messageType == "ai_reply" else { return ChatMessageKinds.body(for: message) }
         return .aiReply(text: message.messageText ?? "", estimate: nil, drafts: aiDraftsByMessageId[message.id] ?? [])
     }
 
@@ -4969,7 +5115,7 @@ public final class ChatConversationViewModel {
     /// The sent copy shows the same pictures while its photos first load.
     private func carryPhotoPreviews(to message: ChatMessageDTO) {
         guard let clientId = message.clientMessageId, let photoIds = pendingPhotoIds[clientId],
-              case let .image(first?, _, more) = Self.bodyForMessage(message) else { return }
+              case let .image(first?, _, more) = ChatMessageKinds.body(for: message) else { return }
         ChatPhotoPreviews.shared.alias([first] + more, to: photoIds)
     }
 
@@ -5030,7 +5176,13 @@ public final class ChatConversationViewModel {
     /// target them.
     private func combinedMessages() -> [ChatMessageDTO] {
         let pending = pendingByClientId.values.filter { selectedTopicId == nil || $0.topicId == selectedTopicId }
-        return (messages + pending).sorted(by: Self.messagePrecedes)
+        // What is still on its way comes after everything that has arrived, in the order it was sent. Its time is this
+        // phone's and theirs the server's: sorted together, a text sent after a photo jumped above it when the photo
+        // was accepted. A message that failed stays at its own time.
+        let failed = failedClientIds.union(refusedClientIds)
+        let isWaiting = { (message: ChatMessageDTO) in message.clientMessageId.map { !failed.contains($0) } ?? true }
+        return (messages + pending.filter { !isWaiting($0) }).sorted(by: Self.messagePrecedes)
+            + pending.filter(isWaiting).sorted(by: Self.messagePrecedes)
     }
 
     /// Optimistic local row. Its `id` keeps the `client_` prefix — the
@@ -5083,158 +5235,7 @@ public final class ChatConversationViewModel {
         rebuild()
     }
 
-    // MARK: - Body / stamp helpers
-
-    private static func bodyForMessage(_ message: ChatMessageDTO) -> ChatBubbleContent.Body {
-        if let urls = message.metadata?.dictValue?["image_urls"]?.arrayValue?
-            .compactMap(\.stringValue)
-            .compactMap({ Self.resolvedMediaURL($0) }),
-            !urls.isEmpty {
-            return .textWithImages(text: message.messageText ?? "", imageURLs: urls)
-        }
-        if let attachmentBody = attachmentBody(for: message) {
-            return attachmentBody
-        }
-        switch message.messageType {
-        case "ai_reply":
-            return .aiReply(text: message.messageText ?? "", estimate: nil, drafts: [])
-        case "image":
-            let url = (message.metadata?.dictValue?["image_url"]?.stringValue).flatMap(Self.resolvedMediaURL)
-            return .image(url: url)
-        case "file", "audio":
-            let name = message.metadata?.dictValue?["filename"]?.stringValue ?? "Attachment"
-            return .attachment(filename: name, sizeLabel: nil)
-        case "gig_offer":
-            let meta = message.metadata?.dictValue
-            let gigId = Self.metaString(meta, keys: "gigId", "gig_id")
-                ?? Self.extractEntityId(from: message.messageText, collection: "gigs")
-            let title = Self.metaString(meta, keys: "title") ?? message.messageText ?? "Shared gig"
-            return .gigOfferCard(ChatGigOfferCard(
-                gigId: gigId ?? "",
-                title: title,
-                category: Self.metaString(meta, keys: "category"),
-                priceLabel: Self.metaPriceLabel(meta),
-                status: Self.metaString(meta, keys: "status")
-            ))
-        case "listing_offer":
-            let meta = message.metadata?.dictValue
-            let listingId = Self.metaString(meta, keys: "listingId", "listing_id")
-                ?? Self.extractEntityId(from: message.messageText, collection: "listings")
-            let title = Self.metaString(meta, keys: "title") ?? message.messageText ?? "Shared listing"
-            let isFree = Self.metaBool(meta, keys: "isFree", "is_free") ?? false
-            let imageRaw = Self.metaString(meta, keys: "imageUrl", "image_url")
-            return .listingOfferCard(ChatListingOfferCard(
-                listingId: listingId ?? "",
-                title: title,
-                category: Self.metaString(meta, keys: "category"),
-                priceLabel: Self.metaListingPriceLabel(meta, isFree: isFree),
-                condition: Self.metaString(meta, keys: "condition"),
-                imageURL: imageRaw.flatMap(URL.init(string:))
-            ))
-        case "location":
-            let meta = message.metadata?.dictValue
-            let address = Self.metaString(meta, keys: "address") ?? message.messageText ?? "Pinned location"
-            let latitude = Self.metaDouble(meta, keys: "latitude", "lat") ?? 0
-            let longitude = Self.metaDouble(meta, keys: "longitude", "lng", "lon") ?? 0
-            return .locationCard(ChatLocationCard(
-                latitude: latitude,
-                longitude: longitude,
-                address: address
-            ))
-        default:
-            return .text(message.messageText ?? "")
-        }
-    }
-
-    /// Photos and files keep the text sent with them as a caption, and
-    /// every photo in the message shows, not just the first attachment.
-    private static func attachmentBody(for message: ChatMessageDTO) -> ChatBubbleContent.Body? {
-        guard let file = message.attachments.first else { return nil }
-        let text = (message.messageText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let caption = text.isEmpty || isAttachmentPlaceholder(text) ? nil : text
-        let photoURLs = message.attachments
-            .filter { ($0.mimeType ?? "").hasPrefix("image/") }
-            .compactMap { resolvedMediaURL($0.fileURL) }
-        if let first = photoURLs.first {
-            return .image(url: first, caption: caption, moreURLs: Array(photoURLs.dropFirst()))
-        }
-        return .attachment(
-            filename: file.originalFilename ?? "Attachment",
-            sizeLabel: fileSizeLabel(file.fileSize),
-            fileURL: file.fileURL,
-            mimeType: file.mimeType,
-            caption: caption
-        )
-    }
-
-    /// Text the server fills in for a message that is only attachments
-    /// ("Photo", "Document"), or an older client's "[1 attachment]"; not
-    /// a caption.
-    private static func isAttachmentPlaceholder(_ text: String) -> Bool {
-        ["photo", "video", "document", "media"].contains(text.lowercased())
-            || text.range(of: #"^\[.+ attachments?\]$"#, options: [.regularExpression, .caseInsensitive]) != nil
-    }
-
-    private static func resolvedMediaURL(_ raw: String?) -> URL? {
-        ChatMediaURL.resolve(raw: raw)
-    }
-
-    private static func metaString(_ meta: [String: JSONValue]?, keys: String...) -> String? {
-        guard let meta else { return nil }
-        for key in keys {
-            if let value = meta[key]?.stringValue, !value.isEmpty { return value }
-        }
-        return nil
-    }
-
-    private static func metaDouble(_ meta: [String: JSONValue]?, keys: String...) -> Double? {
-        guard let meta else { return nil }
-        for key in keys {
-            if let value = meta[key]?.numberValue { return value }
-            if let value = meta[key]?.stringValue, let parsed = Double(value) { return parsed }
-        }
-        return nil
-    }
-
-    private static func metaBool(_ meta: [String: JSONValue]?, keys: String...) -> Bool? {
-        guard let meta else { return nil }
-        for key in keys {
-            if let value = meta[key]?.boolValue { return value }
-        }
-        return nil
-    }
-
-    private static func metaPriceLabel(_ meta: [String: JSONValue]?) -> String? {
-        guard let raw = metaDouble(meta, keys: "price") else { return nil }
-        return "$\(Int(raw.rounded()))"
-    }
-
-    private static func metaListingPriceLabel(_ meta: [String: JSONValue]?, isFree: Bool) -> String {
-        if isFree { return "FREE" }
-        guard let raw = metaDouble(meta, keys: "price") else { return "Make Offer" }
-        return "$\(Int(raw.rounded()))"
-    }
-
-    private static func extractEntityId(from text: String?, collection: String) -> String? {
-        guard let text, !text.isEmpty else { return nil }
-        let pattern = #"/\#(collection)/([A-Za-z0-9-]+)"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
-        let range = NSRange(text.startIndex..<text.endIndex, in: text)
-        guard let match = regex.firstMatch(in: text, range: range),
-              let idRange = Range(match.range(at: 1), in: text) else { return nil }
-        return String(text[idRange])
-    }
-
-    private static func fileSizeLabel(_ bytes: Int?) -> String? {
-        guard let bytes else { return nil }
-        if bytes >= 1_000_000 {
-            return String(format: "%.1f MB", Double(bytes) / 1_000_000)
-        }
-        if bytes >= 1000 {
-            return "\(bytes / 1000) KB"
-        }
-        return "\(bytes) B"
-    }
+    // MARK: - Stamp helpers
 
     private static func replyPreview(
         for message: ChatMessageDTO,
@@ -5292,7 +5293,8 @@ public final class ChatConversationViewModel {
     /// carries the id of whoever caused it ("Ben let in Ava"), and the next message from that
     /// person still shows their name and photo.
     private static func sharesBubbleGroup(_ message: ChatMessageDTO, _ neighbor: ChatMessageDTO, dayKey: String) -> Bool {
-        neighbor.messageType != "system" && neighbor.messageType != "broadcast_reference" &&
+        guard !ChatMessageKinds.isItem(message), !ChatMessageKinds.isItem(neighbor) else { return false }
+        return neighbor.messageType != "system" && neighbor.messageType != "broadcast_reference" &&
             neighbor.userId == message.userId && Self.dayKey(for: neighbor.createdAt) == dayKey
     }
 

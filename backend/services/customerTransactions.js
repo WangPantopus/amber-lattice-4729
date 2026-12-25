@@ -15,6 +15,7 @@ const { PANTOPUS_VERIFIED_STATUSES } = require('../utils/businessConstants');
 const { FALLBACK_TIME_ZONE } = require('./mailDelivery');
 const { money, dayText, readByIds } = require('./businessMoney/shared');
 const moneyCards = require('./moneyCards');
+const returnedRefunds = require('./returnedRefunds');
 const quoteCards = require('./quotes/quoteCards');
 const { SOURCES } = require('./businessReviews');
 
@@ -59,7 +60,7 @@ function kindsFrom(value) {
 // ── What the page's rows say ─────────────────────────────────
 
 const INVOICE_COLUMNS = 'id, business_user_id, recipient_user_id, line_items, memo, total_cents, refunded_cents, status, due_date, created_at, paid_at, way_in, '
-  + 'pay_link_token, plan_post_id, quote_id, quote_part, crew_day_link_id';
+  + 'pay_link_token, plan_post_id, quote_id, quote_part, crew_day_link_id, payment_id';
 const PAYMENT_COLUMNS = 'id, amount_total, refunded_amount, payment_status, captured_at, payer_id';
 
 /** Everything the page's rows need: each table once, by the page's ids. */
@@ -85,7 +86,10 @@ async function loadPage(rows, userId) {
     readByIds([...bookings, ...credits, ...requests].map((x) => x.payment_id), (some) => supabaseAdmin.from('Payment').select(PAYMENT_COLUMNS).in('id', some)),
   ]);
   const by = (list, key = 'id') => new Map(list.map((x) => [x[key], x]));
-  return { invoices: by(invoices), quoteInvoices, bookings: by(bookings), credits: by(credits), requests: by(requests), quotes, bills: by(bills),
+  // The refunds a bank sent back, where anything was refunded.
+  const returned = await returnedRefunds.shownFor([...[...invoices, ...quoteInvoices, ...bills].filter((i) => i.refunded_cents > 0).map((i) => i.payment_id),
+    ...payments.filter((p) => p.refunded_amount > 0).map((p) => p.id)]);
+  return { returned, invoices: by(invoices), quoteInvoices, bookings: by(bookings), credits: by(credits), requests: by(requests), quotes, bills: by(bills),
     services: by(services), plans: by(plans, 'post_id'), posts: by(posts), payments: by(payments) };
 }
 
@@ -154,7 +158,7 @@ function invoiceParts(row, page) {
     status_text: INVOICE_WORDS[row.status],
     detail_text: paid ? (back > 0 && back < total ? `${money(back)} refunded` : null) : due && (row.status === 'overdue' ? `Was due ${due}` : `Due ${due}`),
     amount: total, paid: paid ? total : 0, refunded: back, due: paid ? 0 : total, due_at: paid ? null : iso(invoice.due_date),
-    action_text: `Pay ${money(total)}`,
+    action_text: `Pay ${money(total)}`, payments: [invoice.payment_id],
     receipts: paid && way !== 'person_request' ? [receipt(label, 'invoice', invoice.id, total, invoice.paid_at)] : [],
     pdf_url: !paid && way !== 'person_request' ? path : null,
     deep_link: invoice.plan_post_id ? `/plans/${invoice.plan_post_id}` : `/app/invoice/${invoice.id}`,
@@ -184,7 +188,7 @@ function bookingParts(row, page, zone) {
     amount, paid: (charged ? payment.amount_total : 0) + (bill?.total_cents || 0),
     refunded: (charged ? payment.refunded_amount || 0 : 0) + (bill ? (bill.status === 'void' ? bill.total_cents : bill.refunded_cents || 0) : 0),
     due: toPay, due_at: toPay ? row.action_by : null,
-    action_text: row.action === 'pay_booking' ? `Pay ${money(toPay)}` : 'See the new time',
+    action_text: row.action === 'pay_booking' ? `Pay ${money(toPay)}` : 'See the new time', payments: [charged && payment.id, bill?.payment_id],
     receipts: business ? [
       ...(charged ? [receipt('Booking', 'booking', booking.id, payment.amount_total, payment.captured_at || booking.created_at)] : []),
       ...(bill ? [receipt('Final bill', 'invoice', bill.id, bill.total_cents, bill.paid_at)] : []),
@@ -206,7 +210,7 @@ function quoteParts(row, page) {
     amount: card.total_cents, paid: paid.reduce((sum, i) => sum + i.total_cents, 0),
     refunded: paid.reduce((sum, i) => sum + (i.status === 'void' ? i.total_cents : i.refunded_cents || 0), 0),
     due: row.action === 'answer_quote' ? card.deposit_cents : 0, due_at: row.action === 'answer_quote' ? card.expires_at : null,
-    action_text: 'See the quote',
+    action_text: 'See the quote', payments: paid.map((i) => i.payment_id),
     receipts: paid.map((i) => receipt(PART_WORDS[i.quote_part] || 'Receipt', 'invoice', i.id, i.total_cents, i.paid_at)),
     pdf_url: `/api/quotes/${row.id}/pdf`,
     deep_link: found.quote.room_id ? `/app/chat/${found.quote.room_id}` : card.business.username ? `/b/${card.business.username}` : '/app/chat',
@@ -226,7 +230,7 @@ function packageParts(row, page) {
     detail_text: row.status === 'active' && credit.expires_at ? `Use by ${dayText(credit.expires_at)}` : null,
     amount: payment?.amount_total || 0, paid: charged ? payment.amount_total : 0, refunded: charged ? payment.refunded_amount || 0 : 0, due: 0,
     receipts: charged && credit.pack?.owner_type === 'business' ? [receipt('Package', 'package', credit.id, payment.amount_total, payment.captured_at || credit.purchased_at)] : [],
-    pdf_url: null, deep_link: '/app/scheduling/my-packages',
+    pdf_url: null, deep_link: '/app/scheduling/my-packages', payments: [charged && payment.id],
     sessions: { total: credit.total, remaining: credit.remaining, expires_at: iso(credit.expires_at) }, related: {},
   };
 }
@@ -246,7 +250,7 @@ function planParts(row, page) {
     when_text: post?.event_date ? quoteCards.whenText({ start_at: post.event_date, duration_min: minutes }, zone) : null,
     amount: request.paid_cents, paid: request.paid_cents, refunded: request.refunded_cents || 0, due: 0,
     receipts: charged ? [receipt('Plan', 'plan', request.id, payment.amount_total, payment.captured_at || request.created_at)] : [],
-    pdf_url: null, deep_link: `/plans/${request.post_id}`, related: { plan_id: request.post_id },
+    pdf_url: null, deep_link: `/plans/${request.post_id}`, related: { plan_id: request.post_id }, payments: [charged && payment.id],
   };
 }
 
@@ -261,7 +265,21 @@ function asReceipt(row, parts, page) {
   const payment = page.payments.get(page.bookings.get(row.id)?.payment_id);
   if (!payment) return null;
   const own = parts.receipts.filter((one) => one.url === receiptPath('booking', row.id));
-  return { ...parts, amount: payment.amount_total, paid: payment.amount_total, refunded: payment.refunded_amount || 0, receipts: own };
+  return { ...parts, amount: payment.amount_total, paid: payment.amount_total, refunded: payment.refunded_amount || 0, receipts: own, payments: [payment.id] };
+}
+
+/**
+ * The same row when a bank sent a refund of it back: what reached the person, and `refund_note` about the rest. `status` stays: it is what
+ * the business did.
+ */
+function withReturned(parts, status, returned) {
+  const some = [...new Set((parts.payments || []).filter(Boolean))].map((id) => returned.get(id)).filter(Boolean);
+  if (!some.length || !parts.refunded) return parts;
+  const stand = some.reduce((sum, one) => Object.fromEntries(Object.keys(one).map((key) => [key, sum[key] + one[key]])));
+  const back = returnedRefunds.payerReads(parts.refunded, stand);
+  if (!back.note) return { ...parts, refunded: back.cents };
+  const words = !['refunded', 'partly_refunded'].includes(status) ? parts.status_text : back.cents > 0 ? INVOICE_WORDS.partly_refunded : returnedRefunds.stateText(stand);
+  return { ...parts, refunded: back.cents, status_text: words, detail_text: `${back.note}.`, refund_note: `${back.note}.` };
 }
 
 function itemOf(row, page, parties, filter) {
@@ -272,6 +290,7 @@ function itemOf(row, page, parties, filter) {
   const one = filter === 'receipts';
   if (one) parts = asReceipt(row, parts, page);
   if (!parts) return null;
+  parts = withReturned(parts, row.status, page.returned);
   const date = one ? row.sort_key : row.listed_at;
   const field = row.can_review ? REVIEW_FIELD[row.kind] : null;
   return {
@@ -282,7 +301,7 @@ function itemOf(row, page, parties, filter) {
     starts_at: parts.starts_at || null, ends_at: parts.ends_at || null, time_zone: parts.time_zone || zone, when_text: parts.when_text || null,
     amount_cents: parts.amount, amount_text: textOf(parts.amount),
     paid_cents: parts.paid, paid_text: textOf(parts.paid),
-    refunded_cents: parts.refunded, refunded_text: textOf(parts.refunded),
+    refunded_cents: parts.refunded, refunded_text: textOf(parts.refunded), refund_note: parts.refund_note || null,
     due_cents: parts.due, due_text: textOf(parts.due), due_at: iso(parts.due_at),
     needs_action: Boolean(row.action),
     action: row.action ? { key: row.action, text: parts.action_text, by: iso(row.action_by) } : null,
@@ -294,8 +313,11 @@ function itemOf(row, page, parties, filter) {
   };
 }
 
-/** GET /api/me/transactions: one page. `user` is the signed-in person (req.user). Throws { statusCode, code, message }. */
-async function list(user, { filter, kind, limit, cursor } = {}) {
+/**
+ * GET /api/me/transactions: one page. `user` is the signed-in person (req.user). Throws { statusCode, code, message }.
+ * `orThrow`: also when it can't be told whether their email is confirmed, instead of leaving out what was booked by it.
+ */
+async function list(user, { filter, kind, limit, cursor } = {}, { orThrow = false } = {}) {
   const wanted = filter || 'all';
   if (!FILTERS.includes(wanted)) throw fail(400, 'INVALID_FILTER', 'Choose a filter from the list.');
   const kinds = kindsFrom(kind);
@@ -303,7 +325,10 @@ async function list(user, { filter, kind, limit, cursor } = {}) {
   const scope = scopeOf(wanted, kinds);
   const after = decodeCursor(cursor, scope);
   // Bookings made with their email and no account are theirs once that email is confirmed, as in My bookings.
-  const email = await require('./scheduling/bookingService').confirmedEmailOf(user).catch(() => null);
+  const email = await require('./scheduling/bookingService').confirmedEmailOf(user).catch((err) => {
+    if (orThrow) throw Object.assign(unavailable(), { cause: err });
+    return null;
+  });
   const { data, error } = await supabaseAdmin.rpc('customer_transactions_page', {
     p_user_id: user.id, p_email: email, p_filter: wanted, p_kinds: kinds, p_limit: size,
     p_after_key: after?.key || null, p_after_kind: after?.kind || null, p_after_id: after?.id || null,

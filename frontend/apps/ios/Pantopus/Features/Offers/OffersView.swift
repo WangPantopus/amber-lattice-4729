@@ -17,6 +17,7 @@ import SwiftUI
 
 public struct OffersView: View {
     @State private var viewModel: OffersViewModel
+    @Environment(\.openBeside) private var openBeside
 
     public init(viewModel: OffersViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -25,6 +26,11 @@ public struct OffersView: View {
     public var body: some View {
         @Bindable var bindable = viewModel
         return ListOfRowsView(dataSource: viewModel)
+            .opensBeside(openBeside, placeholder: "Pick an offer to see its task here.", icon: .handCoins) { row in
+                guard let gigId = viewModel.gigId(ofOffer: row.id) else { return [] }
+                return [HubRoute.gigDetail(gigId: gigId), YouRoute.gigDetail(gigId: gigId)]
+            }
+            .rowDialogs { row in AnyView(questions(ofOffer: row.id)) }
             .accessibilityIdentifier("offers")
             .sheet(isPresented: $bindable.isFilterPresented) {
                 ActivityFilterSheet(
@@ -36,49 +42,49 @@ public struct OffersView: View {
                     onClose: { viewModel.isFilterPresented = false }
                 )
             }
+            .overlay(alignment: .bottom) { toastOverlay }
+    }
+
+    /// Accept, Reject and Withdraw ask at the offer's own buttons.
+    private func questions(ofOffer id: String) -> some View {
+        let place = DialogPlace.button(id)
+        return Color.clear
             .confirmationDialog(
                 acceptTitle,
-                isPresented: Binding(
-                    get: { viewModel.acceptCandidate != nil },
-                    set: { if !$0 { viewModel.acceptCandidate = nil } }
-                ),
-                titleVisibility: .visible
-            ) {
-                Button(acceptCTA) { Task { await viewModel.confirmAccept() } }
+                isPresented: place.isPresented(viewModel.acceptCandidate?.id) { viewModel.acceptCandidate = nil },
+                titleVisibility: .visible,
+                presenting: viewModel.acceptCandidate
+            ) { offer in
+                Button(acceptCTA) { Task { await viewModel.confirmAccept(offer) } }
                     .accessibilityIdentifier("offers.acceptConfirm")
                 Button(acceptCancel, role: .cancel) { viewModel.acceptCandidate = nil }
-            } message: {
+            } message: { _ in
                 Text(acceptMessage)
             }
             .confirmationDialog(
                 "Reject offer",
-                isPresented: Binding(
-                    get: { viewModel.rejectCandidate != nil },
-                    set: { if !$0 { viewModel.rejectCandidate = nil } }
-                ),
-                titleVisibility: .visible
-            ) {
-                Button("Reject", role: .destructive) { Task { await viewModel.confirmReject() } }
+                isPresented: place.isPresented(viewModel.rejectCandidate?.id) { viewModel.rejectCandidate = nil },
+                titleVisibility: .visible,
+                presenting: viewModel.rejectCandidate
+            ) { offer in
+                Button("Reject", role: .destructive) { Task { await viewModel.confirmReject(offer) } }
                     .accessibilityIdentifier("offers.rejectConfirm")
                 Button("Keep offer", role: .cancel) { viewModel.rejectCandidate = nil }
-            } message: {
+            } message: { _ in
                 Text(rejectMessage)
             }
             .confirmationDialog(
                 "Withdraw offer",
-                isPresented: Binding(
-                    get: { viewModel.withdrawCandidate != nil },
-                    set: { if !$0 { viewModel.withdrawCandidate = nil } }
-                ),
-                titleVisibility: .visible
-            ) {
-                Button("Withdraw", role: .destructive) { Task { await viewModel.confirmWithdraw() } }
+                isPresented: place.isPresented(viewModel.withdrawCandidate?.id) { viewModel.withdrawCandidate = nil },
+                titleVisibility: .visible,
+                presenting: viewModel.withdrawCandidate
+            ) { offer in
+                Button("Withdraw", role: .destructive) { Task { await viewModel.confirmWithdraw(offer) } }
                     .accessibilityIdentifier("offers.withdrawConfirm")
                 Button("Keep offer", role: .cancel) { viewModel.withdrawCandidate = nil }
-            } message: {
+            } message: { _ in
                 Text(withdrawMessage)
             }
-            .overlay(alignment: .bottom) { toastOverlay }
     }
 
     // MARK: - Confirm copy

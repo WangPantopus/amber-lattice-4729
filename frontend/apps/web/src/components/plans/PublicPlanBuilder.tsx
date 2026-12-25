@@ -4,6 +4,8 @@ import { useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import * as api from '@pantopus/api';
 import { stashPendingPlan } from './pendingPlan';
+import { localInput } from './PlanScheduleFields';
+import { nextTime, timesOf } from './quickStarts';
 import { stampEntryIntent } from '@/lib/entryIntent';
 
 interface OccasionPreset {
@@ -12,17 +14,25 @@ interface OccasionPreset {
   placeholder: string;
   defaultBring: string[];
   allowsHome: boolean;
+  /** When it usually happens (0 Sunday to 6 Saturday, hour, minute) and for how long: a start to change. */
+  usually: [weekday: number, hour: number, minute: number, minutes: number];
+  details?: api.plans.KindDetails;
 }
 
 const PRESETS: OccasionPreset[] = [
-  { label: 'Dinner', kind: 'food_drinks', placeholder: 'Friday taco & game night', defaultBring: ['Sparkling water', 'Chips & guac', 'Dessert'], allowsHome: true },
-  { label: 'Birthday', kind: 'something_else', placeholder: 'Maya’s 30th backyard dinner', defaultBring: ['Drinks', 'Cake or dessert', 'Ice'], allowsHome: true },
-  { label: 'Potluck', kind: 'food_drinks', placeholder: 'Sunday backyard potluck', defaultBring: ['Main dish', 'Salad or side', 'Drinks'], allowsHome: true },
-  { label: 'Game night', kind: 'game_night', placeholder: 'Board games & pizza', defaultBring: ['Snacks', 'Drinks', 'Favorite game'], allowsHome: true },
-  { label: 'Playdate', kind: 'playdate', placeholder: 'Saturday morning park playdate', defaultBring: ['Kid snacks', 'Extra wipes', 'Coffee'], allowsHome: false },
-  { label: 'Watch party', kind: 'watch_party', placeholder: 'Sunday game watch party', defaultBring: ['Wings or dip', 'Drinks', 'Chips'], allowsHome: true },
-  { label: 'Pickleball', kind: 'pickup_game', placeholder: 'Evening doubles at the courts', defaultBring: ['Extra paddles', 'Balls', 'Water'], allowsHome: false },
+  { label: 'Dinner', kind: 'food_drinks', placeholder: 'Friday taco & game night', defaultBring: ['Sparkling water', 'Chips & guac', 'Dessert'], allowsHome: true, usually: [5, 18, 30, 120] },
+  { label: 'Coffee walk', kind: 'walk_coffee', placeholder: 'Saturday coffee walk by the river', defaultBring: [], allowsHome: false, usually: [6, 10, 0, 60], details: { walk_kind: 'coffee', pace: 'easy' } },
+  { label: 'Birthday', kind: 'something_else', placeholder: 'Maya’s 30th backyard dinner', defaultBring: ['Drinks', 'Cake or dessert', 'Ice'], allowsHome: true, usually: [6, 16, 0, 180] },
+  { label: 'Potluck', kind: 'food_drinks', placeholder: 'Sunday backyard potluck', defaultBring: ['Main dish', 'Salad or side', 'Drinks'], allowsHome: true, usually: [0, 16, 0, 180] },
+  { label: 'Game night', kind: 'game_night', placeholder: 'Board games & pizza', defaultBring: ['Snacks', 'Drinks', 'Favorite game'], allowsHome: true, usually: [5, 19, 0, 180] },
+  { label: 'Playdate', kind: 'playdate', placeholder: 'Saturday morning park playdate', defaultBring: ['Kid snacks', 'Extra wipes', 'Coffee'], allowsHome: false, usually: [6, 10, 0, 90] },
+  { label: 'Watch party', kind: 'watch_party', placeholder: 'Sunday game watch party', defaultBring: ['Wings or dip', 'Drinks', 'Chips'], allowsHome: true, usually: [0, 13, 0, 180] },
+  { label: 'Pickleball', kind: 'pickup_game', placeholder: 'Evening doubles at the courts', defaultBring: ['Extra paddles', 'Balls', 'Water'], allowsHome: false, usually: [6, 9, 0, 90] },
+  { label: 'Run', kind: 'outdoors', placeholder: 'Easy Saturday run', defaultBring: ['Water'], allowsHome: false, usually: [6, 8, 0, 45], details: { outdoor_kind: 'run', pace: 'easy' } },
 ];
+
+const usualStart = (preset: OccasionPreset) => nextTime(preset.usually[0], preset.usually[1], preset.usually[2]);
+const WHEN = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 function presetForParam(param: string | null): OccasionPreset {
   if (!param) return PRESETS[0];
@@ -38,7 +48,10 @@ export default function PublicPlanBuilder() {
 
   const [preset, setPreset] = useState<OccasionPreset>(initialPreset);
   const [title, setTitle] = useState(initialTitle);
-  const [whenHint, setWhenHint] = useState('This Friday · 6:30 PM');
+  // The chosen kind's usual time until the person picks one of their own.
+  const [start, setStart] = useState(() => localInput(usualStart(initialPreset).toISOString()));
+  const [startPicked, setStartPicked] = useState(false);
+  const startsAt = start && Number.isFinite(Date.parse(start)) ? new Date(start) : null;
   const [offerDates, setOfferDates] = useState(false);
   const [atHome, setAtHome] = useState(initialPreset.allowsHome);
   const [bringItems, setBringItems] = useState<string[]>(initialPreset.defaultBring);
@@ -51,6 +64,7 @@ export default function PublicPlanBuilder() {
     setAtHome(next.allowsHome);
     setBringItems(next.defaultBring);
     setClaimedIdx(null);
+    if (!startPicked) setStart(localInput(usualStart(next).toISOString()));
   };
 
   const addBringItem = () => {
@@ -76,7 +90,8 @@ export default function PublicPlanBuilder() {
       audience: 'invited',
       atHome: preset.allowsHome ? atHome : false,
       offerDates,
-      whenHint: whenHint.trim(),
+      time: startsAt && startsAt.getTime() > Date.now() ? timesOf(startsAt, preset.usually[3]) : undefined,
+      details: preset.details,
       bringItems,
     });
     const dest = draftId ? `/app/plans/new?draft=${encodeURIComponent(draftId)}` : '/app/plans/new';
@@ -166,12 +181,10 @@ export default function PublicPlanBuilder() {
           <label style={{ display: 'grid', gap: 6, fontSize: 13, color: '#c9cee2' }}>
             <span>When</span>
             <input
-              type="text"
-              maxLength={60}
-              value={whenHint}
+              type="datetime-local"
+              value={start}
               disabled={offerDates}
-              onChange={(e) => setWhenHint(e.target.value)}
-              placeholder="Fri · 6:30 PM"
+              onChange={(e) => { setStart(e.target.value); setStartPicked(true); }}
               aria-label="Plan date and time"
               style={{
                 height: 42,
@@ -318,7 +331,7 @@ export default function PublicPlanBuilder() {
             {displayTitle}
           </h2>
           <p style={{ margin: 0, fontSize: 13, color: '#c9cee2' }}>
-            {offerDates ? 'Date poll open — guests vote on times' : (whenHint.trim() || 'Date & time set by host')}
+            {offerDates ? 'Date poll open — guests vote on times' : (startsAt ? WHEN.format(startsAt) : 'Date & time set by host')}
           </p>
         </div>
 

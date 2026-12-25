@@ -41,6 +41,7 @@ struct HomeSecurityStatusBanner: View {
                         .padding(.vertical, Spacing.s2)
                         .background(tint.opacity(0.12))
                         .clipShape(RoundedRectangle(cornerRadius: Radii.sm))
+                        .pointerHighlight(cornerRadius: Radii.sm)
                 }
                 .buttonStyle(.plain)
                 .frame(minHeight: 44)
@@ -101,6 +102,7 @@ struct ClaimOwnershipBanner: View {
                         .padding(.vertical, Spacing.s2)
                         .background(Theme.Color.primarySolid)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .frame(minHeight: 44)
@@ -113,6 +115,8 @@ struct ClaimOwnershipBanner: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                         .padding(.horizontal, Spacing.s4)
                         .padding(.vertical, Spacing.s2)
+                        .pointerClickArea()
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .frame(minHeight: 44)
@@ -190,7 +194,9 @@ struct BrandNewHomeSection: View {
     let onStep: (String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
+        // Where the page holds two columns, the setup steps on the left and the emergency info beside them; one column
+        // (phones, narrow windows) in this order.
+        WideColumns {
             DashboardCard(title: "Welcome home", accent: Theme.Color.home) {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     HStack(alignment: .top, spacing: Spacing.s3) {
@@ -222,11 +228,15 @@ struct BrandNewHomeSection: View {
                     }
                 }
             }
+            .placeColumn(.leading, order: 0)
 
             EmergencyInfoRow(info: brandNew.content.overview.emergency) {
                 onStep("view_emergency")
             }
+            .padding(.top, Spacing.s4)
+            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
         }
+        .wideColumnsScreen()
     }
 }
 
@@ -261,6 +271,8 @@ private struct OnboardingStepRow: View {
                     .foregroundStyle(Theme.Color.primaryInk)
                     .padding(.horizontal, Spacing.s3)
                     .frame(minHeight: 44)
+                    .pointerClickArea()
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .background(Theme.Color.primary50)
@@ -338,6 +350,8 @@ struct HomeOverviewSection: View {
                     }
                     .frame(minHeight: 44)
                     .frame(maxWidth: .infinity)
+                    .pointerClickArea()
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("homeDashboard_issuesRow")
@@ -504,6 +518,7 @@ private struct EmergencyInfoRow: View {
                     Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
                 }
                 .frame(minHeight: 44)
+                .pointerRowHover(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("homeDashboard_emergencyInfoRow")
@@ -526,7 +541,19 @@ struct HomeDashboardLoadingView: View {
                 VStack(spacing: Spacing.s3) {
                     Shimmer(height: 80, cornerRadius: Radii.md)
                     Shimmer(height: 40, cornerRadius: Radii.sm)
-                    Shimmer(height: 120, cornerRadius: Radii.lg)
+                    // On a big screen the cards come in two columns, as the loaded page has them.
+                    if WideLayout.isBigScreen {
+                        WideColumns {
+                            Shimmer(height: 240, cornerRadius: Radii.lg)
+                                .placeColumn(.leading, order: 0)
+                            Shimmer(height: 240, cornerRadius: Radii.lg)
+                                .padding(.top, Spacing.s4)
+                                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                        }
+                        .wideColumnsScreen()
+                    } else {
+                        Shimmer(height: 120, cornerRadius: Radii.lg)
+                    }
                 }
                 .padding(.horizontal, Spacing.s4)
             },
@@ -552,7 +579,7 @@ struct HomeDashboardErrorView: View {
                     subcopy: message,
                     cta: EmptyState.CTA(title: "Try again") { await MainActor.run { onRetry() } }
                 )
-                .frame(height: 400)
+                .homeStateFrame()
             },
             cta: { NoCTA() }
         )

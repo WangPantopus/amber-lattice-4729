@@ -1,6 +1,7 @@
 package app.pantopus.android.data.orders
 
 import app.pantopus.android.data.api.models.orders.AcceptOrderRequest
+import app.pantopus.android.data.api.models.orders.BusinessOrderDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderEventDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
 import app.pantopus.android.data.api.models.orders.BusinessOrdersResponse
@@ -9,20 +10,24 @@ import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
 import app.pantopus.android.data.api.models.orders.CreateOrderRequest
 import app.pantopus.android.data.api.models.orders.CreateOrderResponse
 import app.pantopus.android.data.api.models.orders.DeclineOrderRequest
+import app.pantopus.android.data.api.models.orders.DeclineRefundAskRequest
 import app.pantopus.android.data.api.models.orders.ItemStockDto
 import app.pantopus.android.data.api.models.orders.ItemStockRequest
 import app.pantopus.android.data.api.models.orders.MyOrdersResponse
+import app.pantopus.android.data.api.models.orders.OrderHelpRequest
 import app.pantopus.android.data.api.models.orders.OrderPreviewDto
 import app.pantopus.android.data.api.models.orders.OrderPreviewRequest
 import app.pantopus.android.data.api.models.orders.OrderStatusRequest
 import app.pantopus.android.data.api.models.orders.PickupSlotsResponse
 import app.pantopus.android.data.api.models.orders.RefundOrderRequest
 import app.pantopus.android.data.api.models.orders.SavedCouponDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.StorefrontOrdersApi
 import app.pantopus.android.data.auth.TokenStorage
 import app.pantopus.android.data.realtime.SocketManager
+import com.squareup.moshi.JsonAdapter
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -46,6 +51,12 @@ data class OrderStatusEvent(
     val status: String,
 )
 
+/** What came of an answer about an order: the order as it stands now, also after a refusal, and why it was refused. */
+data class OrderAnswer<T>(
+    val order: T? = null,
+    val error: NetworkError? = null,
+)
+
 /** Wave D storefront orders: the buyer's bag and orders, and the business's live queue. Nothing here logs what it carries. */
 @Singleton
 @Suppress("TooManyFunctions") // one function per route, and the live rooms
@@ -59,6 +70,8 @@ open class StorefrontOrdersRepository
         moshi: Moshi,
     ) {
         private val eventAdapter = moshi.adapter(BusinessOrderEventDto::class.java)
+        private val buyerAdapter = moshi.adapter(BuyerOrderDto::class.java)
+        private val businessAdapter = moshi.adapter(BusinessOrderDto::class.java)
 
         // ---- the buyer ----
 
@@ -71,7 +84,8 @@ open class StorefrontOrdersRepository
         open suspend fun pickupSlots(
             businessId: String,
             fresh: Boolean = false,
-        ): NetworkResult<PickupSlotsResponse> = safeApiCall { api.pickupSlots(businessId, if (fresh) "no-cache" else null) }
+            locationId: String? = null,
+        ): NetworkResult<PickupSlotsResponse> = safeApiCall { api.pickupSlots(businessId, if (fresh) "no-cache" else null, locationId) }
 
         open suspend fun create(
             businessId: String,
@@ -85,6 +99,35 @@ open class StorefrontOrdersRepository
         open suspend fun cancel(orderId: String): NetworkResult<BuyerOrderDto> = buyers({ listOf(it) }) { api.cancel(orderId).order }
 
         open suspend fun order(orderId: String): NetworkResult<BuyerOrderDto> = buyers({ listOf(it) }) { api.order(orderId).order }
+
+        /** "Something was wrong" (contract 14, section 7.1). */
+        open suspend fun askHelp(
+            orderId: String,
+            request: OrderHelpRequest,
+        ): OrderAnswer<BuyerOrderDto> = buyers({ listOf(it) }) { api.askHelp(orderId, request).order }.answer(buyerAdapter)
+
+        open suspend fun takeBackHelp(orderId: String): OrderAnswer<BuyerOrderDto> =
+            buyers({ listOf(it) }) { api.takeBackHelp(orderId).order }.answer(buyerAdapter)
+
+        /** Most refusals carry the order as it stands, so the screen can show that. */
+        private fun <T> NetworkResult<T>.answer(adapter: JsonAdapter<T>): OrderAnswer<T> =
+            when (this) {
+                is NetworkResult.Success -> OrderAnswer(data)
+                is NetworkResult.Failure -> {
+                    val body =
+                        when (val why = error) {
+                            is NetworkError.ClientError -> why.body
+                            is NetworkError.Server -> why.body
+                            is NetworkError.Forbidden -> why.body
+                            else -> null
+                        }
+                    val order =
+                        runCatching {
+                            JSONObject(body.orEmpty()).optJSONObject("order")?.let { adapter.fromJson(it.toString()) }
+                        }
+                    OrderAnswer(order.getOrNull(), error)
+                }
+            }
 
         /** [status]: `active` or `past`. */
         open suspend fun mine(
@@ -185,7 +228,15 @@ open class StorefrontOrdersRepository
             businessId: String,
             orderId: String,
             request: RefundOrderRequest,
-        ): NetworkResult<BusinessOrderResponse> = safeApiCall { api.refund(businessId, orderId, request) }
+        ): OrderAnswer<BusinessOrderDto> = safeApiCall { api.refund(businessId, orderId, request).order }.answer(businessAdapter)
+
+        /** "We can't refund this", with an optional word the customer reads. The same no twice is one. */
+        open suspend fun declineRefundAsk(
+            businessId: String,
+            orderId: String,
+            note: String?,
+        ): OrderAnswer<BusinessOrderDto> =
+            safeApiCall { api.declineRefundAsk(businessId, orderId, DeclineRefundAskRequest(note)).order }.answer(businessAdapter)
 
         /** One tap for sold out, and one for back in stock. */
         open suspend fun setInStock(

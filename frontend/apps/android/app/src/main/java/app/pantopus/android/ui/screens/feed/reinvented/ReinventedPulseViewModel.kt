@@ -350,7 +350,19 @@ class ReinventedPulseViewModel
             viewModelScope.launch {
                 val answer = repository.strip(here) as? NetworkResult.Success ?: return@launch
                 _strip.value = answer.data
+                moments.noteScheduled(answer.data.scheduled)
             }
+        }
+
+        /** The Sky: the person's own Moments that share later, over the list with "Shares at 6:40 pm". */
+        val scheduled = moments.scheduled
+
+        /** Deletes one before its time; [onDone] hears whether it went. */
+        fun deleteScheduled(
+            id: String,
+            onDone: (Boolean) -> Unit,
+        ) {
+            viewModelScope.launch { onDone(moments.delete(id) is NetworkResult.Success) }
         }
 
         /** A Moment of the list or the strip plays in today's viewer; the screen then opens the viewer's route. */

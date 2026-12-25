@@ -162,7 +162,7 @@ internal fun ClaimConfirmPage(
     ClaimOverline("Starter services")
     StarterItems(form, onForm)
     if (form.official.isNotEmpty()) {
-        ClaimOverline("Shown on your page")
+        ClaimOverline(ClaimCopy.officialTitle(state.verified))
         ClaimTrustLines(lines = form.official, testTag = "businessClaim.official")
     }
     state.publishError?.let {

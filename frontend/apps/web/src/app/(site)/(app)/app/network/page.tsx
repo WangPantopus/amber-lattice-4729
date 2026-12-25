@@ -1,7 +1,7 @@
 // @ts-nocheck
 'use client';
 
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import * as api from '@pantopus/api';
@@ -10,6 +10,7 @@ import { toast } from '@/components/ui/toast-store';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import type { UserProfile, BusinessUser, Home } from '@pantopus/types';
 import { launchFeatures } from '@/lib/featureFlags';
+import { searchFailedText } from '@/lib/searchText';
 import { chosenUsername, usernameHandle } from '@pantopus/utils';
 
 type Tab = 'all' | 'people' | 'businesses' | 'homes';
@@ -22,7 +23,9 @@ function DiscoverPageContent() {
   // The query the shown results answer, and whether that search failed: "No results found." is only said
   // after a search for the current text has finished, and a failed search says so instead.
   const [searchedQuery, setSearchedQuery] = useState<string | null>(null);
-  const [searchFailed, setSearchFailed] = useState(false);
+  const [searchFailed, setSearchFailed] = useState<string | null>(null);
+  /** Only the newest search's answer is shown. */
+  const asked = useRef(0);
   const [tab, setTab] = useState<Tab>('all');
 
   const [people, setPeople] = useState<UserProfile[]>([]);
@@ -37,59 +40,65 @@ function DiscoverPageContent() {
 
   const runSearch = async (overrideQuery?: string) => {
     const q = (overrideQuery ?? query).trim();
+    const mine = ++asked.current;
     if (q.length < 2) {
       setPeople([]);
       setBusinesses([]);
       setHomes([]);
       setPersonState({});
       setBusinessFollowing({});
+      setLoading(false);
       return;
     }
 
     setLoading(true);
-    setSearchFailed(false);
-    try {
-      const [peopleRes, businessRes, homesRes] = await Promise.all([
-        api.users.searchUsers(q, { type: 'people', limit: 20 }),
-        // Launch cut #6 (Business directory): businesses are not searched.
-        launchFeatures.businessDirectory ? api.businesses.discoverBusinesses({ q, limit: 20 }) : Promise.resolve({ businesses: [] }),
-        api.homes.discoverHomes({ q, limit: 20 }),
-      ]);
+    setSearchFailed(null);
+    const [peopleRead, businessRead, homesRead] = await Promise.allSettled([
+      api.users.searchUsers(q, { type: 'people', limit: 20 }),
+      // Launch cut #6 (Business directory): businesses are not searched.
+      launchFeatures.businessDirectory ? api.businesses.discoverBusinesses({ q, limit: 20 }) : Promise.resolve({ businesses: [] }),
+      api.homes.discoverHomes({ q, limit: 20 }),
+    ]);
 
-      const nextPeople = peopleRes.users || [];
-      const nextBusinesses = businessRes.businesses || [];
-      const nextHomes = homesRes.homes || [];
+    if (mine !== asked.current) return;
+    const nextPeople = (peopleRead.status === 'fulfilled' && peopleRead.value.users) || [];
+    const nextBusinesses = (businessRead.status === 'fulfilled' && businessRead.value.businesses) || [];
+    const nextHomes = (homesRead.status === 'fulfilled' && homesRead.value.homes) || [];
+    // Nothing found while one of them couldn't be read isn't "No results".
+    const failure = [peopleRead, businessRead, homesRead].find((read) => read.status === 'rejected');
+    if (failure && nextPeople.length + nextBusinesses.length + nextHomes.length === 0) setSearchFailed(searchFailedText(failure.reason));
 
-      setPeople(nextPeople);
-      setBusinesses(nextBusinesses);
-      setHomes(nextHomes);
+    setPeople(nextPeople);
+    setBusinesses(nextBusinesses);
+    setHomes(nextHomes);
 
-      // Hydrate per-person relationship state for action buttons.
-      const statusEntries = await Promise.all(
-        nextPeople.map(async (p: UserProfile) => {
-          try {
-            const s = await api.users.getRelationshipStatus(p.id);
-            return [p.id, { relationship: s.relationship as RelationshipState }] as const;
-          } catch {
-            return [p.id, { relationship: 'none' as RelationshipState }] as const;
-          }
-        })
-      );
-      setPersonState(Object.fromEntries(statusEntries));
+    // Hydrate per-person relationship state for action buttons.
+    const statusEntries = await Promise.all(
+      nextPeople.map(async (p: UserProfile) => {
+        try {
+          const s = await api.users.getRelationshipStatus(p.id);
+          return [p.id, { relationship: s.relationship as RelationshipState }] as const;
+        } catch {
+          return [p.id, { relationship: 'none' as RelationshipState }] as const;
+        }
+      })
+    );
+    if (mine !== asked.current) return;
+    setPersonState(Object.fromEntries(statusEntries));
 
-      const bizFollowMap: Record<string, boolean> = {};
-      for (const b of nextBusinesses) bizFollowMap[b.id] = !!b.following;
-      setBusinessFollowing(bizFollowMap);
-      setSearchedQuery(q);
-    } catch {
-      setPeople([]);
-      setBusinesses([]);
-      setHomes([]);
-      setSearchedQuery(q);
-      setSearchFailed(true);
-    } finally {
-      setLoading(false);
-    }
+    const bizFollowMap: Record<string, boolean> = {};
+    for (const b of nextBusinesses) bizFollowMap[b.id] = !!b.following;
+    setBusinessFollowing(bizFollowMap);
+    setSearchedQuery(q);
+    setLoading(false);
+  };
+
+  // The words go in the address, which starts the search: Back from a result, or a reload, finds it again.
+  const submit = () => {
+    const q = query.trim();
+    if (q.length < 2) return;
+    if ((searchParams.get('q') || '').trim() === q) void runSearch(q);
+    else window.history.replaceState(null, '', `/app/network?q=${encodeURIComponent(q)}`);
   };
 
   useEffect(() => {
@@ -106,8 +115,7 @@ function DiscoverPageContent() {
       const rel = (pending.requests || []).find((r: { requester?: { id?: string }; id?: string }) => r.requester?.id === targetUserId);
       return rel?.id || null;
     }
-    const connected = await api.relationships.getConnections();
-    const rel = (connected.relationships || []).find((r: { other_user?: { id?: string }; id?: string }) => r.other_user?.id === targetUserId);
+    const rel = (await api.relationships.getAllConnections()).find((r: { other_user?: { id?: string }; id?: string }) => r.other_user?.id === targetUserId);
     return rel?.id || null;
   };
 
@@ -173,7 +181,7 @@ function DiscoverPageContent() {
 
   const canRunSearch = query.trim().length >= 2;
   const searchedCurrent = searchedQuery === query.trim();
-  const failedForCurrent = searchFailed && searchedCurrent;
+  const failedForCurrent = Boolean(searchFailed) && searchedCurrent;
 
   const headerText = useMemo(() => {
     if (!canRunSearch) return 'Type at least 2 characters to search.';
@@ -195,20 +203,19 @@ function DiscoverPageContent() {
         <div className="rounded-xl border border-app bg-surface p-4 mb-5">
           <div className="flex gap-2">
             <input
+              autoCorrect="off"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') runSearch();
+                if (e.key === 'Enter') submit();
               }}
               placeholder={launchFeatures.businessDirectory ? 'Search people, business names, or addresses' : 'Search people or addresses'}
               className="flex-1 rounded-lg border border-app-strong px-3 py-2 text-sm text-app bg-surface focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
             <button
-              onClick={() => {
-                void runSearch();
-              }}
+              onClick={submit}
               className="rounded-lg bg-black px-4 py-2 text-sm font-semibold text-white hover:bg-gray-900 disabled:opacity-50"
-              disabled={loading || !canRunSearch}
+              disabled={!canRunSearch}
             >
               Search
             </button>
@@ -355,7 +362,7 @@ function DiscoverPageContent() {
 
         {canRunSearch && !loading && failedForCurrent && (
           <div className="rounded-xl border border-app bg-surface p-8 text-center text-app-secondary">
-            Something went wrong on our side.{' '}
+            {searchFailed}{' '}
             <button type="button" onClick={() => void runSearch()} className="font-medium text-primary-600 hover:underline">
               Try again
             </button>
@@ -364,7 +371,7 @@ function DiscoverPageContent() {
 
         {canRunSearch && !loading && searchedCurrent && !searchFailed && totalCount === 0 && (
           <div className="rounded-xl border border-app bg-surface p-8 text-center text-app-secondary">
-            No results found.
+            No results found. Check the spelling, or try another word.
           </div>
         )}
       </main>

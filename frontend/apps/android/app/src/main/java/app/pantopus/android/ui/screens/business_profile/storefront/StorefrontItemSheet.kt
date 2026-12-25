@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,6 +41,8 @@ import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
 import app.pantopus.android.data.orders.BagLine
 import app.pantopus.android.ui.components.PantopusTextField
+import app.pantopus.android.ui.components.Toast
+import app.pantopus.android.ui.components.ToastMessage
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.orders.CommerceButton
@@ -48,6 +51,9 @@ import app.pantopus.android.ui.screens.orders.CommerceStepper
 import app.pantopus.android.ui.screens.orders.CommerceThumb
 import app.pantopus.android.ui.screens.orders.catalogKindIcon
 import app.pantopus.android.ui.screens.orders.commercePalette
+import app.pantopus.android.ui.screens.saved.LocalSavedProducts
+import app.pantopus.android.ui.screens.saved.SaveProductButton
+import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
@@ -66,9 +72,11 @@ internal fun StorefrontItemSheet(
     onBuyNow: ((BagLine) -> Unit)? = null,
     /** Whose it is, where the page around it doesn't say. */
     businessName: String? = null,
+    /** Pantopus suggested it: every choice is left to the person. */
+    suggested: Boolean = false,
 ) {
     val palette = commercePalette
-    var picked by rememberSaveable(item.id) { mutableStateOf(item.startingChoices.toList()) }
+    var picked by rememberSaveable(item.id) { mutableStateOf((if (suggested) item.onlyChoices else item.startingChoices).toList()) }
     var note by rememberSaveable(item.id) { mutableStateOf("") }
     var quantity by rememberSaveable(item.id) { mutableIntStateOf(1) }
     val choices = picked.toSet()
@@ -80,79 +88,95 @@ internal fun StorefrontItemSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = palette.surface,
     ) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .imePadding()
-                    .navigationBarsPadding()
-                    .padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s5)
-                    .testTag("storefront.itemSheet"),
-            verticalArrangement = Arrangement.spacedBy(Spacing.s3),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
-                CommerceThumb(imageUrl = item.imageUrl, icon = catalogKindIcon(item.kind), size = 72.dp)
-                Column(modifier = Modifier.weight(1f)) {
+        Box {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .imePadding()
+                        .navigationBarsPadding()
+                        .padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s5)
+                        .testTag("storefront.itemSheet"),
+                verticalArrangement = Arrangement.spacedBy(Spacing.s3),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+                    CommerceThumb(imageUrl = item.imageUrl, icon = catalogKindIcon(item.kind), size = 72.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            item.name,
+                            color = palette.text,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        Text(
+                            listOfNotNull(item.priceLabel, businessName).joinToString(" · "),
+                            color = palette.textSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    SaveProductButton(item.id, item.name, size = 44.dp)
+                }
+                item.description?.let { Text(it, color = palette.textSecondary, fontSize = 14.sp, lineHeight = 20.sp) }
+                item.onlyAt?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+                item.choices.filter { !it.options.isNullOrEmpty() }.forEach { group ->
+                    ChoiceGroup(group, choices) { option -> picked = item.choosing(choices, group, option).toList() }
+                }
+                PantopusTextField(
+                    label = "Anything to add? (optional)",
+                    value = note,
+                    onValueChange = { note = it.take(MAX_ITEM_NOTE) },
+                    placeholder = "e.g. sliced, or light ice",
+                    fieldTestTag = "storefront.itemSheet.note",
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        item.name,
+                        "How many",
                         color = palette.text,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    Text(
-                        listOfNotNull(item.priceLabel, businessName).joinToString(" · "),
-                        color = palette.textSecondary,
-                        fontSize = 14.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    CommerceStepper(
+                        quantity = quantity,
+                        name = item.name,
+                        onStep = { quantity = (quantity + it).coerceAtLeast(1) },
+                        tag = "storefront.itemSheet.quantity",
+                        removes = false,
                     )
                 }
-            }
-            item.description?.let { Text(it, color = palette.textSecondary, fontSize = 14.sp, lineHeight = 20.sp) }
-            item.choices.filter { !it.options.isNullOrEmpty() }.forEach { group ->
-                ChoiceGroup(group, choices) { option -> picked = item.choosing(choices, group, option).toList() }
-            }
-            PantopusTextField(
-                label = "Anything to add? (optional)",
-                value = note,
-                onValueChange = { note = it.take(MAX_ITEM_NOTE) },
-                placeholder = "e.g. sliced, or light ice",
-                fieldTestTag = "storefront.itemSheet.note",
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("How many", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                CommerceStepper(
-                    quantity = quantity,
-                    name = item.name,
-                    onStep = { quantity = (quantity + it).coerceAtLeast(1) },
-                    tag = "storefront.itemSheet.quantity",
-                    removes = false,
-                )
-            }
-            val total = MoneyText.money(line.totalCents)
-            if (onBuyNow != null) {
+                val total = MoneyText.money(line.totalCents)
+                if (onBuyNow != null) {
+                    CommerceButton(
+                        title = if (missing == null) "Buy now · $total" else "Choose ${missing.name.lowercase()}",
+                        onClick = { onBuyNow(line) },
+                        enabled = missing == null && item.canAdd,
+                        minHeight = 52.dp,
+                        modifier = Modifier.fillMaxWidth().testTag("storefront.itemSheet.buy"),
+                    )
+                }
                 CommerceButton(
-                    title = if (missing == null) "Buy now · $total" else "Choose ${missing.name.lowercase()}",
-                    onClick = { onBuyNow(line) },
+                    title =
+                        when {
+                            !item.canAdd -> "Sold out"
+                            missing != null -> "Choose ${missing.name.lowercase()}"
+                            else -> "Add to bag · $total"
+                        },
+                    onClick = { onAdd(line) },
+                    style = if (onBuyNow != null) CommerceButtonStyle.Outline else CommerceButtonStyle.Filled,
                     enabled = missing == null && item.canAdd,
                     minHeight = 52.dp,
-                    modifier = Modifier.fillMaxWidth().testTag("storefront.itemSheet.buy"),
+                    modifier = Modifier.fillMaxWidth().testTag("storefront.itemSheet.add"),
                 )
             }
-            CommerceButton(
-                title =
-                    when {
-                        !item.canAdd -> "Sold out"
-                        missing != null -> "Choose ${missing.name.lowercase()}"
-                        else -> "Add to bag · $total"
-                    },
-                onClick = { onAdd(line) },
-                style = if (onBuyNow != null) CommerceButtonStyle.Outline else CommerceButtonStyle.Filled,
-                enabled = missing == null && item.canAdd,
-                minHeight = 52.dp,
-                modifier = Modifier.fillMaxWidth().testTag("storefront.itemSheet.add"),
-            )
+            LocalSavedProducts.current?.notice?.let { words ->
+                Toast(
+                    message = ToastMessage(text = words, kind = SavedDoor.toastKind(words)),
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
+                )
+            }
         }
     }
 }

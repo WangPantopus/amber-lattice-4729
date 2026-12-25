@@ -17,6 +17,7 @@ import app.pantopus.android.data.listing_offers.ListingOffersRepository
 import app.pantopus.android.data.listings.ListingsRepository
 import app.pantopus.android.data.payments.PaymentsRepository
 import app.pantopus.android.ui.screens.marketplace.ListingGradient
+import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -85,20 +86,23 @@ class ListingDetailViewModel
         fun isSold(): Boolean = rawListing?.let { Projection.isSold(it) } == true
 
         /**
-         * The cover's bookmark chip. `POST /api/listings/:id/save` toggles the save and answers the new state:
-         * the chip flips at once and settles on that answer, or flips back and reports through [onError].
+         * The cover's bookmark chip. `POST /api/listings/:id/save` asks for the state it wants and answers it: the
+         * chip flips at once and settles on that answer, or flips back; [onSettled] is told what happened.
          */
-        fun toggleSave(onError: (String) -> Unit = {}) {
+        fun toggleSave(onSettled: (words: String, isError: Boolean) -> Unit = { _, _ -> }) {
             if (saveInFlight || rawListing == null) return
             saveInFlight = true
             val target = !_saved.value
             _saved.value = target
             viewModelScope.launch {
-                when (val result = repo.save(listingId)) {
-                    is NetworkResult.Success -> _saved.value = result.data.saved ?: target
+                when (val result = repo.save(listingId, saved = target)) {
+                    is NetworkResult.Success -> {
+                        _saved.value = result.data.saved ?: target
+                        onSettled(if (target) SavedDoor.SAVED else SavedDoor.REMOVED, false)
+                    }
                     is NetworkResult.Failure -> {
                         _saved.value = !target
-                        onError(if (target) "Couldn't save this listing." else "Couldn't remove the save.")
+                        onSettled(if (target) "Couldn't save this item. Try again." else SavedDoor.NOT_REMOVED, true)
                     }
                 }
                 saveInFlight = false

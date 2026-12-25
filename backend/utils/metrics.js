@@ -279,6 +279,24 @@ function countBusinessMapOsmTimeout(mode) {
   businessMapOsmTimeouts.inc({ mode: BIZ_OSM_MODES.has(mode) ? mode : 'pins' });
 }
 
+// ── Finding things ───────────────────────────────────────────────────────
+// How often each choice gets each kind of answer. Never who asked, nor where.
+const ideas = new client.Counter({
+  name: 'pantopus_ideas_total',
+  help: 'Answers of POST /api/ideas, by what was wanted (eat, do, done, friends, around) and the state of the answer',
+  labelNames: ['want', 'state'],
+  registers: [registry],
+});
+const countIdea = (want, state) => ideas.inc({ want, state });
+
+const weekJobs = new client.Counter({
+  name: 'pantopus_your_week_total',
+  help: 'Your week: jobs offered, added and undone, and requests sent to someone at home',
+  labelNames: ['what'],
+  registers: [registry],
+});
+const countWeek = (what, count) => { if (count > 0) weekJobs.inc({ what }, count); };
+
 // ── Socket.IO ────────────────────────────────────────────────────────────
 let socketServer = null;
 new client.Gauge({
@@ -360,5 +378,7 @@ module.exports = {
   countBusinessCatalogCache,
   observeBusinessMapOsmFallback,
   countBusinessMapOsmTimeout,
+  countIdea,
+  countWeek,
   startServer,
 };

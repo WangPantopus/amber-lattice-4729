@@ -640,27 +640,38 @@ export function ToStep({
       <div className="relative">
         <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-[#6b7280]" aria-hidden />
         <input
+          autoCorrect="off"
           id="card-search"
           type="search"
           autoFocus
           autoComplete="off"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            // Return takes the first person found for these very letters.
+            if (event.key !== 'Enter' || !query.trim()) return;
+            event.preventDefault();
+            const first = query.trim() === debounced.trim() && !results.isPlaceholderData ? people[0] : undefined;
+            if (!first) return;
+            const entry: ListEntry = { kind: 'person', userId: first.userId, name: first.name };
+            if (!many) onChoose(entry);
+            else if (!chosen.has(entryKey(entry)) && !full) onToggle?.(entry);
+          }}
           placeholder="Search by name"
           className="h-12 w-full rounded-xl border border-[#d6cbb6] bg-[#fffdf8] pl-11 pr-4 text-[16px] text-[#111827] focus:border-[#8b1d1d] focus:outline-none focus:ring-2 focus:ring-[#8b1d1d]/30"
         />
       </div>
       <div aria-live="polite" className="mt-3">
-        {debounced.trim().length < 2 ? (
+        {debounced.trim().length < 2 || !query.trim() ? (
           <p className={`px-1 text-[14px] leading-5 ${m}`}>Type two letters or more of their name.</p>
-        ) : results.isPending ? (
+        ) : results.isPending || (people.length === 0 && !results.isError && (results.isPlaceholderData || query.trim() !== debounced.trim())) ? (
           <p className={`flex items-center gap-2 px-1 text-[14px] ${m}`}><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Looking…</p>
         ) : results.isError ? (
-          <p role="alert" className="px-1 text-[14px] text-[#a81a1a]">Couldn&rsquo;t search just now. {mailLoadMessage(results.error)}</p>
+          <p role="alert" className="px-1 text-[14px] text-[#a81a1a]">Couldn&rsquo;t search just now. {mailLoadMessage(results.error)} <button type="button" onClick={() => { void results.refetch(); }} className="font-semibold underline">Try again</button></p>
         ) : people.length === 0 ? (
           <p className={`px-1 text-[14px] leading-5 ${m}`}>No one by that name. Check the spelling, or send it to their email.</p>
         ) : (
-          <ul className="divide-y divide-[#e7dcc6] overflow-hidden rounded-xl border border-[#e3d8c3] bg-[#fffdf8]">
+          <ul className="kept-results divide-y divide-[#e7dcc6] overflow-hidden rounded-xl border border-[#e3d8c3] bg-[#fffdf8]" aria-busy={results.isPlaceholderData}>
             {people.map((person) => {
               const entry: ListEntry = { kind: 'person', userId: person.userId, name: person.name };
               const on = many && chosen.has(entryKey(entry));

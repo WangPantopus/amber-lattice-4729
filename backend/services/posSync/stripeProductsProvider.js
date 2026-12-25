@@ -68,7 +68,8 @@ async function snapshot(stripeAccountId) {
     }
     // An account with more products or prices than one sync reads is never taken to be "everything": nothing that
     // wasn't read is archived.
-    return { snapshot: { full: !moreProducts && !morePrices, categories: [], items, removed: [] }, cursor: null };
+    // Stripe has no options and no stock count: what the business set for those is left alone.
+    return { snapshot: { full: !moreProducts && !morePrices, knows: { modifiers: false, stock: false }, categories: [], items, removed: [] }, cursor: null };
   } catch (err) {
     if (isStripeFault(err)) throw upstream(KEY, err.type || 'stripe');
     throw err;

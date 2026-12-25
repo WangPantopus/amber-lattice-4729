@@ -254,8 +254,11 @@ router.get('/my-ownership-claims', verifyToken, async (req, res) => {
   try {
     if (!requireExpectedSessionScope(req, res)) return;
     const maskedClaims = await listOwnClaims(req.user.id);
+    // VERIFY2: where each owner claim's check stands, only with home_verify_v2 on for them.
+    const owners = await require('../services/ownerCheck').forClaims({ user: req.user, claimIds: maskedClaims.map((claim) => claim.id) });
     res.set('Cache-Control', 'private, no-store');
-    res.json({ claims: maskedClaims, upload_session: getRequestSessionScope(req) });
+    res.json({ claims: owners.size ? maskedClaims.map((claim) => (owners.has(claim.id) ? { ...claim, owner: owners.get(claim.id) } : claim)) : maskedClaims,
+      upload_session: getRequestSessionScope(req) });
   } catch (err) {
     logger.error('Failed to fetch ownership claims', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch claims' });
@@ -530,7 +533,8 @@ router.get('/:id/ownership-claims', verifyToken, async (req, res) => {
 
     // Mask claimant details by default
     const maskedClaims = (claims || []).filter(c => homeClaimRoutingService.isOpenForReview(c)).map(c => ({
-      ...c,
+      // The owner check (VERIFY2) would say who the county lists and that someone objected: never in a household's list.
+      ...Object.fromEntries(Object.entries(c).filter(([key]) => !key.startsWith('owner_check_'))),
       // Pantopus reviews a claim against the household; who made it, the documents and what Pantopus asked stay private.
       ...(homeClaimRoutingService.isAgainstHousehold(c) ? { claimant_user_id: null, evidence: [], review_note: null } : {}),
       claimant: {
@@ -638,7 +642,9 @@ router.get('/:id/ownership-claims/:claimId/identity-check', verifyToken, identit
   try {
     res.set('Cache-Control', 'private, no-store');
     const approval = await homeClaimIdentityService.refresh({ homeId: req.params.id, claimId: req.params.claimId, userId: req.user.id });
-    res.json({ approval });
+    // VERIFY2: where an owner's check stands, only with home_verify_v2 on for them.
+    const owner = await require('../services/ownerCheck').afterIdentity({ claimId: req.params.claimId, user: req.user });
+    res.json(owner ? { approval, owner } : { approval });
   } catch (error) { homeClaimIdentityService.sendError(res, error); }
 });
 
@@ -2596,7 +2602,7 @@ const postcardNoStore = (_req, res, next) => { res.set('Cache-Control', 'private
 const postcardRequests = require('../services/homePostcardRequestService');
 const postalRecheckService = require('../services/addressValidation/postalRecheckService');
 // "This wasn't me" (FASTVERIFY): while Pantopus looks into a card this person asked for here and someone at the
-// address reported, no other card goes to that address for them ("their claim is held until the case is resolved").
+// address reported, and after it says the report was right, no other card goes to that address for them.
 // The words are the reported card's own, so nothing says who reported it. No report, no hold: one small read. If the
 // cases can't be read, the card waits (as homeFastCheckService does for the fast checks).
 async function reportedCardHold(homeId, userId) {

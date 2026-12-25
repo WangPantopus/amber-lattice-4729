@@ -153,6 +153,8 @@ struct CardTableSignPad: View {
     let onDone: (CardSignature, Bool) -> Void
     let onTyped: () -> Void
     var keeping: Keeping?
+    /// What is drawn so far, for a pad that opens again where it was (its page is drawn anew as an iPad or the Duo turns).
+    var drawn: Binding<[[CGPoint]]?>?
     @Environment(\.dismiss) private var dismiss
     @State private var strokes: [[CGPoint]] = []
     @State private var tooLong = false
@@ -178,6 +180,7 @@ struct CardTableSignPad: View {
                         .foregroundStyle(MailPaper.cardText)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
+                        .mailWordHighlight()
                 }
                 .accessibilityIdentifier("cardSignClose")
             }
@@ -205,6 +208,7 @@ struct CardTableSignPad: View {
                 .padding(.horizontal, Spacing.s4)
                 .frame(minHeight: 44)
                 .background(Capsule().strokeBorder(MailPaper.cardText.opacity(0.22), lineWidth: 1))
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .disabled(!hasInk)
                 .opacity(hasInk ? 1 : 0.5)
                 .accessibilityIdentifier("cardSignClear")
@@ -219,6 +223,7 @@ struct CardTableSignPad: View {
                             .foregroundStyle(MailPaper.cardText)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
+                            .mailWordHighlight()
                     }
                     .accessibilityIdentifier("cardSignTyped")
                 }
@@ -238,6 +243,7 @@ struct CardTableSignPad: View {
                         .frame(minWidth: 96, minHeight: 44)
                         .padding(.horizontal, Spacing.s3)
                         .background(Capsule().fill(MailPaper.wax))
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .disabled(!hasInk)
                 .opacity(hasInk ? 1 : 0.5)
@@ -248,11 +254,23 @@ struct CardTableSignPad: View {
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(MailPaper.cardPaper(nil).ignoresSafeArea())
+        // Not over a name just signed: Close drops it. A tap beside the pad on a big screen doesn't either.
+        .closesOnEscape(enabled: isUntouched) { dismiss() }
+        .keepsTypedWords(!isUntouched)
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            if let initial { strokes = CardTableSignature.points(initial) }
+            if let drawn = drawn?.wrappedValue {
+                strokes = drawn
+            } else if let initial {
+                strokes = CardTableSignature.points(initial)
+            }
         }
+        .onChange(of: strokes) { _, strokes in drawn?.wrappedValue = strokes }
+    }
+
+    private var isUntouched: Bool {
+        strokes == initial.map(CardTableSignature.points) ?? []
     }
 
     /// "Keep this signature for my next cards" and, while one is saved, "Forget my saved signature".
@@ -300,6 +318,7 @@ struct CardTableSignPad: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .mailWordHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -335,6 +354,7 @@ struct CardTableSignPad: View {
                     .foregroundStyle(MailPaper.cardTextSoft)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .mailWordHighlight()
             }
             .buttonStyle(.plain)
             .disabled(forget == .busy)

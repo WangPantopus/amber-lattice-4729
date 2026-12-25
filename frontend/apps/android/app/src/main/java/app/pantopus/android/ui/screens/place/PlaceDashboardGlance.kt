@@ -10,6 +10,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -33,6 +34,7 @@ import app.pantopus.android.ui.screens.ballot.BallotSeasonBlock
 import app.pantopus.android.ui.screens.place.components.PlaceEvidenceLine
 import app.pantopus.android.ui.screens.place.components.PlaceGlanceGroupRow
 import app.pantopus.android.ui.screens.place.components.PlaceGlanceHeading
+import app.pantopus.android.ui.screens.place.components.PlaceGlanceOpen
 import app.pantopus.android.ui.screens.place.components.PlaceGlanceOpenLink
 import app.pantopus.android.ui.screens.place.components.PlaceHairline
 import app.pantopus.android.ui.screens.place.components.PlaceHeroCard
@@ -121,8 +123,7 @@ internal class GlanceActions(
 @Suppress("LongMethod", "CyclomaticComplexMethod")
 internal fun PlaceGlanceSection(
     intel: PlaceIntelligence,
-    openGroups: Set<String>,
-    onToggle: (String) -> Unit,
+    open: PlaceGlanceOpen,
     actions: GlanceActions,
     modifier: Modifier = Modifier,
 ) {
@@ -161,12 +162,15 @@ internal fun PlaceGlanceSection(
                 PlaceGlanceGroupRow(
                     icon = group.icon,
                     title = group.title,
-                    summary = glanceSummary(group, intel, sections, zone, actions),
-                    open = group.key in openGroups,
+                    summary =
+                        remember(intel, group, actions.claimInReview, actions.showsVerify, actions.onVerify != null) {
+                            glanceSummary(group, intel, sections, zone, actions)
+                        },
+                    open = group.key in open.groups,
                     onToggle = {
                         // Opening a row: the guidance pointer "See more" (card 12) has nothing left to show.
-                        if (group.key !in openGroups) guidance?.note(GuidanceFlags.PLACE_ROW_OPENED)
-                        onToggle(group.key)
+                        if (group.key !in open.groups) guidance?.note(GuidanceFlags.PLACE_ROW_OPENED)
+                        open.toggle(group.key)
                     },
                     testTag = "place.glance.${group.key}",
                     guidancePlus = index == 0,
@@ -180,9 +184,9 @@ internal fun PlaceGlanceSection(
                 PlaceGlanceGroupRow(
                     icon = PantopusIcon.LayoutGrid,
                     title = block.label,
-                    summary = topicsSummary(block.sections, zone),
-                    open = key in openGroups,
-                    onToggle = { onToggle(key) },
+                    summary = remember(intel, key) { topicsSummary(block.sections, zone) },
+                    open = key in open.groups,
+                    onToggle = { open.toggle(key) },
                     testTag = "place.glance.$key",
                 ) {
                     SectionRows(block.sections, onOpen = null, actions = actions, intel = intel, zone = zone, evidence = false)
@@ -235,7 +239,7 @@ private fun GlanceGroupBody(
             }
         }
     }
-    if (group == GlanceGroup.IDENTITY) IdentityRows(sections.isNotEmpty(), actions)
+    if (group == GlanceGroup.IDENTITY) IdentityRows(intel, sections.isNotEmpty(), actions)
     PlaceHairline()
     PlaceGlanceOpenLink("Open ${group.page.title}", openPage, Modifier.testTag("place.glance.${group.key}.open"))
 }
@@ -296,26 +300,34 @@ private fun nextStep(
         else -> null
     }
 
+/** Letters and passes prove where someone lives: the server gives a guest or service provider none. */
+private fun offersLetters(
+    intel: PlaceIntelligence,
+    actions: GlanceActions,
+): Boolean = !actions.claimInReview && intel.viewer?.role != "nonresident"
+
 /** Residency letters and passes, the locked-until-verified items, and what neighbors see (not for a claim). */
 @Composable
 private fun IdentityRows(
+    intel: PlaceIntelligence,
     afterSections: Boolean,
     actions: GlanceActions,
 ) {
     if (actions.claimInReview) return
-    if (afterSections) PlaceHairline()
-    PlaceMessagesActionRow(
-        icon = PantopusIcon.IdCard,
-        title = "Residency letters & passes",
-        subtitle = "Prove where you live, on your terms.",
-        onTap = { actions.onOpenDetail(PlaceDetailGroup.IDENTITY) },
-        modifier = Modifier.testTag("place.identityEntry"),
-    )
-    val verify = actions.onVerify
-    if (actions.showsVerify && verify != null) {
-        PlaceVerifyLockedItems(verify)
+    val letters = offersLetters(intel, actions)
+    if (letters) {
+        if (afterSections) PlaceHairline()
+        PlaceMessagesActionRow(
+            icon = PantopusIcon.IdCard,
+            title = "Residency letters & passes",
+            subtitle = "Prove where you live, on your terms.",
+            onTap = { actions.onOpenDetail(PlaceDetailGroup.IDENTITY) },
+            modifier = Modifier.testTag("place.identityEntry"),
+        )
     }
-    PlaceHairline()
+    val verify = actions.onVerify.takeIf { actions.showsVerify }
+    if (verify != null) PlaceVerifyLockedItems(verify)
+    if (afterSections || letters || verify != null) PlaceHairline()
     PlaceMessagesActionRow(
         icon = PantopusIcon.Eye,
         title = "What others see",
@@ -362,7 +374,7 @@ private fun glanceSummary(
             GlanceGroup.IDENTITY ->
                 listOfNotNull(
                     topicsSummary(sections, zone),
-                    "Residency letters & passes".takeUnless { actions.claimInReview },
+                    "Residency letters & passes".takeIf { offersLetters(intel, actions) },
                     "locked until you verify".takeIf { !actions.claimInReview && actions.showsVerify && actions.onVerify != null },
                     "what others see".takeUnless { actions.claimInReview },
                 ).joinToString(" · ").ifEmpty { null }

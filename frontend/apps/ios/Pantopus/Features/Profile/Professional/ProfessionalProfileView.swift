@@ -67,12 +67,14 @@ public struct ProfessionalProfileView: View {
             }
         }
         .pantopusAnimation(.componentState, value: viewModel.toast)
-        .confirmationDialog(
+        .accessibilityIdentifier("professionalProfile")
+    }
+
+    /// Asked before it goes from public view: from the screen on a phone, at its row on a big screen.
+    private func disableDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
             "Disable professional mode?",
-            isPresented: Binding(
-                get: { viewModel.showsDisableConfirm },
-                set: { viewModel.showsDisableConfirm = $0 }
-            ),
+            isPresented: place.isPresented($viewModel.showsDisableConfirm),
             titleVisibility: .visible
         ) {
             Button("Disable", role: .destructive) {
@@ -83,7 +85,6 @@ public struct ProfessionalProfileView: View {
         } message: {
             Text("Your profile will no longer be visible to the public.")
         }
-        .accessibilityIdentifier("professionalProfile")
     }
 
     // MARK: - Populated
@@ -363,6 +364,7 @@ public struct ProfessionalProfileView: View {
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .pointerLift(cornerRadius: Radii.md)
                     .disabled(content.verification.isStarting)
                     .accessibilityIdentifier("proStartVerificationButton")
                     .accessibilityLabel("Start verification")
@@ -456,6 +458,8 @@ public struct ProfessionalProfileView: View {
                 )
             }
             .buttonStyle(.plain)
+            .dialogsOpenHere { disableDialog($0, at: .itsButton) }
+            .pointerCardHover(cornerRadius: Radii.lg)
             .disabled(viewModel.isDisabling)
             .accessibilityIdentifier("proDisableButton")
             .accessibilityLabel("Disable professional mode")
@@ -495,14 +499,23 @@ struct ProfessionalProfileSkeleton: View {
                 VStack(alignment: .leading, spacing: Spacing.s5) {
                     Shimmer(height: 96, cornerRadius: Radii.lg)
                         .padding(.horizontal, Spacing.s4)
-                    sectionSkeleton(rows: 2, height: 44)
-                    sectionSkeleton(rows: 1, height: 56)
-                    sectionSkeleton(rows: 3, height: 64)
+                    // The form's sections stand in two columns where they fit.
+                    PadSectionStack {
+                        sectionSkeleton(rows: 2, height: 44)
+                            .padSectionColumn(.leading, order: 0)
+                        sectionSkeleton(rows: 1, height: 56)
+                            .padding(.top, Spacing.s5)
+                            .padSectionColumn(.leading, order: 1)
+                        sectionSkeleton(rows: 3, height: 64)
+                            .padding(.top, Spacing.s5)
+                            .padSectionColumn(.trailing, order: 2, trimsTop: Spacing.s5)
+                    }
                 }
                 .padding(.vertical, Spacing.s4)
             }
             .background(Theme.Color.appBg)
         }
+        .padSectionScreen()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("professionalProfileLoading")
     }

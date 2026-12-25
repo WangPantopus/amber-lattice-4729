@@ -3,6 +3,8 @@ package app.pantopus.android.ui.screens.businessmap
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.search.PlaceWords
+import app.pantopus.android.core.search.searchFailure
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessDiscoveryItem
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingDetail
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingSubmissionRequest
@@ -48,6 +50,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -211,6 +214,12 @@ data class BusinessMapState(
     val suggestOpen: Boolean = false,
     val suggestions: List<BusinessSuggestionDto> = emptyList(),
     val suggestLoading: Boolean = false,
+    /** The words [suggestions] answer; null while there is no answer. */
+    val suggestedFor: String? = null,
+    /** Why the suggestions couldn't be read; null when they were. */
+    val suggestProblem: String? = null,
+    /** The Search key was pressed, and the suggestions that may have the place typed are on their way. */
+    val entering: Boolean = false,
     val recents: List<String> = emptyList(),
 ) {
     /** Active distance origin: located address while active, otherwise Home or device location. */
@@ -333,9 +342,13 @@ internal fun BusinessMapMarker.asPantopus(): PantopusBusiness =
 
 private fun BusinessMapMarker.asPin(): BusinessPin? = asPantopus().takeIf { it.point != null }?.let { BusinessPin.OnPantopus(it) }
 
+/** Nothing suggested, and nothing on its way: the words changed, or their suggestions couldn't be read. */
+private fun BusinessMapState.withoutSuggestions(): BusinessMapState =
+    copy(suggestions = emptyList(), suggestLoading = false, suggestedFor = null, suggestProblem = null)
+
 /**
- * The search's answer has no places: its businesses on Pantopus still without one take it from the map's [markers] (a
- * widened search's, after the flight).
+ * The list's answer has no places: its businesses on Pantopus still without one take it from the map's [markers] (a
+ * widened search's, after the flight), else the row of cards would leave them out.
  */
 private fun List<BusinessPin>.placedBy(markers: List<BusinessMapMarker>): List<BusinessPin> {
     val known = markers.associateBy { it.businessUserId }
@@ -455,6 +468,12 @@ class BusinessMapViewModel
         private var itemsJob: Job? = null
         private var cardJob: Job? = null
         private var suggestJob: Job? = null
+
+        /** The Search key was pressed: what it does waits for the suggestions, which may have the place typed. */
+        private var enterJob: Job? = null
+
+        /** The group chip a category suggestion set, until other words are typed; a chip the person tapped is theirs. */
+        private var suggestedGroup: String? = null
 
         /** The next rest comes from a glide the app made to a business: the list stays as it is. */
         private var keepListUntil = 0L
@@ -593,7 +612,7 @@ class BusinessMapViewModel
                 val freshRecents = feature.readRecents()
                 _state.update { it.copy(suggestOpen = true, recents = freshRecents) }
                 val trimmed = _state.value.typed.trim()
-                if (trimmed.length >= MIN_SUGGEST_QUERY && _state.value.suggestions.isEmpty()) {
+                if (trimmed.length >= MIN_SUGGEST_QUERY && _state.value.suggestedFor != trimmed) {
                     fetchSuggestions(trimmed)
                 }
             } else {
@@ -603,26 +622,23 @@ class BusinessMapViewModel
 
         /** Typing in the search box: triggers debounced instant autocomplete. */
         fun type(text: String) {
+            stopEntering()
             val bounded = text.take(MAX_QUERY)
-            _state.update { it.copy(typed = bounded, suggestOpen = true) }
             val trimmed = bounded.trim()
-            if (trimmed.isEmpty()) {
-                suggestJob?.cancel()
-                _state.update { it.copy(suggestions = emptyList(), suggestLoading = false) }
-                if (_state.value.searched != null) clearSearch()
-                return
-            }
-            if (trimmed.length < MIN_SUGGEST_QUERY) {
-                suggestJob?.cancel()
-                _state.update { it.copy(suggestions = emptyList(), suggestLoading = false) }
-                return
-            }
-            fetchSuggestions(trimmed)
+            if (trimmed != _state.value.typed.trim()) forgetSuggestedGroup()
+            _state.update { it.copy(typed = bounded, suggestOpen = true) }
+            if (trimmed.length >= MIN_SUGGEST_QUERY) return fetchSuggestions(trimmed)
+            suggestJob?.cancel()
+            _state.update { it.withoutSuggestions() }
+            if (trimmed.isEmpty() && _state.value.searched != null) clearSearch()
         }
+
+        fun retrySuggestions() = fetchSuggestions(_state.value.typed.trim())
 
         private fun fetchSuggestions(query: String) {
             suggestJob?.cancel()
-            _state.update { it.copy(suggestLoading = true) }
+            // What the letters before found stays until these words are answered, so the list doesn't blink.
+            _state.update { it.copy(suggestLoading = true, suggestProblem = null) }
             suggestJob =
                 viewModelScope.launch {
                     delay(SUGGEST_DEBOUNCE_MS)
@@ -636,20 +652,60 @@ class BusinessMapViewModel
                     when (val answer = repository.suggest(query, biasCenter, s.regionalBox, includeAddresses = true)) {
                         is NetworkResult.Success -> {
                             if (_state.value.typed.trim() == query) {
-                                _state.update { it.copy(suggestions = answer.data.suggestions, suggestLoading = false) }
+                                _state.update {
+                                    it.copy(suggestions = answer.data.suggestions, suggestLoading = false, suggestedFor = query)
+                                }
                             }
                         }
                         is NetworkResult.Failure -> {
                             if (_state.value.typed.trim() == query) {
-                                _state.update { it.copy(suggestLoading = false) }
+                                _state.update { it.withoutSuggestions().copy(suggestProblem = answer.error.searchFailure()) }
                             }
                         }
                     }
                 }
         }
 
+        /**
+         * The keyboard's Search key: the place the words name (an address, a ZIP code, a town in the list), exactly as a
+         * tap on its row; anything else is looked for as [search] does. Suggestions still on their way are waited for: an
+         * address as long as the read may take, a name that may be a town's only a moment. [onlyAddress]: from the
+         * "Search for" row, where a town's name is something to look for.
+         */
+        fun enter(onlyAddress: Boolean = false) {
+            val q = _state.value.typed.trim()
+            val somewhere = PlaceWords.isSomewhere(q)
+            if (q.length < MIN_SUGGEST_QUERY || !(if (onlyAddress) somewhere else PlaceWords.mayBePlace(q))) return search()
+            enterJob?.cancel()
+            enterJob =
+                viewModelScope.launch {
+                    if (_state.value.suggestedFor != q) {
+                        if (!_state.value.suggestLoading) fetchSuggestions(q)
+                        _state.update { it.copy(entering = true) }
+                        withTimeoutOrNull(if (somewhere) PLACE_WAIT_MS else ENTER_WAIT_MS) { state.first { !it.suggestLoading } }
+                    }
+                    val now = _state.value
+                    val place = if (now.suggestedFor == q) now.suggestions.placeNamed(q) else null
+                    when {
+                        place != null -> pickSuggestion(place)
+                        // Not read, so not "none": the words stay, for the Search key again.
+                        somewhere && now.suggestedFor != q -> {
+                            _state.update { it.copy(entering = false) }
+                            _notes.tryEmit(now.suggestProblem?.let { "$it Try again." } ?: "Couldn't look up that address. Try again.")
+                        }
+                        else -> search()
+                    }
+                }
+        }
+
+        private fun stopEntering() {
+            enterJob?.cancel()
+            _state.update { it.copy(entering = false) }
+        }
+
         /** Tapping an autocomplete row: locates an address, opens a business/listing card, or searches a category. */
         fun pickSuggestion(item: BusinessSuggestionDto) {
+            stopEntering()
             suggestJob?.cancel()
             _state.update { it.copy(suggestOpen = false) }
             when (item.kind) {
@@ -680,20 +736,25 @@ class BusinessMapViewModel
             }
             val placeId = item.placeId?.takeIf { it.isNotBlank() } ?: return
             val api = geoApi ?: return
-            viewModelScope.launch {
-                val resolved = safeApiCall { api.resolve(GeoResolveRequest(placeId)) }
-                val norm = (resolved as? NetworkResult.Success)?.data?.normalized
-                if (norm?.latitude != null && norm.longitude != null) {
-                    val full = listOfNotNull(norm.address, norm.city, norm.state).filter { it.isNotBlank() }.joinToString(", ")
-                    locateAddress(full.ifBlank { fullLabel }, ReinventedPoint(norm.latitude, norm.longitude), isStreet)
+            // As the Search key's wait: words typed meanwhile end it.
+            enterJob =
+                viewModelScope.launch {
+                    val resolved = safeApiCall { api.resolve(GeoResolveRequest(placeId)) }
+                    val norm = (resolved as? NetworkResult.Success)?.data?.normalized
+                    if (norm?.latitude != null && norm.longitude != null) {
+                        val full = listOfNotNull(norm.address, norm.city, norm.state).filter { it.isNotBlank() }.joinToString(", ")
+                        locateAddress(full.ifBlank { fullLabel }, ReinventedPoint(norm.latitude, norm.longitude), isStreet)
+                    } else {
+                        _notes.tryEmit("Couldn't load that address. Try again.")
+                    }
                 }
-            }
         }
 
         private fun pickCategorySuggestion(item: BusinessSuggestionDto) {
             val words = item.queryText?.takeIf { it.isNotBlank() } ?: item.title
             recordRecent(words)
             val group = item.group
+            suggestedGroup = group
             _state.update {
                 it.copy(
                     typed = words,
@@ -723,8 +784,10 @@ class BusinessMapViewModel
         }
 
         fun pickRecent(query: String) {
+            forgetSuggestedGroup()
             _state.update { it.copy(typed = query.take(MAX_QUERY), suggestOpen = false) }
-            search()
+            // An address looked for before is somewhere to go.
+            enter(onlyAddress = true)
         }
 
         fun clearRecents() {
@@ -760,8 +823,7 @@ class BusinessMapViewModel
                     searchHere = false,
                     card = null,
                     suggestOpen = false,
-                    suggestions = emptyList(),
-                )
+                ).withoutSuggestions()
             }
             _flights.tryEmit(BusinessFlight(point, zoom = if (isAddress) ADDRESS_ZOOM else AREA_ZOOM))
         }
@@ -778,6 +840,7 @@ class BusinessMapViewModel
                 clearSearch()
                 return
             }
+            stopEntering()
             suggestJob?.cancel()
             itemsJob?.cancel()
             recordRecent(q)
@@ -879,10 +942,12 @@ class BusinessMapViewModel
 
         /** ✕ in the search box: the map's own answer and the box's list again. */
         fun clearSearch() {
+            stopEntering()
             suggestJob?.cancel()
             listJob?.cancel()
             itemsJob?.cancel()
             widenedTo = null
+            forgetSuggestedGroup()
             val lists = _state.value.mode.lists
             _state.update {
                 it.copy(
@@ -892,18 +957,27 @@ class BusinessMapViewModel
                     widenedBox = null,
                     searchHere = false,
                     suggestOpen = false,
-                    suggestions = emptyList(),
-                    suggestLoading = false,
                     items = BusinessItemList(),
                     list = BusinessMapList(loading = lists, read = !lists),
-                )
+                ).withoutSuggestions()
             }
             if (lists) readList(page = 1)
         }
 
         /** A group chip: one group at a time (as on the iPhone); a second tap clears it. */
         fun toggleGroup(key: String) {
+            suggestedGroup = null
             setFilters(_state.value.filters.let { f -> f.copy(groups = if (key in f.groups) emptySet() else setOf(key)) })
+        }
+
+        /** Other words are typed: the chip the last category suggestion set goes with it. */
+        private fun forgetSuggestedGroup() {
+            val group = suggestedGroup ?: return
+            suggestedGroup = null
+            val filters = _state.value.filters
+            if (filters.groups != setOf(group)) return
+            _state.update { it.copy(filters = filters.copy(groups = emptySet())) }
+            readMap()
         }
 
         fun toggleOpenNow() = setFilters(_state.value.filters.let { it.copy(openNow = !it.openNow) })
@@ -1284,8 +1358,8 @@ class BusinessMapViewModel
                 it.copy(
                     mode = mode,
                     markers = data.markers,
-                    // Opened on words, the search is asked for beside this answer and can come first.
-                    list = if (it.searched != null) it.list.copy(rows = it.list.rows.placedBy(data.markers)) else it.list,
+                    // The list is asked for beside this answer and can come first, without places for the businesses on Pantopus.
+                    list = it.list.copy(rows = it.list.rows.placedBy(data.markers)),
                     placesComing = false,
                     listings = if (mode == BusinessMapMode.Pins) data.listings else emptyList(),
                     cells = if (mode == BusinessMapMode.Cells) data.cells else emptyList(),
@@ -1454,6 +1528,10 @@ class BusinessMapViewModel
             private const val SUGGEST_DEBOUNCE_MS = 180L
             private const val MIN_SUGGEST_QUERY = 2
             private const val MAX_RECENTS = 5
+
+            /** How long the Search key waits for the suggestions: for an address or a ZIP code, and for a town's name. */
+            private const val PLACE_WAIT_MS = 10_000L
+            private const val ENTER_WAIT_MS = 1_500L
 
             /** How long after the app glides to a business its rest is the glide's (the glide takes 600 ms). */
             private const val GLIDE_KEEPS_LIST_MS = 2_000L

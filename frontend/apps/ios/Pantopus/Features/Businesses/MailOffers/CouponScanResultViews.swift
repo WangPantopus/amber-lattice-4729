@@ -18,11 +18,16 @@ struct CouponScanConfirmView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            // On a wide sheet the offer and the receipt's subtotal sit side by side; elsewhere one under the other.
+            WideColumns {
                 offerCard
+                    .placeColumn(.leading, order: 0)
                 subtotalCard
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
             }
-            .padding(Spacing.s4)
+            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins()
         }
         footer
     }
@@ -130,18 +135,21 @@ struct CouponScanConfirmView: View {
                 .frame(maxWidth: .infinity, minHeight: 56)
                 .background(Theme.Color.successSolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift()
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(viewModel.isRedeeming)
             .accessibilityIdentifier("couponScan.redeem")
-            Button("Cancel") { viewModel.reset() }
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .frame(minHeight: 44)
-                .disabled(viewModel.isRedeeming)
-                .accessibilityIdentifier("couponScan.cancel")
+            Button { viewModel.reset() } label: {
+                Text("Cancel").frame(minHeight: 44).pointerClickArea().pointerHighlightsWords()
+            }
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .disabled(viewModel.isRedeeming)
+            .accessibilityIdentifier("couponScan.cancel")
         }
+        .padBottomActionWidth()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s2)
@@ -169,9 +177,15 @@ struct CouponScanResultView: View {
     let onPrimary: @MainActor () -> Void
     let onDone: @MainActor () -> Void
 
+    /// On a big screen the answer is one block in the middle, the buttons right under its words; on a phone they are at
+    /// the foot, by the thumb.
+    private var isOneBlock: Bool {
+        WideLayout.isBigScreen
+    }
+
     var body: some View {
         VStack(spacing: Spacing.s4) {
-            Spacer(minLength: Spacing.s6)
+            if !isOneBlock { Spacer(minLength: Spacing.s6) }
             Icon(icon, size: 56, strokeWidth: 2.2, color: Theme.Color.appTextInverse)
                 .frame(width: 112, height: 112)
                 .background(solid, in: Circle())
@@ -188,17 +202,21 @@ struct CouponScanResultView: View {
                     .foregroundStyle(Theme.Color.appText)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: isOneBlock ? 480 : nil)
             }
-            Spacer(minLength: Spacing.s6)
+            if !isOneBlock { Spacer(minLength: Spacing.s6) }
             VStack(spacing: Spacing.s2) {
                 PrimaryButton(title: primaryTitle) { onPrimary() }
                     .accessibilityIdentifier(primaryIdentifier)
                 GhostButton(title: "Done") { onDone() }
                     .accessibilityIdentifier("couponScan.done")
             }
+            .padBottomActionWidth()
+            .padding(.top, isOneBlock ? Spacing.s2 : Spacing.s0)
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Fills the sheet; on the half-folded Duo the block keeps to one side of the crease.
+        .centeredClearOfFold()
         .background(wash)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("couponScan.result")

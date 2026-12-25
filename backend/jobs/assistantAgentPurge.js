@@ -6,7 +6,13 @@
 // older than 90 days that have no steps left. Cards (proposal steps) and
 // the requests that hold them live as long as their conversation, which
 // deletes them by cascade. A standing rule's runs (origin rule, with their
-// action steps) are its history and are kept a year (§18.2). Runs daily.
+// action steps) are its history and are kept a year (§18.2). Your week and the
+// requests sent to someone at home (docs/product/autopilot-v2/12-your-week-
+// contract.md, section 9) are kept 90 days. A refund asked for on an order
+// (14-ordering-contract.md, section 11) is kept a year, and a table asked for
+// (15-friends-and-plans-contract.md, section 8) 90 days after its day. What was
+// done on "Home while you're away" goes 30 days after the trip (services/away,
+// its own hourly job, since the travel dates say when that is). Runs daily.
 // ============================================================
 
 const supabaseAdmin = require('../config/supabaseAdmin');
@@ -90,13 +96,34 @@ async function purgeRuleRuns(cutoff) {
   return removed;
 }
 
+// Your weeks and requests to someone at home older than 90 days, and refunds asked for after a year. One still open is closed
+// first (services/homeAsks.js, services/businessCommerce/orderHelp.js).
+// `at`: what counts instead of when it was made: the day a table is for.
+async function purgeKinds(kinds, cutoff, at = 'created_at') {
+  let removed = 0;
+  for (let batch = 0; batch < MAX_BATCHES; batch++) {
+    const { data, error } = await supabaseAdmin.from('AgentRequest').select('id').in('kind', kinds).neq('status', 'waiting')
+      .lt(at, cutoff).order('created_at', { ascending: true }).limit(BATCH);
+    if (error) throw new Error(`Old requests read failed: ${error.message}`);
+    if (!data || !data.length) break;
+    const { error: deleteError } = await supabaseAdmin.from('AgentRequest').delete().in('id', data.map((row) => row.id)).neq('status', 'waiting');
+    if (deleteError) throw new Error(`Old requests delete failed: ${deleteError.message}`);
+    removed += data.length;
+    if (data.length < BATCH) break;
+  }
+  return removed;
+}
+
 async function assistantAgentPurge({ now = Date.now() } = {}) {
   const cutoff = new Date(now - KEEP_MS).toISOString();
   const steps = await purgeSteps(cutoff);
   const requests = await purgeEmptyChatRequests(cutoff);
   const ruleRuns = await purgeRuleRuns(new Date(now - RULE_RUNS_KEEP_MS).toISOString());
-  if (steps || requests || ruleRuns) logger.info('[assistantAgentPurge] Deleted old assistant records', { steps, requests, ruleRuns });
-  return { steps, requests, ruleRuns };
+  const weeks = await purgeKinds(['your_week', 'house_job', 'home_ask'], cutoff);
+  const refunds = await purgeKinds(['refund_ask'], new Date(now - RULE_RUNS_KEEP_MS).toISOString());
+  const tables = await purgeKinds(['table_ask'], cutoff, 'outcome->>at');
+  if (steps || requests || ruleRuns || weeks || refunds || tables) logger.info('[assistantAgentPurge] Deleted old assistant records', { steps, requests, ruleRuns, weeks, refunds, tables });
+  return { steps, requests, ruleRuns, weeks, refunds, tables };
 }
 
 module.exports = assistantAgentPurge;

@@ -37,6 +37,7 @@ const { linkFor } = require('./appGuide');
 const { DEFAULT_TIMEZONE } = require('./llm');
 const { isAssistantOff } = require('./assistantBudget');
 const agentRecord = require('./agentRecord');
+const pauses = require('./pauses');
 const { isUuid, clip, homesOf, zoneOr, firstNameOf } = require('./assistantKit');
 
 const KINDS = ['plan_repeat', 'pickup_reminder'];
@@ -71,6 +72,7 @@ const PLAN_NOUNS = {
 };
 const PICKUP_WORDS = { garbage: 'garbage', recycling: 'recycling', yard_waste: 'yard waste', bulk_pickup: 'bulk items' };
 const PLAN_WARNING = 'Pantopus posts it each week without asking. People nearby see it on the map, and its entry rules let people in as they do now.';
+const PRIVATE_NOW = 'That plan is only for the people you invited, so it is never posted for everyone nearby.';
 const NOT_NEAR = "This plan's place is more than about 3 miles from their home. Pantopus posts a weekly plan without a location fix, so it can repeat one only at their home or within 3 miles of it. Say so in a sentence; no rule card.";
 
 class RuleError extends Error {
@@ -141,6 +143,8 @@ const untilLabel = (config, endsMs) => `${lastBy(config, endsMs).toFormat('ccc, 
  * A weekly plan's `ends_at`: the start of its last game by `endsMs`, the date the card's Until shows, so the
  * rules list (which shows `ends_at`) says the same day. The run posts a game that starts at or before it.
  */
+/** The last date (ms) of a weekly plan that is kept going from now, or null for one without a valid slot. */
+const extendedTo = (config, now = Date.now()) => (validSlot(config) ? lastBy(config, now + WEEKS * WEEK_MS).toMillis() : null);
 const endsAtFor = (config, endsMs) => (validSlot(config) ? lastBy(config, endsMs).toUTC().toISO() : new Date(endsMs).toISOString());
 
 /**
@@ -167,8 +171,16 @@ async function repostInput(latest, start, end, user) {
     auto_rules: Array.isArray(latest.auto_rules) ? latest.auto_rules : [],
     join_requirement: latest.join_requirement,
     details,
+    // Kept while the host has the switch: createPlan reads it only then (as planSeries.js).
+    ...(latest.kids_welcome ? { kids_welcome: true } : {}),
   };
 }
+
+/**
+ * The host, for the server's own posts: it can read every kind of plan it posts, whatever app they use, as for a repeating plan
+ * (planSeries.js). Whether they may post a newer kind is still their switch's to say.
+ */
+const asHost = (user) => ({ id: user.id, role: user.role || null, plansMore: true });
 
 /**
  * The Plans checks for a repost, as the host with no location fix (previewPlan runs createPlan's own
@@ -177,7 +189,8 @@ async function repostInput(latest, start, end, user) {
 async function checkRepost(user, plan, config) {
   const start = occurrenceAfter(config, Date.now() + HOUR_MS);
   try {
-    await planActions.previewPlan(user, await repostInput(plan, start, start.plus({ minutes: config.duration_minutes }), user));
+    const host = asHost(user);
+    await planActions.previewPlan(host, await repostInput(plan, start, start.plus({ minutes: config.duration_minutes }), host));
     return {};
   } catch (err) {
     if (!(err instanceof planActions.PlanError)) throw err;
@@ -246,8 +259,8 @@ async function ownRule(userId, id) {
   return data;
 }
 
-/** The last runs of each rule, newest first: { at, status, label, link }, with how many are going to a posted plan. */
-async function runsOf(rules) {
+/** The last runs of each rule, newest first: { run, status, plan, going }, with how many are going to a posted plan. */
+async function runDetails(rules) {
   const byRule = new Map();
   // One read per rule (a person has at most five), so a busy rule never crowds out an older one's runs.
   await Promise.all(rules.map(async (rule) => {
@@ -279,15 +292,25 @@ async function runsOf(rules) {
   for (const [ruleId, list] of byRule) {
     byRule.set(ruleId, list.map((run) => {
       const planId = run.outcome?.plan_id;
-      const plan = isUuid(planId) ? planById.get(planId) : null;
-      let label = run.summary || (run.status === 'done' ? 'Done' : "Couldn't run");
-      if (plan) label += plan.status === 'cancelled' ? ' · cancelled' : ` · ${seats.get(planId) || 0} going`;
       return {
-        at: iso(run.created_at),
+        run,
         status: stepStatus.get(run.id) || (run.status === 'done' ? 'done' : 'error'),
-        label,
-        link: plan ? linkFor('plan', plan.post_id) : null,
+        plan: (isUuid(planId) && planById.get(planId)) || null,
+        going: seats.get(planId) || 0,
       };
+    }));
+  }
+  return byRule;
+}
+
+/** The same as the rules list shows them: { at, status, label, link }. */
+async function runsOf(rules) {
+  const byRule = await runDetails(rules);
+  for (const [ruleId, list] of byRule) {
+    byRule.set(ruleId, list.map(({ run, status, plan, going }) => {
+      let label = run.summary || (run.status === 'done' ? 'Done' : "Couldn't run");
+      if (plan) label += plan.status === 'cancelled' ? ' · cancelled' : ` · ${going} going`;
+      return { at: iso(run.created_at), status, label, link: plan ? linkFor('plan', plan.post_id) : null };
     }));
   }
   return byRule;
@@ -365,8 +388,8 @@ async function draftPlanRule(args, ctx) {
   // A weekly repost is posted for people nearby, so it never copies a plan that was only for the people invited.
   if (planRules.isPrivate(plan)) return { error: "That plan is private (only the people they invited see it), and Pantopus can't repeat a private plan yet. Say so in a sentence; no rule card." };
   if (plan.repeat) return { error: 'That plan already repeats: they set it in the plan itself (Repeats). Say so in a sentence; no rule card. They change or stop it from the plan.' };
-  // A weekly repost is posted the way the assistant's own plan card is, for any app: never online, never a newer kind.
-  if (planRules.needsMore(plan)) return { error: "Pantopus can't post that plan each week (it is online, or a newer kind of plan). They can set it to repeat in the plan itself (Repeats). Say so in a sentence; no rule card." };
+  // Never one that is online: its own Repeats keep the link.
+  if (planRules.isOnline(plan)) return { error: "Pantopus can't post that plan each week, because it is online. They can set it to repeat in the plan itself (Repeats). Say so in a sentence; no rule card." };
   if (plan.status === 'cancelled') return { error: 'That plan was cancelled. Say so: they can host it again, then ask for it every week.' };
   if (Date.parse(plan.post.event_end_date) < Date.now() - RECENT_MS) {
     return { error: 'That plan ended more than a week ago. Say so: they can host it again, then ask for it every week.' };
@@ -449,6 +472,9 @@ async function whyItCantRun(row, user) {
   if (row.kind === 'plan_repeat') {
     const plan = validSlot(row.config) ? await planService.loadPlanRow(row.config.latest_plan_id) : null;
     if (!plan || String(plan.host_user_id) !== String(row.user_id)) return "The plan it copies isn't available anymore. Ask Pantopus again from a plan you host.";
+    // As the run says it (runPlanRepeat).
+    if (planRules.isPrivate(plan)) return PRIVATE_NOW;
+    if (planRules.isOnline(plan)) return 'This plan is online now. Set it to repeat in the plan itself (Repeats).';
     return (await checkRepost(user, plan, row.config)).reason || null;
   }
   const standing = await householdStanding(row.user_id, row.home_id, row.config?.member_user_id);
@@ -494,8 +520,9 @@ const PAUSED_WORDS = {
 
 async function listRulesTool(_args, ctx) {
   const rows = await readRules(ctx.userId);
-  const runs = await runsOf(rows);
+  const [runs, paused] = await Promise.all([runsOf(rows), pauses.isPaused(ctx.userId).catch(() => false)]);
   return {
+    ...(paused ? { paused: 'They paused everything Pantopus does for them (Pause all, on Taken care of): none of these runs until they tap Resume there. Say so.' } : {}),
     rules: rows.map((row) => ({
       rule_id: row.id,
       kind: row.kind,
@@ -758,6 +785,8 @@ async function changeRule(user, id, { enabled, extend } = {}) {
   const { data, error } = await supabaseAdmin.from('AgentRule').update({ ...fields, updated_at: new Date(now).toISOString() })
     .eq('id', row.id).eq('user_id', user.id).select(RULE_FIELDS).single();
   if (error) throw new Error(`Rule change failed: ${error.message}`);
+  // On again: "Home while you're away" doesn't ask about it any more (services/away).
+  if (fields.enabled) await require('../away/store').forget(user.id, row.id).catch((err) => logger.warn('rules.away_unforgotten', { ruleId: row.id, error: err.message }));
   return { rule: (await viewsOf([data]))[0] };
 }
 
@@ -772,9 +801,9 @@ async function deleteRule(userId, id) {
 
 /** Rules that are due, each claimed by moving next_run_at ahead, so two servers never run one. */
 async function claimDue(kind, now, leaseMs) {
-  const { data, error } = await supabaseAdmin.from('AgentRule').select(RULE_FIELDS)
+  const { data, error } = await pauses.dueRows('user_id', (select) => supabaseAdmin.from('AgentRule').select(select(RULE_FIELDS))
     .eq('kind', kind).eq('enabled', true).lte('next_run_at', new Date(now).toISOString())
-    .order('next_run_at', { ascending: true }).limit(BATCH);
+    .order('next_run_at', { ascending: true }).limit(BATCH));
   if (error) throw new Error(`Due rules read failed: ${error.message}`);
   const mine = [];
   for (const rule of data || []) {
@@ -786,11 +815,18 @@ async function claimDue(kind, now, leaseMs) {
   return mine;
 }
 
-/** A plan this host already posted at that start (a run that stopped after posting), or null. */
+/** Paused since the rule was claimed: it goes back as it was, and waits. */
+async function pausedMeanwhile(rule) {
+  if (!(await pauses.isPaused(rule.user_id))) return false;
+  await moveOn(rule, { next_run_at: rule.next_run_at });
+  return true;
+}
+
+/** A plan for people nearby that this host already posted at that start (a run that stopped after posting), or null. Never a private one. */
 async function postedAt(hostId, kind, start) {
   const { data, error } = await supabaseAdmin.from('Plan')
     .select('post_id, post:Post!inner(event_date)')
-    .eq('host_user_id', hostId).eq('kind', kind).eq('status', 'open')
+    .eq('host_user_id', hostId).eq('kind', kind).eq('status', 'open').eq('audience', 'nearby')
     .eq('post.event_date', start.toUTC().toISO())
     .limit(1);
   if (error) throw new Error(`Posted plan read failed: ${error.message}`);
@@ -819,7 +855,11 @@ async function runPlanRepeat(rule, now) {
   }
   // The plan repeats by itself now (planSeries.js): one of the two posts it, not both. A plan moved online is
   // reposted only by its own Repeats, which keeps its link (repostInput copies a place).
-  if (latest.repeat || planRules.needsMore(latest)) {
+  // One that is private now is never copied for everybody nearby.
+  if (planRules.isPrivate(latest)) {
+    return pause(rule, 'cannot_post', { title: `Paused: your weekly ${noun}`, body: `${PRIVATE_NOW} Pantopus paused this rule.` });
+  }
+  if (latest.repeat || planRules.isOnline(latest)) {
     return pause(rule, 'cannot_post', {
       title: `Paused: your weekly ${noun}`,
       body: latest.repeat
@@ -850,7 +890,8 @@ async function runPlanRepeat(rule, now) {
   let posted = await postedAt(rule.user_id, latest.kind, start);
   if (!posted) {
     try {
-      posted = await planActions.createPlan({ id: rule.user_id, role: null }, await repostInput(latest, start, end, { id: rule.user_id }));
+      const host = asHost({ id: rule.user_id });
+      posted = await planActions.createPlan(host, await repostInput(latest, start, end, host));
     } catch (err) {
       if (!(err instanceof planActions.PlanError)) throw err;
       await recordRun(rule, { ok: false, name: 'plan_create', summary: `Couldn't post ${day}`, error: err.code });
@@ -887,6 +928,7 @@ async function runPlanRepeats({ now = Date.now() } = {}) {
   let posted = 0;
   for (const rule of due) {
     try {
+      if (await pausedMeanwhile(rule)) continue;
       if ((await runPlanRepeat(rule, now)) === true) posted += 1;
     } catch (err) {
       // The claim runs out and the next tick tries again.
@@ -921,6 +963,13 @@ function pickupWords(kinds) {
   return `${joined[0].toUpperCase()}${joined.slice(1)} ${plural ? 'go' : 'goes'} out tonight.`;
 }
 
+/** That evening's time for a member: when their evening briefing comes, in the home's zone. */
+function eveningOf(local, prefs) {
+  const chosen = String(prefs.evening_briefing_time_local || '').slice(0, 5);
+  const [hour, minute] = [HHMM.test(chosen) ? chosen : EVENING_DEFAULT, EVENING_LATEST].sort()[0].split(':').map(Number);
+  return local.set({ hour, minute, second: 0, millisecond: 0 });
+}
+
 async function runPickupReminder(rule, now) {
   const memberId = rule.config?.member_user_id;
   const home = await homeRow(rule.home_id);
@@ -934,10 +983,8 @@ async function runPickupReminder(rule, now) {
   }
   const zone = resolveHomeTimezone(home, DEFAULT_TIMEZONE);
   const prefs = await memberPrefs(memberId);
-  const chosen = String(prefs.evening_briefing_time_local || '').slice(0, 5);
-  const [hour, minute] = [HHMM.test(chosen) ? chosen : EVENING_DEFAULT, EVENING_LATEST].sort()[0].split(':').map(Number);
   const local = DateTime.fromMillis(now, { zone });
-  const evening = local.set({ hour, minute, second: 0, millisecond: 0 });
+  const evening = eveningOf(local, prefs);
   // Not evening yet (or a late run after midnight): look again at tonight's time.
   if (local < evening) return moveOn(rule, { next_run_at: evening.toUTC().toISO() });
   const tomorrow = { next_run_at: evening.plus({ days: 1 }).toUTC().toISO() };
@@ -984,6 +1031,7 @@ async function runPickupReminders({ now = Date.now() } = {}) {
   let sent = 0;
   for (const rule of due) {
     try {
+      if (await pausedMeanwhile(rule)) continue;
       if ((await runPickupReminder(rule, now)) === true) sent += 1;
     } catch (err) {
       logger.warn('rules.pickup_reminder_failed', { ruleId: rule.id, error: err.message });
@@ -993,7 +1041,39 @@ async function runPickupReminders({ now = Date.now() } = {}) {
   return { claimed: due.length, sent };
 }
 
+// ─── After a pause (pauses.js) ─────────────────────────────────────────────
+
+/** A rule's next time when everything is resumed at `now`. A pickup evening that has begun is over: nothing goes out late. */
+async function nextAfterPause(rule, now) {
+  if (rule.kind === 'plan_repeat') return firstRunAt(rule.kind, rule.config, now);
+  const home = await homeRow(rule.home_id);
+  if (!home) return new Date(now).toISOString();
+  const local = DateTime.fromMillis(now, { zone: resolveHomeTimezone(home, DEFAULT_TIMEZONE) });
+  const evening = eveningOf(local, await memberPrefs(rule.config?.member_user_id));
+  return (local < evening ? evening : evening.plus({ days: 1 })).toUTC().toISO();
+}
+
+/** Resuming: every rule that is on gets its next time from now; a weekly plan whose weeks ran out meanwhile has ended. */
+async function restartAfterPause(userId, now) {
+  for (const rule of await readRules(userId)) {
+    if (!rule.enabled) continue;
+    const over = rule.kind === 'plan_repeat' && !(Date.parse(rule.ends_at) > now);
+    await moveOn(rule, over ? { enabled: false, paused_reason: 'ended' } : { next_run_at: await nextAfterPause(rule, now) });
+  }
+}
+
 module.exports = {
+  // For Taken care of (takingCare.js) and the pause.
+  readRules,
+  runDetails,
+  restartAfterPause,
+  eveningOf,
+  memberPrefs,
+  lastBy,
+  extendedTo,
+  validSlot,
+  KINDS,
+  NOTICE_AHEAD_MS,
   ruleToolDefinitions,
   runRuleTool,
   RULE_CARD_TOOLS,

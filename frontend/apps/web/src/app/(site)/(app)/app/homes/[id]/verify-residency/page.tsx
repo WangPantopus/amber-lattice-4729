@@ -15,8 +15,13 @@ import { openInfoRequest } from '@/components/homes/ClaimApprovalChecklist';
 import ClaimInfoRequestNote from '@/components/homes/ClaimInfoRequestNote';
 import { myClaimsQuery } from '@/lib/myHomes';
 import { toast } from '@/components/ui/toast-store';
+import { placeHomeQuery } from '@/components/archetypes/place';
 import { useMailAvailable, useVerifyOptions, invalidateVerifyOptions } from '@/components/place/fastVerify/useVerifyOptions';
-import { FAST_VERIFY_WORDS } from '@/components/place/fastVerify/fastVerifyWords';
+import { CONFIRM_WORDS, FAST_VERIFY_WORDS } from '@/components/place/fastVerify/fastVerifyWords';
+import { isVersion2 } from '@/components/place/fastVerify/version2';
+import ConfirmWays from '@/components/place/fastVerify/ConfirmWays';
+import PrivateAddress from '@/components/place/fastVerify/PrivateAddress';
+import { clearReadByPerson, readByPerson } from '@/components/place/fastVerify/readByPerson';
 
 type EvidenceType = 'utility_bill' | 'lease';
 
@@ -64,11 +69,15 @@ export default function VerifyResidencyPage() {
   const mailAvailable = useMailAvailable(homeId);
   const verifyOptions = useVerifyOptions(homeId).data;
   const [billOutcome, setBillOutcome] = useState<'review' | 'unreadable' | null>(null);
+  const [privateView, setPrivateView] = useState<'open' | 'back' | null>(null);
+  // Added from "Keeping your address private": today's reviewed upload, and nothing but a person reads it.
+  const [personOnly, setPersonOnly] = useState(false);
+  useEffect(() => { setPersonOnly(readByPerson(homeId)); }, [homeId]);
   // Once the Bill check has answered it stays on screen (the refreshed options then say the document is in review).
   const documentOption = verifyOptions?.options.find((o) => o.id === 'document');
-  const billMode = billOutcome !== null || (!existingClaimId && documentOption?.available === true
+  const billMode = !personOnly && (billOutcome !== null || (!existingClaimId && documentOption?.available === true
     // The server says whether the photo is read at once; older answers had no hint (a claim then meant yes).
-    && (documentOption.fast ?? verifyOptions?.level === 'added'));
+    && (documentOption.fast ?? verifyOptions?.level === 'added')));
 
   // What a Pantopus reviewer asked for on this claim (Request info), until a document answers it.
   const myClaims = useQuery({ ...myClaimsQuery(), ...(existingClaimId ? { staleTime: 0 } : {}) });
@@ -177,9 +186,11 @@ export default function VerifyResidencyPage() {
         uploadOperation.current = { file: pickedFile, type: selectedDoc, id: crypto.randomUUID() };
       }
       setUploading(true);
-      const uploaded = await api.upload.uploadOwnershipEvidence(homeId, claimId, pickedFile, selectedDoc, uploadOperation.current.id, uploadSession.scope.session_scope);
+      const uploaded = await api.upload.uploadOwnershipEvidence(homeId, claimId, pickedFile, selectedDoc, uploadOperation.current.id, uploadSession.scope.session_scope,
+        personOnly || readByPerson(homeId) ? { readBy: 'person' } : undefined);
       await uploadSession.assertCurrent();
       setUploading(false);
+      if (personOnly) clearReadByPerson();
 
       // The Bill check's answer: verified at once (B3), or a person reviews it as today.
       const read = billMode ? uploaded?.fast_check?.result : undefined;
@@ -214,7 +225,7 @@ export default function VerifyResidencyPage() {
       submitInFlight.current = false;
       setSubmitting(false);
     }
-  }, [homeId, existingClaimId, selectedDoc, pickedFile, uploadSession, router, returnQuery, billMode, queryClient]);
+  }, [homeId, existingClaimId, selectedDoc, pickedFile, uploadSession, router, returnQuery, billMode, personOnly, queryClient]);
 
   if (existingClaimId && !claimForNote && uploadSession.scope) {
     if (myClaims.isFetching) return <p className="p-6" role="status">Checking your claim…</p>;
@@ -226,8 +237,18 @@ export default function VerifyResidencyPage() {
   if (!uploadSession.scope) return <div className="p-6"><p role="status">{uploadSession.error || 'Verifying your current session…'}</p>
     {uploadSession.error && <button type="button" onClick={uploadSession.retry}>Retry</button>}</div>;
 
+  const back = returnQuery ? `/app/place${placeHomeQuery(homeId)}` : `/app/homes/${homeId}/dashboard`;
+  // VERIFY2: a bill that can't be read leaves the other ways, as after any check.
+  const ways = isVersion2(verifyOptions) && billOutcome ? (
+    <div>
+      <p className="mb-2 px-0.5 text-[11px] font-bold uppercase tracking-[0.08em] text-app-text-muted">{CONFIRM_WORDS.otherWays}</p>
+      <ConfirmWays homeId={homeId} options={verifyOptions} without="document" onOpen={(href) => router.push(href)} onPrivate={() => setPrivateView('open')} focusPrivate={privateView === 'back'} />
+    </div>
+  ) : null;
+  if (billMode && ways && privateView === 'open') {
+    return <div className="min-h-screen bg-app-surface-raised"><main className="max-w-xl mx-auto px-4 py-6"><PrivateAddress homeId={homeId} onAdd={() => { setPrivateView(null); setBillOutcome(null); setPersonOnly(true); }} onBack={() => setPrivateView('back')} /></main></div>;
+  }
   if (billMode) {
-    const back = returnQuery ? '/app/place' : `/app/homes/${homeId}/dashboard`;
     const fileInput = (
       <input ref={fileInputRef} type="file" accept={ACCEPT_TYPES} onChange={handleFileChange} className="hidden" />
     );
@@ -246,9 +267,9 @@ export default function VerifyResidencyPage() {
               <p role="status" className="rounded-2xl border border-app-border bg-app-surface p-5 text-[15px] leading-[22px]">
                 We couldn&apos;t read this clearly, so a person will review it. You can also verify another way.
               </p>
-              {mailAvailable && <Link href={`/app/homes/${homeId}/verify-postcard${returnQuery}`} className="w-full min-h-[52px] rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold flex items-center justify-center">
+              {ways ?? (mailAvailable && <Link href={`/app/homes/${homeId}/verify-postcard${returnQuery}`} className="w-full min-h-[52px] rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold flex items-center justify-center">
                 {FAST_VERIFY_WORDS.mailMeACode}
-              </Link>}
+              </Link>)}
               <Link href={`/app/homes/${homeId}/verify-residency/submitted${returnQuery}`} className="w-full min-h-[48px] rounded-xl text-primary-600 dark:text-primary-300 font-semibold flex items-center justify-center hover:bg-app-hover">
                 {FAST_VERIFY_WORDS.notNow}
               </Link>
@@ -304,6 +325,7 @@ export default function VerifyResidencyPage() {
                   Retake
                 </button>
               ) : null}
+              {billOutcome === 'unreadable' ? ways : null}
             </>
           )}
         </main>
@@ -315,7 +337,7 @@ export default function VerifyResidencyPage() {
     <div className="min-h-screen bg-app-surface-raised">
       <main className="max-w-xl mx-auto px-4 py-8">
         <Link
-          href={returnQuery ? '/app/place' : `/app/homes/${homeId}/dashboard`}
+          href={back}
           className="inline-flex items-center gap-1 text-sm text-app-text-secondary hover:text-app-text mb-6"
         >
           <ChevronLeft className="w-4 h-4" />

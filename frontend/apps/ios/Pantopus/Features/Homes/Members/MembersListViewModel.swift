@@ -38,6 +38,9 @@ public struct MemberActionTarget: Sendable, Equatable, Identifiable {
     /// "Yes, they live here": the viewer proved the address and this member's
     /// claim is stepping back for it (`claim_review.can_confirm`).
     public let canConfirmClaim: Bool
+    /// "Moved out?": the viewer proved the address and can tell Pantopus this
+    /// member left (`GET /:id/moved-out-reports` → `can_report`).
+    public let canReportMovedOut: Bool
 
     public var id: String {
         userId
@@ -49,7 +52,8 @@ public struct MemberActionTarget: Sendable, Equatable, Identifiable {
         currentRole: String?,
         assignableRoles: [HomeAssignableRole],
         canRemove: Bool,
-        canConfirmClaim: Bool = false
+        canConfirmClaim: Bool = false,
+        canReportMovedOut: Bool = false
     ) {
         self.userId = userId
         self.name = name
@@ -57,6 +61,7 @@ public struct MemberActionTarget: Sendable, Equatable, Identifiable {
         self.assignableRoles = assignableRoles
         self.canRemove = canRemove
         self.canConfirmClaim = canConfirmClaim
+        self.canReportMovedOut = canReportMovedOut
     }
 }
 
@@ -194,6 +199,17 @@ public final class MembersListViewModel: ListOfRowsDataSource {
     /// also covers the viewer's own leave. A refresh keeps it until a new answer arrives.
     public private(set) var memberListRefused = false
 
+    /// An open report that the viewer moved out. They keep their access while Pantopus looks into it.
+    public var movedOutAboutYou: MovedOutReportsDTO.AboutYou? {
+        isCurrent ? movedOut?.aboutYou : nil
+    }
+
+    /// True while the viewer's "I still live here" is being saved.
+    public private(set) var isAnsweringMovedOut = false
+
+    /// A short confirmation ("Thanks. Pantopus will look into it and tell you.").
+    public var toast: ToastMessage?
+
     // MARK: - Dependencies
 
     private let homeId: String
@@ -206,10 +222,14 @@ public final class MembersListViewModel: ListOfRowsDataSource {
     private let senderInvitations: (String, APIClient) async throws -> [PendingInviteDTO]
 
     private var occupants: [OccupantDTO] = []
+    /// The person each row is about, kept once read: a profile open beside the list stays while the list is read again.
+    @ObservationIgnored private var rowProfiles: [String: String] = [:]
     private var pendingInvites: [PendingInviteDTO] = []
     private var accessRequests: [HouseholdAccessRequestDTO] = []
     private var auditEntries: [HomeAuditEntryDTO] = []
     private var access: HomeAccessDTO?
+    /// "This person moved out": a report about the viewer, and the members they reported or could.
+    private var movedOut: MovedOutReportsDTO?
     private var loadedOnce = false
     private var fetchGeneration = 0
     private var isFetching = false
@@ -283,6 +303,11 @@ public final class MembersListViewModel: ListOfRowsDataSource {
         applyState()
     }
 
+    /// Whether this member is the person signed in.
+    func isSignedInPerson(_ userId: String) -> Bool {
+        currentUserId != nil && userId == currentUserId
+    }
+
     /// Opens a fresh reviewed command for another member or self leave.
     /// No membership write occurs until that protected review is confirmed.
     public func remove(userId: String) async {
@@ -308,6 +333,55 @@ public final class MembersListViewModel: ListOfRowsDataSource {
             actionError = (error as? APIError)?.errorDescription
                 ?? "Could not confirm this member"
         }
+    }
+
+    /// `POST /api/homes/:id/moved-out-reports` — tells Pantopus that a member moved out
+    /// (`backend/routes/homeOwnership.js:1770`). Nobody's access changes: the person is asked, and Pantopus decides.
+    public func reportMovedOut(userId: String) async {
+        guard isCurrent, loadedOnce, fetchError == nil, movedOut?.canReport.contains(userId) == true else { return }
+        actionError = nil
+        do {
+            let _: MovedOutReportResponse = try await api.request(HomeAdminEndpoints.reportMovedOut(homeId: homeId, userId: userId))
+            guard isCurrent else { return }
+            toast = ToastMessage(text: "Thanks. Pantopus will look into it and tell you.", kind: .success)
+            await loadMovedOut(fetchGeneration)
+        } catch {
+            actionError = (error as? APIError)?.errorDescription ?? "That wasn’t sent. Please try again."
+        }
+    }
+
+    /// "I still live here": the viewer answers the report about them. Pantopus reads it with the report.
+    public func answerStillHere() async {
+        guard let report = movedOutAboutYou, !report.answered, !isAnsweringMovedOut else { return }
+        isAnsweringMovedOut = true
+        actionError = nil
+        defer { isAnsweringMovedOut = false }
+        do {
+            let _: MovedOutAnswerResponse = try await api.request(
+                HomeAdminEndpoints.answerMovedOutReport(homeId: homeId, reportId: report.id)
+            )
+            guard isCurrent else { return }
+            toast = ToastMessage(text: "Thanks. Pantopus will see that you still live here.", kind: .success)
+            await loadMovedOut(fetchGeneration)
+        } catch {
+            actionError = (error as? APIError)?.errorDescription ?? "Your answer wasn’t saved. Please try again."
+        }
+    }
+
+    /// The question before a report is sent (the web Members page's words).
+    static func movedOutPrompt(name: String) -> (title: String, message: String) {
+        guard name != unnamedMember else {
+            return (
+                "Did this member move out?",
+                "We’ll tell Pantopus that they don’t live here any more. They keep access until Pantopus decides, "
+                    + "and are asked whether they still live here. They aren’t told who said so."
+            )
+        }
+        return (
+            "Did \(name) move out?",
+            "We’ll tell Pantopus that \(name) doesn’t live here any more. \(name) keeps access until Pantopus decides, "
+                + "and is asked whether they still live here. They aren’t told who said so."
+        )
     }
 
     /// Withdrawal is an explicit invitation command. It never removes membership.
@@ -418,6 +492,7 @@ public final class MembersListViewModel: ListOfRowsDataSource {
         invitationsConfirmed = false
         accessRequests = []
         auditEntries = []
+        movedOut = nil
         fetchError = nil
         pendingEvent = nil
         state = .loading
@@ -455,6 +530,12 @@ public final class MembersListViewModel: ListOfRowsDataSource {
             invitationsConfirmed = canManage
             accessRequests = requests
             auditEntries = audit
+            for occupant in occupants {
+                rowProfiles[occupant.userId] = occupant.userId
+            }
+            for request in requests {
+                rowProfiles[request.id] = request.requesterUserId
+            }
             loadedOnce = true
             fetchError = nil
             memberListRefused = false
@@ -462,6 +543,9 @@ public final class MembersListViewModel: ListOfRowsDataSource {
                 selectedTab = MembersTab.members
             }
             applyState()
+            // Shown after the roster, so it never holds the members back. Nobody can report an owner, and an owner
+            // removes a member instead.
+            if accessResult?.isOwner != true { await loadMovedOut(generation) }
         } catch {
             guard generation == fetchGeneration, !Task.isCancelled else { return }
             guard isCurrent else { retire()
@@ -482,6 +566,14 @@ public final class MembersListViewModel: ListOfRowsDataSource {
             }
             applyState()
         }
+    }
+
+    /// Best-effort: without an answer the screen shows neither the notice nor "Moved out?".
+    private func loadMovedOut(_ generation: Int) async {
+        let reports = try? await api.request(HomeAdminEndpoints.movedOutReports(homeId: homeId), as: MovedOutReportsDTO.self)
+        guard generation == fetchGeneration, isCurrent, !Task.isCancelled, loadedOnce, let reports else { return }
+        movedOut = reports
+        applyState()
     }
 
     /// Best-effort queues return values without publishing into another fetch.
@@ -617,7 +709,7 @@ public final class MembersListViewModel: ListOfRowsDataSource {
     ///    command enforce current permission, target membership and
     ///    ownership/transfer restrictions.
     public func actionTarget(for occ: OccupantDTO, name: String) -> MemberActionTarget {
-        let isSelf = currentUserId != nil && occ.userId == currentUserId
+        let isSelf = isSignedInPerson(occ.userId)
         let assignable = canManageMembers
             ? HomeRoleAssignment.assignableRoles(
                 actorRole: access?.roleBase,
@@ -645,7 +737,8 @@ public final class MembersListViewModel: ListOfRowsDataSource {
             currentRole: occ.role,
             assignableRoles: assignable,
             canRemove: canRemove,
-            canConfirmClaim: claimReview?.canConfirm == true
+            canConfirmClaim: claimReview?.canConfirm == true,
+            canReportMovedOut: isCurrent && !isSelf && movedOut?.canReport.contains(occ.userId) == true
         )
     }
 
@@ -659,10 +752,11 @@ public final class MembersListViewModel: ListOfRowsDataSource {
             background: palette.background,
             foreground: palette.foreground
         )
-        let claimNote = Self.claimNote(for: occ.claimReview)
-        let bodyText = claimNote ?? joinedText(for: occ)
+        let reported = movedOut?.reported.contains(occ.userId) == true
+        let notes = [Self.claimNote(for: occ.claimReview), reported ? Self.movedOutNote : nil].compactMap { $0 }
+        let bodyText = notes.isEmpty ? joinedText(for: occ) : notes.joined(separator: " ")
         let target = actionTarget(for: occ, name: name)
-        let hasActions = !target.assignableRoles.isEmpty || target.canRemove || target.canConfirmClaim
+        let hasActions = !target.assignableRoles.isEmpty || target.canRemove || target.canConfirmClaim || target.canReportMovedOut
         return RowModel(
             id: occ.userId,
             title: name,
@@ -686,9 +780,15 @@ public final class MembersListViewModel: ListOfRowsDataSource {
                 : nil,
             body: bodyText,
             subtitleIcon: role.icon,
-            bodyIcon: claimNote != nil ? .shieldAlert : (bodyText == nil ? nil : .clock),
+            bodyIcon: notes.isEmpty ? (bodyText == nil ? nil : .clock) : .shieldAlert,
             inlineChip: RowChip(text: role.label, icon: role.icon, tint: chipTint)
         )
+    }
+
+    /// The person whose profile a row opens (a member, a guest, someone asking to join); nil for an invitation or an entry
+    /// of the log.
+    func profile(ofRow id: String) -> String? {
+        rowProfiles[id]
     }
 
     /// A row's tap: that person's profile.
@@ -697,6 +797,9 @@ public final class MembersListViewModel: ListOfRowsDataSource {
             Task { @MainActor in self?.pendingEvent = .openProfile(userId: userId) }
         }
     }
+
+    /// The line on the row of a member the viewer reported, while Pantopus looks into it (the web's words).
+    static let movedOutNote = "You said they moved out. Pantopus is looking into it."
 
     /// The line a viewer who proved the address sees on a claim member's row
     /// (same copy as the web Members page).
@@ -855,8 +958,11 @@ public final class MembersListViewModel: ListOfRowsDataSource {
     static func displayName(for occ: OccupantDTO) -> String {
         if let name = occ.displayName?.nilIfEmpty, !MadeUpUsername.isMadeUp(name) { return name }
         // A made-up username (user_…) is never shown as the member's name.
-        return MadeUpUsername.handle(occ.username) ?? "Household member"
+        return MadeUpUsername.handle(occ.username) ?? unnamedMember
     }
+
+    /// What a member without a name of their own is called.
+    static let unnamedMember = "Household member"
 
     static func avatarURL(_ raw: String?) -> URL? {
         guard let raw, !raw.isEmpty else { return nil }

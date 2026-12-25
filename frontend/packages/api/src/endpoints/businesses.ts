@@ -280,6 +280,10 @@ export interface BusinessDashboardResponse {
   commerce_settings?: CommerceSettings | null;
   /** New orders waiting for an answer (orders.manage). */
   pending_orders_count?: number;
+  /** Tables asked for and not answered yet; absent when there are none, or this person may not answer them. */
+  table_requests?: { count: number; line: string; request_id: string | null } | null;
+  /** Customers who ask for their money back and wait; absent when there are none, or this person may not refund. */
+  refund_asks?: { count: number; line: string; order_id: string | null } | null;
   pos_connections_summary?: PosConnectionSummary[];
 }
 
@@ -463,7 +467,8 @@ export async function updateLocation(businessId: string, locationId: string, dat
   return patch(`/api/businesses/${businessId}/locations/${locationId}`, data);
 }
 
-export async function deleteLocation(businessId: string, locationId: string): Promise<{ message: string }> {
+/** `items_sold_nowhere`: how many items were sold only there. Absent from an older server. */
+export async function deleteLocation(businessId: string, locationId: string): Promise<{ message: string; items_sold_nowhere?: number }> {
   return del(`/api/businesses/${businessId}/locations/${locationId}`);
 }
 
@@ -650,13 +655,15 @@ export async function changeCatalogItems(businessId: string, itemIds: string[], 
   price_percent?: number;
   /** 1 (the cent), 5, 10, 25, 50 or 100 (the dollar). */
   price_round_cents?: number;
+  /** Where they are sold; empty is every location. */
+  available_at_location_ids?: string[];
 }): Promise<{ updated: number; prices_kept: number }> {
   return post(`/api/businesses/${businessId}/catalog/items/bulk`, { item_ids: itemIds, ...changes });
 }
 
-/** More of a public catalog too long for its page (the page carries the first 300 and `catalog_total`), 100 at a time. */
-export async function getPublicCatalogItems(username: string, offset: number): Promise<{ items: PublicCatalogItem[]; total: number }> {
-  return get(`/api/b/${encodeURIComponent(username)}/catalog/items`, { offset });
+/** More of a public catalog too long for its page (the page carries the first 300 and `catalog_total`), 100 at a time; or, with `ids`, only those items. */
+export async function getPublicCatalogItems(username: string, offset: number, ids?: string[]): Promise<{ items: PublicCatalogItem[]; total: number }> {
+  return get(`/api/b/${encodeURIComponent(username)}/catalog/items`, ids ? { ids: ids.join(',') } : { offset });
 }
 
 export async function updateCatalogItem(businessId: string, itemId: string, data: Partial<{
@@ -793,6 +800,8 @@ export interface PublicCatalogItem extends CatalogItem {
   category_name?: string | null;
   /** Three or fewer are left. */
   low_stock?: boolean;
+  /** The locations it is sold at; null (or absent, from an older server) is all of them. */
+  sold_at_location_ids?: string[] | null;
 }
 
 /** The business's booking page, while customers can book it (business-discovery-map CONTRACT §11). */

@@ -30,22 +30,12 @@ public struct StartSupportTrainWizardView: View {
     public var body: some View {
         ScrollViewReader { proxy in
             WizardShell(model: viewModel, identity: .warm) {
-                if WideLayout.isPad {
-                    // An iPad window: the step's form beside the train's page as helpers will see it, filled in
-                    // live; a narrow window keeps the phone's one column.
-                    StartTrainWideStep(showsPreview: viewModel.step != .success) {
-                        stepBody
-                        launchErrorBanner
-                    } preview: {
-                        StartTrainPreviewPanel(viewModel: viewModel)
-                    }
-                } else {
-                    stepBody
-                    launchErrorBanner
-                }
+                stepBody
+                launchErrorBanner
             }
-            // On an iPad window wide enough for the form and the preview, the wizard takes the window's whole width.
-            .wideColumnsScreen()
+            // On a big screen wide enough, the train's page as helpers will see it, filled in live beside the step; and
+            // beside "Train launched", the page that opened.
+            .livePreview { StartTrainPreviewPanel(viewModel: viewModel) }
             // The error sits under the review's last section. Bring it into view and read it
             // out, so a failed launch doesn't look like nothing happened.
             .onChange(of: viewModel.launchError) { _, error in
@@ -219,10 +209,12 @@ private struct StartSupportTrainWhoAndWhyStep: View {
             Text("Couldn't search right now.")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.Color.appTextMuted)
-            Button("Try again") { viewModel.retryBeneficiarySearch() }
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.Color.primaryInk)
-                .accessibilityIdentifier("startSupportTrainRecipientSearchRetry")
+            Button { viewModel.retryBeneficiarySearch() } label: {
+                Text("Try again").pointerHighlight(outset: Spacing.s2).mailTapReach(horizontal: Spacing.s2, vertical: Spacing.s3)
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(Theme.Color.primaryInk)
+            .accessibilityIdentifier("startSupportTrainRecipientSearchRetry")
         }
     }
 
@@ -234,6 +226,7 @@ private struct StartSupportTrainWhoAndWhyStep: View {
                 get: { viewModel.beneficiaryQuery },
                 set: { viewModel.updateBeneficiaryQuery($0) }
             ))
+            .autocorrectionDisabled()
             .font(Theme.Font.small)
             .focused($isQueryFocused)
             .accessibilityLabel("Recipient")
@@ -278,6 +271,7 @@ private struct StartSupportTrainWhoAndWhyStep: View {
                     .padding(.horizontal, Spacing.s3)
                     .padding(.vertical, 10)
                     .contentShape(Rectangle())
+                    .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("startSupportTrainResult_\(recipient.userId)")
@@ -475,6 +469,8 @@ private struct StartSupportTrainWhatAndWhenStep: View {
                             .background(isOn ? Theme.Color.primarySolid : Theme.Color.appSurface)
                             .overlay(Circle().stroke(isOn ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1))
                             .clipShape(Circle())
+                            .pointerLift(cornerRadius: Radii.pill)
+                            .mailTapReach(horizontal: Spacing.s1, vertical: Spacing.s1)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Self.weekdayNames[day])
@@ -579,32 +575,33 @@ private struct StartSupportTrainWhatAndWhenStep: View {
 
     private var slotDurationSection: some View {
         LabeledField("SLOT LENGTH") {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Spacing.s2) {
-                    ForEach(StartSupportTrainSlotDuration.allCases) { option in
-                        let isActive = viewModel.slotDuration == option
-                        Button {
-                            viewModel.selectSlotDuration(option)
-                        } label: {
-                            Text(option.title)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(
-                                    isActive ? Theme.Color.appTextInverse : Theme.Color.appTextStrong
+            // All in sight on a big screen, on more lines where they need them; a phone's row scrolls sideways.
+            BizChipRow(spacing: WideLayout.isBigScreen ? Spacing.s3 : Spacing.s2) {
+                ForEach(StartSupportTrainSlotDuration.allCases) { option in
+                    let isActive = viewModel.slotDuration == option
+                    Button {
+                        viewModel.selectSlotDuration(option)
+                    } label: {
+                        Text(option.title)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(
+                                isActive ? Theme.Color.appTextInverse : Theme.Color.appTextStrong
+                            )
+                            .padding(.horizontal, Spacing.s3)
+                            .frame(height: 32)
+                            .background(isActive ? Theme.Color.primarySolid : Theme.Color.appSurface)
+                            .overlay(
+                                Capsule().stroke(
+                                    isActive ? Theme.Color.primary600 : Theme.Color.appBorder,
+                                    lineWidth: 1
                                 )
-                                .padding(.horizontal, Spacing.s3)
-                                .frame(height: 32)
-                                .background(isActive ? Theme.Color.primarySolid : Theme.Color.appSurface)
-                                .overlay(
-                                    Capsule().stroke(
-                                        isActive ? Theme.Color.primary600 : Theme.Color.appBorder,
-                                        lineWidth: 1
-                                    )
-                                )
-                                .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("startSupportTrainSlotDuration_\(option.rawValue)")
+                            )
+                            .clipShape(Capsule())
+                            .pointerLift(cornerRadius: Radii.pill)
+                            .mailTapReach(vertical: 6)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("startSupportTrainSlotDuration_\(option.rawValue)")
                 }
             }
         }
@@ -857,6 +854,7 @@ private struct StartSupportTrainReviewStep: View {
                     )
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("startSupportTrainVisibility_\(option.rawValue)")

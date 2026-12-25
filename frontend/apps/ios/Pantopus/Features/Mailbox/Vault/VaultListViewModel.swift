@@ -40,17 +40,26 @@ public final class VaultListViewModel: ListOfRowsDataSource {
 
     /// RN's `DRAWER_TABS` (`src/app/mailbox/vault.tsx:12`) — the vault is
     /// drawer-scoped and the strip switches which drawer's folders load.
-    public let tabs: [ListOfRowsTab] = [
+    static let drawerTabs: [ListOfRowsTab] = [
         ListOfRowsTab(id: "personal", label: "Me"),
         ListOfRowsTab(id: "home", label: "Home"),
         ListOfRowsTab(id: "business", label: "Business")
     ]
+
+    /// Over the rows, except where the folders have their own column: there they sit over the folders they switch.
+    public var tabs: [ListOfRowsTab] {
+        showsFolders ? [] : Self.drawerTabs
+    }
 
     public var selectedTab: String = "personal" {
         didSet {
             guard oldValue != selectedTab else { return }
             allRows = []
             folderRowsLoaded = false
+            folders = []
+            folderTotals = [:]
+            openFolderId = nil
+            folderPageError = nil
             // Search results cover every drawer, so they stay on screen while
             // the new drawer's folders load behind them.
             if !showsSearchResults { phase = .loading }
@@ -86,6 +95,7 @@ public final class VaultListViewModel: ListOfRowsDataSource {
                 hasMore: false
             )
         case let .loaded(rows, total):
+            if let folder = openFolder, let state = folderState(folder, rows: rows) { return state }
             // Saved items that a short query filters out are "no matches",
             // not an empty vault.
             if rows.isEmpty, total > 0 { return .empty(Self.noMatchesContent) }
@@ -165,6 +175,41 @@ public final class VaultListViewModel: ListOfRowsDataSource {
     private(set) var folders: [VaultFolderDTO] = []
     public var query: String = ""
 
+    /// The folders have their own column beside the saved items (`VaultListView`, on a big screen). A picked folder
+    /// narrows the list only then: without the column the list is every folder's, as on a phone.
+    var showsFolders = false {
+        didSet {
+            guard oldValue != showsFolders else { return }
+            recomputeFromCache()
+        }
+    }
+
+    /// The folder picked in that column; nil for everything saved.
+    private var openFolderId: String?
+    /// The drawer's folders are being read.
+    private(set) var isLoadingFolders = false
+    /// Counts the reads of the folders as they start, so one that ends late doesn't end the loading of a newer one.
+    private var startedReads = 0
+    /// Counts the picks in that column that make the list anew: it opens at its top, whatever the last one was scrolled
+    /// to, and with an empty search field (the field keeps its own text).
+    private(set) var listResets = 0
+    /// How many items each folder holds, as its last page said.
+    private var folderTotals: [String: Int] = [:]
+    /// The folder whose next page is being read.
+    private var pagingFolderId: String?
+    /// Why the picked folder's next page failed.
+    private var folderPageError: String?
+    /// Shown under that folder's items only, not under a search's matches or the list of every folder.
+    public var loadMoreError: String? {
+        guard case .loaded = phase, openFolder != nil, query.isEmpty else { return nil }
+        return folderPageError
+    }
+
+    /// Counts the reads of the folders, so a page asked for before one isn't added after it.
+    private var folderReads = 0
+    /// The person's Homes, to name their cabinets when there are several.
+    private var homes: [DrawerListResponse.MailboxHome] = []
+
     private let api: APIClient
     private let onOpenItem: (String) -> Void
     private let onAddTapped: () -> Void
@@ -215,10 +260,40 @@ public final class VaultListViewModel: ListOfRowsDataSource {
             await performSearch()
             return
         }
-        await fetch()
+        guard showsFolders else { return await fetch() }
+        // Picking a folder makes the list anew, which would stop a read that belongs to the old one's pull to refresh.
+        await Task { await fetch() }.value
     }
 
-    public func loadMoreIfNeeded() async {} // Pagination handled per folder; not yet exposed in UI.
+    /// The next page of the picked folder. The list of every folder shows each one's latest items only.
+    public func loadMoreIfNeeded() async {
+        guard case .loaded = phase, let folder = openFolder, hasMore(in: folder), pagingFolderId != folder.id else { return }
+        let read = folderReads
+        pagingFolderId = folder.id
+        folderPageError = nil
+        do {
+            let page: VaultFolderItemsResponse = try await api.request(
+                MailboxVaultEndpoints.folderItems(folderId: folder.id, limit: Self.pageSize, offset: rows(in: folder).count)
+            )
+            if pagingFolderId == folder.id { pagingFolderId = nil }
+            // The folders were read again meanwhile: this page may not follow what is listed now.
+            guard read == folderReads, folders.contains(folder) else { return await loadMoreIfNeeded() }
+            let listed = Set(allRows.map(\.id))
+            let new = page.items.filter { !listed.contains($0.id) }
+            allRows = Self.newestFirst(allRows + new.map { VaultListRow(id: $0.id, item: $0, folder: folder) })
+            // An empty page ends the folder, whatever its count says.
+            folderTotals[folder.id] = page.items.isEmpty ? rows(in: folder).count : page.total
+            recomputeFromCache()
+        } catch {
+            if pagingFolderId == folder.id { pagingFolderId = nil }
+            guard read == folderReads, openFolder == folder else { return }
+            folderPageError = (error as? APIError)?.errorDescription ?? "Couldn't load more from this folder."
+        }
+    }
+
+    public func retryLoadMore() async {
+        await loadMoreIfNeeded()
+    }
 
     /// `true` once the trimmed query clears RN's two-character threshold —
     /// the point at which the vault stops filtering the fetched folder rows
@@ -241,7 +316,7 @@ public final class VaultListViewModel: ListOfRowsDataSource {
             // server results (or a failed search) and re-apply the local
             // filter. A folder read still loading or failed stays as it is.
             if folderRowsLoaded {
-                phase = .loaded(rows: Self.filter(rows: allRows, query: query), total: allRows.count)
+                phase = .loaded(rows: listedRows, total: allRows.count)
             }
             return
         }
@@ -286,19 +361,31 @@ public final class VaultListViewModel: ListOfRowsDataSource {
         self.folders = folders
         allRows = Self.flatten(folders: folders, itemsByFolder: itemsByFolder)
         folderRowsLoaded = true
+        folderReads += 1
+        if !folders.contains(where: { $0.id == openFolderId }) { openFolderId = nil }
         // Server results for the current query stay until the search ends.
         if showsSearchResults { return }
-        let filtered = Self.filter(rows: allRows, query: query)
-        phase = .loaded(rows: filtered, total: allRows.count)
+        phase = .loaded(rows: listedRows, total: allRows.count)
     }
 
     // MARK: - Helpers
 
+    /// Items read at a time from a folder.
+    private static let pageSize = 20
+
     private func fetch() async {
+        let drawer = drawer
+        startedReads += 1
+        let read = startedReads
+        isLoadingFolders = true
+        // However this read ends, stopped halfway included.
+        defer { if read == startedReads { isLoadingFolders = false } }
         do {
             let folderResp: VaultFoldersResponse = try await api.request(
                 MailboxVaultEndpoints.folders(drawer: drawer)
             )
+            // Another drawer was picked meanwhile: its own read fills the list and the folders.
+            guard drawer == self.drawer else { return }
             let folders = folderResp.folders
             self.folders = folders
 
@@ -306,9 +393,10 @@ public final class VaultListViewModel: ListOfRowsDataSource {
             // results. The design's "Recent" pane shows the freshest
             // items across folders; client-side aggregation keeps the
             // request count modest for the common case.
-            let perFolderLimit = 20
+            let perFolderLimit = Self.pageSize
             var itemsByFolder: [String: [VaultMailItemDTO]] = [:]
-            await withTaskGroup(of: (String, [VaultMailItemDTO]).self) { group in
+            var totals: [String: Int] = [:]
+            await withTaskGroup(of: (String, VaultFolderItemsResponse?).self) { group in
                 for folder in folders {
                     group.addTask { [api, folder] in
                         do {
@@ -318,18 +406,24 @@ public final class VaultListViewModel: ListOfRowsDataSource {
                                     limit: perFolderLimit
                                 )
                             )
-                            return (folder.id, resp.items)
+                            return (folder.id, resp)
                         } catch {
-                            return (folder.id, [])
+                            return (folder.id, nil)
                         }
                     }
                 }
-                for await (folderId, items) in group {
-                    itemsByFolder[folderId] = items
+                for await (folderId, page) in group {
+                    itemsByFolder[folderId] = page?.items ?? []
+                    totals[folderId] = page?.total
                 }
             }
+            // Stopped halfway (the list was made anew or left): the next `load()` reads it all.
+            guard drawer == self.drawer, !Task.isCancelled else { return }
+            folderTotals = totals
+            folderPageError = nil
             ingest(folders: folders, itemsByFolder: itemsByFolder)
         } catch {
+            guard drawer == self.drawer, !Task.isCancelled else { return }
             if showsSearchResults { return }
             phase = .error(
                 message: (error as? APIError)?.errorDescription
@@ -340,8 +434,7 @@ public final class VaultListViewModel: ListOfRowsDataSource {
 
     private func recomputeFromCache() {
         guard case .loaded = phase else { return }
-        let filtered = Self.filter(rows: allRows, query: query)
-        phase = .loaded(rows: filtered, total: allRows.count)
+        phase = .loaded(rows: listedRows, total: allRows.count)
     }
 
     static func flatten(
@@ -358,30 +451,26 @@ public final class VaultListViewModel: ListOfRowsDataSource {
                 )
             }
         }
-        return allRows.sorted { lhs, rhs -> Bool in
+        return newestFirst(allRows)
+    }
+
+    private static func newestFirst(_ rows: [VaultListRow]) -> [VaultListRow] {
+        rows.sorted { lhs, rhs -> Bool in
             (lhs.item.createdAt ?? "") > (rhs.item.createdAt ?? "")
         }
     }
 
     static func filter(rows: [VaultListRow], query: String) -> [VaultListRow] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return rows }
-        let needle = trimmed.lowercased()
-        return rows.filter { row in
-            let haystack = [
-                row.title,
-                row.subtitle,
-                row.folder?.label
-            ].compactMap { $0 }.joined(separator: " ").lowercased()
-            return haystack.contains(needle)
-        }
+        let words = SearchWords(query)
+        return rows.filter { words.match($0.title, $0.subtitle, $0.folder?.label) }
     }
 
     private func row(for vaultRow: VaultListRow) -> RowModel {
         let mailType = MailboxVaultMailType.fromRaw(vaultRow.item.mailType ?? vaultRow.item.type)
         let typeIcon = mailType.icon
         let typeTint = mailType.accent
-        let folderChip: RowChip? = vaultRow.folder.map { folder in
+        // Under its folder's own name the chip would only repeat it.
+        let folderChip: RowChip? = openFolder != nil ? nil : vaultRow.folder.map { folder in
             RowChip(
                 text: folder.label,
                 icon: MailboxVaultFolderIcon.fromRaw(folder.icon).icon,
@@ -436,6 +525,86 @@ public final class VaultListViewModel: ListOfRowsDataSource {
             onTap: { @Sendable in Task { @MainActor in self.onOpenItem(itemId) } },
             chips: chips.isEmpty ? nil : chips
         )
+    }
+}
+
+// MARK: - Folders beside the saved items (big screens)
+
+extension VaultListViewModel {
+    /// The picked folder, while the folders show beside the list.
+    var openFolder: VaultFolderDTO? {
+        showsFolders ? folders.first { $0.id == openFolderId } : nil
+    }
+
+    /// The folder column's picked row: nil is "All saved mail". None is while a search lists every drawer's matches.
+    func isListed(_ folder: VaultFolderDTO?) -> Bool {
+        !isSearching && openFolder?.id == folder?.id
+    }
+
+    /// The folders as the Mail tab's Vault groups them: one cabinet, or one per Home, named when there are several.
+    var cabinets: [MailVaultCabinet] {
+        MailVaultCabinet.cabinets(of: folders, homeMail: selectedTab == "home", homes: homes)
+    }
+
+    var needsHomeNames: Bool {
+        cabinets.count > 1 && homes.isEmpty
+    }
+
+    /// Reads the Homes' names; without them each cabinet says "Your home".
+    func loadHomeNames() async {
+        guard needsHomeNames,
+              let response: DrawerListResponse = try? await api.request(MailboxV2Endpoints.drawers()) else { return }
+        homes = response.homes
+    }
+
+    /// Lists one folder's items, or everything saved (nil). It ends a search, whose matches come from every drawer.
+    func openFolder(_ folder: VaultFolderDTO?) {
+        openFolderId = folder?.id
+        folderPageError = nil
+        let endsSearch = !query.isEmpty
+        if endsSearch {
+            searchTask?.cancel()
+            query = ""
+        }
+        // While the first rows are still being read, the list on screen is the one reading them.
+        if endsSearch || folderRowsLoaded { listResets += 1 }
+        guard folderRowsLoaded else {
+            // Still being read, or that failed behind a search's matches.
+            phase = .loading
+            if !isLoadingFolders { Task { await fetch() } }
+            return
+        }
+        phase = .loaded(rows: listedRows, total: allRows.count)
+        // A folder whose first page failed with the others has nothing to scroll to its end.
+        if let folder, rows(in: folder).isEmpty { Task { await loadMoreIfNeeded() } }
+    }
+
+    /// The rows the list shows: the picked folder's or every folder's, narrowed by a short query.
+    private var listedRows: [VaultListRow] {
+        Self.filter(rows: openFolder.map(rows(in:)) ?? allRows, query: query)
+    }
+
+    private func rows(in folder: VaultFolderDTO) -> [VaultListRow] {
+        allRows.filter { $0.folder?.id == folder.id }
+    }
+
+    private func hasMore(in folder: VaultFolderDTO) -> Bool {
+        rows(in: folder).count < folderTotals[folder.id] ?? folder.itemCount ?? 0
+    }
+
+    /// The list of one folder; nil where a short query leaves none of its items (the shared "no matches").
+    private func folderState(_ folder: VaultFolderDTO, rows: [VaultListRow]) -> ListOfRowsState? {
+        let hasMore = query.isEmpty && hasMore(in: folder)
+        if rows.isEmpty, !hasMore {
+            guard query.isEmpty else { return nil }
+            return .empty(ListOfRowsState.EmptyContent(
+                icon: .archive,
+                headline: "Nothing in this folder yet",
+                subcopy: "Save a piece of mail to \(folder.label) and it waits here."
+            ))
+        }
+        let section = RowSection(id: "vaultFolder_\(folder.id)", header: folder.label, rows: rows.map(row(for:)))
+        return .loaded(sections: rows.isEmpty ? [] : [section], hasMore: hasMore)
     }
 }
 

@@ -205,13 +205,17 @@ async function verify({ homeId, user, phone, code, firstName, lastName }) {
     void fastCheck.countTry(KIND, 'error', ['records_failed']);
     throw new FastCheckError('PHONE_CHECK_UNAVAILABLE');
   }
-  const { pass, reason } = holder.lastName ? provider.matchResult(identity) : { pass: false, reason: 'no_name' };
+  // eslint-disable-next-line global-require
+  const verifyV2 = require('../homeVerifyV2');
+  const v2 = await verifyV2.isOn(user);
+  const { pass, reason } = holder.lastName ? provider.matchResult(identity, { eitherSpelling: v2 }) : { pass: false, reason: 'no_name' };
   givenNames.delete(`${user.id}:${ref}`);
   if (!pass) {
     void fastCheck.countTry(KIND, 'miss', [reason]);
     return { result: 'no_match', level: await level(), tries_left: triesLeft };
   }
-  await fastCheck.markFastCheck({ occupancyId: occupancy.id, kind: KIND, refHash: hash });
+  if (v2) await verifyV2.passed({ occupancy, kind: KIND, refHash: hash });
+  else await fastCheck.markFastCheck({ occupancyId: occupancy.id, kind: KIND, refHash: hash });
   void fastCheck.countTry(KIND, 'pass', []);
   logger.info('fast_check.phone_verified', { home_id: homeId });
   return { result: 'verified', level: await level(), tries_left: triesLeft };

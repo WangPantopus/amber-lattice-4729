@@ -2,95 +2,13 @@
 //  ProfilePageModel.swift
 //  Pantopus
 //
-//  Reads the profile with sources (CONTRACT.md v1) beside today's profile read, so the page's first call is no
-//  slower than today's (SPEC 4.13). Anything but a page (the server's switch off, an older server, an error) leaves
-//  the profile screen exactly as it is today: the app never draws half of the new page.
+//  Reads the profile with sources (CONTRACT.md v1) beside today's profile read (SPEC 4.13). Anything but a page (the
+//  server's switch off, an older server, an error) leaves the profile screen as it is today, never half of the new page.
 //
 
 import Foundation
 import Logging
 import Observation
-
-/// The page, ready to draw.
-struct ProfileSourcesContent: Equatable {
-    let page: ProfilePageDTO
-    let rings: ProfileRings?
-    /// Tabs with something the app knows how to draw, in the server's order.
-    let tabs: [ProfileSourcesTab]
-
-    var header: ProfilePageHeaderDTO {
-        page.header
-    }
-
-    var isOwner: Bool {
-        page.view == "owner"
-    }
-
-    init(page: ProfilePageDTO) {
-        self.page = page
-        let raw = page.header.rings
-        rings = ProfileRings(from: raw.from, now: raw.now, lanes: [.home: raw.home, .work: raw.work, .others: raw.others])
-        let owner = page.view == "owner"
-        let firstName = page.header.firstName
-        var shown: [ProfileSourcesTab] = page.tabs.compactMap { tab in
-            // The owner's Work stays even when empty: it is where "Add a piece" and the offered jobs are (SPEC 2A).
-            guard let key = ProfileSourcesTab.Key(rawValue: tab.key), !tab.blocks.isEmpty || (owner && key == .work) else {
-                return nil
-            }
-            let blocks = owner && key == .person ? Self.withOwnShelfAndDoors(tab.blocks, firstName: firstName) : tab.blocks
-            return ProfileSourcesTab(key: key, title: tab.title, blocks: blocks)
-        }
-        // The server leaves out a Work with nothing in it. Your own page keeps the tab, as the web and Android do, or
-        // someone new would have nowhere to add their first piece.
-        if owner, !shown.isEmpty, !shown.contains(where: { $0.key == .work }) {
-            shown.insert(ProfileSourcesTab(key: .work, title: "Work", blocks: []), at: 1)
-        }
-        tabs = shown
-    }
-
-    /// The tab a link names, when it was sent.
-    func tab(_ key: ProfileSourcesTab.Key) -> ProfileSourcesTab? {
-        tabs.first { $0.key == key }
-    }
-
-    /// Whose a piece is when it is another person's on this page ("With Maria Kovács").
-    func with(pieceId id: String) -> ProfilePieceWithDTO? {
-        for tab in tabs {
-            for block in tab.blocks {
-                if case let .pieces(group) = block.content, let piece = group.pieces.first(where: { $0.id == id }), piece.with != nil {
-                    return piece.with
-                }
-            }
-        }
-        return nil
-    }
-
-    /// The piece's ink, wherever this page lists it (for the dots on the work rings).
-    func pieceInk(_ id: String) -> ProfileInk? {
-        for tab in tabs {
-            for block in tab.blocks {
-                if case let .pieces(group) = block.content, let piece = group.pieces.first(where: { $0.id == id }) {
-                    return ProfileInk(serverValue: piece.line.ink)
-                }
-            }
-        }
-        return nil
-    }
-}
-
-struct ProfileSourcesTab: Equatable, Identifiable {
-    enum Key: String {
-        case person, work, record
-    }
-
-    let key: Key
-    let title: String
-    let blocks: [ProfilePageBlockDTO]
-
-    var id: Key {
-        key
-    }
-}
 
 @Observable
 @MainActor
@@ -107,13 +25,14 @@ final class ProfilePageModel {
     var selectedTab: ProfileSourcesTab.Key = .person
     /// The month opened on the Record chart, and what the server sent for it.
     var openedMonth: ProfileRingMonth?
+    /// The chart has the month beside it on the page (two columns), so no card opens for it.
+    var monthIsBesideChart = false
     private(set) var monthLines: ProfileMonthDTO?
     private(set) var monthLoading = false
     /// The piece opened from Work.
     private(set) var openedPiece: ProfilePieceReadDTO?
     var openingPieceId: String?
-    /// The owner's pieces with the jobs and plans offered (`GET /me/pieces`); nil for anyone else, or on a server
-    /// without it (the owner then keeps phase 1's "Add or remove pieces").
+    /// The owner's pieces with the jobs and plans offered (`GET /me/pieces`); nil for anyone else, or an older server.
     private(set) var ownerPieces: ProfileMyPiecesDTO?
     /// "Asked of you" on your own Work (P2.5); nil for anyone else or while the server's ties are off.
     private(set) var asks: [ProfileAskDTO]?
@@ -137,6 +56,8 @@ final class ProfilePageModel {
     /// The handshake (board 18), open over a page; your own handshakes, from "Met in person".
     private(set) var handshake: ProfileHandshakeModel?
     var handshakesOpen = false
+    /// What a tap on the top opened: the picture there, or setting up your own.
+    let cover = ProfileCoverOpening()
     /// Ask the record (board 16), open over someone else's page. Closing it forgets the questions.
     private(set) var ask: ProfileAskModel?
     @ObservationIgnored private var piecesObserver: ProfileObserverToken?
@@ -197,11 +118,11 @@ final class ProfilePageModel {
             if previewAs == nil, let tab = ProfileOpenTab.take(for: [identifier, page.header.userId, page.header.username]),
                content.tabs.contains(where: { $0.key == tab }) {
                 selectedTab = tab
-                // The first tab starts at the top of the page (its opening run and any notice sit above the tabs);
-                // Work and Record are below them.
+                // The first tab starts at the top of the page; Work and Record are below its opening run.
                 scrollsToTabs = tab != .person
             }
             if previewAs == nil { watchPage() }
+            if monthIsBesideChart, let openedMonth { await readLines(of: openedMonth, again: true) }
             if content.isOwner, previewAs == nil {
                 async let pieces: ProfileMyPiecesDTO? = try? await client.request(ProfilePageEndpoints.myPieces())
                 async let asked = readAsks()
@@ -228,15 +149,21 @@ final class ProfilePageModel {
 
     /// Opens a month of the rings (board 13). A month the server doesn't answer closes the sheet (CONTRACT §1).
     func open(month: ProfileRingMonth) async {
+        // Beside its chart, the open month can be tapped again.
+        guard openedMonth != month else { return }
         openedMonth = month
         monthLines = nil
         monthLoading = true
         defer { monthLoading = false }
-        if let answer = await read(month), openedMonth == month {
-            monthLines = answer
-        } else if openedMonth == month {
-            closeMonth()
-        }
+        await readLines(of: month)
+    }
+
+    /// `again`, with the page: a read that fails keeps the lines shown, and only a month no longer answered closes.
+    private func readLines(of month: ProfileRingMonth, again: Bool = false) async {
+        var (answer, isGone): (ProfileMonthDTO?, Bool) = (nil, !again)
+        do { answer = try await read(month) } catch APIError.notFound { isGone = true } catch {}
+        guard openedMonth == month else { return }
+        if let answer { monthLines = answer } else if isGone { closeMonth() }
     }
 
     /// The month before or after with something this viewer may open; the sheet stays on this month when there is none.
@@ -246,7 +173,7 @@ final class ProfilePageModel {
         defer { monthLoading = false }
         for _ in 0..<24 {
             guard let next = ProfileMonthSheet.nextMonth(from: candidate, by: delta, rings: rings) else { return }
-            if let answer = await read(next) {
+            if let answer = try? await read(next) {
                 guard openedMonth == month else { return }
                 openedMonth = next
                 monthLines = answer
@@ -256,9 +183,9 @@ final class ProfilePageModel {
         }
     }
 
-    private func read(_ month: ProfileRingMonth) async -> ProfileMonthDTO? {
+    private func read(_ month: ProfileRingMonth) async throws -> ProfileMonthDTO {
         let key = String(format: "%04d-%02d", month.year, month.month + 1)
-        return try? await client.request(
+        return try await client.request(
             ProfilePageEndpoints.month(identifier: userId ?? identifier, month: key, previewAs: previewAs)
         )
     }
@@ -289,8 +216,7 @@ final class ProfilePageModel {
         await load()
     }
 
-    /// Opens a piece from Work; nil when it isn't there for this viewer (the sheet closes). `owner` when the piece
-    /// is another person's (one this person signed, "With Maria").
+    /// Opens a piece from Work; nil when it isn't there for this viewer. `owner`: another person's ("With Maria").
     func open(pieceId: String, owner: String? = nil, ownerName: String? = nil) async {
         openingPieceId = pieceId
         openedPieceOwner = owner
@@ -460,6 +386,16 @@ final class ProfilePageModel {
                 closePiece()
             }
         }
+    }
+}
+
+extension ProfilePageModel {
+    /// The picture at the top was set, moved or removed: this page has read itself again when it returns, and any other
+    /// open one follows.
+    func coverChanged() async {
+        Self.recent[cacheKey] = nil
+        await load()
+        ProfilePageChange.post()
     }
 }
 

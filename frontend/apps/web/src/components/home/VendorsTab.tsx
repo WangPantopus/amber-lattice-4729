@@ -14,6 +14,7 @@ import { failureMessage } from './share/shareFailure';
 import { useHomePermissions } from './useHomePermissions';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { shareBusinessInvite } from '@/lib/businessInvite';
+import { searchFailedText } from '@/lib/searchText';
 
 export default function VendorsTab({ homeId }: { homeId: string }) {
   type BusinessLinkKind = HomeBusinessLink['kind'];
@@ -28,6 +29,8 @@ export default function VendorsTab({ homeId }: { homeId: string }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<BusinessUser[]>([]);
   const [searching, setSearching] = useState(false);
+  const [searchFailed, setSearchFailed] = useState<string | null>(null);
+  const [searchAttempt, setSearchAttempt] = useState(0);
   const [showSearch, setShowSearch] = useState(false);
   const [linkKind, setLinkKind] = useState<BusinessLinkKind>('favorite');
 
@@ -63,19 +66,23 @@ export default function VendorsTab({ homeId }: { homeId: string }) {
   }, [loadAll]);
 
   useEffect(() => {
-    if (searchQuery.length < 2) { setSearchResults([]); return; }
+    const q = searchQuery.trim();
+    setSearchFailed(null);
+    if (q.length < 2) { setSearchResults([]); setSearching(false); return; }
+    // From the first letter, so "No businesses found" only follows an answer; the last results stay till then.
+    setSearching(true);
+    let cancelled = false;
     const timer = setTimeout(async () => {
-      setSearching(true);
       try {
-        const res = await api.homeProfile.searchBusinesses(homeId, searchQuery);
-        setSearchResults(res.results || []);
-      } catch {
-        setSearchResults([]);
+        const res = await api.homeProfile.searchBusinesses(homeId, q);
+        if (!cancelled) setSearchResults(res.results || []);
+      } catch (error) {
+        if (!cancelled) { setSearchResults([]); setSearchFailed(searchFailedText(error)); }
       }
-      setSearching(false);
+      if (!cancelled) setSearching(false);
     }, 300);
-    return () => clearTimeout(timer);
-  }, [searchQuery, homeId]);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [searchQuery, homeId, searchAttempt]);
 
   const handleLinkBusiness = async (businessUserId: string) => {
     try {
@@ -163,6 +170,7 @@ export default function VendorsTab({ homeId }: { homeId: string }) {
         <div className="bg-surface rounded-xl border border-app p-4 space-y-3">
           <div className="flex items-center gap-2">
             <input
+              autoCorrect="off"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search businesses by name or username…"
@@ -214,8 +222,15 @@ export default function VendorsTab({ homeId }: { homeId: string }) {
             </div>
           )}
 
-          {searchQuery.length >= 2 && !searching && searchResults.length === 0 && (
-            <p className="text-xs text-app-muted">No businesses found.</p>
+          {searchFailed && (
+            <p role="alert" className="text-xs text-red-600">
+              {searchFailed}{' '}
+              <button type="button" onClick={() => setSearchAttempt((n) => n + 1)} className="font-semibold underline">Try again</button>
+            </p>
+          )}
+
+          {searchQuery.trim().length >= 2 && !searching && !searchFailed && searchResults.length === 0 && (
+            <p className="text-xs text-app-muted">No businesses found. Try another word, or use Manual Vendor to add them yourself.</p>
           )}
         </div>
       )}

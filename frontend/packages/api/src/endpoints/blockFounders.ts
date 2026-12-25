@@ -44,6 +44,8 @@ export interface BlockStatus {
     window_ends_at: string | null;
   };
   invites_weekly_cap?: number;
+  /** False while invitations can't be mailed (no printer, or paused): leave the form out. Absent on older servers. */
+  invites_by_mail?: boolean;
 }
 
 export interface BlockInviteRecipient {

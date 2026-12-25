@@ -633,7 +633,7 @@ private fun PhaseNote(
     when (phase) {
         StoryPhase.NotFound ->
             ReaderNote(text = "This story is no longer available.") {
-                onBack?.let { ReaderTextButton(text = "Back to the edition", testTag = "storyReader.backToEdition", onClick = it) }
+                onBack?.let { ReaderTextButton(text = backWords(), testTag = "storyReader.backToEdition", onClick = it) }
             }
         StoryPhase.Error ->
             ReaderNote(text = if (hasStory) "Couldn’t load this brief." else "Couldn’t load this story.") {

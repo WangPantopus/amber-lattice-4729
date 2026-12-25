@@ -11,10 +11,19 @@
     <string name="notif_channel_system">System</string>
     <string name="notif_channel_plans">Plans</string>
     <string name="notif_channel_orders">Orders</string>
+    <string name="notif_channel_call_ringing">Incoming calls</string>
+    <string name="notif_channel_call">Call in progress</string>
+    <string name="call_incoming">Incoming voice call</string>
+    <string name="call_calling">Calling…</string>
+    <string name="call_connecting">Connecting…</string>
+    <string name="call_reconnecting">Reconnecting…</string>
+    <string name="call_going_on">Voice call</string>
+    <string name="call_ended">Call ended</string>
     <!-- What a locked phone that hides sensitive notification content shows in place of a notification's text. -->
     <string name="notif_public_chat">New message</string>
     <string name="notif_public_other">New notification</string>
     <!-- P6b — ongoing active-task status mirror (silent, low importance). -->
+    <string name="notif_channel_regular_orders">Regular orders</string>
     <string name="notif_channel_active_task">Active task</string>
     <!-- A pickup order's card: the step it is on, silent (the "Orders" notices say each step). -->
     <string name="notif_channel_order_card">Order in progress</string>

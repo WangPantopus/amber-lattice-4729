@@ -7,6 +7,7 @@
 //  which service while that flow is up. The booking request then carries `offer_redemption_id`
 //  (`POST /api/public/book/:slug/:eventTypeSlug`), and the review screen says what comes off
 //  (`POST /api/mailbox/v2/offers/:deliveryId/preview`). Cleared when the flow closes; never kept across launches.
+//  Two windows can each have a booking open, with a coupon of its own.
 //
 
 import Observation
@@ -17,7 +18,9 @@ import SwiftUI
 final class BookingCoupon {
     static let shared = BookingCoupon()
 
-    struct Attached: Hashable {
+    struct Attached: Hashable, Identifiable {
+        /// This booking's own, however often the coupon is opened.
+        let id = UUID()
         let pageSlug: String
         let eventTypeSlug: String
         let redemptionId: String
@@ -26,20 +29,47 @@ final class BookingCoupon {
         let label: String
     }
 
-    private(set) var attached: Attached?
+    /// The coupons of the bookings open now, the newest last.
+    private var attached: [Attached] = []
 
-    func attach(_ coupon: Attached) {
-        attached = coupon
+    @discardableResult
+    func attach(_ coupon: Attached) -> Attached {
+        attached.append(coupon)
+        return coupon
     }
 
-    func clear() {
-        attached = nil
+    /// `attach`, for as long as what opened the booking keeps the answer: a window closed in the middle of a booking tells
+    /// nobody, and the next booking of that service took the coupon.
+    func attachWhileKept(_ coupon: Attached) -> Kept {
+        Kept(attach(coupon))
+    }
+
+    final class Kept {
+        private let coupon: Attached
+
+        fileprivate init(_ coupon: Attached) {
+            self.coupon = coupon
+        }
+
+        deinit {
+            let coupon = coupon
+            Task { @MainActor in BookingCoupon.shared.clear(coupon) }
+        }
+    }
+
+    /// The booking `coupon` came with has closed; another window's booking keeps its own, of the same offer too.
+    func clear(_ coupon: Attached?) {
+        attached.removeAll { $0.id == coupon?.id }
+    }
+
+    /// Signed out in the middle of one: the next person's booking takes no coupon of theirs.
+    func signedOut() {
+        attached = []
     }
 
     /// The coupon for this service's booking, if one rides along.
     func coupon(pageSlug: String, eventTypeSlug: String) -> Attached? {
-        guard let attached, attached.pageSlug == pageSlug, attached.eventTypeSlug == eventTypeSlug else { return nil }
-        return attached
+        attached.last { $0.pageSlug == pageSlug && $0.eventTypeSlug == eventTypeSlug }
     }
 
     /// "25% OFF takes $7.00 off: $21.00", from the server; nil when it can't be worked out (the note then names

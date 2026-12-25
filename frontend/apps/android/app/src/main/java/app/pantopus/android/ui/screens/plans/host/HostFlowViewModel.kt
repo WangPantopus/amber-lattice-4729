@@ -927,6 +927,8 @@ class HostFlowViewModel
         }
 
         private suspend fun loadPlaces() {
+            // "No places" is said only once they were read, never while the phone looks for where the host is.
+            _ui.update { it.copy(placesLoading = true, placesError = null) }
             val gps = locations.gpsFix()
             val home = _ui.value.home
             val origin =
@@ -934,11 +936,14 @@ class HostFlowViewModel
                     ?: home?.let { h -> if (h.latitude != null && h.longitude != null) h.latitude to h.longitude else null }
                     ?: locations.resolve()?.let { it.latitude to it.longitude }
             if (origin == null) {
-                _ui.update { it.copy(placesError = "Share your location or add your home to find places nearby.") }
+                _ui.update {
+                    it.copy(placesLoading = false, placesError = "Share your location or add your home to find places nearby.")
+                }
                 return
             }
             _ui.update { it.copy(origin = origin) }
-            fetchPlaces(origin, query = null)
+            // The words typed while the place was looked up, or left from the last time the picker was open.
+            fetchPlaces(origin, query = _ui.value.placesQuery.trim().takeIf(String::isNotEmpty))
         }
 
         /** What H6's list and suggestions are for: the draft's kind, a pickup game's sport, and its time. */
@@ -994,7 +999,9 @@ class HostFlowViewModel
             }
             _ui.update { it.copy(placesQuery = query) }
             placesSearch?.cancel()
+            // Before the place is known nothing is asked: the first read ([loadPlaces]) takes these words with it.
             val origin = _ui.value.origin ?: return
+            _ui.update { it.copy(placesLoading = true, placesError = null) }
             placesSearch =
                 viewModelScope.launch {
                     delay(SEARCH_DEBOUNCE_MS)

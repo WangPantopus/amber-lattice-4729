@@ -75,7 +75,7 @@ final class ReinventedFirstLook {
     func check() {
         guard stage == .waiting, let map, let pulse, !map.isLocatingStart else { return }
         if map.position.positionedByUser || pulse.reach != "around" || pulse.load == .needsPlace || map.atlas
-            || ReinventedSearchedPlace.shared.place != nil {
+            || map.searched.place != nil {
             stage = .done
             return
         }
@@ -103,12 +103,12 @@ final class ReinventedFirstLook {
         guard let found: ReinventedNearestResponse = try? await api.request(endpoint), asked == moves,
               !map.position.positionedByUser, !map.moving, !map.atlas,
               let shown = map.shownRegion, Self.same(shown, region), pulse?.reach == "around",
-              ReinventedSearchedPlace.shared.place == nil else { return }
+              map.searched.place == nil else { return }
         if let box = found.box {
             if let widened = found.time, widened != map.time {
                 map.pick(time: widened, persist: false)
             }
-            map.flyFit(box, into: ReinventedSearchedPlace.shared.lastOpen)
+            map.flyFit(box, into: map.searched.lastOpen)
             show(Note(text: Self.foundLine(time: found.time, miles: found.miles ?? 0), seconds: 4))
         } else if map.filters == nil, ["live", "all"].contains(map.time) {
             // Nothing within 100 miles at all (All time, or Live that widened to All time): true to say. With filters on, or a

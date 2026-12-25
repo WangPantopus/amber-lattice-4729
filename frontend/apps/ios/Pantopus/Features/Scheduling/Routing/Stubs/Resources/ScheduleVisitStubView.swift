@@ -39,6 +39,7 @@ struct ScheduleVisitStubView: View {
         ScheduleVisitView(
             viewModel: ScheduleVisitViewModel(homeId: viewModel.homeId, push: viewModel.push)
         )
+        .ownBarOnly()
     }
 }
 

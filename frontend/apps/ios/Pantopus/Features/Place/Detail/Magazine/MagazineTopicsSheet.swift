@@ -14,6 +14,8 @@ import SwiftUI
 struct MagazineTopicsSheet: View {
     let model: AroundYouMagazineModel
     @Environment(\.dismiss) private var dismiss
+    /// How tall the note and the topics are, for the card on an iPad.
+    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
         NavigationStack {
@@ -59,6 +61,7 @@ struct MagazineTopicsSheet: View {
                     }
                 }
                 .padding(Spacing.s4)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
             .background(Theme.Color.appBg)
             .navigationTitle("Around you topics")
@@ -71,8 +74,9 @@ struct MagazineTopicsSheet: View {
             }
         }
         .task { await model.loadPreferences() }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .dismissesOnEscape()
+        .modifier(MagazineTopicsCardHeight(contentHeight: contentHeight, topics: model.mutableTopics.count))
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityIdentifier("aroundYouTopicsSheet")
     }
 
@@ -105,6 +109,7 @@ struct MagazineTopicsSheet: View {
             )
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1))
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(topic.label)
@@ -112,5 +117,27 @@ struct MagazineTopicsSheet: View {
         .accessibilityHint(muted ? "Shows \(topic.label) again." : "Mutes \(topic.label).")
         .accessibilityAddTraits(.isToggle)
         .accessibilityIdentifier("aroundYouTopic_\(topic.id)")
+    }
+}
+
+/// A navigation stack doesn't size itself to what it shows, so the card in the middle of an iPad window
+/// (`presentationDetentsFittingContentOnIPad`) is given the height of the note and the topics; it scrolls past that.
+/// Phones keep their detents.
+private struct MagazineTopicsCardHeight: ViewModifier {
+    /// Zero until the note and the topics are measured.
+    let contentHeight: CGFloat
+    let topics: Int
+    @Environment(\.sheetFollowsContent) private var followsContent
+
+    /// The navigation bar over the topics, and a little room under them.
+    private static let barRoom: CGFloat = 72
+
+    func body(content: Content) -> some View {
+        content.frame(idealHeight: followsContent ? max(320, height + Self.barRoom) : nil)
+    }
+
+    /// The first frame goes by the count: the note in its margins (92 pt), then 56 pt a topic with its gap.
+    private var height: CGFloat {
+        contentHeight > 0 ? contentHeight : 92 + 56 * CGFloat(topics)
     }
 }

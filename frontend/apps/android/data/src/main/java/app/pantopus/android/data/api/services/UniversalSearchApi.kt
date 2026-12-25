@@ -1,7 +1,7 @@
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.universalsearch.GoToResponse
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchBusinessesResponse
-import app.pantopus.android.data.api.models.universalsearch.UniversalSearchGigsResponse
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchHomesResponse
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchItemsResponse
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchPeopleResponse
@@ -10,10 +10,11 @@ import retrofit2.http.GET
 import retrofit2.http.Query
 
 /**
- * S2 — Universal search. One screen fans out across five independent
- * backend search surfaces (tasks / people / beacons / businesses /
- * homes). Each route lives in a different backend router, so they are
- * collected here rather than piled into the five feature APIs.
+ * S2 — Universal search. One screen fans out across independent
+ * backend search surfaces (people / beacons / businesses / homes; tasks
+ * come from `TaskSearchRepository`). Each route lives in a different
+ * backend router, so they are collected here rather than piled into the
+ * feature APIs.
  *
  * Endpoint drift vs. the RN parity doc: the doc quotes
  * `GET api/identity-search`; the real mount is `api/identity`
@@ -21,19 +22,11 @@ import retrofit2.http.Query
  * (`backend/routes/identitySearch.js:370`) → `GET api/identity/search`.
  */
 interface UniversalSearchApi {
-    /**
-     * `GET api/gigs/search?q=&limit=&status=` — route
-     * `backend/routes/gigs.js:1822` (mounted `backend/app.js:309`).
-     * Rejects a `q` shorter than 2 characters with a 400, so callers
-     * must gate on `query.length >= 2`. `limit` is capped at 50
-     * server-side.
-     */
-    @GET("api/gigs/search")
-    suspend fun gigs(
-        @Query("q") query: String,
-        @Query("limit") limit: Int,
-        @Query("status") status: String = "open",
-    ): UniversalSearchGigsResponse
+    /** `GET api/go-to?q=`: the screens these words ask for, for the person asking. Route `backend/routes/goTo.js:28`. */
+    @GET("api/go-to")
+    suspend fun goTo(
+        @Query("q") words: String,
+    ): GoToResponse
 
     /**
      * `GET api/users/search?q=&type=&limit=` — route

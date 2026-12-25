@@ -166,13 +166,18 @@ router.get('/sitemap', async (req, res) => {
 
 /**
  * GET /:username/catalog/items?offset= — more of a long catalog: the page itself carries the first 300 items and
- * `catalog_total`. The same items, drawn the same way, 100 at a time.
+ * `catalog_total`. The same items, drawn the same way, 100 at a time. `?ids=` (up to 40, with commas) answers only those
+ * items: what a bag holds that the page's first 300 don't show.
  */
 const MORE_ITEMS = 100;
+// As many different things as a bag holds (businessCommerce/pricing.js).
+const MOST_ASKED = 40;
+const ITEM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 router.get('/:username/catalog/items', optionalAuth, async (req, res) => {
   try {
     const { username } = req.params;
     const offset = Math.min(Math.max(Number.parseInt(req.query.offset, 10) || 0, 0), 100000);
+    const asked = req.query.ids === undefined ? null : [...new Set(String(req.query.ids).split(','))].filter((id) => ITEM_ID.test(id)).slice(0, MOST_ASKED);
     const { data: bizUser, error: userErr } = await supabaseAdmin.from('User').select('id')
       .eq('username', username).eq('account_type', 'business').maybeSingle();
     if (userErr) return unreadPage(res, username, userErr);
@@ -182,7 +187,7 @@ router.get('/:username/catalog/items', optionalAuth, async (req, res) => {
     if (!profile) return res.status(404).json({ error: 'Business not found' });
 
     const page = await storefrontPage.forPage({
-      businessUserId: bizUser.id, columns: PAGE_ITEM_COLUMNS, featuredFirst: true, offset, limit: MORE_ITEMS, most: MORE_ITEMS,
+      businessUserId: bizUser.id, columns: PAGE_ITEM_COLUMNS, featuredFirst: true, offset: asked ? 0 : offset, limit: MORE_ITEMS, most: MORE_ITEMS, ids: asked,
     });
     if (page.unread) return unreadPage(res, username, new Error('catalog unread'));
     const [items, canAsk] = await Promise.all([
@@ -317,7 +322,8 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
     if (!isSsrRead(req)) logPageView(req, bizUser.id);
 
     const [officialTrust, canAsk] = await Promise.all([trustFor(bizUser.id, req.user || null), asking]);
-    if (req.user) {
+    // Its items couldn't be read this time: nobody keeps a page that shows it with nothing to sell.
+    if (req.user || storefront.unread) {
       res.set('Cache-Control', 'private, no-store');
     } else {
       res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
@@ -503,7 +509,8 @@ router.get('/:username', optionalAuth, async (req, res) => {
     // page and live Business Moments (business-discovery-map CONTRACT §11; no Moments signed out).
     const [officialTrust, canAsk, booking, live] = await Promise.all([
       trustFor(bizUser.id, req.user || null), asking, ...businessCardExtras(bizUser.id, req.user?.id)]);
-    if (req.user) {
+    // Its items couldn't be read this time: nobody keeps a page that shows it with nothing to sell.
+    if (req.user || storefront.unread) {
       res.set('Cache-Control', 'private, no-store');
     } else {
       res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');

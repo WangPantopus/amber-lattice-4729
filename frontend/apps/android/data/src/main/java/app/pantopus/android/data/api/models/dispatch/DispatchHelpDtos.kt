@@ -155,6 +155,8 @@ data class DispatchPaymentDto(
     @Json(name = "amount_text") val amountText: String? = null,
     @Json(name = "captured_cents") val capturedCents: Int? = null,
     @Json(name = "refunded_cents") val refundedCents: Int? = null,
+    /** The payer's bank sent a refund back: what became of the money, in a sentence. */
+    @Json(name = "refund_note") val refundNote: String? = null,
     @Json(name = "hold_expires_at") val holdExpiresAt: String? = null,
     @Json(name = "payout_after") val payoutAfter: String? = null,
     @Json(name = "fee_cents") val feeCents: Int? = null,

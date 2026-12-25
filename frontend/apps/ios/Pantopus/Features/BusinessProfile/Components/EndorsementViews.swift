@@ -74,6 +74,9 @@ struct EndorseSheet: View {
     let categories: [String]
     let model: BusinessEndorsementModel
     @Environment(\.dismiss) private var dismiss
+    /// The iPad card's height at the default text size: the bar and the words above the list, and a row for each category.
+    @ScaledMetric(relativeTo: .body) private var chromeHeight: CGFloat = 160
+    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 50
 
     var body: some View {
         NavigationStack {
@@ -107,9 +110,11 @@ struct EndorseSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
-        .presentationDetents([.medium, .large])
+        .frame(idealHeight: chromeHeight + rowHeight * CGFloat(categories.count))
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
         .onDisappear { model.clearProblem() }
         .accessibilityIdentifier("endorse")
+        .closesOnEscape("Done") { dismiss() }
     }
 
     private func row(_ category: String) -> some View {
@@ -129,6 +134,7 @@ struct EndorseSheet: View {
             .padding(.horizontal, Spacing.s4)
             .frame(minHeight: 50)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .disabled(model.changing != nil)

@@ -240,7 +240,7 @@ export default function AdminFunnelPage() {
                     {summary.pulse && (
                       <>
                         <KeyValues
-                          title={`The new Pulse (last ${summary.days} days): times · people`}
+                          title={`The new Pulse (last ${summary.days} days): times · people who share how they use Pantopus`}
                           testId="admin-funnel-pulse"
                           rows={([
                             ['Opened the list', 'list_opened'], ['Began a Moment or Post', 'started'], ['Post was refused', 'refused'],

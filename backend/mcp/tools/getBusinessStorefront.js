@@ -137,8 +137,10 @@ async function run(args) {
     price_text: Number.isSafeInteger(item.price_cents) ? money(item.price_cents) : null,
     price_max_cents: Number.isSafeInteger(item.price_max_cents) ? item.price_max_cents : null,
     duration_minutes: Number.isSafeInteger(item.duration_minutes) ? item.duration_minutes : null,
-    // An item can be ordered only while its business takes orders; unread, nothing is said to be orderable or in stock.
-    is_orderable: store?.ordering_enabled === true && item.is_orderable === true,
+    // An item can be ordered only while its business takes orders; unread, nothing is said to be orderable or in stock. An
+    // order put together here is picked up at the main location (build_order_handoff), so it is of what is sold there.
+    is_orderable: store?.ordering_enabled === true && item.is_orderable === true
+      && (!item.sold_at_location_ids || !place.row || item.sold_at_location_ids.includes(place.row.id)),
     in_stock: item.in_stock === true,
     low_stock: item.low_stock === true,
     modifiers: publicModifiers(item.modifiers),

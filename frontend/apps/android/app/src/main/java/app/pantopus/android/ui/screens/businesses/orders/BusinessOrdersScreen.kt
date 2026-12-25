@@ -227,7 +227,8 @@ private fun Queue(
                         accept = { viewModel.accept(order) },
                         setStatus = { viewModel.setStatus(order, it) },
                         decline = { viewModel.open(OrdersSheet.Decline(order.id)) },
-                        refund = { viewModel.open(OrdersSheet.Refund(order.id)) },
+                        refund = { viewModel.open(OrdersSheet.Refund(order.id, askId = it)) },
+                        sayNo = { viewModel.open(OrdersSheet.SayNo(order.id)) },
                     ),
             )
         }
@@ -368,6 +369,7 @@ private fun QueueEmpty(ui: BusinessOrdersUi) {
             OrdersQueueTab.InProgress -> "Nothing in progress" to "Orders you accept move here until they're ready."
             OrdersQueueTab.Ready -> "Nothing waiting for pickup" to "Orders you mark ready wait here for the customer."
             OrdersQueueTab.Scheduled -> "Nothing scheduled" to "Orders for a later time wait here, the soonest first."
+            OrdersQueueTab.Refunds -> "Nobody is waiting for a refund" to "When a customer asks for their money back, it shows here."
             OrdersQueueTab.Completed -> "No finished orders yet" to "Picked up, declined and cancelled orders are kept here."
         }
     Column(

@@ -3,11 +3,22 @@ import { clearAuthToken } from '@pantopus/api';
 import { clearPendingPlaces } from '@/components/place/pendingPlace';
 import { clearCardDraft } from '@/components/mailbox/cards/cardDraft';
 import { clearSupportTrainWizardDraft } from '@/components/support-trains/wizardDraft';
+import { waitingChatSends } from '@/components/chat/chatOutbox';
+import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { hardNavigate } from '@/lib/session-refresh';
 
 /** Logs this browser out (Settings → Log Out, and Log out on your profile), then opens the sign-in page. */
 export async function signOut(): Promise<void> {
+  // Signing out clears this browser's chats, messages still waiting to go out included.
+  const waiting = waitingChatSends();
+  if (waiting && !await confirmStore.open({
+    title: waiting === 1 ? 'A message hasn\u2019t been sent' : `${waiting} messages haven\u2019t been sent`,
+    description: 'Signing out now deletes what is still waiting to go out.',
+    confirmLabel: 'Sign out anyway',
+    cancelLabel: 'Stay signed in',
+    variant: 'destructive',
+  })) return;
   try {
     await api.auth.logout();
   } catch (err) {

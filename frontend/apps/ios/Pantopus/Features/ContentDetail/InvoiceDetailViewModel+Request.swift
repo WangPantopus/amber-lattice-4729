@@ -71,30 +71,41 @@ extension InvoiceDetailViewModel {
 
     /// Paid, and how much of it was refunded since, if some was.
     static func paidModule(_ invoice: BusinessInvoiceDTO) -> ContentDetailModule {
-        let refunded = invoice.refund == nil ? nil : "\(money(invoice.refundedCents)) of \(money(invoice.totalCents)) was refunded"
-        let lines = [refunded, paidSubtitle(invoice)].compactMap(\.self)
+        let line = [refundedPart(invoice), paidSubtitle(invoice)].compactMap(\.self).joined(separator: " · ")
+        let lines = [line.isEmpty ? nil : line, invoice.refundNote].compactMap(\.self)
+        let isWithThem = invoice.refundNote == nil
         return .callout(ContentDetailCallout(
             identifier: "invoice-paid",
             style: .banner,
-            tone: .success,
-            icon: .checkCircle,
-            iconTone: .successOutline,
-            title: invoice.refund?.label ?? (invoice.isPersonRequest ? "Paid" : "Invoice paid"),
-            subtitle: lines.isEmpty ? nil : lines.joined(separator: " · "),
+            tone: isWithThem ? .success : .neutral,
+            icon: isWithThem ? .checkCircle : .undo2,
+            iconTone: isWithThem ? .successOutline : .primary,
+            title: invoice.refundLabel ?? (invoice.isPersonRequest ? "Paid" : "Invoice paid"),
+            subtitle: lines.isEmpty ? nil : lines.joined(separator: "\n"),
             subtitleMono: false
         ))
     }
 
-    /// Paid, then refunded in full: what went back, and when it was paid.
+    /// "$20.00 of $60.00 was refunded": what reached them. Nil when nothing did.
+    private static func refundedPart(_ invoice: BusinessInvoiceDTO) -> String? {
+        guard invoice.refund != nil, invoice.refundedCents > 0 else { return nil }
+        return "\(money(invoice.refundedCents)) of \(money(invoice.totalCents)) was refunded"
+    }
+
+    /// Paid, then refunded in full: what went back, and when it was paid. Once a bank sent it back, only what reached them is
+    /// called refunded.
     static func refundedModule(_ invoice: BusinessInvoiceDTO) -> ContentDetailModule {
-        .callout(ContentDetailCallout(
+        let lines = [invoice.refundNote, paidSubtitle(invoice)].compactMap(\.self)
+        return .callout(ContentDetailCallout(
             identifier: "invoice-refunded",
             style: .banner,
             tone: .neutral,
             icon: .undo2,
             iconTone: .primary,
-            title: "\(money(invoice.totalCents)) was refunded in full",
-            subtitle: paidSubtitle(invoice),
+            title: invoice.refundNote == nil
+                ? "\(money(invoice.totalCents)) was refunded in full"
+                : refundedPart(invoice) ?? invoice.refundLabel ?? RefundNote.cameBack,
+            subtitle: lines.isEmpty ? nil : lines.joined(separator: "\n"),
             subtitleMono: false
         ))
     }
@@ -137,18 +148,22 @@ extension InvoiceDetailViewModel {
         isVoid: Bool,
         asksForTip: Bool = false
     ) -> ContentDetailDock {
+        // Their bank sent the refund back: the page says how it stands, and there is nothing to press but Share.
+        if invoice.refundNote != nil, isPaid || invoice.isRefunded {
+            return ContentDetailDock(only: ContentDetailDockButton(label: "Share", icon: .share))
+        }
         if isPaid {
             return ContentDetailDock(
                 secondary: ContentDetailDockButton(label: "Share", icon: .share),
                 primary: invoice.refund == nil
                     ? ContentDetailDockButton(label: "Paid in full", icon: .checkCircle, enabled: false)
-                    : ContentDetailDockButton(label: "Partly refunded", icon: .undo2, enabled: false)
+                    : ContentDetailDockButton(label: invoice.refund?.label ?? "Refunded", icon: .undo2, enabled: false)
             )
         }
         if invoice.isRefunded {
             return ContentDetailDock(
                 secondary: ContentDetailDockButton(label: "Share", icon: .share),
-                primary: ContentDetailDockButton(label: "Refunded", icon: .undo2, enabled: false)
+                primary: ContentDetailDockButton(label: invoice.refund?.label ?? "Refunded", icon: .undo2, enabled: false)
             )
         }
         if isVoid {

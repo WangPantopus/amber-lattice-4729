@@ -26,14 +26,22 @@ final class OrderTrackerModel {
     var toast: ToastMessage?
     var chat: BookingChat?
     var review: BusinessReviewModel?
+    /// "Something was wrong".
+    let help: OrderHelpModel
     /// It was reviewed here: the question isn't asked again.
     private(set) var reviewed = false
+    /// Open beside My orders while another segment shows: the server's word still comes in, the asking rests.
+    @ObservationIgnored var isHidden = false
+    @ObservationIgnored private var reads = 0
     private let api: APIClient
 
     init(orderId: String, seed: StorefrontOrderDTO? = nil, api: APIClient = .shared) {
         self.orderId = orderId
         self.api = api
+        help = OrderHelpModel(api: api)
         state = seed.map(State.loaded) ?? .loading
+        help.onOrder = { [weak self] in self?.answered($0) }
+        help.onRead = { [weak self] in await self?.readForTap() }
     }
 
     var order: StorefrontOrderDTO? {
@@ -63,19 +71,31 @@ final class OrderTrackerModel {
 
     private func keepReading() async {
         while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(order?.status == .pendingPayment ? 4 : 12))
+            let isMoving = order?.status.isOpen ?? true
+            try? await Task.sleep(for: .seconds(order?.status == .pendingPayment ? 4 : isMoving ? 12 : 30))
             guard !Task.isCancelled else { return }
-            if order?.status.isOpen ?? true { await read() }
+            // Picked up long ago, and a refund may still be waiting for the business or for Stripe.
+            let waits = order?.help?.state == .asked || order?.help?.state == .agreed
+            if !isHidden, isMoving || waits { await read() }
         }
     }
 
     func read() async {
+        _ = await readNow()
+    }
+
+    /// A read that began before a tap was answered is out of date: it must not take the answer back.
+    @discardableResult
+    private func readNow() async -> StorefrontOrderDTO? {
+        reads += 1
+        let mine = reads
         do {
             let answer: StorefrontOrderResponse = try await StorefrontAPI.send(StorefrontEndpoints.order(id: orderId), api: api)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, mine == reads else { return nil }
             show(answer.order)
+            return answer.order
         } catch let failure as StorefrontFailure {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, mine == reads else { return nil }
             if failure.refusal?.status == 404 {
                 state = .gone
             } else if order == nil {
@@ -83,11 +103,31 @@ final class OrderTrackerModel {
                 state = .failed(message: failure.message(or: "Couldn't load this order."))
             }
         } catch {}
+        return nil
+    }
+
+    /// The order as it is now, for a tap whose answer was lost. Overtaken by another read, it reads again: only a read of
+    /// its own can say.
+    private func readForTap() async -> StorefrontOrderDTO? {
+        for _ in 0..<3 {
+            let before = reads
+            if let now = await readNow() { return now }
+            guard reads > before + 1 else { return nil }
+        }
+        return nil
+    }
+
+    /// The whole order in the answer to a tap.
+    private func answered(_ new: StorefrontOrderDTO) {
+        reads += 1
+        show(new)
+        NotificationCenter.default.post(name: .storefrontOrdersChanged, object: nil)
     }
 
     private func show(_ new: StorefrontOrderDTO) {
         let moved = order.map { $0.status != new.status } ?? false
         state = .loaded(new)
+        help.shown(new)
         // Its card on the Lock Screen says the same.
         OrderLiveActivityController.shared.follow(new)
         if moved { NotificationCenter.default.post(name: .storefrontOrdersChanged, object: nil) }
@@ -101,7 +141,7 @@ final class OrderTrackerModel {
         defer { isCancelling = false }
         do {
             let answer: StorefrontOrderResponse = try await StorefrontAPI.send(StorefrontEndpoints.cancel(orderId: orderId), api: api)
-            show(answer.order)
+            answered(answer.order)
             toast = ToastMessage(text: "Order cancelled.", kind: .success)
         } catch let failure as StorefrontFailure {
             // Accepted meanwhile, most likely: what it is now says it best.
@@ -208,9 +248,10 @@ enum StorefrontOpening {
         want(.link(link), businessId: business)
     }
 
-    /// `names` are the page's own: its id and its username.
-    static func take(for names: [String?]) -> Wanted? {
-        guard let asked = wanted, names.contains(where: { $0?.lowercased() == asked.business }) else { return nil }
+    /// `names` are the page's own: its id and its username. `opened`: only a page opened for this takes it. The same
+    /// business's page under it wakes up as well, and would open the bag where nobody sees it.
+    static func take(for names: [String?], opened: Date) -> Wanted? {
+        guard let asked = wanted, asked.at <= opened, names.contains(where: { $0?.lowercased() == asked.business }) else { return nil }
         wanted = nil
         return Date().timeIntervalSince(asked.at) < 60 ? asked.what : nil
     }

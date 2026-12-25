@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.orders.StorefrontBag
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.screens.business_profile.BusinessServiceBooking
@@ -48,6 +50,9 @@ import app.pantopus.android.ui.screens.orders.CommerceThumb
 import app.pantopus.android.ui.screens.orders.CommerceTone
 import app.pantopus.android.ui.screens.orders.catalogKindIcon
 import app.pantopus.android.ui.screens.orders.commercePalette
+import app.pantopus.android.ui.screens.saved.MarkedOnPage
+import app.pantopus.android.ui.screens.saved.SaveProductButton
+import app.pantopus.android.ui.screens.saved.showing
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
@@ -87,17 +92,20 @@ internal fun StorefrontMenu(
     storefront: StorefrontContent,
     actions: StorefrontActions?,
     modifier: Modifier = Modifier,
+    /** The one a link or Saved asked for. */
+    markedId: String? = null,
 ) {
     val palette = commercePalette
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var shown by rememberSaveable(category, query) { mutableIntStateOf(ROWS_AT_ONCE) }
     val categories = storefront.categories
-    val words = query.trim()
     val rows =
-        storefront.items.filter { item ->
-            (category == null || item.category == category) &&
-                (words.isEmpty() || listOfNotNull(item.name, item.description).any { it.contains(words, ignoreCase = true) })
+        remember(storefront.items, category, query, markedId) {
+            val typed = TypedWords(query)
+            storefront.items
+                .showing(markedId, ROWS_AT_ONCE) { it.id }
+                .filter { (category == null || it.category == category) && typed.foundIn(it.name, it.description) }
         }
     Column(
         modifier =
@@ -160,7 +168,7 @@ internal fun StorefrontMenu(
         Column(modifier = Modifier.fillMaxWidth().clip(shape).background(palette.surface).border(1.dp, palette.border, shape)) {
             rows.take(shown).forEachIndexed { index, item ->
                 if (index > 0) HorizontalDivider(color = palette.borderSubtle, modifier = Modifier.padding(horizontal = Spacing.s3))
-                StorefrontRow(item, actions)
+                MarkedOnPage(marked = item.id == markedId) { StorefrontRow(item, actions) }
             }
         }
         if (rows.size > shown) {
@@ -205,18 +213,41 @@ private fun StorefrontRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            item.onlyAt?.let {
+                Text(
+                    it,
+                    color = palette.textSecondary,
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.testTag("storefront.onlyAt.${item.id}"),
+                )
+            }
             val line =
                 listOfNotNull(item.priceLabel, "Few left".takeIf { item.canAdd && item.fewLeft }, "$inBag in your bag".takeIf { inBag > 0 })
             Text(line.joinToString(" · "), color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
-        when {
-            item.orderable && !item.inStock -> CommercePill("Sold out", CommerceTone.Bad)
-            actions == null -> Unit
-            item.canAdd && item.hasChoices -> RowButton("Options", "storefront.options.${item.id}") { actions.onOpen(item) }
-            item.canAdd -> RowButton("Add", "storefront.add.${item.id}", PantopusIcon.Plus) { actions.onAdd(item) }
-            item.booking != null -> RowButton("Book", "storefront.book.${item.id}", quiet = true) { actions.onBook(item.booking) }
-            item.quotable -> RowButton("Ask for a quote", "storefront.quote.${item.id}", quiet = true) { actions.onAskForQuote(item.id) }
+        // Over the button, so the words keep the row's width.
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+            SaveProductButton(item.id, item.name)
+            StorefrontRowControl(item, actions)
         }
+    }
+}
+
+/** What can be done with it: into the bag, its choices, a time, a quote; or "Sold out". */
+@Composable
+private fun StorefrontRowControl(
+    item: StorefrontItem,
+    actions: StorefrontActions?,
+) {
+    when {
+        item.orderable && !item.inStock -> CommercePill("Sold out", CommerceTone.Bad)
+        actions == null -> Unit
+        item.canAdd && item.hasChoices -> RowButton("Options", "storefront.options.${item.id}") { actions.onOpen(item) }
+        item.canAdd -> RowButton("Add", "storefront.add.${item.id}", PantopusIcon.Plus) { actions.onAdd(item) }
+        item.booking != null -> RowButton("Book", "storefront.book.${item.id}", quiet = true) { actions.onBook(item.booking) }
+        item.quotable -> RowButton("Ask for a quote", "storefront.quote.${item.id}", quiet = true) { actions.onAskForQuote(item.id) }
     }
 }
 

@@ -42,17 +42,18 @@ import app.pantopus.android.data.api.models.posts.PostCommentDto
 import app.pantopus.android.data.api.models.posts.PostDetailDto
 import app.pantopus.android.data.api.net.ApiOrigin
 import app.pantopus.android.data.api.net.ApiOriginHeaderGuard
+import app.pantopus.android.data.api.net.OwnChangesInterceptor
 import app.pantopus.android.data.api.net.PlansBizInterceptor
 import app.pantopus.android.data.api.net.ProfilePartsInterceptor
 import app.pantopus.android.data.api.net.RetryInterceptor
 import app.pantopus.android.data.api.net.SafeHttpLoggingInterceptor
 import app.pantopus.android.data.api.net.UtcTimestampInterceptor
-import app.pantopus.android.data.api.services.AIApi
 import app.pantopus.android.data.api.services.AccountDeletionApi
 import app.pantopus.android.data.api.services.AdminApi
 import app.pantopus.android.data.api.services.AroundYouApi
 import app.pantopus.android.data.api.services.AudienceProfileApi
 import app.pantopus.android.data.api.services.AuthApi
+import app.pantopus.android.data.api.services.AwayApi
 import app.pantopus.android.data.api.services.BeaconProfileApi
 import app.pantopus.android.data.api.services.BlockFoundersApi
 import app.pantopus.android.data.api.services.BlocksApi
@@ -62,7 +63,6 @@ import app.pantopus.android.data.api.services.BusinessClaimApi
 import app.pantopus.android.data.api.services.BusinessDiscoveryApi
 import app.pantopus.android.data.api.services.BusinessFinanceApi
 import app.pantopus.android.data.api.services.BusinessFoundingApi
-import app.pantopus.android.data.api.services.BusinessInboxApi
 import app.pantopus.android.data.api.services.BusinessInvoicesApi
 import app.pantopus.android.data.api.services.BusinessMoneyApi
 import app.pantopus.android.data.api.services.BusinessPagesApi
@@ -73,7 +73,6 @@ import app.pantopus.android.data.api.services.BusinessTeamApi
 import app.pantopus.android.data.api.services.BusinessesApi
 import app.pantopus.android.data.api.services.CardCountApi
 import app.pantopus.android.data.api.services.CatalogImportApi
-import app.pantopus.android.data.api.services.ChatApi
 import app.pantopus.android.data.api.services.ConnectApi
 import app.pantopus.android.data.api.services.ConnectionsApi
 import app.pantopus.android.data.api.services.DispatchApi
@@ -107,11 +106,10 @@ import app.pantopus.android.data.api.services.HomeRecordApi
 import app.pantopus.android.data.api.services.HomeSettingsApi
 import app.pantopus.android.data.api.services.HomeTaskMediaApi
 import app.pantopus.android.data.api.services.HomeTasksApi
-import app.pantopus.android.data.api.services.HomeVerificationApi
 import app.pantopus.android.data.api.services.HomesApi
 import app.pantopus.android.data.api.services.HubApi
+import app.pantopus.android.data.api.services.IdeasApi
 import app.pantopus.android.data.api.services.IdentityCenterApi
-import app.pantopus.android.data.api.services.LinkPreviewApi
 import app.pantopus.android.data.api.services.ListingOffersApi
 import app.pantopus.android.data.api.services.ListingsMutationApi
 import app.pantopus.android.data.api.services.ListingsReadApi
@@ -134,7 +132,6 @@ import app.pantopus.android.data.api.services.MatchedBusinessesApi
 import app.pantopus.android.data.api.services.MembershipApi
 import app.pantopus.android.data.api.services.MomentsApi
 import app.pantopus.android.data.api.services.MoneyApi
-import app.pantopus.android.data.api.services.NeighborMessagesApi
 import app.pantopus.android.data.api.services.NeighborhoodApi
 import app.pantopus.android.data.api.services.NotificationPreferencesApi
 import app.pantopus.android.data.api.services.NotificationsApi
@@ -143,7 +140,6 @@ import app.pantopus.android.data.api.services.PayLinksApi
 import app.pantopus.android.data.api.services.PaymentHistoryApi
 import app.pantopus.android.data.api.services.PaymentsApi
 import app.pantopus.android.data.api.services.PenNamesApi
-import app.pantopus.android.data.api.services.PersonaDmApi
 import app.pantopus.android.data.api.services.PersonaEditApi
 import app.pantopus.android.data.api.services.PhoneVerificationApi
 import app.pantopus.android.data.api.services.PlaceApi
@@ -166,6 +162,7 @@ import app.pantopus.android.data.api.services.ResidencyClaimsApi
 import app.pantopus.android.data.api.services.ResidencyLettersApi
 import app.pantopus.android.data.api.services.ReviewsApi
 import app.pantopus.android.data.api.services.RewardsApi
+import app.pantopus.android.data.api.services.SavedApi
 import app.pantopus.android.data.api.services.SavedPlacesApi
 import app.pantopus.android.data.api.services.SchedulingApi
 import app.pantopus.android.data.api.services.SchedulingPublicApi
@@ -176,6 +173,7 @@ import app.pantopus.android.data.api.services.StudioApi
 import app.pantopus.android.data.api.services.SupportFeedbackApi
 import app.pantopus.android.data.api.services.SupportTrainActionsApi
 import app.pantopus.android.data.api.services.SupportTrainsApi
+import app.pantopus.android.data.api.services.TableRequestsApi
 import app.pantopus.android.data.api.services.TenantApi
 import app.pantopus.android.data.api.services.TokenAcceptApi
 import app.pantopus.android.data.api.services.TransactionReviewsApi
@@ -188,12 +186,14 @@ import app.pantopus.android.data.api.services.UserSocialApi
 import app.pantopus.android.data.api.services.UsersApi
 import app.pantopus.android.data.api.services.ViewingLocationApi
 import app.pantopus.android.data.api.services.WalletApi
+import app.pantopus.android.data.api.services.WeekApi
 import app.pantopus.android.data.auth.AuthInterceptor
 import app.pantopus.android.data.auth.DPoPReplayGuard
 import app.pantopus.android.data.auth.DeviceIdentityInterceptor
 import app.pantopus.android.data.auth.StepUpInterceptor
 import app.pantopus.android.data.auth.TokenAuthenticator
 import app.pantopus.android.data.chats.ChatMediaInterceptor
+import app.pantopus.android.data.store.ScreenStore
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.adapters.Rfc3339DateJsonAdapter
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
@@ -209,10 +209,12 @@ import retrofit2.converter.moshi.MoshiConverterFactory
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 import javax.inject.Named
+import javax.inject.Provider
 import javax.inject.Singleton
 
 private const val CONNECT_TIMEOUT_SECONDS = 15L
 private const val READ_WRITE_TIMEOUT_SECONDS = 30L
+private const val UPLOAD_ANSWER_SECONDS = 300
 
 /** Qualifier for the unauthenticated client serving Calendarly `/api/public/…`. */
 private const val PUBLIC_SCHEDULING = "publicScheduling"
@@ -342,6 +344,7 @@ object NetworkModule {
 
     @Provides
     @Singleton
+    @Suppress("LongParameterList") // one per interceptor
     fun provideOkHttpClient(
         authInterceptor: AuthInterceptor,
         deviceIdentityInterceptor: DeviceIdentityInterceptor,
@@ -350,6 +353,7 @@ object NetworkModule {
         retryInterceptor: RetryInterceptor,
         dpopReplayGuard: DPoPReplayGuard,
         chatMediaInterceptor: ChatMediaInterceptor,
+        screenStore: Provider<ScreenStore>,
     ): OkHttpClient {
         val logging = SafeHttpLoggingInterceptor(enabled = BuildConfig.DEBUG)
         val apiOrigin = ApiOrigin()
@@ -358,6 +362,12 @@ object NetworkModule {
         return OkHttpClient
             .Builder()
             .addInterceptor(chatMediaInterceptor)
+            // The server cleans and stores a chat's photos and videos before it answers. Giving up on a 100 MB video after
+            // the usual wait meant sending all of it again.
+            .addInterceptor { chain ->
+                val upload = chain.request().url.encodedPath.startsWith("/api/upload/chat-media/")
+                (if (upload) chain.withReadTimeout(UPLOAD_ANSWER_SECONDS, TimeUnit.SECONDS) else chain).proceed(chain.request())
+            }
             // Outermost: UTC timestamps reach Moshi as "Z", which Android 8–13 can parse.
             .addInterceptor(UtcTimestampInterceptor())
             // `biz=1` and `more=1` on the Plans routes: this build can draw a business's plan (Plans with businesses),
@@ -365,6 +375,8 @@ object NetworkModule {
             .addInterceptor(PlansBizInterceptor(apiOrigin))
             // X-Pantopus-Profile-Parts on the profile page: the parts this build draws (the rest come as `notice` rows).
             .addInterceptor(ProfilePartsInterceptor(apiOrigin))
+            // An order, bill, booking or letter changed on this phone: the lists that name it are read again.
+            .addInterceptor(OwnChangesInterceptor(apiOrigin, screenStore))
             // X-Client-Platform + X-Device-Id on every API request (both clients).
             // This client also loads Coil images; other hosts get neither header nor the bearer.
             .addInterceptor(deviceIdentityInterceptor)
@@ -555,10 +567,6 @@ object NetworkModule {
     @Provides @Singleton
     fun provideBusinessClaimApi(retrofit: Retrofit): BusinessClaimApi = retrofit.create(BusinessClaimApi::class.java)
 
-    /** Business-side inbox — rooms addressed to the business + matched posts. */
-    @Provides @Singleton
-    fun provideBusinessInboxApi(retrofit: Retrofit): BusinessInboxApi = retrofit.create(BusinessInboxApi::class.java)
-
     /** First-50 founding-business offer (status + claim). */
     @Provides @Singleton
     fun provideBusinessFoundingApi(retrofit: Retrofit): BusinessFoundingApi = retrofit.create(BusinessFoundingApi::class.java)
@@ -694,9 +702,6 @@ object NetworkModule {
     fun provideHomeGuestPassesApi(retrofit: Retrofit): HomeGuestPassesApi = retrofit.create(HomeGuestPassesApi::class.java)
 
     @Provides @Singleton
-    fun provideHomeVerificationApi(retrofit: Retrofit): HomeVerificationApi = retrofit.create(HomeVerificationApi::class.java)
-
-    @Provides @Singleton
     fun provideHomeFastVerifyApi(retrofit: Retrofit): HomeFastVerifyApi = retrofit.create(HomeFastVerifyApi::class.java)
 
     @Provides @Singleton
@@ -804,6 +809,9 @@ object NetworkModule {
     fun provideProfileInsightsApi(retrofit: Retrofit): ProfileInsightsApi = retrofit.create(ProfileInsightsApi::class.java)
 
     @Provides @Singleton
+    fun provideSavedApi(retrofit: Retrofit): SavedApi = retrofit.create(SavedApi::class.java)
+
+    @Provides @Singleton
     fun provideSavedPlacesApi(retrofit: Retrofit): SavedPlacesApi = retrofit.create(SavedPlacesApi::class.java)
 
     @Provides @Singleton
@@ -816,18 +824,23 @@ object NetworkModule {
     fun provideUserReportsApi(retrofit: Retrofit): UserReportsApi = retrofit.create(UserReportsApi::class.java)
 
     @Provides @Singleton
-    fun provideChatApi(retrofit: Retrofit): ChatApi = retrofit.create(ChatApi::class.java)
+    fun provideIdeasApi(retrofit: Retrofit): IdeasApi = retrofit.create(IdeasApi::class.java)
 
-    @Provides @Singleton
-    fun provideAIApi(retrofit: Retrofit): AIApi = retrofit.create(AIApi::class.java)
+    @Provides
+    @Singleton
+    fun provideWeekApi(retrofit: Retrofit): WeekApi = retrofit.create(WeekApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideAwayApi(retrofit: Retrofit): AwayApi = retrofit.create(AwayApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideTableRequestsApi(retrofit: Retrofit): TableRequestsApi = retrofit.create(TableRequestsApi::class.java)
 
     @Provides
     @Singleton
     fun provideGeoApi(retrofit: Retrofit): GeoApi = retrofit.create(GeoApi::class.java)
-
-    @Provides
-    @Singleton
-    fun provideLinkPreviewApi(retrofit: Retrofit): LinkPreviewApi = retrofit.create(LinkPreviewApi::class.java)
 
     @Provides
     @Singleton
@@ -836,10 +849,6 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideHomeRecordApi(retrofit: Retrofit): HomeRecordApi = retrofit.create(HomeRecordApi::class.java)
-
-    @Provides
-    @Singleton
-    fun provideNeighborMessagesApi(retrofit: Retrofit): NeighborMessagesApi = retrofit.create(NeighborMessagesApi::class.java)
 
     @Provides
     @Singleton
@@ -961,10 +970,6 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideMembershipApi(retrofit: Retrofit): MembershipApi = retrofit.create(MembershipApi::class.java)
-
-    @Provides
-    @Singleton
-    fun providePersonaDmApi(retrofit: Retrofit): PersonaDmApi = retrofit.create(PersonaDmApi::class.java)
 
     @Provides
     @Singleton

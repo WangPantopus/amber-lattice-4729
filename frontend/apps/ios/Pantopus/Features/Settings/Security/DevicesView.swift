@@ -22,6 +22,12 @@ import SwiftUI
 
 public struct DevicesView: View {
     @State private var viewModel: DevicesViewModel
+    /// The width the reading column leaves the screen: where it holds two columns (an iPad window, the open iPhone Duo
+    /// held sideways), the devices and sign-out on the left, the security settings and recent events beside them.
+    @State private var listWidth: CGFloat = 0
+    /// The Duo's fold where it runs down the screen: one list each side of it.
+    @State private var hinge: PlaceHinge?
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let onBack: @MainActor () -> Void
 
     init(viewModel: DevicesViewModel = DevicesViewModel(), onBack: @escaping @MainActor () -> Void) {
@@ -50,12 +56,16 @@ public struct DevicesView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: viewModel.toast)
-        .confirmationDialog(
+        .accessibilityIdentifier("settings.devices.root")
+    }
+
+    // MARK: - Questions
+
+    /// Asked before a device is signed out, at its row.
+    private func removeDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
             "Remove this device?",
-            isPresented: Binding(
-                get: { viewModel.deviceToRemove != nil },
-                set: { if !$0 { viewModel.deviceToRemove = nil } }
-            ),
+            isPresented: place.isPresented(viewModel.deviceToRemove?.id) { viewModel.deviceToRemove = nil },
             titleVisibility: .visible,
             presenting: viewModel.deviceToRemove
         ) { device in
@@ -68,9 +78,13 @@ public struct DevicesView: View {
         } message: { _ in
             Text("It will be signed out immediately and will need a password, Face ID or passcode to come back.")
         }
-        .confirmationDialog(
+    }
+
+    /// The same for every other device, at its button.
+    private func signOutOthersDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
             "Sign out of all other devices?",
-            isPresented: Bindable(viewModel).isSignOutOthersConfirmPresented,
+            isPresented: place.isPresented(Bindable(viewModel).isSignOutOthersConfirmPresented),
             titleVisibility: .visible
         ) {
             Button("Sign out other devices", role: .destructive) {
@@ -82,9 +96,13 @@ public struct DevicesView: View {
         } message: {
             Text("Every other phone, tablet and browser will be signed out. This device stays signed in.")
         }
-        .confirmationDialog(
+    }
+
+    /// The same for every device, at its button.
+    private func lockdownDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
             "Sign out everywhere?",
-            isPresented: Bindable(viewModel).isLockdownConfirmPresented,
+            isPresented: place.isPresented(Bindable(viewModel).isLockdownConfirmPresented),
             titleVisibility: .visible
         ) {
             Button("Lockdown — sign out everywhere", role: .destructive) {
@@ -96,7 +114,6 @@ public struct DevicesView: View {
         } message: {
             Text("Every device including this one will be signed out. Use this if you think someone else has access to your account.")
         }
-        .accessibilityIdentifier("settings.devices.root")
     }
 
     // MARK: - States
@@ -123,20 +140,28 @@ public struct DevicesView: View {
 
     private var skeleton: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                Shimmer(width: 96, height: 10, cornerRadius: Radii.xs)
-                skeletonRow
-                Shimmer(width: 120, height: 10, cornerRadius: Radii.xs)
-                    .padding(.top, Spacing.s2)
-                skeletonRow
-                skeletonRow
-                Shimmer(width: 140, height: 10, cornerRadius: Radii.xs)
-                    .padding(.top, Spacing.s2)
-                Shimmer(height: 44, cornerRadius: Radii.lg)
-                Shimmer(height: 44, cornerRadius: Radii.lg)
+            // In the loaded lists' columns, so nothing moves when they arrive.
+            PadSectionStack {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Shimmer(width: 96, height: 10, cornerRadius: Radii.xs)
+                    skeletonRow
+                    Shimmer(width: 120, height: 10, cornerRadius: Radii.xs)
+                        .padding(.top, Spacing.s2)
+                    skeletonRow
+                    skeletonRow
+                }
+                .padSectionColumn(.leading, order: 0)
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Shimmer(width: 140, height: 10, cornerRadius: Radii.xs)
+                    Shimmer(height: 44, cornerRadius: Radii.lg)
+                    Shimmer(height: 44, cornerRadius: Radii.lg)
+                }
+                .padding(.top, Spacing.s6)
+                .padSectionColumn(.trailing, order: 1, trimsTop: Spacing.s6)
             }
             .padding(Spacing.s4)
         }
+        .padSectionScreen()
         .accessibilityIdentifier("settings.devices.loading")
     }
 
@@ -158,78 +183,121 @@ public struct DevicesView: View {
 
     // MARK: - Loaded / empty
 
+    /// One list on a phone, as before; on a big screen that holds two columns, two lists side by side: the devices, web
+    /// sessions and sign-out, and beside them the security settings and recent events. On the open iPhone Duo they
+    /// meet at its fold. The first list stays the same one either way, so a turn or a fold keeps its place.
     private func list(content: DevicesViewModel.Content, isEmpty: Bool) -> some View {
-        List {
-            if isEmpty {
-                Section {
-                    EmptyState(
-                        icon: .smartphone,
-                        headline: "No devices registered yet",
-                        subcopy: "Devices appear here after they sign in with this version of Pantopus. "
-                            + "Sign out and back in on this device to register it."
-                    )
-                    .padding(.vertical, Spacing.s4)
-                    .listRowBackground(Theme.Color.appBg)
-                    .listRowSeparator(.hidden)
-                    .accessibilityIdentifier("settings.devices.empty")
+        Group {
+            if WideLayout.mayBeBigScreen {
+                let split = WideLayout.splits(width: listWidth, dynamicTypeSize: typeSize)
+                HStack(alignment: .top, spacing: Spacing.s0) {
+                    styledList {
+                        deviceSections(content: content, isEmpty: isEmpty)
+                        actionsSection(content: content)
+                        if !split {
+                            prefsSection(content: content)
+                            eventsSection(content: content)
+                        }
+                    }
+                    // Halves, or up to the middle of the fold: each list's own side margin keeps its rows clear of it.
+                    .frame(width: split ? hinge.map { ($0.minX + $0.maxX) / 2 } : nil)
+                    .accessibilityIdentifier(isEmpty ? "settings.devices.emptyList" : "settings.devices.list")
+                    if split {
+                        styledList {
+                            prefsSection(content: content)
+                            eventsSection(content: content)
+                        }
+                        .accessibilityIdentifier("settings.devices.settingsList")
+                    }
                 }
             } else {
-                if let current = content.currentDevice {
-                    Section {
-                        DeviceRow(device: current, isRevoking: false, onRemove: nil)
-                            .accessibilityIdentifier("settings.devices.device.\(current.id)")
-                    } header: {
-                        sectionHeader("This device")
-                    }
+                styledList {
+                    deviceSections(content: content, isEmpty: isEmpty)
+                    actionsSection(content: content)
+                    prefsSection(content: content)
+                    eventsSection(content: content)
                 }
-                if !content.otherDevices.isEmpty {
-                    Section {
-                        ForEach(content.otherDevices) { device in
-                            DeviceRow(
-                                device: device,
-                                isRevoking: viewModel.revokingDeviceId == device.id
-                            ) {
-                                viewModel.requestRemove(device)
-                            }
-                            .accessibilityIdentifier("settings.devices.device.\(device.id)")
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button(role: .destructive) {
-                                    viewModel.requestRemove(device)
-                                } label: {
-                                    Label("Remove", systemImage: "trash")
-                                }
-                                .accessibilityIdentifier("settings.devices.device.\(device.id).swipeRemove")
-                            }
-                        }
-                    } header: {
-                        sectionHeader("Other devices")
-                    }
-                }
-                if !content.sessions.isEmpty {
-                    Section {
-                        ForEach(content.sessions) { session in
-                            SessionRow(session: session)
-                                .accessibilityIdentifier("settings.devices.session.\(session.id)")
-                        }
-                    } header: {
-                        sectionHeader("Web sessions")
-                    } footer: {
-                        Text("Browser sessions are signed out with \"Sign out of all other devices\".")
-                            .pantopusTextStyle(.caption)
-                            .foregroundStyle(Theme.Color.appTextMuted)
-                    }
+                .accessibilityIdentifier(isEmpty ? "settings.devices.emptyList" : "settings.devices.list")
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width - $0.safeAreaInsets.leading - $0.safeAreaInsets.trailing } action: {
+            listWidth = $0
+        }
+        .readsPlaceHinge($hinge)
+        // On a window that holds two columns the screen takes the window's whole width.
+        .readableColumnWidens(
+            from: WideLayout.isBigScreen && !typeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
+        )
+    }
+
+    /// The screen's inset-grouped list, as it always was.
+    private func styledList(@ViewBuilder _ sections: () -> some View) -> some View {
+        List { sections() }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Theme.Color.appBg)
+            .refreshable { await viewModel.refresh() }
+    }
+
+    @ViewBuilder
+    private func deviceSections(content: DevicesViewModel.Content, isEmpty: Bool) -> some View {
+        if isEmpty {
+            Section {
+                EmptyState(
+                    icon: .smartphone,
+                    headline: "No devices registered yet",
+                    subcopy: "Devices appear here after they sign in with this version of Pantopus. "
+                        + "Sign out and back in on this device to register it."
+                )
+                .padding(.vertical, Spacing.s4)
+                .listRowBackground(Theme.Color.appBg)
+                .listRowSeparator(.hidden)
+                .accessibilityIdentifier("settings.devices.empty")
+            }
+        } else {
+            if let current = content.currentDevice {
+                Section {
+                    DeviceRow(device: current, isRevoking: false, onRemove: nil)
+                        .accessibilityIdentifier("settings.devices.device.\(current.id)")
+                } header: {
+                    sectionHeader("This device")
                 }
             }
-
-            actionsSection(content: content)
-            prefsSection(content: content)
-            eventsSection(content: content)
+            if !content.otherDevices.isEmpty {
+                Section {
+                    ForEach(content.otherDevices) { device in
+                        DeviceRow(
+                            device: device,
+                            isRevoking: viewModel.revokingDeviceId == device.id
+                        ) {
+                            viewModel.requestRemove(device)
+                        }
+                        .dialogsOpenHere { removeDialog($0, at: .button(device.id)) }
+                        .accessibilityIdentifier("settings.devices.device.\(device.id)")
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            AskingSwipeButton(title: "Remove") { viewModel.requestRemove(device) }
+                                .accessibilityIdentifier("settings.devices.device.\(device.id).swipeRemove")
+                        }
+                    }
+                } header: {
+                    sectionHeader("Other devices")
+                }
+            }
+            if !content.sessions.isEmpty {
+                Section {
+                    ForEach(content.sessions) { session in
+                        SessionRow(session: session)
+                            .accessibilityIdentifier("settings.devices.session.\(session.id)")
+                    }
+                } header: {
+                    sectionHeader("Web sessions")
+                } footer: {
+                    Text("Browser sessions are signed out with \"Sign out of all other devices\".")
+                        .pantopusTextStyle(.caption)
+                        .foregroundStyle(Theme.Color.appTextMuted)
+                }
+            }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(Theme.Color.appBg)
-        .refreshable { await viewModel.refresh() }
-        .accessibilityIdentifier(isEmpty ? "settings.devices.emptyList" : "settings.devices.list")
     }
 
     private func sectionHeader(_ title: String) -> some View {
@@ -257,7 +325,9 @@ public struct DevicesView: View {
                 )
             }
             .buttonStyle(.plain)
+            .pointerRowHoverPastEdges()
             .disabled(viewModel.isSigningOutOthers || viewModel.isLockingDown)
+            .dialogsOpenHere { signOutOthersDialog($0, at: .itsButton) }
             .accessibilityIdentifier("settings.devices.signOutOthers")
 
             Button {
@@ -272,7 +342,9 @@ public struct DevicesView: View {
                 )
             }
             .buttonStyle(.plain)
+            .pointerRowHoverPastEdges()
             .disabled(viewModel.isSigningOutOthers || viewModel.isLockingDown)
+            .dialogsOpenHere { lockdownDialog($0, at: .itsButton) }
             .accessibilityIdentifier("settings.devices.lockdown")
         } header: {
             sectionHeader("Sign out")
@@ -438,6 +510,7 @@ private struct DeviceRow: View {
                         .frame(width: 36, height: 36)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Remove \(DevicesViewModel.displayName(for: device))")
                 .accessibilityIdentifier("settings.devices.device.\(device.id).remove")
             }

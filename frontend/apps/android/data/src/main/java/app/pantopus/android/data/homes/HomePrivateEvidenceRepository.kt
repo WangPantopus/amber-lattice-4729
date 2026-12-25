@@ -43,6 +43,8 @@ open class HomePrivateEvidenceRepository
             name: String,
             mime: String,
             bytes: ByteArray,
+            /** Only a person at Pantopus may read this one; the server then skips the automatic read. */
+            personReads: Boolean = false,
         ): NetworkResult<HomePrivateEvidenceResponse> {
             val supported = type in HOME_EVIDENCE_TYPES && mime in HOME_EVIDENCE_MIMES
             val validFile = name.isNotBlank() && bytes.isNotEmpty() && bytes.size <= HOME_EVIDENCE_MAX_BYTES
@@ -57,6 +59,7 @@ open class HomePrivateEvidenceRepository
                     uploadId.toRequestBody("text/plain".toMediaType()),
                     type.toRequestBody("text/plain".toMediaType()),
                     privateEvidencePart(name, mime, bytes),
+                    if (personReads) "person".toRequestBody("text/plain".toMediaType()) else null,
                 )
             }
         }

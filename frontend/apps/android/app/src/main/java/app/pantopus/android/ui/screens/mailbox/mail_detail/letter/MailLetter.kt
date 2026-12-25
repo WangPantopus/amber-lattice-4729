@@ -200,6 +200,8 @@ data class MailLetter(
 
         private fun refundLine(invoice: MailInvoice): String? {
             val refund = invoice.refund ?: return null
+            // "Your bank sent $3.00 back, and Pantopus has to look at it."
+            invoice.refundNote?.let { return it }
             val total = MailPieceMapper.money(invoice.totalCents ?: 0, invoice.currency)
             val back = MailPieceMapper.money(invoice.refundedCents ?: 0, invoice.currency)
             return if (refund == InvoiceRefund.Full) "${refund.label} · $total" else "${refund.label} · $back of $total"

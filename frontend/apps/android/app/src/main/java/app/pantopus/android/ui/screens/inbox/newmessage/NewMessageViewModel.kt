@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.inbox.newmessage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.identity.MadeUpUsername
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.chats.UnifiedConversationDto
 import app.pantopus.android.data.api.models.relationships.RelationshipDto
 import app.pantopus.android.data.api.models.relationships.RelationshipUserDto
@@ -12,6 +13,7 @@ import app.pantopus.android.data.api.models.users.UserSearchResultDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.chats.ChatRepository
+import app.pantopus.android.data.chats.GroupChatRepository
 import app.pantopus.android.data.profile.ProfileRepository
 import app.pantopus.android.data.relationships.RelationshipsRepository
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -53,6 +55,7 @@ class NewMessageViewModel
         private val relationshipsRepo: RelationshipsRepository,
         private val chatRepo: ChatRepository,
         private val profileRepo: ProfileRepository,
+        private val groupChats: GroupChatRepository,
     ) : ViewModel() {
         private val _state = MutableStateFlow<NewMessageUiState>(NewMessageUiState.Loading)
         val state: StateFlow<NewMessageUiState> = _state.asStateFlow()
@@ -92,6 +95,15 @@ class NewMessageViewModel
         private val _isSearching = MutableStateFlow(false)
         val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
 
+        private val _mayStartGroup = MutableStateFlow(false)
+
+        /** Whether this person may start a group chat (`group_chats`). */
+        val mayStartGroup: StateFlow<Boolean> = _mayStartGroup.asStateFlow()
+
+        fun checkGroups() {
+            viewModelScope.launch { _mayStartGroup.value = groupChats.mayStart() }
+        }
+
         fun load() = read(force = false)
 
         fun refresh() = read(force = true)
@@ -99,7 +111,7 @@ class NewMessageViewModel
         private fun read(force: Boolean) {
             if (loading) return
             if (!loadedOnce) {
-                val connections = relationshipsRepo.listCopy("accepted").data
+                val connections = relationshipsRepo.acceptedCopy().data
                 val chats = chatRepo.conversationsCopy()
                 if (connections != null || chats != null) {
                     accepted = connections?.relationships.orEmpty()
@@ -158,7 +170,7 @@ class NewMessageViewModel
 
         private suspend fun fetchInitial(force: Boolean) {
             val connectionsDeferred =
-                viewModelScope.async { relationshipsRepo.list(status = "accepted", force = force) }
+                viewModelScope.async { relationshipsRepo.accepted(force = force) }
             val recentsDeferred =
                 viewModelScope.async { chatRepo.unifiedConversations(limit = 50, force = force) }
             val connectionsRes = connectionsDeferred.await()
@@ -213,9 +225,10 @@ class NewMessageViewModel
             searchSequence += 1
             searchJob?.cancel()
             val trimmed = normalizedSearch()
-            verifiedResults = emptyList()
             searchFailed = false
             _isSearching.value = trimmed.length >= 2 && !connectionsOnly
+            // The people found for the letters before stay until the new answer comes, so the list doesn't blink.
+            if (!_isSearching.value) verifiedResults = emptyList()
             rebuild()
             if (!_isSearching.value) return
             val seq = searchSequence
@@ -289,38 +302,33 @@ class NewMessageViewModel
                     }
                 return
             }
-            _state.value = NewMessageUiState.Loaded(sections)
+            _state.value = NewMessageUiState.Loaded(sections, searchFailed = searchFailed)
         }
 
         private fun makeConnectionsSection(): NewMessageSection {
-            val needle = normalizedSearch()
-            val filtered =
-                accepted.filter { rel ->
-                    if (needle.isEmpty()) true else searchable(rel.otherUser).contains(needle)
-                }
+            val typed = TypedWords(normalizedSearch())
+            val filtered = accepted.filter { rel -> typed.foundIn(searchable(rel.otherUser)) }
             val rows = filtered.map { rowForConnection(it) }
             return NewMessageSection(id = NewMessageSectionId.Connections, label = "Connections", rows = rows)
         }
 
         private fun makeRecentSection(excluding: Set<String>): NewMessageSection {
-            val needle = normalizedSearch()
+            val typed = TypedWords(normalizedSearch())
             val filtered =
                 recents.filter { dto ->
                     val uid = dto.otherParticipantId ?: return@filter false
                     if (uid in excluding) return@filter false
-                    if (needle.isEmpty()) return@filter true
-                    val name = (dto.otherParticipantName ?: dto.otherParticipantIdentity?.displayName).orEmpty()
-                    name.lowercase().contains(needle)
+                    typed.foundIn(dto.otherParticipantName ?: dto.otherParticipantIdentity?.displayName)
                 }
             val rows = filtered.mapNotNull { rowForRecent(it) }
             return NewMessageSection(id = NewMessageSectionId.Recent, label = "Recent", rows = rows)
         }
 
         private fun makeGroupsSection(): NewMessageSection {
-            val needle = normalizedSearch()
+            val typed = TypedWords(normalizedSearch())
             val rows =
                 groups
-                    .filter { needle.isEmpty() || it.roomName.orEmpty().lowercase().contains(needle) }
+                    .filter { typed.foundIn(it.roomName) }
                     .mapNotNull { rowForGroup(it) }
             return NewMessageSection(id = NewMessageSectionId.Groups, label = "Groups", rows = rows)
         }
@@ -328,7 +336,7 @@ class NewMessageViewModel
         /** The chats with several people: a group's and a household's (not a plan's or a Support Train's). */
         private fun groupChats(conversations: List<UnifiedConversationDto>): List<UnifiedConversationDto> =
             if (includesGroups) {
-                conversations.filter { it.type == "room" && it.roomType in setOf("group", "home") }.take(10)
+                conversations.filter { it.type == "room" && it.roomType in setOf("group", "home") && it.isActive != false }.take(10)
             } else {
                 emptyList()
             }
@@ -485,9 +493,7 @@ class NewMessageViewModel
 
         private fun searchable(user: RelationshipUserDto?): String {
             if (user == null) return ""
-            return listOfNotNull(displayName(user), user.username, user.city, user.state)
-                .joinToString(" ")
-                .lowercase()
+            return listOfNotNull(displayName(user), user.username, user.city, user.state).joinToString(" ")
         }
 
         private fun formatRelative(raw: String?): String? {

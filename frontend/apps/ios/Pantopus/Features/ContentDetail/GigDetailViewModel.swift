@@ -288,6 +288,11 @@ public final class GigDetailViewModel {
     public var newQuestionText = ""
     public var answeringQuestionId: String?
     public var answerDraftText = ""
+    /// A question or an answer is typed and not sent.
+    var holdsUnsentWords: Bool {
+        [newQuestionText, answerDraftText].contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
     public private(set) var questionSubmitting = false
     public private(set) var answerSubmitting = false
     /// Id of the question whose upvote / pin / delete round-trip is in
@@ -333,7 +338,7 @@ public final class GigDetailViewModel {
         currentUserId != nil
     }
 
-    private let gigId: String
+    let gigId: String
     private let api: APIClient
     private let uploader: MultipartUploader
     private let checkout: CheckoutCoordinator
@@ -768,6 +773,11 @@ public final class GigDetailViewModel {
         changeOrdersAreKnown = response != nil
     }
 
+    /// Saved or taken off in the list beside this page.
+    func heard(_ change: SavedChange) {
+        if change.kind == "task", change.id == gigId, !isSaveInFlight { isSaved = change.saved }
+    }
+
     /// Bookmark toggle (work item C). Optimistic: flip `isSaved`
     /// immediately, then `POST /api/gigs/:id/save` (or `DELETE` to
     /// unsave). On failure the flip reverts and the method returns
@@ -785,6 +795,7 @@ public final class GigDetailViewModel {
                 ? GigsEndpoints.save(id: gig.id)
                 : GigsEndpoints.unsave(id: gig.id)
             _ = try await api.request(endpoint, as: EmptyResponse.self)
+            SavedChange.tell("task", gigId, saved: target)
             return true
         } catch {
             isSaved = !target

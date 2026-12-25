@@ -1,5 +1,7 @@
 package app.pantopus.android.data.businesses
 
+import app.pantopus.android.data.api.models.businesses.BusinessRefundAsksDto
+import app.pantopus.android.data.api.models.businesses.BusinessTableRequestsDto
 import app.pantopus.android.data.api.models.dispatch.DispatchInviteCardDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.dispatch.DispatchRepository
@@ -19,6 +21,10 @@ import javax.inject.Singleton
 data class BusinessWaiting(
     val bookings: Int = 0,
     val quotes: Int = 0,
+    /** Money asked back, in the server's words; null while nobody waits. */
+    val refunds: BusinessRefundAsksDto? = null,
+    /** Tables asked for, in the server's words; null while nobody waits. */
+    val tables: BusinessTableRequestsDto? = null,
 )
 
 /**
@@ -59,6 +65,18 @@ open class BusinessWaitingRepository
             businessId: String,
             count: Int,
         ) = note(businessId) { it.copy(quotes = count.coerceAtLeast(0)) }
+
+        /** As the business's dashboard says it. */
+        open fun noteRefunds(
+            businessId: String,
+            asks: BusinessRefundAsksDto?,
+        ) = note(businessId) { it.copy(refunds = asks?.takeIf { one -> one.count > 0 }) }
+
+        /** As the business's dashboard says it. */
+        open fun noteTables(
+            businessId: String,
+            requests: BusinessTableRequestsDto?,
+        ) = note(businessId) { it.copy(tables = requests?.takeIf { one -> one.count > 0 }) }
 
         /** Signing out: the next person starts from nothing. */
         open fun clear() {

@@ -57,10 +57,12 @@ import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutHost
 import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.gigs.offerWord
+import app.pantopus.android.ui.screens.inbox.items.SendInChat
 import app.pantopus.android.ui.screens.my_bids.EditBidFailure
 import app.pantopus.android.ui.screens.my_bids.EditBidSheetContent
 import app.pantopus.android.ui.screens.my_bids.EditBidSheetTarget
 import app.pantopus.android.ui.screens.root.NotYetAvailableView
+import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -217,7 +219,9 @@ fun GigDetailScreen(
 
     LaunchedEffect(toastText) {
         if (toastText != null) {
-            kotlinx.coroutines.delay(toastDurationMillis(toastText.orEmpty(), minimumMillis = 2_500))
+            // "Saved." has a button, so it stays long enough to reach it.
+            val shown = if (toastText == SavedDoor.SAVED) SavedDoor.TOAST_MILLIS else 2_500L
+            kotlinx.coroutines.delay(toastDurationMillis(toastText.orEmpty(), minimumMillis = shown))
             toastText = null
         }
     }
@@ -253,6 +257,11 @@ fun GigDetailScreen(
             }
             // Launch cut #4 (Open Gigs): no public task link to share.
             if (LaunchFeatures.openGigs) {
+                add(
+                    ContentDetailOverflowItem(label = "Send in a chat", testTag = "gigDetail.sendInChat") {
+                        SendInChat.open("task", viewModel.currentGigId())
+                    },
+                )
                 add(ContentDetailOverflowItem(label = "Share", testTag = "gigDetail.share", onClick = shareGig))
             }
             add(
@@ -369,7 +378,7 @@ fun GigDetailScreen(
             if (LaunchFeatures.openGigs) {
                 GigSaveToggle(
                     saved = saved,
-                    onToggle = { viewModel.toggleSave { message -> showToast(message, true) } },
+                    onToggle = { viewModel.toggleSave(showToast) },
                 )
             }
         },
@@ -617,6 +626,7 @@ fun GigDetailScreen(
                         textStyle = PantopusTextStyle.small,
                         sideMargin = 0.dp,
                     ),
+                action = SavedDoor.toastAction(text, "tasks"),
                 modifier =
                     Modifier
                         .padding(Spacing.s4)

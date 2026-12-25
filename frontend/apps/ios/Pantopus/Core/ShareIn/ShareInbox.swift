@@ -145,18 +145,24 @@ public enum ShareInbox {
         try encoder.encode(payload).write(to: url.appendingPathComponent(payloadName), options: .atomic)
     }
 
-    /// The newest share that is ready and still fresh.
-    public static func latest(now: Date = Date()) -> ShareInPayload? {
+    /// The newest share that is ready and still fresh, but for the ones in `opened`. The ones in `waiting` don't grow old:
+    /// the person was told they open later.
+    public static func latest(
+        skipping opened: Set<String> = [],
+        keeping waiting: Set<String> = [],
+        now: Date = Date()
+    ) -> ShareInPayload? {
         guard let root, let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
         return names
+            .filter { !opened.contains($0) }
             .compactMap { name -> ShareInPayload? in
                 let file = root.appendingPathComponent(name).appendingPathComponent(payloadName)
                 guard let data = try? Data(contentsOf: file) else { return nil }
                 return try? decoder.decode(ShareInPayload.self, from: data)
             }
-            .filter { now.timeIntervalSince($0.createdAt) < keepsFor }
+            .filter { waiting.contains($0.id) || now.timeIntervalSince($0.createdAt) < keepsFor }
             .max { $0.createdAt < $1.createdAt }
     }
 
@@ -168,9 +174,9 @@ public enum ShareInbox {
     /// Drops every other share that is ready, once `keeping` is taken: an older one nobody saw open would otherwise
     /// open by itself the next time the app came forward. A folder an open share sheet is still copying into has no
     /// payload yet and stays.
-    public static func removeOthers(keeping: String) {
+    public static func removeOthers(keeping: Set<String>) {
         guard let root, let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return }
-        for name in names where name != keeping {
+        for name in names where !keeping.contains(name) {
             let folder = root.appendingPathComponent(name)
             if FileManager.default.fileExists(atPath: folder.appendingPathComponent(payloadName).path) {
                 try? FileManager.default.removeItem(at: folder)
@@ -179,9 +185,9 @@ public enum ShareInbox {
     }
 
     /// Drops every share but `keeping`: ones nobody opened, and folders a closed share sheet left half copied.
-    public static func sweep(keeping: String? = nil, now: Date = Date()) {
+    public static func sweep(keeping: Set<String> = [], now: Date = Date()) {
         guard let root, let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return }
-        for name in names where name != keeping {
+        for name in names where !keeping.contains(name) {
             let made = name.split(separator: "-").first.flatMap { TimeInterval($0) } ?? 0
             // A folder still being copied into by an open share sheet is younger than this.
             if now.timeIntervalSince1970 - made > keepsFor {

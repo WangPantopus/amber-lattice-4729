@@ -734,7 +734,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
         }
         case 'SERVICE_ERROR':
           setValidatedAddressId(null);
-          setError('Address verification is temporarily unavailable. Please try again.');
+          setError('We can’t check addresses right now. This is on our side, not your address. Please try again later.');
           return false;
         case 'PO_BOX':
           setValidatedAddressId(null);
@@ -1063,6 +1063,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
         ['zip', 'ZIP', 'col-span-2', 'ZIP', 10],
       ] as const).map(([field, label, span, placeholder, maxLength]) => (
         <input
+          autoCorrect="off"
           key={field}
           aria-label={label}
           placeholder={placeholder}
@@ -1138,6 +1139,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
                 labelId="short-home-address-label"
                 hintText={null}
                 near={homeCenter}
+                streetOnly
               />
               <button
                 type="button"
@@ -1389,6 +1391,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
                 placeholder="Search address…"
                 labelId="home-address-label"
                 near={homeCenter}
+                streetOnly
               />
               <button
                 type="button"
@@ -1405,9 +1408,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
                   <span className="text-emerald-600 font-medium">✓ Selected: </span>
                   <span className="text-emerald-900 font-semibold">{normalized.label || normalized.address}</span>
                 </div>
-              ) : (
-                <p className="text-sm text-app-text-muted">Start typing, then pick a suggestion to verify.</p>
-              )}
+              ) : null}
               {fieldErrors.location ? <p id="err-location" role="alert" className="text-xs text-red-600">{fieldErrors.location}</p> : null}
               {fieldErrors.address ? <p id="err-address" role="alert" className="text-xs text-red-600">{fieldErrors.address}</p> : null}
               {fieldErrors.city ? <p id="err-city" role="alert" className="text-xs text-red-600">{fieldErrors.city}</p> : null}

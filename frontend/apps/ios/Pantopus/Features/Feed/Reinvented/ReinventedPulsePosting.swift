@@ -105,10 +105,13 @@ struct ReinventedMomentPostingHost: ViewModifier {
     let topOffset: CGFloat
 
     @State private var uploads = MomentsUploader.shared
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
         content
             .onChange(of: uploads.postings.map(\.id)) { before, _ in
+                // With two windows, only the one in use goes to it: the other keeps its place.
+                guard AppScenes.shared.takesLinks(in: sceneID) else { return }
                 // The posting just started (new ones go in at the front, `MomentsUploader.start`): never one that is
                 // only left over when another ends or is discarded.
                 // One shared later is on no map until its time: nothing goes to it.
@@ -127,10 +130,12 @@ struct ReinventedMomentPostingHost: ViewModifier {
             .overlay(alignment: .top) {
                 if let note = uploads.liveNote ?? uploads.plainNote ?? uploads.notice {
                     ReinventedMomentLivePill(text: note, confirms: uploads.liveNote != nil)
+                        // Half folded like a book, it stands on one side of the Duo's crease; elsewhere as before.
+                        .besideFoldKeepingSize()
                         .padding(.top, topOffset + Spacing.s2)
                         .transition(.move(edge: .top).combined(with: .opacity))
                         .task(id: note) {
-                            // Its four seconds start once nothing is over Pulse.
+                            // Its four seconds start once nothing is over Pulse, in the window in use where there are two.
                             await ReinventedFront.wait()
                             try? await Task.sleep(for: .seconds(4))
                             guard !Task.isCancelled else { return }
@@ -148,7 +153,7 @@ struct ReinventedMomentPostingHost: ViewModifier {
     /// the list's sheet), as the list last followed it: the sheet's at half when it steps down from full here.
     @discardableResult
     private func prepareForSpot(rereadIfTimeChanged: Bool, stepDownSheet: Bool = true, raises: Bool = false) -> ReinventedMapBox? {
-        let searched = ReinventedSearchedPlace.shared
+        let searched = map.searched
         let toHalf = stepDownSheet && height == .full || raises && height == .peek
         let open = toHalf ? searched.halfOpen ?? searched.lastOpen : searched.lastOpen
         let time = map.time
@@ -170,6 +175,8 @@ struct ReinventedMomentPostingHost: ViewModifier {
     }
 
     private func handlePostCreated(_ created: PulsePostCreated) {
+        // Another window keeps its place, and only reads again.
+        guard AppScenes.shared.takesLinks(in: sceneID) else { return map.reread() }
         let placed = created.latitude != nil && created.longitude != nil
         let open = prepareForSpot(rereadIfTimeChanged: false, stepDownSheet: placed, raises: created.fromPulse)
         map.spotlight(created.postId)
@@ -189,7 +196,7 @@ struct ReinventedMomentPostingHost: ViewModifier {
         if model.reach != first.reach {
             uploads.liveNote = "Your Moment is live. It's here in \(placed ? "Around me" : "Close circle")."
         }
-        ReinventedOwnPost.shared.wait(for: momentId)
+        ReinventedOwnPost.shared.wait(for: momentId, in: sceneID)
         return first
     }
 
@@ -204,11 +211,10 @@ struct ReinventedMomentPostingHost: ViewModifier {
     }
 
     private func handleFinished() {
-        let spot = uploads.liveSpot
-        uploads.liveSpot = nil
-        let momentId = uploads.liveMomentId
-        uploads.liveMomentId = nil
-        let own = ownFirst(momentId, placed: spot != nil)
+        // One window goes to it: the one in use. The others only read again.
+        let goes = AppScenes.shared.takesLinks(in: sceneID)
+        let (spot, momentId) = uploads.takeLive(in: sceneID)
+        let own = goes ? ownFirst(momentId, placed: spot != nil) : nil
         // Only a Moment that went live at a spot moves the map, the time, My Atlas or Explore. One held for review,
         // shared later, without a place or in while the app was closed has no new pin: the lists are only read again.
         let destination: MKCoordinateRegion? = if let spot {
@@ -230,7 +236,8 @@ struct ReinventedMomentPostingHost: ViewModifier {
             // The flight's landing cancels the read above (`moved(to:)`) and the map reads again where it rests. Until
             // it has the real ring the posting ring stays: the map hides it then, and the uploader lets it go by itself.
             if let momentId, spot != nil, !map.containsMoment(momentId) { return }
-            uploads.clearLive()
+            // A window that didn't go there is done first: the ring is still needed on the map of the one that did.
+            if goes { uploads.clearLive() }
         }
     }
 }

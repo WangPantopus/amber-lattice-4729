@@ -116,7 +116,7 @@ class TodaySkyPainter(
         drift: Float = 0f,
     ) {
         val bins = note?.bins.orEmpty()
-        val spots = details.house?.let { SkyHouseSpots(width, height, details.home, bins.size) }
+        val spots = details.house?.let { SkyHouseSpots(width, height, details.home, bins.size, it.low) }
         // The larger ground lifts the horizon with it, so the sun, the stars and the fog keep to it.
         val scene =
             SkyScene(

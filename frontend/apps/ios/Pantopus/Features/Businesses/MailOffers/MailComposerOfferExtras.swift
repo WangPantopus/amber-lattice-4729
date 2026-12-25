@@ -146,6 +146,7 @@ struct MailComposerOrderTargetList: View {
             .padding(Spacing.s3)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .background(isOn ? Theme.Color.businessBg : Theme.Color.appSurface)

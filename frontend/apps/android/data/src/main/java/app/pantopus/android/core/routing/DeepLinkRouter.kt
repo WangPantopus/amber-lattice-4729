@@ -79,6 +79,10 @@ object DeepLinkRouter {
     /** An assistant's bag (base64url, at most 1,200 characters), and the name of where a link was found. */
     private val PREFILL = Regex("^[A-Za-z0-9_-]{1,1200}$")
     private val SOURCE = Regex("^[a-z_]{1,40}$")
+    private val CENTS = Regex("^[0-9]{1,7}$")
+
+    /** `source=assistant`: a link of Pantopus's own suggestion to order something. */
+    const val SUGGESTED = "assistant"
 
     /** A payment link's token, as the server makes them. */
     private val PAY_LINK_TOKEN = Regex("^[A-Za-z0-9_-]{32,128}$")
@@ -296,6 +300,23 @@ object DeepLinkRouter {
          */
         data object RulesSettings : Destination
 
+        /** `pantopus://week` and the web's `/app/today/week`: Your week (`your_week`), over Today. */
+        data object YourWeek : Destination
+
+        /** `pantopus://away` — home while the person is away (`home_while_away`). */
+        data class HomeWhileAway(
+            val tripId: String? = null,
+        ) : Destination {
+            /** Which trip is nobody's business but the person's own. */
+            override fun toString(): String = "HomeWhileAway"
+        }
+
+        /** `pantopus://tables/:id` — a table asked for at a café (`table_requests`). */
+        data class Table(val requestId: String) : Destination
+
+        /** `pantopus://business/:id/tables[/:requestId]` — the same, for the café's team; null: its list. */
+        data class BusinessTables(val businessId: String, val requestId: String?) : Destination
+
         /**
          * A14.8 — `pantopus://mailbox/vacation` opens the Vacation hold
          * screen (scheduling or active variant depending on server state
@@ -407,7 +428,12 @@ object DeepLinkRouter {
             val pickupAt: String? = null,
             /** `?source=`: where the link was found, for the business's own counts and the order's way in. */
             val source: String? = null,
-        ) : Destination
+            /** Pantopus suggested ordering here (`source=assistant`): the shop's place it was for, and the price it said. */
+            val placeId: String? = null,
+            val seenCents: Int? = null,
+        ) : Destination {
+            val isSuggested: Boolean get() = source == SUGGESTED
+        }
 
         /**
          * `/app/discover?view=map&place=<id>&at=<lat>,<lng>` — a listing's card on the business map
@@ -511,6 +537,9 @@ object DeepLinkRouter {
         /** `pantopus://homes/:id/waiting-room` — A18.4 persistent waiting room. */
         data class WaitingRoom(val homeId: String) : Destination
 
+        /** `/homes/:id/owner-notice?claim=…` — someone confirmed they own this home (`home_owner_waiting`). */
+        data class OwnerNotice(val homeId: String, val claimId: String) : Destination
+
         /** `/app/today` selects the address Today root. */
         data object TodayTab : Destination
 
@@ -600,6 +629,11 @@ object DeepLinkRouter {
         /** Nearby Plans: `/plans/new` opens the host flow (H1). */
         data object NewPlan : Destination
 
+        /** `/saved?category=`: everything the person saved, on one kind of it (null: all of it). */
+        data class Saved(
+            val category: String?,
+        ) : Destination
+
         /** `/plans` opens the Plans tab (Pulse build S3). Behind the `plans` flag. */
         data object PlansTab : Destination
 
@@ -643,6 +677,16 @@ object DeepLinkRouter {
      */
     @Volatile
     var pendingFromOutside: Boolean = false
+        private set
+
+    /** True while [pending] was tapped in a chat: its screen opens over the chat, so Back returns there. */
+    @Volatile
+    var pendingFromChat: Boolean = false
+        private set
+
+    /** True while [pending] was tapped on a page Back must return to (Needs you, Taken care of): no tab is changed for it. */
+    @Volatile
+    var pendingOverPage: Boolean = false
         private set
 
     /**
@@ -826,12 +870,38 @@ object DeepLinkRouter {
     /** Receive a payload path through the same resolver as full URL links. */
     fun handle(path: String) = arrive(path, fromOutside = false)
 
+    /** [handle] for a card or a link tapped in a chat: Back from its screen returns to the chat. */
+    fun handleFromChat(path: String) = arrive(path, fromOutside = false, fromChat = true)
+
+    /** [handle] for something listed on a page: it opens over that page, a chat too, so Back returns there. */
+    fun handleOver(path: String) = arrive(path, fromOutside = false, overPage = true)
+
+    /** Whether [url], a link in a message, is Pantopus's own page of a thing a chat has a card of. */
+    fun hasChatCard(url: String): Boolean {
+        val page = OWN_PAGE.matchEntire(url) ?: return false
+        val destination = resolveString(page.value)
+        return isLaunchAvailable(destination) &&
+            when (destination) {
+                is Destination.Plan, is Destination.Moment, is Destination.Post, is Destination.AroundStory,
+                is Destination.BusinessProfile, is Destination.BusinessPage, is Destination.User, is Destination.BeaconProfile,
+                is Destination.SupportTrain, is Destination.Gig, is Destination.Listing, is Destination.Order,
+                is Destination.BusinessOrder, is Destination.BookingDetail, Destination.MyBookings,
+                is Destination.HomeDetail, is Destination.HomeDashboard,
+                -> true
+                else -> false
+            }
+    }
+
+    private val OWN_PAGE = Regex("""https://((www|staging)\.)?pantopus\.(com|app)/.*""", RegexOption.IGNORE_CASE)
+
     /** [handle] for a path that came from outside the app: a push's link, or a link kept through sign-in. */
     fun handleArrival(path: String) = arrive(path, fromOutside = true)
 
     private fun arrive(
         path: String,
         fromOutside: Boolean,
+        fromChat: Boolean = false,
+        overPage: Boolean = false,
     ) {
         val normalized = Paths.normalizeIncoming(path)
         if (Paths.isOAuthCallback(normalized)) return
@@ -839,6 +909,8 @@ object DeepLinkRouter {
             destination = resolveString(normalized),
             persistencePath = Paths.normalized(normalized),
             fromOutside = fromOutside,
+            fromChat = fromChat,
+            overPage = overPage,
         )
     }
 
@@ -857,6 +929,12 @@ object DeepLinkRouter {
     fun canRoute(path: String): Boolean {
         val normalized = Paths.normalizeIncoming(path)
         return !Paths.isOAuthCallback(normalized) && resolveString(normalized) !is Destination.Unknown
+    }
+
+    /** [canRoute], and every feature its screen belongs to is in this build. */
+    fun opensInApp(path: String): Boolean {
+        val normalized = Paths.normalizeIncoming(path)
+        return canRoute(path) && isLaunchAvailable(resolveString(normalized))
     }
 
     // ---- Launch cut (2026-09-27) --------------------------------------------
@@ -986,6 +1064,8 @@ object DeepLinkRouter {
         val current = _pending.value
         _pending.value = null
         pendingFromOutside = false
+        pendingFromChat = false
+        pendingOverPage = false
         return current
     }
 
@@ -1010,6 +1090,8 @@ object DeepLinkRouter {
     fun clearPending() {
         _pending.value = null
         pendingFromOutside = false
+        pendingFromChat = false
+        pendingOverPage = false
         _prefersLoginPresentation.value = false
     }
 
@@ -1025,6 +1107,8 @@ object DeepLinkRouter {
         destination: Destination,
         persistencePath: String,
         fromOutside: Boolean,
+        fromChat: Boolean = false,
+        overPage: Boolean = false,
     ) {
         val userId = signedInUserIdProvider()
         when (routingKind(destination)) {
@@ -1036,6 +1120,8 @@ object DeepLinkRouter {
                 // Auth stack ([AuthNavHost]) owns reset / verify — park
                 // in-memory only; do NOT persist across process death.
                 pendingFromOutside = fromOutside
+                pendingFromChat = fromChat
+                pendingOverPage = overPage
                 _pending.value = destination
                 if (userId == null) {
                     _prefersLoginPresentation.value = true
@@ -1050,6 +1136,8 @@ object DeepLinkRouter {
                 if (userId != null) {
                     _prefersLoginPresentation.value = false
                     pendingFromOutside = fromOutside
+                    pendingFromChat = fromChat
+                    pendingOverPage = overPage
                     _pending.value = destination
                     PendingDeepLinkStore.runOffMainIfNeeded {
                         if (retainsArrival(destination)) {
@@ -1147,9 +1235,29 @@ object DeepLinkRouter {
         return Destination.BusinessOwner(id, section?.takeIf { it in BUSINESS_OWNER_SECTIONS })
     }
 
+    /** One order, table or dispatch request of a business, by its id; null for any other page of it. */
+    private fun businessThing(
+        segments: List<String>,
+        query: String,
+    ): Destination? = businessOrder(segments, query) ?: businessTables(segments) ?: businessDispatch(segments)
+
+    /** `business(es)/:id/tables[/:requestId]`; null for any other page of a business. */
+    private fun businessTables(segments: List<String>): Destination? {
+        val businessId = segments.getOrNull(1)?.takeIf(MAIL_UUID::matches) ?: return null
+        if (segments.getOrNull(2) != "tables" || segments.size > BUSINESS_ORDER_ID_AT + 1) return null
+        val requestId = segments.getOrNull(BUSINESS_ORDER_ID_AT)?.takeIf(MAIL_UUID::matches)?.lowercase()
+        return Destination.BusinessTables(businessId.lowercase(), requestId)
+    }
+
     /** `business(es)/:id/orders/:orderId`; null for any other page of a business. */
-    private fun businessOrder(segments: List<String>): Destination? {
+    private fun businessOrder(
+        segments: List<String>,
+        query: String,
+    ): Destination? {
         val businessId = segments.getOrNull(1)?.takeIf(MAIL_UUID::matches)
+        // `…/orders?status=refund_asks`: the orders whose refund was asked for, in an order's place.
+        val asks = Paths.queryParam(query, "status")?.takeIf { it == "refund_asks" && segments.size == BUSINESS_ORDER_ID_AT }
+        if (asks != null && businessId != null && segments[2] == "orders") return Destination.BusinessOrder(businessId.lowercase(), asks)
         val orderId = segments.getOrNull(BUSINESS_ORDER_ID_AT)?.takeIf(MAIL_UUID::matches)
         val isOrder = segments.size == BUSINESS_ORDER_ID_AT + 1 && segments[2] == "orders"
         return if (isOrder && businessId != null && orderId != null) {
@@ -1279,8 +1387,20 @@ object DeepLinkRouter {
                 when {
                     segments.size == 1 -> Destination.TodayTab
                     segments.size == 3 && segments[1] == "around" -> Destination.AroundStory(segments[2])
+                    segments.size == 2 && segments[1] == "week" -> Destination.YourWeek
                     else -> Destination.Unknown(raw)
                 }
+            // Your week: the app's own address. `pantopus.com/week` can be a person's own ([ProfileWebLink]).
+            "away" ->
+                if (segments.size == 1 && !scheme.startsWith("http")) {
+                    Destination.HomeWhileAway(Paths.queryParam(queryPart, "id")?.takeIf { MAIL_UUID.matches(it) })
+                } else {
+                    Destination.Unknown(raw)
+                }
+            "tables" ->
+                segments.getOrNull(1)?.takeIf { segments.size == 2 && MAIL_UUID.matches(it) }?.let { Destination.Table(it.lowercase()) }
+                    ?: Destination.Unknown(raw)
+            "week" -> if (segments.size == 1 && !scheme.startsWith("http")) Destination.YourWeek else Destination.Unknown(raw)
             // The Hub left the apps. Its web addresses open what replaced it: `/app/hub` Your Place (as on the web),
             // `/app/hub/today` the Today tab. `pantopus.com/hub` can be a person's own address ([ProfileWebLink]).
             "hub" ->
@@ -1481,6 +1601,13 @@ object DeepLinkRouter {
                         )
                     // B1.6 — A18.4 persistent waiting room.
                     "waiting-room", "waiting_room" -> Destination.WaitingRoom(id)
+                    // What the people at a home are told while an owner's seven days run (`home_owner_waiting`).
+                    "owner-notice" ->
+                        Paths
+                            .queryParam(queryPart, "claim")
+                            ?.takeIf(MAIL_UUID::matches)
+                            ?.let { Destination.OwnerNotice(id, it.lowercase()) }
+                            ?: Destination.HomeDetail(id)
                     else -> Destination.HomeDetail(id)
                 }
             }
@@ -1521,6 +1648,7 @@ object DeepLinkRouter {
                             ?: Destination.Unknown(raw)
                     else -> Destination.Unknown(raw)
                 }
+            "saved" -> Destination.Saved(Paths.queryParam(queryPart, "category")?.ifBlank { null })
             "plans" -> {
                 // Nearby Plans: `/plans/new`, `/plans/:id`, `/plans/:id/requests` (brief section 7) and `/plans/:id/guests`.
                 val id = segments.getOrNull(1)
@@ -1554,7 +1682,7 @@ object DeepLinkRouter {
                         Destination.EditBusinessPage(id)
                     trailing == "chat" && segments.size == BUSINESS_CONVERSATION_SEGMENTS && roomId != null && MAIL_UUID.matches(roomId) ->
                         Destination.BusinessConversation(id, roomId.lowercase())
-                    else -> businessOrder(segments) ?: businessDispatch(segments) ?: businessSection(id, trailing, queryPart)
+                    else -> businessThing(segments, queryPart) ?: businessSection(id, trailing, queryPart)
                 }
             }
             "business" -> {
@@ -1567,7 +1695,7 @@ object DeepLinkRouter {
                     !pageSlug.isNullOrBlank() -> Destination.BusinessPage(id, pageSlug)
                     // The web's owner pages are `/app/business/<id>/insights` and the like, by the business's id.
                     segments.size > 2 && MAIL_UUID.matches(id) ->
-                        businessOrder(segments) ?: businessDispatch(segments) ?: businessSection(id, segments[2], queryPart)
+                        businessThing(segments, queryPart) ?: businessSection(id, segments[2], queryPart)
                     else -> Destination.BusinessProfile(id)
                 }
             }
@@ -1597,7 +1725,10 @@ object DeepLinkRouter {
                 when {
                     id.isNullOrBlank() -> Destination.Unknown(raw)
                     !pageSlug.isNullOrBlank() -> Destination.BusinessPage(id, pageSlug)
-                    else ->
+                    else -> {
+                        val source = Paths.queryParam(queryPart, "source")?.takeIf(SOURCE::matches)
+                        // Only Pantopus's own suggestion says where and for how much.
+                        val suggested = queryPart.takeIf { source == SUGGESTED }.orEmpty()
                         Destination.BusinessProfile(
                             id,
                             review = Paths.queryParam(queryPart, "review") == "1",
@@ -1607,8 +1738,11 @@ object DeepLinkRouter {
                                 Paths.queryParam(queryPart, "offer_delivery_id")?.takeIf(MAIL_UUID::matches)?.lowercase(),
                             prefill = Paths.queryParam(queryPart, "prefill")?.takeIf(PREFILL::matches),
                             pickupAt = Paths.queryParam(queryPart, "pickup_at")?.let(::instantText),
-                            source = Paths.queryParam(queryPart, "source")?.takeIf(SOURCE::matches),
+                            source = source,
+                            placeId = Paths.queryParam(suggested, "location")?.takeIf(MAIL_UUID::matches)?.lowercase(),
+                            seenCents = Paths.queryParam(suggested, "seen")?.takeIf(CENTS::matches)?.toInt(),
                         )
+                    }
                 }
             }
             "persona" -> {

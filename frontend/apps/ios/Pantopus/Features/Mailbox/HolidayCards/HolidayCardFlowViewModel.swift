@@ -120,6 +120,11 @@ enum HolidayCardSearch: Equatable {
     case looking
     case found([MailRecipientDTO])
     case failed(String)
+
+    /// While newer words are looked for: the people found last stay up until the answer.
+    var whileLooking: Self {
+        if case let .found(people) = self, !people.isEmpty { self } else { .looking }
+    }
 }
 
 @Observable
@@ -131,6 +136,8 @@ final class HolidayCardFlowViewModel {
         // Each time Pick a card opens from another step, its card shelves start afresh (at the chosen card).
         didSet {
             guard step != oldValue else { return }
+            // A greeting is recorded on Write on the back only: leaving it keeps what was said, as Stop does.
+            if oldValue == .write { attachments.recorder.stop() }
             shelfPage = nil
             if step == .pick {
                 shelfRowPlaces = [:]
@@ -151,6 +158,13 @@ final class HolidayCardFlowViewModel {
         }
     }
 
+    /// The pad for signing beside FROM is up (plan 8.2), and what is drawn on it so far; the "Help me write it" sheet is up.
+    /// Kept here: the Mail tab draws its page anew when an iPad or the open Duo turns, and they stay open.
+    var isSigning = false
+    @ObservationIgnored var signingStrokes: [[CGPoint]]?
+    var getsNoteHelp = false
+    /// The photo card's studio, while its page is drawn anew under it.
+    @ObservationIgnored var photoStudioWork: CardPhotoStudioWork?
     /// The card rack over Pick a card (plan Part 5): the picture it opened at, nil when it's closed.
     var largeDesign: HolidayCardDesign?
     /// Where each of the card shelves' rows was scrolled to (its first card in view), while Pick a card shows.
@@ -161,6 +175,8 @@ final class HolidayCardFlowViewModel {
     /// Pick a card has just opened: the card shelves go to the chosen card's shelf as they first show (card shelves B6),
     /// not again after the card rack or a collection's page.
     @ObservationIgnored var shelvesStart = true
+    /// The shelf at the top of the page now, nil over the first: where shelves drawn anew open again.
+    @ObservationIgnored var shelfAtTop: String?
     /// The collection whose page lies over the card shelves (card shelves B4); nil on the shelves.
     var shelfPage: String?
     /// The card on the card shelves the card rack grows out of (card shelves B8); nil opens it as before.
@@ -231,6 +247,8 @@ final class HolidayCardFlowViewModel {
     private(set) var takenBackNote: String?
     /// Asks "Take your card back?" first.
     var confirmsTakeBack = false
+    /// The share sheet open under the card just sent: the Mail tab draws the page anew in each layout.
+    let shares = CardTableShares()
     /// "Seal and send" opened the table to seal it by hand (plan Part 2, `card_table`).
     var sealsAtTable = false
     /// "Let it travel" (travelling card plan Part 2, `HolidayCardFlowViewModel+Travel.swift`): on to begin with.
@@ -527,6 +545,8 @@ final class HolidayCardFlowViewModel {
             // Pick a card opens with its pictures there.
             if response.showsShelves { HolidayCardPicture.loadAhead(response.shelvesFirstScreen, thumb: true) }
         } catch {
+            // Drawn anew by a turn or a fold: the new page reads.
+            if Task.isCancelled { return }
             state = .error(message: Self.loadFailure(error))
         }
     }
@@ -704,6 +724,7 @@ final class HolidayCardFlowViewModel {
             search = .idle
             return
         }
+        search = search.whileLooking
         searchTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
@@ -711,11 +732,15 @@ final class HolidayCardFlowViewModel {
         }
     }
 
+    /// "Try again" under a search that couldn't be read.
+    func searchAgain() {
+        scheduleSearch()
+    }
+
     private func runSearch(_ text: String) async {
-        search = .looking
         do {
             let response: MailComposeRecipientsResponse = try await api.request(
-                MailComposeEndpoints.recipients(query: text, peopleOnly: true)
+                MailComposeEndpoints.recipients(query: text, homeId: HomesStoreReads.knownHomeId, peopleOnly: true)
             )
             guard !Task.isCancelled else { return }
             search = .found(response.recipients)

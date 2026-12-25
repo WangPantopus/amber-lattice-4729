@@ -182,6 +182,8 @@ data class ReinventedStripResponse(
     @Lossy @Json(name = "live_here") val liveHere: List<ReinventedLiveHereDto> = emptyList(),
     @Lossy @Json(name = "plans_soon") val plansSoon: List<PlanPinDto> = emptyList(),
     @Lossy val people: List<MomentRingDto> = emptyList(),
+    /** The person's own Moments that share later. */
+    @Lossy val scheduled: List<MomentDto> = emptyList(),
 ) {
     val isEmpty: Boolean get() = liveHere.isEmpty() && plansSoon.isEmpty() && people.isEmpty()
 }

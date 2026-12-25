@@ -1,18 +1,27 @@
 import { isLaunchCutNotification } from '@/lib/featureFlags';
+import { webPathForAppLink } from '@/lib/appLinks';
+import { takenCareOfOn } from '@/lib/takenCareOf';
 
 type NotificationTarget = { type?: string; metadata?: Record<string, unknown> | null };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 // The assistant's brief and nudges open the apps' assistant thread
-// (pantopus://assistant?nudge=<id>), its yearly memory review the apps'
-// memory list (pantopus://settings/memory), and a standing rule's notices the
-// apps' rules list (pantopus://settings/rules); the web has none of them. The
-// server leaves them out of the web's lists and counts; this catches live ones.
-const APP_ONLY_TYPES = new Set(['assistant_brief', 'assistant_nudge', 'assistant_memory_review', 'assistant_rule']);
+// (pantopus://assistant?nudge=<id>), which the web doesn't have. Its yearly
+// memory review (pantopus://settings/memory) and a standing rule's notices
+// (pantopus://settings/rules, a plan or Today) have their pages here while
+// `taken_care_of` is on: What Pantopus remembers and Taken care of. The server
+// leaves the same ones out of the web's lists and counts; this catches live ones.
+const APP_ONLY_TYPES = new Set(['assistant_brief', 'assistant_nudge']);
+const TAKEN_CARE_OF_TYPES = new Set(['assistant_memory_review', 'assistant_rule']);
+// A table at a café (contract 15): the same address opens it on the phones and here.
+const TABLE_TYPES = new Set(['table_request', 'table_answer', 'table_let_go']);
+// About a refund (contract 14): the order, for whoever asked and for the shop's team.
+const REFUND_TYPES = new Set(['order_refund_answer', 'order_refund_asked']);
 
 /** True when the web leaves a notification out: one only the apps open, or one of a feature hidden for the launch. */
 export function isHiddenOnWeb(notification: NotificationTarget & { link?: string | null; context?: string | null }): boolean {
   if (notification.type && APP_ONLY_TYPES.has(notification.type)) return true;
+  if (notification.type && TAKEN_CARE_OF_TYPES.has(notification.type) && !takenCareOfOn()) return true;
   return isLaunchCutNotification(notification, resolveWebNotificationPath(notification.link, notification));
 }
 
@@ -38,6 +47,15 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
     }
     return '/app/homes';
   }
+  // A person is looking at an owner's claim (VERIFY2): the claim's own page says where it stands. The link's dashboard is closed to a
+  // claimant who has no way into the home yet.
+  if (notification?.type === 'home_owner_check_person') {
+    const home = notification.metadata?.home_id;
+    const claim = notification.metadata?.claim_id;
+    if (typeof home === 'string' && uuid.test(home) && typeof claim === 'string' && uuid.test(claim)) {
+      return `/app/homes/${home.toLowerCase()}/claim-owner/evidence?claimId=${claim.toLowerCase()}`;
+    }
+  }
   // A claim that was not approved grants no Home access, so its dashboard
   // link (kept for the native routers) can't show it. My Homes lists the
   // claim with its next step.
@@ -58,6 +76,12 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
   // Keep all other non-web schemes rejected.
   const legacySupport = trimmed.match(/^pantopus:\/\/activities\/support-trains\/([^/?#]+)$/i);
   if (legacySupport && uuid.test(legacySupport[1])) return `/app/support-trains/${legacySupport[1]}`;
+
+  // A rule's or the memory review's notice carries an address from the assistant's own catalog.
+  if (notification?.type && TAKEN_CARE_OF_TYPES.has(notification.type)) return webPathForAppLink(trimmed);
+
+  // These come with either address: the app's own, or the website's, which goes on below.
+  if (notification?.type && (REFUND_TYPES.has(notification.type) || TABLE_TYPES.has(notification.type)) && webPathForAppLink(trimmed)) return webPathForAppLink(trimmed);
 
   const path = extractPath(trimmed);
   if (!path || !safeInternalPath(path)) return null;

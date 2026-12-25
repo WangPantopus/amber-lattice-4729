@@ -62,16 +62,20 @@ class Observability
                     SentryOptions.BeforeSendCallback { event, _ ->
                         // A link the server couldn't preview answers 502, which is routine.
                         if (isLinkPreview(event.request?.url)) return@BeforeSendCallback null
+                        if (tellsOfAway(event.request?.url)) return@BeforeSendCallback null
+                        event.breadcrumbs = event.breadcrumbs?.filterNot { tellsOfAway(it.data["url"] as? String) }
                         scrubPII(event)
                         event
                     }
                 options.beforeBreadcrumb =
                     SentryOptions.BeforeBreadcrumbCallback { breadcrumb, _ ->
+                        if (tellsOfAway(breadcrumb.data["url"] as? String)) return@BeforeBreadcrumbCallback null
                         scrubPII(breadcrumb)
                         breadcrumb
                     }
                 options.beforeSendTransaction =
                     SentryOptions.BeforeSendTransactionCallback { transaction, _ ->
+                        transaction.spans.removeAll { span -> tellsOfAway(span.description) }
                         transaction.spans.forEach { span -> span.data = span.data?.filterKeys { it !in URL_QUERY_KEYS } }
                         transaction.breadcrumbs?.forEach { scrubPII(it) }
                         transaction
@@ -131,6 +135,9 @@ class Observability
                 "auth",
                 "secret",
             )
+
+        /** Home while you're away, and the travel dates. */
+        private val awayPaths = listOf("/api/ai/away", "/p3/vacation/")
         private val redacted = "[redacted]"
         private val emailRegex = Regex("""[\w.+-]+@[\w-]+\.[\w.-]+""")
         private val phoneRegex = Regex("""\+?\d[\d\s().-]{7,}""")
@@ -155,6 +162,12 @@ class Observability
             }
             event.breadcrumbs?.forEach { scrubPII(it) }
         }
+
+        /**
+         * A tap on Home while you're away says that somebody's home is empty, and a report names the person: it keeps no
+         * trace of that page's requests (contract 16, rule 1), as the server's own log doesn't.
+         */
+        private fun tellsOfAway(url: String?): Boolean = awayPaths.any { url?.contains(it) == true }
 
         /** `GET /api/link-preview?url=` answers 502 for a link that won't load. */
         private fun isLinkPreview(url: String?): Boolean = url?.substringBefore('?')?.endsWith("/api/link-preview") == true

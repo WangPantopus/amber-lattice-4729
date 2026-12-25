@@ -5,7 +5,8 @@
 //  Plans for the holidays, find a date: board 25, "Pick a date", from the host's plan page while guests tick. "{9}
 //  of {14} have answered"; a row a time, the favorite first with "Most", "{6} can · {names}", one chosen; the
 //  server's note on what picking does, in numbers; "Remind the {5} who haven't answered" (the shipped Remind); and
-//  "Pick {Sunday, Nov 22 · 4:00 PM}". Picking sets the plan's time and settles everyone once, on the server.
+//  "Pick {Sunday, Nov 22 · 4:00 PM}". Picking sets the plan's time and settles everyone once, on the server. A big
+//  screen also shows the offered days on their months (`PlanPickDateCalendar`), beside the list where two columns fit.
 //
 
 import SwiftUI
@@ -37,6 +38,21 @@ final class PlanPickDateModel {
         dates?.options.first { $0.id == chosen }
     }
 
+    /// The times aren't in yet.
+    var isReading: Bool {
+        card == nil && loadError == nil
+    }
+
+    /// The favorite, which starts chosen (the server lists it first).
+    private var favorite: String? {
+        dates?.options.first(where: \.most)?.id ?? dates?.options.first?.id
+    }
+
+    /// Another date than the favorite is chosen, and not picked yet.
+    var hasChoice: Bool {
+        chosenOption != nil && chosen != favorite
+    }
+
     func load() async {
         do {
             async let detail = PlansStoreReads.detail(id: planId)
@@ -44,10 +60,7 @@ final class PlanPickDateModel {
             let (plan, list) = try await (detail, invites)
             card = plan.card
             remind = list.remind
-            // The favorite starts chosen (the server lists it first).
-            if chosen == nil || !(dates?.options.contains { $0.id == chosen } ?? false) {
-                chosen = dates?.options.first(where: \.most)?.id ?? dates?.options.first?.id
-            }
+            if chosenOption == nil { chosen = favorite }
             loadError = nil
         } catch is CancellationError {
             return
@@ -94,6 +107,7 @@ struct PlanPickDateScreen: View {
     let onBack: () -> Void
 
     @State private var model: PlanPickDateModel
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(planId: String, onBack: @escaping () -> Void) {
         self.onBack = onBack
@@ -104,24 +118,32 @@ struct PlanPickDateScreen: View {
         VStack(spacing: 0) {
             PlanNavBar(title: "Pick a date", leading: .back, onLeading: onBack)
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
+                PlanPageSections {
                     if let card = model.card, let dates = model.dates {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(card.title).planFont(.h3).foregroundStyle(Theme.Color.appText).accessibilityAddTraits(.isHeader)
-                            Text(dates.answeredText).planFont(.small).foregroundStyle(Theme.Color.appTextSecondary)
+                        Group {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(card.title).planFont(.h3).foregroundStyle(Theme.Color.appText).accessibilityAddTraits(.isHeader)
+                                Text(dates.answeredText).planFont(.small).foregroundStyle(Theme.Color.appTextSecondary)
+                            }
+                            options(dates)
+                            if let note = model.chosenOption?.pickNote, !note.isEmpty { noteCard(note) }
+                            remindButton
                         }
-                        options(dates)
-                        if let note = model.chosenOption?.pickNote, !note.isEmpty { noteCard(note) }
-                        remindButton
-                    } else if let problem = model.loadError {
-                        Text(problem).planFont(.body).foregroundStyle(Theme.Color.appTextSecondary)
-                    } else if model.card != nil {
-                        // Picked already (here or on another phone): the plan is an ordinary plan again.
-                        Text("A date is picked. You can change it from the plan.")
-                            .planFont(.body)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
+                        .planPageSection(.leading, order: 0)
+                        if PlanMonth.isDrawn(at: typeSize) {
+                            PlanPickDateCalendar(
+                                options: dates.options,
+                                calendar: PlanFormat.calendar(for: card.timezone),
+                                chosen: $model.chosen
+                            )
+                            .planPageSection(.trailing, order: 1)
+                        }
                     } else {
-                        Shimmer(width: nil, height: 160, cornerRadius: Radii.xl)
+                        withoutTimes.planPageSection(.leading, order: 0)
+                        // The month's place, so the page keeps still when the times come in.
+                        if model.isReading, PlanMonth.isDrawn(at: typeSize) {
+                            Shimmer(width: nil, height: 320, cornerRadius: Radii.xl).planPageSection(.trailing, order: 1)
+                        }
                     }
                 }
                 .padding(.horizontal, Spacing.s4)
@@ -133,6 +155,7 @@ struct PlanPickDateScreen: View {
         }
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
+        .tellsPlanPages(unsaved: model.hasChoice)
         .task { await model.load() }
         .overlay(alignment: .bottom) {
             if let toast = model.toast {
@@ -143,6 +166,20 @@ struct PlanPickDateScreen: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planPickDate")
+    }
+
+    @ViewBuilder private var withoutTimes: some View {
+        if let problem = model.loadError {
+            Text(problem).planFont(.body).foregroundStyle(Theme.Color.appTextSecondary).frame(maxWidth: .infinity)
+        } else if model.card != nil {
+            // Picked already (here or on another phone): the plan is an ordinary plan again.
+            Text("A date is picked. You can change it from the plan.")
+                .planFont(.body)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .frame(maxWidth: .infinity)
+        } else {
+            Shimmer(width: nil, height: 160, cornerRadius: Radii.xl)
+        }
     }
 
     private func options(_ dates: PlanDatesDTO) -> some View {
@@ -167,6 +204,7 @@ struct PlanPickDateScreen: View {
                         }
                         .padding(.vertical, 10)
                         .contentShape(Rectangle())
+                        .planRowInCard()
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)
@@ -241,14 +279,16 @@ struct PlanPickDateScreen: View {
             .planButton(.primary)
             .disabled(model.isWorking)
             .accessibilityIdentifier("planPickConfirm")
+            .padBottomActionWidth()
             Text("You can still change the date afterwards")
                 .planFont(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
         }
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s2)
-        .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
+        .background(Theme.Color.appSurface)
         .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
     }
 }

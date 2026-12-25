@@ -55,6 +55,8 @@ import app.pantopus.android.data.store.ScreenStore
 import app.pantopus.android.data.store.StoreKeys
 import app.pantopus.android.data.store.StoreTopics
 import app.pantopus.android.data.store.Stored
+import app.pantopus.android.data.tables.TableRequestsRepository
+import app.pantopus.android.data.takencare.PausedAsk
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.delay
 import okhttp3.MediaType.Companion.toMediaType
@@ -85,6 +87,9 @@ class PlansRepository
         private val store: ScreenStore,
         private val tokens: TokenStorage,
         private val moshi: Moshi,
+        // Nullable so tests can construct without it; Hilt always supplies the singleton.
+        private val pausedAsk: PausedAsk? = null,
+        private val tables: TableRequestsRepository? = null,
     ) {
         /** Public cards seen lately, so a plan opened from the map or a list shows its card at once. */
         private val cards =
@@ -372,7 +377,10 @@ class PlansRepository
 
         suspend fun create(body: CreatePlanBody): NetworkResult<PlanDto> {
             val session = cacheSession()
-            return write { api.create(body) }.also { rememberResult(it, session) }
+            return write { api.create(body) }.also {
+                rememberResult(it, session)
+                if (body.repeat != null) startedRepeating(it)
+            }
         }
 
         suspend fun update(
@@ -380,13 +388,29 @@ class PlansRepository
             body: UpdatePlanBody,
         ): NetworkResult<PlanDto> {
             val session = cacheSession()
-            return write(id) { api.update(id, body) }.also { rememberResult(it, session) }
+            return write(id) { api.update(id, body) }.also {
+                rememberResult(it, session)
+                tables?.planMoved((it as? NetworkResult.Success)?.data?.tableQuestion)
+                if (body.repeat != null) startedRepeating(it)
+            }
+        }
+
+        /** A plan of the person's own set to repeat while everything is paused waits with the rest (`taken_care_of`). */
+        private fun startedRepeating(result: NetworkResult<PlanDto>) {
+            if (result is NetworkResult.Success && result.data.business == null) pausedAsk?.repeatStarted()
         }
 
         suspend fun cancel(
             id: String,
             note: String?,
-        ): NetworkResult<Unit> = write(id, chats = true) { api.cancel(id, CancelPlanBody(note?.takeIf(String::isNotBlank))) }
+        ): NetworkResult<Unit> =
+            when (val result = write(id, chats = true) { api.cancel(id, CancelPlanBody(note?.takeIf(String::isNotBlank))) }) {
+                is NetworkResult.Success -> {
+                    tables?.planMoved(result.data.tableQuestion)
+                    NetworkResult.Success(Unit)
+                }
+                is NetworkResult.Failure -> result
+            }
 
         /**
          * Cancels this date of a repeating plan only and posts the next one now (Plans step 2: "Skip Thursday", "Cancel
@@ -398,7 +422,10 @@ class PlansRepository
         ): NetworkResult<String?> {
             val body = CancelPlanBody(note?.takeIf(String::isNotBlank), repeat = REPEAT_KEEP)
             return when (val result = write(id, chats = true) { api.cancelThisDate(id, body) }) {
-                is NetworkResult.Success -> NetworkResult.Success(result.data.nextPlanId?.takeIf(String::isNotBlank))
+                is NetworkResult.Success -> {
+                    tables?.planMoved(result.data.tableQuestion)
+                    NetworkResult.Success(result.data.nextPlanId?.takeIf(String::isNotBlank))
+                }
                 is NetworkResult.Failure -> result
             }
         }
@@ -420,7 +447,10 @@ class PlansRepository
             val fields = JSONObject(moshi.adapter(UpdatePlanBody::class.java).toJson(body))
             clears.forEach { fields.put(it, JSONObject.NULL) }
             val raw = fields.toString().toRequestBody(JSON_MEDIA_TYPE.toMediaType())
-            return write(id) { api.stopRepeating(id, raw) }.also { rememberResult(it, session) }
+            return write(id) { api.stopRepeating(id, raw) }.also {
+                rememberResult(it, session)
+                tables?.planMoved((it as? NetworkResult.Success)?.data?.tableQuestion)
+            }
         }
 
         /** Business track B1: takes a business's deal off (`PATCH` with `"deal": null`); everyone in is told. */

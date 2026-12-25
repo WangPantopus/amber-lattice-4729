@@ -100,63 +100,43 @@ async function resolveRequestedViewerHomeId(userId, requestedHomeId) {
 }
 
 async function resolveViewerHomeId(userId) {
-  // 1. Owner/admin residence (highest priority)
-  const { data: ownerOcc } = await supabaseAdmin
+  // Where the person lives or manages, oldest first, in one read: one per kind of role, one after another, was up to five
+  // before a search began.
+  const { data: occupancies } = await supabaseAdmin
     .from('HomeOccupancy')
-    .select('home_id')
+    .select('home_id, role_base')
     .eq('user_id', userId)
-    .in('role_base', ['owner', 'admin'])
+    .in('role_base', ['owner', 'admin', 'lease_resident', 'member', 'manager'])
     .eq('is_active', true)
     .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (ownerOcc?.home_id) return ownerOcc.home_id;
+    .limit(200);
+  const homeAs = (roles) => (occupancies || []).find((row) => row.home_id && roles.includes(row.role_base))?.home_id;
 
-  // 2. Resident (tenant, household member)
-  const { data: residentOcc } = await supabaseAdmin
-    .from('HomeOccupancy')
-    .select('home_id')
-    .eq('user_id', userId)
-    .in('role_base', ['lease_resident', 'member'])
-    .eq('is_active', true)
-    .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (residentOcc?.home_id) return residentOcc.home_id;
+  // 1. Owner/admin residence (highest priority), 2. resident (tenant, household member)
+  const residence = homeAs(['owner', 'admin']) || homeAs(['lease_resident', 'member']);
+  if (residence) return residence;
 
-  // 3. Verified owner (no occupancy row yet)
-  const { data: ownerRow } = await supabaseAdmin
-    .from('HomeOwner')
-    .select('home_id')
-    .eq('subject_id', userId)
-    .eq('owner_status', 'verified')
-    .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (ownerRow?.home_id) return ownerRow.home_id;
-
+  const [{ data: ownerRow }, { data: owned }] = await Promise.all([
+    // 3. Verified owner (no occupancy row yet)
+    supabaseAdmin
+      .from('HomeOwner')
+      .select('home_id')
+      .eq('subject_id', userId)
+      .eq('owner_status', 'verified')
+      .order('created_at', { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+    // 5. Legacy fallback: Home where user is owner_id
+    supabaseAdmin
+      .from('Home')
+      .select('id')
+      .eq('owner_id', userId)
+      .order('created_at', { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+  ]);
   // 4. Manager (managed property — lower priority than residence)
-  const { data: mgrOcc } = await supabaseAdmin
-    .from('HomeOccupancy')
-    .select('home_id')
-    .eq('user_id', userId)
-    .eq('role_base', 'manager')
-    .eq('is_active', true)
-    .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (mgrOcc?.home_id) return mgrOcc.home_id;
-
-  // 5. Legacy fallback: Home where user is owner_id
-  const { data: owned } = await supabaseAdmin
-    .from('Home')
-    .select('id')
-    .eq('owner_id', userId)
-    .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle();
-
-  return owned?.id || null;
+  return ownerRow?.home_id || homeAs(['manager']) || owned?.id || null;
 }
 
 /**
@@ -408,7 +388,7 @@ router.get('/map', readCallerForListings, async (req, res) => {
     // The map's Verified chip keeps only businesses Pantopus verified. The read that takes every parameter
     // (20261210051500) decides it before its limit, so a busy view doesn't lose the ones past the cut.
     const verifiedChip = listingsOn && req.query.verified === 'true';
-    const { data: rows, error: rpcErr } = await supabaseAdmin.rpc(
+    let { data: rows, error: rpcErr } = await supabaseAdmin.rpc(
       'find_businesses_in_bounds',
       {
         p_south: south,
@@ -424,8 +404,11 @@ router.get('/map', readCallerForListings, async (req, res) => {
 
     if (rpcErr) {
       logger.error('find_businesses_in_bounds error', { error: rpcErr.message });
-      return res.status(500).json({ error: 'Map query failed' });
+      if (!listingsOn) return res.status(500).json({ error: 'Map query failed' });
+      // The listings are on this server's own disk: they are shown without the businesses on Pantopus, and asked for again.
+      rows = [];
     }
+    let markersUnread = Boolean(rpcErr);
 
     // Which of the returned businesses Pantopus verified (a reviewed document or a registry check). An address
     // that was accepted says nothing about the business, and self_attested is the owner's own word.
@@ -449,9 +432,12 @@ router.get('/map', readCallerForListings, async (req, res) => {
         ]);
         homeBasedSet = new Set(homeRows.map(r => r.business_user_id));
       } catch (err) {
-        // Unread, nobody is said to be unverified: the map fails instead.
+        // Unread, nobody is said to be unverified: the map goes without them, or fails when they are all it has.
         logger.error('business map verification read error', { error: err.message });
-        return res.status(500).json({ error: 'Map query failed' });
+        if (!listingsOn) return res.status(500).json({ error: 'Map query failed' });
+        rows = [];
+        verifiedRows = [];
+        markersUnread = true;
       }
       verifiedSet = new Set(verifiedRows
         .filter(r => PANTOPUS_VERIFIED_STATUSES.has(r.verification_status))
@@ -505,6 +491,11 @@ router.get('/map', readCallerForListings, async (req, res) => {
         require('../services/businessMap/live').withLiveMoments(markers, req.user?.id),
         listingsPart,
       ]);
+      // A business on Pantopus and its listing nobody claimed are one, as in the search.
+      if (markers.length && listings?.listings?.length) {
+        const pins = require('../services/businessMap/closest').pinsBeside(listings.listings, markers);
+        listings = { ...listings, listings: pins, listings_total: listings.listings_total - (listings.listings.length - pins.length) };
+      }
 
       // Read-time OSM storefront fallback (Step 3; strict ODbL isolation, 100 ms fail-open):
       // fills missing commercial storefronts in non-truncated pin viewports at zoom >= 13.
@@ -538,8 +529,8 @@ router.get('/map', readCallerForListings, async (req, res) => {
       }
     }
 
-    // Nothing to show only because the listings couldn't be read: the apps offer to try again, not an empty area.
-    if (listingsOn && listings === undefined && markers.length === 0) {
+    // Nothing to show only because something couldn't be read: the apps offer to try again, not an empty area.
+    if (listingsOn && markers.length === 0 && (listings === undefined || (markersUnread && !listings?.listings_total))) {
       return res.status(503).json({ error: "We couldn't load the businesses here. Please try again.", code: 'LISTINGS_UNAVAILABLE' });
     }
 
@@ -584,13 +575,16 @@ router.get('/map', readCallerForListings, async (req, res) => {
 
     if (listingsOn) {
       const businessMap = require('../services/businessMap/map');
-      res.set('Cache-Control', listings?.listings_pending ? 'no-store' : 'private, max-age=30, stale-while-revalidate=120');
+      // Half of it couldn't be read: the apps ask again in a moment, as they do for shops still being read, and nobody keeps it.
+      const halfRead = markersUnread || listings === undefined;
+      res.set('Cache-Control', halfRead || listings?.listings_pending ? 'no-store' : 'private, max-age=30, stale-while-revalidate=120');
       return res.json({
         markers, count: markers.length, nearest_activity_center,
         ...(listings || {
           listings_mode: 'pins', listings: [], cells: [], listings_total: 0, listings_truncated: false,
           release: null, attribution: businessMap.ATTRIBUTION,
         }),
+        ...(halfRead ? { listings_pending: true } : {}),
       });
     }
     res.json({ markers, count: markers.length, nearest_activity_center });
@@ -877,19 +871,35 @@ router.get('/search', verifyToken, async (req, res) => {
     // 8. Format response
     const formattedResults = pageResults.map((row) => formatSearchResult(row, searchKThresholdFor(row)));
 
-    // 9. Fetch top 2 catalog items for each result (batch)
+    // 9–10. What each result shows beside itself, read together: its top 2 catalog items, whether its address was
+    // verified, and its endorsements within the viewer's radius (Phase 7; non-critical).
     const businessIds = pageResults.map(r => r.business_user_id);
-    let catalogMap = {};
-    if (businessIds.length > 0) {
-      const { data: catalogItems } = await supabaseAdmin
+    const [{ data: catalogItems }, { data: verifiedLocs }, { data: endorseRows }] = businessIds.length > 0 ? await Promise.all([
+      supabaseAdmin
         .from('BusinessCatalogItem')
         .select('business_user_id, name, price_cents, price_unit, currency, kind')
         .in('business_user_id', businessIds)
         .eq('status', 'active')
         .eq('is_featured', true)
         .order('sort_order')
-        .limit(businessIds.length * 2);
-
+        .limit(businessIds.length * 2),
+      supabaseAdmin
+        .from('BusinessLocation')
+        .select('business_user_id')
+        .in('business_user_id', businessIds)
+        .eq('is_primary', true)
+        .eq('decision_status', 'ok'),
+      viewerHomeId ? supabaseAdmin.rpc('batch_endorsement_counts', {
+        p_business_user_ids: businessIds,
+        p_viewer_home_id: viewerHomeId,
+        p_radius_meters: Math.round(radiusMiles * MILES_TO_METERS),
+      }).then((read) => read, (endorseErr) => {
+        logger.warn('Batch endorsement count failed (non-critical)', { error: endorseErr.message });
+        return { data: null };
+      }) : { data: null },
+    ]) : [{ data: null }, { data: null }, { data: null }];
+    let catalogMap = {};
+    if (businessIds.length > 0) {
       for (const item of (catalogItems || [])) {
         if (!catalogMap[item.business_user_id]) {
           catalogMap[item.business_user_id] = [];
@@ -908,17 +918,7 @@ router.get('/search', verifyToken, async (req, res) => {
 
     // Batch-fetch verified address status for search results
     let searchVerifiedSet = new Set();
-    if (businessIds.length > 0) {
-      const { data: verifiedLocs } = await supabaseAdmin
-        .from('BusinessLocation')
-        .select('business_user_id')
-        .in('business_user_id', businessIds)
-        .eq('is_primary', true)
-        .eq('decision_status', 'ok');
-      if (verifiedLocs) {
-        searchVerifiedSet = new Set(verifiedLocs.map(r => r.business_user_id));
-      }
-    }
+    if (verifiedLocs) searchVerifiedSet = new Set(verifiedLocs.map(r => r.business_user_id));
 
     // Attach catalog previews and verified address flag
     for (const result of formattedResults) {
@@ -927,33 +927,15 @@ router.get('/search', verifyToken, async (req, res) => {
       if (matchedItems) result.matched_items = matchedItems.get(String(result.business_user_id)) || [];
     }
 
-    // 10. Batch-fetch endorsement counts for search results (Phase 7)
-    if (businessIds.length > 0 && viewerHomeId) {
-      try {
-        // Batch query: count endorsements per business within viewer radius
-        const endorseRadiusMeters = Math.round(radiusMiles * MILES_TO_METERS);
-        const { data: endorseRows } = await supabaseAdmin.rpc(
-          'batch_endorsement_counts',
-          {
-            p_business_user_ids: businessIds,
-            p_viewer_home_id: viewerHomeId,
-            p_radius_meters: endorseRadiusMeters,
-          },
-        );
-
-        if (endorseRows) {
-          const endorseMap = {};
-          for (const row of (Array.isArray(endorseRows) ? endorseRows : [])) {
-            endorseMap[row.business_user_id] = parseInt(row.endorsement_count, 10) || 0;
-          }
-          for (const result of formattedResults) {
-            const endorsements = endorseMap[result.business_user_id] || 0;
-            result.endorsement_count = endorsements >= searchKThresholdFor(result) ? endorsements : 0;
-          }
-        }
-      } catch (endorseErr) {
-        logger.warn('Batch endorsement count failed (non-critical)', { error: endorseErr.message });
-        // Leave endorsement_count at 0 — non-critical
+    // Endorsements within the viewer's radius; left at 0 when they weren't read.
+    if (endorseRows) {
+      const endorseMap = {};
+      for (const row of (Array.isArray(endorseRows) ? endorseRows : [])) {
+        endorseMap[row.business_user_id] = parseInt(row.endorsement_count, 10) || 0;
+      }
+      for (const result of formattedResults) {
+        const endorsements = endorseMap[result.business_user_id] || 0;
+        result.endorsement_count = endorsements >= searchKThresholdFor(result) ? endorsements : 0;
       }
     }
 

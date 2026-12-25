@@ -38,6 +38,7 @@ extension ChatListViewModel {
                 topicKinds: row.topicKinds,
                 topics: row.topics,
                 gigId: row.gigId,
+                windowRoomId: row.windowRoomId,
                 storageKey: row.storageKey,
                 isMuted: mutedKeys.contains(row.storageKey),
                 momentReply: row.momentReply
@@ -133,10 +134,19 @@ extension ChatListViewModel {
                 ConversationRowTopic(id: $0.id, title: $0.title, topicType: $0.topicType)
             },
             gigId: dto.gigId,
+            windowRoomId: windowRoomId(for: dto),
             storageKey: storageKey,
             isMuted: mutedKeys.contains(storageKey),
             momentReply: ConversationMomentReply(dto.lastMessageMoment)
         )
+    }
+
+    /// A person's row opens by their direct chat's room. The server lists a task's rooms beside it without saying which
+    /// is which, so only a row with one room, and no task, has it.
+    private static func windowRoomId(for dto: UnifiedConversation) -> String? {
+        guard dto.kind == .conversation else { return dto.id }
+        let hasTask = dto.topicKinds.contains { ["gig", "task"].contains($0) }
+        return dto.roomIds.count == 1 && !hasTask ? dto.roomIds.first : nil
     }
 
     static func variant(for dto: UnifiedConversation) -> ConversationRowVariant {
@@ -144,7 +154,7 @@ extension ChatListViewModel {
         case .conversation:
             .dm
         case .room:
-            .group(extraAvatars: [], extraCount: 0)
+            .group(extraAvatars: [], extraCount: 0, startedByPeople: dto.roomType == "group")
         }
     }
 
@@ -209,6 +219,7 @@ extension ChatListViewModel {
                 topicKinds: row.topicKinds,
                 topics: row.topics,
                 gigId: row.gigId,
+                windowRoomId: row.windowRoomId,
                 storageKey: row.storageKey,
                 isMuted: row.isMuted,
                 momentReply: row.momentReply

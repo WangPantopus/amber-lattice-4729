@@ -5,8 +5,12 @@ import * as api from '@pantopus/api';
 import type { CatalogCategory, CatalogItem } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
+import { matchesTyped } from '@/lib/searchText';
 import { priceLine } from '@/components/businessMap/format';
 import { kindLabel } from '../shared/catalogItemForm';
+import { setCatalogItemStatus } from '../shared/useBusinessCatalog';
+import { useSellingLocations } from '../shared/SoldAt';
+import { onlyAt } from '../shared/placeNames';
 import StockSwitch, { SyncedPill } from '../shared/StockSwitch';
 import BulkBar from './BulkBar';
 
@@ -64,17 +68,15 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
   const [busy, setBusy] = useState<string | null>(null);
 
   const showing: Shown = archived.shown ? 'archived' : state;
+  const places = useSellingLocations(businessId);
   const categoryName = useMemo(() => new Map(categories.map((row) => [row.id, row.name])), [categories]);
   const source = archived.shown ? archived.items : items;
   const shown = useMemo(() => {
-    const wanted = words.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return source.filter((item) => {
       if ((showing === 'active' || showing === 'draft') && item.status !== showing) return false;
       if (showing === 'sold_out' && !(item.is_orderable && item.in_stock === false)) return false;
       if (category && (item.category_id || 'none') !== category) return false;
-      if (!wanted.length) return true;
-      const said = `${item.name} ${item.description ?? ''} ${categoryName.get(item.category_id ?? '') ?? ''} ${kindLabel(item.kind)} ${(item.tags ?? []).join(' ')}`.toLowerCase();
-      return wanted.every((word) => said.includes(word));
+      return matchesTyped(words, item.name, item.description, categoryName.get(item.category_id ?? ''), kindLabel(item.kind), ...(item.tags ?? []));
     });
   }, [source, showing, category, words, categoryName]);
 
@@ -97,7 +99,7 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
     }))) return;
     setBusy(item.id);
     try {
-      await api.businesses.changeCatalogItems(businessId, [item.id], { status });
+      await setCatalogItemStatus(businessId, item.id, status);
       toast.success(status === 'archived' ? `${item.name} is archived.` : status === 'draft' ? `${item.name} is a draft now, off your page.` : `${item.name} is on your page.`);
       onChanged();
     } catch (e: unknown) {
@@ -131,7 +133,7 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
           {(source.length > LONG || words) && (
             <div className="relative min-w-[200px] flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-app-muted" aria-hidden />
-              <input type="search" value={words} onChange={(e) => { setWords(e.target.value); setLimit(STEP); }} placeholder="Search your items" aria-label="Search your items" className={`${FIELD} w-full pl-9`} />
+              <input autoCorrect="off" type="search" value={words} onChange={(e) => { setWords(e.target.value); setLimit(STEP); }} placeholder="Search your items" aria-label="Search your items" className={`${FIELD} w-full pl-9`} />
             </div>
           )}
           <select value={showing} onChange={(e) => show(e.target.value as Shown)} aria-label="Which items" className={FIELD}>
@@ -152,7 +154,7 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
       )}
 
       {picking && (
-        <BulkBar businessId={businessId} chosen={chosen} categories={categories} archived={archived.shown} canManage={canManage}
+        <BulkBar businessId={businessId} chosen={chosen} categories={categories} places={places ?? []} archived={archived.shown} canManage={canManage}
           allPicked={everyOne} allCount={allShown.length} onAll={() => setPicked(everyOne ? new Set() : new Set(allShown.map((item) => item.id)))}
           onDone={() => { stopPicking(); onChanged(); }} />
       )}
@@ -172,6 +174,9 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
         <div className="rounded-xl border border-app bg-surface divide-y divide-app">
           {shown.slice(0, limit).map((item) => {
             const off = item.status !== 'active';
+            const soldAt = item.available_at_location_ids?.length && places ? item.available_at_location_ids : null;
+            const nowhere = Boolean(soldAt && places?.length && !places.some((row) => soldAt.includes(row.id)));
+            const only = soldAt && places && !nowhere ? onlyAt(soldAt, places) : null;
             const price = priceLine(item.price_cents, item.price_max_cents, item.price_unit, item.currency);
             return (
               <div key={item.id} className="flex items-start gap-3 p-4" data-testid={`catalog-item-${item.id}`}>
@@ -192,6 +197,8 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
                       <span>{kindLabel(item.kind)}</span>
                       {categoryName.get(item.category_id ?? '') && <span> · {categoryName.get(item.category_id ?? '')}</span>}
                       {item.duration_minutes ? <span> · {item.duration_minutes} min</span> : null}
+                      {only && <span> · {only}</span>}
+                      {nowhere && <span className="font-medium text-amber-700"> · Its location was removed. Edit it to choose where it’s sold.</span>}
                       {booking && item.booking?.on && <span className="text-emerald-700"> · Booked online{item.booking.pay_text && <span className="hidden sm:inline">, {item.booking.pay_text}</span>}</span>}
                     </div>
                   </div>

@@ -22,6 +22,9 @@ public final class CeremonialMailViewModel: WizardModel {
     // Step 1: decide
     public var recipientQuery: String = ""
     public private(set) var recipientResults: [MailRecipientDTO] = []
+    /// Why the last search couldn't be read, and that it found nobody.
+    private(set) var recipientSearchFailure: String?
+    private(set) var noRecipientFound = false
     public private(set) var isSearchingRecipients: Bool = false
     public private(set) var selectedRecipient: MailRecipientDTO?
     public var intent: CeremonialMailIntent = .sayHello
@@ -71,21 +74,34 @@ public final class CeremonialMailViewModel: WizardModel {
     // MARK: - Step 1: decide
 
     public func updateRecipientQuery(_ value: String) {
+        // The field writes its text back when typing ends: not a new search.
+        guard value != recipientQuery else { return }
         recipientQuery = value
+        recipientSearchFailure = nil
+        noRecipientFound = false
         if selectedRecipient != nil, value != displayName(selectedRecipient) {
             // The user is editing the field after picking — clear the
             // selection so they can pick a different recipient.
             selectedRecipient = nil
             homeContext = nil
         }
+        lastSearchTask?.cancel()
         let trimmed = value.trimmingCharacters(in: .whitespaces)
         guard trimmed.count >= 2 else {
-            lastSearchTask?.cancel()
             recipientResults = []
             isSearchingRecipients = false
             return
         }
-        lastSearchTask?.cancel()
+        scheduleRecipientSearch(trimmed)
+    }
+
+    /// "Try again" under a search that couldn't be read.
+    public func retryRecipientSearch() {
+        recipientSearchFailure = nil
+        scheduleRecipientSearch(recipientQuery.trimmingCharacters(in: .whitespaces))
+    }
+
+    private func scheduleRecipientSearch(_ trimmed: String) {
         lastSearchTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
@@ -94,6 +110,11 @@ public final class CeremonialMailViewModel: WizardModel {
     }
 
     public func selectRecipient(_ recipient: MailRecipientDTO) {
+        lastSearchTask?.cancel()
+        isSearchingRecipients = false
+        recipientResults = []
+        recipientSearchFailure = nil
+        noRecipientFound = false
         selectedRecipient = recipient
         recipientQuery = displayName(recipient)
         homeContext = nil
@@ -301,14 +322,19 @@ public final class CeremonialMailViewModel: WizardModel {
 
     private func searchRecipients(query: String) async {
         isSearchingRecipients = true
-        defer { isSearchingRecipients = false }
         do {
-            let response: MailComposeRecipientsResponse =
-                try await api.request(MailComposeEndpoints.recipients(query: query))
+            let response: MailComposeRecipientsResponse = try await api.request(
+                MailComposeEndpoints.recipients(query: query, homeId: HomesStoreReads.knownHomeId)
+            )
+            guard !Task.isCancelled else { return }
             recipientResults = response.recipients
+            noRecipientFound = response.recipients.isEmpty
         } catch {
+            guard !Task.isCancelled else { return }
             recipientResults = []
+            recipientSearchFailure = SearchFailure.words(for: error)
         }
+        isSearchingRecipients = false
     }
 
     private func submit() async {
@@ -366,5 +392,31 @@ public final class CeremonialMailViewModel: WizardModel {
     private func displayName(_ recipient: MailRecipientDTO?) -> String {
         guard let recipient else { return "" }
         return recipient.name ?? recipient.username ?? "Recipient"
+    }
+}
+
+// MARK: - Big screens
+
+extension CeremonialMailViewModel: WizardStepNaming {
+    /// The four steps by name, listed down the left of the wizard on a big screen (`WizardShell`).
+    public var stepNames: [String] {
+        ["Porch call", "Address it", "Write it", "Seal and send"]
+    }
+
+    /// The letter as written so far, as its reader will get it: for the preview beside the step on a big screen.
+    func draftLetter(from senderName: String) -> CeremonialMailLetter {
+        CeremonialMailLetter(
+            mailId: "",
+            sender: CeremonialSenderCard(displayName: senderName, handle: nil, trustLabel: nil, avatarUrl: nil),
+            category: "letter",
+            subject: subjectFromIntent(),
+            bodyParagraphs: CeremonialMailLetter.paragraphs(in: bodyText),
+            stationery: CeremonialMailStationeryTone(wire: stationery.rawValue),
+            ink: CeremonialMailInkTone(wire: ink.rawValue),
+            seal: CeremonialMailSealTone(wire: seal.rawValue),
+            voicePostscriptUri: nil,
+            receivedAt: nil,
+            outcomeCtas: []
+        )
     }
 }

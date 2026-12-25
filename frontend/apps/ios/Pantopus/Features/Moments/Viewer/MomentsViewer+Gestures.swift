@@ -139,8 +139,47 @@ extension MomentsViewer {
     }
 
     /// The … menu and the report reasons. On a wide screen they're popovers pointing at the view they're attached
-    /// to: the whole screen for a cover, the More button for a card.
+    /// to: the More button for the options (a cover's and a card's), the whole screen for the rest.
     func menuDialogs(on view: some View, active: Bool) -> some View {
+        // On a phone and the closed Duo the options open as they always have; on the open Duo and an iPad, as a bubble
+        // from the More button that opened them (`MomentsMoreAnchorKey`), not from the middle of the screen.
+        let fromMore = duo.pose.isOpen
+        return moreDialogs(on: view, active: active && !fromMore)
+            .overlayPreferenceValue(MomentsMoreAnchorKey.self) { anchor in
+                GeometryReader { proxy in
+                    let more = anchor.map { proxy[$0] } ?? CGRect(origin: .zero, size: proxy.size)
+                    moreDialogs(
+                        on: Color.clear
+                            .frame(width: more.width, height: more.height)
+                            .offset(x: more.minX, y: more.minY)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true),
+                        active: active && fromMore
+                    )
+                }
+            }
+            .alert(
+                "Delete this Moment?",
+                isPresented: Binding(get: { confirmsDelete && active }, set: { if active { confirmsDelete = $0 } })
+            ) {
+                Button("Delete", role: .destructive) { Task { _ = await model.delete() } }
+                    .accessibilityIdentifier("moments.menu.deleteConfirm")
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("It leaves the map for everyone.")
+            }
+            .fullScreenCover(item: Binding(get: { active ? session.edit : nil }, set: { if active { session.edit = $0 } })) { edit in
+                MomentsStudioEdit(model: edit, picture: model.image ?? model.poster) { updated in
+                    session.edit = nil
+                    model.edited(updated)
+                } onClose: {
+                    session.edit = nil
+                }
+            }
+    }
+
+    /// More's options, and the report reasons they lead to.
+    private func moreDialogs(on view: some View, active: Bool) -> some View {
         view
             .confirmationDialog(
                 "Moment options",
@@ -160,24 +199,6 @@ extension MomentsViewer {
             } message: {
                 Text("Reports go to the Pantopus team. The person isn't told who reported.")
             }
-            .alert(
-                "Delete this Moment?",
-                isPresented: Binding(get: { confirmsDelete && active }, set: { if active { confirmsDelete = $0 } })
-            ) {
-                Button("Delete", role: .destructive) { Task { _ = await model.delete() } }
-                    .accessibilityIdentifier("moments.menu.deleteConfirm")
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("It leaves the map for everyone.")
-            }
-            .fullScreenCover(item: Binding(get: { active ? editing : nil }, set: { if active { editing = $0 } })) { moment in
-                MomentsStudioEdit(moment: moment, picture: model.image ?? model.poster) { updated in
-                    editing = nil
-                    model.edited(updated)
-                } onClose: {
-                    editing = nil
-                }
-            }
     }
 
     /// The post report reasons (`reportPostSchema`), as Pulse offers them.
@@ -195,7 +216,7 @@ extension MomentsViewer {
     private var ownMenu: some View {
         // "Pulse, reinvented": the 15-minute edit, only while the switch is on and the window holds.
         if MomentsStudioEditModel.offers(model.moment, mine: model.isMine) {
-            Button("Edit") { editing = model.moment }
+            Button("Edit") { session.edit = model.moment.map(MomentsStudioEditModel.init) }
                 .accessibilityIdentifier("moments.menu.edit")
         }
         // "Want to come?" (CONTRACT 6g): a plan in Plans from one's own live Moment, only while the switch is on.
@@ -234,6 +255,8 @@ extension MomentsViewer {
     private var copyLinkButton: some View {
         if let moment = model.moment, moment.state == .live,
            let link = URL(string: "https://pantopus.com/app/moments/\(moment.id)") {
+            Button("Send in a chat") { sendingInChat = ChatItemRef(kind: "moment", id: moment.id) }
+                .accessibilityIdentifier("moments.menu.sendInChat")
             Button("Copy link") {
                 UIPasteboard.general.url = link
                 model.show(.init(text: "Moment link copied"))

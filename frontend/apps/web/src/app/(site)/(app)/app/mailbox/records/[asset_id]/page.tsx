@@ -1,7 +1,7 @@
 'use client';
 
 /* eslint-disable @next/next/no-img-element */
-import { useState, useCallback, useRef, useMemo } from 'react';
+import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, useRouter } from 'next/navigation';
 import type { MailItemV2 } from '@/types/mailbox';
@@ -10,7 +10,10 @@ import {
   useAddAssetPhoto,
   useLinkMailToAsset,
   useDrawerItems,
+  useMailSearch,
 } from '@/lib/mailbox-queries';
+import { mailLoadMessage } from '@/components/mailbox/mailLoadMessage';
+import { useDebouncedText } from '@/hooks/useDebouncedText';
 import { useHomeAccess } from '@/hooks/useHomeAccess';
 import { launchFeatures } from '@/lib/featureFlags';
 import { useDialogFocusTrap } from '@/lib/useDialogFocusTrap';
@@ -41,23 +44,30 @@ function LinkMailDrawer({
   onClose: () => void;
 }) {
   const [search, setSearch] = useState('');
-  const { data } = useDrawerItems('home', { page: 1, limit: 50 });
+  // Nothing typed: the newest of the home's mail. With words, the search of all of it.
+  const recent = useDrawerItems('home', { page: 1, limit: 50 });
+  const typed = search.trim();
+  const words = useDebouncedText(search, 350);
+  const found = useMailSearch(typed ? words : '');
+  const searching = typed.length >= 2;
   const linkMail = useLinkMailToAsset();
   // Read during this first render: the search field takes the focus as it mounts.
   const opener = useRef(document.activeElement instanceof HTMLElement ? document.activeElement : null);
   // On document.body the drawer comes last in the Tab order, so Tab stays inside.
   const drawerRef = useDialogFocusTrap<HTMLDivElement>(onClose, opener);
 
-  const filteredItems = useMemo(() => {
-    if (!data?.items) return [];
-    if (!search.trim()) return data.items.slice(0, 20);
-    const q = search.toLowerCase();
-    return data.items.filter(
-      i =>
-        (i.sender_display || '').toLowerCase().includes(q) ||
-        (i.display_title || i.subject || '').toLowerCase().includes(q),
-    ).slice(0, 20);
-  }, [data, search]);
+  // Only the home's own pieces go on its records, never a letter to one person.
+  const items = useMemo(() => (searching
+    ? (found.data?.pages.flatMap((page) => page.items) ?? []).filter((item) => item.drawer === 'home')
+    : recent.data?.items.slice(0, 20) ?? []), [searching, found.data, recent.data]);
+  const read = searching ? found : recent;
+  const looking = searching ? words !== typed || found.isPending || found.isPlaceholderData : recent.isPending;
+  // The search covers every drawer: it reads on, a few pages at most, while none held the home's.
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = found;
+  const readingOn = searching && items.length === 0 && hasNextPage && !isFetchNextPageError && (found.data?.pages.length ?? 0) < 5;
+  useEffect(() => {
+    if (readingOn && !isFetchingNextPage) void fetchNextPage();
+  }, [readingOn, isFetchingNextPage, fetchNextPage]);
 
   const handleLink = useCallback((item: MailItemV2) => {
     linkMail.mutate(
@@ -90,6 +100,7 @@ function LinkMailDrawer({
         {/* Search */}
         <div className="px-3 py-2 border-b border-app-border-subtle flex-shrink-0">
           <input
+            autoCorrect="off"
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -107,11 +118,18 @@ function LinkMailDrawer({
 
         {/* Results */}
         <div className="flex-1 overflow-y-auto">
-          {filteredItems.length === 0 ? (
-            <p className="px-4 py-8 text-sm text-app-text-muted text-center">No items found</p>
+          {read.isError && items.length === 0 ? (
+            <p role="alert" className="px-4 py-8 text-sm text-app-text-secondary text-center">
+              {mailLoadMessage(read.error)}{' '}
+              <button type="button" onClick={() => { void read.refetch(); }} className="font-semibold text-primary-600 hover:underline">Try again</button>
+            </p>
+          ) : items.length === 0 ? (
+            <p role="status" className="px-4 py-8 text-sm text-app-text-muted text-center">
+              {looking || readingOn ? 'Looking…' : searching ? `No home mail matches “${typed}”. Try a sender’s name or another word.` : 'No home mail yet.'}
+            </p>
           ) : (
-            <div className="py-1">
-              {filteredItems.map((item) => (
+            <div className="kept-results py-1" aria-busy={looking}>
+              {items.map((item) => (
                 <button
                   key={item.id}
                   type="button"
@@ -128,6 +146,11 @@ function LinkMailDrawer({
                 </button>
               ))}
             </div>
+          )}
+          {searching && hasNextPage && !readingOn && !looking && (
+            <button type="button" onClick={() => { void fetchNextPage(); }} disabled={isFetchingNextPage} className="w-full px-4 py-3 text-sm font-semibold text-primary-600 hover:bg-app-hover disabled:opacity-60">
+              {isFetchingNextPage ? 'Loading…' : 'Show more'}
+            </button>
           )}
         </div>
       </div>

@@ -58,6 +58,7 @@ jest.mock('../../services/geo/venues', () => ({
 
 // The businesses around come from the database and the search file, which route tests don't have
 jest.mock('../../services/businessMap/suggest', () => ({
+  nearestFirst: (rows) => rows,
   placesToTag: jest.fn(async () => ({ places: [], complete: true })),
 }));
 

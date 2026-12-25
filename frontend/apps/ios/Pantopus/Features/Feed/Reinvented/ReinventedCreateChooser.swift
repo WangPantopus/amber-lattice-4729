@@ -10,6 +10,9 @@
 //  What was picked opens only once the sheet has gone (`onDismiss`): the Studio is a full-screen cover on the Pulse
 //  tab's root and the composer a push on its stack, and neither may start while the sheet is still on its way down.
 //
+//  On a big screen it hangs from the button it was asked at, the + or "Post here", with the list and the map in view
+//  round it. With ⌘N, or half folded (the system keeps a sheet to one half of the Duo, off its fold), it is the sheet.
+//
 //  Navigation & UX Simplification (lead's ruling, 2026-12-20, BRIEF 9): below Moment and Post, kept exactly, the
 //  chooser also offers "Start a Plan" (while `plans` is on), "Send a card" (founder, 2026-12-23), "Find help or quotes"
 //  and, for a person with a business, "Posting for <Business>? Switch to Business →": what "Create or ask" offers on
@@ -54,21 +57,90 @@ enum ReinventedCreateKind: String, CaseIterable, Identifiable {
 
 /// The chooser's sheet, on the new Pulse (`ReinventedPulseView`), where its + is.
 struct ReinventedCreateChoiceSheet: ViewModifier {
-    @State private var create = ReinventedCreateSwitch.shared
-    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
-    /// A row below Moment and Post was picked: it opens once the sheet has gone.
-    @State private var other: CreateOrAskTile?
+    private let create = ReinventedCreateSwitch.shared
+    /// The Duo's fold while it is half folded.
+    @State private var fold: CGRect?
 
     func body(content: Content) -> some View {
+        let hangs = WideLayout.isBigScreen && fold == nil
         content
-            .sheet(isPresented: Binding(get: { create.choosing }, set: { create.choosing = $0 }), onDismiss: openPicked) {
-                ReinventedCreateChooser(more: moreRows, onMore: pickMore) { create.choose($0) }
+            .environment(\.createQuestionHangs, hangs)
+            .modifier(ReinventedCreateQuestion(place: .sheet) { $0.button == nil || !hangs })
+            .readsActiveFold($fold)
+            // ⌘N asks what + asks. ⌘F stays with Filters (`ReinventedPulseFilters`).
+            .offersKeys(create: AppCommandAction(title: "New Moment or Post") { create.ask() })
+    }
+}
+
+private extension EnvironmentValues {
+    /// What + asks hangs from the button it was asked at.
+    @Entry var createQuestionHangs = false
+}
+
+extension View {
+    /// Goes on a button of the new Pulse that asks what + asks (`ReinventedCreateSwitch.ask(at:)`): on a big screen the
+    /// question hangs from it.
+    func holdsCreateQuestion(askedAt button: UUID) -> some View {
+        background {
+            if WideLayout.mayBeBigScreen { ReinventedCreateQuestionHook(button: button) }
+        }
+    }
+}
+
+private struct ReinventedCreateQuestionHook: View {
+    let button: UUID
+    @Environment(\.createQuestionHangs) private var hangs
+
+    var body: some View {
+        Color.clear
+            .modifier(ReinventedCreateQuestion(place: .button) { hangs && $0.button == button })
+            // The list was put away, or the window changed its layout: the question goes on as the sheet.
+            .onDisappear {
+                let create = ReinventedCreateSwitch.shared
+                if create.choosing?.button == button { create.choosing?.button = nil }
             }
     }
+}
 
-    private func pickMore(_ tile: CreateOrAskTile) {
-        other = tile
-        create.choosing = false
+/// The question in one of its two places, and what was picked in it.
+private struct ReinventedCreateQuestion: ViewModifier {
+    enum Place {
+        case button
+        case sheet
+    }
+
+    let place: Place
+    /// It is this place's to show.
+    let isHere: (ReinventedCreateSwitch.Asking) -> Bool
+    @State private var create = ReinventedCreateSwitch.shared
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
+    @Environment(\.appSceneID) private var sceneID
+
+    func body(content: Content) -> some View {
+        switch place {
+        case .button:
+            content.popover(item: asked) { _ in
+                chooser
+                    .frame(idealWidth: 400)
+                    .presentationBackground(Theme.Color.appBg)
+                    // Gone, as the sheet's `onDismiss`.
+                    .onDisappear(perform: openPicked)
+            }
+        case .sheet:
+            content.sheet(item: asked, onDismiss: openPicked) { _ in chooser }
+        }
+    }
+
+    private var asked: Binding<ReinventedCreateSwitch.Asking?> {
+        let asked = AppScenes.shared.oneWindow($create.choosing, "pulse.create", in: sceneID)
+        return Binding(
+            get: { asked.wrappedValue.flatMap { isHere($0) ? $0 : nil } },
+            set: { now in if now == nil, let shown = asked.wrappedValue, isHere(shown) { asked.wrappedValue = nil } }
+        )
+    }
+
+    private var chooser: some View {
+        ReinventedCreateChooser(more: moreRows, onMore: { create.choose($0) }, onChoose: { create.choose($0) })
     }
 
     /// Start a Plan (plans on), Send a card (while there are any), Post a task (Open Gigs on), Find help or quotes, and the owner line.
@@ -82,12 +154,7 @@ struct ReinventedCreateChoiceSheet: ViewModifier {
     }
 
     private func openPicked() {
-        guard let tile = other else {
-            create.openChosen()
-            return
-        }
-        other = nil
-        rootTabs?.createRequest = tile
+        if let tile = create.openChosen() { rootTabs?.createRequest = tile }
     }
 }
 
@@ -102,13 +169,22 @@ struct ReinventedCreateChooser: View {
     @State private var height: CGFloat = 400
 
     var body: some View {
-        ScrollView {
-            choices
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        Group {
+            if WideLayout.isBigScreen {
+                // On one half of the Duo, or at the largest text sizes, there can be less room than it needs.
+                ViewThatFits(in: .vertical) {
+                    choices
+                    ScrollView { choices }
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+            } else {
+                ScrollView { choices }
+                    .scrollBounceBehavior(.basedOnSize)
+            }
         }
-        .scrollBounceBehavior(.basedOnSize)
         .background(Theme.Color.appBg)
         .presentationDetentsFittingContentOnIPad([.height(height)], dragIndicator: .visible)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reinventedCreate.chooser")
     }
 
@@ -130,6 +206,8 @@ struct ReinventedCreateChooser: View {
         .padding(.top, Spacing.s6)
         .padding(.bottom, Spacing.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
     }
 
     /// A row below Moment and Post, in the same style: Start a Plan, Send a card, Post a task, Find help or quotes, or
@@ -189,6 +267,7 @@ struct ReinventedCreateChooser: View {
             .background(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).fill(Theme.Color.appSurface))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             .contentShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -231,6 +310,7 @@ struct ReinventedCreateChooser: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .contentShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)

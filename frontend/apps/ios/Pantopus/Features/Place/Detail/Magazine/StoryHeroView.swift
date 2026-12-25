@@ -95,15 +95,17 @@ struct StoryHeroView: View {
     /// Opens the story a picture is from, outside the app (the reader's browser sheet); nil on a card, whose tap opens
     /// the story.
     var onOpenLink: (@MainActor (URL) -> Void)?
-    /// The map opened wide (the reader's Expand).
-    @State private var expandedMap: AroundYouHeroDTO.Map?
+    /// The map opened wide (the reader's Expand); the reader holds it.
+    var expandedMap: Binding<AroundYouHeroDTO.Map?> = .constant(nil)
 
     var body: some View {
         switch hero {
         case let .map(map):
-            StoryMapHero(map: map, compact: compact, ink: ink) { expandedMap = map }
-                .sheet(item: $expandedMap) { map in
+            StoryMapHero(map: map, compact: compact, ink: ink) { expandedMap.wrappedValue = map }
+                .sheet(item: expandedMap) { map in
                     StoryMapSheet(map: map, ink: ink)
+                        // A map wants the room: page-sized on an iPad instead of a small form.
+                        .presentationSizingPageOnIPad()
                 }
         case let .stat(stat):
             statHero(stat)
@@ -247,6 +249,7 @@ private struct StoryMapHero: View {
             }
             // The whole map opens wide in the reader; on a card the tap opens the story.
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.xl, when: !compact)
             .onTapGesture { if !compact { onExpand() } }
             .accessibilityElement(children: .contain)
     }
@@ -307,6 +310,7 @@ private struct StoryMapHero: View {
             .padding(.vertical, Spacing.s1 + 1)
             .background(ink.surface, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).strokeBorder(ink.border, lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.md)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -438,6 +442,7 @@ private struct StoryMapSheet: View {
                     .padding(.bottom, Spacing.s8)
                 }
         }
+        .dismissesOnEscape()
     }
 }
 

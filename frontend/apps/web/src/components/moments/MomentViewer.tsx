@@ -40,6 +40,7 @@ import { withPageSource } from '@/components/business/public/publicEvents';
 import MomentOrder from '@/components/storefront/MomentOrder';
 import { colors, messageOf, timeAgo } from './momentState';
 import type { StudioViewerSlots } from '@/components/reinvented/viewer/slots';
+import { shareStore } from '@/components/chat/send/share-store';
 
 type Sheet = 'menu' | 'report' | 'mute' | 'block' | 'delete' | 'seen' | 'react' | 'order' | null;
 interface Props {
@@ -667,6 +668,17 @@ export default function MomentViewer(props: Props) {
                       <Action onClick={openProfile}>
                         <UserRound />
                         Open profile
+                      </Action>
+                    )}
+                    {moment.state === 'live' && (
+                      <Action
+                        onClick={() => {
+                          setSheet(null);
+                          shareStore.open({ kind: 'moment', id: moment.id, title: 'A Moment' });
+                        }}
+                      >
+                        <Send />
+                        Send in a chat
                       </Action>
                     )}
                     {moment.state === 'live' && (

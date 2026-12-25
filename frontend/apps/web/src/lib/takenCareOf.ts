@@ -1,0 +1,102 @@
+'use client';
+
+// The simpler Today (founder, 2026-12-24) behind one switch, `taken_care_of`: the Ask bar, one thing at a time in
+// "Needs you", and the pages Taken care of and What Pantopus remembers. It is read as `pulse_reinvented` is: from the
+// server, again when the window gets focus and once a minute. Off is the website as it was.
+
+import { useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { featureFlags, getAuthToken } from '@pantopus/api';
+import { useMe } from '@/lib/me';
+import { useHydrated } from '@/hooks/useHydrated';
+
+export const TAKEN_CARE_OF_PATH = '/app/taken-care-of';
+export const NEEDS_YOU_PATH = '/app/today/needs-you';
+export const MEMORY_PATH = '/app/settings/memory';
+export const WEEK_PATH = '/app/today/week';
+/** A table asked for at a café, by its request. */
+export const TABLES_PATH = '/app/tables';
+/** Home while they are away (contract 16). The address stays in a shared computer's history, so it says nothing of that. */
+export const AWAY_PATH = '/app/at-home';
+/** The café's side of them. */
+export const cafeTablesPath = (businessId: string) => `/app/businesses/${businessId}/tables`;
+
+/** The account the switch was last on for, on this device: its Today starts on the new screen instead of changing to it. */
+export const TAKEN_CARE_OF_KEPT = 'pantopus.takenCareOf';
+
+/** The same for `finding_things`. */
+const FINDING_THINGS_KEPT = 'pantopus.findingThings';
+/** And for `your_week`. */
+const YOUR_WEEK_KEPT = 'pantopus.yourWeek';
+/** And for `plan_messages`. */
+const PLAN_MESSAGES_KEPT = 'pantopus.planMessages';
+/** And for `home_while_away`: only whether the door is there, never whether they are away. */
+const HOME_AWAY_KEPT = 'pantopus.homeWhileAway';
+/** And for `table_requests`. */
+const TABLE_REQUESTS_KEPT = 'pantopus.tableRequests';
+/** And for `group_chats`. */
+const GROUP_CHATS_KEPT = 'pantopus.groupChats';
+
+function keptFor(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the switch is on, for code outside rendering (which notices to show): the last answer on this device. */
+export const takenCareOfOn = (): boolean => typeof window !== 'undefined' && !!keptFor(TAKEN_CARE_OF_KEPT);
+/** Both switches (contract 11, section 3): finding things shows only inside the simpler Today. */
+export const findingThingsOn = (): boolean => takenCareOfOn() && !!keptFor(FINDING_THINGS_KEPT);
+
+function useKeptSwitch(name: string, key: string, enabled: boolean): { on: boolean; known: boolean } {
+  const hydrated = useHydrated();
+  const account = useMe({ enabled: enabled && hydrated && !!getAuthToken() }).data?.id ?? null;
+  const flag = useQuery({
+    queryKey: ['featureFlag', name],
+    queryFn: () => featureFlags.getFeatureFlag(name),
+    enabled: enabled && hydrated && !!getAuthToken(),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    refetchInterval: 60_000,
+    retry: false,
+  });
+  const answer = flag.data ? flag.data.enabled === true : undefined;
+  useEffect(() => {
+    if (!enabled || !account || answer === undefined) return;
+    try {
+      if (answer) localStorage.setItem(key, account);
+      else localStorage.removeItem(key);
+    } catch {
+      // Storage refused (a private window): the server's answer still decides each time.
+    }
+  }, [enabled, account, answer, key]);
+  if (!enabled || !hydrated) return { on: false, known: false };
+  if (answer !== undefined) return { on: answer, known: true };
+  const kept = keptFor(key);
+  return { on: !!kept && (!account || kept === account), known: flag.isError };
+}
+
+/** `on`: whether to draw the new screens. `known`: the server has answered (or can't), so `on` is final. */
+export const useTakenCareOf = (enabled = true): { on: boolean; known: boolean } => useKeptSwitch('taken_care_of', TAKEN_CARE_OF_KEPT, enabled);
+
+/** Starting group chats, a switch of its own (`group_chats`). What someone may do in one comes with the group (`room.group`). */
+export const useGroupChats = (enabled = true): { on: boolean; known: boolean } => useKeptSwitch('group_chats', GROUP_CHATS_KEPT, enabled);
+
+/** A switch that shows only inside the simpler Today: with that off, it isn't even read. */
+function useInnerSwitch(name: string, key: string, enabled: boolean): { on: boolean; known: boolean } {
+  const simpler = useTakenCareOf(enabled);
+  const inner = useKeptSwitch(name, key, enabled && simpler.on);
+  return simpler.on ? inner : { on: false, known: simpler.known };
+}
+/** Finding things (`finding_things`). */
+export const useFindingThings = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('finding_things', FINDING_THINGS_KEPT, enabled);
+/** Your week (`your_week`). */
+export const useYourWeek = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('your_week', YOUR_WEEK_KEPT, enabled);
+/** Asking a café for a table (`table_requests`). */
+export const useTableRequests = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('table_requests', TABLE_REQUESTS_KEPT, enabled);
+/** Telling a plan's group, and the forecast on Taken care of (`plan_messages`). */
+export const usePlanMessages = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('plan_messages', PLAN_MESSAGES_KEPT, enabled);
+/** Home while you're away (`home_while_away`). */
+export const useHomeWhileAway = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('home_while_away', HOME_AWAY_KEPT, enabled);

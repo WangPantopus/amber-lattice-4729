@@ -26,6 +26,10 @@ export interface HttpRequestConfig {
   validateStatus?: ((status: number) => boolean) | null;
   /** Replaces the default body handling (JSON for objects, FormData and Blobs as they are). */
   transformRequest?: HttpTransform | HttpTransform[];
+  /** Sends the request in place of fetch (`uploadAdapter` for a large body). */
+  adapter?: HttpAdapter;
+  /** With `uploadAdapter`: how much of the body has left, from 0 to 1. */
+  onUploadProgress?: (fraction: number) => void;
 }
 
 export interface HttpResponse<T = any> {
@@ -339,6 +343,67 @@ export const fetchAdapter: HttpAdapter = async (config) => {
     config,
     response,
   );
+};
+
+const UPLOAD_STALL_MS = 60_000;
+const UPLOAD_ANSWER_MS = 5 * 60_000;
+
+/**
+ * fetchAdapter for a body large enough to watch: it reports progress, which fetch can't. A photo or a video on a slow
+ * connection may take minutes, so it isn't given a total time: it stops when nothing has moved for a minute, or when
+ * the server, with the whole body in hand, hasn't answered in five.
+ */
+export const uploadAdapter: HttpAdapter = (config) => {
+  if (typeof XMLHttpRequest === 'undefined') return fetchAdapter({ ...config, timeout: UPLOAD_ANSWER_MS });
+  return new Promise((resolve, reject) => {
+    const signal = config.signal;
+    if (signal?.aborted) { reject(new HttpError('canceled', 'ERR_CANCELED', config)); return; }
+    const xhr = new XMLHttpRequest();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped: 'canceled' | 'timeout' | null = null;
+    const watch = (ms: number) => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(() => { stopped = stopped || 'timeout'; xhr.abort(); }, ms);
+    };
+    const cancel = () => { stopped = stopped || 'canceled'; xhr.abort(); };
+    const finish = () => { if (timer !== undefined) clearTimeout(timer); signal?.removeEventListener('abort', cancel); };
+    const fail = () => {
+      finish();
+      if (stopped === 'canceled') reject(new HttpError('canceled', 'ERR_CANCELED', config));
+      else if (stopped === 'timeout') reject(new HttpError('The upload stopped moving', 'ECONNABORTED', config));
+      else reject(new HttpError('Network Error', 'ERR_NETWORK', config));
+    };
+    signal?.addEventListener('abort', cancel);
+    xhr.open((config.method || 'post').toUpperCase(), buildURL(buildFullPath(config.baseURL, config.url), config.params));
+    const headers = mergeHeaders(config.headers);
+    if (isFormData(config.data)) setHeader(headers, 'Content-Type', undefined);
+    for (const name of Object.keys(headers)) {
+      const value = headers[name];
+      if (value !== undefined && value !== null && value !== false) xhr.setRequestHeader(name, headerValue(value));
+    }
+    xhr.upload.onprogress = (event) => {
+      watch(UPLOAD_STALL_MS);
+      if (event.lengthComputable && event.total) config.onUploadProgress?.(event.loaded / event.total);
+    };
+    xhr.upload.onload = () => { config.onUploadProgress?.(1); watch(UPLOAD_ANSWER_MS); };
+    xhr.onabort = xhr.onerror = fail;
+    xhr.onload = () => {
+      finish();
+      const received: Record<string, string> = {};
+      for (const line of xhr.getAllResponseHeaders().trim().split(/[\r\n]+/)) {
+        const at = line.indexOf(':');
+        if (at > 0) received[line.slice(0, at).trim().toLowerCase()] = line.slice(at + 1).trim();
+      }
+      const response: HttpResponse = { data: parseResponseData(xhr.responseText, config.responseType), status: xhr.status,
+        statusText: xhr.statusText, headers: received, config };
+      const validateStatus = config.validateStatus;
+      if (!response.status || !validateStatus || validateStatus(response.status)) resolve(response);
+      else reject(new HttpError('Request failed with status code ' + response.status,
+        response.status >= 400 && response.status < 500 ? 'ERR_BAD_REQUEST' : 'ERR_BAD_RESPONSE', config, response));
+    };
+    watch(UPLOAD_STALL_MS);
+    xhr.send(config.data as XMLHttpRequestBodyInit);
+  });
 };
 
 /**

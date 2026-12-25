@@ -197,6 +197,10 @@ public struct BusinessOwnerContent: Sendable, Hashable {
     /// Storefront orders waiting to be accepted (Wave D); nil where this member runs no orders, or from a server
     /// without storefronts, and then nothing of orders shows.
     public let pendingOrders: Int?
+    /// Refunds asked for, waiting for an answer here.
+    public let refundAsks: BusinessDashboardResponse.RefundAsks?
+    /// Tables asked for, waiting for an answer here.
+    public let tableRequests: BusinessDashboardResponse.TableRequests?
 
     /// Wave F's surfaces show: the dashboard says the switch is on, or (an older server) Insights answered in the
     /// Wave F shape.
@@ -219,8 +223,12 @@ public struct BusinessOwnerContent: Sendable, Hashable {
         access: BusinessTeamAccessDTO = .init(hasAccess: true, isOwner: true, roleBase: "owner"),
         liveInsights: BusinessInsightsResponse? = nil,
         insightsV2: Bool? = nil,
-        pendingOrders: Int? = nil
+        pendingOrders: Int? = nil,
+        refundAsks: BusinessDashboardResponse.RefundAsks? = nil,
+        tableRequests: BusinessDashboardResponse.TableRequests? = nil
     ) {
+        self.refundAsks = refundAsks
+        self.tableRequests = tableRequests
         self.insightsV2 = insightsV2
         self.pendingOrders = pendingOrders
         self.access = access
@@ -287,7 +295,9 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             access: access,
             liveInsights: liveInsights,
             insightsV2: insightsV2,
-            pendingOrders: pendingOrders
+            pendingOrders: pendingOrders,
+            refundAsks: refundAsks,
+            tableRequests: tableRequests
         )
     }
 
@@ -309,7 +319,9 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             access: access,
             liveInsights: liveInsights,
             insightsV2: insightsV2,
-            pendingOrders: pendingOrders
+            pendingOrders: pendingOrders,
+            refundAsks: refundAsks,
+            tableRequests: tableRequests
         )
     }
 
@@ -336,7 +348,9 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             access: access,
             liveInsights: liveInsights ?? self.liveInsights,
             insightsV2: insightsV2,
-            pendingOrders: pendingOrders
+            pendingOrders: pendingOrders,
+            refundAsks: refundAsks,
+            tableRequests: tableRequests
         )
     }
 

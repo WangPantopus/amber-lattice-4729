@@ -123,6 +123,23 @@ async function read(block) {
 }
 
 /**
+ * VERIFY2: did this person already send a document for this claim that nothing read at once? Then the ones after it aren't read either
+ * ("Update evidence" after "Keeping your address private"). Told from what is there anyway: a document on the claim and no read of theirs at
+ * this home, so nothing says why. Unreadable counts as yes: a person reviews it. Always no with home_verify_v2 off for them.
+ */
+async function keptFromReader({ homeId, claimId, user }) {
+  // eslint-disable-next-line global-require
+  if (!(await require('../homeVerifyV2').isOn(user))) return false;
+  const [documents, reads] = await Promise.all([
+    db.from('HomeVerificationEvidence').select('id', { count: 'exact', head: true }).eq('claim_id', claimId).neq('evidence_type', 'idv'),
+    db.from('HomeAuditLog').select('id', { count: 'exact', head: true }).eq('home_id', homeId).eq('actor_user_id', user.id)
+      .eq('action', 'FAST_CHECK_TRIED').eq('metadata->>kind', KIND).eq('metadata->>step', 'read'),
+  ]);
+  if (documents.error || reads.error) return true;
+  return (documents.count || 0) > 1 && !reads.count;
+}
+
+/**
  * After a residency document is saved: the fast_check part of the upload's answer, or null when it doesn't apply
  * (the switch off for the person, no claim here). Never throws: the upload stands either way.
  */
@@ -142,6 +159,7 @@ async function afterUpload({ homeId, claimId, user, file }) {
       // One home, too many photos today: it goes to a person, as today.
       return { result: 'needs_review' };
     }
+    if (await keptFromReader({ homeId, claimId, user })) return null;
     await fastCheck.logTry({ homeId, userId: user.id, kind: KIND, step: 'read' });
     const block = await contentBlock(file);
     if (!block) {
@@ -179,7 +197,10 @@ async function afterUpload({ homeId, claimId, user, file }) {
       void fastCheck.countTry(KIND, 'miss', reasons);
       return { result: 'needs_review' };
     }
-    await fastCheck.markFastCheck({ occupancyId: occupancy.id, kind: KIND });
+    // eslint-disable-next-line global-require
+    const verifyV2 = require('../homeVerifyV2');
+    if (await verifyV2.isOn(user)) await verifyV2.passed({ occupancy, kind: KIND });
+    else await fastCheck.markFastCheck({ occupancyId: occupancy.id, kind: KIND });
     void fastCheck.countTry(KIND, 'pass', []);
     logger.info('fast_check.bill_verified', { home_id: homeId });
     return { result: 'verified' };
@@ -197,8 +218,12 @@ async function billRejected({ homeId, userId, claimId, reason = null }) {
   try {
     const { data: row } = await db.from('HomeOccupancy').select('id, fast_check_kind')
       .eq('home_id', homeId).eq('user_id', userId).maybeSingle();
-    if (!row || row.fast_check_kind !== KIND) return false;
+    if (!row) return false;
+    // eslint-disable-next-line global-require
+    const drop = (hadMark) => require('../homeVerifyV2').dropped({ homeId, userId, kind: KIND, hadMark });
+    if (row.fast_check_kind !== KIND) { await drop(false); return false; }
     await fastCheck.clearFastCheck({ homeId, userId, kind: KIND });
+    await drop(true);
     const why = typeof reason === 'string' && reason.trim() ? reason.trim().replace(/[.\s]+$/, '') : 'A person at Pantopus couldn\'t confirm it';
     await require('../notificationService').createNotification({
       userId, type: 'fast_check_bill_rejected', title: 'Your bill didn\'t pass review',
@@ -243,9 +268,12 @@ async function billWithdrawn({ homeId, claimId }) {
     const userId = claim.claimant_user_id;
     const { data: row } = await db.from('HomeOccupancy').select('id, fast_check_kind')
       .eq('home_id', homeId).eq('user_id', userId).maybeSingle();
-    if (!row || row.fast_check_kind !== KIND) return false;
+    if (!row) return false;
     if (await documentStillInReview(homeId, userId).catch(() => false)) return false;
-    await fastCheck.clearFastCheck({ homeId, userId, kind: KIND });
+    if (row.fast_check_kind === KIND) await fastCheck.clearFastCheck({ homeId, userId, kind: KIND });
+    // eslint-disable-next-line global-require
+    await require('../homeVerifyV2').dropped({ homeId, userId, kind: KIND, hadMark: row.fast_check_kind === KIND });
+    if (row.fast_check_kind !== KIND) return false;
     logger.info('fast_check.bill_withdrawn', { home_id: homeId });
     return true;
   } catch (error) {
@@ -254,4 +282,7 @@ async function billWithdrawn({ homeId, claimId }) {
   }
 }
 
-module.exports = { afterUpload, billRejected, billWithdrawn, nameMatches, addressMatches, dateRecent, SCHEMA, SYSTEM };
+/** The same street, ZIP and unit, where a unit on one side alone is a different home (VERIFY2: an ID or a county record can name one apartment). */
+const sameHome = (read, home) => addressMatches(read, home) && unitKey(read.unit) === unitKey(home.address2);
+
+module.exports = { afterUpload, billRejected, billWithdrawn, nameMatches, addressMatches, sameHome, dateRecent, SCHEMA, SYSTEM };

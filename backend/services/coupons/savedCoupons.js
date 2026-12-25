@@ -54,6 +54,7 @@ async function viewOf(row) {
     code: status === 'ready' ? qr.manualCode(row.id, business.name, loaded.creative.offer?.code_prefix) : null,
     expires_at: loaded.delivery.expires_at,
     used_at: row.redeemed_at || null,
+    saved_at: row.created_at,
     business: { id: business.id, name: business.name, username: business.username, logo_url: business.logo_url, verified: business.verified },
   };
 }
@@ -66,8 +67,8 @@ async function keepCode(row) {
   if (error) logger.warn('coupons.code_not_kept', { redemptionId: row.id, error: error.message });
 }
 
-/** GET /api/me/coupons: what this person or their household saved, ready ones first. Empty while mail campaigns are off. */
-async function list({ user, businessId = null, usable = false }) {
+/** The coupons this person or their household saved, as stored, newest first. Empty while mail campaigns are off. */
+async function rowsFor({ user, businessId = null, usable = false }) {
   if (!(await deliveries.campaignsOn(user)) && !(businessId && await deliveries.campaignsOn(String(businessId)))) return [];
   const homes = await getAccessibleHomeIds(user.id);
   let query = supabaseAdmin.from('OfferRedemption').select('*').not('campaign_id', 'is', null)
@@ -76,6 +77,12 @@ async function list({ user, businessId = null, usable = false }) {
   if (usable) query = query.in('status', ['clipped', 'pending', 'reserved']);
   const { data, error } = await query.order('created_at', { ascending: false }).limit(MOST);
   if (error) throw fail(503, 'COUPON_UNAVAILABLE', "We couldn't load your coupons. Please try again.");
+  return data || [];
+}
+
+/** GET /api/me/coupons: what this person or their household saved, ready ones first. */
+async function list({ user, businessId = null, usable = false }) {
+  const data = await rowsFor({ user, businessId, usable });
   const views = [];
   for (let i = 0; i < data.length; i += AT_A_TIME) {
     views.push(...await Promise.all(data.slice(i, i + AT_A_TIME).map(async (row) => {
@@ -108,4 +115,4 @@ async function couponFrom(body, { businessUserId, buyerId }) {
   return data[0].id;
 }
 
-module.exports = { list, couponFrom };
+module.exports = { list, rowsFor, viewOf, keepCode, couponFrom };

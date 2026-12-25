@@ -14,6 +14,7 @@ import SwiftUI
 
 public struct ListingOffersView: View {
     @State private var viewModel: ListingOffersViewModel
+    @Environment(\.openBeside) private var openBeside
 
     public init(viewModel: ListingOffersViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -22,6 +23,11 @@ public struct ListingOffersView: View {
     public var body: some View {
         @Bindable var bindable = viewModel
         return ListOfRowsView(dataSource: viewModel)
+            .opensBeside(openBeside, placeholder: "Pick an offer to see who made it.", icon: .handCoins) { row in
+                guard let buyerId = viewModel.buyerId(ofOffer: row.id) else { return [] }
+                return [HubRoute.publicProfile(userId: buyerId), YouRoute.publicProfile(userId: buyerId)]
+            }
+            .rowDialogs { row in AnyView(declineQuestion(ofOffer: row.id)) }
             .accessibilityIdentifier("listing-offers")
             .sheet(item: $bindable.counterTarget) { target in
                 CounterOfferSheet(
@@ -31,7 +37,7 @@ public struct ListingOffersView: View {
                         Task { await viewModel.confirmCounter(amount: amount, message: message, target: target) }
                     }
                 )
-                .presentationDetents([.medium])
+                .presentationDetentsFittingContentOnIPad([.medium])
             }
             .sheet(item: $bindable.leaveReviewTarget) { target in
                 TransactionReviewSheetView(
@@ -41,25 +47,26 @@ public struct ListingOffersView: View {
                     },
                     onClose: { viewModel.cancelLeaveReview() }
                 )
-                .presentationDetents([.medium, .large])
-            }
-            .confirmationDialog(
-                declineTitle,
-                isPresented: Binding(
-                    get: { viewModel.declineTarget != nil },
-                    set: { if !$0 { viewModel.cancelDecline() } }
-                ),
-                titleVisibility: .visible,
-                presenting: viewModel.declineTarget
-            ) { target in
-                Button("Decline", role: .destructive) {
-                    Task { await viewModel.confirmDecline(target) }
-                }
-                Button("Keep offer", role: .cancel) { viewModel.cancelDecline() }
-            } message: { _ in
-                Text("A declined offer can't be reopened.")
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
             .overlay(alignment: .bottom) { errorToast }
+    }
+
+    /// Asked at the offer's own buttons.
+    private func declineQuestion(ofOffer id: String) -> some View {
+        Color.clear.confirmationDialog(
+            declineTitle,
+            isPresented: DialogPlace.button(id).isPresented(viewModel.declineTarget?.id) { viewModel.cancelDecline() },
+            titleVisibility: .visible,
+            presenting: viewModel.declineTarget
+        ) { target in
+            Button("Decline", role: .destructive) {
+                Task { await viewModel.confirmDecline(target) }
+            }
+            Button("Keep offer", role: .cancel) { viewModel.cancelDecline() }
+        } message: { _ in
+            Text("A declined offer can't be reopened.")
+        }
     }
 
     private var declineTitle: String {
@@ -148,10 +155,7 @@ private struct CounterOfferSheet: View {
             Spacer(minLength: Spacing.s0)
 
             HStack(spacing: Spacing.s2) {
-                Button {
-                    onCancel()
-                    dismiss()
-                } label: {
+                Button(action: cancel) {
                     Text("Cancel")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
@@ -161,15 +165,13 @@ private struct CounterOfferSheet: View {
                             RoundedRectangle(cornerRadius: Radii.md)
                                 .stroke(Theme.Color.appBorder, lineWidth: 1)
                         )
+                        .pointerClickArea()
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("counter-cancel")
 
-                Button {
-                    guard let amount = parsedAmount else { return }
-                    onConfirm(amount, messageText.isEmpty ? nil : messageText)
-                    dismiss()
-                } label: {
+                Button(action: send) {
                     Text("Send counter")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.white)
@@ -179,6 +181,7 @@ private struct CounterOfferSheet: View {
                             RoundedRectangle(cornerRadius: Radii.md)
                                 .fill(canSend ? Theme.Color.primarySolid : Theme.Color.appTextMuted)
                         )
+                        .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSend)
@@ -187,10 +190,32 @@ private struct CounterOfferSheet: View {
         }
         .padding(Spacing.s4)
         .onAppear {
-            if amountText.isEmpty, let suggested = target.suggestedAmount {
-                amountText = String(Int(suggested.rounded()))
-            }
+            if amountText.isEmpty { amountText = suggestedText }
         }
+        .sendsOnCommandReturn("Send Counter", enabled: canSend, perform: send)
+        .keepsTypedWords(!closesFreely)
+        .closesOnEscape("Cancel", enabled: closesFreely, perform: cancel)
+    }
+
+    /// Nothing typed yet: Esc closes the sheet, and so does a tap beside it on a big screen.
+    private var closesFreely: Bool {
+        messageText.isEmpty && [suggestedText, ""].contains(amountText)
+    }
+
+    /// The amount it opens with.
+    private var suggestedText: String {
+        target.suggestedAmount.map { String(Int($0.rounded())) } ?? ""
+    }
+
+    private func cancel() {
+        onCancel()
+        dismiss()
+    }
+
+    private func send() {
+        guard let amount = parsedAmount else { return }
+        onConfirm(amount, messageText.isEmpty ? nil : messageText)
+        dismiss()
     }
 
     private var parsedAmount: Double? {

@@ -600,25 +600,6 @@ export async function updateHomePublicInfo(homeId: string, data: {
 }
 
 /**
- * Search homes by address
- */
-export async function searchHomes(query: string): Promise<{ homes: Home[] }> {
-  return get<{ homes: Home[] }>('/api/homes/search', { q: query });
-}
-
-/**
- * Get homes near a location
- */
-export async function getNearbyHomes(params: {
-  latitude: number;
-  longitude: number;
-  radius?: number; // in kilometers
-  limit?: number;
-}): Promise<{ homes: Home[] }> {
-  return get<{ homes: Home[] }>('/api/homes/nearby', params);
-}
-
-/**
  * Invite someone to a home
  */
 export interface HomeInvitationCreated {

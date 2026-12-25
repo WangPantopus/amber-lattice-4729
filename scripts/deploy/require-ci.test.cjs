@@ -24,6 +24,7 @@ function fixture(overrides = {}) {
       actions: {
         listWorkflowRuns: async () => ({ data: { workflow_runs: overrides.runs || [{ id: 1, event: 'push', status: 'completed', conclusion: 'success' }] } }),
         getJobForWorkflowRun: async ({ job_id: id }) => ({ data: { steps: [overrides.rollouts?.[id] || rollout(1)] } }),
+        downloadJobLogsForWorkflowRun: async ({ job_id: id }) => ({ data: `2026-12-24T09:25:48.7Z Deployed example/app@sha256:${String(id).padStart(64, '0')} to production (API and worker).\n` }),
         getWorkflowRun: async () => ({ data: { path: overrides.releasedBy || '.github/workflows/deploy-backend.yml',
           display_title: `Deploy Backend to production (master ${'c'.repeat(40)})` } }),
       },

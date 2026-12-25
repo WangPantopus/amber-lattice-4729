@@ -3560,7 +3560,7 @@ router.patch('/profile', verifyToken, validate(updateProfileSchema), async (req,
 /**
  * PUT /api/users/skills
  * Bulk-update the authenticated user's skills (sync from edit-profile form).
- * Accepts { skills: string[] } — replaces the full list in UserSkill.
+ * Accepts { skills: string[] }: the full list, in order. Skills left out are taken off; the ones that stay keep their row.
  */
 router.put('/skills', verifyToken, async (req, res) => {
   try {
@@ -3582,34 +3582,27 @@ router.put('/skills', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Maximum 50 skills allowed' });
     }
 
-    // Delete existing skills for this user
-    const { error: delError } = await supabaseAdmin
-      .from('UserSkill')
-      .delete()
-      .eq('user_id', userId);
-
-    if (delError) {
-      logger.error('Failed to delete existing skills', { error: delError.message, userId });
-      return res.status(500).json({ error: 'Failed to update skills' });
-    }
-
-    // Insert new skills (if any)
+    // A skill that stays keeps its row: when it was added, and whether it was verified, count on the profile's record.
+    // The list is written before anything is taken off, so a save that stops halfway loses none.
     if (cleaned.length > 0) {
-      const rows = cleaned.map((name, idx) => ({
-        user_id: userId,
-        skill_name: name,
-        display_order: idx,
-        show_on_profile: true,
-      }));
-
-      const { error: insertError } = await supabaseAdmin
+      const { error: saveError } = await supabaseAdmin
         .from('UserSkill')
-        .insert(rows);
-
-      if (insertError) {
-        logger.error('Failed to insert skills', { error: insertError.message, userId });
+        .upsert(cleaned.map((name, idx) => ({ user_id: userId, skill_name: name, display_order: idx, show_on_profile: true })),
+          { onConflict: 'user_id,skill_name' });
+      if (saveError) {
+        logger.error('Failed to save skills', { error: saveError.message, userId });
         return res.status(500).json({ error: 'Failed to update skills' });
       }
+    }
+    const { data: stored, error: readError } = await supabaseAdmin.from('UserSkill').select('id, skill_name').eq('user_id', userId);
+    const kept = new Set(cleaned);
+    const gone = (stored || []).filter((row) => !kept.has(row.skill_name)).map((row) => row.id);
+    const { error: goneError } = gone.length
+      ? await supabaseAdmin.from('UserSkill').delete().eq('user_id', userId).in('id', gone)
+      : { error: null };
+    if (readError || goneError) {
+      logger.error('Failed to take skills off', { error: (readError || goneError).message, userId });
+      return res.status(500).json({ error: 'Failed to update skills' });
     }
 
     logger.info('Skills updated', { userId, count: cleaned.length });
@@ -4085,35 +4078,8 @@ router.post('/me/signals', verifyToken, async (req, res) => {
   }
 });
 
-// Preview as (utils/profilePreview.js): whether that audience could open the profile and see where its owner lives,
-// decided from the owner's settings the way canAccessPublicUserProfile and canSeeProfileArea decide for a real viewer.
-// A failed settings read throws, like theirs.
-async function previewProfileAccess(audience, userData, localProfileRouteMatch) {
-  const { PREVIEW_VIEWER_ID } = require('../utils/profilePreview');
-  const viewerId = audience === 'anyone' ? null : PREVIEW_VIEWER_ID;
-  const { data: settings, error } = await supabaseAdmin
-    .from('UserPrivacySettings')
-    .select('search_visibility, show_neighborhood')
-    .eq('user_id', userData.id)
-    .maybeSingle();
-  if (error) throw error;
-  // "Who can find you" (isSearchable): everyone, only connections, or nobody.
-  const findable = (setting) => setting !== 'nobody' && (setting !== 'mutuals' || audience === 'connections');
-  let canOpen = canViewProfile(viewerId, userData.id, userData.profile_visibility || 'public')
-    && findable(settings?.search_visibility || 'everyone');
-  if (canOpen && localProfileRouteMatch) {
-    const visibility = await require('../utils/identityProfiles')
-      .localProfileVisibilityFor(localProfileRouteMatch, viewerId, userData);
-    canOpen = findable(localProfileRouteMatch.search_visibility || 'everyone') && visibility !== 'private'
-      && (!['connections', 'followers'].includes(visibility) || audience === 'connections');
-  }
-  // "Who sees your city" (canViewProfileField 'neighborhood'): everyone, connections and household (the default), or
-  // only the owner. A previewed audience never lives with the owner.
-  const area = settings?.show_neighborhood || 'followers';
-  const seesArea = userData.account_type === 'business' || area === 'public'
-    || (['followers', 'connections'].includes(area) && audience === 'connections');
-  return { canOpen, seesArea };
-}
+// Preview as: whether that audience could open the profile and see where its owner lives.
+const { previewProfileAccess } = require('../utils/profilePreview');
 
 // GET /id/:id and /username/:username once the person is found: the profile as this viewer may see it, or, for the
 // owner's `?as=`, as that audience would (PRF CONTRACT.md SRV-1).

@@ -16,6 +16,8 @@ public struct AddGuestFormView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var showsCustomRange = false
+    /// What was chosen before "Custom…" opened its sheet: Cancel goes back to it.
+    @State private var durationBefore: String?
     @State private var customStart = Date()
     @State private var customEnd = Date().addingTimeInterval(86400)
 
@@ -25,6 +27,8 @@ public struct AddGuestFormView: View {
     @State private var shareOffer: GuestPassShare?
     /// Non-nil while the OS share sheet is presented.
     @State private var sharePayload: GuestPassShare?
+    /// The link was sent or copied from there.
+    @State private var isShared = false
 
     public init(viewModel: AddGuestFormViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -46,6 +50,7 @@ public struct AddGuestFormView: View {
                 AddGuestFormContent(viewModel: viewModel)
             }
         )
+        .livePreview { AddGuestPreview(viewModel: viewModel) }
         .hidesTabBar()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("addGuestForm")
@@ -62,8 +67,9 @@ public struct AddGuestFormView: View {
             }
         }
         .pantopusAnimation(.componentState, value: viewModel.toast)
-        .onChange(of: viewModel.duration) { _, newValue in
+        .onChange(of: viewModel.duration) { before, newValue in
             guard newValue == AddGuestSampleData.durationCustomId else { return }
+            durationBefore = before
             customStart = viewModel.customStart ?? Date()
             customEnd = viewModel.customEnd ?? Date().addingTimeInterval(86400)
             showsCustomRange = true
@@ -111,14 +117,25 @@ public struct AddGuestFormView: View {
         // custom-range `.sheet` attached to the same view below — SwiftUI
         // only honours one `.sheet` per view level.
         .background {
-            Color.clear
-                .sheet(
-                    item: $sharePayload,
-                    onDismiss: { viewModel.acknowledgeShare() }
-                ) { payload in
-                    SystemShareSheet(items: payload.activityItems)
-                        .accessibilityIdentifier("addGuest_shareSheet")
-                }
+            if WideLayout.mayBeBigScreen {
+                // On an iPad the share list is a small one over the form, not a page of its own; the question before it
+                // has closed, and with it the button it was asked from.
+                Color.clear
+                    .systemShareSheet(
+                        isPresented: Binding(get: { sharePayload != nil }, set: { if !$0 { shareListClosed() } }),
+                        onCompleted: { isShared = true },
+                        items: { sharePayload?.activityItems ?? [] }
+                    )
+            } else {
+                Color.clear
+                    .sheet(
+                        item: $sharePayload,
+                        onDismiss: { viewModel.acknowledgeShare() }
+                    ) { payload in
+                        SystemShareSheet(items: payload.activityItems)
+                            .accessibilityIdentifier("addGuest_shareSheet")
+                    }
+            }
         }
         .sheet(isPresented: $showsCustomRange) {
             GuestDateRangeSheet(
@@ -131,6 +148,11 @@ public struct AddGuestFormView: View {
                 onClear: {
                     viewModel.clearCustomRange()
                     showsCustomRange = false
+                },
+                onCancel: {
+                    // Days set earlier stay chosen: to change them "Custom…" is tapped off and on again.
+                    if durationBefore != nil || viewModel.customStart == nil { viewModel.duration = durationBefore }
+                    showsCustomRange = false
                 }
             )
         }
@@ -138,6 +160,18 @@ public struct AddGuestFormView: View {
 
     private func commit() {
         Task { await viewModel.submit() }
+    }
+
+    /// On a big screen a tap beside the small share list closes it, and the link is shown only this once: closed without
+    /// sharing, the question comes again. The closed Duo goes on as a phone does.
+    private func shareListClosed() {
+        guard let offer = sharePayload else { return }
+        sharePayload = nil
+        Task { @MainActor in
+            // The list says whether it shared just after it has closed.
+            if WideLayout.isBigScreen { try? await Task.sleep(nanoseconds: 300_000_000) }
+            if WideLayout.isBigScreen, !isShared { shareOffer = offer } else { viewModel.acknowledgeShare() }
+        }
     }
 }
 
@@ -148,8 +182,11 @@ private struct GuestDateRangeSheet: View {
     @Binding var end: Date
     let onDone: () -> Void
     let onClear: () -> Void
+    let onCancel: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The days it opened with, to tell whether others were picked.
+    @State private var openedWith: [Date]?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
@@ -188,20 +225,56 @@ private struct GuestDateRangeSheet: View {
             }
             .scrollBounceBehavior(.basedOnSize)
 
-            Button(action: onDone) {
-                Text("Use these dates")
-                    .pantopusTextStyle(.body)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Theme.Color.appTextInverse)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .background(Theme.Color.primarySolid)
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            let buttons = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: Spacing.s2)) : AnyLayout(HStackLayout(spacing: Spacing.s2))
+            buttons {
+                // Only where the sheet stays open over picked days; elsewhere a swipe down closes it.
+                if WideLayout.isBigScreen { cancelButton }
+                doneButton
             }
             .padding(Spacing.s4)
-            .accessibilityIdentifier("customRange_done")
         }
         .background(Theme.Color.appSurface)
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .onAppear { openedWith = openedWith ?? [start, end] }
+        .keepsTypedWords(holdsPicks)
+        .closesOnEscape("Cancel", enabled: !holdsPicks, perform: onCancel)
+        .presentationDetentsFittingContentOnIPad(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+    }
+
+    private var holdsPicks: Bool {
+        openedWith != nil && openedWith != [start, end]
+    }
+
+    private var cancelButton: some View {
+        Button(action: onCancel) {
+            Text("Cancel")
+                .pantopusTextStyle(.body)
+                .fontWeight(.semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(Theme.Color.appSurface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                        .stroke(Theme.Color.appBorder, lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift(cornerRadius: Radii.lg)
+        }
+        .accessibilityIdentifier("customRange_cancel")
+    }
+
+    private var doneButton: some View {
+        Button(action: onDone) {
+            Text("Use these dates")
+                .pantopusTextStyle(.body)
+                .fontWeight(.semibold)
+                .foregroundStyle(Theme.Color.appTextInverse)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(Theme.Color.primarySolid)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift(cornerRadius: Radii.lg)
+        }
+        .accessibilityIdentifier("customRange_done")
     }
 }
 

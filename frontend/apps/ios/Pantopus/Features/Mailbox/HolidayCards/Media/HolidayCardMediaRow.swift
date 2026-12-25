@@ -42,6 +42,7 @@ struct HolidayCardMediaRow: View {
     @State private var listen = HolidayCardGreetingPlayer()
     @FocusState private var describing: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.appSceneID) private var sceneID
 
     private var showsPhoto: Bool {
         photoIsFront ? photo != nil : takesPhoto || attachments.photo != nil
@@ -162,7 +163,7 @@ struct HolidayCardMediaRow: View {
     private func startRecording() {
         Keyboard.close()
         listen.stop()
-        if needsStamp { onNeedsStamp() } else { Task { await attachments.recorder.start() } }
+        if needsStamp { onNeedsStamp() } else { Task { await attachments.recorder.start(in: sceneID) } }
     }
 
     // MARK: The photo
@@ -244,6 +245,12 @@ struct HolidayCardMediaRow: View {
                     Task { await listen.toggle() }
                 }
                 .accessibilityIdentifier("sendCardListen")
+                if listen.state == .recordingElsewhere {
+                    Text(HolidayCardGreetingWords.recordingElsewhere)
+                        .font(.system(size: 13))
+                        .foregroundStyle(HolidayCardDesk.muted(scheme))
+                        .accessibilityIdentifier("sendCardListenWaits")
+                }
             }
             if takesVoice {
                 HolidayCardPaperButton(title: "Record again", isPressed: false) { startRecording() }

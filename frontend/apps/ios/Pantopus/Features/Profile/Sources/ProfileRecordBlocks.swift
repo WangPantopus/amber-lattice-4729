@@ -186,48 +186,12 @@ struct ProfileMonthSheet: View {
     let onOpenLink: (ProfilePageLinkDTO) -> Void
 
     var body: some View {
-        let month = model.openedMonth
-        let rings = model.content.flatMap { content -> ProfileRings? in
-            guard let chart = content.recordChart else { return content.rings }
-            var lanes: [ProfileLane: [String]] = [:]
-            for lane in chart.lanes {
-                if let key = ProfileLane(rawValue: lane.lane) { lanes[key] = lane.months }
-            }
-            return ProfileRings(from: chart.from, now: chart.now, lanes: lanes)
-        }
         VStack(alignment: .leading, spacing: Spacing.s4) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.monthLines?.title ?? month?.title ?? "")
-                        .scaledFont(22, weight: .bold)
-                        .foregroundStyle(Theme.Color.appText)
-                        .accessibilityAddTraits(.isHeader)
-                    if let subtitle = model.monthLines?.subtitle {
-                        Text(subtitle).scaledFont(13).foregroundStyle(Theme.Color.appTextSecondary)
-                    }
-                }
-                Spacer(minLength: Spacing.s2)
-                if let month, let rings {
-                    step(month, by: -1, rings: rings, icon: .chevronLeft, label: "Month before")
-                    step(month, by: 1, rings: rings, icon: .chevronRight, label: "Month after")
-                }
-            }
+            ProfileMonthHeader(model: model)
             if model.monthLoading, model.monthLines == nil {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    Shimmer(height: 18, cornerRadius: Radii.sm)
-                    Shimmer(width: 220, height: 14, cornerRadius: Radii.sm)
-                    Shimmer(height: 18, cornerRadius: Radii.sm)
-                }
-                .accessibilityHidden(true)
+                ProfileMonthLoading()
             } else if let lines = model.monthLines?.lines {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                            ProfileMonthLine(line: line, position: index, onOpenLink: onOpenLink)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                ScrollView { ProfileMonthLines(lines: lines, onOpenLink: onOpenLink) }
             }
             Spacer(minLength: 0)
         }
@@ -235,20 +199,6 @@ struct ProfileMonthSheet: View {
         .padding(.top, Spacing.s2)
         .background(Theme.Color.appSurface)
         .accessibilityIdentifier("profileMonthSheet")
-    }
-
-    private func step(_ month: ProfileRingMonth, by delta: Int, rings: ProfileRings, icon: PantopusIcon, label: String) -> some View {
-        let next = Self.nextMonth(from: month, by: delta, rings: rings)
-        return Button {
-            Task { await model.step(from: month, by: delta, rings: rings) }
-        } label: {
-            Icon(icon, size: 18, color: next == nil ? Theme.Color.appTextMuted : Theme.Color.appText)
-                .frame(width: 44, height: 44)
-                .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .disabled(next == nil || model.monthLoading)
-        .accessibilityLabel(label)
     }
 
     /// The next month with something in a shown lane, before or after.
@@ -261,6 +211,127 @@ struct ProfileMonthSheet: View {
             current = next
         }
         return nil
+    }
+}
+
+/// The month beside its chart, on a page with two columns: what the card shows, as tall as its lines, in the page's own
+/// scroll.
+struct ProfileMonthPanel: View {
+    let model: ProfilePageModel
+    let onOpenLink: (ProfilePageLinkDTO) -> Void
+
+    /// The last month's height, held while the next one loads, so the blocks under it stay where they are.
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        ProfileBlockCard {
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                ProfileMonthHeader(model: model) { model.closeMonth() }
+                if let lines = model.monthLines?.lines {
+                    ProfileMonthLines(lines: lines, onOpenLink: onOpenLink)
+                } else {
+                    ProfileMonthLoading()
+                }
+            }
+            .frame(minHeight: model.monthLines == nil ? height : nil, alignment: .top)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if model.monthLines != nil { height = $0 } }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("profileMonthPanel")
+    }
+}
+
+/// A month's title and count, then the arrows to the months before and after that hold something.
+private struct ProfileMonthHeader: View {
+    let model: ProfilePageModel
+    /// Closes the month beside its chart; the card is swiped or tapped away.
+    var onClose: (() -> Void)?
+
+    @AccessibilityFocusState private var titleFocused: Bool
+
+    private var rings: ProfileRings? {
+        model.content.flatMap { content -> ProfileRings? in
+            guard let chart = content.recordChart else { return content.rings }
+            var lanes: [ProfileLane: [String]] = [:]
+            for lane in chart.lanes {
+                if let key = ProfileLane(rawValue: lane.lane) { lanes[key] = lane.months }
+            }
+            return ProfileRings(from: chart.from, now: chart.now, lanes: lanes)
+        }
+    }
+
+    var body: some View {
+        let month = model.openedMonth
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.monthLines?.title ?? month?.title ?? "")
+                    .scaledFont(22, weight: .bold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityFocused($titleFocused)
+                if let subtitle = model.monthLines?.subtitle {
+                    Text(subtitle).scaledFont(13).foregroundStyle(Theme.Color.appTextSecondary)
+                }
+            }
+            Spacer(minLength: Spacing.s2)
+            if let month, let rings {
+                step(month, by: -1, rings: rings, icon: .chevronLeft, label: "Month before")
+                step(month, by: 1, rings: rings, icon: .chevronRight, label: "Month after")
+            }
+            if let onClose {
+                Button(action: onClose) { Self.face(.x, color: Theme.Color.appText) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
+                    .accessibilityIdentifier("profileMonthClose")
+            }
+        }
+        .closesOnEscape(enabled: onClose != nil) { onClose?() }
+        // VoiceOver goes to the month that opened beside the chart, as it does when the card comes up.
+        .onAppear { if onClose != nil { titleFocused = true } }
+    }
+
+    private static func face(_ icon: PantopusIcon, color: Color) -> some View {
+        Icon(icon, size: 18, color: color)
+            .frame(width: 44, height: 44)
+            .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .pointerLift(cornerRadius: 12)
+    }
+
+    private func step(_ month: ProfileRingMonth, by delta: Int, rings: ProfileRings, icon: PantopusIcon, label: String) -> some View {
+        let next = ProfileMonthSheet.nextMonth(from: month, by: delta, rings: rings)
+        return Button {
+            Task { await model.step(from: month, by: delta, rings: rings) }
+        } label: {
+            Self.face(icon, color: next == nil ? Theme.Color.appTextMuted : Theme.Color.appText)
+        }
+        .buttonStyle(.plain)
+        .disabled(next == nil || model.monthLoading)
+        .accessibilityLabel(label)
+    }
+}
+
+private struct ProfileMonthLoading: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            Shimmer(height: 18, cornerRadius: Radii.sm)
+            Shimmer(width: 220, height: 14, cornerRadius: Radii.sm)
+            Shimmer(height: 18, cornerRadius: Radii.sm)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct ProfileMonthLines: View {
+    let lines: [ProfilePageLineDTO]
+    let onOpenLink: (ProfilePageLinkDTO) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                ProfileMonthLine(line: line, position: index, onOpenLink: onOpenLink)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -291,6 +362,7 @@ private struct ProfileMonthLine: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .contentShape(Rectangle())
+        .pointerRowHover(outset: Spacing.s2, when: line.link != nil)
         .onTapGesture { if let link = line.link { onOpenLink(link) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([source.spoken, source.lane.map { "\($0.title) line" }].compactMap(\.self).joined(separator: ". "))

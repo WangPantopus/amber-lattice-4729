@@ -53,6 +53,8 @@ internal val BuyerOrderDto.endedMoneyLine: String?
     get() =
         when {
             step != null -> null
+            // The bank sent a refund back: why it ended says what became of the money.
+            refund != null -> null
             !isPrepaid -> "Nothing was charged."
             (refundedCents ?: 0) > 0 -> "${refundedText ?: MoneyText.money(refundedCents ?: 0)} is on its way back to your card."
             paymentState == "refunded" -> "Your money is on its way back to your card."

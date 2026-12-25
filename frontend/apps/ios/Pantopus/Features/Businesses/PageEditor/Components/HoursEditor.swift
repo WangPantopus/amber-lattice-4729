@@ -105,6 +105,7 @@ public struct EditBusinessHoursEditor: View {
                     icon: .calendarClock,
                     tint: .violet
                 )
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(onApplyWeekdays == nil)
@@ -195,6 +196,8 @@ private struct EditHoursRowView: View {
         .padding(.vertical, 11)
         .frame(minHeight: 44)
         .background(row.isDirty ? Theme.Color.warningBg : Color.clear)
+        .contentShape(Rectangle())
+        .pointerRowHover()
         .accessibilityElement(children: .combine)
         .accessibilityLabel(a11yLabel)
     }

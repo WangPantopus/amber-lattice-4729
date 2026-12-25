@@ -41,6 +41,7 @@ import {
 import BookingRow, {
   type InboxRow,
 } from "@/components/scheduling/bookings/BookingRow";
+import ApproveDeclineSheet from "@/components/scheduling/bookings/ApproveDeclineSheet";
 import ScopePills from "@/components/scheduling/bookings/ScopePills";
 import ShareBookingSheet from "@/components/scheduling/bookings/ShareBookingSheet";
 import { SegmentedTabs } from "@/components/scheduling/bookings/primitives";
@@ -59,6 +60,9 @@ import {
 } from "@/components/scheduling/bookings/format";
 
 type Tab = "upcoming" | "pending" | "past" | "cancelled";
+
+/** As long as the pause the iPhone and Android apps make. */
+const DOUBLE_CLICK_MS = 600;
 
 const TABS: Array<{ key: Tab; label: string }> = [
   { key: "upcoming", label: "Upcoming" },
@@ -175,7 +179,7 @@ export default function BookingsInboxPage() {
 
   // Debounce the search query.
   useEffect(() => {
-    const id = setTimeout(() => setDebouncedQ(q.trim()), 300);
+    const id = setTimeout(() => setDebouncedQ(q.trim()), q.trim() ? 300 : 0);
     return () => clearTimeout(id);
   }, [q]);
 
@@ -220,9 +224,12 @@ export default function BookingsInboxPage() {
     // Another tab, scope or search asked for in the same moment is a different list: it loads as usual.
     const list = [targets, tab, debouncedQ];
     const quiet = quietly.current && list.every((v, i) => v === lastRead.current[i]);
+    // Only the words changed: the last ones' bookings stay, dimmed, until these are here.
+    const otherList = targets !== lastRead.current[0] || tab !== lastRead.current[1];
     quietly.current = false;
     lastRead.current = list;
     if (!quiet) setPhase("loading");
+    if (otherList) setRows([]);
     if (waitingForFocus) return;
     if (targets.length === 0) {
       setRows([]);
@@ -241,7 +248,10 @@ export default function BookingsInboxPage() {
         r.status === "fulfilled" ? [r.value] : [],
       );
       if (ok.length === 0) {
-        if (!quiet) setPhase("error");
+        if (!quiet) {
+          setRows([]);
+          setPhase("error");
+        }
         return;
       }
       const merged: Row[] = [];
@@ -279,33 +289,39 @@ export default function BookingsInboxPage() {
     [rows, eventNames],
   );
 
-  const quickAction = useCallback(
-    async (row: Row, action: "approve" | "decline") => {
+  // The request being turned down: asked about first, with its reason.
+  const [declining, setDeclining] = useState<Row | null>(null);
+  const answeredAt = useRef(0);
+
+  /** Its row goes, and the next one moves up under the pointer. */
+  const answered = useCallback(
+    (row: Row) => {
+      answeredAt.current = Date.now();
+      void queryClient.invalidateQueries({ queryKey: BOOKING_REQUESTS_KEY });
+      setRows((rs) => rs.filter((r) => r.booking.id !== row.booking.id));
+      // The count is the server's: its own notice of this may have counted it already.
+      quietly.current = true;
+      setReloadKey((k) => k + 1);
+    },
+    [queryClient],
+  );
+
+  const approve = useCallback(
+    async (row: Row) => {
+      // The rest of a double click would approve the next person, and take their payment.
+      if (Date.now() - answeredAt.current < DOUBLE_CLICK_MS) return;
       setBusyId(row.booking.id);
       try {
-        if (action === "approve") {
-          await api.scheduling.approveBooking(row.booking.id, row.ownerRef);
-          toast.success("Booking approved.");
-        } else {
-          await api.scheduling.declineBooking(
-            row.booking.id,
-            undefined,
-            row.ownerRef,
-          );
-          toast.success("Request declined.");
-        }
-        void queryClient.invalidateQueries({ queryKey: BOOKING_REQUESTS_KEY });
-        setRows((rs) => rs.filter((r) => r.booking.id !== row.booking.id));
-        // The count is the server's: its own notice of this may have counted it already.
-        quietly.current = true;
-        setReloadKey((k) => k + 1);
+        await api.scheduling.approveBooking(row.booking.id, row.ownerRef);
+        toast.success("Booking approved.");
+        answered(row);
       } catch (err) {
         toast.error(decodeError(err).message);
       } finally {
         setBusyId(null);
       }
     },
-    [queryClient],
+    [answered],
   );
 
   const past = tab === "past" || tab === "cancelled";
@@ -374,10 +390,12 @@ export default function BookingsInboxPage() {
         {searchOpen && !lost && (
           <div className="mt-3">
             <input
+              autoCorrect="off"
               autoFocus
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search by invitee name…"
+              placeholder="Search by name or email"
+              aria-label="Search by name or email"
               className="w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-sm text-app-text placeholder:text-app-text-muted focus:border-app-border-strong focus:outline-none"
             />
           </div>
@@ -427,7 +445,7 @@ export default function BookingsInboxPage() {
         />
       )}
 
-      {!lost && phase === "loading" && (
+      {!lost && phase === "loading" && groups.length === 0 && (
         <div className="flex flex-col gap-2">
           <ShimmerBlock className="mb-1 h-3 w-20 rounded" />
           {[0, 1, 2].map((i) => (
@@ -444,11 +462,17 @@ export default function BookingsInboxPage() {
       )}
 
       {!lost && phase === "ready" && groups.length === 0 && (
-        <EmptyInbox tab={tab} onShare={() => setShareOpen(true)} />
+        debouncedQ ? (
+          <Empty
+            icon={Search}
+            title={`No bookings match “${debouncedQ}” here`}
+            body="Only this tab was searched. Look in another tab, or check the spelling."
+          />
+        ) : <EmptyInbox tab={tab} onShare={() => setShareOpen(true)} />
       )}
 
-      {phase === "ready" && groups.length > 0 && (
-        <div className="flex flex-col gap-5">
+      {phase !== "error" && groups.length > 0 && (
+        <div className="kept-results flex flex-col gap-5" aria-busy={phase === "loading"}>
           {groups.map((g) => (
             <section key={g.key}>
               <h2 className="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-app-text-muted">
@@ -464,14 +488,30 @@ export default function BookingsInboxPage() {
                     unread={tab === "pending"}
                     quickActions={tab === "pending" && maySayYes(row)}
                     busy={busyId === row.booking.id}
-                    onApprove={() => quickAction(row, "approve")}
-                    onDecline={() => quickAction(row, "decline")}
+                    onApprove={() => approve(row)}
+                    onDecline={() => setDeclining(row)}
                   />
                 ))}
               </div>
             </section>
           ))}
         </div>
+      )}
+
+      {declining && (
+        <ApproveDeclineSheet
+          open
+          onClose={() => setDeclining(null)}
+          booking={declining.booking}
+          eventName={declining.eventName}
+          owner={declining.ownerRef}
+          pillar={declining.pillar}
+          initialMode="decline"
+          onDone={() => {
+            toast.success("Request declined.");
+            answered(declining);
+          }}
+        />
       )}
 
       {/* Approve and Decline wait on what this person may do for the business: unread, the page says so. */}

@@ -28,11 +28,13 @@ struct ListingComposeTitleCategoryStep: View {
             .foregroundStyle(Theme.Color.appTextSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
-        VStack(spacing: Spacing.s2) {
+        ListingOptions {
             ForEach(ListingComposeCategory.allCases, id: \.self) { category in
-                CategoryRow(
-                    category: category,
-                    isSelected: viewModel.form.category == category
+                ListingOptionRow(
+                    label: category.label,
+                    subtitle: category.subtitle,
+                    isSelected: viewModel.form.category == category,
+                    identifier: "listingCompose_category_\(category.rawValue)"
                 ) {
                     viewModel.setCategory(category)
                 }
@@ -74,52 +76,6 @@ private struct TitleCountLabel: View {
     }
 }
 
-private struct CategoryRow: View {
-    let category: ListingComposeCategory
-    let isSelected: Bool
-    let onTap: () -> Void
-
-    var body: some View {
-        Button(action: onTap) {
-            HStack(alignment: .top, spacing: Spacing.s3) {
-                ZStack {
-                    Circle()
-                        .stroke(
-                            isSelected ? Theme.Color.primary600 : Theme.Color.appBorder,
-                            lineWidth: 2
-                        )
-                        .frame(width: 22, height: 22)
-                    if isSelected {
-                        Circle().fill(Theme.Color.primary600).frame(width: 12, height: 12)
-                    }
-                }
-                VStack(alignment: .leading, spacing: Spacing.s1) {
-                    Text(category.label)
-                        .pantopusTextStyle(.body)
-                        .foregroundStyle(Theme.Color.appText)
-                    Text(category.subtitle)
-                        .pantopusTextStyle(.caption)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                }
-                Spacer()
-            }
-            .padding(Spacing.s3)
-            .background(Theme.Color.appSurface)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                    .stroke(
-                        isSelected ? Theme.Color.primary600 : Theme.Color.appBorder,
-                        lineWidth: isSelected ? 2 : 1
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("listingCompose_category_\(category.rawValue)")
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-    }
-}
-
 struct ListingComposeConditionDescriptionStep: View {
     @Bindable var viewModel: ListingComposeWizardViewModel
 
@@ -132,11 +88,13 @@ struct ListingComposeConditionDescriptionStep: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
-            VStack(spacing: Spacing.s2) {
+            ListingOptions {
                 ForEach(ListingComposeCondition.allCases, id: \.self) { condition in
-                    ConditionRow(
-                        condition: condition,
-                        isSelected: viewModel.form.condition == condition
+                    ListingOptionRow(
+                        label: condition.label,
+                        subtitle: condition.subtitle,
+                        isSelected: viewModel.form.condition == condition,
+                        identifier: "listingCompose_condition_\(condition.rawValue)"
                     ) {
                         viewModel.setCondition(condition)
                     }
@@ -180,52 +138,6 @@ struct ListingComposeConditionDescriptionStep: View {
     }
 }
 
-private struct ConditionRow: View {
-    let condition: ListingComposeCondition
-    let isSelected: Bool
-    let onTap: () -> Void
-
-    var body: some View {
-        Button(action: onTap) {
-            HStack(alignment: .top, spacing: Spacing.s3) {
-                ZStack {
-                    Circle()
-                        .stroke(
-                            isSelected ? Theme.Color.primary600 : Theme.Color.appBorder,
-                            lineWidth: 2
-                        )
-                        .frame(width: 22, height: 22)
-                    if isSelected {
-                        Circle().fill(Theme.Color.primary600).frame(width: 12, height: 12)
-                    }
-                }
-                VStack(alignment: .leading, spacing: Spacing.s1) {
-                    Text(condition.label)
-                        .pantopusTextStyle(.body)
-                        .foregroundStyle(Theme.Color.appText)
-                    Text(condition.subtitle)
-                        .pantopusTextStyle(.caption)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                }
-                Spacer()
-            }
-            .padding(Spacing.s3)
-            .background(Theme.Color.appSurface)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                    .stroke(
-                        isSelected ? Theme.Color.primary600 : Theme.Color.appBorder,
-                        lineWidth: isSelected ? 2 : 1
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("listingCompose_condition_\(condition.rawValue)")
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-    }
-}
-
 private struct DescriptionCountLabel: View {
     let length: Int
 
@@ -257,11 +169,13 @@ struct ListingComposePriceStep: View {
             .foregroundStyle(Theme.Color.appTextSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
-        VStack(spacing: Spacing.s2) {
+        ListingOptions {
             ForEach(ListingComposePriceKind.allCases, id: \.self) { kind in
-                PriceKindRow(
-                    kind: kind,
-                    isSelected: viewModel.form.priceKind == kind
+                ListingOptionRow(
+                    label: kind.label,
+                    subtitle: kind.subtitle,
+                    isSelected: viewModel.form.priceKind == kind,
+                    identifier: "listingCompose_priceKind_\(kind.rawValue)"
                 ) {
                     viewModel.setPriceKind(kind)
                 }
@@ -284,11 +198,13 @@ struct ListingComposePriceStep: View {
             .foregroundStyle(Theme.Color.appTextSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
-        VStack(spacing: Spacing.s2) {
+        ListingOptions {
             ForEach(ListingComposeFulfillment.allCases, id: \.self) { kind in
-                FulfillmentRow(
-                    kind: kind,
-                    isSelected: viewModel.form.fulfillment == kind
+                ListingOptionRow(
+                    label: kind.label,
+                    subtitle: kind.subtitle,
+                    isSelected: viewModel.form.fulfillment == kind,
+                    identifier: "listingCompose_fulfillment_\(kind.rawValue)"
                 ) {
                     viewModel.setFulfillment(kind)
                 }
@@ -312,98 +228,6 @@ struct ListingComposePriceStep: View {
     }
 }
 
-private struct PriceKindRow: View {
-    let kind: ListingComposePriceKind
-    let isSelected: Bool
-    let onTap: () -> Void
-
-    var body: some View {
-        Button(action: onTap) {
-            HStack(alignment: .top, spacing: Spacing.s3) {
-                ZStack {
-                    Circle()
-                        .stroke(
-                            isSelected ? Theme.Color.primary600 : Theme.Color.appBorder,
-                            lineWidth: 2
-                        )
-                        .frame(width: 22, height: 22)
-                    if isSelected {
-                        Circle().fill(Theme.Color.primary600).frame(width: 12, height: 12)
-                    }
-                }
-                VStack(alignment: .leading, spacing: Spacing.s1) {
-                    Text(kind.label)
-                        .pantopusTextStyle(.body)
-                        .foregroundStyle(Theme.Color.appText)
-                    Text(kind.subtitle)
-                        .pantopusTextStyle(.caption)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                }
-                Spacer()
-            }
-            .padding(Spacing.s3)
-            .background(Theme.Color.appSurface)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                    .stroke(
-                        isSelected ? Theme.Color.primary600 : Theme.Color.appBorder,
-                        lineWidth: isSelected ? 2 : 1
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("listingCompose_priceKind_\(kind.rawValue)")
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-    }
-}
-
-private struct FulfillmentRow: View {
-    let kind: ListingComposeFulfillment
-    let isSelected: Bool
-    let onTap: () -> Void
-
-    var body: some View {
-        Button(action: onTap) {
-            HStack(alignment: .top, spacing: Spacing.s3) {
-                ZStack {
-                    Circle()
-                        .stroke(
-                            isSelected ? Theme.Color.primary600 : Theme.Color.appBorder,
-                            lineWidth: 2
-                        )
-                        .frame(width: 22, height: 22)
-                    if isSelected {
-                        Circle().fill(Theme.Color.primary600).frame(width: 12, height: 12)
-                    }
-                }
-                VStack(alignment: .leading, spacing: Spacing.s1) {
-                    Text(kind.label)
-                        .pantopusTextStyle(.body)
-                        .foregroundStyle(Theme.Color.appText)
-                    Text(kind.subtitle)
-                        .pantopusTextStyle(.caption)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                }
-                Spacer()
-            }
-            .padding(Spacing.s3)
-            .background(Theme.Color.appSurface)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                    .stroke(
-                        isSelected ? Theme.Color.primary600 : Theme.Color.appBorder,
-                        lineWidth: isSelected ? 2 : 1
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("listingCompose_fulfillment_\(kind.rawValue)")
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-    }
-}
-
 struct ListingComposeLocationStep: View {
     @Bindable var viewModel: ListingComposeWizardViewModel
 
@@ -412,11 +236,13 @@ struct ListingComposeLocationStep: View {
         SubcopyBlock(
             "Your exact address is only shared with the buyer after both sides commit."
         )
-        VStack(spacing: Spacing.s2) {
+        ListingOptions {
             ForEach(ListingComposeLocationKind.allCases, id: \.self) { kind in
-                LocationKindRow(
-                    kind: kind,
-                    isSelected: viewModel.form.locationKind == kind
+                ListingOptionRow(
+                    label: kind.label,
+                    subtitle: kind.subtitle,
+                    isSelected: viewModel.form.locationKind == kind,
+                    identifier: "listingCompose_locationKind_\(kind.rawValue)"
                 ) {
                     viewModel.setLocationKind(kind)
                 }
@@ -439,51 +265,5 @@ struct ListingComposeLocationStep: View {
             get: { viewModel.form.locationLabel },
             set: { viewModel.setLocationLabel($0) }
         )
-    }
-}
-
-private struct LocationKindRow: View {
-    let kind: ListingComposeLocationKind
-    let isSelected: Bool
-    let onTap: () -> Void
-
-    var body: some View {
-        Button(action: onTap) {
-            HStack(alignment: .top, spacing: Spacing.s3) {
-                ZStack {
-                    Circle()
-                        .stroke(
-                            isSelected ? Theme.Color.primary600 : Theme.Color.appBorder,
-                            lineWidth: 2
-                        )
-                        .frame(width: 22, height: 22)
-                    if isSelected {
-                        Circle().fill(Theme.Color.primary600).frame(width: 12, height: 12)
-                    }
-                }
-                VStack(alignment: .leading, spacing: Spacing.s1) {
-                    Text(kind.label)
-                        .pantopusTextStyle(.body)
-                        .foregroundStyle(Theme.Color.appText)
-                    Text(kind.subtitle)
-                        .pantopusTextStyle(.caption)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                }
-                Spacer()
-            }
-            .padding(Spacing.s3)
-            .background(Theme.Color.appSurface)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                    .stroke(
-                        isSelected ? Theme.Color.primary600 : Theme.Color.appBorder,
-                        lineWidth: isSelected ? 2 : 1
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("listingCompose_locationKind_\(kind.rawValue)")
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 }

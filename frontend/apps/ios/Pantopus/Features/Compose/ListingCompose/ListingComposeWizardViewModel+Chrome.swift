@@ -16,12 +16,17 @@ extension ListingComposeWizardViewModel {
             progressFraction: progressFraction(for: step),
             leading: leadingControl(for: step),
             primaryCTALabel: primaryCTALabel(for: step),
-            primaryCTAEnabled: primaryEnabled(for: step) && !isSubmitting && !isLoadingExisting && !isAnalyzing,
+            primaryCTAEnabled: primaryEnabled(for: step) && !isSubmitting && !isLoadingExisting && !isAnalyzing && !isAddingPhotos,
             secondaryCTA: secondaryCTA(for: step),
             isSubmitting: isSubmitting,
             dirty: dirtyForCloseConfirm,
             showsProgressBar: step != .success
         )
+    }
+
+    /// Photos dropped on the wizard or chosen from the library aren't in the listing yet: going on would leave them out.
+    private var isAddingPhotos: Bool {
+        isReceivingDrop || dropsPreparing > 0 || picksLoading > 0
     }
 
     var currentStep: ListingComposeStep {
@@ -39,6 +44,19 @@ extension ListingComposeWizardViewModel {
 
     var isSnapReviewStep: Bool {
         !isEditMode && currentStep == .titleCategory && form.entryMode == .snap
+    }
+
+    /// How many photos the step still takes, as its own photo button does; none on a step without one.
+    var photoRoom: Int {
+        guard !isLoadingExisting, !isAnalyzing, !isSubmitting else { return 0 }
+        let most: Int = if isCameraCaptureStep {
+            ListingComposeFormState.targetCaptureAngles
+        } else if currentStep == .photos || isSnapReviewStep {
+            ListingComposeFormState.maxPhotos
+        } else {
+            0
+        }
+        return max(0, most - form.photos.count)
     }
 
     var snapCaptureProgressText: String {
@@ -193,5 +211,6 @@ extension ListingComposeWizardViewModel {
         return !form.photos.isEmpty
             || !form.title.isEmpty
             || !form.bodyText.isEmpty
+            || isAddingPhotos
     }
 }

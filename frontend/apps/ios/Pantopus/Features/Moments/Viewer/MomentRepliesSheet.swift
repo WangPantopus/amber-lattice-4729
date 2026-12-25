@@ -14,9 +14,13 @@ import SwiftUI
 @MainActor
 final class MomentRepliesModel {
     let momentId: String
+    /// How many replies its Moment answered when the sheet opened.
+    @ObservationIgnored var answered: Int?
     /// Non-nil when the signed-in team manager may answer as the Business Moment's verified business.
     let businessAuthorId: String?
     let businessAuthorName: String?
+    /// Who writes, and in which window: whose half-typed reply waits (`UnsentReplies`).
+    let writer: UnsentReplies.Writer
     var replyAsBusiness = true
     private(set) var replies: [MomentReplyDTO] = []
     private(set) var loading = true
@@ -25,13 +29,23 @@ final class MomentRepliesModel {
     /// The last read of the replies failed: the list says so, where it said "No replies yet." for a read that never came.
     private(set) var readFailed = false
     var error: String?
-    var draft = ""
-    private(set) var sending = false
+    var draft = "" {
+        didSet { UnsentReplies.shared.typed(in: self) }
+    }
 
-    init(momentId: String, businessAuthorId: String? = nil, businessAuthorName: String? = nil) {
+    private(set) var sending = false
+    private(set) var isReporting = false
+
+    init(
+        momentId: String,
+        businessAuthorId: String? = nil,
+        businessAuthorName: String? = nil,
+        writer: UnsentReplies.Writer? = nil
+    ) {
         self.momentId = momentId
         self.businessAuthorId = businessAuthorId
         self.businessAuthorName = businessAuthorName
+        self.writer = writer ?? UnsentReplies.writer
     }
 
     func load() async {
@@ -89,6 +103,9 @@ final class MomentRepliesModel {
     }
 
     func report(_ reply: MomentReplyDTO, reason: String) async {
+        guard !isReporting else { return }
+        isReporting = true
+        defer { isReporting = false }
         error = nil
         do {
             try await MomentsAPI.send(TogetherEndpoints.reportReply(momentId: momentId, replyId: reply.id, reason: reason))
@@ -104,8 +121,7 @@ final class MomentRepliesModel {
 
     /// The chip's count follows what the reader just did.
     private func bump(_ by: Int) {
-        let prompt = MomentRepliesPrompt.shared
-        prompt.bump(momentId, by: by, answered: prompt.open?.together.replies?.count ?? replies.count - by)
+        MomentRepliesPrompt.shared.bump(momentId, by: by, answered: answered ?? replies.count - by)
     }
 
     private func fail(_ failure: any Error) {
@@ -126,11 +142,9 @@ struct MomentRepliesSheet: View {
         let bizId = moment.author.kind == .business && moment.viewerCount != nil
             ? (moment.business?.id ?? moment.author.id) : nil
         let bizName = bizId != nil ? moment.author.name : nil
-        _model = State(initialValue: MomentRepliesModel(
-            momentId: moment.id,
-            businessAuthorId: bizId,
-            businessAuthorName: bizName
-        ))
+        let replies = UnsentReplies.shared.replies(toMoment: moment.id, businessId: bizId, businessName: bizName)
+        replies.answered = moment.together.replies?.count
+        _model = State(initialValue: replies)
     }
 
     var body: some View {
@@ -143,9 +157,22 @@ struct MomentRepliesSheet: View {
         }
         .background(Theme.Color.appBg)
         .task { await model.load() }
-        .confirmationDialog(
+        // Typed on the closed Duo, a reply waits once the Duo has opened.
+        .onChange(of: WideLayout.isBigScreen, initial: true) { _, isBig in
+            if isBig { UnsentReplies.shared.typed(in: model) }
+        }
+        // On a phone a half-typed reply goes with the sheet; on a big screen it waits (`UnsentReplies`).
+        .mailClosesOnEscape(dropsWords: model.isReporting || !WideLayout.isBigScreen && !model.draft.isEmpty) { dismiss() }
+        // A report on its way keeps the replies: only they say when that failed.
+        .interactiveDismissDisabled(model.isReporting)
+        .accessibilityIdentifier("moments.replies")
+    }
+
+    /// The report reasons, from the reply's own Report.
+    private func reportDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
             "Why are you reporting this reply?",
-            isPresented: Binding(get: { reporting != nil }, set: { if !$0 { reporting = nil } }),
+            isPresented: place.isPresented($reporting),
             titleVisibility: .visible,
             presenting: reporting
         ) { reply in
@@ -154,7 +181,6 @@ struct MomentRepliesSheet: View {
             }
             Button("Cancel", role: .cancel) {}
         }
-        .accessibilityIdentifier("moments.replies")
     }
 
     private var header: some View {
@@ -173,8 +199,10 @@ struct MomentRepliesSheet: View {
                     .frame(width: 36, height: 36)
                     .background(Circle().fill(Theme.Color.appSurface))
                     .contentShape(Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
+            .disabled(model.isReporting)
             .accessibilityLabel("Close replies")
             .accessibilityIdentifier("moments.replies.close")
         }
@@ -251,6 +279,7 @@ struct MomentRepliesSheet: View {
         HStack(spacing: Spacing.s4) {
             if reply.canRemove {
                 Button("Remove") { Task { await model.remove(reply) } }
+                    .pointerHighlight(cornerRadius: Radii.md)
                     .accessibilityIdentifier("moments.replies.remove")
             }
             if !reply.mine {
@@ -259,7 +288,9 @@ struct MomentRepliesSheet: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 } else {
                     Button("Report") { reporting = reply }
+                        .pointerHighlight(cornerRadius: Radii.md)
                         .accessibilityIdentifier("moments.replies.report")
+                        .dialogsOpenHere { reportDialog($0, at: .button(reply.id)) }
                 }
             }
         }
@@ -306,9 +337,13 @@ struct MomentRepliesSheet: View {
                             .padding(.horizontal, Spacing.s4)
                             .frame(height: 40)
                             .background(Capsule().fill(Theme.Color.primarySolid))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .disabled(model.sending || model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .sendsOnCommandReturn(
+                        enabled: !model.sending && !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ) { Task { await model.send() } }
                     .accessibilityIdentifier("moments.replies.send")
                 }
             } else {

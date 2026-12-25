@@ -115,6 +115,7 @@ struct ReassignSheet: View {
                             .pantopusTextStyle(.caption)
                             .foregroundStyle(Theme.Color.appTextSecondary)
                     }
+                    .closesSheetAtCorner(waits: viewModel.isSaving)
                     people
                 }
                 .padding(Spacing.s4)
@@ -122,9 +123,11 @@ struct ReassignSheet: View {
             footer
         }
         .background(Theme.Color.appSurface)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .task { await viewModel.load() }
+        .dismissesOnEscape(enabled: !viewModel.isSaving)
+        // While it is being saved it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(false, isBusy: viewModel.isSaving)
         .accessibilityIdentifier("scheduling.reassignSheet")
     }
 
@@ -181,6 +184,7 @@ struct ReassignSheet: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .strokeBorder(isOn ? viewModel.accent : Theme.Color.appBorder, lineWidth: 1.5)
             )
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

@@ -33,7 +33,7 @@ public struct EditBusinessIdentityStrip: View {
             Text(name)
                 .font(.system(size: PantopusTextStyle.caption.size, weight: .semibold))
                 .foregroundStyle(Theme.Color.businessDark)
-                .lineLimit(1)
+                .lineLimit(WideLayout.isBigScreen ? 2 : 1)
             Spacer(minLength: Spacing.s2)
             Text(lastPublishedLabel)
                 .font(.system(size: PantopusTextStyle.caption.size - 1))

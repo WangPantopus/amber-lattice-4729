@@ -38,18 +38,24 @@ extension PublicProfileView {
         preview: ProfileAudience?
     ) -> some View {
         let ownLeading: ProfileTopBar.Leading = opensMenu ? .menu : onClose != nil ? .close : .back
-        let leading: ProfileTopBar.Leading? = preview != nil ? nil : (isOwner ? ownLeading : .back)
-        let back: @MainActor () -> Void = isOwner ? (onClose ?? onBack) : onBack
+        let leading: ProfileTopBar.Leading? = preview != nil ? nil : (isOwner ? ownLeading : stateLeading)
         let share: (@MainActor () -> Void)? = preview != nil ? nil : (isOwner ? openOwnShare : shareTheirProfile)
         let more: (@MainActor () -> Void)? = isOwner || preview != nil ? nil : openOverflow
         let refresh: @MainActor () async -> Void = isOwner ? refreshOwnPage : refreshProfile
         let pieces: (@MainActor () -> Void)? = isOwner ? openOwnerPieces : nil
         var editPiece: (@MainActor (ProfilePieceEditorStart) -> Void)?
         if isOwner, preview == nil { editPiece = { start in open(.piece(start)) } }
+        var openSaved: (@MainActor (String?) -> Void)?
+        if isOwner { openSaved = { category in open(.saved(category: category)) } }
         // "Shake hands" sits in the top bar while the server offers it (a verified home, your switch on).
         var shakeHands: (@MainActor () -> Void)?
         if ProfileOfferedActions(content.page.actions).handshake != nil, preview == nil, viewModel.connection != .blocked {
             shakeHands = { page.openHandshake() }
+        }
+        // The top: the picture there for anyone; setting one up on your own page.
+        var openCover: ((ProfileCoverTop) -> Void)?
+        if isOwner || content.header.cover != nil {
+            openCover = { page.cover.open(content.header.cover, canSet: isOwner, top: $0) }
         }
         let context = blockContext(payload, page: page, content: content, isOwner: isOwner)
         return ProfileSourcesPage(
@@ -58,15 +64,20 @@ extension PublicProfileView {
             avatarColor: payload.header.avatarColor,
             context: context,
             leading: leading,
-            onBack: back,
+            onBack: leave,
             onShare: share,
             onMore: more,
             moreLabel: "More: follow, block or report",
+            // Their Share button has the sheet itself, so here the ⋯ leaves it to that one.
+            shareSheet: isOwner || preview != nil ? nil : AnyView(linkShareSheet),
+            moreDialog: more == nil ? nil : AnyView(moreDialog(Color.clear, at: .itsButton)),
+            onOpenCover: openCover,
             onShakeHands: shakeHands,
             shakeHandsLabel: isOwner ? "Shake hands" : "Shake hands with \(content.header.firstName)",
             onRefresh: refresh,
             onManagePieces: pieces,
             onEditPiece: editPiece,
+            onOpenSaved: openSaved,
             actions: { sourcesActions(payload, content: content, page: page, isOwner: isOwner, preview: preview) },
             ownerTop: { sourcesOwnerTop(payload, isOwner: isOwner) },
             ownerBottom: { sourcesOwnerBottom(isOwner: isOwner) }
@@ -326,6 +337,7 @@ extension PublicProfileView {
             Button("Disconnect", role: .destructive) { viewModel.showDisconnectConfirm = true }
         } label: {
             ProfileActionButton(title: "Connected", icon: .check, style: .secondary, showsChevron: true)
+                .pointerLift(cornerRadius: Radii.lg)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -394,7 +406,7 @@ extension PublicProfileView {
 
     /// Someone else's profile: their link in the system share sheet, as today's ⋯ → Share profile.
     private func shareTheirProfile() {
-        shareURL = viewModel.profileShareURL
+        sharesTheirProfile = viewModel.profileShareURL != nil
     }
 
     // MARK: - Posts
@@ -428,11 +440,14 @@ extension PublicProfileView {
                     isOwnProfile: payload.isOwner,
                     joinedRecently: payload.header.joinedRecently,
                     isLoading: viewModel.postsLoading,
+                    twoAcross: true,
                     pulseCards: viewModel.postCards,
                     onOpenPost: openPostFromSheet
                 )
                 .padding(.vertical, Spacing.s3)
             }
+            // A page-sized sheet on an iPad: the posts in the profile's column.
+            .profileColumn()
             .background(Theme.Color.appBg)
             .navigationTitle("\(payload.header.firstName)'s posts")
             .navigationBarTitleDisplayMode(.inline)
@@ -441,7 +456,8 @@ extension PublicProfileView {
                     Button("Close") { showSourcesPosts = false }
                 }
             }
-            .modifier(ProfilePostCardSurfaces(model: viewModel.postCards))
+            .closesOnEscape { showSourcesPosts = false }
+            .modifier(ProfilePostQuoteComposer(model: viewModel.postCards))
         }
     }
 }

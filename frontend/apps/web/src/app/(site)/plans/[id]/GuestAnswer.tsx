@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import Link from 'next/link';
 import { plans } from '@pantopus/api';
@@ -8,8 +8,11 @@ import { useRouter } from 'next/navigation';
 import type { PublicPlan, PublicPlanBring, PublicPlanChipIn, PublicPlanDates, PublicPlanGift, PublicPlanGuestState } from '@/lib/publicShare';
 import { rememberCardTo } from '@/components/mailbox/cards/guestCards';
 import { Icon, KindGlyph, kindColors } from '@/components/plans/planKind';
+import StillComing from '@/components/planMessages/StillComing';
+import { useSettling } from '@/components/takenCareOf/useSettling';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { stampEntryIntent } from '@/lib/entryIntent';
+import { askFirst } from '@/components/takenCareOf/useSettling';
 
 // Plans for the holidays, H1: the plan's page for a guest without an account (docs/product/plans-holidays/
 // 06-screens.md, W1 to W3). W1 is the invitation and its form; W2 the wait after "I'm in" (for the host's yes, or for
@@ -669,8 +672,8 @@ export function GiftCard({ planId, initial, onChanged, isHost }: { planId: strin
             ) : gift.can_join || editing ? wishField : null}
           </>
         )}
-        {isHost && <button type="button" className="min-h-11 text-sm font-semibold text-app-link" disabled={busy} onClick={() => {
-          if (!drawn || window.confirm('Draw names again? Everyone in the exchange gets a new name.')) void call('POST', '/draw');
+        {isHost && <button type="button" className="min-h-11 text-sm font-semibold text-app-link" disabled={busy} onClick={async () => {
+          if (!drawn || await askFirst({ title: 'Draw names again?', description: 'Everyone in the exchange gets a new name.', confirmLabel: 'Draw again', cancelLabel: 'Not now', givesUp: true })) void call('POST', '/draw');
         }}>{drawn ? 'Draw again' : 'Draw names now'}</button>}
         {line ? <p className="text-sm leading-5 text-app-error" role="status">{line}</p> : null}
       </section>
@@ -900,6 +903,23 @@ function GuestAnswerPage(props: GuestAnswerProps) {
   const [full, setFull] = useState(false);
   const [busy, setBusy] = useState<Which | null>(null);
 
+  // After a change (contract 15, section 5): the question leads until it is answered. What takes its place comes under the
+  // same finger, and takes the keyboard.
+  const asked = mine?.state === 'in' && !over ? forGuest?.still_coming ?? null : null;
+  const [afterNo, setAfterNo] = useState<string | null>(null);
+  const answered = useRef(false);
+  const [refreshing, startRefresh] = useTransition();
+  const readAgain = () => startRefresh(() => router.refresh());
+  // Someone who left no email, and whose plan is at a home now: the form asks for one.
+  const [needsEmail, setNeedsEmail] = useState(false);
+  const top = useRef<HTMLDivElement>(null);
+  const settling = useSettling(`${mine?.state ?? ''}|${asked?.line ?? ''}`, answered);
+  const wasAsked = useRef(!!asked);
+  useEffect(() => {
+    if (wasAsked.current && !asked) top.current?.focus({ preventScroll: true });
+    wasAsked.current = !!asked;
+  }, [asked]);
+
   // The guest's own key answers for itself; otherwise this browser remembers the wait after "I'm in" at a home.
   useEffect(() => {
     if (hasKey) {
@@ -971,6 +991,7 @@ function GuestAnswerPage(props: GuestAnswerProps) {
       }
       if (res.status === 422 && data.field) {
         setErrors({ [data.field]: data.message });
+        if (hasKey && data.field === 'email') setNeedsEmail(true);
       } else if (res.status === 409 && data.error === 'email_opted_out') {
         // The address asked not to be emailed: said under the email field; the form keeps what was typed.
         setErrors({ email: typeof data.message === 'string' ? data.message : 'This address asked Pantopus not to email it. Use another one.' });
@@ -1070,8 +1091,9 @@ function GuestAnswerPage(props: GuestAnswerProps) {
     const people = peopleText(mine.adults, mine.kids);
     if (mine.state !== 'in' || !forGuest) {
       return (
-        <div className="flex flex-col gap-4">
+        <div ref={top} tabIndex={-1} {...settling} className="flex flex-col gap-4 outline-none">
           <Banner tone="quiet" icon={Glyph.clock()} title={mine.state === 'cant' ? 'You said you can’t make it' : 'You said maybe'} sub={people} onChange={() => startChange(null)} />
+          {mine.state === 'cant' && afterNo ? <p className="text-sm leading-5 text-app-text-strong">{afterNo}</p> : null}
           <ShortCard plan={plan} when={when} area={area} />
         </div>
       );
@@ -1086,9 +1108,13 @@ function GuestAnswerPage(props: GuestAnswerProps) {
       : `https://www.google.com/maps/search/?api=1&query=${mapsQuery}`;
     const changed = forGuest.changed === 'both' ? 'the time and the place' : forGuest.changed === 'place' ? 'the place' : forGuest.changed === 'time' ? 'the time' : null;
     return (
-      <div className="flex flex-col gap-4">
-        <Banner tone="green" icon={Glyph.check()} title={`You’re in, ${mine.name.split(' ')[0]}`} sub={`${people} · ${hostFirst} knows`} onChange={() => startChange(null)} />
-        {changed ? <p className="text-sm font-semibold leading-5 text-app-text-strong">{`${hostFirst} changed ${changed}.`}</p> : null}
+      <div ref={top} tabIndex={-1} {...settling} className="flex flex-col gap-4 outline-none">
+        {asked ? (
+          <StillComing ask={asked} planId={planId} refreshing={refreshing} onOver={readAgain}
+            onField={(field, message) => { startChange(null); setErrors({ [field]: message }); if (field === 'email') setNeedsEmail(true); }}
+            onAnswered={(which) => { answered.current = true; if (which === 'cant') setAfterNo(asked.after_no); readAgain(); }} />
+        ) : <Banner tone="green" icon={Glyph.check()} title={`You’re in, ${mine.name.split(' ')[0]}`} sub={`${people} · ${hostFirst} knows`} onChange={() => startChange(null)} />}
+        {changed && !asked ? <p className="text-sm font-semibold leading-5 text-app-text-strong">{`${hostFirst} changed ${changed}.`}</p> : null}
         <section className={`${CARD} flex flex-col gap-3 px-4 py-4`} aria-labelledby="plan-title">
           <h1 id="plan-title" className="text-xl font-semibold leading-[26px] tracking-[-0.012em]">{plan.title}</h1>
           {when ? (
@@ -1187,7 +1213,7 @@ function GuestAnswerPage(props: GuestAnswerProps) {
           </div>
           {errors.adults || errors.kids ? <span className="text-sm text-app-error">{errors.adults || errors.kids}</span> : null}
         </div>
-        {emailShown && !hasKey ? (
+        {emailShown && (!hasKey || needsEmail) ? (
           <label className="flex flex-col gap-2">
             <span className={LABEL}>{emailRequired ? 'Email, for the address and one reminder' : 'Email, if you’d like a reminder'}</span>
             <input

@@ -70,8 +70,7 @@ struct ProfileHandshakesList: View {
                     .fixedSize(horizontal: false, vertical: true)
                     switch model.state {
                     case .loading:
-                        Shimmer(height: 72, cornerRadius: 20)
-                        Shimmer(height: 72, cornerRadius: 20)
+                        ProfileCardColumns(items: [0, 1], id: \.self) { _ in Shimmer(height: 72, cornerRadius: 20) }
                     case .failed:
                         Text("Couldn't open your handshakes.").scaledFont(15).foregroundStyle(Theme.Color.appTextSecondary)
                         GhostButton(title: "Try again") { await model.load() }
@@ -84,6 +83,7 @@ struct ProfileHandshakesList: View {
                 }
                 .padding(Spacing.s4)
             }
+            .tellsCardItsHeight()
             .background(Theme.Color.appBg)
             .profileColumn()
             .navigationTitle("Met in person")
@@ -93,6 +93,7 @@ struct ProfileHandshakesList: View {
                     Button("Close", action: onClose)
                 }
             }
+            .closesOnEscape(enabled: model.working == nil, perform: onClose)
         }
         .task { await model.load() }
         .alert(
@@ -143,7 +144,7 @@ struct ProfileHandshakesList: View {
                 .scaledFont(15)
                 .foregroundStyle(Theme.Color.appTextSecondary)
         }
-        ForEach(mine.handshakes) { met in
+        ProfileCardColumns(items: mine.handshakes, id: \.id) { met in
             row(met)
         }
     }
@@ -173,6 +174,7 @@ struct ProfileHandshakesList: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerRowHoverPastEdges(vertical: 6)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 GhostButton(title: met.canUndo ? "Undo" : "Remove", isLoading: model.working == met.id) {

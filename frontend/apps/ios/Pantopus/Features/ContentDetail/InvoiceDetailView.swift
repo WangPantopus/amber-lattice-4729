@@ -54,6 +54,8 @@ public struct InvoiceDetailView: View {
                 PaidInvoiceReviewSection(offer: viewModel.reviewOffer) { await viewModel.postReview() }
             }
         )
+        // Share, or Decline, is the dock's second button: what it opens points at it.
+        .buttonDialogs(secondary: dockDialogs)
         .task { await viewModel.load() }
         // Marks the surface as checkout-enabled (the Stripe sheet itself is
         // presented by the SDK, not a SwiftUI sheet we own).
@@ -62,25 +64,27 @@ public struct InvoiceDetailView: View {
         .onChange(of: viewModel.paymentStatus) { _, status in
             handle(status)
         }
-        .sheet(item: $shareItem) { item in
-            SystemShareSheet(items: [item.text])
-        }
-        .confirmationDialog("Decline this request?", isPresented: $confirmsDecline, titleVisibility: .visible) {
-            Button("Decline", role: .destructive) {
-                Task {
-                    if let message = await viewModel.decline() {
-                        toast = ToastMessage(text: message, kind: .error)
-                    } else {
-                        toast = ToastMessage(text: "Request declined.", kind: .neutral)
-                    }
-                }
-            }
-            .accessibilityIdentifier("invoiceDetail.decline")
-            Button("Keep it", role: .cancel) {}
-        }
         // An invoice that takes a tip: the server's tip choices before the PaymentSheet.
         .sheet(isPresented: $viewModel.isTipSheetPresented) {
             InvoiceTipSheet(viewModel: viewModel)
+        }
+    }
+
+    private func dockDialogs() -> AnyView {
+        AnyView(
+            Color.clear
+                .modifier(DeclineQuestion(isAsked: $confirmsDecline, decline: decline))
+                .systemShareSheet(item: $shareItem) { [$0.text] }
+        )
+    }
+
+    private func decline() {
+        Task {
+            if let message = await viewModel.decline() {
+                toast = ToastMessage(text: message, kind: .error)
+            } else {
+                toast = ToastMessage(text: "Request declined.", kind: .neutral)
+            }
         }
     }
 
@@ -187,7 +191,25 @@ private struct InvoiceAdultAskCard: View {
     }
 }
 
-private struct ShareTextItem: Identifiable {
+/// "Decline this request?", asked from the Decline button.
+private struct DeclineQuestion: ViewModifier {
+    @Binding var isAsked: Bool
+    let decline: @MainActor () -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "Decline this request?",
+            isPresented: $isAsked,
+            titleVisibility: .visible
+        ) {
+            Button("Decline", role: .destructive, action: decline)
+                .accessibilityIdentifier("invoiceDetail.decline")
+            Button("Keep it", role: .cancel) {}
+        }
+    }
+}
+
+struct ShareTextItem: Identifiable {
     let id = UUID()
     let text: String
 }

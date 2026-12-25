@@ -18,6 +18,8 @@ import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useMomentsAccess } from '@/components/moments/useMomentsAccess';
 import WhatDoYouNeed from '@/components/dispatch/WhatDoYouNeed';
 import { useDispatchOn } from '@/lib/dispatch';
+import { takeAskLead, takeForAsk } from '@/lib/findingThings';
+import { useFindingThings } from '@/lib/takenCareOf';
 
 /** "posts, Moments and letters": the things the assistant writes for this person, as their app has them. */
 function writes(momentsOn: boolean, plansOn: boolean): string {
@@ -53,6 +55,8 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
     deleteConversations,
     abort,
   } = useAIChat({ context });
+  // Read here too: this page can be the first one opened, and useAIChat asks for the idea card only once it is known.
+  useFindingThings();
   const { confirm } = useConfirm();
   const [deleting, setDeleting] = useState(false);
   const plansOn = useFeatureFlagState('plans').enabled;
@@ -62,6 +66,8 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
   const [dispatchGone, setDispatchGone] = useState(false);
 
   const [input, setInput] = useState('');
+  // "What needs doing?", from the choice that opened this page: above the empty box, until something is said.
+  const [lead, setLead] = useState<ReturnType<typeof takeAskLead>>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const hasSentInitial = useRef(false);
@@ -74,6 +80,21 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
     }
   }, [initialMessage, sendMessage]);
 
+  // Words handed over by an idea's "Ask Pantopus": in the box, not sent.
+  useEffect(() => {
+    const asked = takeAskLead();
+    if (asked) setLead(asked);
+    const given = takeForAsk();
+    if (!given && !asked) return;
+    if (given) setInput(given);
+    inputRef.current?.focus();
+  }, []);
+  const changeAsk = (index: number, given?: string) => {
+    const asked = messages.slice(0, index).reverse().find((message) => message.role === 'user')?.content ?? '';
+    setInput(given ?? asked);
+    inputRef.current?.focus();
+  };
+
   // Auto-scroll to bottom on new messages
   useEffect(() => {
     if (scrollRef.current) {
@@ -85,6 +106,7 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
     const text = input.trim();
     if (!text || isStreaming || deleting) return;
     setInput('');
+    setLead(null);
     sendMessage(text);
   }, [input, isStreaming, deleting, sendMessage]);
 
@@ -207,8 +229,8 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
           </div>
         )}
 
-        {messages.map((msg) => (
-          <AIMessageBubble key={msg.id} message={msg} isStreaming={isStreaming && msg === messages[messages.length - 1] && msg.role === 'assistant'} statusText={statusText} />
+        {messages.map((msg, index) => (
+          <AIMessageBubble key={msg.id} message={msg} onChangeAsk={(given) => changeAsk(index, given)} isStreaming={isStreaming && msg === messages[messages.length - 1] && msg.role === 'assistant'} statusText={statusText} />
         ))}
 
         {error && (
@@ -220,6 +242,12 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
 
       {/* Input */}
       <div className="border-t border-app-border-subtle px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-app-surface-raised/50">
+        {lead ? (
+          <div className="mx-auto mb-3 max-w-3xl" role="status" data-testid="ask.lead">
+            <p className="text-[17px] font-bold leading-6 text-app-text">{lead.title}</p>
+            {lead.line ? <p className="text-[15px] leading-6 text-app-text-secondary">{lead.line}</p> : null}
+          </div>
+        ) : null}
         <div className="flex items-end gap-2 max-w-3xl mx-auto">
           <div className="flex-1 relative">
             <textarea

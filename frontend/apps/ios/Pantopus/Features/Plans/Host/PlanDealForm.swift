@@ -62,6 +62,14 @@ final class PlanDealDraft {
         }
     }
 
+    /// Everything chosen and typed in the form, what isn't in use now too: to tell whether anything was changed.
+    var choices: [AnyHashable] {
+        [
+            scope, kind, item, percent, dollars, appliesTo, groupSize, groupBy,
+            givesSmaller, smallerKind, smallerItem, smallerPercent, smallerDollars
+        ]
+    }
+
     private static func setValue(_ value: Int?, kind: String, percent: inout Int, dollars: inout String) {
         guard let value else { return }
         if kind == "percent" { percent = value }
@@ -237,6 +245,7 @@ struct PlanDealForm: View {
             .padding(.vertical, 10)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -323,6 +332,7 @@ struct PlanDealForm: View {
             .padding(.vertical, 10)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

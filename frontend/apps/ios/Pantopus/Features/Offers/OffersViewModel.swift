@@ -268,6 +268,8 @@ public final class OffersViewModel: ListOfRowsDataSource {
 
     private var received: [BidDTO] = []
     private var sent: [BidDTO] = []
+    /// Each offer's task, kept once read: a task open beside the list stays when its offer leaves the rows.
+    @ObservationIgnored private var gigIds: [String: String] = [:]
     private var loadedAtLeastOnce = false
 
     init(
@@ -303,6 +305,11 @@ public final class OffersViewModel: ListOfRowsDataSource {
     /// `loadMoreIfNeeded` is a no-op for now.
     public func loadMoreIfNeeded() async {}
 
+    /// The task an offer's row opens; nil for an offer that names none.
+    func gigId(ofOffer id: String) -> String? {
+        gigIds[id]
+    }
+
     // MARK: - Fetching
 
     private func fetchAll() async {
@@ -315,6 +322,9 @@ public final class OffersViewModel: ListOfRowsDataSource {
         case let (.success(r), .success(s)):
             received = r
             sent = s
+            for offer in r + s {
+                gigIds[offer.id] = offer.gigId ?? offer.gig?.id
+            }
             loadedAtLeastOnce = true
             rebuild()
         case let (.failure(error), _), let (_, .failure(error)):
@@ -475,8 +485,10 @@ public final class OffersViewModel: ListOfRowsDataSource {
     /// Poster accepts a received bid: `POST .../bids/:bidId/accept`;
     /// paid gigs return PaymentSheet params → present → `finalize-accept`
     /// (or `abort-accept` on explicit cancellation). Mirrors the gig-detail flow.
-    public func confirmAccept() async {
-        guard let dto = acceptCandidate else { return }
+    /// The dialog passes the offer it presented, here as in Reject and Withdraw:
+    /// its dismissal clears the candidate before this runs.
+    public func confirmAccept(_ presented: BidDTO? = nil) async {
+        guard let dto = presented ?? acceptCandidate else { return }
         acceptCandidate = nil
         guard let gigId = dto.gigId ?? dto.gig?.id else {
             toast = ToastMessage(text: "Gig not found for this offer.", kind: .error)
@@ -517,8 +529,8 @@ public final class OffersViewModel: ListOfRowsDataSource {
     }
 
     /// Poster rejects a received bid — `POST .../bids/:bidId/reject`.
-    public func confirmReject() async {
-        guard let dto = rejectCandidate else { return }
+    public func confirmReject(_ presented: BidDTO? = nil) async {
+        guard let dto = presented ?? rejectCandidate else { return }
         rejectCandidate = nil
         guard let gigId = dto.gigId ?? dto.gig?.id else {
             toast = ToastMessage(text: "Gig not found for this offer.", kind: .error)
@@ -535,8 +547,8 @@ public final class OffersViewModel: ListOfRowsDataSource {
     /// Bidder withdraws their own sent offer —
     /// `DELETE /api/gigs/:gigId/bids/:bidId` with `reason=other`, exactly
     /// as RN's `withdrawBid(gigId, bidId, 'other')`.
-    public func confirmWithdraw() async {
-        guard let dto = withdrawCandidate else { return }
+    public func confirmWithdraw(_ presented: BidDTO? = nil) async {
+        guard let dto = presented ?? withdrawCandidate else { return }
         withdrawCandidate = nil
         guard let gigId = dto.gigId ?? dto.gig?.id else {
             toast = ToastMessage(text: "Gig not found for this offer.", kind: .error)

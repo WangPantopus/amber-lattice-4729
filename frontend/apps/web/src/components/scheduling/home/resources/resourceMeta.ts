@@ -130,11 +130,15 @@ export function parseAvailableHours(
   raw: Record<string, unknown> | null | undefined,
 ): AvailableHours | null {
   if (!raw || typeof raw !== "object") return null;
-  const days = Array.isArray((raw as { days?: unknown }).days)
+  const stored = Array.isArray((raw as { days?: unknown }).days)
     ? ((raw as { days: unknown[] }).days.filter(
-        (d) => typeof d === "number" && d >= 0 && d <= 6,
+        (d) => typeof d === "number" && d >= 0 && d <= 7,
       ) as number[])
     : [];
+  // The apps store Sunday as 1 to Saturday as 7, this page counts from 0. It used to store its own count: a list with a 0 is one of those.
+  const days = stored.includes(0)
+    ? stored.filter((d) => d <= 6)
+    : stored.map((d) => d - 1);
   const start = (raw as { start?: unknown }).start;
   const end = (raw as { end?: unknown }).end;
   if (
@@ -148,6 +152,13 @@ export function parseAvailableHours(
     return null;
   }
   return { days: [...new Set(days)].sort(), start, end };
+}
+
+/** As the apps store it, Sunday 1 to Saturday 7. */
+export function storedAvailableHours(
+  hours: AvailableHours,
+): Record<string, unknown> {
+  return { ...hours, days: hours.days.map((d) => d + 1).sort() };
 }
 
 export function availableHoursLabel(

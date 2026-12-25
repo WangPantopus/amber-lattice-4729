@@ -50,6 +50,8 @@ final class AssistantMemoryViewModel {
     var toast: ToastMessage?
     /// The item whose words are being edited.
     var editing: Row?
+    /// The fact open beside the list on a big screen, by its id.
+    var openedId: String?
     var isForgetAllConfirmPresented = false
 
     private let api: APIClient
@@ -84,6 +86,11 @@ final class AssistantMemoryViewModel {
     }
 
     private func apply(items: [AIMemoryItemDTO], reviewDueAt: String?) {
+        // Its editor closes with it.
+        if let openedId, !isForgettingAll, !busyIds.contains(openedId), rows.contains(where: { $0.id == openedId }),
+           !items.contains(where: { $0.id == openedId }) {
+            toast = ToastMessage(text: Self.deletedElsewhere, kind: .error)
+        }
         rows = items.map { Self.row($0) }
         reviewDue = !items.isEmpty && Self.parse(reviewDueAt).map { $0 <= now() } == true
         state = rows.isEmpty ? .empty : .loaded
@@ -125,7 +132,7 @@ final class AssistantMemoryViewModel {
             return nil
         } catch APIError.notFound {
             remove(ids: [row.id])
-            return "That item is gone. It may have been deleted on another device."
+            return Self.deletedElsewhere
         } catch {
             return Self.message(error, fallback: "Couldn\u{2019}t save it. Try again.")
         }
@@ -171,6 +178,8 @@ final class AssistantMemoryViewModel {
         }
     }
 
+    private static let deletedElsewhere = "That item is gone. It may have been deleted on another device."
+
     // MARK: - Projection
 
     static func row(_ item: AIMemoryItemDTO) -> Row {
@@ -183,11 +192,10 @@ final class AssistantMemoryViewModel {
         )
     }
 
-    /// The topic, the home, "Private" for a sensitive item, and where it came from.
+    /// The topic, the home, and where it came from. That it is private is said once, above them all.
     static func caption(_ item: AIMemoryItemDTO) -> String {
         var parts: [String] = [item.kind == "plan_alert" ? "Plans you\u{2019}d like" : topicLabel(item.topic)]
         if let label = item.home?.label, !label.isEmpty { parts.append(label) }
-        if item.sensitive { parts.append("Private") }
         if let source = item.from, let at = parse(source.at ?? item.createdAt) {
             parts.append("From a chat on \(day(at))")
         } else if let at = parse(item.createdAt) {
