@@ -282,9 +282,16 @@ Built and tried against a real local database on December 25, 2026; the results 
 - **Partly:**
   - 20.6, the runner: what exists is shown, as a favor without pay. A paid one waits for the founder (the README, "Kept for later phases").
 
+## A search of the whole home, the server: what is done
+
+Asked for by the founder on December 25, 2026 ([13-spending-rules.md](./13-spending-rules.md), section 12). The design has no line for it, so it has no number here. Built and tried against a real local database that day; the results are in section 10 of [the storage page](./04-storage-proposal.md), the fields in [the contract](./11-household-search-contract.md).
+
+- **Done, on the server:** "Just mine" and "Our home's", the question for whoever starts the same thing, the page for whoever joined, "Reserved", and every way it ends.
+- **Open:** the screens (the contract, section 9) and the apps.
+
 ## Phase 6, the server: what is done
 
-Built and tried against a real local database on December 25, 2026; the fields are in [the contract](./10-learning-contract.md), what is stored and what was seen in section 10 of [the storage page](./04-storage-proposal.md). The apps' halves of these lines are open.
+Built and tried against a real local database on December 25, 2026; the fields are in [the contract](./10-learning-contract.md), what is stored and what was seen in section 11 of [the storage page](./04-storage-proposal.md). The apps' halves of these lines are open.
 
 - **Done:** 02.5, 02.9, 15.2, 15.3, 15.6, 22.1 to 22.5, 26.2, 28.1, and 23.1 for learning.
 - **Partly:**

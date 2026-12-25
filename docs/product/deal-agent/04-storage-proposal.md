@@ -251,7 +251,40 @@ Run on December 25, 2026 against a real local database (Postgres 17) and the loc
 
 **Not part of it:** real Stripe, a hosted database, phone notifications, many people at once, and the apps.
 
-## 10. Phase 6: what learning, repeating and the weekend plan store
+## 10. A search of the whole home
+
+No new table and no new column: one more kind of rule (`AgentRule.kind = 'deal_home'`), two small indexes, the switch, and a trigger on `HomeOccupancy` that ends it when somebody moves out, whichever way they leave. It looks for such rows and finds none while the switch is off, and a failure of it never stops anybody from leaving.
+
+| Row | Whose | What is in it |
+|---|---|---|
+| `role: "shares"` | The owner's | The search and the home. As long as it is there, the search is shared |
+| `role: "joined"` | Each person's who joined | The same two, which sharing they joined, a mark for the last thing they were told is reserved, and when it ended. It says "This search has ended" for a month and then goes |
+
+Nothing of the search is copied into either, so nothing old can stay behind. The goal itself has no field for it: taking the sharing back is one row that goes, and a running discussion isn't disturbed. Who was shown the question and who kept theirs separate is kept nowhere.
+
+Run on December 25, 2026 against a real local database (Postgres 17) and the local backend, with an owner, two who live with them, a guest, a seller and somebody who lives elsewhere:
+
+| Case | Expected | Seen |
+|---|---|---|
+| Somebody at home starts the same thing while a private search runs | Not a word | The same answer, byte for byte, as before that search was there |
+| The owner's search by its id, from somebody at home | Not found | `404` at each address, for reading, joining, sharing and ending |
+| Shared on two devices at once, joined on two devices at once | Once each | One row each |
+| The joined page: a limit of $173, 11 miles, one thing over the limit, one that doesn't say if it is electric | None of it | Only what fits, by price |
+| The owner makes an offer by hand | Nothing changes for the others | The same page, byte for byte |
+| A private match, for somebody whose home is proven, and for somebody who came by an invitation | Shown to the first alone | As expected, and no word of it to the second |
+| Something private is reserved | The same notice as for a public thing | The same |
+| A notice waits for the morning, and its reader moves out, or the reservation falls through | It doesn't go out | Dropped both times |
+| Moved out and back within a minute, and after the job | Not followed any more, its notice gone | `404`, no notice |
+| A seller tells the owner alone that a desk is electric, in public and privately | It stays the owner's | Not in the others' list |
+| The owner makes an offer on something that doesn't fit | Nothing shows it | Not in the list. At first it was, repaired before merging |
+| A sheet with "Our home's" is confirmed after the sharing was taken back | It isn't shared again | Refused |
+| Taken back, deleted, over, the owner moved out or closed their account | "This search has ended", the same each time | The same answer, byte for byte |
+| Joined in the moment it is taken back, twelve times | Nothing is left | Nothing |
+| A frozen home, the switch off, the search paused, over and deleted | Hidden, hidden, said, said, gone | As expected |
+
+**Not part of it:** a hosted database, phone notifications, many people at once, and the apps.
+
+## 11. Phase 6: what learning, repeating and the weekend plan store
 
 No new table and no new column. One step (`20261226230000_deal_learning.sql`) widens two lists of allowed values and adds the switch `deal_learning`, off.
 
