@@ -208,7 +208,7 @@ final class HomeAwayModel {
         } else {
             return
         }
-        if went { say(action.known == .ask ? "\(person.name) has been asked" : "\(person.name) has it") }
+        if went { say(action.known == .ask ? "\(person.name) has been asked" : "It\u{2019}s on \(person.name)\u{2019}s list") }
     }
 
     /// After a tap nobody knows the end of: the page first, and only then another try.
