@@ -21,6 +21,7 @@ import app.pantopus.android.data.tables.TableRequestsRepository
 import app.pantopus.android.data.takencare.TakenCareFeature
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
+import app.pantopus.android.ui.screens.deals.work.DealControls
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -61,6 +62,8 @@ internal val AICareControlDto.isKnown: Boolean
             "pause", "turn_on", "extend", "delete_rule", "cancel_check_back", "delete_alert", TAKE_BACK, TAKE_BACK_REFUND -> id != null
             TELL_GROUP -> planId != null || id != null
             "table_withdraw", TABLE_LET_GO -> id != null
+            // On its row in Off; everything else a deal can do is on its own page.
+            DealControls.RESUME -> id != null
             else -> false
         }
 
@@ -170,6 +173,19 @@ class TakenCareViewModel
 
         fun resumeAll() =
             all("Resuming…", done = "Everything is back on. Nothing is sent late.", worked = { it.paused == null }) { repo.resume() }
+
+        /** From the question that names the deals: true only once the server has said that it is paused. */
+        suspend fun pauseAllNow(): Boolean =
+            withContext(NonCancellable) {
+                when (val result = repo.pause()) {
+                    is NetworkResult.Success -> result.data.paused != null
+                    is NetworkResult.Failure -> {
+                        if (result.error == NetworkError.NotFound) feature.serverSaysOff()
+                        // It may have gone through: the page, read again, decides.
+                        whatThePageSays { it.paused != null } == Told.Worked
+                    }
+                }
+            }
 
         private fun all(
             working: String,

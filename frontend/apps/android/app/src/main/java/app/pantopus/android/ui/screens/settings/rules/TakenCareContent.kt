@@ -62,6 +62,8 @@ data class TakenCareUi(
     /** "Updating. This is from 6:58 AM.", while a slow refresh runs. */
     val updating: String? = null,
     val online: Boolean = true,
+    /** The deal agent is on: what was done before today is a row at the end, "View earlier activity". */
+    val deals: Boolean = false,
 )
 
 /** What the page's rows do. */
@@ -82,11 +84,12 @@ fun TakenCareList(
     if (ui.comingUp.isNotEmpty()) {
         CareSection("Coming up") { CareUiRows(ui.comingUp, actions, "takenCare.comingUp") }
     }
-    if (ui.doneToday.isNotEmpty() || ui.hasEarlier || ui.doneProblem != null) {
+    val earlierBeside = ui.hasEarlier && !ui.deals
+    if (ui.doneToday.isNotEmpty() || earlierBeside || ui.doneProblem != null) {
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             CareSectionTitle(
                 "Done today",
-                action = "Earlier".takeIf { ui.hasEarlier },
+                action = "Earlier".takeIf { earlierBeside },
                 actionTag = "takenCare.earlier",
                 onAction = actions.onEarlier,
             )
@@ -105,6 +108,9 @@ fun TakenCareList(
     }
     if (ui.off.isNotEmpty()) CareSection("Off") { CareUiRows(ui.off, actions, "takenCare.off") }
     MemoryRow(actions.onMemory)
+    if (ui.hasEarlier && ui.deals) {
+        CareTextAction("View earlier activity", actions.onEarlier, Modifier.fillMaxWidth().testTag("takenCare.earlier"))
+    }
 }
 
 @Composable
