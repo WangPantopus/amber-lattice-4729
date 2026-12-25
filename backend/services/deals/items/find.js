@@ -18,7 +18,8 @@ const handoff = require('./handoff');
 const offers = require('./offers');
 const evidence = require('./evidence');
 const questions = require('./questions');
-const privately = require('./private/find');
+// Lazily: what is private is Dispatch's, and only read where its switch is on.
+const privately = () => require('./private/find');
 
 const SHOWN = 20;
 const READ = 1000;
@@ -115,7 +116,7 @@ const ORDERS = {
 async function matchesFor(row, { now = Date.now(), strict = true } = {}) {
   const terms = row.config;
   const home = await places.homeOf(row.user_id);
-  const beside = await privately.matchesFor(row, { now, home, mustsOf, strict }).catch((err) => {
+  const beside = await privately().matchesFor(row, { now, home, mustsOf, strict }).catch((err) => {
     if (strict) throw err;
     logger.warn('deals.private_matches_unread', { ruleId: row.id, error: err.message });
     return { unread: true, fits: [], ask: [], outside: [], mine: [], line: 'Private matches couldn’t be checked right now.' };

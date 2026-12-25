@@ -9,7 +9,6 @@
 const { isFeatureEnabled, isFeatureEnabledOrThrow } = require('../featureFlagService');
 const { SWITCH: TAKEN_CARE_OF } = require('../ai/pauses');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
-const { FLAG: DISPATCH } = require('../dispatch/flag');
 
 const GIG_SCOPE = 'gig_scope';
 const DEAL_AGENT = 'deal_agent';
@@ -18,6 +17,7 @@ const DEAL_ITEMS = 'deal_items';
 // Private matches beside public listings (docs/product/deal-agent/08-private-matches-contract.md, section 2): only for someone who has Dispatch, whose
 // own gates decide what they may see and do there. It never changes who can see anything.
 const DEAL_PRIVATE = 'deal_private';
+const DISPATCH = 'real_world_dispatch';
 
 const scopeOn = (user) => isFeatureEnabled(GIG_SCOPE, user);
 const dealsOn = async (user) => (await Promise.all([GIG_SCOPE, TAKEN_CARE_OF, DEAL_AGENT].map((name) => isFeatureEnabled(name, user)))).every(Boolean);
