@@ -1394,6 +1394,8 @@ export interface Payment {
   is_escrowed?: boolean;
   // Refund
   refunded_amount?: number;
+  /** What became of a refund that this person's bank sent back; shown under the amount. */
+  refund_note?: string | null;
   refund_reason?: string;
   // Dispute
   dispute_id?: string;
