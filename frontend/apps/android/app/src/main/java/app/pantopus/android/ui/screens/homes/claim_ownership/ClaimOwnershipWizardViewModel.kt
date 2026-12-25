@@ -389,7 +389,9 @@ open class ClaimOwnershipWizardViewModel
                         if (current.contextReady && isOpeningCurrent) {
                             _state.update { it.copy(offersIdCheck = true, selectedStartMethod = ClaimStartMethod.ConfirmWithId) }
                         }
-                    else -> Unit
+                    ClaimOwnerCheck.Start.DOCUMENT ->
+                        if (current.contextReady && current.currentStep == ClaimOwnershipStep.Start) transitionTo(ClaimOwnershipStep.Upload)
+                    null -> Unit
                 }
             }
 

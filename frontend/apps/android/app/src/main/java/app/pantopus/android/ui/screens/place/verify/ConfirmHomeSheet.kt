@@ -232,8 +232,9 @@ fun PrivateAddressScreen(onBack: () -> Unit) {
         FastCheckHeadline("Keeping your address private")
         FastCheckBody(
             "Some people need their address kept out of records checks, for example in an address confidentiality program. " +
-                "Don't use the phone, ID or location checks. A lease or bill reviewed by a person works, with account numbers " +
-                "covered. You can also write to help@pantopus.com. You don't have to tell us why.",
+                "Don't use the phone, ID or location checks.",
         )
+        FastCheckBody("A lease or bill reviewed by a person works, with account numbers covered.")
+        FastCheckBody("You can also write to help@pantopus.com. You don't have to tell us why.")
     }
 }

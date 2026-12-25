@@ -16,6 +16,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,7 +38,6 @@ import app.pantopus.android.ui.screens.place.components.placeCard
 import app.pantopus.android.ui.screens.place.verify.FastCheckBody
 import app.pantopus.android.ui.screens.place.verify.FastCheckHeadline
 import app.pantopus.android.ui.screens.place.verify.FastCheckPage
-import app.pantopus.android.ui.screens.place.verify.VerifyDivider
 import app.pantopus.android.ui.theme.PantopusColors
 
 /** No bar title: the notice's own headline is the page's title. */
@@ -133,7 +133,7 @@ private fun ReasonsPage(
         Column(modifier = Modifier.fillMaxWidth().placeCard().selectableGroup()) {
             OwnerObjection.entries.forEachIndexed { i, objection ->
                 ReasonRow(objection, state.reason == objection) { viewModel.choose(objection) }
-                if (i < OwnerObjection.entries.lastIndex) VerifyDivider()
+                if (i < OwnerObjection.entries.lastIndex) HorizontalDivider(color = PantopusColors.appBorderSubtle)
             }
         }
         if (state.reason == OwnerObjection.OTHER) {

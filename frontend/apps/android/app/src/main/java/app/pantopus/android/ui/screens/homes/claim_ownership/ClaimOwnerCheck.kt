@@ -24,6 +24,9 @@ internal class ClaimOwnerCheck(
 
         /** The check is running, or its seven days are: the claim's status says where it stands. */
         UNDER_WAY,
+
+        /** The ID is done and a person needs a document: the wizard opens on the upload. */
+        DOCUMENT,
     }
 
     /** What "Continue to Stripe" leads to. */
@@ -41,7 +44,7 @@ internal class ClaimOwnerCheck(
     var claimId: String? = null
         private set
 
-    /** Null for today's start: the switch is off, the ID check can't run here, or a person already has the claim. */
+    /** Null for today's start: the switch is off, or the ID check can't run here. */
     suspend fun read(): Start? {
         val options = fastVerify?.refresh(homeId)?.takeIf { it.confirmsWithoutDocuments } ?: return null
         // No owner role or claim here yet: the start is offered, and the server says if the check can't run.
@@ -50,6 +53,7 @@ internal class ClaimOwnerCheck(
         return when {
             owner.state in UNDER_WAY -> Start.UNDER_WAY
             owner.state in CAN_CONFIRM && owner.idCheckAvailable -> Start.OFFERED
+            owner.state == "person_review" -> Start.DOCUMENT
             else -> null
         }
     }

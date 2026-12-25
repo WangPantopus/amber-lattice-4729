@@ -487,7 +487,7 @@ internal fun PlaceDashboardContent(
                         step = sale,
                         onConfirm = onVerify,
                         onLeaveHome = onLeaveHome,
-                        modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 6.dp),
                     )
                 }
             }

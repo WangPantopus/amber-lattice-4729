@@ -56,6 +56,7 @@ import app.pantopus.android.ui.screens.homes.claim_ownership.components.ClaimHom
 import app.pantopus.android.ui.screens.homes.claim_ownership.components.UploadSlot
 import app.pantopus.android.ui.screens.homes.claim_ownership.components.UploadSlotFile
 import app.pantopus.android.ui.screens.homes.claim_ownership.components.UploadSlotState
+import app.pantopus.android.ui.screens.place.verify.FastCheckNote
 import app.pantopus.android.ui.screens.shared.wizard.WizardShell
 import app.pantopus.android.ui.screens.shared.wizard.blocks.HeadlineBlock
 import app.pantopus.android.ui.screens.shared.wizard.blocks.RequirementsCardBlock
@@ -316,9 +317,11 @@ private fun OwnerStartStep(
     }
     when (selected) {
         ClaimStartMethod.ConfirmWithId ->
-            InfoBanner(
+            FastCheckNote(
+                PantopusIcon.Lock,
                 "Stripe checks your ID. We send only this address to a property-records service and compare the owner's name " +
                     "ourselves. We keep yes or no, never the name.",
+                sky = false,
             )
         ClaimStartMethod.VerifyOwnership -> {
             RequirementsCardBlock(rows = requirementsRows(isContested = false))
