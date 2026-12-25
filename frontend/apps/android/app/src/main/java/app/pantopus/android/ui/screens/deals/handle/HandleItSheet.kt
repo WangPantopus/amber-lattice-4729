@@ -95,19 +95,24 @@ data class HandleItTerms(
 ) {
     val limitCents: Int? get() = limit.toIntOrNull()?.takeIf { it > 0 }?.times(100)
 
-    fun toDto(asked: List<MustRow>): DealTermsDto =
-        negotiate.over(
-            DealTermsDto(
+    /** Laid over the terms as they were read ([over]): what this sheet has no row for goes back as it came. */
+    fun toDto(
+        asked: List<MustRow>,
+        over: DealTermsDto = DealTermsDto(),
+        /** The sheet shows both ways to be helped; without them, the way that was chosen elsewhere stays. */
+        withLevel: Boolean = true,
+    ): DealTermsDto {
+        val shared =
+            over.copy(
                 limitCents = limitCents,
                 must = must?.let { chosen -> asked.map { it.key }.filter { it in chosen } },
                 // Everything stays a must, also what the task asks for later, until one is taken away.
                 mustAll = must == null,
                 until = until,
                 priority = priority.wire,
-            ),
-            asked,
-            must,
-        )
+            )
+        return if (withLevel) negotiate.over(shared, asked, must) else shared
+    }
 
     override fun toString(): String = "HandleItTerms"
 

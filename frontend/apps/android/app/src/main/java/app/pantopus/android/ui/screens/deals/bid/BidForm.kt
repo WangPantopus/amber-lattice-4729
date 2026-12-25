@@ -96,7 +96,7 @@ data class BidForm(
                 amount = bid.bidAmount?.let(::typedDollars).orEmpty(),
                 startsAt = bid.startsAt,
                 endsAt = bid.endsAt,
-                // "Unsure" may never have been said: only a yes or a no is an answer to keep.
+                // As the server has them; one that was never given comes back as "unsure".
                 answers = bid.scope?.answers.orEmpty().associate { it.key to it.answer },
                 extras = bid.scope?.extras.orEmpty().associate { it.key to TypedExtra(it.quantity, typedDollars(it.amountCents / 100.0)) },
                 note = bid.message.orEmpty(),
@@ -160,13 +160,11 @@ internal fun coverageOf(
     word: String = "bid",
 ): Coverage? {
     if (asked.isEmpty()) return null
-    if (asked.none { it.key in form.answers }) {
-        // Before anything is typed nobody needs telling; with a price in it, the form is on its way to the poster.
-        val unsaid = Coverage("You haven’t said what you’ll provide", "The poster will see that.", DealTone.Info)
-        return unsaid.takeIf { form.amount.isNotBlank() }
-    }
+    // Before anything is typed nobody needs telling; with a price in it, the form is on its way to the poster.
+    if (form.amount.isBlank() && asked.none { it.key in form.answers }) return null
+    val silent = asked.count { it.key !in form.answers }
     val left = asked.count { form.answers[it.key] == BidAnswerDto.EXCLUDED }
-    val open = asked.count { form.answers[it.key] !in setOf(BidAnswerDto.INCLUDED, BidAnswerDto.EXCLUDED) }
+    val unsure = asked.count { form.answers[it.key] == BidAnswerDto.UNSURE }
     return when {
         left == 1 -> Coverage("One requirement isn’t covered", "The poster asked for it. You can still send the $word.", DealTone.Warn)
         left > 1 ->
@@ -175,7 +173,12 @@ internal fun coverageOf(
                 "The poster asked for them. You can still send the $word.",
                 DealTone.Warn,
             )
-        open > 0 -> Coverage("You’re unsure about ${DealWords.number(open)}", "The poster will see that.", DealTone.Info)
+        // Unsure is an answer; silence isn't.
+        silent > 0 -> {
+            val things = if (silent == 1) "One thing isn’t" else "${DealWords.numberFirst(silent)} things aren’t"
+            Coverage("$things answered yet", "The poster will see “not said”.", DealTone.Warn)
+        }
+        unsure > 0 -> Coverage("You’re unsure about ${DealWords.number(unsure)}", "The poster will see that.", DealTone.Info)
         asked.size == 1 -> Coverage("The one requirement is covered", REVIEW_NEXT, DealTone.Info)
         else -> Coverage("All ${DealWords.number(asked.size)} requirements covered", REVIEW_NEXT, DealTone.Info)
     }

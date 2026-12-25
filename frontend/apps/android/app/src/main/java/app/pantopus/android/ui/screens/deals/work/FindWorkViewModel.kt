@@ -55,9 +55,6 @@ data class FindWorkUi(
 ) {
     val negotiates: Boolean get() = canNegotiate && terms.negotiates
 
-    /** What counts: a second level that isn't offered any more isn't asked for. */
-    val counted: WorkTerms get() = if (negotiates) terms else terms.copy(negotiates = false)
-
     /** The permission is read before it is given: the button waits until it is about exactly what is on the screen. */
     val canFind: Boolean get() = !busy && (!negotiates || (reading.settled && reading.read != null))
 
@@ -90,6 +87,9 @@ class FindWorkViewModel
     ) : ViewModel() {
         private val dealId: String? = saved[DEAL_KEY]
         private var revision: Int? = null
+
+        /** The search there is, as it was read: an edit changes only what the page shows. */
+        private var read: DealTermsDto? = null
         private val saver = DealSaver(deals)
         private val readBack =
             ReadBack(viewModelScope) { deals.preview(DealRole.Helper, it, ruleId = dealId, revision = revision, asksAge = false) }
@@ -110,7 +110,9 @@ class FindWorkViewModel
         }
 
         /** With "Negotiate for me" the permission is read again a moment after every change. */
-        private fun follow() = readBack.follow(_ui.value.takeIf { it.negotiates && !it.loading }?.terms?.toDto())
+        private fun follow() = readBack.follow(_ui.value.takeIf { it.negotiates && !it.loading }?.let(::dto))
+
+        private fun dto(now: FindWorkUi) = now.terms.toDto(read ?: DealTermsDto(), withLevel = now.canNegotiate)
 
         fun readAgain() = readBack.again()
 
@@ -122,6 +124,7 @@ class FindWorkViewModel
                 if (dealId != null) {
                     val page = (deals.page(dealId) as? NetworkResult.Success)?.data?.takeIf { it.role == DealPageResponse.ROLE_HELPER }
                     revision = page?.revision
+                    read = page?.terms
                     terms = page?.terms
                 } else {
                     // Empty terms: the server's own first ones, with "Choose at least one kind of job" which isn't said yet.
@@ -163,7 +166,7 @@ class FindWorkViewModel
             _ui.update { it.copy(busy = true, warning = null, problems = emptyList(), existing = null) }
             viewModelScope.launch {
                 withContext(NonCancellable) {
-                    val terms = now.counted.toDto()
+                    val terms = dto(now)
                     val result =
                         if (now.negotiates && card != null) {
                             saver.turnOn(card, terms)
@@ -180,6 +183,8 @@ class FindWorkViewModel
                         is DealSaved.Refused -> {
                             if (result.off) switches.refresh()
                             _ui.update { it.copy(busy = false, warning = result.words) }
+                            // Changed on another device: what was typed was about the older search, and would write over the newer.
+                            if (result.elsewhere) saved.remove<String>(TERMS)
                             if (result.changed && dealId != null) load(result.words)
                         }
                     }

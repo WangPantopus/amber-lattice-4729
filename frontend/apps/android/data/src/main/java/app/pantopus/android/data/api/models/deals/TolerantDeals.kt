@@ -4,7 +4,8 @@ import app.pantopus.android.data.api.models.common.TolerantJsonAdapterFactory
 
 /**
  * A newer server may send `null` where this app has a default, or a line it can't read. A page of the deal agent's shows the
- * rest then. A person's own terms aren't here: read in part, an edit would send them back in part.
+ * rest then. A person's own terms aren't here: read in part, an edit would send them back in part. Nor are a bid, a thing it
+ * includes or a line of money: one that silently isn't there would make a comparison untrue, so the page says it couldn't load.
  */
 internal val TolerantDeals =
     TolerantJsonAdapterFactory(
@@ -17,10 +18,7 @@ internal val TolerantDeals =
                 CounterIncludeDto::class.java,
                 BidPreviewResponse::class.java,
                 BidWarningDto::class.java,
-                LabeledValueDto::class.java,
                 CompareBidsResponse::class.java,
-                ComparedBidDto::class.java,
-                ComparedRowDto::class.java,
                 CounterDraftResponse::class.java,
                 DealPreviewResponse::class.java,
                 DealProblemDto::class.java,

@@ -203,10 +203,11 @@ open class GigComposeViewModel
         /**
          * P0.1 — field keys the user has manually edited. The magic-draft
          * prefill skips these so a backend parse never stomps explicit
-         * input. Persisted alongside the form so restore keeps the rule.
+         * input. Persisted alongside the form so restore keeps the rule, and
+         * kept in a draft, so opening one again never undoes a choice.
          */
         private val touchedFields: MutableSet<String> =
-            (savedStateHandle.get<ArrayList<String>>(KEY_TOUCHED) ?: arrayListOf()).toMutableSet()
+            (savedStateHandle.get<ArrayList<String>>(KEY_TOUCHED) ?: draftToRestore()?.let(::touchedIn).orEmpty()).toMutableSet()
 
         /** P0.2 — picked-photo bytes held for upload + tap-to-retry. */
         private val pendingPhotoBytes = mutableMapOf<String, GigComposePickedPhoto>()
@@ -252,6 +253,8 @@ open class GigComposeViewModel
         private var postedDeal: String? = null
 
         init {
+            // What came with a draft counts from now on as if it was set here.
+            if (touchedFields.isNotEmpty()) savedStateHandle[KEY_TOUCHED] = ArrayList(touchedFields)
             // Words brought from another screen ([WORDS_KEY]), unless this form already has its own.
             val words = savedStateHandle.get<String>(WORDS_KEY)
             if (!words.isNullOrBlank() && _state.value.form.describeText.isBlank()) setDescribeText(words)
@@ -1399,7 +1402,7 @@ open class GigComposeViewModel
             // With a limit in it, it is this account's alone.
             val whose = switches?.takeIf { it.scopeOn.value }?.account
             val draft =
-                queuedDraftOf(_state.value.form, id = queuedDraftId).let {
+                queuedDraftOf(_state.value.form, id = queuedDraftId, touched = touchedFields).let {
                     if (whose == null) it else it.copy(form = it.form + (KEY_ACCOUNT to whose))
                 }
             queuedDraftId = draft.id
@@ -1594,9 +1597,12 @@ open class GigComposeViewModel
 
         /** What was typed here before the app was put away, else the draft that was opened. */
         private fun restoreFormState(): GigComposeFormState {
-            val draft = opened?.form?.takeUnless { savedStateHandle.contains(KEY_STEP) }
+            val draft = draftToRestore()
             return formFromSnapshot { key -> if (draft != null) draft[key] else savedStateHandle.get<Any>(key) }
         }
+
+        /** The draft that was opened, until something is typed over it here. */
+        private fun draftToRestore(): Map<String, Any?>? = opened?.form?.takeUnless { savedStateHandle.contains(KEY_STEP) }
 
         companion object {
             // A12.8 — `composeGig2.*` prefix so stale 6-step snapshots
@@ -1980,10 +1986,29 @@ open class GigComposeViewModel
                 )
             }
 
+            /** The fields a draft's owner set. One from before that was kept says it by having them. */
+            private fun touchedIn(draft: Map<String, Any?>): Set<String> {
+                (draft[KEY_TOUCHED] as? List<*>)?.let { return it.filterIsInstance<String>().toSet() }
+                val form = formFromSnapshot(draft::get)
+                return buildSet {
+                    if (form.category != null) add(FIELD_CATEGORY)
+                    if (form.title.isNotBlank()) add(FIELD_TITLE)
+                    if (form.description.isNotBlank()) add(FIELD_DESCRIPTION)
+                    if (form.price.isNotBlank()) add(FIELD_PRICE)
+                    if (form.length != null) add(FIELD_LENGTH)
+                    if (form.scheduleType != null) add(FIELD_SCHEDULE)
+                    if (form.tags.isNotEmpty()) add(FIELD_TAGS)
+                    if (form.isUrgent) add(FIELD_URGENT)
+                    if (form.includes != null) add(FIELD_INCLUDES)
+                }
+            }
+
             /** P6c — wrap the form snapshot as an offline-queue entry. */
             internal fun queuedDraftOf(
                 form: GigComposeFormState,
                 id: String? = null,
+                /** What the person set themself. */
+                touched: Collection<String> = emptyList(),
             ): GigQueuedDraft =
                 GigQueuedDraft(
                     id = id ?: UUID.randomUUID().toString(),
@@ -1991,7 +2016,7 @@ open class GigComposeViewModel
                     title =
                         form.title.trim().ifEmpty { form.describeText.trim() }.ifEmpty { "Untitled task" }
                             .take(DRAFT_TITLE_MAX),
-                    form = formSnapshot(form),
+                    form = formSnapshot(form) + (KEY_TOUCHED to ArrayList(touched)),
                 )
 
             /** P6c — queued draft → magic-post body (feed retry path). */

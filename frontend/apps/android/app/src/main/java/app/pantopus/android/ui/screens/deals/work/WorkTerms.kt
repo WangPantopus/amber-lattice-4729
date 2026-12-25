@@ -44,7 +44,19 @@ data class WorkTerms(
     val startsTalks: Boolean = true,
     val perDay: Int = 3,
 ) {
-    fun toDto(): DealTermsDto = if (negotiates) search().negotiating() else search().copy(level = DealLevelDto.ASSIST)
+    /** Laid over the terms as they were read ([over]): what this page has no row for goes back as it came. */
+    fun toDto(
+        over: DealTermsDto = DealTermsDto(),
+        /** The page shows both ways to be helped; without them, the way that was chosen elsewhere stays. */
+        withLevel: Boolean = true,
+    ): DealTermsDto {
+        val search = searchOver(over)
+        return when {
+            !withLevel -> search
+            negotiates -> search.negotiating()
+            else -> search.copy(level = DealLevelDto.ASSIST)
+        }
+    }
 
     private fun DealTermsDto.negotiating(): DealTermsDto =
         copy(
@@ -57,8 +69,8 @@ data class WorkTerms(
             perDay = this@WorkTerms.perDay,
         )
 
-    private fun search(): DealTermsDto =
-        DealTermsDto(
+    private fun searchOver(over: DealTermsDto): DealTermsDto =
+        over.copy(
             categories = categories,
             radiusMiles = radius.toIntOrNull(),
             windows = windows,

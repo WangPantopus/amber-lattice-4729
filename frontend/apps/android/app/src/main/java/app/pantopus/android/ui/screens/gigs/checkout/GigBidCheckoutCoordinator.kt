@@ -373,6 +373,6 @@ class GigBidCheckoutCoordinator(
         const val MINIMUM_AMOUNT_CENTS = 50
 
         /** Refusals that come before any payment is made: there is nothing to resume or cancel. */
-        val NOTHING_BEGAN = setOf("BID_CHANGED", "BID_OUTDATED", "COUNTER_WAITING")
+        val NOTHING_BEGAN = setOf("BID_CHANGED", "BID_OUTDATED", "COUNTER_WAITING", "BIDDER_NOT_ELIGIBLE")
     }
 }
