@@ -27,7 +27,7 @@ function dueOf(offer, held) {
 }
 
 const STATES = { charging: 'checking', charged: 'charged' };
-const DID = { begin: 'Began', ask: 'Asked the buyer once more', new_time: 'Set a new time', settle: 'Settled it' };
+const DID = { begin: 'Began', ask: 'Asked the buyer once more', new_time: 'Set a new time', let_go: 'Decided to let the hold go', give_back: 'Decided to give the money back', settle: 'Settled it' };
 
 /** The open ones, the most pressing first; or one, also when it is settled. For admins alone: names, and never what the two wrote to each other. */
 async function list({ id = null, now = Date.now() } = {}) {
@@ -68,7 +68,7 @@ const REFUSED = {
   OVER: () => new DealError(409, 'SALE_OVER', 'This sale has ended meanwhile. Reload the page.'),
   CHECKING: () => new DealError(409, 'PAYMENT_PENDING', 'Stripe hasn’t said yet whether the card was charged. Try again in a few minutes.'),
   NO_CARD: () => new DealError(409, 'NO_CARD', 'No card is held for this any more.'),
-  NOTE: () => new DealError(400, 'NOTE_NEEDED', 'Say how it was settled.'),
+  NOTE: () => new DealError(400, 'NOTE_NEEDED', 'Say why, in a few words.'),
   TIME: ({ until }) => new DealError(409, 'TIME_INVALID', `Choose a time that is still to come and ends by ${new Date(until).toISOString().slice(0, 16).replace('T', ' ')} UTC, a day before the bank ends the hold.`, { until }),
 };
 async function look(offerId, adminId, what, note = null, more = {}) {
@@ -101,15 +101,13 @@ async function act({ offerId, adminId, what, note = null, startsAt = null, endsA
     const when = `${words.longDay(words.at(startsAt, zone), words.at(Date.now(), zone))}, ${words.range(words.at(startsAt, zone), words.at(endsAt, zone))}`;
     await tellBoth(offer, `time:${offer.handover.problem.log.length}`, { icon: '🗓️', buyer: [`New time for ${item}`, `${when}. Your card stays held until then, and you’re charged when you confirm that you have it.`], seller: [`New time for ${item}`, `${when}. The buyer’s card stays held until then. Don’t hand it over until you see Confirmed.`] });
   } else if (what === 'let_go') {
-    await look(offerId, adminId, 'begin', note);
-    const offer = await sales.fetchOffer(offerId);
+    // Who and why, before it happens.
+    const { offer } = await look(offerId, adminId, 'let_go', note);
     const payment = (await sales.checkoutPayments(offer)).find((one) => one.payment_status === 'authorized');
     if (!payment) throw REFUSED.NO_CARD();
     await sales.letGoByPantopus(payment, adminId);
   } else if (what === 'give_back') {
-    const { offer } = await look(offerId, adminId, 'begin', note);
-    if (offer.ending !== 'charged') throw REFUSED.NO_CARD();
-    if (!note) throw REFUSED.NOTE();
+    const { offer } = await look(offerId, adminId, 'give_back', note);
     const payment = (await sales.checkoutPayments(offer)).find((one) => !['canceled', 'failed'].includes(one.payment_status));
     const done = await require('../paymentRefundService').create({ paymentId: payment.id, amount: null, reason: 'requested_by_customer', description: 'Marketplace handover problem', requestId, actorId: adminId, actorMode: 'admin' });
     // The seller's money waits until all of it is back: a refund that isn't through yet leaves this open, to be tapped again.

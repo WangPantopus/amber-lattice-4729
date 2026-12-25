@@ -23,15 +23,17 @@ $$;
             starts anew with it
   settle    it is settled. Charged: the sale stands and the seller's money goes on (p_more { for: 'seller' }), or it was given back ({ for: 'buyer' }).
             Held: it goes on as before
+  let_go    they decided to let the hold go, and give_back  to give a charge back: who and why, written before it is tried. The caller does it then. If a refund
+            isn't through, the line stays with what was tried
   half, overdue   nobody has begun, and those who have to know were told. Once each
  They can't charge a card: there is no word for it here. Answers { offer, title, due } or { error }: NOT_FOUND, NO_PROBLEM, OVER (the sale ended), CHECKING
- (Stripe hasn't answered yet), NO_CARD, NOTE (what was settled has to be said), TIME.
+ (Stripe hasn't answered yet), NO_CARD, NOTE (what was decided has to be said), TIME.
 */
 CREATE FUNCTION public.look_at_item_problem(p_offer_id uuid, p_admin_id uuid, p_what text, p_note text DEFAULT NULL, p_more jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE l public."Listing"; o public."ListingOffer"; item uuid; money jsonb; problem jsonb; hand jsonb; at timestamptz := date_trunc('milliseconds', clock_timestamp()); stamp text; starts timestamptz; ends timestamptz; made jsonb; last_end timestamptz;
 BEGIN
- IF p_what NOT IN ('begin', 'ask', 'new_time', 'settle', 'half', 'overdue') OR (p_admin_id IS NULL AND p_what NOT IN ('half', 'overdue')) THEN RAISE EXCEPTION 'look_at_item_problem: %', p_what USING ERRCODE = '22023'; END IF;
+ IF p_what NOT IN ('begin', 'ask', 'new_time', 'let_go', 'give_back', 'settle', 'half', 'overdue') OR (p_admin_id IS NULL AND p_what NOT IN ('half', 'overdue')) THEN RAISE EXCEPTION 'look_at_item_problem: %', p_what USING ERRCODE = '22023'; END IF;
  stamp := to_jsonb(at)#>>'{}';
  SELECT listing_id INTO item FROM public."ListingOffer" WHERE id = p_offer_id;
  SELECT * INTO l FROM public."Listing" WHERE id = item FOR UPDATE;
@@ -46,9 +48,10 @@ BEGIN
   RETURN jsonb_build_object('offer', to_jsonb(o), 'title', l.title, 'due', public.item_problem_due(o), 'again', false);
  END IF;
  money := public.item_offer_money(o);
- IF p_what IN ('ask', 'new_time') AND (o.ending IS NOT NULL OR money->>'state' <> 'held') THEN RETURN jsonb_build_object('error', CASE WHEN o.ending = 'charging' THEN 'CHECKING' ELSE 'NO_CARD' END); END IF;
- IF p_what = 'settle' AND o.ending = 'charging' THEN RETURN jsonb_build_object('error', 'CHECKING'); END IF;
- IF p_what IN ('settle', 'new_time') AND nullif(btrim(p_note), '') IS NULL THEN RETURN jsonb_build_object('error', 'NOTE'); END IF;
+ IF p_what IN ('ask', 'new_time', 'let_go') AND (o.ending IS NOT NULL OR money->>'state' <> 'held') THEN RETURN jsonb_build_object('error', CASE WHEN o.ending = 'charging' THEN 'CHECKING' ELSE 'NO_CARD' END); END IF;
+ IF p_what IN ('settle', 'give_back') AND o.ending = 'charging' THEN RETURN jsonb_build_object('error', 'CHECKING'); END IF;
+ IF p_what = 'give_back' AND o.ending IS DISTINCT FROM 'charged' THEN RETURN jsonb_build_object('error', 'NO_CARD'); END IF;
+ IF p_what IN ('settle', 'new_time', 'let_go', 'give_back') AND nullif(btrim(p_note), '') IS NULL THEN RETURN jsonb_build_object('error', 'NOTE'); END IF;
  made := jsonb_strip_nulls(jsonb_build_object('did', p_what, 'by', p_admin_id, 'at', stamp, 'note', nullif(btrim(p_note), ''), 'for', CASE WHEN p_what = 'settle' AND o.ending = 'charged' THEN p_more->>'for' END));
  problem := problem || jsonb_build_object('log', coalesce(problem->'log', '[]'::jsonb) || made) || CASE WHEN problem->>'begun_at' IS NULL THEN jsonb_build_object('begun_at', stamp, 'begun_by', p_admin_id) ELSE '{}'::jsonb END;
  IF p_what = 'settle' THEN
