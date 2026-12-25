@@ -7,6 +7,8 @@ import app.pantopus.android.data.api.models.ai.AINeedsActionDto
 import app.pantopus.android.data.api.models.ai.AINeedsTodayItemDto
 import app.pantopus.android.data.api.models.ai.AINeedsTodayResponse
 import app.pantopus.android.data.api.models.ai.AITakingCareLineDto
+import app.pantopus.android.data.api.models.away.AwayTodayDto
+import app.pantopus.android.data.api.models.away.HomeClockDto
 import app.pantopus.android.data.api.models.homes.UpdateHomeTaskRequest
 import app.pantopus.android.data.api.models.tables.TableActionDto
 import app.pantopus.android.data.api.net.NetworkError
@@ -46,6 +48,9 @@ data class NeedsNowState(
     /** "2 more, next by 7:40" from the newest answer, whatever is on show. */
     val moreLine: String? = null,
     val takingCare: AITakingCareLineDto? = null,
+    /** What is so at home while the person is away, and home's clock where this phone tells another time. */
+    val away: AwayTodayDto? = null,
+    val homeClock: HomeClockDto? = null,
     /** When the newest answer came (wall clock). */
     val fetchedAt: Long = 0L,
     val refreshing: Boolean = false,
@@ -166,7 +171,17 @@ class NeedsNow
             // The other home's read would only be set aside, and would keep this home's from starting.
             reading?.cancel()
             val copy = repo.needsTodayCopy(id, OPENS)
-            _state.update { it.copy(answer = null, moreLine = null, fetchedAt = 0L, refreshing = false, failed = false) }
+            _state.update {
+                it.copy(
+                    answer = null,
+                    moreLine = null,
+                    away = null,
+                    homeClock = null,
+                    fetchedAt = 0L,
+                    refreshing = false,
+                    failed = false,
+                )
+            }
             copy.data?.let { take(it, copy.fetchedAt) }
         }
 
@@ -236,6 +251,8 @@ class NeedsNow
                     // While another item stays first, the newest answer's own line leaves out the one it would lead with.
                     moreLine = data.moreLineKept?.takeIf { !moves && shown != null && data.lead?.id != shown } ?: data.moreLine,
                     takingCare = data.takingCare,
+                    away = data.away,
+                    homeClock = data.homeClock,
                     fetchedAt = fetchedAt,
                     now = now,
                 )
@@ -441,6 +458,7 @@ class NeedsNow
                     "activity" to "pantopus://activity?tab=active",
                     "mailbox" to "pantopus://mailbox",
                     "week" to "pantopus://week",
+                    "away" to "pantopus://away",
                     "table" to "pantopus://tables/$ID",
                     "business_tables" to "pantopus://business/$ID/tables/$ID",
                 )

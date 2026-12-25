@@ -62,6 +62,7 @@ import app.pantopus.android.ui.components.DateSpanTone
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.FutureDatePickerDialog
 import app.pantopus.android.ui.components.PrimaryButton
+import app.pantopus.android.ui.screens.away.AwayDoor
 import app.pantopus.android.ui.screens.mailbox.components.MailboxDrawing
 import app.pantopus.android.ui.screens.mailbox.vacation.components.HoldStatusHero
 import app.pantopus.android.ui.theme.PantopusColors
@@ -102,6 +103,8 @@ fun VacationHoldScreen(
     onPickToDate: () -> Unit = {},
     onEditForwarding: () -> Unit = {},
     onEditEmergency: () -> Unit = {},
+    /** "See what's happening at home while you're away" (`home_while_away`); null while it is off. */
+    onSeeHome: (() -> Unit)? = null,
 ) {
     val mode by viewModel.mode.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
@@ -187,6 +190,7 @@ fun VacationHoldScreen(
                                 onEndHold = { showEndHoldConfirm = true },
                             )
                     }
+                    onSeeHome?.let { AwayDoor(it, Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s4)) }
                 }
             }
         }

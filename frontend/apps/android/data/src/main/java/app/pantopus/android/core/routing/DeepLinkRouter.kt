@@ -303,6 +303,9 @@ object DeepLinkRouter {
         /** `pantopus://week` and the web's `/app/today/week`: Your week (`your_week`), over Today. */
         data object YourWeek : Destination
 
+        /** `pantopus://away` — home while the person is away (`home_while_away`). */
+        data object HomeWhileAway : Destination
+
         /** `pantopus://tables/:id` — a table asked for at a café (`table_requests`). */
         data class Table(val requestId: String) : Destination
 
@@ -1324,6 +1327,7 @@ object DeepLinkRouter {
                     else -> Destination.Unknown(raw)
                 }
             // Your week: the app's own address. `pantopus.com/week` can be a person's own ([ProfileWebLink]).
+            "away" -> if (segments.size == 1 && !scheme.startsWith("http")) Destination.HomeWhileAway else Destination.Unknown(raw)
             "tables" ->
                 segments.getOrNull(1)?.takeIf { segments.size == 2 && MAIL_UUID.matches(it) }?.let { Destination.Table(it.lowercase()) }
                     ?: Destination.Unknown(raw)

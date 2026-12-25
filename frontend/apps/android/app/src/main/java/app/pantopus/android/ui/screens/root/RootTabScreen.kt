@@ -3770,6 +3770,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 navController.navigate(TablePages.cafe(pending.businessId, pending.requestId)) { launchSingleTop = true }
                 DeepLinkRouter.consume()
             }
+            DeepLinkRouter.Destination.HomeWhileAway -> {
+                navController.navigateToRootTab(PantopusRoute.Today)
+                navController.navigate(TakenCarePages.AT_HOME) { launchSingleTop = true }
+                DeepLinkRouter.consume()
+            }
             // Your week, over Today: the page itself leaves when its switch is off.
             DeepLinkRouter.Destination.YourWeek -> {
                 navController.navigateToRootTab(PantopusRoute.Today)
@@ -9807,7 +9812,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 mailComposable(navController, ChildRoutes.MAILBOX_VACATION) {
                     if (!LaunchFeatures.mailbox) return@mailComposable LaunchCutPlaceholder("Mailbox", navController)
-                    VacationHoldScreen(onBack = { navController.popBackStack() })
+                    VacationHoldScreen(onBack = { navController.popBackStack() }, onSeeHome = takenCare.onSeeHome)
                 }
                 mailComposable(
                     navController,
