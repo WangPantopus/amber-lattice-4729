@@ -624,7 +624,7 @@ async function dealItems(read) {
  * on items that changed, and what people want to know about something they sell: how many, never who. Nothing for people without that switch.
  */
 async function itemItems(read) {
-  const [asked, found] = await Promise.all([require('../deals/items/questions').waitingFor(read.account), require('../deals/items/board').waitingFor(read.account, read.now.toMillis())]);
+  const [asked, privately, found] = await Promise.all([require('../deals/items/questions').waitingFor(read.account), require('../deals/items/private/asks').waitingFor(read.account), require('../deals/items/board').waitingFor(read.account, read.now.toMillis())]);
   const at = (value) => inZone(value, read.timeZone);
   return [...found.talks.map((item) => {
     const [title, line, button] = {
@@ -643,6 +643,10 @@ async function itemItems(read) {
   })), ...asked.map((item) => ({
     id: `listing_ask:${item.listing_id}:${item.key}`, type: 'listing_ask', step: STEP.waiting, closes: false, title: item.question, subtitle: item.title, line: item.line, deadline: null, hideAfter: null,
     link: item.link, subject: { type: 'listing', id: item.listing_id }, actions: [open('Answer it', item.link)],
+  })), ...privately.map((item) => ({
+    // About something only people it fits can see (08-private-matches-contract.md, section 6).
+    id: `private_ask:${item.id}:${item.key}`, type: 'listing_ask', step: STEP.waiting, closes: false, title: item.question, subtitle: item.title, line: item.line, deadline: null, hideAfter: null,
+    link: item.link, subject: { type: 'dispatch', id: item.id }, actions: [open('Answer it', item.link)],
   }))];
 }
 

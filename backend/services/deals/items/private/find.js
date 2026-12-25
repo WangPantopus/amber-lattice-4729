@@ -30,6 +30,7 @@ const DONE = ['confirmed', 'recorded'];
 const link = (id) => `pantopus://dispatch/${id}`;
 const ref = (id) => ({ type: 'private', id });
 const wants = () => require('../../../dispatch/goods/wants');
+const asks = () => require('./asks');
 const isIn = (item, statuses) => statuses.includes(item.status);
 
 /** A private thing in the shape the rules for items read. Only in memory: it is never written anywhere. */
@@ -69,22 +70,23 @@ function askedBy(terms) {
 }
 const isKind = (item, terms) => !terms.kind || (facts.kindOf(item) || kindMeant(item.title, item.category)) === terms.kind;
 
-/** One private thing against the goal, as find.judge does for a listing. `mustsOf`: the same reading of what is confirmed. */
-function judge({ item: row, miles, place }, terms, mustsOf, now) {
+/** One private thing against the goal, as find.judge does for a listing. `mustsOf`: the same reading of what is confirmed; `heard`: what its owner told only this person. */
+function judge({ item: row, miles, place }, terms, { mustsOf, heard, now }) {
   const listing = asItem(row);
   const total = Number(row.scope_packet.terms?.ask_cents) || 0;
   const base = { private: true, listing, row, zone: place.zone, distance: matching.distanceShown(miles).distance_text, price: total, total, delivery: 0, way: 'pickup' };
   if (!facts.conditionReaches(listing, terms.condition)) return { ...base, fit: 'no', why: 'condition' };
-  const said = mustsOf(listing, terms, null);
+  const said = mustsOf(listing, terms, heard);
   if (said.some((one) => one.answer === 'no')) return { ...base, fit: 'no', why: 'fact' };
   // It is collected at one of its owner's own times, whole: nobody brings it.
   if (terms.handoff === 'delivery') return { ...base, fit: 'no', why: 'pickup_only' };
   const by = terms.by ? Date.parse(terms.by) : Infinity;
   const slot = slots.slotsFor(row.scope_packet.terms?.pickup_windows || [], place.zone, { now, days: pickupDays(row.route_mode) }).find((one) => Date.parse(one.end_at) <= by);
-  const open = said.filter((one) => one.answer === 'unsaid').map((one) => one.must.key);
+  const unsaid = said.filter((one) => one.answer === 'unsaid');
+  const open = unsaid.map((one) => one.must.key);
   const full = { ...base, said, open, slot: slot ? { start: Date.parse(slot.start_at), end: Date.parse(slot.end_at) } : null };
   if (!slot) return { ...full, fit: 'no', why: 'late' };
-  return open.length ? { ...full, fit: 'ask', why: 'facts', asked: false } : { ...full, fit: 'yes', why: null };
+  return open.length ? { ...full, fit: 'ask', why: 'facts', asked: unsaid.every((one) => one.asked) } : { ...full, fit: 'yes', why: null };
 }
 
 /**
@@ -107,7 +109,7 @@ async function matchesFor(row, { now, home, mustsOf, strict = true }) {
   });
   // Whatever they have an offer on stands with their offers, also one from before the goal.
   const offered = new Set(invites.map((one) => one.item.id));
-  const judged = near.filter(({ item }) => !offered.has(item.id)).sort((a, b) => a.miles - b.miles || Date.parse(b.item.created_at) - Date.parse(a.item.created_at)).map((one) => judge(one, terms, mustsOf, now));
+  const judged = near.filter(({ item }) => !offered.has(item.id)).sort((a, b) => a.miles - b.miles || Date.parse(b.item.created_at) - Date.parse(a.item.created_at)).map((one) => judge(one, terms, { mustsOf, heard: asks().heardBy(one.item, row.user_id), now }));
   const of = (fit) => judged.filter((one) => one.fit === fit);
   // The nearest first, and no more than a private search shows.
   const fits = of('yes').slice(0, SHOWN);
@@ -174,11 +176,13 @@ function matchView(item, terms, now, { photos = [] } = {}) {
   const local = now.setZone(item.zone);
   const at = item.slot && [words.at(item.slot.start, item.zone), words.at(item.slot.end, item.zone)];
   const open = (item.open || []).map((key) => facts.factOf(terms.kind, key)).filter(Boolean);
+  // Only a thing whose owner chose a kind has a list to ask from.
+  const listed = facts.kindOf(listing) === terms.kind;
   return {
     ref: ref(row.id), audience: 'private', audience_line: 'Private match', listing_id: null, title: listing.title, photos, fit: item.fit, headline: offers.buyerTitle(packet, local), total_cents: item.total, rows: rowsOf(packet, local), condition: facts.conditionText(listing),
     when_line: at ? `Pickup ${offers.dayIn(at[0], local)} ${words.fromTo(at[0], at[1])}` : null, place_line: item.distance, owner_line: 'From a verified neighbor',
-    has: (item.said || []).filter((one) => one.answer === 'yes').map(({ must }) => ({ key: must.key, line: `${facts.mustText(terms.kind, must)}, confirmed by the owner` })), missing: [], asked: false,
-    why: item.fit !== 'ask' ? null : `It doesn’t say: ${open.map((fact) => words.lower(fact.type === 'yes_no' ? fact.want.label : fact.label)).join(', ')}.`,
+    has: (item.said || []).filter((one) => one.answer === 'yes').map(({ must, own }) => ({ key: must.key, line: `${facts.mustText(terms.kind, must)}, ${own ? 'the owner told you' : 'confirmed by the owner'}` })), missing: listed ? open.map((fact) => ({ key: fact.key, question: fact.question })) : [], asked: Boolean(item.asked),
+    why: item.fit !== 'ask' ? null : item.asked ? 'Waiting for the owner to answer.' : `It doesn’t say: ${open.map((fact) => words.lower(fact.type === 'yes_no' ? fact.want.label : fact.label)).join(', ')}.`,
     // The offer is made on the thing's own page, at one of its owner's times.
     terms: null, offer: item.fit === 'yes' ? { amount_cents: item.total, window: { start_at: packet.window.start, end_at: packet.window.end } } : null, link: link(row.id),
   };

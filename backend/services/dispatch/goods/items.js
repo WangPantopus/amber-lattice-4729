@@ -117,7 +117,7 @@ const amounts = (mode, terms) => ({ price_cents: matching.priceOf(mode, terms), 
  * POST /goods/items. A `drafting` item dispatch; the same `clientRequestId` again answers the same one.
  * @returns {Promise<{ made: boolean, row: object }>}
  */
-async function createItem({ user, routeMode, homeId = null, itemSpecs, terms = null, photoFileIds = [], clientRequestId }) {
+async function createItem({ user, routeMode, homeId = null, itemSpecs, terms = null, photoFileIds = [], clientRequestId, itemFacts = null }) {
   if (!isUuid(clientRequestId)) throw fail(400, 'VALIDATION', 'This needs an id.', { field: 'client_request_id' });
   await assertModeFor(user, routeMode);
   const earlier = await byRequestId(user.id, clientRequestId);
@@ -146,7 +146,7 @@ async function createItem({ user, routeMode, homeId = null, itemSpecs, terms = n
     area_label: home.areaLabel,
     license_required: false,
     // The home's time zone rides along (never answered): the days written about this item are the home's own.
-    scope_packet: scope.offerPacket(specs.item_specs, cleaned.terms, { tz: home.zone }),
+    scope_packet: scope.offerPacket(specs.item_specs, cleaned.terms, { tz: home.zone, item_facts: itemFacts }),
     ...amounts(routeMode, cleaned.terms),
     client_request_id: clientRequestId,
   }).select('*').maybeSingle();
@@ -164,10 +164,11 @@ async function createItem({ user, routeMode, homeId = null, itemSpecs, terms = n
 /**
  * PATCH /goods/:id. The facts (`itemSpecs`, the whole object), the photos (`photoFileIds`) and any of the terms may
  * change while it is a draft or on offer. On offer, every offer made on the old terms ends: each person is told, and
- * may offer again on the new ones.
+ * may offer again on the new ones. `itemFacts`: what the owner confirmed, already checked (services/deals/items/private/facts.js), which asks
+ * for this only when a correction or a drawback is in it.
  * @returns {Promise<object>} the Dispatch row
  */
-async function editItem({ user, dispatchId, itemSpecs = undefined, terms = undefined, photoFileIds = undefined }) {
+async function editItem({ user, dispatchId, itemSpecs = undefined, terms = undefined, photoFileIds = undefined, itemFacts = undefined }) {
   const row = await own(dispatchId, user.id);
   if (!['drafting', ...OPEN].includes(row.status) || row.accepted_fulfiller_id) {
     throw invalidState(row.id, "This can't be changed once a pickup is booked.");
@@ -189,8 +190,10 @@ async function editItem({ user, dispatchId, itemSpecs = undefined, terms = undef
   // The version goes up with any change, so every digest made before it is stale.
   const cleanedTerms = scope.cleanTerms(terms || {}, { mode: row.route_mode, previous: packet.terms });
   if (!cleanedTerms.ok) throw refusal(cleanedTerms);
-  // The server's own notes that outlive a change: the home's time zone, and which offers the owner said no to.
-  const next = scope.offerPacket(specs, cleanedTerms.terms, { tz: packet.tz, owner_declined: packet.owner_declined });
+  // The server's own notes that outlive a change: the home's time zone, which offers the owner said no to, what they confirmed and who asked.
+  const next = scope.offerPacket(specs, cleanedTerms.terms, { ...scope.keptNotes(packet), ...(itemFacts !== undefined ? { item_facts: itemFacts } : {}) });
+  // Filed under something else: what was confirmed about a sofa says nothing about a lamp.
+  if (itemFacts === undefined && specs.category !== packet.item_specs.category) delete next.item_facts;
 
   if (row.status === 'drafting') {
     // Guarded by `drafting`: a publish at the same moment keeps what it published.
@@ -308,7 +311,9 @@ async function takeDown({ user, dispatchId }) {
   // A hold being made for an approved offer is let go before the item comes down.
   // eslint-disable-next-line global-require
   if (row.scope_packet?.deal) await require('./offers').clearDeal(row, 'owner_cancelled');
-  const moved = await store.transition(row.id, ['drafting', ...OPEN], 'cancelled', { actor: 'origin', actor_id: user.id });
+  // Who wanted to know something about it is forgotten with it.
+  const { asks: _asks, ...packet } = row.scope_packet;
+  const moved = await store.transition(row.id, ['drafting', ...OPEN], 'cancelled', { actor: 'origin', actor_id: user.id, ...(_asks ? { scope_packet: { ...packet, deal: undefined } } : {}) });
   await floor.endFloor(row.id);
   if (!moved.replayed) await Promise.all((moved.invites_closed || []).map((closed) => notices.offerEnded(moved.dispatch, { id: closed.invite_id, candidate_id: closed.candidate_id }, 'taken_down')));
   return moved.dispatch;

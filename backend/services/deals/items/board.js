@@ -22,6 +22,7 @@ const evidence = require('./evidence');
 const questions = require('./questions');
 const privately = require('./private/find');
 const watches = require('./private/watches');
+const asks = require('./private/asks');
 // Lazily: discussing an item is behind a switch of its own, and its run reads this file's goals.
 const talk = () => ({ talks: require('./talk/talks'), run: require('./talk/run'), store: require('./talk/store'), view: require('./talk/view'), tell: require('./talk/tell') });
 
@@ -150,7 +151,7 @@ async function rowsOf(user, rows, { now, paused }) {
 /** A run as a receipt. `time`: when it was, already in words. */
 function receiptOf(run, time) {
   const about = clip(run.outcome?.about, 80) || 'your search';
-  const link = run.outcome?.listing_id ? `pantopus://listings/${run.outcome.listing_id}` : run.rule_id ? `pantopus://deals/${run.rule_id}` : null;
+  const link = run.outcome?.private_id ? privately.link(run.outcome.private_id) : run.outcome?.listing_id ? `pantopus://listings/${run.outcome.listing_id}` : run.rule_id ? `pantopus://deals/${run.rule_id}` : null;
   if (run.kind === 'deal_item_found') return { kind: 'deal', title: `Found ${run.outcome?.count === 1 ? 'one that fits' : `${words.numberWord(run.outcome?.count || 0).toLowerCase()} that fit`}`, line: `${about} · ${time}`, link: run.rule_id ? `pantopus://deals/${run.rule_id}` : null };
   if (run.kind === 'deal_item_asked') return { kind: 'deal', title: `Asked a seller: ${about}`, line: time, link };
   if (run.kind === 'deal_offers_compared') return { kind: 'deal', title: `Compared ${words.numberWord(run.outcome?.count || 2).toLowerCase()} ${words.plural(run.outcome?.count || 2, 'offer')}: ${about}`, line: time, link: run.outcome?.listing_id ? offersLink(run.outcome.listing_id) : null };
@@ -349,17 +350,17 @@ async function told(row) {
 async function askFor(row, found, { runRecord, stillOn }) {
   if (!row.config.ask) return;
   let left = ASKS_A_RUN;
-  // Only a listing whose seller chose this kind has these questions.
-  for (const item of found.ask.filter((one) => one.why === 'facts' && !one.asked && facts.kindOf(one.listing) === row.config.kind)) {
+  // Only a listing whose seller chose this kind has these questions, and so with a private thing.
+  for (const item of [...found.ask, ...(found.private?.ask || [])].filter((one) => one.why === 'facts' && !one.asked && facts.kindOf(one.listing) === row.config.kind)) {
     if (left <= 0 || !(await stillOn(row))) return;
     try {
-      if (!(await questions.reachable(item.listing, row.user_id))) continue;
-      await questions.ask({ id: row.user_id }, item.listing.id, item.open);
-      await runRecord(row, 'deal_item_asked', 'Asked a seller', { about: item.listing.title, listing_id: item.listing.id, keys: item.open });
+      if (!item.private && !(await questions.reachable(item.listing, row.user_id))) continue;
+      await (item.private ? asks : questions).ask({ id: row.user_id }, item.listing.id, item.open);
+      await runRecord(row, 'deal_item_asked', 'Asked a seller', { about: item.listing.title, ...(item.private ? { private_id: item.listing.id } : { listing_id: item.listing.id }), keys: item.open });
       left -= 1;
     } catch (err) {
       if (err.code === 'TOO_MANY_QUESTIONS') return;
-      if (!err.status) throw err;
+      if (!err.status && !(err.statusCode < 500)) throw err;
     }
   }
 }

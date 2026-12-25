@@ -361,7 +361,8 @@ async function book(row, invite, access, patch = {}) {
     throw store.refusalOf(data, row.id);
   }
   // The approval's own note is done with: the booking is the row's fulfiller now.
-  const { deal: _deal, ...packet } = data.dispatch.scope_packet || {};
+  // (And so is what others wanted to know about it.)
+  const { deal: _deal, asks: _asks, ...packet } = data.dispatch.scope_packet || {};
   const moved = await store.transition(row.id, ['offers_ready'], 'scheduled', { actor: 'system', scope_packet: packet, ...(access || {}), ...patch });
   const booked = moved.dispatch;
   if (!data.replayed) {
