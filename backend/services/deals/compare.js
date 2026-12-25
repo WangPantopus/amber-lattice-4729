@@ -299,12 +299,13 @@ async function page(gig, { terms = null, deal = null, discussing = false, now: a
   const paying = bids.find((bid) => bid.status === 'pending_payment') || null;
   const [hired, out] = await Promise.all([hiredBefore(gig.user_id, [...new Set([...bids, ...gone].map((bid) => bid.user_id))]), terms ? unavailable(gig, bids) : new Set()]);
   const canCounter = gigPriceRules.priceStyle(gig) !== 'set_price' && gig.status === 'open';
-  // Once they have begun to book someone, the choice is made.
-  const found = terms && !paying ? pick(gig, bids, terms, { now: at.getTime(), out }) : null;
+  // Once they have begun to book someone, or hired, the choice is made.
+  const open = gig.status === 'open';
+  const found = open && terms && !paying ? pick(gig, bids, terms, { now: at.getTime(), out }) : null;
   const talks = require('./talk/talks');
   const [talking, reach] = await Promise.all([talks.forCompare(gig, bids, at, { on: discussing }), discussing ? talks.reachable(gig, [...new Set(bids.map((bid) => bid.user_id))]) : new Set()]);
   const { from } = words.taskTimes(gig, zone);
-  const due = reviewBy(gig, bids.filter((bid) => LIVE.includes(bid.status)), { until: terms?.until, now: at.getTime() });
+  const due = open ? reviewBy(gig, bids.filter((bid) => LIVE.includes(bid.status)), { until: terms?.until, now: at.getTime() }) : null;
   const count = bids.length;
   return {
     as_of: at.toISOString(),
