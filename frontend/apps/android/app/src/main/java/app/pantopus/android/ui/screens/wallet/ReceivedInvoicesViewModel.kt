@@ -3,7 +3,7 @@ package app.pantopus.android.ui.screens.wallet
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessInvoiceDto
-import app.pantopus.android.data.api.models.businesses.REFUND_SENT
+import app.pantopus.android.data.api.models.businesses.REFUND_CAME_BACK
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.businesses.BusinessInvoicesRepository
@@ -13,7 +13,6 @@ import app.pantopus.android.ui.screens.contentdetail.InvoiceDetailViewModel
 import app.pantopus.android.ui.screens.shared.list_of_rows.BannerConfig
 import app.pantopus.android.ui.screens.shared.list_of_rows.BannerCtaTint
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsUiState
-import app.pantopus.android.ui.screens.shared.list_of_rows.RowBodyEmphasis
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowHighlight
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowLeading
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowModel
@@ -205,8 +204,7 @@ class ReceivedInvoicesViewModel
                 id = invoice.id,
                 title = invoice.askerName,
                 subtitle = whatFor?.let { "$it · ${projection.subtitle}" } ?: projection.subtitle,
-                body = invoice.refundNote,
-                bodyEmphasis = RowBodyEmphasis.Primary,
+                statement = invoice.refundNote,
                 template = RowTemplate.StatusChip,
                 leading =
                     if (invoice.isPersonRequest) {
@@ -256,8 +254,11 @@ class ReceivedInvoicesViewModel
                 val due = InvoiceDetailViewModel.Projection.shortDate(invoice.dueDate, preservingDay = true)
                 if (invoice.state == "refunded" || invoice.state == "partly_refunded") {
                     val label = invoice.label?.takeIf { it.isNotBlank() } ?: "Refunded"
-                    val chip = if (invoice.refundNote == null) label else REFUND_SENT
-                    return RowProjection(label, chip, StatusChipVariant.Info, PantopusIcon.Undo2)
+                    return if (invoice.refundNote == null) {
+                        RowProjection(label, label, StatusChipVariant.Info, PantopusIcon.Undo2)
+                    } else {
+                        RowProjection(label, REFUND_CAME_BACK, StatusChipVariant.Neutral, PantopusIcon.Undo2)
+                    }
                 }
                 if (!isUnpaid(invoice)) {
                     val paid = InvoiceDetailViewModel.Projection.shortDate(invoice.paidAt)

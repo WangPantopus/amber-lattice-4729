@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.api.models.businesses.REFUND_CAME_BACK
 import app.pantopus.android.data.api.models.transactions.TransactionDto
 import app.pantopus.android.data.api.models.transactions.TransactionReceiptDto
 import app.pantopus.android.data.api.net.NetworkResult
@@ -54,6 +55,7 @@ import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.data.transactions.TransactionsRepository
 import app.pantopus.android.ui.components.EmptyState
+import app.pantopus.android.ui.components.RefundNote
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.StatusChip
 import app.pantopus.android.ui.components.StatusChipVariant
@@ -436,14 +438,17 @@ private fun OrderCard(
                 )
                 Quiet(listOfNotNull(item.business?.name, item.kindText).distinct().joinToString(" · "))
                 Quiet(item.whenText ?: item.dateText.orEmpty())
-                if (item.whenText != null || item.detailText != item.dateText) Quiet(item.detailText.orEmpty())
+                val detail = item.detailText.takeIf { item.refundNote == null }
+                if (item.whenText != null || detail != item.dateText) Quiet(detail.orEmpty())
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
                 item.amountText?.let { Text(it, color = PantopusColors.appText, fontSize = 14.5.sp, fontWeight = FontWeight.Bold) }
-                item.statusText?.let { StatusChip(text = it, variant = variantOf(item.status)) }
+                item.chipText?.let { StatusChip(text = it, variant = variantOf(item.status)) }
             }
         }
-        item.refundedText?.let { Quiet(it) }
+        item.refundNote?.let { RefundNote(it) }
+        // What reached the person, unless the line above says it already.
+        item.refundedText?.takeIf { item.refundNote != null || item.detailText?.contains(it) != true }?.let { Quiet("$it refunded") }
         OrderActions(item, sharing, onOpen, onReview, onShare)
     }
 }
@@ -486,6 +491,10 @@ private fun papersOf(item: TransactionDto): List<TransactionReceiptDto> {
 }
 
 /** The pill's colour only: its words are the server's, and a status this app doesn't know is plain. */
+/** The server's words for how it stands; short where the bank sent a refund back, because the sentence below says the rest. */
+private val TransactionDto.chipText: String?
+    get() = if (refundNote != null && status in setOf("refunded", "partly_refunded")) REFUND_CAME_BACK else statusText
+
 internal fun variantOf(status: String?): StatusChipVariant =
     when (status) {
         "paid", "confirmed", "completed", "accepted", "done", "active", "going" -> StatusChipVariant.Success

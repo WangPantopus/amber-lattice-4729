@@ -742,16 +742,27 @@ private fun TransactionRow(transaction: PaymentsTransaction) {
             PaymentsTransaction.Kind.Sent -> PantopusIcon.ArrowUp
             PaymentsTransaction.Kind.Received -> PantopusIcon.ArrowDown
         }
-    Row(
+    Column(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .padding(horizontal = Spacing.s4, vertical = 14.dp)
                 .testTag("paymentsTransaction_${transaction.id}"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
+        TransactionLine(transaction, icon, tint)
+        transaction.refundNote?.let { RefundNote(it) }
+    }
+}
+
+@Composable
+private fun TransactionLine(
+    transaction: PaymentsTransaction,
+    icon: PantopusIcon,
+    tint: Color,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
         Box(
             modifier =
                 Modifier
@@ -787,7 +798,6 @@ private fun TransactionRow(transaction: PaymentsTransaction) {
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
-            transaction.refundNote?.let { RefundNote(it, Modifier.padding(top = 2.dp)) }
         }
         Text(
             text = transaction.amount,

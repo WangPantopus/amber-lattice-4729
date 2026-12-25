@@ -80,7 +80,7 @@ object RefundValidation {
 
     fun money(cents: Int): String = String.format(Locale.US, "$%.2f", cents / 100.0)
 
-    /** [sentBack]: the bank sent a refund back, so none is said to be on its way to show there. */
+    /** [sentBack]: the bank sent a refund back. Which of them, the note beside them says: none is said to have arrived. */
     fun receiptMessage(
         receipt: PaymentRefundRequestDto,
         sentBack: Boolean = false,
@@ -95,7 +95,7 @@ object RefundValidation {
         } else {
             when (receipt.status) {
                 "succeeded" ->
-                    if (sentBack) "$amount refund sent." else "$amount refund completed. Your bank may take additional time to show it."
+                    if (sentBack) "Refund of $amount." else "$amount refund completed. Your bank may take additional time to show it."
                 "requires_action" -> "$amount refund needs additional action. Check status or contact support."
                 "pending" -> "$amount refund is pending."
                 else -> "$amount refund did not complete."

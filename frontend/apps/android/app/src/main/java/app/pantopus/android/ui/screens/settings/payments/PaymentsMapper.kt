@@ -3,7 +3,7 @@
 package app.pantopus.android.ui.screens.settings.payments
 
 import app.pantopus.android.core.LaunchFeatures
-import app.pantopus.android.data.api.models.businesses.REFUND_SENT
+import app.pantopus.android.data.api.models.businesses.REFUND_CAME_BACK
 import app.pantopus.android.data.api.models.connect.ConnectAccountDto
 import app.pantopus.android.data.api.models.payments.EarningsSummaryDto
 import app.pantopus.android.data.api.models.payments.PaymentHistoryEntryDto
@@ -216,7 +216,7 @@ object PaymentsMapper {
     ): String {
         val parts = mutableListOf<String>()
         shortDate(entry.createdAt)?.let { parts += it }
-        val status = if (entry.refundNote == null) entry.status?.takeIf { it.isNotEmpty() }?.let(::humanised) else REFUND_SENT
+        val status = if (entry.refundNote == null) entry.status?.takeIf { it.isNotEmpty() }?.let(::humanised) else REFUND_CAME_BACK
         status?.let { parts += it }
         if (!isPayout) {
             val counterparty = if (isOutgoing) entry.payee?.displayName else entry.payer?.displayName

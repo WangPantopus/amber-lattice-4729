@@ -7,7 +7,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessInvoiceDto
 import app.pantopus.android.data.api.models.businesses.InvoicePayQuoteDto
-import app.pantopus.android.data.api.models.businesses.REFUND_SENT
 import app.pantopus.android.data.api.models.payments.PaymentIntentSheetParamsDto
 import app.pantopus.android.data.api.models.reviews.ReviewEligibilityDto
 import app.pantopus.android.data.api.net.NetworkError
@@ -141,6 +140,9 @@ class InvoiceDetailViewModel
 
         private val _declining = MutableStateFlow(false)
         val declining: StateFlow<Boolean> = _declining.asStateFlow()
+
+        /** The bank sent a refund of it back: nothing to pay here, so the page's one button shares it. */
+        fun onlyShares(): Boolean = invoice?.let { it.refundNote != null && it.refund != null } == true
 
         /** Decline shows for an unpaid request from a person; a business's invoice is never declined here. */
         fun canDecline(): Boolean = invoice?.let { it.isPersonRequest && Projection.isPayable(it.status) } == true
@@ -674,12 +676,19 @@ class InvoiceDetailViewModel
                     "${money(invoice.refundedCents)} of ${money(invoice.totalCents)} was refunded"
                         .takeIf { invoice.refund != null && invoice.refundedCents > 0 }
                 val paidOn = shortDate(invoice.paidAt)?.let { "Paid on $it" }
+                // Green and a check mark would say all is well while the bank has the money.
+                val cameBack = invoice.refundNote != null
                 return ContentDetailModule.Callout(
                     id = "invoice-paid",
                     style = ContentDetailModule.Callout.Style.Banner,
-                    tone = ContentDetailModule.Callout.Tone.Success,
-                    icon = PantopusIcon.CheckCircle,
-                    iconTone = ContentDetailModule.Callout.IconTone.SuccessOutline,
+                    tone = if (cameBack) ContentDetailModule.Callout.Tone.Neutral else ContentDetailModule.Callout.Tone.Success,
+                    icon = if (cameBack) PantopusIcon.Undo else PantopusIcon.CheckCircle,
+                    iconTone =
+                        if (cameBack) {
+                            ContentDetailModule.Callout.IconTone.Primary
+                        } else {
+                            ContentDetailModule.Callout.IconTone.SuccessOutline
+                        },
                     title = invoice.refundLabel ?: if (invoice.isPersonRequest) "Request paid" else "Invoice paid",
                     subtitle = listOfNotNull(refunded, paidOn).joinToString(" · ").withNote(invoice),
                 )
@@ -704,13 +713,16 @@ class InvoiceDetailViewModel
                     subtitle = shortDate(invoice.paidAt)?.let { "Paid on $it" }.orEmpty().withNote(invoice),
                 )
 
-            private fun refundedButton(invoice: BusinessInvoiceDto) =
-                ContentDetailDockButton(
-                    // Short here: the banner says what became of it.
-                    if (invoice.refundNote == null) invoice.refundLabel.orEmpty() else REFUND_SENT,
-                    PantopusIcon.Undo,
-                    enabled = false,
-                )
+            /** Refunded, all or in part. Once the bank sent it back the banner says how it stands: no button repeats it. */
+            private fun refundedDock(invoice: BusinessInvoiceDto): ContentDetailDock =
+                if (invoice.refundNote != null) {
+                    ContentDetailDock(primary = ContentDetailDockButton("Share", PantopusIcon.Share, outlined = true))
+                } else {
+                    ContentDetailDock(
+                        secondary = ContentDetailDockButton(label = "Share", icon = PantopusIcon.Share),
+                        primary = ContentDetailDockButton(invoice.refundLabel.orEmpty(), PantopusIcon.Undo, enabled = false),
+                    )
+                }
 
             /** The bank's part of a refund stands first: it is what the payer has to know. */
             private fun String.withNote(invoice: BusinessInvoiceDto): String? =
@@ -800,7 +812,7 @@ class InvoiceDetailViewModel
                             id = "status",
                             label = invoice.refundLabel ?: "Partly refunded",
                             icon = PantopusIcon.Undo,
-                            tone = ContentDetailPill.Tone.Info,
+                            tone = if (invoice.refundNote == null) ContentDetailPill.Tone.Info else ContentDetailPill.Tone.Neutral,
                         )
                     "paid" ->
                         ContentDetailPill(
@@ -951,11 +963,7 @@ class InvoiceDetailViewModel
                             primary =
                                 ContentDetailDockButton(label = "Choose a tip to pay", icon = PantopusIcon.CreditCard, enabled = false),
                         )
-                    isPaid && invoice.refund != null ->
-                        ContentDetailDock(
-                            secondary = ContentDetailDockButton(label = "Share", icon = PantopusIcon.Share),
-                            primary = refundedButton(invoice),
-                        )
+                    isPaid && invoice.refund != null -> refundedDock(invoice)
                     isPaid ->
                         ContentDetailDock(
                             secondary = ContentDetailDockButton(label = "Share", icon = PantopusIcon.Share),
@@ -966,11 +974,7 @@ class InvoiceDetailViewModel
                                     enabled = false,
                                 ),
                         )
-                    invoice.isRefunded ->
-                        ContentDetailDock(
-                            secondary = ContentDetailDockButton(label = "Share", icon = PantopusIcon.Share),
-                            primary = refundedButton(invoice),
-                        )
+                    invoice.isRefunded -> refundedDock(invoice)
                     isVoid ->
                         ContentDetailDock(
                             secondary = null,
