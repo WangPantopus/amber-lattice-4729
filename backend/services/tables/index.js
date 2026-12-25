@@ -197,7 +197,7 @@ async function preview(user, input, now = Date.now()) {
   const { cafe, place, zone, by } = await check(user, wanted, now);
   const say = words.clockOf(zone, now, await readerOf(user.id, input.device_time_zone));
   return {
-    title: `Ask ${cafe.name} for a table?`, line: `${say.When(wanted.at && new Date(wanted.at).toISOString())}${cafe.locations.length > 1 ? `, ${place.name}` : ''}`,
+    title: `Ask ${cafe.name} for a table?`, line: `${say.When(wanted.at && new Date(wanted.at).toISOString())}${cafe.locations.length > 1 ? words.whichOf(cafe.name, place.name) : ''}`,
     sees_line: `${cafe.name} sees your first name and your group's size (${wanted.people}). Nothing else about you or your friends.`,
     answer_line: `They have until ${say.beside(new Date(by).toISOString(), new Date(wanted.at).toISOString())} to answer`, then_line: 'Then you decide. Asking is free.', nothing_line: 'If you do nothing, no one is asked.',
     business: { id: cafe.id, name: cafe.name }, location: { id: place.id, name: place.name }, at: new Date(wanted.at).toISOString(), people: wanted.people, plan_id: wanted.planId,

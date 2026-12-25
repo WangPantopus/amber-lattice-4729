@@ -195,18 +195,21 @@ const NUDGE_TYPES = {
   follow_up: { type: 'check_back', step: STEP.timely },
 };
 
-/** The plans that weather notices are about: Map id → { starts, room }. A plan that is off has none. */
+/** The plans that weather notices are about: Map id → { starts, at, room }. A plan that is off has none. */
 async function plansUnderWeather(nudges, read) {
   const ids = [...new Set(nudges.filter(({ request }) => request?.kind === 'plan_weather' && request.subject?.type === 'plan').map(({ request }) => request.subject.id))].filter(isUuid);
   if (!ids.length) return new Map();
   const { data, error } = await supabaseAdmin.from('Plan').select('post_id, status, chat_room_id, post:Post!inner(event_date)').in('post_id', ids);
   if (error) throw new Error(`Plans of weather notices read failed: ${error.message}`);
-  return new Map((data || []).filter((plan) => plan.status === 'open').map((plan) => [plan.post_id, { starts: inZone(plan.post.event_date, read.timeZone), room: plan.chat_room_id || null }]));
+  return new Map((data || []).filter((plan) => plan.status === 'open').map((plan) => [plan.post_id, { starts: inZone(plan.post.event_date, read.timeZone), at: plan.post.event_date, room: plan.chat_room_id || null }]));
 }
 
 async function nudgeItems(read) {
-  const nudges = await old.openNudges(read);
-  const planOf = await plansUnderWeather(nudges, read);
+  const found = await old.openNudges(read);
+  const planOf = await plansUnderWeather(found, read);
+  // A forecast for Saturday says nothing about a plan that is on Sunday now. The new time is checked afresh.
+  const { isForStart } = require('./nudges/plans');
+  const nudges = found.filter(({ row, request }) => request?.kind !== 'plan_weather' || !planOf.has(request.subject?.id) || isForStart(row.idempotency_key, planOf.get(request.subject.id).at));
   // Once the host has written to the group since the forecast came, it is dealt with. A new and worse one comes as a notice of its own.
   const told = new Set((await Promise.all(nudges.map(async ({ row, request }) => {
     const plan = request?.kind === 'plan_weather' ? planOf.get(request.subject?.id) : null;

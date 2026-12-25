@@ -70,6 +70,8 @@ const hostOf = (plan) => String(plan.host_user_id);
 
 // "20261022T0100Z": a plan's start inside a nudge key, so a moved plan is checked afresh.
 const startKey = (iso) => DateTime.fromISO(String(iso), { zone: 'utc' }).toFormat("yyyyLLdd'T'HHmm'Z'");
+/** Whether a weather notice (its idempotency key) was sent for a plan that starts then: after a move it says nothing about the new time. */
+const isForStart = (key, startsAt) => !key || String(key).endsWith(`@${startKey(startsAt)}`);
 
 /**
  * Whether the host would get this kind of nudge about this plan now (Suggestions, "Fewer like
@@ -780,6 +782,7 @@ async function runPlanNudges(now = Date.now()) {
 
 module.exports = {
   runPlanNudges,
+  isForStart,
   gameDayFacts,
   gameDayAction,
   gameDayFor,

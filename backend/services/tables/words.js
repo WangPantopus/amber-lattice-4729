@@ -36,6 +36,13 @@ function clockOf(zone, now, reader = null) {
   };
 }
 
+/** Which of a café's places, beside its name: ", Camas" for "Alder Cup, Camas", ", Downtown" for "Downtown". Empty for its only one. */
+function whichOf(name, place) {
+  if (!place || place === name) return '';
+  const named = place.toLowerCase().startsWith(name.toLowerCase()) && /^[\s,·–-]/.test(place.slice(name.length));
+  return `, ${named ? place.slice(name.length).replace(/^[\s,·–-]+/, '') : place}`;
+}
+
 /**
  * What the table's page says first when its plan has moved (contract, 6.3): { line, note, at, ask, take }, the last two its buttons' words. `cant`: why the café can't be asked
  * for the new time, a sentence, or null with the switch off; `may`: whether it can.
@@ -62,7 +69,7 @@ function forPerson(row, { state, name, place, plan = null, moved = null, look = 
   const say = clockOf(outcome.zone, now, reader);
   const { people } = outcome;
   // A café with several places: which one it was.
-  const spot = place && place !== name ? `, ${place}` : '';
+  const spot = whichOf(name, place);
   const elsewhere = look ? [button('table_elsewhere', 'Ask somewhere else', id, { plan_id: outcome.plan_id, at: iso(outcome.at), people })] : [];
   const base = {
     id, state, business: { id: row.subject.id, name }, location: { id: outcome.location_id, name: place },
@@ -177,4 +184,4 @@ function cafeMovedOn(row, { state, firstName, who, ranOut = false, now }) {
   return state === 'over' ? 'The day of this table has passed.' : 'This has moved on. It has been brought up to date.';
 }
 
-module.exports = { forPerson, forCafe, clockOf, movedOf, personMovedOn, cafeMovedOn, friendsLine, lostActions, inZone };
+module.exports = { forPerson, forCafe, clockOf, whichOf, movedOf, personMovedOn, cafeMovedOn, friendsLine, lostActions, inZone };
