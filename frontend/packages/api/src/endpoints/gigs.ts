@@ -8,6 +8,7 @@ import type { ApiRequestConfig } from '../client';
 export * from './gigStop';
 import { submitGigStopRequest } from './gigStop';
 import type { GigStopCommand, GigStopProgress } from './gigStop';
+import type { BidScope } from './deals';
 import type {
   Gig,
   GigSchema,
@@ -291,6 +292,10 @@ export async function placeBid(data: {
   message?: string;
   /** A yes to the price on the screen: refused if the price has moved since. */
   at_posted_price?: boolean;
+  /** When, and what it includes (`gig_scope`). */
+  starts_at?: string | null;
+  ends_at?: string | null;
+  scope?: BidScope;
 }): Promise<{ bid: GigBid }> {
   const { gig_id, amount, bid_amount, ...rest } = data;
   const bidAmount = amount || bid_amount;
@@ -312,12 +317,17 @@ export async function updateBid(
     bid_amount?: number;
     message?: string | null;
     proposed_time?: string | null;
+    /** When, and what it includes (`gig_scope`). */
+    starts_at?: string | null;
+    ends_at?: string | null;
+    scope?: BidScope;
   }
 ): Promise<{ bid: GigBid }> {
   const payload = {
     bid_amount: data.amount ?? data.bid_amount,
     message: data.message ?? null,
-    proposed_time: data.proposed_time ?? null,
+    // With a scope the server writes this line from the bid's own time.
+    ...(data.scope ? { scope: data.scope, starts_at: data.starts_at ?? null, ends_at: data.ends_at ?? null } : { proposed_time: data.proposed_time ?? null }),
   };
   return put<{ bid: GigBid }>(`/api/gigs/${gigId}/bids/${bidId}`, payload);
 }
@@ -356,8 +366,9 @@ export interface AcceptBidResponse {
   roomId?: string | null;
 }
 
-export async function acceptBid(gigId: string, bidId: string): Promise<AcceptBidResponse> {
-  return post<AcceptBidResponse>(`/api/gigs/${gigId}/bids/${bidId}/accept`);
+/** `expected`: the bid as it was read. When it has moved since, nothing begins (409 BID_CHANGED). */
+export async function acceptBid(gigId: string, bidId: string, expected?: { amount_cents: number; updated_at: string }): Promise<AcceptBidResponse> {
+  return post<AcceptBidResponse>(`/api/gigs/${gigId}/bids/${bidId}/accept`, ...(expected ? [{ expected }] : []));
 }
 
 /**
@@ -477,16 +488,16 @@ export async function cancelBid(gigId: string, bidId: string, reason?: string) {
 export async function counterBid(
   gigId: string,
   bidId: string,
-  data: { amount: number; message?: string }
+  data: { amount: number; message?: string; /** Rows of the task it also asks for (`gig_scope`). */ include?: string[] }
 ): Promise<{ bid: GigBid }> {
   return post<{ bid: GigBid }>(`/api/gigs/${gigId}/bids/${bidId}/counter`, data);
 }
 
 /**
- * Accept a counter-offer (bidder only)
+ * Accept a counter-offer (bidder only). `include`: the work it also asked for, as it was shown.
  */
-export async function acceptCounter(gigId: string, bidId: string): Promise<{ bid: GigBid }> {
-  return post<{ bid: GigBid }>(`/api/gigs/${gigId}/bids/${bidId}/counter/accept`);
+export async function acceptCounter(gigId: string, bidId: string, include?: string[]): Promise<{ bid: GigBid }> {
+  return post<{ bid: GigBid }>(`/api/gigs/${gigId}/bids/${bidId}/counter/accept`, ...(include?.length ? [{ include }] : []));
 }
 
 /**

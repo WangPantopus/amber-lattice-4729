@@ -1,0 +1,140 @@
+'use client';
+
+// What the deal agent's screens are made of (docs/product/deal-agent): a choice, rows with a label and a value, a card that
+// says something, a small caption. The buttons, the frame and the sheet are the ones Taken care of and every decision use.
+
+import { useId, type ReactNode } from 'react';
+import { Check, ChevronRight } from 'lucide-react';
+import Link from '@/components/takenCareOf/OnlineLink';
+import { FOCUS } from '@/components/takenCareOf/parts';
+
+/** The section's name over it: "EVERYONE SEES THIS". */
+export function Caption({ children, id }: { children: ReactNode; id?: string }) {
+  return <h3 id={id} className="px-1 text-[13px] font-bold uppercase tracking-wide text-app-text-secondary">{children}</h3>;
+}
+
+export function Note({ children, testId }: { children: ReactNode; testId?: string }) {
+  return <p className="px-1 text-[14px] leading-5 text-app-text-secondary" data-testid={testId}>{children}</p>;
+}
+
+/** One choice: a box to tick, or one of several. `under` is its own small line, with a button of its own. */
+export function Choice({ type = 'checkbox', name, on, title, line, onChange, disabled = false, under, testId }: {
+  type?: 'checkbox' | 'radio'; name?: string; on: boolean; title: string; line?: ReactNode; onChange: (on: boolean) => void;
+  disabled?: boolean; under?: ReactNode; testId?: string;
+}) {
+  return (
+    <div className={`rounded-xl border-2 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary-500 ${on ? 'border-primary-600 bg-primary-50' : 'border-app-border bg-app-surface'} ${disabled ? 'opacity-60' : ''}`} data-testid={testId}>
+      <label className={`flex min-h-[48px] items-center gap-3 px-3.5 py-2.5 ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
+        <input type={type} name={name} checked={on} disabled={disabled} onChange={(event) => onChange(event.target.checked)} className="sr-only" />
+        <span className="min-w-0 flex-1">
+          <span className={`block break-words text-[15px] font-semibold leading-5 ${on ? 'text-primary-700' : 'text-app-text'}`}>{title}</span>
+          {line ? <span className="mt-0.5 block break-words text-[14px] leading-5 text-app-text-secondary">{line}</span> : null}
+        </span>
+        <span aria-hidden className={`flex h-5 w-5 shrink-0 items-center justify-center ${on ? 'text-primary-700' : `border border-app-border-strong ${type === 'radio' ? 'rounded-full' : 'rounded'}`}`}>{on ? <Check className="h-5 w-5" strokeWidth={2.75} /> : null}</span>
+      </label>
+      {under ? <div className="-mt-2 px-3.5 pb-2 text-[14px] leading-5 text-app-text-secondary">{under}</div> : null}
+    </div>
+  );
+}
+
+export interface Line { label: string; value: ReactNode; strong?: boolean; /** Opens something that changes it. */ onPress?: () => void; expanded?: boolean; testId?: string }
+
+/** Rows with a name and a value. One that can be changed is a button with an arrow. */
+export function Lines({ rows, testId }: { rows: Line[]; testId?: string }) {
+  const look = 'flex min-h-[44px] w-full flex-wrap items-center justify-between gap-x-4 gap-y-0.5 px-3.5 py-2.5 text-left';
+  return (
+    <div className="divide-y divide-app-border-subtle overflow-hidden rounded-xl border border-app-border bg-app-surface" data-testid={testId}>
+      {rows.map((row) => {
+        const inside = (
+          <>
+            <span className={`break-words ${row.strong ? 'text-[17px] font-bold text-primary-700' : 'text-[15px] text-app-text'}`}>{row.label}</span>
+            <span className={`flex min-w-0 items-center gap-1 break-words text-right tabular-nums ${row.strong ? 'text-[17px] font-bold text-primary-700' : 'text-[15px] font-semibold text-app-text'}`}>
+              {row.value}{row.onPress ? <ChevronRight aria-hidden className={`h-4 w-4 shrink-0 text-app-text-muted ${row.expanded ? 'rotate-90' : ''}`} strokeWidth={2.25} /> : null}
+            </span>
+          </>
+        );
+        return row.onPress
+          ? <button key={row.label} type="button" onClick={row.onPress} aria-expanded={row.expanded} data-testid={row.testId} className={`${look} transition hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500`}>{inside}</button>
+          : <div key={row.label} className={look} data-testid={row.testId}>{inside}</div>;
+      })}
+    </div>
+  );
+}
+
+/** A row that is filled in here: the name, then its field. */
+export function FieldRow({ label, hint, children }: { label: string; hint?: ReactNode; children: (id: string) => ReactNode }) {
+  const id = useId();
+  return (
+    <div className="px-3.5 py-2">
+      <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <label htmlFor={id} className="text-[15px] text-app-text">{label}</label>
+        {children(id)}
+      </div>
+      {hint ? <p className="pb-1 text-[14px] leading-5 text-app-warning">{hint}</p> : null}
+    </div>
+  );
+}
+export const FIELD = `min-h-[44px] rounded-lg border border-app-border-strong bg-app-surface px-3 py-2 text-[16px] font-semibold text-app-text ${FOCUS}`;
+/** Holds rows that are filled in. */
+export const FIELDS = 'divide-y divide-app-border-subtle rounded-xl border border-app-border bg-app-surface';
+
+const TONES = {
+  info: { box: 'border-primary-200 bg-primary-50', title: 'text-primary-700' },
+  plain: { box: 'border-app-border bg-app-surface', title: 'text-app-text' },
+  warn: { box: 'border-amber-300 bg-amber-50', title: 'text-app-warning' },
+  good: { box: 'border-green-200 bg-app-success-bg', title: 'text-app-success' },
+};
+export type Tone = keyof typeof TONES;
+export const toneOf = (tone: string): Tone => (tone in TONES ? tone as Tone : 'plain');
+
+/** A card that says something, or opens something. */
+export function InfoCard({ tone = 'info', title, line, onPress, href, children, status = false, testId }: {
+  tone?: Tone; title: string; line?: ReactNode; onPress?: () => void; href?: string | null; children?: ReactNode;
+  /** It appears while the person is here: said to a screen reader. */
+  status?: boolean; testId?: string;
+}) {
+  const look = TONES[tone];
+  const opens = !!onPress || !!href;
+  const inside = (
+    <>
+      <span className={`block break-words text-[15px] font-bold leading-5 ${look.title}`}>{title}{opens ? <span aria-hidden> ›</span> : null}</span>
+      {line ? <span className="mt-0.5 block break-words text-[14px] leading-5 text-app-text-secondary">{line}</span> : null}
+      {children}
+    </>
+  );
+  const box = `block w-full rounded-xl border px-3.5 py-3 text-left ${look.box}`;
+  if (href) return <Link href={href} className={`${box} transition hover:brightness-95 ${FOCUS}`} data-testid={testId}>{inside}</Link>;
+  if (onPress) return <button type="button" onClick={onPress} className={`${box} transition hover:brightness-95 ${FOCUS}`} data-testid={testId}>{inside}</button>;
+  return <div role={status ? 'status' : undefined} className={box} data-testid={testId}>{inside}</div>;
+}
+
+/** One of three, side by side: "Best value | Lowest cost | Soonest". */
+export function Segments<T extends string>({ label, options, value, onChange, testId }: { label: string; options: { value: T; label: string }[]; value: T; onChange: (value: T) => void; testId?: string }) {
+  const name = useId();
+  return (
+    <fieldset className="min-w-0" data-testid={testId}>
+      <legend className="mb-2 px-1 text-[13px] font-bold uppercase tracking-wide text-app-text-secondary">{label}</legend>
+      <div className="flex flex-wrap gap-1 rounded-xl bg-app-surface-sunken p-1 dark:bg-app-surface-raised">
+        {options.map((option) => (
+          <label key={option.value} className={`flex min-h-[44px] flex-1 basis-24 cursor-pointer items-center justify-center rounded-lg px-2 text-center text-[14px] font-semibold has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary-500 ${option.value === value ? 'bg-app-surface text-primary-700 shadow-sm' : 'text-app-text'}`}>
+            <input type="radio" name={name} checked={option.value === value} onChange={() => onChange(option.value)} className="sr-only" />{option.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
+/** Numbers to ten as words, as these screens say them. */
+export const numberWord = (n: number): string => NUMBERS[n] ?? String(n);
+
+/** "$85", or "$72.50": what a person typed, never what the server said. */
+export const dollarsOf = (cents: number): string => `$${(cents / 100).toLocaleString('en-US', Number.isInteger(cents / 100) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/** Whole cents from a typed amount, or null. */
+export function centsOf(typed: string): number | null {
+  const text = typed.replace(/[$,\s]/g, '');
+  if (!/^\d+(?:\.\d{1,2})?$/.test(text)) return null;
+  const cents = Math.round(Number(text) * 100);
+  return cents > 0 ? cents : null;
+}

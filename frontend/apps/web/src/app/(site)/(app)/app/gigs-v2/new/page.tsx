@@ -6,10 +6,18 @@ import * as api from '@pantopus/api';
 import { askingAdult } from '@/lib/askingAdult';
 import { getAuthToken } from '@pantopus/api';
 import { GIG_CATEGORIES } from '@pantopus/ui-utils';
-import PriceStep, { EMPTY_PRICE, isLicensedCategory, priceFields, priceProblem, type PriceChoice } from '@/components/gigs/PriceStep';
+import PriceStep, { EMPTY_PRICE, holdSaid, isLicensedCategory, priceFields, priceProblem, priceSaid, type PriceChoice } from '@/components/gigs/PriceStep';
 import { money } from '@/components/gigs/priceWords';
 import LocationPicker, { type SelectedLocation } from '@/components/LocationPicker';
 import { toast } from '@/components/ui/toast-store';
+import { TEXT_BUTTON } from '@/components/takenCareOf/parts';
+import { useDealAgent, useGigScope } from '@/lib/takenCareOf';
+import { useMe } from '@/lib/me';
+import { dropDraft, handOver, readDraft, saveDraft } from '@/components/deals/drafts';
+import JobIncludes, { NO_TAPS, useJobIncludes, type JobTaps } from '@/components/deals/JobIncludes';
+import { DraftInstructions, HandleItCard, draftLines, termsFor, type DraftTerms } from '@/components/deals/Instructions';
+import ReviewTask, { DraftOffer, StartingCard, useStartAfterPosting, type PublicTask } from '@/components/deals/ReviewTask';
+import { compareUntil, endOf, fromField, lengthText, momentText, timeField, toField, whenText } from '@/components/deals/times';
 import type {
   ScheduleType,
   MagicDraftResponse,
@@ -46,10 +54,13 @@ function UndoToast({
   gigId,
   undoWindowMs,
   onUndone,
+  stay = false,
 }: {
   gigId: string;
   undoWindowMs: number;
   onUndone: () => void;
+  /** Something here still waits for the poster: the task doesn't open by itself. */
+  stay?: boolean;
 }) {
   const router = useRouter();
   const [phase, setPhase] = useState<'countdown' | 'notifying'>('countdown');
@@ -71,10 +82,10 @@ function UndoToast({
   }, [undoWindowMs]);
 
   useEffect(() => {
-    if (phase !== 'notifying') return;
+    if (phase !== 'notifying' || stay) return;
     const t = setTimeout(() => router.push(`/app/gigs-v2/${gigId}`), 2000);
     return () => clearTimeout(t);
-  }, [phase, gigId, router]);
+  }, [phase, gigId, router, stay]);
 
   const handleUndo = async () => {
     if (undoing) return;
@@ -120,6 +131,13 @@ function UndoToast({
 // ─── Main Content ────────────────────────────────────────────────────
 
 type Screen = 'composer' | 'posted';
+
+/** What "Save draft" keeps, on this device alone. */
+interface QuickDraft {
+  text: string; scheduleType: ScheduleType; scheduledDate: string; until: string; choice: PriceChoice; location: SelectedLocation | null;
+  response: MagicDraftResponse | null; category: string; archetype: TaskArchetype | null; modules: Record<string, unknown>; taps: JobTaps; terms: DraftTerms | null;
+}
+const DRAFT = 'task.quick';
 
 function QuickComposerContent() {
   const router = useRouter();
@@ -168,6 +186,19 @@ function QuickComposerContent() {
       .then(res => setTemplates(res.templates || []))
       .catch(() => {});
   }, []);
+
+  // ── What the job includes, and the poster's instructions (`gig_scope`, `deal_agent`) ──
+  const scope = useGigScope().on;
+  const dealsOn = useDealAgent().on;
+  const me = useMe({ enabled: scope }).data?.id ?? null;
+  const [until, setUntil] = useState('');
+  const [taps, setTaps] = useState<JobTaps>(NO_TAPS);
+  const [terms, setTerms] = useState<DraftTerms | null>(null);
+  const [sheet, setSheet] = useState<'instructions' | 'review' | null>(null);
+  const [offered, setOffered] = useState<{ savedAt: number; data: QuickDraft } | null>(null);
+  const pickedWhen = useRef(false);
+  const { starting, start } = useStartAfterPosting();
+  useEffect(() => { if (scope && me) setOffered(readDraft<QuickDraft>(DRAFT, me)); }, [scope, me]);
 
   // ── Archetype & module state ──
   const [archetypeOverride, setArchetypeOverride] = useState<TaskArchetype | null>(null);
@@ -231,6 +262,13 @@ function QuickComposerContent() {
       });
       setDraftResponse(response);
       chooseCategory(response.draft.category || '');
+      // The time their words name, until they choose one.
+      const named = scope && !pickedWhen.current && response.draft.schedule_type === 'scheduled' ? response.draft.time_window_start : null;
+      if (named && new Date(named) > new Date()) {
+        chooseWhen('scheduled');
+        setScheduledDate(toField(named));
+        setUntil(response.draft.time_window_end ? timeField(response.draft.time_window_end) : '');
+      }
     } catch (err: any) {
       setDraftError(err?.message || 'Something went wrong. Try again.');
     } finally {
@@ -248,6 +286,38 @@ function QuickComposerContent() {
   const showRemote = activeArchetype === 'remote_task';
   const showEvent = activeArchetype === 'event_shift';
   const showUrgent = choice.way === 'need_now';
+
+  // ── What the task says, and what only the poster sees ──
+  const startsAt = scheduleType === 'scheduled' ? fromField(scheduledDate) : null;
+  const endsAt = scope ? endOf(startsAt, until) : null;
+  const job = useJobIncludes({ on: scope && !!draftResponse, category: draftCategory, text: `${text}\n${draftResponse?.draft.title ?? ''}\n${draftResponse?.draft.description ?? ''}`, taps, onTaps: setTaps });
+  const compareAt = compareUntil(startsAt, endsAt);
+  const canHandle = dealsOn && choice.way !== 'need_now';
+  const mine = canHandle ? (terms ? draftLines(terms, job.asked, compareAt) : null) : undefined;
+  const modules = { deliveryData, proServicesData, careData, logisticsData, remoteData, eventData, urgentData };
+  const keepDraft = () => {
+    const kept = !!me && saveDraft<QuickDraft>(DRAFT, me, { text, scheduleType, scheduledDate, until, choice, location: selectedLocation, response: draftResponse, category: draftCategory, archetype: archetypeOverride, modules, taps, terms });
+    if (!kept) { toast.error('This browser couldn’t keep the draft.'); return; }
+    setSheet(null);
+    toast.success('Draft saved on this device. Nothing is posted.');
+  };
+  const openDraft = (draft: QuickDraft) => {
+    pickedWhen.current = true;
+    setText(draft.text); setScheduleType(draft.scheduleType); setScheduledDate(draft.scheduledDate); setUntil(draft.until); setChoice(draft.choice); setSelectedLocation(draft.location);
+    setDraftResponse(draft.response); setDraftCategory(draft.category); setArchetypeOverride(draft.archetype); setTaps(draft.taps); setTerms(draft.terms);
+    const kept = draft.modules as typeof modules;
+    setDeliveryData(kept.deliveryData); setProServicesData(kept.proServicesData); setCareData(kept.careData); setLogisticsData(kept.logisticsData);
+    setRemoteData(kept.remoteData); setEventData(kept.eventData); setUrgentData(kept.urgentData);
+    setOffered(null);
+  };
+  const missing = (): string | null => (activeArchetype !== 'remote_task' && !selectedLocation?.address ? 'Please select a location before posting.'
+    : scope && scheduleType === 'scheduled' && (!startsAt || startsAt <= new Date()) ? 'Choose a day and time that hasn’t passed.' : priceProblem(choice));
+  const review = () => { const problem = missing(); setPostError(problem ?? ''); if (!problem) setSheet('review'); };
+  const publicTask: PublicTask | null = draftResponse ? {
+    title: draftResponse.draft.title, words: draftResponse.draft.description,
+    line: [whenText(startsAt, endsAt) ?? { asap: 'As soon as possible', today: 'Today', flexible: 'Any day', scheduled: '' }[scheduleType], lengthText(choice.hours), activeArchetype === 'remote_task' ? 'online' : 'your area'].filter(Boolean).join(' · '),
+    price: priceSaid(choice, draftCategory), hold: holdSaid(choice), includes: job.shown && !job.failed ? job.rows : null, more: [{ label: 'Category', value: draftCategory || 'General' }],
+  } : null;
 
   const handlePost = async () => {
     if (!draftResponse) return;
@@ -273,6 +343,7 @@ function QuickComposerContent() {
         ...(scheduleType === 'scheduled' && scheduledDate
           ? { time_window_start: new Date(scheduledDate).toISOString() }
           : {}),
+        ...(scope ? { time_window_start: startsAt?.toISOString() ?? null, time_window_end: endsAt?.toISOString() ?? null, ...(job.requirements ? { requirements: job.requirements } : {}) } : {}),
         pay_type: priced.pay_type,
         hourly_rate: undefined,
         budget_fixed: priced.price || undefined,
@@ -335,6 +406,8 @@ function QuickComposerContent() {
       }));
       setPostResult(result);
       setScreen('posted');
+      if (scope) { setSheet(null); dropDraft(DRAFT); }
+      if (canHandle && terms) void start(result.gig.id, termsFor(terms, job.asked, compareAt));
     } catch (err: any) {
       setPostError(err?.message || 'Failed to post task. Please try again.');
       setPosting(false);
@@ -352,6 +425,8 @@ function QuickComposerContent() {
       estimated_duration: choice.hours ?? null,
       category: draftCategory,
       tags: draft.tags?.join(',') || '',
+      // What only they see never stands in the address: it waits in this tab.
+      ...(scope && me ? { handover: handOver(me, { taps, terms, from: startsAt ? scheduledDate : '', until }) } : {}),
       ...(selectedLocation ? {
         latitude: selectedLocation.latitude,
         longitude: selectedLocation.longitude,
@@ -375,6 +450,9 @@ function QuickComposerContent() {
   const handleUndone = useCallback(() => {
     setPostResult(null);
     setDraftResponse(null);
+    setTaps(NO_TAPS);
+    setTerms(null);
+    setPosting(false);
     setText('');
     setScreen('composer');
     toast.success('Task undone');
@@ -391,10 +469,14 @@ function QuickComposerContent() {
   if (screen === 'posted' && postResult) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
+        {starting && starting.gigId === postResult.gig.id ? (
+          <div className="w-full max-w-md px-4"><StartingCard starting={starting} onRetry={() => { void start(starting.gigId, starting.terms); }} onOpenTask={() => router.push(`/app/gigs-v2/${starting.gigId}`)} /></div>
+        ) : null}
         <UndoToast
           gigId={postResult.gig.id}
           undoWindowMs={postResult.gig.undo_window_ms ?? 10000}
           onUndone={handleUndone}
+          stay={starting?.state === 'failed' || starting?.state === 'working'}
         />
       </div>
     );
@@ -414,6 +496,10 @@ function QuickComposerContent() {
       <div className="flex flex-col lg:flex-row gap-8">
         {/* ── Left: Composer (~60%) ── */}
         <div className="flex-1 lg:max-w-[60%] space-y-5">
+          {scope && offered ? (
+            <DraftOffer title={offered.data.response?.draft.title || offered.data.text.slice(0, 80)} savedAt={offered.savedAt} onOpen={() => openDraft(offered.data)}
+              onDelete={() => { dropDraft(DRAFT); setOffered(null); }} />
+          ) : null}
           {/* Template chips */}
           {templates.length > 0 && (
             <div className="flex flex-wrap gap-2">
@@ -453,7 +539,7 @@ function QuickComposerContent() {
               {SCHEDULE_OPTIONS.map(opt => (
                 <button
                   key={opt.value}
-                  onClick={() => chooseWhen(opt.value)}
+                  onClick={() => { pickedWhen.current = true; chooseWhen(opt.value); }}
                   className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
                     scheduleType === opt.value
                       ? 'bg-primary-600 text-white'
@@ -467,10 +553,18 @@ function QuickComposerContent() {
             {scheduleType === 'scheduled' && (
               <input
                 type="datetime-local"
+                aria-label="Day and time"
                 value={scheduledDate}
-                onChange={e => setScheduledDate(e.target.value)}
+                onChange={e => { pickedWhen.current = true; setScheduledDate(e.target.value); }}
                 className="mt-2 rounded-lg border border-app-border px-3 py-2 text-sm"
               />
+            )}
+            {scope && scheduleType === 'scheduled' && (
+              <label className="ml-2 mt-2 inline-flex items-center gap-2 text-sm text-app-text-secondary">
+                until
+                <input type="time" value={until} onChange={(e) => { pickedWhen.current = true; setUntil(e.target.value); }}
+                  className="rounded-lg border border-app-border bg-app-surface px-3 py-2 text-sm text-app-text" data-testid="gig.until" />
+              </label>
             )}
           </div>
 
@@ -480,8 +574,14 @@ function QuickComposerContent() {
             <LocationPicker value={selectedLocation} onChange={setSelectedLocation} />
           </div>
 
-          <PriceStep value={choice} onChange={choosePrice} category={draftCategory}
+          <JobIncludes job={job} />
+
+          <PriceStep value={choice} onChange={choosePrice} category={draftCategory} scope={scope}
             latitude={selectedLocation?.latitude} longitude={selectedLocation?.longitude} />
+
+          {canHandle && (
+            <HandleItCard onPress={() => setSheet('instructions')} line={terms ? `Assist me. Compare until ${momentText(fromField(terms.until ?? '') ?? compareAt).replace(' · ', ' at ')}. You’ll pick and pay.` : undefined} />
+          )}
 
           {/* Archetype selection (after draft ready) */}
           {draftResponse && (
@@ -594,7 +694,7 @@ function QuickComposerContent() {
                   )}
 
                   <span className="px-3 py-1 rounded-full text-sm font-medium bg-gray-100 text-gray-700">
-                    {payLabel}
+                    {scope && (choice.way === 'quotes' || Number(choice.price) > 0) ? priceSaid(choice, draftCategory) : payLabel}
                   </span>
                 </div>
 
@@ -614,7 +714,12 @@ function QuickComposerContent() {
               )}
 
               {/* CTAs */}
-              <button
+              {scope ? (
+                <div className="space-y-1">
+                  <button type="button" onClick={review} className="w-full bg-primary-600 text-white py-3.5 rounded-xl font-semibold text-lg hover:bg-primary-700 transition-colors" data-testid="gig.review">Review task</button>
+                  <button type="button" onClick={keepDraft} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="gig.saveDraft">Save draft</button>
+                </div>
+              ) : <button
                 onClick={handlePost}
                 disabled={posting}
                 className="w-full bg-primary-600 text-white py-3.5 rounded-xl font-semibold text-lg hover:bg-primary-700 disabled:opacity-50 transition-colors"
@@ -627,7 +732,7 @@ function QuickComposerContent() {
                 ) : (
                   'Post'
                 )}
-              </button>
+              </button>}
 
               <button
                 onClick={handleEditDetails}
@@ -646,6 +751,13 @@ function QuickComposerContent() {
           )}
         </div>
       </div>
+      {scope && publicTask ? (
+        <ReviewTask open={sheet === 'review'} onClose={() => setSheet(null)} task={publicTask} mine={mine} onPost={() => { void handlePost(); }} onSaveDraft={keepDraft} posting={posting} failure={sheet === 'review' ? postError || null : null} />
+      ) : null}
+      {canHandle ? (
+        <DraftInstructions open={sheet === 'instructions'} onClose={() => setSheet(null)} value={terms} onUse={(next) => { setTerms(next); setSheet(null); }} onManual={() => { setTerms(null); setSheet(null); }}
+          asked={job.asked} until={compareAt} latest={startsAt ?? null} />
+      ) : null}
     </div>
   );
 }
