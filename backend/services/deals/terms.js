@@ -205,8 +205,8 @@ function posterWords(gig, terms, now) {
       others_see: 'Helpers see the task, the time window and any offer I send, marked as from Pantopus for you. Nobody sees your limit or your last offer before it’s made.',
       sentence: 'Pantopus compares the bids and negotiates for you, inside your limit.',
     } : {
-      allowed: ['Compare bids', 'Draft replies for you to send'], never: ['Hire or pay anyone', 'Write to anyone'],
-      others_see: 'Helpers see the task and the time window.', sentence: 'Pantopus compares the bids on this task for you.',
+      allowed: scope.offerWord(gig) === 'bid' ? ['Compare bids', 'Draft replies for you to send'] : ['Compare the people who say yes'], never: ['Hire or pay anyone', 'Write to anyone'],
+      others_see: 'Helpers see the task and the time window.', sentence: `Pantopus compares the ${scope.offerWord(gig)}s on this task for you.`,
     }),
     ends_line: `Ends ${words.shortWhen(until, now)}.`,
   };
@@ -281,7 +281,7 @@ function helperWords(terms, now) {
       { label: 'Round-trip time allowance', value: words.minutesText(terms.trip_minutes) },
       { label: 'Cost per mile', value: words.dollars(terms.cents_per_mile, { always: true }) },
       { label: 'Time between jobs', value: words.minutesText(terms.buffer_minutes) },
-      { label: 'Stop looking', value: words.shortDay(until, now) },
+      { label: 'Search ends', value: words.shortDay(until, now) },
       ...(terms.level === 'negotiate' ? [
         { label: 'Aim for', value: terms.target_cents_per_hour ? `${words.dollars(terms.target_cents_per_hour)} / hour` : 'Not said' },
         { label: 'Last offer', value: terms.last_cents_per_hour ? `${words.dollars(terms.last_cents_per_hour)} / hour` : 'None' },

@@ -8,11 +8,15 @@
 
 const { MAX_REQUIREMENTS, requirementsFor, extrasFor } = require('../../config/gigRequirements');
 const { canonicalGigCategory } = require('../magicTaskService');
+const gigPriceRules = require('../gigPriceRules');
 const { DealError } = require('./switches');
 
 const ANSWERS = ['included', 'excluded', 'unsure'];
 const listFor = (category) => requirementsFor(canonicalGigCategory(category) || category);
 const bad = (code, message) => new DealError(400, code, message);
+
+/** What an answer to this task is called: on a set price people say yes or offer, and never bid (docs/product/gigs-set-prices). */
+const offerWord = (gig) => (gigPriceRules.priceStyle(gig) === 'set_price' ? 'offer' : 'bid');
 
 /** GET /api/gigs/requirements: the category's rows, those the task's words name already picked. */
 function catalogue(category, text = '') {
@@ -189,5 +193,5 @@ function cleanTime(gig, startsAt, endsAt) {
 }
 
 module.exports = {
-  ANSWERS, catalogue, cleanRequirements, keptFor, requirementRows, asked, notable, withoutImplied, bare, isAre, cleanAnswers, assertExtrasFit, answerOf, scopeState, isOutdated, bidScope, counterRows, withIncluded, timeText, cleanTime, extrasFor: (category) => extrasFor(canonicalGigCategory(category) || category),
+  ANSWERS, offerWord, catalogue, cleanRequirements, keptFor, requirementRows, asked, notable, withoutImplied, bare, isAre, cleanAnswers, assertExtrasFit, answerOf, scopeState, isOutdated, bidScope, counterRows, withIncluded, timeText, cleanTime, extrasFor: (category) => extrasFor(canonicalGigCategory(category) || category),
 };

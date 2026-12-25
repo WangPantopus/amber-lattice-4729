@@ -9,6 +9,13 @@
 Anything that changes after December 25, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
 - **December 25, phase 3 on the server. New fields only, and nothing to do for the pilot's screens:** offers for discussion and "Negotiate for me" are in [05-negotiation-contract.md](./05-negotiation-contract.md), behind a switch of their own, `deal_negotiation`. While it is off, everything here answers as before, with these beside it, all empty or `null`: `talk` and `propose` on a bid and `talks` on the page in Compare bids; `levels`, `typical` and, for a helper, `covers_options` in a preview; `level`, `talks` and `would_offer` on a deal's page; `level` on a row. `terms` has a few more fields: send them back as you got them.
+- **December 25, after the website was looked at beside the design. One field is new, the rest are words:**
+  - **`counter_line`** on a bid in Compare bids: "Alex said no to $80." once a change was answered, else `null`. Show it under the total.
+  - **`no_pick`** always says why there is no pick while there are bids: all of them outdated, or a change that waits for an answer, too.
+  - **A set price never speaks of bids.** Every sentence of the server says "offer" or "people" there: `button` in the preview is "Say yes to $60" or "Suggest $75", the row says "Comparing two offers", Needs you "Compare offers". In your own words on those screens do the same: "Compare helpers" for the page, "Review your offer" for 02A, "Send an offer" for 09B.
+  - **A deal that is over:** `state` is `over`, `status_line` "ENDED", `promise` is `null`, and the row reads "Search ended" or "Compared until". Leave out what is `null`.
+  - **`note`** in the preview says when travel isn't counted yet.
+  - **The line while everything is paused** names searches and comparisons for someone who has them. The date a search ends is "Search ends" everywhere.
 - **December 25, asked by iPhone and web. New fields only:**
   - **`noun` and `excluded_line`** on the rows of the requirements (3.1): "The poster sees “No haul-away”."
   - **`status` and `take_back`** on a bid in Compare bids (section 6): `{ label: "Take back $80" }` while a counter waits. The button sends today's `POST …/counter/withdraw`.
@@ -152,7 +159,7 @@ The poster's only (`gigs.manage` for a business). Not for `need_now` (`409 NOT_C
 | `bids` | Bid[], in the server's order (today's: verified home first, and so on). Never sort them |
 | `deal` | `{ id, state, revision }` or `null`: the poster's own instruction, `on`, `paused` or `over`. `null`: show "Let Pantopus handle it". Else open its page or its sheet; after `over`, the sheet starts it again |
 | `recommendation` | `{ bid_id, title, line }` or `null`. "Why I'd pick Jamie" · "Jamie confirmed every requirement. You pay $85 including $0 in poster fees." |
-| `no_pick` | A line when there are bids and no recommendation: "No bid covers everything yet. You can ask for what's missing." or `null` |
+| `no_pick` | A line when there are bids and no recommendation, for a poster with instructions: "No bid covers everything yet. You can ask for what’s missing." · "The bids that cover everything are over your limit." · "The task changed after these bids. I’ll look again when they’ve been confirmed." · "You’ve asked for a change. I’ll look again when it’s answered." Else `null` |
 | `review_line`, `review_by` | "Review by Friday at 4 PM." or `null`: whichever closes first, a waiting bid (they lapse after 48 hours) or "Compare until"; and that moment |
 | `profiles_label` | "See both profiles", "See all 4 profiles", "See their profile" |
 | `empty` | `{ title, line }` when nobody has bid: "No bids yet" · "You'll get a notification when someone names a price." |
@@ -174,6 +181,7 @@ The poster's only (`gigs.manage` for a business). Not for `need_now` (`409 NOT_C
 | `message` | The helper's own words, or `null`. Under the rows with "In their words", never as a fact |
 | `review` | `{ label: "Review $85 booking", enabled, why }`. "Finish $85 booking" for one that was begun. Not enabled: `why` is shown under the gray button: "This bid expired." · "The task changed after this bid. Jamie has to confirm it first." · "You've asked Jamie for $80. Take that back first to hire at $85." |
 | `counter` | `{ label: "Ask for a change" }` or `null` (never on a set price) |
+| `counter_line` | "Alex said no to $80." or `null` |
 | `take_back` | `{ label: "Take back $80" }` while a counter waits for an answer, else `null`: `POST …/counter/withdraw`, then read the page again |
 
 - **"Review $85 booking"** opens the accept and payment step the app has today. `POST …/accept` takes `expected: { amount_cents, updated_at }`: when the bid moved since, `409 BID_CHANGED` and nothing begins; read the page again. **A choice never carries over to another bid.**

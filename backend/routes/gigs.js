@@ -4215,7 +4215,7 @@ async function sameAnswers(gig, bid) {
 async function takeRefusal(user, gig, bid, expected) {
   if (jobScope.isOutdated(gig, bid)) {
     const name = await loadTaskPersonName(bid.user_id, 'The helper');
-    return new DealError(409, 'BID_OUTDATED', `The task changed after this bid. ${name.split(/\s+/)[0]} has to confirm it first.`);
+    return new DealError(409, 'BID_OUTDATED', `The task changed after this ${jobScope.offerWord(gig)}. ${name.split(/\s+/)[0]} has to confirm it first.`);
   }
   if (bid.status === 'countered' && await scopeOn(user)) {
     return new DealError(409, 'COUNTER_WAITING', `You’ve asked for ${dollars(Number(bid.counter_amount) * 100)}. Take that back first to hire at ${dollars(Number(bid.bid_amount) * 100)}.`);
@@ -4355,7 +4355,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
     // 1) Fetch gig (admin client to avoid RLS surprises)
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select(`id, user_id, status, accepted_by, title, price, scheduled_start, origin_home_id, requirements, scope_version, ${gigEligibility.LICENCE_COLUMNS}`)
+      .select(`id, user_id, status, accepted_by, title, price, pay_type, engagement_mode, scheduled_start, origin_home_id, requirements, scope_version, ${gigEligibility.LICENCE_COLUMNS}`)
       .eq('id', gigId)
       .single();
 

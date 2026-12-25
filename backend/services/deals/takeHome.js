@@ -6,6 +6,7 @@
  */
 
 const stripeService = require('../../stripe/stripeService');
+const gigPriceRules = require('../gigPriceRules');
 const words = require('./words');
 const scope = require('./scope');
 const places = require('./places');
@@ -73,6 +74,19 @@ async function warningsFor({ gig, userId, time, zone, now, given, prefs }) {
   return out;
 }
 
+/** Whether the trip takes anything off: miles alone cost nothing until they have a price or a time. */
+const counted = (trip) => Boolean(trip.minutes || travelCents(trip));
+const noteFor = (trip) => {
+  if (!counted(trip)) return 'Your travel isn’t counted yet. Add your trip to see what’s left after it.';
+  return travelCents(trip) ? 'Based on straight-line distance and your travel allowances.' : 'Based on your travel allowances.';
+};
+
+/** On a set price: a yes to it, or another price; elsewhere a bid. */
+function buttonFor(gig, totalCents) {
+  if (gigPriceRules.priceStyle(gig) !== 'set_price') return `Send ${words.dollars(totalCents)} bid`;
+  return `${totalCents === Math.round(Number(gig.price) * 100) ? 'Say yes to' : 'Suggest'} ${words.dollars(totalCents)}`;
+}
+
 /** POST /api/gigs/:id/bid-preview. `prefs`: the helper's own saved numbers, or null. */
 async function preview({ gig, userId, body, prefs = null, now: at = new Date() }) {
   const zone = places.gigZone(gig);
@@ -119,14 +133,14 @@ async function preview({ gig, userId, body, prefs = null, now: at = new Date() }
     ],
     rate: found.perHour == null ? null : {
       title: found.perHour < 0 ? 'You’d pay to do this one' : `Estimated $${Math.floor(found.perHour / 100)} per hour`,
-      line: `${words.dollars(found.net)} for ${found.minutes} minutes${trip.minutes ? ' after travel' : ''}.${!minimum ? '' : enough ? ` Your minimum is ${words.dollars(minimum)} per hour.` : ` That’s under your ${words.dollars(minimum)} minimum.`}`,
+      line: `${words.dollars(found.net)} for ${found.minutes} minutes${counted(trip) ? ' after travel' : ''}.${!minimum ? '' : enough ? ` Your minimum is ${words.dollars(minimum)} per hour.` : ` That’s under your ${words.dollars(minimum)} minimum.`}`,
       tone: enough && found.perHour >= 0 ? 'info' : 'warn',
     },
-    note: trip.miles ? 'Based on straight-line distance and your travel allowances.' : trip.minutes ? 'Based on your travel allowances.' : 'Add your trip to see what is left after travel.',
+    note: noteFor(trip),
     trip,
     least_cents: enough ? null : leastFor(minimum, numbers),
     warnings: await warningsFor({ gig, userId, time, zone, now, given, prefs }),
-    button: `Send ${words.dollars(totalCents)} bid`,
+    button: buttonFor(gig, totalCents),
   };
 }
 

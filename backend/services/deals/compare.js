@@ -64,9 +64,10 @@ function scopeWords(gig, bid, zone, reader = 'poster') {
   const to = bid.ends_at ? words.at(bid.ends_at, zone) : null;
   const clock = from ? words.range(from, to) : null;
   const bring = yes.filter((item) => item.kind === 'supply');
-  // Bagging the leaves is the job itself: said only when it is all there is.
-  const does = scope.notable(yes.filter((item) => item.kind !== 'supply'));
+  // Bagging the leaves is the job itself: left unsaid while everything else is included too.
+  const work = yes.filter((item) => item.kind !== 'supply');
   const left = scope.withoutImplied(no);
+  const does = left.length ? work : scope.notable(work);
   const parts = [];
   if (bring.length) parts.push(`Brings ${words.listed(bring.map((item) => item.bring))}.`);
   if (does.length === 1 && left.length) parts.push(`${words.capital(does[0].noun)} only.`);
@@ -91,10 +92,16 @@ function whyNot(gig, bid, now) {
   if (gig.status !== 'open') return 'This task isn’t open any more.';
   // Begun, and maybe left: the same button goes on with it.
   if (bid.status === 'pending_payment') return null;
-  if (!LIVE.includes(bid.status) || (bid.expires_at && Date.parse(bid.expires_at) <= now.toMillis())) return 'This bid expired.';
-  if (scope.isOutdated(gig, bid)) return `The task changed after this bid. ${firstName(bid)} has to confirm it first.`;
+  if (!LIVE.includes(bid.status) || (bid.expires_at && Date.parse(bid.expires_at) <= now.toMillis())) return `This ${scope.offerWord(gig)} expired.`;
+  if (scope.isOutdated(gig, bid)) return `The task changed after this ${scope.offerWord(gig)}. ${firstName(bid)} has to confirm it first.`;
   if (bid.status === 'countered') return `You’ve asked ${firstName(bid)} for ${words.dollars(Number(bid.counter_amount) * 100)}. Take that back first to hire at ${words.dollars(centsOf(bid))}.`;
   return null;
+}
+
+/** "Alex said no to $80." after a counter was answered, or null. */
+function counterLine(bid) {
+  if (bid.status !== 'pending' || !(Number(bid.counter_amount) > 0) || !['declined', 'accepted'].includes(bid.counter_status)) return null;
+  return `${firstName(bid)} said ${bid.counter_status === 'accepted' ? 'yes' : 'no'} to ${words.dollars(Number(bid.counter_amount) * 100)}.`;
 }
 
 function bidView(gig, bid, { zone, now, hired, canCounter, talk = null, canTalk = false }) {
@@ -119,6 +126,8 @@ function bidView(gig, bid, { zone, now, hired, canCounter, talk = null, canTalk 
     message: bid.message || null,
     review: { label: `${bid.status === 'pending_payment' ? 'Finish' : 'Review'} ${total} booking`, enabled: !why, why },
     counter: canCounter && bid.status === 'pending' && !why ? { label: 'Ask for a change' } : null,
+    // What became of the last change that was asked for, once it was answered.
+    counter_line: counterLine(bid),
     // A counter that waits, also on a bid that ran out or a task that changed meanwhile: today's `counter/withdraw`.
     // Offers for discussion (services/deals/talk): the one there is, or a way to begin one, shown in place of `counter`.
     talk, propose: canTalk && !talk && bid.status === 'pending' && !(Date.parse(bid.expires_at) <= now.toMillis()) && gig.status === 'open' ? { label: 'Suggest a change' } : null,
@@ -169,11 +178,12 @@ function pick(gig, bids, terms, { now = Date.now(), out = new Set() } = {}) {
 function recommendationWords(gig, { bid, others, live }, terms) {
   const name = firstName(bid);
   const must = mustKeys(gig, terms);
+  const word = scope.offerWord(gig);
   // Said of everything the task asks, or else only of what the poster marked: never more than this bid says.
   const said = { complete: `${name} confirmed every requirement.`, none: null }[scope.scopeState(gig, bid)];
   const parts = [said === undefined ? must.length ? `${name} covers everything you marked as a must.` : null : said];
   if (others.length) {
-    const same = `the ${words.numberWord(others.length + 1).toLowerCase()} bids that fit`;
+    const same = `the ${words.numberWord(others.length + 1).toLowerCase()} ${word}s that fit`;
     if (terms.priority === 'soonest' && endOf(bid) < Math.min(...others.map(endOf))) parts.push(`It’s done first of ${same}.`);
     else if (totalOf(bid) < Math.min(...others.map(totalOf))) parts.push(`It’s the lowest total of ${same}.`);
   }
@@ -183,17 +193,22 @@ function recommendationWords(gig, { bid, others, live }, terms) {
   const missing = cheaper && scope.asked(gig).filter((item) => must.includes(item.key) && !['included', 'poster'].includes(scope.answerOf(cheaper, item.key)));
   if (missing?.length) {
     const left = missing.filter((item) => scope.answerOf(cheaper, item.key) === 'excluded');
-    parts.push(left.length ? `${firstName(cheaper)}’s ${words.dollars(totalOf(cheaper))} bid leaves out ${words.listed(scope.withoutImplied(left).map((item) => item.noun))}.`
-      : missing.length === scope.asked(gig).length ? `${firstName(cheaper)}’s ${words.dollars(totalOf(cheaper))} bid doesn’t say what’s included.`
-      : `${firstName(cheaper)}’s ${words.dollars(totalOf(cheaper))} bid doesn’t say if ${words.listed(missing.map((item) => item.noun))} ${scope.isAre(missing)} included.`);
+    parts.push(left.length ? `${firstName(cheaper)}’s ${words.dollars(totalOf(cheaper))} ${word} leaves out ${words.listed(scope.withoutImplied(left).map((item) => item.noun))}.`
+      : missing.length === scope.asked(gig).length ? `${firstName(cheaper)}’s ${words.dollars(totalOf(cheaper))} ${word} doesn’t say what’s included.`
+      : `${firstName(cheaper)}’s ${words.dollars(totalOf(cheaper))} ${word} doesn’t say if ${words.listed(missing.map((item) => item.noun))} ${scope.isAre(missing)} included.`);
   }
   return { bid_id: bid.id, title: `Why I’d pick ${name}`, line: parts.filter(Boolean).join(' ') };
 }
 
-function noPickWords({ live, complete }, terms) {
-  if (!live.length) return null;
-  if (!complete.length) return 'No bid covers everything yet. You can ask for what’s missing.';
-  return terms.limit_cents ? 'The bids that cover everything are over your limit.' : null;
+/** Why there is no pick though people have answered: never silence. */
+function noPickWords(gig, bids, { live, complete }, terms) {
+  const word = scope.offerWord(gig);
+  if (complete.length) return terms.limit_cents ? `The ${word}s that cover everything are over your limit.` : null;
+  if (live.length) return `No ${word} covers everything yet.${word === 'bid' ? ' You can ask for what’s missing.' : ''}`;
+  const changed = bids.filter((bid) => scope.isOutdated(gig, bid)).length;
+  if (changed) return `The task changed after ${changed === 1 ? `this ${word}` : `these ${word}s`}. I’ll look again when ${changed === 1 ? 'it’s' : 'they’ve'} been confirmed.`;
+  if (bids.some((bid) => bid.status === 'countered')) return 'You’ve asked for a change. I’ll look again when it’s answered.';
+  return bids.some((bid) => bid.status === 'pending_payment') ? null : `None of these ${word}s can be taken right now.`;
 }
 
 /** Bidders who can't take it now: blocked since, or no longer old enough or licensed. One that can't be checked isn't recommended. */
@@ -243,8 +258,8 @@ async function page(gig, { terms = null, deal = null, discussing = false, now: a
   return {
     as_of: at.toISOString(),
     gig_id: gig.id,
-    title: count ? countWords(gig, count, now, zone) : 'Compare bids',
-    count_line: `${count} ${words.plural(count, 'bid')}`,
+    title: count ? countWords(gig, count, now, zone) : gigPriceRules.priceStyle(gig) === 'set_price' ? 'Compare helpers' : 'Compare bids',
+    count_line: `${count} ${gigPriceRules.priceStyle(gig) === 'set_price' ? words.plural(count, 'person', 'people') : words.plural(count, 'bid')}`,
     subject_line: [from ? words.longDay(from, now) : null, gig.title].filter(Boolean).join(' · '),
     bids: bids.map((bid) => bidView(gig, bid, { zone, now, hired, canCounter, talk: talking.byHelper.get(bid.user_id) || null, canTalk: reach.has(bid.user_id) })),
     // People who suggested terms without a bid yet.
@@ -252,11 +267,11 @@ async function page(gig, { terms = null, deal = null, discussing = false, now: a
     // The poster's own instruction for this task, running or not, for "Let Pantopus handle it" or its page; null when there is none.
     deal,
     recommendation: found?.bid ? recommendationWords(gig, found, terms) : null,
-    no_pick: found && !found.bid ? noPickWords(found, terms) : null,
+    no_pick: found && !found.bid && count ? noPickWords(gig, bids, found, terms) : null,
     review_line: closes.length ? `Review by ${words.longWhen(words.at(Math.min(...closes), zone), now)}.` : null,
     review_by: closes.length ? new Date(Math.min(...closes)).toISOString() : null,
     profiles_label: count === 1 ? 'See their profile' : count === 2 ? 'See both profiles' : count ? `See all ${count} profiles` : null,
-    empty: count ? null : { title: 'No bids yet', line: gigPriceRules.priceStyle(gig) === 'set_price' ? 'You’ll get a notification when someone says yes.' : 'You’ll get a notification when someone names a price.' },
+    empty: count ? null : { title: gigPriceRules.priceStyle(gig) === 'set_price' ? 'Nobody has said yes yet' : 'No bids yet', line: gigPriceRules.priceStyle(gig) === 'set_price' ? 'You’ll get a notification when someone says yes.' : 'You’ll get a notification when someone names a price.' },
   };
 }
 

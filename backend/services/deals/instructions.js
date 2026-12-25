@@ -231,7 +231,7 @@ async function page(user, id, at = new Date()) {
   const until = words.at(config.until, config.zone);
   const paused = await pauses.isPaused(user.id);
   const [view, history] = await Promise.all([rows.rowFor(row, { now, paused }), historyOf(row, now)]);
-  const found = helper && row.enabled && !paused ? await work.matchesFor(row, { now: at.getTime() }) : null;
+  const found = helper && row.enabled && !paused && !store.isOver(row) ? await work.matchesFor(row, { now: at.getTime() }) : null;
   // Seen: Needs you stops saying so. Not a change of the terms, so the revision stays.
   if (found && config.fresh) {
     const { error } = await supabaseAdmin.from('AgentRule').update({ config: { ...config, fresh: null }, updated_at: new Date().toISOString() })
@@ -240,17 +240,19 @@ async function page(user, id, at = new Date()) {
   }
   const said = helper ? terms.helperWords(config, now) : gig ? terms.posterWords(gig, config, now) : null;
   const count = found ? found.fits.length : 0;
-  const discussed = await require('./talk/brief').forDeal(user, row, { gig, at, live: row.enabled && !paused });
+  // Ended, or its task is taken or closed though the job hasn't looked yet.
+  const over = store.isOver(row) || ['ended', 'fulfilled', 'closed'].includes(view.why);
+  const discussed = await require('./talk/brief').forDeal(user, row, { gig, at, live: row.enabled && !paused && !over });
   const negotiating = config.level === 'negotiate';
   return {
-    id: row.id, role: config.role, level: config.level, talks: discussed.talks, would_offer: discussed.would, state: view.state === 'paused' ? 'paused' : store.stateOf(row), revision: row.revision,
-    title: view.title, status_line: helper ? STATUS[store.stateOf(row)] : { on: negotiating ? 'NEGOTIATING FOR YOU' : 'COMPARING BIDS', paused: 'PAUSED', over: 'ENDED' }[store.stateOf(row)],
+    id: row.id, role: config.role, level: config.level, talks: discussed.talks, would_offer: discussed.would, state: over ? 'over' : view.state === 'paused' ? 'paused' : store.stateOf(row), revision: row.revision,
+    title: view.title, status_line: over ? 'ENDED' : helper ? STATUS[store.stateOf(row)] : { on: negotiating ? 'NEGOTIATING FOR YOU' : 'COMPARING BIDS', paused: 'PAUSED' }[store.stateOf(row)],
     line: view.line, sentence: said ? said.sentence : view.detail.sentence,
     rows: [
       ...(said ? said.summary.filter((item) => (helper ? ['Minimum net rate', 'Aim for'].includes(item.label) : ['Total limit, with fees', 'Must include', 'Aim for', 'Last offer'].includes(item.label))) : []),
-      { label: helper ? 'Search ends' : 'Compare until', value: helper ? until.toFormat('ccc, LLL d') : `${words.shortDay(until, now)} · ${words.hour(until)}` },
+      { label: over ? (helper ? 'Search ended' : 'Compared until') : helper ? 'Search ends' : 'Compare until', value: helper ? until.toFormat('ccc, LLL d') : `${words.shortDay(until, now)} · ${words.hour(until)}` },
     ],
-    promise: helper ? (negotiating ? 'You send every bid yourself.' : 'You choose which bids to send.') : 'You pick and pay.',
+    promise: over ? null : helper ? (negotiating ? 'You send every bid yourself.' : 'You choose which bids to send.') : 'You pick and pay.',
     matches: found ? [...found.fits, ...found.ask].map((item) => work.matchView(item, config, now)) : [],
     matches_line: found && count ? `${words.numberWord(count)} ${words.plural(count, 'job fits', 'jobs fit')}` : null,
     // Under the list, whether or not something fits yet.
