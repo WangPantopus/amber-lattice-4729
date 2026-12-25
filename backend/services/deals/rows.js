@@ -12,13 +12,13 @@ const terms = require('./terms');
 const words = require('./words');
 const places = require('./places');
 const scope = require('./scope');
-const { dealsOn, itemDealsOn, scopeOn } = require('./switches');
+const { dealsOn, itemDealsOn, scopeOn, learningOn } = require('./switches');
 const compare = require('./compare');
 const { hasPermission } = require('../../utils/businessPermissions');
 // Buying and selling items has rows of its own (items/board.js), with the same controls.
 const board = require('./items/board');
 
-const RUN_KINDS = ['deal_found', 'deal_compared', 'deal_ended', 'deal_offered', 'deal_questioned', 'deal_settled', 'deal_passed', 'deal_left', ...board.RUN_KINDS];
+const RUN_KINDS = ['deal_repeated', 'deal_found', 'deal_compared', 'deal_ended', 'deal_offered', 'deal_questioned', 'deal_settled', 'deal_passed', 'deal_left', ...board.RUN_KINDS];
 const link = (row) => `pantopus://deals/${row.id}`;
 const control = (kind, label, more = {}) => ({ kind, label, style: 'plain', id: null, link: null, on_row: false, confirm: null, ...more });
 
@@ -128,11 +128,13 @@ async function rowFor(row, { now, paused }) {
 async function rowsOf(user, { now, paused }) {
   const [gigs, items] = await Promise.all([dealsOn(user), itemDealsOn(user)]);
   if (!gigs && !items) return { on: false, coming: [], off: [] };
-  const all = await store.mine(user.id);
+  // What repeats has one row, which speaks for what it started (services/deals/learn/repeatRows.js). Without that switch each stands by itself.
+  const repeating = await learningOn(user) ? await require('./learn/repeatRows').rowsOf(user, { now, paused }) : null;
+  const all = (await store.mine(user.id)).filter((row) => !repeating || !row.config.repeat_id);
   const rows = gigs ? all.filter((row) => !board.isItemRole(row)) : [];
   const read = rows.length ? await readFor(rows) : null;
   const shown = new Map([...rows.map((row) => view(row, read, { now, paused: Boolean(paused) })), ...(items ? await board.rowsOf(user, all, { now, paused: Boolean(paused) }) : [])].map((one) => [one.deal_id, one]));
-  const views = all.map((row) => shown.get(row.id)).filter(Boolean);
+  const views = [...(repeating || []), ...all.map((row) => shown.get(row.id)).filter(Boolean)];
   return { on: true, coming: views.filter((one) => one.state !== 'off'), off: views.filter((one) => one.state === 'off') };
 }
 
@@ -143,6 +145,7 @@ function receiptOf(run, time) {
   if (board.RUN_KINDS.includes(run.kind)) return board.receiptOf(run, time);
   const about = clip(run.outcome?.about, 80) || 'your search';
   const to = run.rule_id ? `pantopus://deals/${run.rule_id}` : null;
+  if (run.kind === 'deal_repeated') return { kind: 'deal', title: `Started again: ${about}`, line: `As you set it up · ${time}`, link: to };
   if (run.kind === 'deal_found') return { kind: 'deal', title: `Found ${run.outcome?.count === 1 ? '1 job that fits' : `${run.outcome?.count || 'some'} jobs that fit`}`, line: `${about} · ${time}`, link: to };
   if (run.kind === 'deal_compared') return { kind: 'deal', title: `Compared ${words.numberWord(run.outcome?.count || 2).toLowerCase()} ${words.plural(run.outcome?.count || 2, run.outcome?.word === 'offer' ? 'offer' : 'bid')}: ${about}`, line: time, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}/bids` : to };
   const talk = isUuid(run.outcome?.talk_id) && isUuid(run.outcome?.listing_id) ? `pantopus://listings/${run.outcome.listing_id}/talks/${run.outcome.talk_id}` : isUuid(run.outcome?.talk_id) && isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}/talks/${run.outcome.talk_id}` : to;
@@ -156,16 +159,18 @@ function receiptOf(run, time) {
 
 /** GET /api/ai/taken-care-of/pause-preview: what stops, and what doesn't. `others`: how many other standing things there are. */
 async function pausePreview(user, { others = 0, now }) {
-  const { coming } = await rowsOf(user, { now, paused: false });
+  const { coming: all } = await rowsOf(user, { now, paused: false });
+  const again = all.filter((row) => row.kind === 'deal_repeat').length;
+  const coming = all.filter((row) => row.kind !== 'deal_repeat');
   const isSearch = (row) => ['deal_work', 'deal_buy'].includes(row.kind);
   const searches = coming.filter(isSearch).length;
   const negotiating = coming.filter((row) => row.level === 'negotiate').length;
   const compares = coming.filter((row) => !isSearch(row) && row.level !== 'negotiate').length;
   const bargains = coming.length - searches - compares;
-  const said = [searches ? `${words.numberWord(searches)} ${words.plural(searches, 'search', 'searches')}` : null, bargains ? `${words.numberWord(bargains)} ${words.plural(bargains, 'negotiation')}` : null, compares ? `${words.numberWord(compares)} ${words.plural(compares, 'comparison')}` : null].filter(Boolean);
+  const said = [searches ? `${words.numberWord(searches)} ${words.plural(searches, 'search', 'searches')}` : null, bargains ? `${words.numberWord(bargains)} ${words.plural(bargains, 'negotiation')}` : null, compares ? `${words.numberWord(compares)} ${words.plural(compares, 'comparison')}` : null, again ? `${words.numberWord(again)} ${words.plural(again, 'that repeats', 'that repeat')}` : null].filter(Boolean);
   const cards = said.length ? [{
     tone: 'plain', title: `${words.listed([said[0], ...said.slice(1).map(words.lower)])} will pause`,
-    line: `No new ${negotiating ? 'offers or suggestions' : 'suggestions'} from ${coming.length === 1 ? 'it' : 'them'}.${negotiating ? ' Offers already sent stay until they run out.' : ''}${others ? ' Other standing tasks will pause too.' : ''}`, link: null,
+    line: `No new ${negotiating ? 'offers or suggestions' : 'suggestions'} from ${all.length === 1 ? 'it' : 'them'}.${negotiating ? ' Offers already sent stay until they run out.' : ''}${others ? ' Other standing tasks will pause too.' : ''}`, link: null,
   }] : [{ tone: 'plain', title: 'Everything Pantopus does by itself will pause', line: 'Weekly and repeating plans, pickup reminders, check-backs and plan alerts stop.', link: null }];
   return { title: 'Pause automatic work?', cards, note: `Briefings stay on.${said.length ? ' Review deal permissions before restarting.' : ''}`, yes: 'Pause all now', no: 'Keep running' };
 }
