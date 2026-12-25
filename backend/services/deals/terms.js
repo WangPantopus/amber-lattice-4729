@@ -188,6 +188,15 @@ function mustText(items) {
 }
 
 const PRIORITY_WORDS = { best_value: 'Best value', lowest_cost: 'Lowest cost', soonest: 'Soonest' };
+/** The goal in one line, as a person would say it: "Saturday between 9 AM and noon, including haul-away and disposal." */
+function goalLine(gig, terms, now) {
+  const { from, to } = words.taskTimes(gig, terms.zone);
+  const wanted = scope.asked(gig).filter((item) => terms.must_all || (terms.must || []).includes(item.key));
+  const when = !from ? null : `${words.longDay(from, now)} ${to ? `between ${words.hour(from)} and ${words.hour(to)}` : `at ${words.hour(from)}`}`;
+  const what = wanted.length ? `including ${words.listed(scope.notable(wanted).map((item) => item.bring || item.noun))}` : null;
+  return when || what ? `${words.capital([when, what].filter(Boolean).join(', '))}.` : null;
+}
+
 function posterWords(gig, terms, now) {
   const asked = scope.asked(gig).filter((item) => terms.must_all || (terms.must || []).includes(item.key));
   const until = words.at(terms.until, terms.zone);
@@ -203,10 +212,10 @@ function posterWords(gig, terms, now) {
       allowed: ['Compare bids', `Make each helper up to two offers for discussion, starting at ${terms.target_cents ? words.dollars(terms.target_cents) : 'what you aim for'}`, ...(terms.questions?.length ? [`Ask helpers about ${questionWords(terms.questions)}`] : []), 'Say yes to terms inside your limit, for discussion'],
       never: ['Hire or pay anyone', 'Share your limit or your address', 'Write anything but these offers and questions'],
       others_see: 'Helpers see the task, the time window and any offer I send, marked as from Pantopus for you. Nobody sees your limit or your last offer before it’s made.',
-      sentence: 'Pantopus compares the bids and negotiates for you, inside your limit.',
+      sentence: goalLine(gig, terms, now) || 'Pantopus compares the bids and negotiates for you, inside your limit.',
     } : {
       allowed: scope.offerWord(gig) === 'bid' ? ['Compare bids', 'Draft replies for you to send'] : ['Compare the people who say yes'], never: ['Hire or pay anyone', 'Write to anyone'],
-      others_see: 'Helpers see the task and the time window.', sentence: `Pantopus compares the ${scope.offerWord(gig)}s on this task for you.`,
+      others_see: 'Helpers see the task and the time window.', sentence: goalLine(gig, terms, now) || `Pantopus compares the ${scope.offerWord(gig)}s on this task for you.`,
     }),
     ends_line: `Ends ${words.shortWhen(until, now)}.`,
   };
