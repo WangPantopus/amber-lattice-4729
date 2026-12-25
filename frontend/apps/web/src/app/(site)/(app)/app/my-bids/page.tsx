@@ -104,12 +104,12 @@ export default function MyBidsPage() {
     }
   };
 
-  const handleAcceptCounter = async (gigId: string, bidId: string) => {
+  const handleAcceptCounter = async (gigId: string, bidId: string, also: { key: string; label: string }[] = []) => {
     if (!session.isCurrent()) return;
-    const yes = await confirmStore.open({ title: 'Accept this counter-offer?', description: 'Your bid amount will be updated to match the counter-offer.', confirmLabel: 'Accept', variant: 'primary' });
+    const yes = await confirmStore.open({ title: 'Accept this counter-offer?', description: also.length ? `Your bid amount will be updated, and you also agree to: ${also.map((item) => item.label).join(' · ')}.` : 'Your bid amount will be updated to match the counter-offer.', confirmLabel: 'Accept', variant: 'primary' });
     if (!yes || !session.isCurrent()) return;
     try {
-      await api.gigs.acceptCounter(gigId, bidId);
+      await (also.length ? api.gigs.acceptCounter(gigId, bidId, also.map((item) => item.key)) : api.gigs.acceptCounter(gigId, bidId));
       loadBids();
     } catch (err: unknown) {
       if (session.isCurrent()) toast.error(err instanceof Error ? err.message : 'Failed to accept counter-offer');
@@ -250,7 +250,7 @@ export default function MyBidsPage() {
               bid={bid}
               onViewGig={() => handleViewGig(bid.gig_id || bid.gig?.id)}
               onWithdraw={() => openWithdrawModal(bid.gig_id || bid.gig?.id, bid.id)}
-              onAcceptCounter={() => handleAcceptCounter(bid.gig_id || bid.gig?.id, bid.id)}
+              onAcceptCounter={() => handleAcceptCounter(bid.gig_id || bid.gig?.id, bid.id, (bid as unknown as Pick<api.deals.ScopedBid, 'counter_include'>).counter_include)}
               onDeclineCounter={() => handleDeclineCounter(bid.gig_id || bid.gig?.id, bid.id)}
               onStartWork={() => handleStartWork(bid)}
               onMarkCompleted={() => handleMarkCompleted(bid.gig_id || bid.gig?.id, bid.user_id)}
@@ -449,6 +449,8 @@ function BidCard({
   const gig = bid.gig || {};
   const gigTitle = gig.title || bid.gig_title || 'Untitled Gig';
   const gigStatus = gig.status || '';
+  // What a counter also asks for, and whether the task changed since (`gig_scope`): missing on a bid without a list.
+  const scoped = bid as unknown as Pick<api.deals.ScopedBid, 'counter_include' | 'scope_outdated'>;
 
   return (
     <div className="bg-app-surface rounded-xl border border-app-border p-6 hover:shadow-md transition shadow-sm">
@@ -500,6 +502,13 @@ function BidCard({
         </div>
       )}
 
+      {scoped.scope_outdated && ['pending', 'countered'].includes(bid.status) ? (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3" data-testid="myBids.outdated">
+          <p className="text-sm font-semibold text-app-warning">The task changed. Check your bid.</p>
+          <button type="button" onClick={onViewGig} className="min-h-[44px] rounded-lg px-3 text-sm font-semibold text-primary-600 hover:underline">Check it</button>
+        </div>
+      ) : null}
+
       {bid.status === 'countered' && bid.counter_status === 'pending' && (
         <div className="bg-purple-50 border border-purple-200 rounded-lg p-4 mb-3">
           <div className="flex items-start gap-3">
@@ -513,6 +522,7 @@ function BidCard({
               {bid.counter_message && (
                 <p className="text-sm text-purple-700 italic mb-3">&ldquo;{bid.counter_message}&rdquo;</p>
               )}
+              {scoped.counter_include?.length ? <p className="text-sm text-purple-800 mb-3">They also ask you to: <span className="font-medium">{scoped.counter_include.map((item) => item.label).join(' · ')}</span></p> : null}
               <div className="flex gap-2">
                 <button
                   onClick={onAcceptCounter}
