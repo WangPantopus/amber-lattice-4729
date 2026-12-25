@@ -31,6 +31,8 @@ public struct NewMessageView: View {
     @State private var mayStartGroup = false
     @State private var isStartingGroup = false
     @State private var newGroup = NewGroupViewModel()
+    /// A search for "group chat" opened this: New group opens over it, for those who may start one.
+    @MainActor static var groupAsked = false
     /// The group just started; it opens once the sheet it was started in has gone.
     @State private var startedGroup: GroupChatRoomResponse.Room?
 
@@ -67,7 +69,12 @@ public struct NewMessageView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .mailClosesOnEscape(cancelTitle) { viewModel.tapCancel() }
         .task { await viewModel.load() }
-        .task { if startsGroups { mayStartGroup = await GroupPeople.mayStart() } }
+        .task {
+            guard startsGroups else { return }
+            mayStartGroup = await GroupPeople.mayStart()
+            if mayStartGroup, Self.groupAsked { isStartingGroup = true }
+            Self.groupAsked = false
+        }
         .sheet(isPresented: $isStartingGroup, onDismiss: openStartedGroup) {
             NewGroupView(viewModel: newGroup, inviteItems: inviteItems) {
                 isStartingGroup = false

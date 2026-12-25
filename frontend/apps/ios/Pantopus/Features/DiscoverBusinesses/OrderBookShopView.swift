@@ -27,12 +27,15 @@ struct OrderBookShopActions {
     let addHome: @MainActor () -> Void
     /// A card to send ("birthday card"), or with no kind all of them.
     let openCard: @MainActor (CardSheetList.Kind?, CardGoing) -> Void
+    /// A screen of Pantopus the words ask for ("my receipts").
+    let goTo: @MainActor (GoToPlace) -> Void
 }
 
 struct OrderBookShopView: View {
     let actions: OrderBookShopActions
     @State var model = OrderBookShopModel()
     @State private var asking = false
+    @State private var goTo = GoToFinder()
     /// The room the page scrolls in.
     @State private var room = CGSize.zero
     /// The result open beside the others, on a big screen.
@@ -61,7 +64,10 @@ struct OrderBookShopView: View {
             _ = await (shortcuts, first)
         }
         .onChange(of: model.intent) { _, _ in Task { await model.search() } }
-        .onChange(of: model.query) { _, _ in model.scheduleSearch() }
+        .onChange(of: model.query) { _, words in
+            model.scheduleSearch()
+            goTo.find(words)
+        }
         .sheet(isPresented: $asking) {
             DispatchNeedSheet(homeId: HomesStoreReads.requestHomeId) { asking = false }
         }
@@ -88,6 +94,7 @@ struct OrderBookShopView: View {
                 searchBox.modifier(OrderBookShopLine()).id(Self.boxMark)
                 chips
                 card.modifier(OrderBookShopLine())
+                goToRows.modifier(OrderBookShopLine())
                 shortcuts
                 if model.intent == .quote, DispatchFlags.shared.isOn {
                     dispatchCard.modifier(OrderBookShopLine())
@@ -388,6 +395,18 @@ struct OrderBookShopLine: ViewModifier {
 }
 
 private extension OrderBookShopView {
+    /// The screens of ours they ask for; this one is open already.
+    @ViewBuilder var goToRows: some View {
+        let places = goTo.places.filter { $0.key != "shop" }
+        // Nothing at all while there are none: an empty row would keep its gap.
+        if !places.isEmpty {
+            GoToRows(places: places) { place in
+                fieldFocused = false
+                actions.goTo(place)
+            }
+        }
+    }
+
     /// The card the words ask for ("birthday card for my sister"), matched on this phone, over what the shops have.
     @ViewBuilder var card: some View {
         if let answer = CardSearchAnswer.Answer(model.query, in: HolidayCardDoors.shared.sheet) {

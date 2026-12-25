@@ -98,7 +98,8 @@ private extension HubRoute {
     var asItsRowOpens: HubRoute {
         switch self {
         case .activityHub, .customerHub, .myOrders, .rewards: .activityHub(segment: nil)
-        case .receivedInvoices: .wallet
+        case .receivedInvoices, .walletAt: .wallet
+        case .settingsAt: .menu
         case .businessMapAt: .businessMap
         case .universalSearchFor: .universalSearch
         default: self
