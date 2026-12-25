@@ -18,11 +18,23 @@ export default function PlaceQuestion({ ideas, typed, onType, headingId, bare = 
   const line = question.message?.line ?? null;
   const note = bare ? null : question.message?.note ?? null;
   const trouble = busy && ideas.slow ? <Looking onStop={ideas.stop} /> : ideas.trouble && !busy ? <TroubleLine trouble={ideas.trouble} /> : null;
-  if (question.state === 'which') {
-    return <WhichPlace headingId={headingId} title={title} line={line} note={note} places={question.places} busy={busy} trouble={trouble} onPick={(id) => ideas.lookIn({ kind: 'picked', id })} />;
-  }
   const named = (kind: string) => question.actions.find((action) => action.kind === kind)?.label;
   const type = named('type_place') ?? null;
+  if (question.state === 'which') {
+    // Back to the field, with what they typed still in it.
+    const typeAgain = () => {
+      ideas.askWhere();
+      onType(typed ?? '');
+      // They asked to type: the keyboard is in the field, after what is there, not on the new question's name.
+      setTimeout(() => {
+        // In this card: another one can have its own question open.
+        const field = document.getElementById(headingId ?? '')?.closest('[data-testid="whereAreYou"]')?.querySelector('input');
+        field?.focus();
+        field?.setSelectionRange(field.value.length, field.value.length);
+      }, 60);
+    };
+    return <WhichPlace headingId={headingId} title={title} line={line} note={note} places={question.places} under={question.places_line} type={type === null ? null : { label: type, onPress: typeAgain }} busy={busy} trouble={trouble} onPick={(id) => ideas.lookIn({ kind: 'picked', id })} />;
+  }
   return (
     <WhereAreYou headingId={headingId} title={title} line={line} note={note} use={named('use_location') ?? 'Use my location'} type={type} field={WORDS.field}
       deniedWords={type === null ? WORDS.deniedFriends : WORDS.denied} finding={ideas.locating} denied={ideas.denied} busy={busy} typed={typed} onType={(words) => { ideas.typing(); onType(words); }}
