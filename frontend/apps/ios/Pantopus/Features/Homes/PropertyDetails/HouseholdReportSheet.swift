@@ -67,6 +67,7 @@ struct HouseholdReportSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                        .disabled(sending)
                         .accessibilityIdentifier("household_report_cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -77,7 +78,7 @@ struct HouseholdReportSheet: View {
             }
         }
         .sendsOnCommandReturn("Send", enabled: true, isSending: sending) { Task { await send() } }
-        .keepsTypedWords(sending || !note.isEmpty)
+        .keepsTypedWords(!note.isEmpty, isBusy: sending)
         .closesOnEscape("Cancel", enabled: !sending && note.isEmpty) { dismiss() }
     }
 

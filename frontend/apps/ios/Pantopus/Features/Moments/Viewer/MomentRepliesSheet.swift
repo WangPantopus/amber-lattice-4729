@@ -34,6 +34,7 @@ final class MomentRepliesModel {
     }
 
     private(set) var sending = false
+    private(set) var isReporting = false
 
     init(
         momentId: String,
@@ -102,6 +103,9 @@ final class MomentRepliesModel {
     }
 
     func report(_ reply: MomentReplyDTO, reason: String) async {
+        guard !isReporting else { return }
+        isReporting = true
+        defer { isReporting = false }
         error = nil
         do {
             try await MomentsAPI.send(TogetherEndpoints.reportReply(momentId: momentId, replyId: reply.id, reason: reason))
@@ -162,7 +166,9 @@ struct MomentRepliesSheet: View {
             if isBig { UnsentReplies.shared.typed(in: model) }
         }
         // On a phone a half-typed reply goes with the sheet; on a big screen it waits (`UnsentReplies`).
-        .mailClosesOnEscape(dropsWords: !WideLayout.isBigScreen && !model.draft.isEmpty) { dismiss() }
+        .mailClosesOnEscape(dropsWords: model.isReporting || !WideLayout.isBigScreen && !model.draft.isEmpty) { dismiss() }
+        // A report on its way keeps the replies: only they say when that failed.
+        .interactiveDismissDisabled(model.isReporting)
         .accessibilityIdentifier("moments.replies")
     }
 
@@ -200,6 +206,7 @@ struct MomentRepliesSheet: View {
                     .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
+            .disabled(model.isReporting)
             .accessibilityLabel("Close replies")
             .accessibilityIdentifier("moments.replies.close")
         }
