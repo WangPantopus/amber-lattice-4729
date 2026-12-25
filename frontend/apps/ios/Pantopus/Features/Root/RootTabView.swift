@@ -535,7 +535,7 @@ public struct RootTabView: View {
             .background {
                 if signedInUserID != nil, !AppLockManager.shared.isLocked,
                    !showProfile, pendingInviteToken == nil {
-                    BriefingNoticeView(mayShow: briefingNoticeMayShow).id(signedInUserID)
+                    BriefingNoticeView(mayShow: briefingNoticeMayShow, tab: model.selected).id(signedInUserID)
                 }
             }
             .task {
