@@ -15,7 +15,7 @@ const logger = require('../../utils/logger');
 const { isUuid, clip } = require('../ai/assistantKit');
 const pauses = require('../ai/pauses');
 const { hasPermission } = require('../../utils/businessPermissions');
-const { DealError, dealsOn, itemDealsOn, OFF } = require('./switches');
+const { DealError, dealsOn, itemDealsOn, privateOn, OFF } = require('./switches');
 const store = require('./store');
 const terms = require('./terms');
 const words = require('./words');
@@ -43,7 +43,8 @@ const schemaFor = (role, live) => (live ? SCHEMAS[role].keys(LEARNS[role]) : SCH
 /** Whether this person has the switches for this side. */
 const roleOn = (user, role) => (isItem(role) ? itemDealsOn(user) : dealsOn(user));
 /** The one thing a poster's or a seller's deal is about; a search has none. */
-const subjectOf = (config) => config.gig_id || config.listing_id || null;
+const subjectOf = (config) => config.gig_id || config.listing_id || config.private_id || null;
+const typeOf = (config) => (config.gig_id ? 'gig' : config.private_id ? 'private' : 'listing');
 
 const CARD = 'deal_save';
 const CARD_MS = 30 * 60 * 1000;
@@ -158,8 +159,8 @@ async function preview(user, { role, subject = null, terms: raw = {}, repeat = n
     if (!row || row.config.role !== role) throw notFound();
     if (revision != null && row.revision !== revision) throw changed();
   } else if (role === 'poster') row = await store.forGig(user.id, subject?.id);
-  else if (role === 'seller') row = await store.forListing(user.id, subject?.id);
-  const read = await understood(user, { role, subject: ['poster', 'seller'].includes(role) ? { id: (row && subjectOf(row.config)) || subject?.id } : null, given, raw, live }, now);
+  else if (role === 'seller') row = await (subject?.type === 'private' ? store.forPrivate : store.forListing)(user.id, subject?.id);
+  const read = await understood(user, { role, subject: ['poster', 'seller'].includes(role) ? { id: (row && subjectOf(row.config)) || subject?.id, type: row ? typeOf(row.config) : subject?.type } : null, given, raw, live }, now);
   if (!row) await roomFor(user.id, read.terms);
   await oneVoice(user.id, read.terms);
   const next = row ? row.revision + 1 : 1;
@@ -173,6 +174,8 @@ async function preview(user, { role, subject = null, terms: raw = {}, repeat = n
     terms: read.terms, summary: read.summary, allowed: read.allowed, never: read.never, others_see: read.others_see, ends_line: read.ends_line, problems: read.problems,
     levels: read.levels, ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(read.gig ? { typical: await typicalFor(read.gig) } : {}),
     ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents } : {}), ...(read.automatic ? { automatic: read.automatic } : {}), ...(await beside(user, read, live, now, { kind: read.listing?.item_facts?.kind })),
+    // Only for someone with private matches: that this looks there too, and what happens to a heads-up it was given.
+    ...(read.private?.line ? { private_line: read.private.line } : {}), ...(read.private?.linked_line ? { linked_line: read.private.linked_line } : {}),
   };
 }
 
@@ -183,7 +186,7 @@ async function preview(user, { role, subject = null, terms: raw = {}, repeat = n
 async function beside(user, read, live, now, { kind = null } = {}) {
   if (!live) return {};
   const { role } = read.terms;
-  const wanted = { buyer: (one) => one.key === 'item_way' && read.terms.handoff === 'either' && !read.terms.prefer && one.scope === sizeOf(read.terms.kind), helper: (one) => one.key === 'job_kind' && !read.terms.categories.includes(one.value), poster: (one) => one.key === 'task_time' && !read.terms.prefer_time, seller: (one) => one.key === 'sale_loading' && !read.terms.loading && sizeOf(kind) === 'large' }[role];
+  const wanted = { buyer: (one) => one.key === 'item_way' && read.terms.handoff === 'either' && !read.terms.prefer && one.scope === sizeOf(read.terms.kind), helper: (one) => one.key === 'job_kind' && !read.terms.categories.includes(one.value), poster: (one) => one.key === 'task_time' && !read.terms.prefer_time, seller: (one) => one.key === 'sale_loading' && !('private_id' in read.terms) && !read.terms.loading && sizeOf(kind) === 'large' }[role];
   const uses = learn().use.said(read.terms, live);
   try {
     return { uses, suggestion: await learn().suggestionFor(user, wanted, words.at(now, read.terms.zone), read.terms.zone) };
@@ -301,12 +304,26 @@ const nextRun = (now) => new Date(now.getTime() + FIRST_RUN_MS).toISOString();
 async function foundNow(user, config, now) {
   if (!['helper', 'buyer'].includes(config.role)) return {};
   try {
-    if (config.role === 'buyer') return { found: (await require('./items/find').matchesFor({ user_id: user.id, config, created_at: now.toISOString() }, { now: now.getTime() })).fits.length };
+    if (config.role === 'buyer') {
+      const find = require('./items/find');
+      const read = await find.matchesFor({ user_id: user.id, config, created_at: now.toISOString() }, { now: now.getTime(), strict: false });
+      return { found: find.together(read, config).length, found_private: read.private?.fits.length || null };
+    }
     return { found: (await work.matchesFor({ user_id: user.id, config }, { now: now.getTime() })).fits.length };
   } catch (err) {
     logger.warn('deals.first_count_failed', { userId: user.id, error: err.message });
     return {};
   }
+}
+
+/**
+ * What a new goal shouldn't take for its own: private things this person had agreed on before (items/private/find.js). An edit keeps the first answer,
+ * and the private agreement the goal rests on.
+ */
+async function beforeOf(user, config, row) {
+  if (config.role !== 'buyer') return {};
+  const before = row ? row.config.before : await require('./items/private/find').agreedBefore(user);
+  return { ...(before ? { before } : {}), ...(row?.config.agreed_in ? { agreed: row.config.agreed, agreed_in: row.config.agreed_in } : {}) };
 }
 
 async function confirm(user, card, now = new Date()) {
@@ -324,7 +341,7 @@ async function confirm(user, card, now = new Date()) {
   if (await pauses.isPaused(user.id)) throw new DealError(409, 'PAUSED_ALL', 'Everything is paused. Resume first, then start this again.');
   // The task or the home may have changed since the preview.
   const live = await learn().use.liveFor(user);
-  const again = await understood(user, { role: deal.terms.role, subject: { id: subjectOf(deal.terms) }, given: isItem(deal.terms.role) ? schemaFor(deal.terms.role, live).validate(deal.terms, { stripUnknown: true }).value : deal.terms, raw: deal.terms, live }, now);
+  const again = await understood(user, { role: deal.terms.role, subject: { id: subjectOf(deal.terms), type: typeOf(deal.terms) }, given: isItem(deal.terms.role) ? schemaFor(deal.terms.role, live).validate(deal.terms, { stripUnknown: true }).value : deal.terms, raw: deal.terms, live }, now);
   if (again.problems.length) throw new DealError(409, 'TERMS_CHANGED', again.problems[0].line);
   // Forgotten, changed or put aside since, or the switch went off: what was read isn't what it would do.
   if ((deal.terms.learned || []).length !== (again.terms.learned || []).length) throw new DealError(409, 'TERMS_CHANGED', 'What I remember changed. Read the instructions once more.');
@@ -336,7 +353,7 @@ async function confirm(user, card, now = new Date()) {
   // For this instruction alone: whatever copies its terms to another one, a search that repeats for instance, takes no permission along.
   const auto = deal.terms.role === 'helper' && deal.terms.auto ? { auto: { ...deal.terms.auto, rule_id: targetId, given_at: now.toISOString() } } : {};
   const fields = {
-    summary: deal.summary, config: { ...deal.terms, ...auto, ...await foundNow(user, deal.terms, now), ...(row?.config.auto_passed ? { auto_passed: row.config.auto_passed } : {}), card_id: cardId }, home_id: deal.home_id, enabled: true, paused_reason: null, ends_at: deal.ends_at, next_run_at: nextRun(now), updated_at: now.toISOString(),
+    summary: deal.summary, config: { ...deal.terms, ...auto, ...await foundNow(user, deal.terms, now), ...await beforeOf(user, deal.terms, row), ...(row?.config.auto_passed ? { auto_passed: row.config.auto_passed } : {}), card_id: cardId }, home_id: deal.home_id, enabled: true, paused_reason: null, ends_at: deal.ends_at, next_run_at: nextRun(now), updated_at: now.toISOString(),
   };
   let saved;
   if (deal.rule_id) {
@@ -407,7 +424,7 @@ async function historyOf(row, now) {
 
 
 /** GET /api/ai/deals/:id */
-async function page(user, id, at = new Date()) {
+async function page(user, id, at = new Date(), { all = false } = {}) {
   const repeating = await repeats().find(user.id, id);
   if (repeating) {
     if (!(await learn().use.liveFor(user))) throw OFF.learning();
@@ -416,7 +433,9 @@ async function page(user, id, at = new Date()) {
   const row = await store.find(user.id, id);
   if (!row) throw notFound();
   if (!(await roleOn(user, row.config.role))) throw OFF.deals();
-  if (isItem(row.config.role)) return board().page(user, row, { at, history: await historyOf(row, words.at(at, row.config.zone)) });
+  // One about a private match goes with that switch, and is there again with it.
+  if (row.config.private_id && !(await privateOn(user))) throw OFF.deals();
+  if (isItem(row.config.role)) return board().page(user, row, { at, all, history: await historyOf(row, words.at(at, row.config.zone)) });
   const rows = require('./rows');
   const config = row.config;
   const now = words.at(at, config.zone);

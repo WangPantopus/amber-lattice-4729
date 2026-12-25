@@ -133,6 +133,8 @@ public struct HelperTerms: Codable, Sendable, Hashable {
     public var until: String?
     /// The clock at their home, as the server says it.
     public private(set) var zone: String?
+    /// "assist", or what a later version set up.
+    public private(set) var level: String?
     var rest = DealTermsRest()
 
     public init() {
@@ -147,7 +149,7 @@ public struct HelperTerms: Codable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case categories, windows, until, zone
+        case categories, windows, until, zone, level
         case radiusMiles = "radius_miles"
         case minNetCentsPerHour = "min_net_cents_per_hour"
         case tripMinutes = "trip_minutes"
@@ -167,12 +169,14 @@ public struct HelperTerms: Codable, Sendable, Hashable {
         bufferMinutes = try container.decodeIfPresent(Int.self, forKey: .bufferMinutes) ?? first.bufferMinutes
         until = try container.decodeIfPresent(String.self, forKey: .until)
         zone = try container.decodeIfPresent(String.self, forKey: .zone)
+        level = try container.decodeIfPresent(String.self, forKey: .level)
         rest = try DealTermsRest(from: decoder, without: CodingKeys.allCases.map(\.rawValue))
     }
 
     public func encode(to encoder: any Encoder) throws {
         try rest.encode(to: encoder)
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(level, forKey: .level)
         try container.encode(categories, forKey: .categories)
         try container.encode(radiusMiles, forKey: .radiusMiles)
         try container.encode(windows, forKey: .windows)
@@ -184,11 +188,66 @@ public struct HelperTerms: Codable, Sendable, Hashable {
     }
 }
 
+/// The task in the composer, as far as it says what instructions for it would mean.
+public struct DealTaskDraft: Encodable, Sendable, Equatable {
+    public struct Point: Encodable, Sendable, Equatable {
+        let latitude: Double
+        let longitude: Double
+    }
+
+    let title: String?
+    let category: String
+    let requirements: [GigRequirementChoice]?
+    let estimatedDuration: Double?
+    let scheduleType: String?
+    let scheduledStart: String?
+    let timeWindowEnd: String?
+    let engagementMode: String?
+    let payType: String?
+    let price: Double?
+    let location: Point?
+
+    private enum CodingKeys: String, CodingKey {
+        case title, category, requirements, price, location
+        case estimatedDuration = "estimated_duration"
+        case scheduleType = "schedule_type"
+        case scheduledStart = "scheduled_start"
+        case timeWindowEnd = "time_window_end"
+        case engagementMode = "engagement_mode"
+        case payType = "pay_type"
+    }
+}
+
 /// `POST /api/ai/deals/preview`. It writes no permission.
 public struct DealPreviewBody<Terms: Encodable & Sendable>: Encodable, Sendable {
     public struct Subject: Encodable, Sendable {
-        public let type: String
-        public let id: String
+        private let type: String
+        private let id: String?
+        private let draft: DealTaskDraft?
+
+        public init(type: String, id: String) {
+            self.type = type
+            self.id = id
+            draft = nil
+        }
+
+        /// A task that isn't posted: nothing of it is stored, and nothing can be turned on.
+        public init(draft: DealTaskDraft) {
+            type = "draft"
+            id = nil
+            self.draft = draft
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case type, id
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            try draft?.encode(to: encoder)
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(type, forKey: .type)
+            try container.encodeIfPresent(id, forKey: .id)
+        }
     }
 
     public let role: String
@@ -349,6 +408,15 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
     /// read back or changed as if it were one of these two.
     public var isKnown: Bool {
         isHelpers || role == "poster"
+    }
+
+    /// "Negotiate for me" is set up elsewhere: its rows aren't on this version's sheets, so it is read here, not changed.
+    public var isEditable: Bool {
+        switch terms {
+        case let .poster(terms): terms.level == "assist"
+        case let .helper(terms): (terms.level ?? "assist") == "assist"
+        default: false
+        }
     }
 
     private static let always: [AITakenCareRowDTO.Control.Kind] = [.dealPause, .dealEnd, .deleteRule]

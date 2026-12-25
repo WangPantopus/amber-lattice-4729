@@ -100,7 +100,7 @@ struct GigCompareEntry: View {
                 identifier: "gigDetail.compareBids"
             ) { pages.comparing = GigComparing() }
             if let page, DealAgentFlags.shared.isOn {
-                LetPantopusCard(page: page, identifier: "gigDetail.letPantopus") {
+                LetPantopusCard(page: page, isOffers: viewModel.priceStyle == .setPrice, identifier: "gigDetail.letPantopus") {
                     instructing = LetPantopusModel(gigId: viewModel.gigId, ruleId: page.liveDeal?.id)
                 }
             }

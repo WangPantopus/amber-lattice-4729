@@ -135,6 +135,36 @@ extension GigComposeViewModel {
         DealAgentFlags.shared.isOn && priceStyle != .needNow
     }
 
+    /// The task as it would be posted (`GigMagicPostBuilder`), for what the server says of its instructions.
+    var taskDraft: DealTaskDraft? {
+        guard let category = form.category else { return nil }
+        let job = priceJob
+        let title = form.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return DealTaskDraft(
+            title: title.isEmpty ? nil : title,
+            category: category.backendLabel,
+            requirements: requirements,
+            estimatedDuration: form.pricing.length?.hours,
+            scheduleType: form.scheduleType?.wireValue,
+            scheduledStart: starts.map(DealTimes.iso),
+            timeWindowEnd: windowEnd.map(DealTimes.iso) ?? form.deadlineISO,
+            engagementMode: priceStyle.engagementMode,
+            payType: priceStyle.payType,
+            price: priceStyle.hasPostersPrice ? form.pricing.amount : nil,
+            location: job.latitude.flatMap { latitude in job.longitude.map { DealTaskDraft.Point(latitude: latitude, longitude: $0) } }
+        )
+    }
+
+    /// When comparing would end, on the clock at the task, for "Only you see this".
+    func readInstructionTime() async {
+        guard canHandle, let terms = form.instructions, let task = taskDraft,
+              let seen = try? await LetPantopusModel.preview(terms, of: task, api: api) else { return }
+        instructionTime = InstructionTime(
+            until: DealTimes.date(seen.terms.until),
+            zone: seen.terms.zone.flatMap(TimeZone.init(identifier:)) ?? .current
+        )
+    }
+
     func openInstructions() {
         let items = includes.items
         let asked: [LetPantopusModel.Requirement] = requirements.filter { $0.by == .helper }.compactMap { choice in
@@ -143,7 +173,7 @@ extension GigComposeViewModel {
             }
         }
         instructing = LetPantopusModel(
-            draft: form.instructions, requirements: asked, starts: starts, closes: nil, isOffers: priceStyle == .setPrice
+            draft: form.instructions, requirements: asked, starts: starts, closes: nil, isOffers: priceStyle == .setPrice, task: taskDraft
         )
     }
 
@@ -161,12 +191,15 @@ extension GigComposeViewModel {
                 GigRequirementWords.Item(label: $0.label, short: $0.short, isCore: $0.core == true)
             }
         }
-        let until = DealTimes.date(terms.until) ?? LetPantopusModel.usual(starts: starts, closes: nil, now: Date())
+        let zone = instructionTime?.zone ?? .current
+        let until = DealTimes.date(terms.until) ?? instructionTime?.until
+            ?? LetPantopusModel.usual(starts: starts, closes: nil, now: Date())
+        let moment = [DealTimes.moment(until, zone: zone), DealTimes.name(of: zone, at: until)].compactMap(\.self).joined(separator: " ")
         var rows = [DealRowDTO(label: "Total limit, with fees", value: terms.limitCents.map(DealMoney.text(cents:)) ?? "None")]
         if !asked.isEmpty {
             rows.append(DealRowDTO(label: "Must include", value: GigRequirementWords.line(chosen: must, of: asked.count)))
         }
-        rows.append(DealRowDTO(label: "Compare until", value: DealTimes.moment(until)))
+        rows.append(DealRowDTO(label: "Compare until", value: moment))
         return rows
     }
 
@@ -175,6 +208,12 @@ extension GigComposeViewModel {
         guard canHandle, let terms = form.instructions, let gigId = createdGigId else { return }
         await instructionSaver.save(terms, gigId: gigId)
     }
+}
+
+/// A moment on the clock at the task.
+struct InstructionTime: Equatable {
+    let until: Date?
+    let zone: TimeZone
 }
 
 /// Turns a draft's instructions on after its task was posted, and says whether that worked.

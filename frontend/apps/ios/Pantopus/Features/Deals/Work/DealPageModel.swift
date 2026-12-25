@@ -102,6 +102,8 @@ final class DealReviewModel: Identifiable {
     }
 
     let dealId: String
+    /// Only to be read: nothing starts from here.
+    let onlyLooks: Bool
     /// The deal as it is now; read first where only its id was known.
     private(set) var page: DealPageResponse?
     private(set) var stage = Stage.reading
@@ -121,14 +123,16 @@ final class DealReviewModel: Identifiable {
         ObjectIdentifier(self)
     }
 
-    init(page: DealPageResponse, api: APIClient = .shared) {
+    init(page: DealPageResponse, onlyLooks: Bool = false, api: APIClient = .shared) {
         dealId = page.id
+        self.onlyLooks = onlyLooks
         self.page = page
         self.api = api
     }
 
     init(dealId: String, api: APIClient = .shared) {
         self.dealId = dealId
+        onlyLooks = false
         self.api = api
     }
 

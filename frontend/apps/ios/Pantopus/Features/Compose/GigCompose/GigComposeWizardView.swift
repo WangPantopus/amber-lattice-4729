@@ -29,7 +29,8 @@ struct ForgetsUnfinishedTask: ViewModifier {
                 if storedFormOwner != user.id { forget() }
             case .signedOut:
                 // A session the server ended leaves it for the same person; so does a start without a connection.
-                if case .signedIn = previous, auth.sessionEndReason == nil { forget() }
+                let isOver = auth.sessionEndReason == nil || auth.sessionEndReason == .accountDeletionUnconfirmed
+                if case .signedIn = previous, isOver { forget() }
             case .unknown, .resumable:
                 break
             }
@@ -55,6 +56,8 @@ public struct GigComposeWizardView: View {
     @SceneStorage("composeGigWizardFormOwner") private var storedFormOwner: String = ""
     /// The saved draft it goes on with.
     @SceneStorage("composeGigWizardFormDraft") private var storedFormDraft: String = ""
+    /// Under which its private instructions are kept (`UnfinishedInstructions`).
+    @SceneStorage("composeGigWizardFormKey") private var storedFormKey: String = ""
     @State private var hasRestored = false
     @Environment(\.dismiss) private var dismiss
 
@@ -196,7 +199,8 @@ public struct GigComposeWizardView: View {
         if storedFormOwner != ScreenStore.accountKey {
             storedForm = ""
         } else if let data = storedForm.data(using: .utf8),
-                  let snapshot = try? JSONDecoder().decode(GigComposeFormState.self, from: data) {
+                  var snapshot = try? JSONDecoder().decode(GigComposeFormState.self, from: data) {
+            snapshot.instructions = UnfinishedInstructions.terms(for: storedFormKey)
             viewModel.restore(from: snapshot, draftId: storedFormDraft.isEmpty ? nil : storedFormDraft)
         }
         // Apply the route's preselected category last — `restore(from:)`
@@ -211,7 +215,11 @@ public struct GigComposeWizardView: View {
     }
 
     private func persist() {
-        guard let data = try? JSONEncoder().encode(viewModel.form),
+        var form = viewModel.form
+        if storedFormKey.isEmpty { storedFormKey = UUID().uuidString }
+        UnfinishedInstructions.keep(form.instructions, for: storedFormKey)
+        form.instructions = nil
+        guard let data = try? JSONEncoder().encode(form),
               let json = String(data: data, encoding: .utf8)
         else { return }
         storedForm = json
@@ -223,13 +231,19 @@ public struct GigComposeWizardView: View {
         guard let event else { return }
         switch event {
         case .dismiss:
-            storedForm = ""
+            forgetStored()
             dismiss()
         case let .openGigDetail(gigId):
-            storedForm = ""
+            forgetStored()
             onOpenGigDetail(gigId)
         }
         viewModel.pendingEvent = nil
+    }
+
+    private func forgetStored() {
+        storedForm = ""
+        UnfinishedInstructions.keep(nil, for: storedFormKey)
+        storedFormKey = ""
     }
 }
 
