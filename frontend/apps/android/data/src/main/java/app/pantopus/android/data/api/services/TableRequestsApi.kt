@@ -1,5 +1,6 @@
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.tables.AskTableAgainRequest
 import app.pantopus.android.data.api.models.tables.AskTableRequest
 import app.pantopus.android.data.api.models.tables.CafeAnswerRequest
 import app.pantopus.android.data.api.models.tables.CafeTableResponse
@@ -46,6 +47,13 @@ interface TableRequestsApi {
     suspend fun move(
         @Path("id") id: String,
         @Path("move") move: String,
+    ): TableRequestResponse
+
+    /** The same café for the plan's new time, and the old table goes back: both or neither. */
+    @POST("api/table-requests/{id}/ask-again")
+    suspend fun askAgain(
+        @Path("id") id: String,
+        @Body body: AskTableAgainRequest,
     ): TableRequestResponse
 
     @GET("api/businesses/{businessId}/table-requests")

@@ -287,8 +287,13 @@ private fun HomeRow(
             }
         }
     CareRow(
-        if (row.kind == "bins") PantopusIcon.Trash2 else PantopusIcon.ListChecks,
-        if (row.state == "open") CareTone.Amber else CareTone.Home,
+        if (row.ticked) PantopusIcon.Check else row.icon(),
+        // Green is a promise: only for a yes, or for what is done. Whether Sam does what is on Sam's list, nobody knows.
+        when {
+            row.ticked -> CareTone.Home
+            row.state == "open" -> CareTone.Amber
+            else -> CareTone.Muted
+        },
         row.title,
         listOfNotNull(row.day, row.who, row.askLine).filter { it.isNotBlank() }.joinToString("\n"),
         null,
@@ -419,10 +424,13 @@ private fun asksUi(
         "$label?",
         "${row.title} · ${row.day}",
         message = says,
+        messageFrom = "$name gets:".takeIf { action.kind == AwayViewModel.GIVE },
         facts =
             listOfNotNull(
                 person?.line?.let { DecisionFact(PantopusIcon.Users, it) },
-                DecisionFact(PantopusIcon.EyeOff, "$name isn't told that you're away, or why you ask"),
+                // Giving a task, the server's own line ends with it.
+                DecisionFact(PantopusIcon.EyeOff, "$name isn't told that you're away")
+                    .takeUnless { person?.line.orEmpty().contains("isn't told that you're away") },
             ),
         warning =
             when {

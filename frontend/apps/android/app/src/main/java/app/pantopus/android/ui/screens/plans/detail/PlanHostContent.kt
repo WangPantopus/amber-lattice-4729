@@ -81,6 +81,7 @@ import app.pantopus.android.ui.screens.plans.opensPlanProfile
 import app.pantopus.android.ui.screens.plans.repeat.PlanRepeatLine
 import app.pantopus.android.ui.screens.plans.repeat.PlanSeriesActions
 import app.pantopus.android.ui.screens.plans.repeat.PlanSeriesHostCard
+import app.pantopus.android.ui.screens.tables.PlanTableRow
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -132,6 +133,8 @@ internal fun ColumnScope.PlanHostBody(
     onExtrasChanged: () -> Unit = {},
     /** The holidays' board 29: "Plan the next one with the same people" on a plan that is over; null leaves it out. */
     onPlanNext: (() -> Unit)? = null,
+    /** A table's own page (`table_requests`). */
+    onOpenTable: (requestId: String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val closed = plan.planState == PlanState.CANCELLED || plan.planState == PlanState.ENDED
@@ -154,6 +157,7 @@ internal fun ColumnScope.PlanHostBody(
         // Nobody to answer, but people are waiting for a spot: the host can still see who (H10's waitlist).
         WaitlistCard(waitingCount, waiting.mapNotNull { it.user?.displayName }, onOpenRequests)
     }
+    plan.tableRow?.let { PlanTableRow(it, onOpenTable) }
     InviteCard(plan, closed, onOpen = onInvite)
     // Business track B5: the three totals, opening the guest list with money (C3).
     PlanChecksCard(plan, checks)

@@ -5139,6 +5139,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 }
                             },
                             openConnections = { navController.navigate(ChildRoutes.CONNECTIONS) },
+                            openTable = { navController.openOnce(TablePages.table(it)) },
                             openChat = { roomId, title, _ ->
                                 navController.navigate(
                                     ChildRoutes.chatConversationRoom(

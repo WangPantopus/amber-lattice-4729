@@ -41,8 +41,10 @@ data class AwayRowDto(
     val title: String = "",
     /** "Wednesday, March 10". */
     val day: String = "",
-    /** "Sam has them". */
+    /** "On Sam's list". */
     val who: String = "",
+    /** Somebody really said yes, or it is done: only then a tick. */
+    val ticked: Boolean = false,
     /** `covered`, `waiting`, `open` or `hidden`. */
     val state: String = "",
     /** "You can ask Sam from Sunday at 5:00 PM", where the button would be. */
@@ -119,6 +121,16 @@ data class AwayTapBody(
 data class AwayTodayDto(
     val title: String = "",
     val line: String = "",
+    val link: String? = null,
+    /** Something at home is open: "You're all set" isn't said, and this line stands in its place. */
+    val open: Boolean = false,
+)
+
+/** A way to the away page from Taken care of: always the same words, whether they are away or not. */
+@JsonClass(generateAdapter = true)
+data class AwayRowLinkDto(
+    val title: String = "",
+    val line: String? = null,
     val link: String? = null,
 )
 

@@ -28,6 +28,7 @@ import app.pantopus.android.ui.screens.autopilot.DecisionButton
 import app.pantopus.android.ui.screens.autopilot.DecisionCard
 import app.pantopus.android.ui.screens.autopilot.DecisionFact
 import app.pantopus.android.ui.screens.autopilot.DecisionUi
+import app.pantopus.android.ui.screens.autopilot.WarningNote
 import app.pantopus.android.ui.screens.place.today.NeedsPlanWays
 import app.pantopus.android.ui.screens.place.today.TellAsk
 import app.pantopus.android.ui.screens.place.today.restsAfterAChange
@@ -42,6 +43,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 import javax.inject.Inject
 
 const val TABLE_ID_KEY = "tableRequestId"
@@ -70,14 +72,23 @@ class TableViewModel
     constructor(
         private val tables: TableRequestsRepository,
         network: NetworkMonitor,
-        saved: SavedStateHandle,
+        private val saved: SavedStateHandle,
     ) : ViewModel() {
-        private val id = saved.get<String>(TABLE_ID_KEY).orEmpty()
+        /** Another one takes its place once the café was asked for the plan's new time. */
+        private var id = saved.get<String>(TABLE_ID_KEY).orEmpty()
+
+        /** The number of a request that may have arrived, by the table it stands in for and its time: it goes again as it was. */
+        private var again: Pair<String, String>? = null
         val online: StateFlow<Boolean> = network.isOnline
         private val _ui = MutableStateFlow(TableUi())
         val ui: StateFlow<TableUi> = _ui.asStateFlow()
         private var reading: Job? = null
         private var changedAt = 0L
+
+        init {
+            // "Let it go" was answered in the question over this page.
+            viewModelScope.launch { tables.changed.collect { if (it.id == id) show(it) } }
+        }
 
         fun justChanged(): Boolean = android.os.SystemClock.uptimeMillis() - changedAt < REST_MS
 
@@ -97,7 +108,7 @@ class TableViewModel
 
         private fun show(request: TableRequestDto) {
             val before = _ui.value.request
-            if (before != null && (before.state != request.state || before.title != request.title)) {
+            if (before != null && (before.id != request.id || before.state != request.state || before.title != request.title)) {
                 changedAt = android.os.SystemClock.uptimeMillis()
             }
             _ui.update { it.copy(request = request, now = System.currentTimeMillis()) }
@@ -110,6 +121,28 @@ class TableViewModel
             viewModelScope.launch {
                 val moved = tables.move(id, kind)
                 moved.request?.let(::show)
+                _ui.update { it.copy(busy = null, problem = moved.problem.takeUnless { moved.asks }) }
+            }
+        }
+
+        /** "Ask for noon instead": the new request takes this page over, and the old table goes back with it. */
+        fun askAgain(action: TableActionDto) {
+            val at = action.at ?: return
+            if (_ui.value.busy != null || !online.value) return
+            reading?.cancel()
+            _ui.update { it.copy(busy = action.kind, problem = null, reading = false) }
+            val which = "$id|$at"
+            val number = again?.takeIf { it.first == which }?.second ?: UUID.randomUUID().toString()
+            again = which to number
+            viewModelScope.launch {
+                val moved = tables.askAgain(id, at, number)
+                // Known either way: only a lost answer is sent again under the same number.
+                if (moved.problem != TableRequestsRepository.MAYBE_SENT) again = null
+                moved.request?.let { now ->
+                    id = now.id
+                    saved[TABLE_ID_KEY] = now.id
+                    show(now)
+                }
                 _ui.update { it.copy(busy = null, problem = moved.problem) }
             }
         }
@@ -135,6 +168,7 @@ private const val TELL = "plan_tell_open"
 private const val CHANGE = "plan_change"
 private const val ELSEWHERE = "table_elsewhere"
 private const val OPEN = "open"
+private const val ASK_AGAIN = "table_ask_again"
 
 /** What opens another page goes there; the rest is an answer to the café. */
 private fun TableRoutes.follow(
@@ -149,6 +183,7 @@ private fun TableRoutes.follow(
             onElsewhere()
         }
         OPEN -> action.link?.let(onOpenLink)
+        ASK_AGAIN -> viewModel.askAgain(action)
         else -> viewModel.press(action.kind)
     }
 }
@@ -177,7 +212,10 @@ fun TableScreen(
     ) {
         when {
             ui.isGone -> GoneWords("This request isn't here any more.")
-            request != null ->
+            request != null -> {
+                request.moved?.line?.takeIf { it.isNotBlank() }?.let {
+                    WarningNote(DecisionFact(PantopusIcon.Clock, it), Modifier.testTag("table.moved"))
+                }
                 DecisionCard(
                     tableUi(request, ui, online),
                     onButton = { button ->
@@ -190,6 +228,7 @@ fun TableScreen(
                     },
                     modifier = Modifier.testTag("table.${request.state}"),
                 )
+            }
             ui.failed ->
                 CareEmpty(
                     PantopusIcon.CloudOff,
@@ -215,6 +254,7 @@ private fun TableActionDto.isKnown(): Boolean =
         TELL, CHANGE -> planId != null
         ELSEWHERE -> true
         OPEN -> link?.let(DeepLinkRouter::canRoute) == true
+        ASK_AGAIN -> at != null
         else -> TableRequestsRepository.isMove(kind)
     }
 
@@ -249,7 +289,7 @@ private fun tableUi(
     val first = known.firstOrNull { it.style == "filled" } ?: known.firstOrNull()
 
     fun button(action: TableActionDto): DecisionButton {
-        val sends = TableRequestsRepository.isMove(action.kind)
+        val sends = action.kind == ASK_AGAIN || TableRequestsRepository.isMove(action.kind)
         val busy = ui.busy == action.kind
         return DecisionButton(
             if (busy) "Saving…" else action.label,
@@ -269,6 +309,7 @@ private fun tableUi(
             },
         warning = warning,
         primary = first?.takeIf { it.style == "filled" }?.let(::button),
+        underPrimary = request.moved?.note,
         outlined = first?.takeIf { it.style != "filled" }?.let(::button),
         quiet = known.filter { it !== first }.map(::button),
     )

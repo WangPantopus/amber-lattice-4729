@@ -14,6 +14,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.core.routing.DeepLinkRouter
+import app.pantopus.android.data.api.models.away.AwayRowLinkDto
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareButtons
@@ -155,6 +157,26 @@ fun MemoryRow(onOpen: () -> Unit) {
             null,
             onOpen,
             Modifier.testTag("takenCare.memory"),
+            plainIcon = true,
+        )
+    }
+}
+
+/** The way to what falls in the days they are away, after everything else. */
+@Composable
+internal fun GoingAwayRow(
+    row: AwayRowLinkDto,
+    onOpenLink: (String) -> Unit,
+) {
+    val link = row.link?.takeIf(DeepLinkRouter::canRoute) ?: return
+    CareCard {
+        CareRow(
+            PantopusIcon.Home,
+            CareTone.Muted,
+            row.title,
+            row.line,
+            { onOpenLink(link) },
+            Modifier.testTag("takenCare.away"),
             plainIcon = true,
         )
     }

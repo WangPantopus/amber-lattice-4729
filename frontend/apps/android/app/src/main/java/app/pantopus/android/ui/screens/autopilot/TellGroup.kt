@@ -300,9 +300,7 @@ private fun pageUi(
             listOfNotNull(
                 reach,
                 page.notReached?.let { DecisionFact(PantopusIcon.UserX, it.line) },
-                page.betterTime?.let { better ->
-                    DecisionFact(PantopusIcon.Sun, better.line, mayChange?.let { "“${it.label}” fills it in." })
-                },
+                page.betterTime?.let { DecisionFact(PantopusIcon.Sun, it.line) },
             ),
         warning = if (send == null) null else warningOf(ui, online),
         primary = send?.let { sendButton(ui, it.label, online) },

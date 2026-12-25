@@ -105,7 +105,11 @@ fun NeedsYouScreen(
                     )
                 else -> {
                     NeedsYouGroups(state, actions, online, open) { id -> open = id.takeIf { it != open } }
-                    if (state.items.isEmpty()) answer.quiet?.let { NeedsYouNow(NeedsYouNowUi.Quiet(it.title, it.line)) }
+                    if (state.items.isEmpty()) {
+                        answer.quiet?.let { NeedsYouNow(NeedsYouNowUi.Quiet(it.title, it.line)) }
+                        // While something at home is open the server says no "You're all set": the line about home stands here.
+                        state.away?.takeIf { answer.quiet == null }?.let { AtHomeLine(it, actions::openLink) }
+                    }
                     answer.elsewhere?.line?.let {
                         Text(it, fontSize = 15.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary)
                     }

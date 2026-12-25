@@ -45,7 +45,15 @@ data class OrderHelpReasonDto(
     val label: String = "",
     /** The exact words the shop reads; null for the person's own. */
     val words: String? = null,
-)
+    /** "What should it have been?": a field that may stay empty. */
+    val question: String? = null,
+    /** "It should have been:", what the shop reads before their answer. */
+    @Json(name = "answer_starts") val answerStarts: String? = null,
+) {
+    /** Exactly what the shop reads, with [own] typed into the field. */
+    fun reads(own: String): String? =
+        if (question == null || own.isBlank()) words else listOfNotNull(words, answerStarts, own.trim()).joinToString(" ")
+}
 
 @JsonClass(generateAdapter = true)
 data class OrderHelpAskDto(

@@ -216,9 +216,10 @@ class NeedsNow
                 scope.launch {
                     // Just switched on: the copy kept may be the old list's, from before.
                     val turn = feature.turns
-                    var stored = repo.needsToday(home, OPENS, force || turn != turnRead)
+                    val kept = _state.value.items.firstOrNull()?.id
+                    var stored = repo.needsToday(home, OPENS, force || turn != turnRead, kept)
                     // A token refresh at launch can set an answer aside (no data and no failure): ask once more.
-                    if (stored.data == null && stored.failure == null) stored = repo.needsToday(home, OPENS, force = true)
+                    if (stored.data == null && stored.failure == null) stored = repo.needsToday(home, OPENS, force = true, kept)
                     if (asked != account || home != homeId) return@launch
                     val data = stored.data
                     if (data != null && data.view == null) {
@@ -416,6 +417,7 @@ class NeedsNow
             var problem: String? = null
             answer(item, action, words = { problem ?: NEEDS_NOT_SAVED }, readsAgain = true) {
                 val moved = tables.move(id, action.kind)
+                // When the café was faster its question comes up by itself, over whatever is on show.
                 problem = moved.problem
                 // Another time was taken and the plan still says the old one: the table's own page offers to change it.
                 if (problem == null && moved.request?.actions.orEmpty().any { it.kind == "plan_change" }) {
@@ -472,6 +474,7 @@ class NeedsNow
                     "week" to "pantopus://week",
                     "away" to "pantopus://away",
                     "table" to "pantopus://tables/$ID",
+                    "chat" to "pantopus://chat/$ID",
                     "business_tables" to "pantopus://business/$ID/tables/$ID",
                 )
 
