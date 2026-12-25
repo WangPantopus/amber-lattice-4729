@@ -32,6 +32,26 @@ Anything that changes after this page is agreed is listed here with its date and
   - **A friend's page says the date too** when the plan is a week or more away: "Maya changed the walk on Saturday, March 27".
   - **Someone who isn't on the café's team** gets `403`, as everywhere in Business Mode (6.6).
 - **December 24, for "Ask for a table" on a café's page:** `GET /api/table-requests/places?business_id=…`, signed in and never cached, answers `{ "places": [{ "id", "name", "time_zone" }] }`: the café's places this person could ask in principle (6.1). It is empty when there is none: not a place to eat, no page, requests turned off, blocked either way, their own business, or no hours known. It doesn't say which. `404 TABLE_REQUESTS_OFF` with the switch off. Whether somebody may ask is never on the public page, which is partly cached. A time somebody types is read by the place's `time_zone`.
+- **December 24, after holding this page against the server.** What was missing is built:
+  - **A lost table** has its second button in Needs you too, also "Ask somewhere else". It leaves once the host has written to the group since (section 7).
+  - **Tables at several cafés for one plan:** after a change of the plan, `table_question` is about the one a café keeps first, and has `next`: the same again for the next one, or `null`.
+  - **"Answer by Thursday at 5:00 PM"** for a café says the time.
+  - **The worst first** (4.1): heat, bad air and wind from 35 mph, then rain from 70%, then the rest.
+  - **A place to eat** is one that says so in any of its categories.
+  - **90 days** count from the day of the table.
+  - **At night** a café's team hears without a sound, in each person's own quiet hours and only while the café is closed.
+- **December 24, what the server does that this page didn't say:**
+  - **For the café** the request is `null` once there is nothing left for it to see: after its own no, after "Stop", and when the person took it back. So `409 REQUEST_MOVED_ON` can come with `request: null`: read the list again.
+  - **`location_id`** left out for a café with several places means its main one. The sheet names it.
+  - **The reminder an hour before a hold ends** comes only for a hold of more than two hours.
+  - **5 requests a day** are 5 in any 24 hours.
+  - **Too soon, two days or more ahead,** says why: "Alder Cup is closed until shortly before that, so nobody could answer in time. Try calling them."
+  - **An offered time** is at least an hour away and not the one that was asked for. It isn't checked against the café's hours: the café knows better.
+  - **`table_request` moves to step 1** in its last three hours, like everything with an end.
+  - **A change of 30 minutes or less** shows on a friend's page without "Still coming?".
+  - **A lost table can be told** also with `plan_messages` off.
+  - **More answers:** `400 INVALID_REQUEST` and `404 NOT_FOUND` from `/tell`, and `503 business_check_unavailable` from the café's routes. `client_request_id` is a UUID.
+  - **A block after asking** changes nothing about a request that is open: the café answers it, and the person can take it back. A new one can't be asked.
 
 ---
 
@@ -285,7 +305,7 @@ The host gets one notice and an item in Needs you: "Alder Cup can't hold your ta
 |---|---|---|---|---|
 | `table_answer`: held, or another time | 3, and 1 in the last three hours | "Alder Cup is holding a table for 7" · "Until Friday at noon" · "Take it", "Let it go" (`table_take`, `table_let_go`, each with `request_id`) | `pantopus://tables/{id}`, `table` | The hold ends |
 | `table_no`: a no, or no answer | 3 | "Alder Cup can't this time" · "Ask somewhere else" | the same | A day |
-| `table_lost`: it fell through | 2 | "Alder Cup can't hold your table" · "Tell them", "Find another place first" | the same | The time of the table, or one of the two is done |
+| `table_lost`: it fell through | 2 | "Alder Cup can't hold your table" · "Tell them", "Find another place first" | the same | The time of the table, or the host has written to the group, the plan meets elsewhere, or another café holds a table for it |
 | `table_request`: for the café's team | 3 | "A table for 7 on Saturday?" · "Answer by Thursday at 5:00 PM" · "See the request" | `pantopus://business/{business}/tables/{id}`, `business_tables` | It is answered, or ends |
 
 **Taken care of:** `table`, while it waits, is held or is taken: "Table at Alder Cup" · "Waiting for their answer until Thursday at 5:00 PM". And `plan_weather` (4.3).

@@ -269,7 +269,7 @@ All of these, or the question isn't there:
 - someone else lives there who could do it: a verified member who may add tasks, not a guest or a helper, not marked as a child or a teenager, connected to the person, with no block either way, and not going to the same plan;
 - that person has at least two hours outside their quiet hours to answer;
 - it is before 4 PM on the evening the bins go out;
-- nobody at home has been asked or has said yes for that pickup, and no standing reminder already covers it. Someone who said no isn't asked again; one that was taken back can be.
+- nobody at home has been asked or has said yes for that pickup, and no standing reminder already covers it: one for these bins that somebody else gets who is there that evening. Any other reminder (paused, for other bins, or the person's own) is no reason not to ask. The same holds on the page about being away (contract 16, section 5). Someone who said no isn't asked again; one that was taken back can be.
 
 Who isn't suggested because of their age is decided in one place (`mayBeAsked` in `homeAsks.js`).
 
