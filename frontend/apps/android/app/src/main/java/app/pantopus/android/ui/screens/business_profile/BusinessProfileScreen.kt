@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -69,6 +70,7 @@ import app.pantopus.android.data.api.models.plans.PlanDto
 import app.pantopus.android.data.api.models.saved_places.SavedPlaceDto
 import app.pantopus.android.data.businesses.BusinessBeaconEvent
 import app.pantopus.android.data.businesses.BusinessBeaconSource
+import app.pantopus.android.data.orders.StorefrontBag
 import app.pantopus.android.ui.components.AvatarWithIdentityRing
 import app.pantopus.android.ui.components.BizBannerHeader
 import app.pantopus.android.ui.components.BizStatusBadge
@@ -96,6 +98,7 @@ import app.pantopus.android.ui.screens.business_profile.components.OtherLocation
 import app.pantopus.android.ui.screens.business_profile.components.ProfileActionPills
 import app.pantopus.android.ui.screens.business_profile.components.ServicesList
 import app.pantopus.android.ui.screens.business_profile.components.StatStrip
+import app.pantopus.android.ui.screens.business_profile.storefront.ReplaceBagDialog
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontActions
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontBagBar
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontBagViewModel
@@ -105,6 +108,10 @@ import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontMen
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontMenuPlace
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontOpening
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPrefill
+import app.pantopus.android.ui.screens.business_profile.storefront.SuggestedStep
+import app.pantopus.android.ui.screens.business_profile.storefront.placeOf
+import app.pantopus.android.ui.screens.business_profile.storefront.suggestedStep
+import app.pantopus.android.ui.screens.business_profile.storefront.wantedIds
 import app.pantopus.android.ui.screens.businesses.claim.ClaimTrustLines
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.RepliedBox
 import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
@@ -134,6 +141,7 @@ import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
@@ -181,6 +189,11 @@ fun BusinessProfileScreen(
     var askedPickupAt by rememberSaveable { mutableStateOf<String?>(null) }
     var buysGiftCard by rememberSaveable { mutableStateOf(false) }
     var opened by rememberSaveable { mutableStateOf(false) }
+    // Pantopus suggested ordering here: a bag started on this visit says so.
+    val orderWayIn = if (opening.suggested == null) viewModel.wayIn else StorefrontBag.SUGGESTED
+    var asksToReplace by rememberSaveable { mutableStateOf(false) }
+    // The page's own: the question's would end with it, and "Replace" with nothing done.
+    val scope = rememberCoroutineScope()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toast by viewModel.toastMessage.collectAsStateWithLifecycle()
     val showOverflow by viewModel.showOverflow.collectAsStateWithLifecycle()
@@ -231,13 +244,42 @@ fun BusinessProfileScreen(
         if (opened || loaded.viewerOnTeam) return@LaunchedEffect
         if (loaded.storefront == null) {
             // One service found by name, at a business that takes no orders: its services, not the top of the page.
+            if (opening.suggested != null) {
+                opened = true
+                viewModel.showToast("${loaded.header.displayName} isn't taking orders on Pantopus right now.")
+                return@LaunchedEffect
+            }
             if (loaded.services.none { it.id == opening.itemId }) return@LaunchedEffect
             opened = true
             withFrameNanos { }
             menu.show(menuView)
             return@LaunchedEffect
         }
+        // Something further down a long catalog is read first: turned meanwhile, the phone starts over.
+        if (opening.suggested != null) viewModel.findFurther(opening.wantedIds())
         opened = true
+        if (opening.suggested != null) {
+            val sold = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.storefront ?: loaded.storefront
+            val step = sold.suggestedStep(opening)
+            step.missing?.let(viewModel::showToast)
+            when (step) {
+                is SuggestedStep.Menu -> Unit
+                is SuggestedStep.Choose -> choosing = step.item.id
+                is SuggestedStep.Bag -> {
+                    val mine = bagViewModel.current(loaded.businessId)
+                    if (mine.isEmpty || mine.holdsJust(step.lines)) {
+                        bagViewModel.takeSuggested(loaded.businessId, step, sold.placeOf(opening.suggested))
+                        askedPickupAt = opening.pickupAt
+                        showsBag = true
+                    } else {
+                        asksToReplace = true
+                    }
+                }
+            }
+            withFrameNanos { }
+            menu.show(menuView)
+            return@LaunchedEffect
+        }
         val item = loaded.storefront.item(opening.itemId)
         val handed = StorefrontPrefill.lines(opening.prefill, loaded.storefront.items)
         // Filling the bag makes it anew, so a coupon that came with the same link goes on after it.
@@ -380,7 +422,7 @@ fun BusinessProfileScreen(
                                 bag = bag,
                                 menu = menu,
                                 onAdd = { item ->
-                                    bagViewModel.add(item.line(emptySet()), viewModel.wayIn)
+                                    bagViewModel.add(item.line(emptySet()), orderWayIn)
                                     viewModel.showToast("Added ${item.name}")
                                 },
                                 onOpen = { choosing = it.id },
@@ -457,14 +499,38 @@ fun BusinessProfileScreen(
         val loaded = (state as? BusinessProfileUiState.Loaded)?.content
         if (loaded != null && storefront != null && !loaded.viewerOnTeam) {
             storefront.item(choosing)?.let { item ->
+                val wasSuggested = opening.suggested != null && opening.wantedIds().any { it.equals(item.id, ignoreCase = true) }
                 StorefrontItemSheet(
                     item = item,
+                    suggested = wasSuggested,
                     onAdd = { line ->
-                        bagViewModel.add(line, viewModel.wayIn)
+                        bagViewModel.add(line, orderWayIn, storefront.placeOf(opening.suggested).takeIf { wasSuggested })
                         choosing = null
-                        if (opening.bag && !showsBag) showsBag = true else viewModel.showToast("Added ${item.name}")
+                        if ((opening.bag || wasSuggested) && !showsBag) showsBag = true else viewModel.showToast("Added ${item.name}")
                     },
                     onDismiss = { choosing = null },
+                )
+            }
+            if (asksToReplace) {
+                ReplaceBagDialog(
+                    bag = bag,
+                    businessName = loaded.header.displayName,
+                    onReplace = {
+                        asksToReplace = false
+                        scope.launch {
+                            viewModel.findFurther(opening.wantedIds())
+                            val sold = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.storefront ?: storefront
+                            (sold.suggestedStep(opening) as? SuggestedStep.Bag)?.let {
+                                bagViewModel.takeSuggested(loaded.businessId, it, sold.placeOf(opening.suggested))
+                                askedPickupAt = opening.pickupAt
+                            }
+                            showsBag = true
+                        }
+                    },
+                    onKeep = {
+                        asksToReplace = false
+                        showsBag = true
+                    },
                 )
             }
             StorefrontCheckoutHost(

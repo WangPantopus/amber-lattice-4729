@@ -44,11 +44,16 @@ import javax.inject.Inject
 const val BUSINESS_ORDERS_ID_KEY = "businessId"
 const val BUSINESS_ORDERS_ORDER_KEY = "orderId"
 
+/** In an order's place: the orders whose customer asks for the money back. */
+const val REFUND_ASKS = "refund_asks"
+
 /** Where an order stands at the counter. */
 enum class OrdersQueueTab(
     val label: String,
     val key: String,
 ) {
+    /** Whose customer asks for the money back, the first to run out first; there while somebody does. */
+    Refunds("Refunds asked for", "refund_asks"),
     New("New", "new"),
 
     /** Orders for later still to come, the soonest first; a new one waits under [New] too until it is answered. */
@@ -120,6 +125,8 @@ data class BusinessOrdersUi(
     val tab: OrdersQueueTab = OrdersQueueTab.New,
     val active: List<BusinessOrderDto> = emptyList(),
     val closed: List<BusinessOrderDto> = emptyList(),
+    /** The orders of [OrdersQueueTab.Refunds], whatever their state. */
+    val asking: List<BusinessOrderDto> = emptyList(),
     val closedLoaded: Boolean = false,
     val closedMore: Boolean = false,
     val counts: BusinessOrderCountsDto = BusinessOrderCountsDto(),
@@ -140,11 +147,21 @@ data class BusinessOrdersUi(
     val focusId: String? = null,
 ) {
     /** The tabs there are: Scheduled only from a server that counts orders for later. */
-    val tabs: List<OrdersQueueTab> get() = OrdersQueueTab.entries.filter { it != OrdersQueueTab.Scheduled || counts.scheduled != null }
+    val tabs: List<OrdersQueueTab>
+        get() =
+            OrdersQueueTab.entries.filter {
+                when (it) {
+                    OrdersQueueTab.Scheduled -> counts.scheduled != null
+                    // It stays while it is looked at, also when the last one was just answered.
+                    OrdersQueueTab.Refunds -> (counts.refundAsks ?: 0) > 0 || tab == it
+                    else -> true
+                }
+            }
 
     fun orders(tab: OrdersQueueTab): List<BusinessOrderDto> =
         when (tab) {
             OrdersQueueTab.Completed -> closed
+            OrdersQueueTab.Refunds -> asking
             OrdersQueueTab.Scheduled -> active.filter(::isToCome).sortedBy { commerceInstant(it.scheduledForAt) }
             // Accepted for later with nothing to do yet: it waits under Scheduled, not among what is being made.
             OrdersQueueTab.InProgress -> active.filter { OrdersQueueTab.of(it.status) == tab && it.scheduledHold != true }
@@ -165,9 +182,10 @@ data class BusinessOrdersUi(
             OrdersQueueTab.Ready -> counts.ready
             OrdersQueueTab.Scheduled -> counts.scheduled ?: 0
             OrdersQueueTab.Completed -> 0
+            OrdersQueueTab.Refunds -> counts.refundAsks ?: 0
         }
 
-    fun order(id: String): BusinessOrderDto? = active.firstOrNull { it.id == id } ?: closed.firstOrNull { it.id == id }
+    fun order(id: String): BusinessOrderDto? = (active + asking + closed).firstOrNull { it.id == id }
 
     fun prepFor(order: BusinessOrderDto): Int = prep[order.id] ?: order.prepMinutes ?: settings?.defaultPrepMinutes ?: DEFAULT_PREP
 
@@ -293,8 +311,16 @@ class BusinessOrdersViewModel
                     _ui.update {
                         it.copy(active = found.distinctBy(BusinessOrderDto::id), loading = false, refreshing = false, failed = null)
                     }
+                    readAsking()
                     openFocused()
                 }
+        }
+
+        /** They come all at once, and only while there are any. */
+        private suspend fun readAsking() {
+            if ((_ui.value.counts.refundAsks ?: 0) == 0) return _ui.update { it.copy(asking = emptyList()) }
+            val read = orders.queue(businessId, OrdersQueueTab.Refunds.key) as? NetworkResult.Success ?: return
+            _ui.update { it.copy(asking = read.data.orders.orEmpty()) }
         }
 
         private fun readFailed(error: NetworkError) {
@@ -347,6 +373,7 @@ class BusinessOrdersViewModel
             val id = opensOrder ?: return
             if (focusDone) return
             focusDone = true
+            if (id == REFUND_ASKS) return select(OrdersQueueTab.Refunds)
             val order =
                 _ui.value.order(id)
                     ?: (orders.businessOrder(businessId, id) as? NetworkResult.Success)?.data?.order?.also(::put)
@@ -392,13 +419,25 @@ class BusinessOrdersViewModel
                         ui.closed.any { it.id == order.id } -> ui.closed.map { if (it.id == order.id) order else it }
                         else -> listOf(order) + ui.closed
                     }
-                val next = ui.copy(active = active, closed = closed)
+                val asking = ui.asking.map { if (it.id == order.id) order else it }
+                val next = ui.copy(active = active, closed = closed, asking = asking)
                 // Only a server that counts orders for later has a tab for them.
                 val scheduled = ui.counts.scheduled?.let { next.orders(OrdersQueueTab.Scheduled).size }
-                next.copy(counts = countsOf(active).copy(scheduled = scheduled))
+                next.copy(counts = countsOf(active).copy(scheduled = scheduled, refundAsks = refundAsksAfter(ui, order)))
             }
             // Before the first read this phone knows only the one order.
             if (!_ui.value.loading) orders.noteNewOrders(businessId, _ui.value.counts.placed)
+        }
+
+        /** How many still wait, once [order] is as it is now; the next read counts again. */
+        private fun refundAsksAfter(
+            ui: BusinessOrdersUi,
+            order: BusinessOrderDto,
+        ): Int? {
+            val before = ui.counts.refundAsks ?: return null
+            val waited = ui.order(order.id)?.refundAsk?.state == ASKED
+            val waits = order.refundAsk?.state == ASKED
+            return (before + (if (waits) 1 else 0) - (if (waited) 1 else 0)).coerceAtLeast(0)
         }
 
         // ---- the counter's buttons ----
@@ -718,6 +757,7 @@ class BusinessOrdersViewModel
             const val CONFLICT = 409
             const val TIMED_OUT = 408
             const val SAID_NO = "said_no"
+            const val ASKED = "asked"
             val NOT_ABOUT_IT = setOf(401, 403, 429)
             val REFUSALS = 400..499
             const val ACTION_FAILED = "That didn't go through. Try again."

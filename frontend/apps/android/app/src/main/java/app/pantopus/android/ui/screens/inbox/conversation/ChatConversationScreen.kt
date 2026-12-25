@@ -90,6 +90,8 @@ import app.pantopus.android.ui.components.keepsKeyboardWhileScrolling
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.inbox.conversation.ai.AiContextStrip
 import app.pantopus.android.ui.screens.inbox.conversation.ai.AiStarterRow
+import app.pantopus.android.ui.screens.inbox.group.GroupSheet
+import app.pantopus.android.ui.screens.inbox.group.groupHeaderLine
 import app.pantopus.android.ui.screens.inbox.items.ChatAskSheet
 import app.pantopus.android.ui.screens.inbox.items.ChatSendItemSheet
 import app.pantopus.android.ui.screens.inbox.items.LocalChatItems
@@ -161,7 +163,12 @@ fun ChatConversationScreen(
             onContentLoaded()
         }
     }
-    val activeCounterparty by viewModel.counterparty.collectAsStateWithLifecycle()
+    val openedCounterparty by viewModel.counterparty.collectAsStateWithLifecycle()
+    // A group chat people started goes by its name now, not the one it was opened with.
+    val group by viewModel.group.collectAsStateWithLifecycle()
+    val activeCounterparty =
+        group?.name?.takeIf { it.isNotBlank() }?.let { ChatCounterparty.Group(displayName = it, memberCount = group?.group?.memberCount) }
+            ?: openedCounterparty
     val composerText by viewModel.composerText.collectAsStateWithLifecycle()
     val isSending by viewModel.isSending.collectAsStateWithLifecycle()
     val replyingTo by viewModel.replyingTo.collectAsStateWithLifecycle()
@@ -260,6 +267,7 @@ fun ChatConversationScreen(
     var showSendItem by remember { mutableStateOf(false) }
     var showAsk by remember { mutableStateOf(false) }
     var showDetailsSheet by remember { mutableStateOf(false) }
+    var showGroupSheet by remember { mutableStateOf(false) }
     var showEmojiPanel by remember { mutableStateOf(false) }
     var showBlockConfirm by remember { mutableStateOf(false) }
     var showBlockFailed by remember { mutableStateOf(false) }
@@ -516,6 +524,9 @@ fun ChatConversationScreen(
                         creatorContext = resolvedCreatorContext,
                         onBack = onBack,
                         onOpenDetails = { showDetailsSheet = true },
+                        groupLine = group?.let(::groupHeaderLine),
+                        // Someone who left keeps what was said, not who is in it now.
+                        onOpenGroup = { showGroupSheet = true }.takeIf { group?.group?.role != null },
                         onOpenProfile = profileTapFor(args.mode, conversationMode, onOpenProfile),
                         momentsUserId =
                             (args.mode as? ChatThreadMode.Person)?.otherUserId?.takeIf { conversationMode == ChatConversationMode.Dm },
@@ -741,6 +752,7 @@ fun ChatConversationScreen(
                                 c = activeCounterparty,
                                 fanEntitlement = fanEntitlement,
                                 creatorQuota = if (isCreatorQuotaLocked) resolvedCreatorContext.quota else null,
+                                isGroupChat = group != null,
                             ),
                         // Attachment-only sends are valid — the VM substitutes
                         // "Attachment" text and sends as `file` (iOS parity).
@@ -1010,6 +1022,21 @@ fun ChatConversationScreen(
                     )
                 }
             }
+            val shownGroup = group
+            if (showGroupSheet && shownGroup?.group?.role != null) {
+                GroupSheet(
+                    roomId = (args.mode as? ChatThreadMode.Room)?.id.orEmpty(),
+                    room = shownGroup,
+                    currentUserId = args.currentUserId,
+                    onChanged = viewModel::refreshGroup,
+                    onOpenProfile = onOpenProfile,
+                    onLeft = {
+                        showGroupSheet = false
+                        onBack()
+                    },
+                    onDismiss = { showGroupSheet = false },
+                )
+            }
             if (showDetailsSheet) {
                 ConversationDetailsSheet(
                     counterpartyName = activeCounterparty.displayName,
@@ -1263,8 +1290,11 @@ private fun composerPlaceholder(
     c: ChatCounterparty,
     fanEntitlement: ChatFanEntitlement? = null,
     creatorQuota: ChatCreatorQuota? = null,
+    /** A group chat people started: its name's first word says little ("Message The…"). */
+    isGroupChat: Boolean = false,
 ): String =
     when {
+        isGroupChat -> "Message the group…"
         conversationMode == ChatConversationMode.AiAssistant -> "Ask Pantopus AI…"
         creatorQuota != null ->
             "Out of replies until ${creatorQuota.resetCopy.replace("Resets ", "")}"

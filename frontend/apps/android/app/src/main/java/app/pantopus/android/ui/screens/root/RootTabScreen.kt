@@ -135,11 +135,14 @@ import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_ITEM_KE
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_OFFER_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_PAGE_SLUG_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_PICKUP_KEY
+import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_PLACE_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_PREFILL_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_REVIEW_KEY
+import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_SEEN_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_SOURCE_KEY
 import app.pantopus.android.ui.screens.business_profile.BusinessProfileScreen
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontOpening
+import app.pantopus.android.ui.screens.business_profile.storefront.SuggestedOrder
 import app.pantopus.android.ui.screens.businesses.BusinessAccessGate
 import app.pantopus.android.ui.screens.businesses.BusinessActionRoutes
 import app.pantopus.android.ui.screens.businesses.MyBusinessesScreen
@@ -210,6 +213,7 @@ import app.pantopus.android.ui.screens.businessmap.BusinessMapCustomerRoutes
 import app.pantopus.android.ui.screens.businessmap.BusinessMapGateViewModel
 import app.pantopus.android.ui.screens.businessmap.BusinessMapOpening
 import app.pantopus.android.ui.screens.businessmap.BusinessMapScreen
+import app.pantopus.android.ui.screens.calls.initialsOf
 import app.pantopus.android.ui.screens.ceremonial_mail.CeremonialMailViewModel
 import app.pantopus.android.ui.screens.ceremonial_mail.CeremonialMailWizardScreen
 import app.pantopus.android.ui.screens.ceremonial_mail_open.CeremonialMailOpenScreen
@@ -418,6 +422,7 @@ import app.pantopus.android.ui.screens.inbox.conversation.ChatCreatorThreadConte
 import app.pantopus.android.ui.screens.inbox.conversation.ChatInitialTopic
 import app.pantopus.android.ui.screens.inbox.conversation.ChatThreadMode
 import app.pantopus.android.ui.screens.inbox.conversation.DeepLinkChatResolverViewModel
+import app.pantopus.android.ui.screens.inbox.group.NewGroupScreen
 import app.pantopus.android.ui.screens.inbox.newmessage.NewMessageScreen
 import app.pantopus.android.ui.screens.inbox.search.ChatSearchResult
 import app.pantopus.android.ui.screens.inbox.search.ChatSearchResultKind
@@ -1283,7 +1288,8 @@ private object ChildRoutes {
         "business/{$BUSINESS_PROFILE_BUSINESS_ID_KEY}?$BUSINESS_PROFILE_REVIEW_KEY={$BUSINESS_PROFILE_REVIEW_KEY}" +
             "&$BUSINESS_PROFILE_SOURCE_KEY={$BUSINESS_PROFILE_SOURCE_KEY}&$BUSINESS_PROFILE_ITEM_KEY={$BUSINESS_PROFILE_ITEM_KEY}" +
             "&$BUSINESS_PROFILE_BAG_KEY={$BUSINESS_PROFILE_BAG_KEY}&$BUSINESS_PROFILE_OFFER_KEY={$BUSINESS_PROFILE_OFFER_KEY}" +
-            "&$BUSINESS_PROFILE_PREFILL_KEY={$BUSINESS_PROFILE_PREFILL_KEY}&$BUSINESS_PROFILE_PICKUP_KEY={$BUSINESS_PROFILE_PICKUP_KEY}"
+            "&$BUSINESS_PROFILE_PREFILL_KEY={$BUSINESS_PROFILE_PREFILL_KEY}&$BUSINESS_PROFILE_PICKUP_KEY={$BUSINESS_PROFILE_PICKUP_KEY}" +
+            "&$BUSINESS_PROFILE_PLACE_KEY={$BUSINESS_PROFILE_PLACE_KEY}&$BUSINESS_PROFILE_SEEN_KEY={$BUSINESS_PROFILE_SEEN_KEY}"
 
     /**
      * Build the concrete path for a Business Profile. [source] (Wave F §4.1) says where it was opened from, so its
@@ -1305,6 +1311,8 @@ private object ChildRoutes {
                 opening.offerDeliveryId?.let { "$BUSINESS_PROFILE_OFFER_KEY=${Uri.encode(it)}" },
                 opening.prefill?.let { "$BUSINESS_PROFILE_PREFILL_KEY=${Uri.encode(it)}" },
                 opening.pickupAt?.let { "$BUSINESS_PROFILE_PICKUP_KEY=${Uri.encode(it)}" },
+                opening.suggested?.placeId?.let { "$BUSINESS_PROFILE_PLACE_KEY=${Uri.encode(it)}" },
+                opening.suggested?.seenCents?.let { "$BUSINESS_PROFILE_SEEN_KEY=$it" },
             )
         return "business/$businessId" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
     }
@@ -1889,6 +1897,9 @@ private object ChildRoutes {
     /** New message contact picker (T6.6b P25). Reached from Chat list
      *  compose button + empty-state CTA. */
     const val NEW_MESSAGE = "chat/new"
+
+    /** Starting a group chat, from New message (`group_chats`). */
+    const val NEW_GROUP = "chat/group/new"
 
     /**
      * The same picker for Pay & Wallet's Pay or Request (nav simplification spec 2.3): the person picked opens in their
@@ -4173,6 +4184,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 offerDeliveryId = pending.offerDeliveryId,
                                 prefill = pending.prefill,
                                 pickupAt = pending.pickupAt,
+                                suggested = SuggestedOrder(pending.placeId, pending.seenCents).takeIf { pending.isSuggested },
                             ),
                     ),
                 )
@@ -7554,6 +7566,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             optionalStringNavArg(BUSINESS_PROFILE_OFFER_KEY),
                             optionalStringNavArg(BUSINESS_PROFILE_PREFILL_KEY),
                             optionalStringNavArg(BUSINESS_PROFILE_PICKUP_KEY),
+                            optionalStringNavArg(BUSINESS_PROFILE_PLACE_KEY),
+                            optionalStringNavArg(BUSINESS_PROFILE_SEEN_KEY),
                         ),
                 ) { backStackEntry ->
                     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
@@ -7575,6 +7589,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 offerDeliveryId = backStackEntry.arguments?.getString(BUSINESS_PROFILE_OFFER_KEY),
                                 prefill = backStackEntry.arguments?.getString(BUSINESS_PROFILE_PREFILL_KEY),
                                 pickupAt = backStackEntry.arguments?.getString(BUSINESS_PROFILE_PICKUP_KEY),
+                                suggested =
+                                    SuggestedOrder(
+                                        placeId = backStackEntry.arguments?.getString(BUSINESS_PROFILE_PLACE_KEY),
+                                        seenCents = backStackEntry.arguments?.getString(BUSINESS_PROFILE_SEEN_KEY)?.toIntOrNull(),
+                                    ).takeIf {
+                                        backStackEntry.arguments?.getString(BUSINESS_PROFILE_SOURCE_KEY) == DeepLinkRouter.SUGGESTED
+                                    },
                             ),
                         onOpenOrder = { navController.navigate(ChildRoutes.orderTracker(it)) },
                         onVerifyHome = { navController.navigate(ChildRoutes.MY_HOMES) },
@@ -8027,6 +8048,25 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         },
                         onInvite = { inviteShare.share(appContext, InviteLinks.INVITE_MESSAGE, "Invite to Pantopus") },
                         invitesBusinesses = true,
+                        onNewGroup = { navController.navigate(ChildRoutes.NEW_GROUP) },
+                    )
+                }
+                composable(ChildRoutes.NEW_GROUP) {
+                    NewGroupScreen(
+                        onCancel = { navController.popBackStack() },
+                        onInvite = { inviteShare.share(appContext, InviteLinks.INVITE_MESSAGE, "Invite to Pantopus") },
+                        onStarted = { roomId, name ->
+                            // The group takes both pages' place: Back from it returns to Messages.
+                            navController.popBackStack(ChildRoutes.NEW_MESSAGE, inclusive = true)
+                            navController.navigate(
+                                ChildRoutes.chatConversationRoom(
+                                    roomId = roomId,
+                                    displayName = name,
+                                    initials = initialsOf(name),
+                                    verified = false,
+                                ),
+                            )
+                        },
                     )
                 }
                 // Pay & Wallet's Pay or Request (nav simplification spec 2.3): pick the person, then their chat with the
