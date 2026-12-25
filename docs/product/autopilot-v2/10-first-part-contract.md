@@ -7,6 +7,7 @@
 
 Anything that changes after December 24, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 25, after the last check of the phones:** on the evening itself the pickup reminder says "This evening", not "The evening before tomorrow's pickup".
 - **December 25, after the second round of the phones' check. No field is new:**
   - **"Still coming?" names the plan, and says what changed** (3.5): "Saturday walk" · "Now at Crown Park". Before, it asked for a yes to a new place without saying which. When a plan changes twice before somebody answers, first its time and then its place, both are said. The older list (without `view=today`) says "Saturday walk · now at Crown Park" too.
   - **A table that doesn't fit its plan any more** has an item of its own, `table_unfit` ([contract 15](./15-friends-and-plans-contract.md), 6.8).
@@ -427,7 +428,7 @@ A repeating plan is changed or stopped on the plan's own page, as today.
 | `kind` | `title` | `line` |
 |---|---|---|
 | `weekly_plan` | the plan's title | Posts again Saturday at 10:30 AM · Its last week. It ends Saturday |
-| `pickup_reminder` | Pickup reminder for Sam | The evening before Wednesday's pickup · Wednesday evening, December 30 (more than a week away) · The evening before each pickup day (no date known) |
+| `pickup_reminder` | Pickup reminder for Sam | This evening · The evening before Wednesday's pickup · Wednesday evening, December 30 (more than a week away) · The evening before each pickup day (no date known) |
 | `repeating_plan` | the plan's title | Next: Tuesday at 6:00 PM |
 | `check_back` | Check back: the gutter quote | Thursday at 9:00 AM |
 | `plan_alert` | Pickup games near you | Whenever one is posted |

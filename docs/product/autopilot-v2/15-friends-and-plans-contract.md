@@ -8,6 +8,7 @@
 
 Anything that changes after this page is agreed is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 25, after the last check of the phones: what the café reads after its no** (`note`, below). "Maya was told that you can't": she has a notice waiting, and may not have seen it. The apps had "Maya knows you can't" themselves.
 - **December 25, after the second round of the phones' check:**
   - **A table that doesn't fit its plan any more stands in Needs you,** held or set, until it is dealt with (6.8). New: the type `table_unfit`, the action `table_keep`, and `POST /api/table-requests/{id}/keep`. "Keep it" in the question right after a change (`keep`) has `change` now: send it there too, and nobody is asked twice. Taken care of and the table's own page say the same.
   - **A hold that ended** (6.3) says "The table isn't yours any more." and has "Ask somewhere else" and "Open the plan". An app doesn't show the sentence of a refusal when it is the page's own title.
@@ -51,7 +52,7 @@ Anything that changes after this page is agreed is listed here with its date and
   - **90 days** count from the day of the table.
   - **At night** a café's team hears without a sound, in each person's own quiet hours and only while the café is closed.
 - **December 24, what the server does that this page didn't say:**
-  - **For the café** the request is `null` once there is nothing left for it to see: after its own no, after "Stop", and when the person took it back. So `409 REQUEST_MOVED_ON` can come with `request: null`: read the list again.
+  - **For the café** the request is `null` once there is nothing left for it to see: after its own no, after "Stop", and when the person took it back. After its no and after "Stop" the answer has `note` beside it, "Maya was told that you can't": show it on the card until the page is left. So `409 REQUEST_MOVED_ON` can come with `request: null`: read the list again.
   - **`location_id`** left out for a café with several places means its main one. The sheet names it.
   - **The reminder an hour before a hold ends** comes only for a hold of more than two hours.
   - **5 requests a day** are 5 in any 24 hours.

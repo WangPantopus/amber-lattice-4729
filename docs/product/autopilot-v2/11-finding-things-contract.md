@@ -9,6 +9,10 @@
 
 Anything that changes after this page is agreed is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 25, after the last check of the phones:**
+  - **One place to go has two buttons** (section 8), "Take me there" and "Another idea". Quiet, under them: "See their page" and, only when **this** shop takes a pickup order from this person right now, "Order from them" (`order_from`, 4.3). One lunch had five ways on. "Order something to pick up" isn't there beside an idea any more: under one shop's card it sounded like that shop, and led to another.
+  - **"Use another place" is in the line that names the place:** "Near Camas, WA · Change".
+  - **"Which Springfield?"** says what to do when the right one isn't there: `places_line`, under the list, and "Type a place" in `actions` (4.2).
 - **December 24, after the fresh check of the phones: `at_once`** (4.2). "Get something done" opened a page whose only button did what the line below the four choices does. When there is no task to suggest, the app now opens Ask Pantopus directly.
 - **December 24, on reading it: the line under listed hours** says "Listed hours, as of November 5. They may have changed." Where the list comes from is in `credit`, which is always shown. Before, the line named OpenStreetMap.
 - **December 24, counted again:** the table in section 1. The first count missed part of the area around about one town in twenty, so its numbers were up to 5 points too low.
@@ -126,6 +130,7 @@ Every field is always there; `null` means nothing to show.
 | `message` | `{ title, line, note }` or `null` | For every other state. |
 | `nearest` | Idea or `null` | Only with `nothing`: the nearest fit. `message.line` says why it doesn't fit. |
 | `places` | `{ id, label }[]` | Only with `which`. |
+| `places_line` | string or `null` | Only with `which`, **under** the list: "Not here? Type the state too, or a ZIP code." |
 | `actions` | Action[] | The buttons under `message`. |
 
 **Idea**
@@ -142,7 +147,7 @@ Every field is always there; `null` means nothing to show.
 | `starts_at` | time or `null` | For ordering and hiding only. |
 | `hide_after` | time | From then on it isn't true any more: take it away, also from a saved copy. |
 | `link` | string or `null` | What tapping it opens. |
-| `actions` | Action[] | One or two, the first one filled. "Another idea" is not among them; see `another`. |
+| `actions` | Action[] | The first one filled, beside "Another idea", which is not among them; see `another`. Every other one is quiet, under those two. |
 
 ### 4.2 The states
 
@@ -150,7 +155,7 @@ Every field is always there; `null` means nothing to show.
 |---|---|---|
 | `idea` | Something fits. | The idea, its buttons, and "Another idea" if `another`. |
 | `where` | The answer needs a place and there is none, or the typed one wasn't found. | "Where are you?" with its two buttons and `note`. |
-| `which` | Several towns have that name. | `places` as buttons, at most six, the largest first. |
+| `which` | Several towns have that name. | `places` as buttons, at most six, the largest first, then `places_line` and "Type a place" (`type_place`), with what was typed still in the field. |
 | `nothing` | Everything answered and nothing fits, or everything that fits was in `shown`. | `message`, the nearest fit if there is one, and the buttons. |
 | `ask` | It needs the person's own words. | **With `at_once: true`:** no page. The app opens Ask Pantopus at once, with `message` ("What needs doing?" · "Say it in your own words. Nothing is sent or booked until you say yes.") above the empty box. While it is being asked, the choice that was tapped shows that it is working. **With `at_once: false`** (tasks were shown before, and there are no more): `message` and a button to Ask Pantopus. Without the field, an older server: the page, as before. |
 | `sign_in` | This choice needs an account. | `message` and "Sign in". |
@@ -167,6 +172,7 @@ A state you don't know: show `message` if there is one, else the words of `unava
 | `directions` | `name`, `address`, `latitude`, `longitude` | Opens the phone's own maps at **the destination only**. Never add where the person is. |
 | `open` | `link` | Opens it with the app's router: `pantopus://plans/{id}`, `pantopus://posts/{id}`, `pantopus://homes/{home}/tasks/{id}` as in the first part, and `pantopus://business/{username}` (`/b/{username}` on the web). |
 | `web` | `url` | Opens the event's own page, or for someone signed out a business's public page. |
+| `order_from` | `link` | "Order from them", only on a business's card and only for an app that knows it. Opens the shop's own order page: `/b/{username}?order=1&location={id}&source=assistant`, the kind of address `choose` has in [contract 14](./14-ordering-contract.md) (4.2), without a thing chosen. Pass `source` on. |
 | `use_location` | | Asks for the location once, then sends the same request with `where`. |
 | `type_place` | | Shows a field for a town or ZIP code. |
 | `ask` | `text` or `null` | Opens Ask Pantopus with `text` in the box, not sent. |
@@ -199,7 +205,7 @@ It answers within 4 seconds. After 1 second show "Looking nearby…" with "Stop"
 
 For a town or a ZIP code there is no distance, because the person is somewhere in it: "A café in Vancouver".
 
-**Which choices need a place:** `eat`, `do` and `friends`. **`done` never asks.** With a home, the first answer uses it without asking, and "Use another place" is under the answer.
+**Which choices need a place:** `eat`, `do` and `friends`. **`done` never asks.** With a home, the first answer uses it without asking, and "Change" stands behind the place it names.
 
 **Plans need a real location.** Their own rule lets someone ask to join from a home, a saved place or a fresh location, not from a typed town. So for `friends` the question has only "Use my location", and with a typed town `do` has events and places but no plans.
 
@@ -277,7 +283,8 @@ Everything else comes from the server.
 |---|---|
 | The four choices | Lunch nearby (by the hour, section 6) · Something to do · Get something done · See friends |
 | Below them | Or say it in your own words |
-| Under an idea | Another idea · Use another place |
+| Beside the filled button of an idea | Another idea |
+| Behind the line that names the place | Near Camas, WA **· Change** (opens the question for the place; also with `nothing`) |
 | Over the card on Today and Around you | Right now |
 | On Today's card | Not today |
 | While it looks, after 1 second | Looking nearby… · button: Stop |
@@ -407,7 +414,9 @@ Thursday, January 14, 2027. The places, people and small town are made up.
 {
   "want": "eat", "state": "which", "heading": "Lunch nearby",
   "message": { "title": "Which Springfield?", "line": null, "note": "Used for this answer, then forgotten." },
-  "places": [ { "id": "town:2567000", "label": "Springfield, MA" }, { "id": "town:2970000", "label": "Springfield, MO" }, { "id": "town:1772000", "label": "Springfield, IL" } ]
+  "places": [ { "id": "town:2567000", "label": "Springfield, MA" }, { "id": "town:2970000", "label": "Springfield, MO" }, { "id": "town:1772000", "label": "Springfield, IL" } ],
+  "places_line": "Not here? Type the state too, or a ZIP code.",
+  "actions": [ { "kind": "type_place", "label": "Type a place", "style": "plain" } ]
 }
 ```
 

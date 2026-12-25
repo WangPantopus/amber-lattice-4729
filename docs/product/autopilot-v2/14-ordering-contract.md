@@ -8,6 +8,10 @@
 
 Anything that changes after this page is agreed is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 25, after the last check of the phones:**
+  - **`order_instead` comes only when there is no idea** (4.4). Beside a shop's card stands "Order from them" instead, and only when that shop takes the order ([contract 11](./11-finding-things-contract.md), 4.3).
+  - **A new time for a booking:** "Now it's Friday, January 1 at 10:05 AM" (section 9), not "It was": nothing has moved before the answer.
+  - **To the shop too: "Pantopus has to look at it, so don't refund it again."** Nobody is repaying it yet at that moment. Live, without a switch.
 - **December 25, after a shop's refund went out twice in the phones' check:** the refusal `REFUND_STATE_CHANGED` says who refunded meanwhile, and how much, in `refunded_since` (section 8). And it says plainly which figure an app sends: the one from the moment the sheet opened.
 - **December 24, after the fresh check of the phones: the order to look at says less** (4.2). It had ten lines, the price twice, and two sentences about paying that seemed to say different things. No new field:
   - **The price stands once, on the button.** An app no longer draws `total_text` as a line of its own.
@@ -207,13 +211,13 @@ and one line that depends on how it is paid:
 
 ### 4.4 The way in from Finding things
 
-An answer to `want: "eat"` gets one more action in its own `actions`, beside those for the message, also when `state` is `idea`:
+An answer to `want: "eat"` **with `state: "nothing"`** gets one more action in its own `actions`, beside those for the message:
 
 `{ "kind": "order_instead", "label": "Order something to pick up", "style": "plain" }`
 
 - **Only with `suggest_orders` on, for someone signed in, and when a shop close by could really be suggested to this person right now** by all of 4.3, priced as the order itself is.
-- **It hardly slows the answer.** Where no shop nearby takes orders, not at all. Else a place to eat that is ready waits 0.7 seconds at most. When the look for a shop is late or fails, the action isn't there.
-- **The app** shows it as one quiet line under the card, and sends `want: "order"` for the same place. Today's apps leave out an action they don't know, and don't look at `actions` beside an idea at all.
+- **It hardly slows the answer.** Where no shop nearby takes orders, not at all. Else "nothing" waits 2.5 seconds at most, and a shop's card 0.7 seconds for its own "Order from them". When the look for a shop is late or fails, the action isn't there.
+- **The app** shows it as one quiet button under the message, and sends `want: "order"` for the same place. Apps leave out an action they don't know.
 - Not on Today, not on Around you, and not among the first visit's four choices.
 
 ---
@@ -279,7 +283,7 @@ Rare: Stripe confirms a refund, and up to 30 days later the customer's bank retu
 A line without an amount is left out. `note` is `null` when nothing is left to say.
 
 - **Show the lines instead of the one "Refunded" line** where the order has a receipt. An app that doesn't know `refund` finds the same in the fields it has: `refunded_text` is only what reached them, `payment_state_text` is "Your bank sent the refund back", "Being refunded again" or "Settled another way" when nothing did, and a canceled order's `decline_reason` says it after "Refunded". **What an app adds by itself can be wrong then:** with `payment_state: "paid"` on a canceled order, Android says that nothing was charged, and the iPhone that the payment is being sent back. With `refund` there, leave that sentence out and show `refund.note` or the lines.
-- **The shop's order** keeps what the shop gave back, with "(sent back by the bank)" behind it in `refunded_text`. `returned_note`, for people who may refund or see the money: "The bank sent back $3.00 of Maya's refund. Pantopus is repaying it, so don't refund it again." ("is looking at it" when there was a dispute.) **Show it on the order and at the top of the refund sheet.** It stays once it was repaid, in other words.
+- **The shop's order** keeps what the shop gave back, with "(sent back by the bank)" behind it in `refunded_text`. `returned_note`, for people who may refund or see the money: "The bank sent back $3.00 of Maya's refund. Pantopus has to look at it, so don't refund it again." **Show it on the order and at the top of the refund sheet.** It stays once it was repaid, in other words.
 - **Never twice:** a refund made by hand at Stripe counts as the repayment until all of it is made good, in one or in parts, and isn't taken from the shop a second time. One that is larger than what is still owed counts wholly as a refund of its own, which the shop bears. The team hears at once of such a one, when the shop refunds the same payment again, when a repayment fails, when a dispute changes what to do, and when something may have been paid twice.
 - **More was refunded at Stripe than the payment has left:** the shop can't refund the rest. `409 REFUND_NEEDS_PANTOPUS`, with a sentence.
 - **Everywhere else that is paid through Pantopus** says the same since December 24: an invoice, a request in a chat, a pay link, the bill in Mail, a booking, a package, a quote's deposit, a spot or a check at a plan, the list of payments, a task's payment and its refunds, paid help, "Orders & receipts" and Ask Pantopus. Each has **`refund_note`**, a sentence or nothing: "Your bank sent $3.00 back, and Pantopus has to look at it." **Show it under the amount.** Their statuses and the numbers that decisions use stay as they are, so an app that writes "Refunded" from a status shows the note beside it.
@@ -432,7 +436,7 @@ A business can already suggest another time for a booking, on the server. Needs 
 |---|---|
 | `title` | "Gutter cleaning, new time" |
 | `line` | "Monday, March 8 at 10:00 AM" |
-| `facts` | "Clearwater Gutters suggested it" · "It was Thursday, March 4 at 9:00 AM" · "$145.00, the same price" |
+| `facts` | "Clearwater Gutters suggested it" · "Now it's Thursday, March 4 at 9:00 AM" · "$145.00, the same price" |
 | `nothing_line` | "If you do nothing, it stays on Thursday." |
 | `start_at` | the suggested time |
 | `actions` | "Take Monday" (`booking_new_time_yes`) and "Keep Thursday" (`booking_new_time_no`), each with `booking_id` and `start_at`. On one day they name the hours; a week or more apart on the same weekday, the dates. |
