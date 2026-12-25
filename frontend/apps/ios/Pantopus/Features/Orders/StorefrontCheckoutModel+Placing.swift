@@ -87,7 +87,8 @@ extension StorefrontCheckoutModel {
             await letGo(order.id, saying: nil)
         case let .declined(text):
             if await isHeld(order.id) { return }
-            await letGo(order.id, saying: "\(text) You weren\u{2019}t charged.")
+            // Said only once the server has let the hold go: a card sheet also ends like this when the connection drops.
+            if await letGo(order.id, saying: text) { notice = "\(text) You weren\u{2019}t charged." }
         case let .failed(text):
             // The sheet can also end badly when the answer to a hold was lost on the way: the server is asked first.
             if await isHeld(order.id) { return }
@@ -119,10 +120,13 @@ extension StorefrontCheckoutModel {
     }
 
     /// Nothing was held, or the person backed out: the stock and the coupon are free again and the bag is as it was.
-    private func letGo(_ orderId: String, saying text: String?) async {
+    /// True when the server says the order is over, with nothing held.
+    @discardableResult
+    private func letGo(_ orderId: String, saying text: String?) async -> Bool {
         bags.setAttempt(nil, businessId: businessId)
-        _ = try? await StorefrontAPI.send(StorefrontEndpoints.cancel(orderId: orderId), as: StorefrontOrderResponse.self, api: api)
+        let answer: StorefrontOrderResponse? = try? await StorefrontAPI.send(StorefrontEndpoints.cancel(orderId: orderId), api: api)
         notice = text
+        return answer?.order.status == .cancelled
     }
 
     func finish(_ order: StorefrontOrderDTO) {

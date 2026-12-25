@@ -19,6 +19,15 @@ struct BusinessRefundAttempt: Codable, Equatable {
     var askId: String?
     /// "$3.00", as the button said it.
     let amount: String
+    /// What had been refunded on the order when the button was pressed.
+    let refundedBefore: Int
+    /// Who pressed it: only the same person can finish it.
+    let by: String?
+
+    /// "Refund anyway": the same amount, as the shop's own refund, and a new one.
+    var anyway: BusinessRefundAttempt {
+        BusinessRefundAttempt(cents: cents, note: note, askId: nil, amount: amount, refundedBefore: refundedBefore, by: by)
+    }
 }
 
 /// What came of a refund.
@@ -34,6 +43,9 @@ enum BusinessRefundOutcome: Equatable {
 
 @MainActor
 enum BusinessRefundAttempts {
+    /// On their way now, from any window.
+    private static var sending: Set<String> = []
+
     private static func key(_ orderId: String) -> String {
         "pantopus.refund.unanswered.\(orderId)"
     }
@@ -42,11 +54,21 @@ enum BusinessRefundAttempts {
         UserDefaults.standard.data(forKey: key(orderId)).flatMap { try? JSONDecoder().decode(BusinessRefundAttempt.self, from: $0) }
     }
 
-    static func keep(_ attempt: BusinessRefundAttempt, orderId: String) {
+    /// Kept before it goes, for the app may close before the answer comes. False when another one is on its way or still
+    /// waits for its answer: that one is finished first.
+    static func begin(_ attempt: BusinessRefundAttempt, orderId: String) -> Bool {
+        let before = waiting(orderId)
+        guard before == nil || before == attempt, sending.insert(orderId).inserted else { return false }
         UserDefaults.standard.set(try? JSONEncoder().encode(attempt), forKey: key(orderId))
+        return true
     }
 
-    static func forget(_ orderId: String) {
+    static func end(_ orderId: String) {
+        sending.remove(orderId)
+    }
+
+    static func forget(_ attempt: BusinessRefundAttempt, orderId: String) {
+        guard waiting(orderId)?.requestId == attempt.requestId else { return }
         UserDefaults.standard.removeObject(forKey: key(orderId))
     }
 }

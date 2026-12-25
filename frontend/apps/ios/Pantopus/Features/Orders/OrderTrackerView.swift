@@ -392,6 +392,12 @@ private extension OrderTrackerView {
         StorefrontTime.date(order.readyByAt).map { StorefrontTime.clock($0) }
     }
 
+    /// The bank sent the refund back: only the server knows where the money is, and its reason says it already.
+    private func sentBack(_ order: StorefrontOrderDTO) -> String? {
+        guard let refund = order.refund else { return nil }
+        return order.declineReason.flatMap { $0.isEmpty ? nil : $0 } ?? refund.sentence
+    }
+
     func detail(_ order: StorefrontOrderDTO) -> String? {
         let card = order.paymentMode == .prepaid
         switch order.status {
@@ -406,11 +412,10 @@ private extension OrderTrackerView {
                 .nilIfBlank
         case .declined, .expired:
             let why = order.declineReason.flatMap { $0.isEmpty ? nil : "\($0). " } ?? ""
-            return why + (order.refund?.sentence ?? (card ? OrderMoneyWords.letGo(order) : "Nothing was charged."))
+            return sentBack(order) ?? why + (card ? OrderMoneyWords.letGo(order) : "Nothing was charged.")
         case .cancelled:
             let why = order.declineReason.flatMap { $0.isEmpty ? nil : "\($0). " } ?? ""
-            // The bank sent the refund back: only the server knows where the money is.
-            return why + (order.refund?.sentence ?? OrderMoneyWords.cancelled(order))
+            return sentBack(order) ?? why + OrderMoneyWords.cancelled(order)
         case .completed, .noShow, .other:
             return order.receiptLine
         }
