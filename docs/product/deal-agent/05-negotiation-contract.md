@@ -153,7 +153,7 @@ It shows nothing of a discussion, and none of its buttons can answer one: a yes 
 
 | Field | What it is |
 |---|---|
-| `bids[].propose` | `{ label: "Suggest a change" }` or `null`. **When it is there, show it in place of `counter`**: it opens the sheet of 7.2 with `bid_id`. Without it, `counter` works as today |
+| `bids[].propose` | `{ label: "Suggest a change", form, can_ask }` or `null`. `form` is that of section 5, filled from the bid (what the bid leaves open stands as "included"); `can_ask` as in section 5, what a question could ask of this bid (`[]`: nothing is open). To ask, `POST …/talks` with `bid_id` and `about`. `propose` is `null` while a booking is being paid for. **When it is there, show it in place of `counter`**: it opens the sheet of 7.2 with `bid_id`. Without it, `counter` works as today |
 | `bids[].talk` | `{ id, state, waiting_on, line, link }` or `null`: "Waiting for Alex. Open until Sat at 4 PM." A row under the bid that opens the discussion |
 | `talks` | People who suggested terms and have no bid yet, under **"For discussion"** below the bids: `{ id, with, state, waiting_on, line, status_line, link }`, "$85 on the table" · "Your answer. Open until Sat at 4 PM." |
 
