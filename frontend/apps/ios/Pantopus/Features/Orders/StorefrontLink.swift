@@ -40,6 +40,30 @@ struct StorefrontLink: Equatable {
     var pickupAt: Date?
     /// Where the person came from, kept for the order.
     var source: BusinessPageSource?
+    /// Pantopus's own suggestion (contract 14, section 5): the place it is for, and the price that was shown.
+    var suggestion: Suggestion?
+
+    struct Suggestion: Equatable {
+        let locationId: String?
+        let seenCents: Int?
+    }
+
+    /// The mark of a suggestion's link: the order keeps it, and the page's own numbers call the visit a direct one.
+    static let suggested = "assistant"
+
+    /// A shop's page with what Pantopus suggested, as the server writes it. Any other address is no button.
+    @MainActor
+    static func isSuggestion(_ path: String) -> Bool {
+        guard path.range(of: "^/b/[A-Za-z0-9_.-]{1,60}\\?[^#\\s]*$", options: .regularExpression) != nil,
+              let url = URL(string: path), StorefrontLink(url)?.suggestion != nil else { return false }
+        return DeepLinkRouter.shared.canResolve(path: path)
+    }
+
+    /// The things it names, each once.
+    var asked: [String] {
+        let named = entries.isEmpty ? [itemId].compactMap(\.self) : entries.map(\.id)
+        return named.reduce(into: []) { ids, id in if !ids.contains(id) { ids.append(id) } }
+    }
 
     /// Nil when the address asks for nothing here.
     init?(_ url: URL) {
@@ -52,7 +76,13 @@ struct StorefrontLink: Equatable {
         entries = value("prefill").map(Self.entries) ?? []
         pickupAt = StorefrontTime.date(value("pickup_at"))
         source = value("source").flatMap(BusinessPageSource.init(rawValue:)).flatMap { $0 == .businessPage ? nil : $0 }
-        guard itemId != nil || opensBag || !entries.isEmpty || source != nil else { return nil }
+        if value("source") == Self.suggested {
+            suggestion = Suggestion(
+                locationId: value("location").flatMap(UUID.init(uuidString:))?.uuidString.lowercased(),
+                seenCents: value("seen").flatMap(Int.init).flatMap { (1...9_999_999).contains($0) ? $0 : nil }
+            )
+        }
+        guard itemId != nil || opensBag || !entries.isEmpty || source != nil || suggestion != nil else { return nil }
     }
 
     // MARK: - What is in `prefill`

@@ -63,6 +63,12 @@ public enum BusinessesEndpoints {
         )
     }
 
+    /// `GET /api/b/:username/catalog/items?ids=` — those items of a public menu too long for its page, 40 at most.
+    /// Route `backend/routes/businessPublicPage.js`.
+    public static func menuItems(username: String, ids: [String]) -> Endpoint {
+        Endpoint(method: .get, path: "/api/b/\(username)/catalog/items", query: ["ids": ids.prefix(40).joined(separator: ",")])
+    }
+
     /// `GET /api/businesses/:businessId/catalog/items` — the owner/staff
     /// catalog list (requires `catalog.view`). Unlike
     /// [publicBusiness(username:)] this answers before the profile is
