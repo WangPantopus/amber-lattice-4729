@@ -260,7 +260,7 @@ internal fun GigMyOfferPanel(
             )
             if (open && viewModel.viewerCanEditBid() && deals != null) {
                 val again = { deals.onBid(if (suggested) BidPurpose.Suggest else BidPurpose.Yes) }
-                if (mine.scopeOutdated == true) BidOutdated(again)
+                if (mine.scopeOutdated == true) BidOutdated("offer", again)
             }
             if (open && viewModel.viewerCanEditBid()) {
                 if (suggested) {

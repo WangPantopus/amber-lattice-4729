@@ -141,6 +141,8 @@ data class HandleItUi(
     /** It couldn't be saved: why, in words. */
     val warning: String? = null,
     val online: Boolean = true,
+    /** The task has a posted price: people say yes to it, and nobody bids. */
+    val offers: Boolean = false,
 )
 
 private const val USE = "use"
@@ -181,7 +183,7 @@ fun HandleItSheet(
         takesKeyboard = true,
         picture = {
             DealGroup {
-                DealChoice(DealWords.ASSIST, DealWords.ASSIST_LINE, chosen = true, onChoose = {}, modifier = Modifier.testTag("handleIt.assist"))
+                DealChoice(DealWords.ASSIST, DealWords.assistLine(ui.offers), chosen = true, onChoose = {}, modifier = Modifier.testTag("handleIt.assist"))
                 DealRowsCard(
                     rows =
                         listOfNotNull(

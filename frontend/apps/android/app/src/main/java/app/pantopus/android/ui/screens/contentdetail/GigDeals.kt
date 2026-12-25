@@ -98,9 +98,12 @@ internal fun ComparePanel(
 
 /** Over the helper's own bid, once the task asks for something else than it did. */
 @Composable
-internal fun BidOutdated(onCheck: () -> Unit) =
+internal fun BidOutdated(
+    word: String,
+    onCheck: () -> Unit,
+) =
     DealCard(
-        "The task changed. Check your bid.",
+        "The task changed. Check your $word.",
         "It waits until you send it again.",
         Modifier.testTag("gigDetail.yourBid.outdated"),
         tone = DealTone.Warn,

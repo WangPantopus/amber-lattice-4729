@@ -177,7 +177,7 @@ internal fun ComposerHandleItSheet(
     state: GigComposeUiState,
     vm: GigComposeViewModel,
 ) = HandleItSheet(
-    ui = HandleItUi(terms = terms, asked = state.asked(), untilShown = state.form.untilShown(), posted = false),
+    ui = HandleItUi(terms = terms, asked = state.asked(), untilShown = state.form.untilShown(), posted = false, offers = state.form.way.asksPrice),
     onTerms = vm::changeHandleIt,
     onUse = vm::useHandleIt,
     onManual = vm::keepManual,
@@ -241,7 +241,7 @@ private fun OnlyYouSeeThis(
     val form = state.form
     val terms = form.handleIt.takeIf { state.offersHandleIt && form.way != GigEngagementMode.InstantAccept }
     DealLabel("Only you see this")
-    if (terms != null) DealCard(DealWords.ASSIST, DealWords.ASSIST_LINE, Modifier.testTag("gigReview.assist"), tone = DealTone.Info, onClick = vm::openHandleIt)
+    if (terms != null) DealCard(DealWords.ASSIST, DealWords.assistLine(form.way.asksPrice), Modifier.testTag("gigReview.assist"), tone = DealTone.Info, onClick = vm::openHandleIt)
     val asked = state.asked()
     val rows: List<Pair<String, String>?> =
         if (terms == null) {
@@ -274,7 +274,7 @@ internal fun PostedInstructionsNote(
         PostedInstructions.Saving -> DealCard("Saving your instructions…", null, Modifier.testTag("gigCompose.instructions.saving"))
         PostedInstructions.Saved ->
             DealCard(
-                "I’ll compare the bids for you.",
+                if (state.form.way.asksPrice) "I’ll compare the people who say yes." else "I’ll compare the bids for you.",
                 "You’ll pick and pay. See or change it in Taken care of.",
                 Modifier.fillMaxWidth().testTag("gigCompose.instructions.saved"),
                 tone = DealTone.Good,

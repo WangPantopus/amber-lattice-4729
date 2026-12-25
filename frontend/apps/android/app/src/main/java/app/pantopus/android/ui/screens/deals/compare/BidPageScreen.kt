@@ -32,6 +32,7 @@ import app.pantopus.android.ui.screens.deals.DealFooter
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealHeading
 import app.pantopus.android.ui.screens.deals.DealLabel
+import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealRow
 import app.pantopus.android.ui.screens.deals.DealRows
 import app.pantopus.android.ui.screens.deals.DealRowsCard
@@ -55,7 +56,7 @@ fun BidPageScreen(
     val bid = ui.bid(viewModel.bidId)
     CompareFrame(viewModel) {
         CarePage(
-            title = "Their bid",
+            title = if (ui.page?.isOffers == true) "Their offer" else "Their bid",
             onBack = routes.onBack,
             modifier = Modifier.testTag("bid.page"),
             pull = rememberCarePull(ui.loading, viewModel::load),
@@ -68,8 +69,8 @@ fun BidPageScreen(
                 // Taken back, or it lapsed, since the list was drawn.
                 else ->
                     DealGroup {
-                        DealCard("This bid is no longer here", "It was taken back, or it expired.", Modifier.testTag("bid.gone"))
-                        CareButton("See the other bids", routes.onBack, Modifier.fillMaxWidth(), kind = CareButtonKind.Outlined)
+                        DealCard("This is no longer here", "It was taken back, or it expired.", Modifier.testTag("bid.gone"))
+                        CareButton("See the others", routes.onBack, Modifier.fillMaxWidth(), kind = CareButtonKind.Outlined)
                     }
             }
         }
@@ -117,7 +118,10 @@ private fun BidBody(
             DealRows(bid.extras, Modifier.testTag("bid.extras"))
         }
     }
-    bid.feeLine?.let { fee -> DealRowsCard(Modifier.testTag("bid.total"), listOf({ DealRow(fee.label, fee.value, strong = true) })) }
+    DealGroup {
+        bid.feeLine?.let { fee -> DealRowsCard(Modifier.testTag("bid.total"), listOf({ DealRow(fee.label, fee.value, strong = true) })) }
+        bid.counterLine?.let { DealNote(it, Modifier.testTag("bid.counterLine")) }
+    }
     bid.message?.takeIf { it.isNotBlank() }?.let {
         DealGroup(Modifier.testTag("bid.message")) {
             DealLabel("In their words")

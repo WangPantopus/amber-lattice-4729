@@ -12,6 +12,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.deals.DealPageResponse
 import app.pantopus.android.data.api.models.deals.DealTermsDto
+import app.pantopus.android.data.api.models.gigs.GigPriceStyle
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealRole
 import app.pantopus.android.data.deals.DealSwitches
@@ -105,6 +106,7 @@ class HandleItViewModel
                                 asked = asked,
                                 untilShown = opening.terms.until,
                                 zone = gig.zone,
+                                offers = gig.priceStyle == GigPriceStyle.SET_PRICE,
                                 posted = true,
                                 editing = running != null && running.state != DealPageResponse.OVER,
                                 problems = opening.problems.filter { one -> one.field == null }.map { one -> TermsProblem(null, one.line) },

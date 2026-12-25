@@ -69,6 +69,9 @@ import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 
+/** On a posted price people say yes or offer another one, and nobody bids: the server counts people there. */
+internal val CompareBidsResponse.isOffers: Boolean get() = countLine?.let { "people" in it || "person" in it } == true
+
 /** Where the compare pages lead. */
 class CompareRoutes(
     val onBack: () -> Unit,
@@ -99,7 +102,7 @@ fun CompareBidsScreen(
     }
     CompareFrame(viewModel) {
         CarePage(
-            title = "Compare bids",
+            title = if (page?.isOffers == true) "Compare helpers" else "Compare bids",
             onBack = routes.onBack,
             modifier = Modifier.testTag("compare.page"),
             pull = rememberCarePull(ui.loading, viewModel::load),
@@ -239,7 +242,7 @@ private fun BidCard(
                 .clip(shape)
                 .background(if (isPick) PantopusColors.primary50 else PantopusColors.appSurface)
                 .border(if (isPick) 2.dp else 1.dp, if (isPick) PantopusColors.primary600 else PantopusColors.appBorder, shape)
-                .clickable(role = Role.Button, onClickLabel = "Open this bid", onClick = onOpen)
+                .clickable(role = Role.Button, onClickLabel = "See everything it includes", onClick = onOpen)
                 .semantics(mergeDescendants = true) {}
                 .heightIn(min = 56.dp)
                 .padding(horizontal = 14.dp, vertical = 11.dp)
@@ -256,6 +259,7 @@ private fun BidCard(
                 color = if (isPick) PantopusColors.primary700 else PantopusColors.appText,
             )
             bid.scopeLine?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary) }
+            bid.counterLine?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary) }
             // What stands in its way is said here too, not only on its own page.
             bid.review.why?.takeUnless { bid.review.enabled }?.let {
                 Text(it, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = PantopusColors.warning)

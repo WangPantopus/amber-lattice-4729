@@ -102,9 +102,9 @@ private fun pageTitle(
     gig: GigDto,
 ): String =
     when {
-        ui.mine != null && ui.purpose == BidPurpose.Bid -> "Your ${gig.word()}"
-        ui.purpose == BidPurpose.Suggest -> "Suggest a different price"
-        ui.purpose == BidPurpose.Yes -> "Say yes to ${gigMoney(gig.price ?: 0.0)}"
+        ui.mine != null -> "Your ${gig.word()}"
+        // A posted price never speaks of bids.
+        ui.purpose != BidPurpose.Bid -> "Send an offer"
         else -> "Send a ${gig.word()}"
     }
 
@@ -145,7 +145,7 @@ private fun SendABid(
             )
         },
     ) {
-        if (ui.changed) DealCard("The task changed. Check your bid.", CHECK_LINE, Modifier.testTag("bidForm.changed"), tone = DealTone.Warn, live = true)
+        if (ui.changed) DealCard("The task changed. Check your ${gig.word()}.", CHECK_LINE, Modifier.testTag("bidForm.changed"), tone = DealTone.Warn, live = true)
         ui.problem?.let { DealSaid(it, Modifier.testTag("bidForm.problem")) }
         DealGroup {
             DealHeading(gig.titleAndDay(), Modifier.testTag("bidForm.title"))
@@ -175,7 +175,7 @@ private fun SendABid(
             fieldTestTag = "bidForm.note",
         )
         if (ui.purpose == BidPurpose.Suggest) DealNote("You can do this once. They’ll say yes or pass.")
-        coverageOf(ui.asked, ui.form)?.let { DealCard(it.title, it.line, Modifier.testTag("bidForm.coverage"), tone = it.tone) }
+        coverageOf(ui.asked, ui.form, gig.word())?.let { DealCard(it.title, it.line, Modifier.testTag("bidForm.coverage"), tone = it.tone) }
     }
     BidFormSheet(open, ui, gig, viewModel) { open = it }
 }
@@ -329,8 +329,8 @@ private fun ReviewYourBid(
     }
 }
 
-/** The server says "bid"; licensed work and posted prices have their own word on every other page. */
-private fun String.withWord(word: String): String = if (word == "bid") this else removeSuffix(" bid") + " $word"
+/** The server says "Send $85 bid"; licensed work has quotes on every other page. */
+private fun String.withWord(word: String): String = if (word == "quote" && endsWith(" bid")) removeSuffix("bid") + word else this
 
 @Composable
 private fun ReviewBody(

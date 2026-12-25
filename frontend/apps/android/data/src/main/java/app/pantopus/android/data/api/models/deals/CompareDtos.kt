@@ -80,6 +80,8 @@ data class ComparedBidDto(
     val counter: CounterButtonDto? = null,
     /** "Take back $80", while a change that was asked for has no answer. */
     @Json(name = "take_back") val takeBack: CounterButtonDto? = null,
+    /** "Alex said no to $80.", once a change was answered. */
+    @Json(name = "counter_line") val counterLine: String? = null,
 ) {
     val isComplete: Boolean get() = scopeState == "complete"
 

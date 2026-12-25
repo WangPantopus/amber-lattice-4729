@@ -146,16 +146,18 @@ data class Coverage(
 internal fun coverageOf(
     asked: List<GigRequirementDto>,
     form: BidForm,
+    /** "bid", "quote" or "offer". */
+    word: String = "bid",
 ): Coverage? {
     if (asked.isEmpty() || asked.none { it.key in form.answers }) return null
     val left = asked.count { form.answers[it.key] == BidAnswerDto.EXCLUDED }
     val open = asked.count { form.answers[it.key] !in setOf(BidAnswerDto.INCLUDED, BidAnswerDto.EXCLUDED) }
     return when {
-        left == 1 -> Coverage("One requirement isn’t covered", "The poster asked for it. You can still send the bid.", DealTone.Warn)
+        left == 1 -> Coverage("One requirement isn’t covered", "The poster asked for it. You can still send the $word.", DealTone.Warn)
         left > 1 ->
             Coverage(
                 "${DealWords.numberFirst(left)} requirements aren’t covered",
-                "The poster asked for them. You can still send the bid.",
+                "The poster asked for them. You can still send the $word.",
                 DealTone.Warn,
             )
         open > 0 -> Coverage("You’re unsure about ${DealWords.number(open)}", "The poster will see that.", DealTone.Info)

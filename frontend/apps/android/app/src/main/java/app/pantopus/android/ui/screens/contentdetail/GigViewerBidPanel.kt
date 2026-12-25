@@ -120,7 +120,7 @@ fun GigViewerBidPanel(
                 )
             }
             // It waits for this helper before the poster can take it.
-            if (DealSwitches.isScopeOn && row.scopeOutdated == true && canEdit && !hasPendingCounter) BidOutdated(onEditBid)
+            if (DealSwitches.isScopeOn && row.scopeOutdated == true && canEdit && !hasPendingCounter) BidOutdated(word, onEditBid)
             when {
                 hasPendingCounter -> {
                     Text(
