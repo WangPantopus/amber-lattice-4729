@@ -7,7 +7,7 @@ import type { BusinessLocation, BusinessPageSource, PublicCatalogItem } from '@p
 import type { OrderWayIn, StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
-import { addToBag, bagOf, emptyBag, holdsJust, pickupPlaces, placeFor, setCoupon, setLocation, setPickup, setSeen, setWayIn, useBag, useShownLines, type Bag, type ShownLine } from './bag';
+import { addToBag, bagOf, emptyBag, holdsJust, pickupPlaces, placeFor, setCoupon, setLocation, setPickup, setSeen, setWayIn, soldAt, useBag, useShownLines, type Bag, type ShownLine } from './bag';
 import BagBar from './BagBar';
 import OptionsSheet from './OptionsSheet';
 import { idsInPrefill, linesFromPrefill, pickupFromLink } from './prefill';
@@ -141,12 +141,18 @@ export default function StorefrontProvider({ business, username, commerce: seen,
   }, [open, refresh]);
 
   // Pantopus suggested ordering here: a bag started on this visit says so, and the thing it suggested goes on to the bag.
-  const suggested = useRef<{ itemId: string | null } | null>(null);
+  // (`at`: the place it was suggested at, for a bag that begins with it. An empty bag keeps nothing.)
+  const suggested = useRef<{ itemId: string | null; at?: string | null } | null>(null);
   const wayIn = useCallback((): OrderWayIn => (suggested.current ? 'assistant' : wayInOf(getSource())), [getSource]);
   const put = useCallback((item: PublicCatalogItem, quantity: number, optionIds: string[], note: string) => {
+    const at = bagOf(businessId).lines.length ? null : suggested.current?.at;
     if (!addToBag(businessId, { itemId: item.id, name: item.name, quantity, optionIds, note }, wayIn())) {
       toast.error('Your bag is full. Place this order first, then start another.');
       return;
+    }
+    if (at && suggested.current) {
+      suggested.current.at = null;
+      if (soldAt(item, at)) setLocation(businessId, at);
     }
     if (suggested.current?.itemId === item.id) {
       suggested.current = { itemId: null };
@@ -174,13 +180,18 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     if (!prefill) {
       // Something that needs a choice first: its options, then the bag. At the place it was found at, unless a bag was already begun.
       onOrderLink();
-      const item = sold.find((one) => one.id.toLowerCase() === asked[0]);
-      if (!item?.is_orderable || item.in_stock === false) {
-        if (asked.length) toast.info(`${item?.name ?? 'That'} isn’t available any more.`);
+      // "Order from them": nothing is chosen yet, only the place it was suggested at.
+      if (!asked.length) {
+        suggested.current = { itemId: null, at: here ? location : null };
         return;
       }
-      if (here && !bagOf(businessId).lines.length) setLocation(businessId, location!);
-      suggested.current = { itemId: item.id };
+      const item = sold.find((one) => one.id.toLowerCase() === asked[0]);
+      if (!item?.is_orderable || item.in_stock === false) {
+        toast.info(`${item?.name ?? 'That'} isn’t available any more.`);
+        suggested.current = { itemId: null, at: here ? location : null };
+        return;
+      }
+      suggested.current = { itemId: item.id, at: here ? location : null };
       setChoosing(item);
       return;
     }
@@ -190,15 +201,18 @@ export default function StorefrontProvider({ business, username, commerce: seen,
     // Still sold, only its choices changed: the person chooses, and what they had in the bag stays.
     if (!lines.length && lost?.is_orderable && lost.in_stock !== false && lost.modifiers?.length) {
       onOrderLink();
-      if (here && !bagOf(businessId).lines.length) setLocation(businessId, location!);
-      suggested.current = { itemId: lost.id };
+      suggested.current = { itemId: lost.id, at: here ? location : null };
       setChoosing(lost);
       return;
     }
     if (gone.length || !lines.length) {
       toast.info(lost?.is_orderable && lost.in_stock !== false ? `${lost.name} has other choices now. Add it from the menu.` : lost ? `${lost.name} isn’t available any more.` : gone.length > 1 ? 'Some of that isn’t available any more.' : 'That isn’t available any more.');
     }
-    if (!lines.length) { onOrderLink(); return; }
+    if (!lines.length) {
+      suggested.current = { itemId: null, at: here ? location : null };
+      onOrderLink();
+      return;
+    }
     const mine = bagOf(businessId);
     const same = holdsJust(mine, lines);
     if (mine.lines.length && !same) {

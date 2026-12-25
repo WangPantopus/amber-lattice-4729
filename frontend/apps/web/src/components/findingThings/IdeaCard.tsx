@@ -11,7 +11,7 @@ import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { FOCUS } from '@/components/takenCareOf/parts';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { WORDS } from '@/lib/findingThings';
-import { ideaLook, Looking, MessageCard, TroubleLine, useAnother, useIdeaButtons, useKeyboardKept, useNameInSight, type IdeaButton } from './parts';
+import { ideaLook, Looking, MessageCard, TroubleLine, useAnother, useIdeaButtons, NearLine, useKeyboardKept, useNameInSight } from './parts';
 import OrderAnswer from './OrderAnswer';
 import PlaceQuestion from './PlaceQuestion';
 import { useIdeas } from './useIdeas';
@@ -35,7 +35,7 @@ export default function IdeaCard({ answer: first, onChangeAsk }: { answer: IdeaA
   useNameInSight(heading, answer?.idea?.id ?? null);
 
   const status = busy && slow ? <Looking className="mt-3" onStop={ideas.stop} /> : trouble && !busy ? <div className="mt-3"><TroubleLine trouble={trouble} /></div> : null;
-  const elsewhere: IdeaButton | null = answer?.near && answer.want !== 'done' ? { label: WORDS.elsewhere, filled: false, disabled: !isOnline, onPress: ideas.askWhere } : null;
+  const near = answer?.near ? <p className="px-1 text-[14px] text-app-text-secondary"><NearLine answer={answer} onChange={ideas.askWhere} fixed={answer.want === 'done'} /></p> : null;
   const card = () => {
     if ((question ?? answer)?.want === 'order' || first.want === 'order') {
       return <OrderAnswer ideas={ideas} headingId={heading} bare onChange={onChangeAsk ? () => onChangeAsk() : undefined} onAsk={onChangeAsk ? (text) => onChangeAsk(text ?? undefined) : undefined} />;
@@ -51,11 +51,12 @@ export default function IdeaCard({ answer: first, onChangeAsk }: { answer: IdeaA
     }
     if (answer?.idea) {
       const { idea } = answer;
+      const [go, ...under] = buttonsOf(idea.actions);
       return (
         <div className="space-y-2" data-testid="ideaCard.idea">
-          {answer.near ? <p className="px-1 text-[14px] text-app-text-secondary">{answer.near.label}</p> : null}
+          {near}
           <IdeaPanel nameId={heading} look={ideaLook(idea.look)} title={idea.title} lines={[idea.line]} facts={idea.facts} source={idea.source} href={webPathForAppLink(idea.link)} status={status}
-            buttons={[...buttonsOf(idea.actions), ...(another ? [another] : []), ...(elsewhere ? [elsewhere] : [])]} />
+            buttons={[...(go ? [go] : []), ...(another ? [another] : [])]} under={under} />
         </div>
       );
     }
@@ -63,8 +64,11 @@ export default function IdeaCard({ answer: first, onChangeAsk }: { answer: IdeaA
     if (!answer) return null;
     const { message } = answer;
     return (
-      <MessageCard headingId={heading} title={message?.title ?? WORDS.unavailable.title} line={message ? message.line : WORDS.unavailable.line} nearest={answer.nearest} status={status}
-        buttons={[...buttonsOf(answer.nearest?.actions), ...(message ? buttonsOf(answer.actions) : [{ label: WORDS.tryAgain, filled: false, working: busy ? WORDS.tryAgain : undefined, onPress: ideas.again }]), ...(elsewhere ? [elsewhere] : [])]} />
+      <div className="space-y-2">
+        {near}
+        <MessageCard headingId={heading} title={message?.title ?? WORDS.unavailable.title} line={message ? message.line : WORDS.unavailable.line} nearest={answer.nearest} status={status}
+          buttons={[...buttonsOf(answer.nearest?.actions), ...(message ? buttonsOf(answer.actions) : [{ label: WORDS.tryAgain, filled: false, working: busy ? WORDS.tryAgain : undefined, onPress: ideas.again }])]} />
+      </div>
     );
   };
   return <div ref={box}>{card()}</div>;
