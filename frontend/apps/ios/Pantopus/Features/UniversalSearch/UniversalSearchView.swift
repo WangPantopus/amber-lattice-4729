@@ -17,14 +17,18 @@ import SwiftUI
 
 /// Universal search across tasks, people, Beacons, businesses, and homes.
 public struct UniversalSearchView: View {
-    @State private var viewModel: UniversalSearchViewModel
+    @State var viewModel: UniversalSearchViewModel
+    @State var goTo = GoToFinder()
     private let onOpen: @MainActor (UniversalSearchDestination) -> Void
     /// A card to send ("birthday card"), or with no kind all of them; nil where cards aren't offered.
-    private let onOpenCard: (@MainActor (CardSheetList.Kind?, CardGoing) -> Void)?
+    let onOpenCard: (@MainActor (CardSheetList.Kind?, CardGoing) -> Void)?
+    /// A screen of ours the words ask for ("my receipts"), and the words asked of Pantopus AI; nil where neither is offered.
+    let onGoTo: (@MainActor (GoToPlace) -> Void)?
+    let onAsk: (@MainActor (String) -> Void)?
     private let onBrowseNearbyBusinesses: @MainActor () -> Void
     private let onBack: @MainActor () -> Void
 
-    @FocusState private var fieldFocused: Bool
+    @FocusState var fieldFocused: Bool
     /// The field takes the keyboard when search opens, not again on the way
     /// back from a result (founder report 2026-10-29).
     @State private var focusedOnOpen = false
@@ -41,12 +45,16 @@ public struct UniversalSearchView: View {
         viewModel: UniversalSearchViewModel = UniversalSearchViewModel(),
         onOpen: @escaping @MainActor (UniversalSearchDestination) -> Void = { _ in },
         onOpenCard: (@MainActor (CardSheetList.Kind?, CardGoing) -> Void)? = nil,
+        onGoTo: (@MainActor (GoToPlace) -> Void)? = nil,
+        onAsk: (@MainActor (String) -> Void)? = nil,
         onBrowseNearbyBusinesses: @escaping @MainActor () -> Void = {},
         onBack: @escaping @MainActor () -> Void = {}
     ) {
         _viewModel = State(initialValue: viewModel)
         self.onOpen = onOpen
         self.onOpenCard = onOpenCard
+        self.onGoTo = onGoTo
+        self.onAsk = onAsk
         self.onBrowseNearbyBusinesses = onBrowseNearbyBusinesses
         self.onBack = onBack
     }
@@ -66,6 +74,7 @@ public struct UniversalSearchView: View {
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: viewModel.query, initial: true) { _, words in if onGoTo != nil { goTo.find(words) } }
         .onAppear {
             guard !focusedOnOpen else { return }
             focusedOnOpen = true
@@ -232,14 +241,14 @@ public struct UniversalSearchView: View {
         case .empty:
             promptSection(
                 identifier: "universalSearchEmpty",
-                headline: viewModel.beaconsUnavailable ? "Beacon search is off" : card == nil ? "No results found" : "Nothing else found",
+                headline: viewModel.beaconsUnavailable ? "Beacon search is off" : hasAnswer ? "Nothing else found" : "No results found",
                 subcopy: viewModel.beaconsUnavailable
                     ? "Beacon discovery isn't enabled on this server yet. Try another tab."
                     : "Try a different search term or category."
             )
         case let .error(message):
             VStack(spacing: Spacing.s0) {
-                cardAnswer
+                answers
                 ErrorState(headline: "Couldn't search", message: message) {
                     await viewModel.refresh()
                 }
@@ -254,7 +263,7 @@ public struct UniversalSearchView: View {
         subcopy: String
     ) -> some View {
         VStack(spacing: Spacing.s0) {
-            cardAnswer
+            answers
             if viewModel.activeTab == .businesses {
                 UniversalSearchBrowseNearbyCard(onTap: onBrowseNearbyBusinesses)
                     .padding(.horizontal, Spacing.s4)
@@ -262,6 +271,7 @@ public struct UniversalSearchView: View {
                     .readableWidth()
             }
             EmptyState(icon: .search, headline: headline, subcopy: subcopy)
+            askPantopus.padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier(identifier)
@@ -278,7 +288,7 @@ public struct UniversalSearchView: View {
         ScrollViewReader { proxy in
             resultsScroll(sections)
                 // New words are read from their first result, not from where the last ones were scrolled to.
-                .onChange(of: viewModel.query) { proxy.scrollTo(card == nil ? Self.top : Self.cardTop, anchor: .top) }
+                .onChange(of: viewModel.query) { proxy.scrollTo(hasAnswer ? Self.cardTop : Self.top, anchor: .top) }
                 .environment(\.universalSearchKeyRow, keyRow)
                 .background {
                     UniversalSearchKeyButtons(row: $keyRow, lines: keyLines, proxy: proxy, open: openFromKeys)
@@ -288,7 +298,7 @@ public struct UniversalSearchView: View {
 
     private func resultsScroll(_ sections: [UniversalSearchSection]) -> some View {
         ScrollView {
-            cardAnswer.id(Self.cardTop)
+            VStack(spacing: Spacing.s0) { answers }.id(Self.cardTop)
             ListKeySections {
                 if viewModel.activeTab == .businesses {
                     UniversalSearchBrowseNearbyCard(onTap: onBrowseNearbyBusinesses)
@@ -319,6 +329,7 @@ public struct UniversalSearchView: View {
                     }
                 }
                 UniversalSearchMore(viewModel: viewModel)
+                askPantopus.padding(.top, Spacing.s4)
             }
             .id(Self.top)
             .dimmed(whileSearching: viewModel.awaitsAnswer)
@@ -342,11 +353,13 @@ public struct UniversalSearchView: View {
             UniversalSearchResultsCard(section: section, isOnlyGroup: isOnly, onOpen: open)
         }
     }
+}
 
-    // MARK: - Items nearby (Phase C1)
+// MARK: - Items nearby (Phase C1)
 
+private extension UniversalSearchView {
     /// A strip over the other results in "All", the whole list under "Items"; nothing when none was found.
-    @ViewBuilder private var items: some View {
+    @ViewBuilder var items: some View {
         if !viewModel.items.isEmpty {
             switch viewModel.activeTab {
             case .all:
@@ -460,36 +473,7 @@ private extension UniversalSearchView {
     }
 
     var shimmerSection: some View {
-        UniversalSearchShimmer(showsItemCards: showsItemCards) { cardAnswer }
-    }
-}
-
-// MARK: - A card to send
-
-extension UniversalSearchView {
-    /// The card these words ask for, matched on this phone; "gift card" and "birthday cake" ask for none.
-    private var card: CardSearchAnswer.Answer? {
-        guard onOpenCard != nil, viewModel.activeTab == .all else { return nil }
-        return CardSearchAnswer.Answer(viewModel.query, in: HolidayCardDoors.shared.sheet)
-    }
-
-    /// It stands over whatever else the words find, and while they are still being looked for.
-    @ViewBuilder private var cardAnswer: some View {
-        if let card, let onOpenCard {
-            CardSearchAnswer(
-                answer: card,
-                onOpen: { kind, going in
-                    fieldFocused = false
-                    onOpenCard(kind, going)
-                },
-                onAll: {
-                    fieldFocused = false
-                    onOpenCard(nil, CardGoing())
-                }
-            )
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s3)
-        }
+        UniversalSearchShimmer(showsItemCards: showsItemCards) { answers }
     }
 }
 

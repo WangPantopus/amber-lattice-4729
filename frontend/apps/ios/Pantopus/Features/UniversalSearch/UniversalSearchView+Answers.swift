@@ -1,0 +1,68 @@
+//
+//  UniversalSearchView+Answers.swift
+//  Pantopus
+//
+//  What stands over whatever else the words find: the card they ask for, and the screens of Pantopus they ask for. And,
+//  last of all, asking Pantopus AI when they ask for neither.
+//
+
+import SwiftUI
+
+extension UniversalSearchView {
+    /// The card these words ask for, matched on this phone; "gift card" and "birthday cake" ask for none.
+    var card: CardSearchAnswer.Answer? {
+        guard onOpenCard != nil, viewModel.activeTab == .all else { return nil }
+        return CardSearchAnswer.Answer(viewModel.query, in: HolidayCardDoors.shared.sheet)
+    }
+
+    /// The screens they ask for, on "All".
+    var goToPlaces: [GoToPlace] {
+        onGoTo != nil && viewModel.activeTab == .all ? goTo.places : []
+    }
+
+    /// There while the rest is still being looked for, and when it finds nothing.
+    var hasAnswer: Bool {
+        card != nil || !goToPlaces.isEmpty
+    }
+
+    @ViewBuilder var answers: some View {
+        if let card, let onOpenCard {
+            CardSearchAnswer(
+                answer: card,
+                onOpen: { kind, going in
+                    fieldFocused = false
+                    onOpenCard(kind, going)
+                },
+                onAll: {
+                    fieldFocused = false
+                    onOpenCard(nil, CardGoing())
+                }
+            )
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s3)
+        }
+        if let onGoTo, !goToPlaces.isEmpty {
+            GoToRows(places: goToPlaces) { place in
+                fieldFocused = false
+                viewModel.keepSearch()
+                onGoTo(place)
+            }
+            .readableWidth()
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s3)
+        }
+    }
+
+    /// Once the words are known to ask for no screen of ours.
+    @ViewBuilder var askPantopus: some View {
+        if let onAsk, viewModel.activeTab == .all, !hasAnswer, goTo.answered == viewModel.trimmedQuery {
+            SearchAsksPantopusRow(words: viewModel.trimmedQuery) { words in
+                fieldFocused = false
+                onAsk(words)
+            }
+            .readableWidth()
+            .frame(maxWidth: .infinity)
+        }
+    }
+}
