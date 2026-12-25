@@ -190,6 +190,7 @@ private fun SendABid(
             minLines = 2,
             isRequired = ui.purpose == BidPurpose.Suggest,
             fieldTestTag = "bidForm.note",
+            namesTheField = true,
         )
         if (ui.purpose == BidPurpose.Suggest) DealNote("You can do this once. They’ll say yes or pass.")
         coverageOf(ui.asked, ui.form, gig.word())?.let { DealCard(it.title, it.line, Modifier.testTag("bidForm.coverage"), tone = it.tone) }

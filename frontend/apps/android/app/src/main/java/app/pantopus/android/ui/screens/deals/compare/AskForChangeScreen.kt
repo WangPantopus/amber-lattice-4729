@@ -133,6 +133,7 @@ private fun AskBody(
         minLines = 3,
         enabled = !ui.sending,
         fieldTestTag = "ask.message",
+        namesTheField = true,
     )
     DealGroup {
         ui.problem?.let { DealSaid(it, Modifier.testTag("ask.problem")) }
