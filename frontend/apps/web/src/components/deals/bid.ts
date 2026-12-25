@@ -34,10 +34,14 @@ export interface BidDraft {
   /** They chose the end themselves: it no longer moves with the start. */
   ownEnd?: boolean;
 }
-/** The task happens on one day: only the hours are asked. */
-export const oneDay = (gig: BidGig): boolean => !!gig.opens && (!gig.closes || toField(gig.opens, gig.zone).slice(0, 10) === toField(new Date(Date.parse(gig.closes) - 1), gig.zone).slice(0, 10));
+const DAY_MS = 24 * 60 * 60 * 1000;
+const dateOf = (at: string | Date, zone: string | null) => toField(at, zone).slice(0, 10);
+/** The task is one stretch of at most a day, also past midnight: only the hours are asked. */
+export const oneDay = (gig: BidGig): boolean => !!gig.opens && (!gig.closes || Date.parse(gig.closes) - Date.parse(gig.opens) <= DAY_MS);
+/** It goes on past midnight, so "1 AM" is the next morning. */
+const pastMidnight = (gig: BidGig): boolean => oneDay(gig) && !!gig.opens && !!gig.closes && dateOf(gig.opens, gig.zone) !== dateOf(new Date(Date.parse(gig.closes) - 1), gig.zone);
 export const emptyBid = (gig: BidGig): BidDraft => ({
-  amount: gig.style === 'set_price' ? String(gig.price) : '', day: gig.opens ? toField(gig.opens, gig.zone).slice(0, 10) : '', from: '', to: '', answers: {}, extras: {}, note: '', trip: null,
+  amount: gig.style === 'set_price' ? String(gig.price) : '', day: gig.opens ? dateOf(gig.opens, gig.zone) : '', from: '', to: '', answers: {}, extras: {}, note: '', trip: null,
 });
 /** An earlier bid, to change: what the task still asks for keeps its answer. */
 export function draftOf(gig: BidGig, bid: deals.ScopedBid): BidDraft {
@@ -45,19 +49,20 @@ export function draftOf(gig: BidGig, bid: deals.ScopedBid): BidDraft {
   const asked = new Set(gig.requirements.filter((row) => row.by !== 'poster').map((row) => row.key));
   return {
     ...base, amount: String(Number(bid.bid_amount)), note: bid.message ?? '',
-    ...(bid.starts_at ? { day: toField(bid.starts_at, gig.zone).slice(0, 10), from: timeField(bid.starts_at, gig.zone), to: timeField(bid.ends_at, gig.zone), ownEnd: true } : {}),
+    ...(bid.starts_at ? { day: oneDay(gig) && gig.opens ? dateOf(gig.opens, gig.zone) : dateOf(bid.starts_at, gig.zone), from: timeField(bid.starts_at, gig.zone), to: timeField(bid.ends_at, gig.zone), ownEnd: true } : {}),
     answers: Object.fromEntries((bid.scope?.answers ?? []).filter((item) => asked.has(item.key)).map((item) => [item.key, item.answer])),
     extras: Object.fromEntries((bid.scope?.extras ?? []).map((item) => [item.key, { quantity: String(item.quantity), amount: String(item.amount_cents / 100) }])),
   };
 }
 
 export function timesOf(gig: BidGig, draft: BidDraft): { from: Date; to: Date } | null {
-  const from = draft.day && draft.from ? fromField(`${draft.day}T${draft.from}`, gig.zone) : null;
+  let from = draft.day && draft.from ? fromField(`${draft.day}T${draft.from}`, gig.zone) : null;
+  if (from && gig.opens && pastMidnight(gig) && from < new Date(gig.opens)) from = fromField(`${dateOf(new Date(from.getTime() + DAY_MS), gig.zone)}T${draft.from}`, gig.zone);
   const to = endOf(from, draft.to, gig.zone);
   return from && to ? { from, to } : null;
 }
 /** On a task of one day an end before the start isn't the next morning. */
-export const endsFirst = (gig: BidGig, draft: BidDraft): boolean => oneDay(gig) && !!draft.from && !!draft.to && draft.to <= draft.from;
+export const endsFirst = (gig: BidGig, draft: BidDraft): boolean => oneDay(gig) && !pastMidnight(gig) && !!draft.from && !!draft.to && draft.to <= draft.from;
 export const ENDS_FIRST = 'The end has to come after the start.';
 export const extrasOf = (draft: BidDraft): deals.BidExtra[] => Object.entries(draft.extras).flatMap(([key, item]) => {
   const cents = centsOf(item.amount);
@@ -81,6 +86,7 @@ export function bidProblem(gig: BidGig, draft: BidDraft, suggesting: boolean): s
   if (suggesting && cents <= Math.round(gig.price * 100)) return `Enter more than $${gig.price}.`;
   if (suggesting && draft.note.trim().length < 5) return 'Say why, in a few words.';
   if ((draft.from || draft.to) && !timesOf(gig, draft)) return 'Choose when you start and when you finish.';
+  if (!gig.opens && draft.day && !timesOf(gig, draft)) return 'Say from when until when on that day, too.';
   if (endsFirst(gig, draft)) return ENDS_FIRST;
   if (extrasOf(draft).reduce((sum, item) => sum + item.amount_cents, 0) >= cents && extrasOf(draft).length) return 'The extras are part of your total, so they have to be less than it.';
   return null;

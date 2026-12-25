@@ -13,7 +13,7 @@ import { toast } from '@/components/ui/toast-store';
 import { TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { useDealAgent, useGigScope } from '@/lib/takenCareOf';
 import { useMe } from '@/lib/me';
-import { dropDraft, handOver, readDraft, saveDraft } from '@/components/deals/drafts';
+import { draftStamp, dropDraft, handOver, readDraft, saveDraft } from '@/components/deals/drafts';
 import JobIncludes, { NO_TAPS, useJobIncludes, type JobTaps } from '@/components/deals/JobIncludes';
 import { DraftInstructions, HandleItCard, draftLines, termsFor, untilProblem, type DraftTerms } from '@/components/deals/Instructions';
 import ReviewTask, { DraftOffer, StartingCard, alsoPublic, mayReplaceDraft, useStartAfterPosting, type PublicTask } from '@/components/deals/ReviewTask';
@@ -198,6 +198,8 @@ function QuickComposerContent() {
   const [offered, setOffered] = useState<{ savedAt: number; data: QuickDraft } | null>(null);
   const pickedWhen = useRef(false);
   const { starting, start } = useStartAfterPosting();
+  /** When the draft this page holds was saved. */
+  const knownDraft = useRef<number | null>(null);
   useEffect(() => { if (scope && me) setOffered(readDraft<QuickDraft>(DRAFT, me)); }, [scope, me]);
 
   // ── Archetype & module state ──
@@ -296,9 +298,11 @@ function QuickComposerContent() {
   const mine = canHandle ? (terms ? draftLines(terms, job.asked, compareAt) : null) : undefined;
   const modules = { deliveryData, proServicesData, careData, logisticsData, remoteData, eventData, urgentData };
   const keepDraft = async () => {
-    if (offered && !(await mayReplaceDraft())) return;
+    // One that isn't opened here, or that another tab saved since, isn't replaced without a word.
+    if (me && draftStamp(DRAFT, me) !== knownDraft.current && draftStamp(DRAFT, me) !== null && !(await mayReplaceDraft())) return;
     const kept = !!me && saveDraft<QuickDraft>(DRAFT, me, { text, scheduleType, scheduledDate, until, choice, location: selectedLocation, response: draftResponse, category: draftCategory, archetype: archetypeOverride, modules, taps, terms });
     if (!kept) { toast.error('This browser couldn’t keep the draft.'); return; }
+    knownDraft.current = me ? draftStamp(DRAFT, me) : null;
     setSheet(null);
     setOffered(null);
     toast.success('Draft saved on this device. Nothing is posted.');
@@ -499,7 +503,7 @@ function QuickComposerContent() {
         {/* ── Left: Composer (~60%) ── */}
         <div className="flex-1 lg:max-w-[60%] space-y-5">
           {scope && offered ? (
-            <DraftOffer title={offered.data.response?.draft.title || offered.data.text.slice(0, 80)} savedAt={offered.savedAt} onOpen={() => openDraft(offered.data)}
+            <DraftOffer title={offered.data.response?.draft.title || offered.data.text.slice(0, 80)} savedAt={offered.savedAt} onOpen={() => { knownDraft.current = offered.savedAt; openDraft(offered.data); }}
               onDelete={() => { dropDraft(DRAFT); setOffered(null); }} />
           ) : null}
           {/* Template chips */}

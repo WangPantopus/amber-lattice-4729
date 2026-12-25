@@ -123,7 +123,7 @@ export default function OfferPicks({ gigId, gigStatus, refreshKey, compare = fal
                 )}
                 <button type="button" disabled={busy !== null} onClick={() => router.push(compare && offer.status !== 'pending_payment' ? bidPath(gigId, offer.id) : gigBidCheckoutUrl(gigId, offer.id))}
                   className="flex-1 rounded-lg bg-primary-600 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
-                  {offer.status === 'pending_payment' ? 'Finish payment' : 'Pick'}
+                  {offer.status === 'pending_payment' ? 'Finish payment' : compare ? 'See this offer' : 'Pick'}
                 </button>
               </div>
             )}

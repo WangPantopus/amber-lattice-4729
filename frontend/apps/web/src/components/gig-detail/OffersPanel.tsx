@@ -328,7 +328,7 @@ function ScopedOffersPanel({
                         disabled={sendingCounter}
                         className="flex-1 bg-gray-900 text-white py-2 rounded-lg hover:bg-black font-semibold text-sm"
                       >
-                        Accept
+                        {compare ? 'See it' : 'Accept'}
                       </button>
                     </div>
                   )}
@@ -357,7 +357,7 @@ function ScopedOffersPanel({
                     <div className="mt-3">
                       <div className="bg-green-50 border border-green-200 rounded-lg p-3 mb-3">
                         <p className="text-sm text-green-700">
-                          Bidder accepted your counter of <strong>${o.counter_amount}</strong>. Accept to assign the gig.
+                          Bidder accepted your counter of <strong>${o.counter_amount}</strong>. {compare ? 'You still pick and pay.' : 'Accept to assign the gig.'}
                         </p>
                       </div>
                       <div className="flex gap-2">
@@ -371,7 +371,7 @@ function ScopedOffersPanel({
                           onClick={() => handleAcceptBid(o.id)}
                           className="flex-1 bg-green-700 text-white py-2 rounded-lg hover:bg-green-800 font-semibold text-sm"
                         >
-                          Accept Bid
+                          {compare ? 'See this bid' : 'Accept Bid'}
                         </button>
                       </div>
                     </div>

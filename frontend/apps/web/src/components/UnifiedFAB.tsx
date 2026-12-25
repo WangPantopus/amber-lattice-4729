@@ -45,8 +45,8 @@ const ROUTES_WITHOUT_FAB = ['/app/chat', '/app/mailbox', '/app/moments', '/app/p
 export const isBusinessChat = (pathname: string) => /^\/app\/business(?:es)?\/[^/]+\/(?:chat|inbox)(?:\/|$)/.test(pathname);
 
 /** Whether a quick-actions button (global or page-level) floats over this route. */
-// The deal agent's pages, and the composers while they hold its list, sheet and review: the button covered their words and ticks.
-const isDealPage = (pathname: string) => /^\/app\/(?:deals|gigs\/[^/]+\/bids)(?:\/|$)/.test(pathname) || (/^\/app\/gigs(?:-v2)?\/new\/?$/.test(pathname) && gigScopeOn());
+// The deal agent's pages, and the composers and a task's page while they hold its list, sheets and bid form: the button covered their words and ticks.
+const isDealPage = (pathname: string) => /^\/app\/(?:deals|gigs\/[^/]+\/bids)(?:\/|$)/.test(pathname) || (/^\/app\/gigs(?:-v2)?\/(?:new|[0-9a-f-]{36})\/?$/.test(pathname) && gigScopeOn());
 
 export function routeHasFab(pathname: string): boolean {
   return !isBusinessChat(pathname) && !isDealPage(pathname) && !ROUTES_WITHOUT_FAB.some((r) => pathname === r || pathname.startsWith(`${r}/`));

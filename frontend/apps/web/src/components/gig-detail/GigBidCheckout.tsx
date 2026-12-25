@@ -72,17 +72,17 @@ function Checkout({ gigId, actorId, onAccepted, requestedBid, seen }: Props & { 
       const rows = bids as unknown as Bid[];
       const pending = rows.filter((row) => row.status === 'pending_payment');
       const chosen = requestedBid ? rows.find((row) => row.id === requestedBid) : pending.length === 1 ? pending[0] : null;
-      if (requestedBid && !chosen) setError('This bid is no longer available. Refresh the offers.');
+      if (requestedBid && !chosen) { setError('This bid is no longer available. Refresh the offers.'); if (seen) setMoved(true); }
       else if (!requestedBid && pending.length > 1) setError('Payment progress needs review before another bid can be accepted.');
       else if (chosen?.status === 'accepted') setCompleted(true);
       else if (chosen && ['pending', 'countered', 'pending_payment'].includes(chosen.status)) setBid(chosen);
-      else if (chosen) setError('This bid cannot be accepted. Refresh the offers.');
+      else if (chosen) { setError(seen && chosen.status === 'expired' ? 'This one expired before it was booked.' : 'This bid cannot be accepted. Refresh the offers.'); if (seen) setMoved(true); }
       setLoaded(true);
     }).catch(() => {
       if (active) { setError('Could not load payment progress. Refresh to retry.'); setLoaded(true); }
     });
     return () => { active = false; };
-  }, [gigId, actorId, requestedBid]);
+  }, [gigId, actorId, requestedBid, seen]);
 
   const finish = async (bidId: string) => {
     if (!mounted.current) return;
@@ -208,6 +208,7 @@ function Checkout({ gigId, actorId, onAccepted, requestedBid, seen }: Props & { 
         </>
       )}
       {error && <p role="alert" className="text-red-700">{error}</p>}
+      {moved && !bid ? <Link href={`/app/gigs/${encodeURIComponent(gigId)}/bids`} className="inline-block rounded-lg bg-emerald-600 px-4 py-2 text-white">Compare again</Link> : null}
       {secret && amountCents !== null && bid && (
         <StripeProvider clientSecret={secret}>
           <GigPaymentSetup clientSecret={secret} isSetupIntent={false} gigId={gigId} bidId={bid.id}
