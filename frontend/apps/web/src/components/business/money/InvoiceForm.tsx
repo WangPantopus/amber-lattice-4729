@@ -87,7 +87,7 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
   const draftKey = JSON.stringify([mode, mode === 'named' ? recipient?.id || null : null, lineItems, taxText]);
   useEffect(() => {
     if (!hub || payoutsMissing) { setSendQuote(null); return; }
-    const [, recipientId, items, tax] = JSON.parse(draftKey) as [string, string | null, { description: string; amount: string; quantity: string }[], string];
+    const [kind, recipientId, items, tax] = JSON.parse(draftKey) as [string, string | null, { description: string; amount: string; quantity: string }[], string];
     const lines: InvoiceLineItem[] = [];
     for (const item of items) {
       const cents = parseDollars(item.amount.trim());
@@ -99,7 +99,7 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
     if (lines.length === 0 || taxCents === null) { setSendQuote(null); return; }
     let live = true;
     const timer = setTimeout(() => {
-      api.businessMoney.quoteSend(businessId, { recipient_user_id: recipientId, line_items: lines, ...(taxCents ? { tax_cents: taxCents } : {}) })
+      api.businessMoney.quoteSend(businessId, { recipient_user_id: recipientId, line_items: lines, ...(taxCents ? { tax_cents: taxCents } : {}), ...(kind === 'link' ? { pay_link: true } : {}) })
         .then((res) => { if (live) setSendQuote(res.quote || null); })
         .catch(() => { if (live) setSendQuote(null); });
     }, 300);
