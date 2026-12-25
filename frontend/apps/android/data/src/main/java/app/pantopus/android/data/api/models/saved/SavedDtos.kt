@@ -39,7 +39,7 @@ data class SavedItemDto(
     @Json(name = "image_url") val imageUrl: String? = null,
     /** False for a household's coupon, which nobody takes off for the others. */
     val removable: Boolean = true,
-    /** A coupon's delivery, for its page; or the business an offer without one opens. */
+    /** A coupon's delivery, for its page; or the business that an offer without one, or a product or service, opens. */
     @Json(name = "delivery_id") val deliveryId: String? = null,
     @Json(name = "business_id") val businessId: String? = null,
     /** A saved search's words. */
@@ -77,7 +77,13 @@ data class SavedRestoredDto(
     val restored: Boolean = false,
 )
 
-/** `PUT /api/saved/plan/:id`. */
+/** `GET /api/saved/products`: which of one business's products and services the person saved. */
+@JsonClass(generateAdapter = true)
+data class SavedProductIdsDto(
+    val ids: List<String> = emptyList(),
+)
+
+/** `PUT /api/saved/plan/:id`, and `PUT /api/saved/product/:id`. */
 @JsonClass(generateAdapter = true)
 data class SavedPlanDto(
     val saved: Boolean = false,

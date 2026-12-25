@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Color
 import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.api.models.saved.SavedItemDto
 import app.pantopus.android.ui.components.ToastAction
+import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.screens.shared.list_of_rows.GradientPair
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -24,6 +25,7 @@ internal object SavedLook {
             "plans" -> PantopusIcon.CalendarDays
             "tasks" -> PantopusIcon.ClipboardList
             "items" -> PantopusIcon.ShoppingBag
+            "products" -> PantopusIcon.Package
             "businesses" -> PantopusIcon.Store
             "offers" -> PantopusIcon.Tag
             "places" -> PantopusIcon.MapPin
@@ -37,7 +39,7 @@ internal object SavedLook {
         when (category) {
             "posts", "plans" -> PantopusColors.personalBg to PantopusColors.personal
             "tasks", "items", "guide" -> PantopusColors.homeBg to PantopusColors.home
-            "businesses", "offers" -> PantopusColors.businessBg to PantopusColors.business
+            "products", "businesses", "offers" -> PantopusColors.businessBg to PantopusColors.business
             else -> PantopusColors.appSurfaceSunken to PantopusColors.appTextStrong
         }
 
@@ -46,7 +48,7 @@ internal object SavedLook {
         when (category) {
             "posts", "plans" -> GradientPair(PantopusColors.primary500, PantopusColors.primary700)
             "tasks", "items", "guide" -> GradientPair(PantopusColors.success, PantopusColors.home)
-            "businesses", "offers" -> GradientPair(PantopusColors.business, PantopusColors.business)
+            "products", "businesses", "offers" -> GradientPair(PantopusColors.business, PantopusColors.business)
             else -> GradientPair(PantopusColors.appTextMuted, PantopusColors.appTextSecondary)
         }
 }
@@ -103,6 +105,8 @@ object SavedDoor {
 
     /** A toast with "View" stays long enough to reach it. */
     const val TOAST_MILLIS = 6_000L
+
+    fun toastKind(text: String): ToastKind = if (text == SAVED || text == REMOVED) ToastKind.Neutral else ToastKind.Error
 
     fun open(category: String) = DeepLinkRouter.handle("/saved?category=$category")
 
