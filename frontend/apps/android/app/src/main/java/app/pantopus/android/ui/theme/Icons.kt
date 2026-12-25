@@ -253,6 +253,7 @@ import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.filled.ZoomOutMap
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Terrain
@@ -339,6 +340,9 @@ enum class PantopusIcon(
     ShieldAlert("shield-alert"),
     CheckCheck("check-check"),
     Bookmark("bookmark"),
+
+    /** Not saved yet, beside [Bookmark] for what is. */
+    BookmarkOutline("bookmark-outline"),
     History("history"),
     Receipt("receipt"),
     Clock("clock"),
@@ -862,6 +866,7 @@ internal fun PantopusIcon.source(): IconSource =
         PantopusIcon.ShieldAlert -> IconSource.Material(Icons.Filled.Warning)
         PantopusIcon.CheckCheck -> IconSource.Material(Icons.Filled.DoneAll)
         PantopusIcon.Bookmark -> IconSource.Material(Icons.Filled.Bookmark)
+        PantopusIcon.BookmarkOutline -> IconSource.Material(Icons.Outlined.BookmarkBorder)
         PantopusIcon.History -> IconSource.Material(Icons.Filled.History)
         PantopusIcon.Receipt -> IconSource.Material(Icons.Filled.Receipt)
         PantopusIcon.Clock -> IconSource.Material(Icons.Filled.Schedule)

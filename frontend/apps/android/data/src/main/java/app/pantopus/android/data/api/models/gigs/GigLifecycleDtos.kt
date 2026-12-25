@@ -172,6 +172,8 @@ data class GigPaymentDto(
     /** Sum of successful tip payments, net of tip refunds (route-computed). */
     @Json(name = "tip_amount") val tipAmount: Int? = null,
     @Json(name = "refunded_amount") val refundedAmount: Int? = null,
+    /** The payer's bank sent a refund back: what became of the money, in a sentence. */
+    @Json(name = "refund_note") val refundNote: String? = null,
     val currency: String? = null,
     /** A poster-fault fee charged from the hold; `null` for every other state. */
     @Json(name = "gig_fee") val gigFee: GigPaymentFeeDto? = null,

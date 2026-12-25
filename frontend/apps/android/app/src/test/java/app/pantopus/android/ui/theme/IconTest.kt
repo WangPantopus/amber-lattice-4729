@@ -74,6 +74,7 @@ class IconTest {
             "shield-alert",
             "check-check",
             "bookmark",
+            "bookmark-outline",
             "history",
             "receipt",
             "clock",

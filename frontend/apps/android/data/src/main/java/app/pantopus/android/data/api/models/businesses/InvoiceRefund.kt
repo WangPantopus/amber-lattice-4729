@@ -1,5 +1,8 @@
 package app.pantopus.android.data.api.models.businesses
 
+/** Beside the server's note, instead of "Refunded": it was sent, and the note says what became of it. */
+const val REFUND_SENT = "Refund sent"
+
 /**
  * What was refunded of an invoice, read the same way on the payer's invoice, the business's lists and the bill in Mail.
  * The server keeps an invoice refunded in full `void`, with when it was paid, and one refunded in part `paid`, with

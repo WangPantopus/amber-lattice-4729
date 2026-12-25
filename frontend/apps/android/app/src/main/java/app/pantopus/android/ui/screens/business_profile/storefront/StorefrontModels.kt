@@ -54,9 +54,16 @@ data class StorefrontItem(
         )
     }
 
-    /** What is picked when its sheet opens: the first choice of each group that has to have one. */
+    /**
+     * What is picked when its sheet opens: the first choice of each group that has to have one, when it costs nothing
+     * more. Nobody pays for oat milk they never picked.
+     */
     val startingChoices: Set<String>
-        get() = choices.filter { it.required == true }.mapNotNull { it.options?.firstOrNull()?.id }.toSet()
+        get() =
+            choices
+                .filter { it.required == true }
+                .mapNotNull { group -> group.options?.firstOrNull()?.takeIf { (it.priceDeltaCents ?: 0) <= 0 }?.id }
+                .toSet()
 
     /** Only what leaves nothing to choose: Pantopus suggested the thing, and never chooses for them (contract 14, rule 6). */
     val onlyChoices: Set<String>
@@ -115,6 +122,8 @@ data class StorefrontItem(
 /** What a link, a coupon, a Moment or "Order again" opened a business's page for. */
 data class StorefrontOpening(
     val itemId: String? = null,
+    /** Saved opened it at [itemId]: that is marked in its place, and nothing opens over the page. */
+    val marksItem: Boolean = false,
     /** Straight to the bag; to the menu while there is nothing in it. */
     val bag: Boolean = false,
     /** A clipped mail coupon to put on the bag. */
