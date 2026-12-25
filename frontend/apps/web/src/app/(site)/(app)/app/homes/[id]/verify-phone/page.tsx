@@ -214,7 +214,7 @@ export default function VerifyPhonePage() {
   }
 
   if (v2 && isPrivate) {
-    return <main className="mx-auto max-w-xl px-4 py-6 text-app-text"><PrivateAddress onBack={() => setPrivate(false)} /></main>;
+    return <main className="mx-auto max-w-xl px-4 py-6 text-app-text"><PrivateAddress homeId={homeId} onAdd={(href) => router.push(href)} onBack={() => setPrivate(false)} /></main>;
   }
 
   if (!usable && step === 'number') {

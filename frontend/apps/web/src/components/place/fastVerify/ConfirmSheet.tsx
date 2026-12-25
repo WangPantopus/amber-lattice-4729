@@ -31,7 +31,7 @@ export default function ConfirmSheet({ open, onClose, homeId, address, verifyOpt
   if (view === 'private') {
     return (
       <BottomSheet open={open} onClose={onClose} labelledBy={TITLE_ID}>
-        <PrivateAddress titleId={TITLE_ID} level="h2" onBack={() => setView('back')} />
+        <PrivateAddress homeId={homeId} onAdd={onOpen} titleId={TITLE_ID} level="h2" onBack={() => setView('back')} />
       </BottomSheet>
     );
   }

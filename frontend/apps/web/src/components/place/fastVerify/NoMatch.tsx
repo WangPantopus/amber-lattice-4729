@@ -17,7 +17,7 @@ export default function NoMatch({ homeId, options, tried, onOpen, onLeave }: {
   // The answer replaces what was on screen: the heading takes the focus, so it is read out.
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
-  if (view === 'private') return <PrivateAddress onBack={() => setView('back')} />;
+  if (view === 'private') return <PrivateAddress homeId={homeId} onAdd={onOpen} onBack={() => setView('back')} />;
   const some = waysLeft(options, tried).length > 0;
   return (
     <div className="space-y-5" data-testid="confirm-no-match">

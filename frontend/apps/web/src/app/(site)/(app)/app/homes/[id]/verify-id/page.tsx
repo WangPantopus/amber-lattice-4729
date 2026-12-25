@@ -136,7 +136,7 @@ export default function VerifyIdPage() {
   const open = (href: string) => router.push(href);
 
   if (verify.loading || (on && view === 'reading')) return frame(<p role="status" className="text-app-text-secondary">Loading…</p>);
-  if (isPrivate) return <main className="mx-auto max-w-xl px-4 py-6 text-app-text"><PrivateAddress onBack={() => setPrivate(false)} /></main>;
+  if (isPrivate) return <main className="mx-auto max-w-xl px-4 py-6 text-app-text"><PrivateAddress homeId={homeId} onAdd={open} onBack={() => setPrivate(false)} /></main>;
   if (options && view === 'no_match') return frame(<NoMatch homeId={homeId} options={options} tried="id" onOpen={open} onLeave={() => router.push(place)} />);
   if (options && (view === 'checking' || view === 'slow')) {
     return frame(
