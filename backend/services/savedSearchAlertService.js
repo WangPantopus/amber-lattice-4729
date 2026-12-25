@@ -10,11 +10,13 @@
  * a native key such as "petcare" matches its label), price window, schedule_type, pay_type, keyword (substring
  * of title/description), and haversine distance within radius_miles of
  * the saved center. Per-search alerts are throttled to one per
- * `THROTTLE_MINUTES` via `last_notified_at`.
+ * `THROTTLE_MINUTES` via `last_notified_at`. Nobody is told of a task from
+ * somebody across a block from them, as the task list leaves it out.
  */
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { createBulkNotifications } = require('./notificationService');
+const { blockedUserIds } = require('./blockService');
 const logger = require('../utils/logger');
 const { typedWords, holdsWord } = require('../utils/typedWords');
 const { canonicalGigCategory } = require('./magicTaskService');
@@ -54,6 +56,16 @@ function matches(search, gig, gigLat, gigLon) {
 }
 
 /**
+ * Everybody across a block, either way, from the task's poster: the account it is posted as, and the person who posted it
+ * for a business. If the blocks can't be read this throws, and no alert goes out.
+ */
+async function acrossABlock(gig) {
+  const posters = [...new Set([gig.user_id, gig.created_by].filter(Boolean))];
+  const blocked = await Promise.all(posters.map(blockedUserIds));
+  return new Set(blocked.flatMap((ids) => [...ids].map(String)));
+}
+
+/**
  * Match + notify. `gig` is the freshly inserted row; `coords` the exact
  * posting coordinates `{latitude, longitude}` (approx coords are fine).
  * Never throws.
@@ -77,11 +89,14 @@ async function alertMatchingSavedSearches(gig, coords) {
     if (error || !candidates?.length) return { notified: 0 };
 
     const throttleCutoff = Date.now() - THROTTLE_MINUTES * 60 * 1000;
-    const hits = candidates.filter(
+    const matching = candidates.filter(
       (s) =>
         (!s.last_notified_at || new Date(s.last_notified_at).getTime() < throttleCutoff) &&
         matches(s, gig, coords.latitude, coords.longitude)
     );
+    if (!matching.length) return { notified: 0 };
+    const blocked = await acrossABlock(gig);
+    const hits = matching.filter((s) => !blocked.has(String(s.user_id)));
     if (!hits.length) return { notified: 0 };
 
     // One alert per user per gig even when several of their searches hit.
