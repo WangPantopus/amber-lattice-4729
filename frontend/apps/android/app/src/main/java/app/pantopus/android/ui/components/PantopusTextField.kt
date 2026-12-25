@@ -112,7 +112,8 @@ fun PantopusTextField(
         verticalArrangement = Arrangement.spacedBy(Spacing.s1),
     ) {
         Row(
-            modifier = if (namesTheField) Modifier.clearAndSetSemantics {} else Modifier,
+            // Over what was written TalkBack reads the words, not the field's name, so there the label stays a stop of its own.
+            modifier = if (namesTheField && value.isEmpty()) Modifier.clearAndSetSemantics {} else Modifier,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
