@@ -104,21 +104,18 @@ struct GigPriceFields: View {
     let job: Job
     var priceError: String?
     var cardError: String?
+    /// Off where the length has a row of its own.
+    var asksLength = true
+    /// The ways in other words, drawn as the deal agent's cards (`gig_scope`).
+    var words: ((GigPriceStyle) -> (label: String, line: String))?
 
     @FocusState private var isTypingPrice: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
-            GigLengthPicker(length: $choice.length)
+            if asksLength { GigLengthPicker(length: $choice.length) }
             VStack(spacing: Spacing.s2) {
-                ForEach(styles, id: \.self) { option in
-                    GigRadioRow(
-                        label: option.label,
-                        subcopy: option.subcopy,
-                        isSelected: option == style,
-                        identifier: "gigPrice.style.\(option.rawValue)"
-                    ) { choice.style = option }
-                }
+                ForEach(styles, id: \.self) { option in way(option) }
             }
             if style.hasPostersPrice {
                 priceField
@@ -131,6 +128,18 @@ struct GigPriceFields: View {
             await model.loadRange(
                 category: job.category, length: choice.length, latitude: job.latitude, longitude: job.longitude
             )
+        }
+    }
+
+    @ViewBuilder
+    private func way(_ option: GigPriceStyle) -> some View {
+        let identifier = "gigPrice.style.\(option.rawValue)"
+        if let said = words?(option) {
+            DealCard(title: said.label, line: said.line, isChosen: option == style, identifier: identifier) { choice.style = option }
+        } else {
+            GigRadioRow(label: option.label, subcopy: option.subcopy, isSelected: option == style, identifier: identifier) {
+                choice.style = option
+            }
         }
     }
 
