@@ -24,6 +24,7 @@ import { Face } from '../TalkView';
 import { useHeld } from '../useHeld';
 import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } from '../words';
 import { listingPath, offerPath, offersPath } from './paths';
+import { SellCard } from './SellSheet';
 import { INBOX_KEY, useInbox } from './useItems';
 
 const LIVE = ['pending', 'countered'];
@@ -267,6 +268,7 @@ export default function InboxPage({ listingId, beside = null }: { listingId: str
         </ul>
       ) : null}
       {page.evidence?.line ? <div className="space-y-1 pt-1"><Caption>Prices around here</Caption><Note testId="inbox.evidence">{page.evidence.line}</Note></div> : null}
+      <SellCard listingId={listingId} />
       {!wide && pick ? <Link href={offerPath(listingId, pick.id)} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="inbox.review">Review {priceOf(pick)} offer</Link> : null}
     </div>
   );

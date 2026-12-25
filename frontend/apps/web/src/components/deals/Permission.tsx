@@ -16,21 +16,21 @@ export interface Allowed { allowed: string[]; never: string[]; others_see: strin
 /** The same permission in the same words: nothing in it is new to whoever has just read it. */
 export const samePermission = (a: Allowed | null, b: Allowed | null): boolean => !!a && !!b && JSON.stringify([a.allowed, a.never, a.others_see]) === JSON.stringify([b.allowed, b.never, b.others_see]);
 
-function List({ lines, no = false }: { lines: string[]; no?: boolean }) {
+function List({ lines, no = false, mark }: { lines: string[]; no?: boolean; mark?: (line: string) => boolean }) {
   const Icon = no ? X : Check;
   return (
     <ul className="space-y-1.5 px-1">
-      {lines.map((line) => <li key={line} className="flex items-start gap-2.5 text-[15px] leading-6 text-app-text"><Icon aria-hidden className={`mt-0.5 h-5 w-5 shrink-0 ${no ? 'text-red-600' : 'text-app-success'}`} strokeWidth={2.5} /><span className="min-w-0 break-words">{line}</span></li>)}
+      {lines.map((line) => <li key={line} className={`flex items-start gap-2.5 text-[15px] leading-6 ${mark?.(line) ? '-mx-1 rounded-lg bg-amber-50 px-1 py-1.5 font-semibold text-app-warning' : 'text-app-text'}`} data-marked={mark?.(line) || undefined}><Icon aria-hidden className={`mt-0.5 h-5 w-5 shrink-0 ${no ? 'text-red-600' : 'text-app-success'}`} strokeWidth={2.5} /><span className="min-w-0 break-words">{line}</span></li>)}
     </ul>
   );
 }
 
 /** `others`: "What helpers see". */
-export default function Permission({ words, others }: { words: Allowed; others: string }) {
+export default function Permission({ words, others, mark }: { words: Allowed; others: string; /** A line that lets it say yes by itself stands out. */ mark?: (line: string) => boolean }) {
   return (
     <div className="space-y-3" data-testid="permission">
       <Caption>What I may do</Caption>
-      <List lines={words.allowed} />
+      <List lines={words.allowed} mark={mark} />
       <Caption>What I never do</Caption>
       <List lines={words.never} no />
       <Caption>{others}</Caption>
