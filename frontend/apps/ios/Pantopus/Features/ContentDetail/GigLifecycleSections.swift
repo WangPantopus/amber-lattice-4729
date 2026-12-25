@@ -1305,7 +1305,7 @@ struct GigPaymentCard: View {
     /// the backend's tone; falls back to a humanized raw status.
     private var statusChip: some View {
         let wasSentBack = payment.refundNote != nil && payment.paymentStatus?.hasPrefix("refunded") == true
-        let label = (wasSentBack ? RefundNote.sent : stateInfo?.label)
+        let label = (wasSentBack ? RefundNote.cameBack : stateInfo?.label)
             ?? (payment.paymentStatus ?? "Pending").replacingOccurrences(of: "_", with: " ").capitalized
         let tone = Self.chipTone(wasSentBack ? nil : stateInfo?.color)
         return Text(label)

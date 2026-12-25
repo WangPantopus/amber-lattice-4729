@@ -249,8 +249,9 @@ struct OrderTrackerView: View {
                 Text(order.totalText)
                     .scaledFont(20, weight: .heavy)
                     .monospacedDigit()
+                    .wholePrice()
                     .foregroundStyle(Theme.Color.appText)
-                StorefrontPaymentChip(order: order.core)
+                StorefrontPaymentChip(order: order.core, isRefundBack: order.refund != nil)
             }
         }
         .padding(Spacing.s4)

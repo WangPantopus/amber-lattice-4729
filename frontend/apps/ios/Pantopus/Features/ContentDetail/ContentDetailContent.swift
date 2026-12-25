@@ -217,6 +217,8 @@ public struct ContentDetailDock: Sendable, Hashable {
     public let secondary: ContentDetailDockButton?
     public let primary: ContentDetailDockButton
     public let quiet: ContentDetailDockButton?
+    /// False when there is nothing to press but the second button: it has the bar to itself.
+    public let showsPrimary: Bool
 
     public init(
         secondary: ContentDetailDockButton? = nil,
@@ -226,6 +228,15 @@ public struct ContentDetailDock: Sendable, Hashable {
         self.secondary = secondary
         self.primary = primary
         self.quiet = quiet
+        showsPrimary = true
+    }
+
+    /// The second button alone.
+    public init(only button: ContentDetailDockButton) {
+        secondary = button
+        primary = button
+        quiet = nil
+        showsPrimary = false
     }
 }
 

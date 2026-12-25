@@ -1633,6 +1633,7 @@ struct RowView: View {
             if let note = row.note {
                 NoteBlock(text: note)
             }
+            RefundNote(row.refundNote, size: 13)
             if let engagement = row.engagement {
                 EngagementStrip(engagement: engagement)
             }
@@ -1801,6 +1802,7 @@ struct RowView: View {
         var parts = [row.title]
         if let subtitle = row.subtitle { parts.append(subtitle) }
         if let body = row.body { parts.append(body) }
+        if let refundNote = row.refundNote { parts.append(refundNote) }
         if case let .statusChip(text, _) = row.trailing { parts.append(text) }
         // Bills, maintenance and received invoices: the amount and its status (Android's merged row reads both).
         if case let .amountWithChip(amount, chipText, _, _) = row.trailing { parts.append(contentsOf: [amount, chipText]) }

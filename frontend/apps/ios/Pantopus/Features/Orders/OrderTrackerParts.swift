@@ -63,6 +63,8 @@ struct StorefrontPaymentChip: View {
     let order: StorefrontOrderCore
     /// The amount after the words, for the business's ticket ("Paid · $24.50").
     var showsTotal = false
+    /// The buyer's bank sent a refund back: how it stands is no success, whatever the payment itself is.
+    var isRefundBack = false
 
     var body: some View {
         StatusChip(showsTotal ? withTotal : words, variant: variant)
@@ -92,7 +94,8 @@ struct StorefrontPaymentChip: View {
     }
 
     private var variant: StatusChipVariant {
-        switch order.paymentState {
+        if isRefundBack { return .neutral }
+        return switch order.paymentState {
         case .authorized, .paid, .collectedAtPickup: .success
         case .dueAtPickup, .unpaid: .warning
         case .partiallyRefunded, .refunded, .released, .notCollected, .other: .neutral
@@ -106,29 +109,36 @@ struct OrderReceiptCard: View {
     let order: StorefrontOrderCore
     /// Once the bank sent a refund back: what is true of each amount.
     var refund: ReturnedRefundDTO?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // At the largest text sizes a price goes under what it is for.
+        let row = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: Spacing.s1))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s2))
         VStack(alignment: .leading, spacing: Spacing.s3) {
             ForEach(order.items) { line in
-                HStack(alignment: .top, spacing: Spacing.s2) {
-                    Text("\(line.quantity)\u{00D7}")
-                        .scaledFont(14, weight: .bold)
-                        .foregroundStyle(Theme.Color.appText)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(line.name)
-                            .scaledFont(14, weight: .semibold)
+                row {
+                    HStack(alignment: .top, spacing: Spacing.s2) {
+                        Text("\(line.quantity)\u{00D7}")
+                            .scaledFont(14, weight: .bold)
                             .foregroundStyle(Theme.Color.appText)
-                        if let made = line.modifiersSummary, !made.isEmpty {
-                            Text(made).scaledFont(12.5).foregroundStyle(Theme.Color.appTextSecondary)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(line.name)
+                                .scaledFont(14, weight: .semibold)
+                                .foregroundStyle(Theme.Color.appText)
+                            if let made = line.modifiersSummary, !made.isEmpty {
+                                Text(made).scaledFont(12.5).foregroundStyle(Theme.Color.appTextSecondary)
+                            }
+                            if let note = line.itemNote, !note.isEmpty {
+                                Text("\u{201C}\(note)\u{201D}").scaledFont(12.5).foregroundStyle(Theme.Color.appTextSecondary)
+                            }
                         }
-                        if let note = line.itemNote, !note.isEmpty {
-                            Text("\u{201C}\(note)\u{201D}").scaledFont(12.5).foregroundStyle(Theme.Color.appTextSecondary)
-                        }
+                        .fixedSize(horizontal: false, vertical: true)
                     }
-                    .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: Spacing.s2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     if let total = line.lineTotalText {
-                        Text(total).scaledFont(14).monospacedDigit().foregroundStyle(Theme.Color.appText)
+                        Text(total).scaledFont(14).monospacedDigit().foregroundStyle(Theme.Color.appText).wholePrice()
                     }
                 }
                 .accessibilityElement(children: .combine)
@@ -170,7 +180,7 @@ struct OrderReceiptCard: View {
         HStack(alignment: .firstTextBaseline) {
             Text(label).foregroundStyle(strong ? Theme.Color.appText : Theme.Color.appTextSecondary)
             Spacer(minLength: Spacing.s2)
-            Text(text).monospacedDigit().foregroundStyle(Theme.Color.appText)
+            Text(text).monospacedDigit().foregroundStyle(Theme.Color.appText).wholePrice()
         }
         .scaledFont(strong ? 16 : 14, weight: strong ? .bold : .regular)
         .accessibilityElement(children: .combine)

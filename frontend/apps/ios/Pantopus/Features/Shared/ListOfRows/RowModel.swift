@@ -671,6 +671,9 @@ public struct RowModel: Identifiable, Sendable {
     /// "Contact Pantopus support" in a refund Pantopus couldn't make). `body` still names the row to VoiceOver.
     public let bodyText: AttributedString?
 
+    /// What became of a refund the person's bank sent back, whole, across the card under the row (Receipts).
+    public let refundNote: String?
+
     public init(
         id: String,
         title: String,
@@ -701,7 +704,8 @@ public struct RowModel: Identifiable, Sendable {
         titleLineLimit: Int? = 2,
         momentsUserId: String? = nil,
         bodyText: AttributedString? = nil,
-        secondaryOpensRow: Bool = false
+        secondaryOpensRow: Bool = false,
+        refundNote: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -733,6 +737,7 @@ public struct RowModel: Identifiable, Sendable {
         self.momentsUserId = momentsUserId
         self.bodyText = bodyText
         self.secondaryOpensRow = secondaryOpensRow
+        self.refundNote = refundNote
     }
 }
 
