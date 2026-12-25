@@ -45,6 +45,8 @@ data class AwayRowDto(
     val who: String = "",
     /** `covered`, `waiting`, `open` or `hidden`. */
     val state: String = "",
+    /** "You can ask Sam from Sunday at 5:00 PM", where the button would be. */
+    @Json(name = "ask_line") val askLine: String? = null,
     val actions: List<AwayActionDto> = emptyList(),
 ) {
     override fun toString(): String = "AwayRowDto(kind=$kind)"

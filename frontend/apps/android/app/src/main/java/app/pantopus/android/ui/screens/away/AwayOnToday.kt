@@ -33,6 +33,7 @@ import java.util.Locale
 
 private val CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 private const val MINUTE_MS = 60_000L
+private const val STEP_MS = 5_000L
 
 /** "7:02 AM at home", running, and whose times the page tells. Only where this phone tells another time than home. */
 @Composable
@@ -45,7 +46,8 @@ internal fun HomeClock(
     LaunchedEffect(Unit) {
         while (true) {
             now = System.currentTimeMillis()
-            delay(MINUTE_MS - now % MINUTE_MS + 1)
+            // In short steps: a wait stands still while the phone sleeps, and the time does not.
+            delay((MINUTE_MS - now % MINUTE_MS + 1).coerceAtMost(STEP_MS))
         }
     }
     val time = Instant.ofEpochMilli(now).atZone(zone).format(CLOCK)

@@ -731,8 +731,12 @@ internal fun takenCareLinkRoute(to: DeepLinkRouter.Destination): String? =
             ).takeIf { to.starter == null && to.compose == null && to.surface == null }
         is DeepLinkRouter.Destination.Post -> ChildRoutes.pulsePost(to.id)
         DeepLinkRouter.Destination.NotificationSettings -> ChildRoutes.SETTINGS_NOTIFICATIONS
+        DeepLinkRouter.Destination.VacationHold -> ChildRoutes.MAILBOX_VACATION
         else -> null
     }
+
+/** A home's list of tasks. */
+internal fun homeTasksRoute(homeId: String): String = ChildRoutes.homeTasks(homeId)
 
 /** Non-tab routes reachable from within the Hub stack. */
 private object ChildRoutes {

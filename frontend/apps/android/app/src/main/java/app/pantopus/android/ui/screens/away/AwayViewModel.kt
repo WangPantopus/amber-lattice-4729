@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.ai.AITakenCareRepository
+import app.pantopus.android.data.api.models.ai.AICareRowDto
 import app.pantopus.android.data.api.models.away.AwayActionDto
 import app.pantopus.android.data.api.models.away.AwayPageDto
 import app.pantopus.android.data.api.models.away.AwayPersonDto
@@ -58,7 +59,10 @@ data class AwayUi(
 
     /** What the sheet is about, while it can still be done. */
     val action: AwayActionDto? get() = row?.takeIf { it.state == "open" }?.actions?.firstOrNull { it.kind == asking?.kind }
-    val person: AwayPersonDto? get() = action?.people?.let { all -> all.firstOrNull { it.userId == asking?.personId } ?: all.firstOrNull() }
+
+    /** Whom they chose, or the first; null once the one they chose can't be asked any more. */
+    val person: AwayPersonDto?
+        get() = action?.people?.let { all -> all.firstOrNull { asking?.personId == null || it.userId == asking.personId } }
 }
 
 /**
@@ -122,12 +126,17 @@ class AwayViewModel
         }
 
         private fun AwayPageDto.stands(): List<Any?> =
-            rows.map { it.id to it.state } + turnOn?.rows?.map { it.id }.orEmpty() + goesOn.map { it.id to it.state }
+            listOf(
+                rows.map { row -> listOf(row.id, row.state, row.actions.map { it.kind to it.people }) },
+                turnOn?.rows?.map { it.id },
+                goesOn.map { it.id to it.state },
+            )
 
         /** Someone else took it, or it is over, while its sheet was open: nothing is left to ask. */
         private fun closeIfStale() {
             val ui = _ui.value
-            if (ui.asking != null && ui.action == null && ui.busy == null) {
+            val gone = ui.action == null || (ui.asking?.personId != null && ui.person == null)
+            if (ui.asking != null && gone && ui.busy == null) {
                 _ui.update { it.copy(asking = null, unsure = false, said = CHANGED to false) }
             }
         }
@@ -193,7 +202,8 @@ class AwayViewModel
             action: AwayActionDto,
         ) {
             val id = _ui.value.page?.id.orEmpty()
-            run(key(row, action)) {
+            // The row says how it stands: a tap that worked has moved it on.
+            run(key(row, action), worked = { page -> page.rows.firstOrNull { it.id == row.id }?.state != row.state }) {
                 when (action.kind) {
                     HIDE -> repo.hide(id, row.id).answer()
                     SHOW -> repo.show(id, row.id).answer()
@@ -205,13 +215,14 @@ class AwayViewModel
         // ---- what Pantopus goes on with ----
 
         /** The page says first that it stays paused until it is turned on again. */
-        fun pause(ruleId: String) = run("pause:$ruleId") { repo.pause(_ui.value.page?.id.orEmpty(), ruleId).answer() }
+        fun pause(ruleId: String) =
+            run("pause:$ruleId", worked = { !it.isOn(ruleId) }) { repo.pause(_ui.value.page?.id.orEmpty(), ruleId).answer() }
 
-        fun turnOn(ruleId: String) = run("on:$ruleId") { care.setRuleOn(ruleId, on = true).answer() }
+        fun turnOn(ruleId: String) = run("on:$ruleId", worked = { it.isOn(ruleId) }) { care.setRuleOn(ruleId, on = true).answer() }
 
         fun leaveOff() {
             val id = _ui.value.page?.turnOn?.id ?: _ui.value.page?.id ?: return
-            run(DONE) { repo.leaveOff(id).answer() }
+            run(DONE, worked = { it.turnOn == null }) { repo.leaveOff(id).answer() }
         }
 
         fun saidShown() = _ui.update { it.copy(said = null) }
@@ -228,11 +239,21 @@ class AwayViewModel
                 is NetworkResult.Failure -> Answer(error = error)
             }
 
+        private fun AICareRowDto.has(ruleId: String): Boolean = controls.any { it.id == ruleId }
+
+        /** Whether a rule is on, by the page as it is now: listed as on, or no longer among what is still off. */
+        private fun AwayPageDto.isOn(ruleId: String): Boolean {
+            val listed = goesOn.firstOrNull { it.has(ruleId) }
+            return if (listed != null) listed.state == "on" else turnOn?.rows.orEmpty().none { it.has(ruleId) }
+        }
+
         /** One tap, and the page as it is afterwards. [inSheet]: the row a sheet is open about. */
         private fun run(
             name: String,
             inSheet: String? = null,
             done: String? = null,
+            /** After a lost answer: whether the page as it is now shows that it went through. */
+            worked: (AwayPageDto) -> Boolean = { true },
             act: suspend () -> Answer,
         ) {
             if (_ui.value.busy != null || !online.value || justChanged()) return
@@ -253,7 +274,7 @@ class AwayViewModel
                         )
                     }
                 } else {
-                    didNot(error, inSheet)
+                    didNot(error, inSheet, worked)
                 }
             }
         }
@@ -261,6 +282,7 @@ class AwayViewModel
         private suspend fun didNot(
             error: NetworkError,
             inSheet: String?,
+            worked: (AwayPageDto) -> Boolean,
         ) {
             val words = error.message.takeIf { error.isRefusal && it.isNotBlank() } ?: NOT_SAVED
             val changed = error.code in CHANGED_SINCE
@@ -280,7 +302,8 @@ class AwayViewModel
                     page == null -> it.copy(busy = null, said = UNSURE to true)
                     inSheet != null && state != "open" -> it.copy(busy = null, asking = null)
                     inSheet != null -> it.copy(busy = null, problem = NOT_SAVED)
-                    // The row itself says how it is now.
+                    page != null && !worked(page) -> it.copy(busy = null, said = NOT_SAVED to true)
+                    // The page itself says how it is now.
                     else -> it.copy(busy = null)
                 }
             }

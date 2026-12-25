@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.pantopus.android.core.routing.DeepLinkRouter
+import app.pantopus.android.core.security.SecureScreenEffect
 import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import app.pantopus.android.data.api.models.ai.AICareRowDto
 import app.pantopus.android.data.api.models.away.AwayActionDto
@@ -49,6 +49,7 @@ import app.pantopus.android.ui.screens.autopilot.week.WhoToAsk
 import app.pantopus.android.ui.screens.place.today.UpdatingLine
 import app.pantopus.android.ui.screens.place.today.pageAgeWords
 import app.pantopus.android.ui.screens.place.today.restsAfterAChange
+import app.pantopus.android.ui.screens.root.opensFromAway
 import app.pantopus.android.ui.screens.settings.rules.CareEmpty
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
@@ -82,6 +83,8 @@ fun AwayScreen(
     onOpenLink: (String) -> Unit,
     viewModel: AwayViewModel = hiltViewModel(),
 ) {
+    // Nothing of it in the app switcher's picture either.
+    SecureScreenEffect()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
@@ -142,9 +145,10 @@ private fun ColumnScope.AwayBody(
 ) {
     var asks by remember { mutableStateOf<AICareRowDto?>(null) }
     asks?.let { row ->
-        val rule = row.controls.firstOrNull { it.kind == "pause" }?.id
+        val control = row.controls.firstOrNull { it.kind == "pause" }
+        val rule = control?.id
         CareQuestion(
-            AICareConfirmDto(
+            control?.confirm ?: AICareConfirmDto(
                 "Pause “${row.title}”?",
                 "It stays paused until you turn it on again. We'll remind you when you're back.",
                 "Pause",
@@ -168,26 +172,26 @@ private fun ColumnScope.AwayBody(
             enabled = ready || ui.busy == AwayViewModel.DONE,
         )
     }
+    page.problem?.let { problem ->
+        WarningNote(DecisionFact(PantopusIcon.AlertCircle, listOfNotNull(problem.title, problem.line).joinToString(". ")))
+    }
     if (page.state != "none") {
-        page.problem?.let { problem ->
-            WarningNote(DecisionFact(PantopusIcon.AlertCircle, listOfNotNull(problem.title, problem.line).joinToString(". ")))
-        }
         CareSectionTitle("At home")
         if (page.rows.isNotEmpty()) {
             CareRows(page.rows) { row -> HomeRow(row, ui, ready, viewModel, onOpenLink) }
-        } else {
-            page.nothingLine?.let { Quiet(it) }
         }
+        // Also beside rows: "You can't see the household's tasks, so only the bins would be here."
+        page.nothingLine?.let { Quiet(it) }
         page.alone?.let { alone ->
             Quiet(alone.line)
-            alone.link?.takeIf(DeepLinkRouter::canRoute)?.let { CareTextAction(alone.label, { onOpenLink(it) }) }
+            alone.link?.takeIf(::opensFromAway)?.let { CareTextAction(alone.label, { onOpenLink(it) }) }
         }
         page.askedLine?.takeIf { page.alone == null }?.let { Quiet(it) }
         page.mailLine?.let { Quiet(it) }
         if (page.plans.isNotEmpty()) {
             CareSectionTitle("Your plans")
             CareRows(page.plans) { plan ->
-                val open: (() -> Unit)? = plan.link?.takeIf(DeepLinkRouter::canRoute)?.let { link -> { onOpenLink(link) } }
+                val open: (() -> Unit)? = plan.link?.takeIf(::opensFromAway)?.let { link -> { onOpenLink(link) } }
                 CareRow(PantopusIcon.Users, CareTone.Sky, plan.title, plan.line, open, Modifier.testTag("away.plan"))
             }
         }
@@ -197,7 +201,7 @@ private fun ColumnScope.AwayBody(
         }
     }
     page.actions.forEachIndexed { index, action ->
-        val link = action.link?.takeIf(DeepLinkRouter::canRoute) ?: return@forEachIndexed
+        val link = action.link?.takeIf(::opensFromAway) ?: return@forEachIndexed
         CareButton(
             action.label,
             { onOpenLink(link) },
@@ -266,7 +270,7 @@ private fun HomeRow(
         if (row.kind == "bins") PantopusIcon.Trash2 else PantopusIcon.ListChecks,
         if (row.state == "open") CareTone.Amber else CareTone.Home,
         row.title,
-        "${row.day}\n${row.who}",
+        listOfNotNull(row.day, row.who, row.askLine).filter { it.isNotBlank() }.joinToString("\n"),
         null,
         Modifier.testTag("away.row.${row.state}"),
         trailing = under,
@@ -282,7 +286,7 @@ private fun AwayActionDto.isKnown(): Boolean =
         AwayViewModel.GIVE -> people.isNotEmpty() && homeId != null && taskId != null
         AwayViewModel.HIDE, AwayViewModel.SHOW -> true
         AwayViewModel.TAKE_BACK -> messageId != null
-        AwayViewModel.OPEN -> link?.let(DeepLinkRouter::canRoute) == true
+        AwayViewModel.OPEN -> link?.let(::opensFromAway) == true
         else -> false
     }
 
@@ -299,7 +303,7 @@ private fun RuleRow(
 ) {
     val pauses = row.controls.firstOrNull { it.kind == "pause" && it.id != null }.takeIf { row.state == "on" }
     val turnsOn = row.controls.firstOrNull { it.kind == "turn_on" && it.id != null }
-    val link = row.controls.firstOrNull { it.kind == "open" }?.link?.takeIf(DeepLinkRouter::canRoute)
+    val link = row.controls.firstOrNull { it.kind == "open" }?.link?.takeIf(::opensFromAway)
     val control = pauses ?: turnsOn
     val busy = control != null && (ui.busy == "pause:${control.id}" || ui.busy == "on:${control.id}")
     val button: (@Composable () -> Unit)? =
@@ -308,7 +312,7 @@ private fun RuleRow(
                 CareTextAction(
                     if (busy) "Saving…" else it.label.ifBlank { if (pauses != null) "Pause" else "Turn on" },
                     { if (pauses != null) onPause() else it.id?.let(viewModel::turnOn) },
-                    Modifier.testTag("away.rule.${it.kind}"),
+                    Modifier.semantics { contentDescription = "${it.label}: ${row.title}" }.testTag("away.rule.${it.kind}"),
                     enabled = ready || busy,
                 )
             }

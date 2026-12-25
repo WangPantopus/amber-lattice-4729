@@ -131,10 +131,20 @@ internal fun NavHostController.openLink(link: String) {
             DeepLinkRouter.Destination.YourWeek -> TakenCarePages.WEEK
             DeepLinkRouter.Destination.HomeWhileAway -> TakenCarePages.AT_HOME
             is DeepLinkRouter.Destination.Table -> TablePages.table(to.requestId)
-            else -> to.planRoute() ?: takenCareLinkRoute(to)
+            else -> to.planRoute() ?: takenCareLinkRoute(to) ?: listRoute(link)
         }
     if (route != null) openOnce(route) else DeepLinkRouter.handle(link)
 }
+
+/** The household's list of tasks, which has no link of its own anywhere else. */
+private val HOME_TASKS = Regex("^(?:pantopus://|/)homes/([0-9a-fA-F-]{36})/tasks$")
+
+private fun listRoute(link: String): String? =
+    HOME_TASKS.find(link)?.let { homeTasksRoute(it.groupValues[1].lowercase()) }
+        ?: PantopusRoute.messagesTab.path.takeIf { link == "pantopus://chat" }
+
+/** A link of Home while you're away that this build opens. */
+internal fun opensFromAway(link: String): Boolean = DeepLinkRouter.canRoute(link) || listRoute(link) != null
 
 private fun DeepLinkRouter.Destination.planRoute(): String? =
     when (val plan = takeIf { DeepLinkRouter.plansEnabled() }) {
