@@ -65,6 +65,7 @@ class NewMessageViewModelTest {
             relationshipsRepo = relationshipsRepo,
             chatRepo = chatRepo,
             profileRepo = profileRepo,
+            groupChats = mockk(relaxed = true),
         )
 
     private val acceptedFixture =

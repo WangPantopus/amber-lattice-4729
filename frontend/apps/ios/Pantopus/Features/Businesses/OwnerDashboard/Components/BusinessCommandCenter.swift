@@ -59,7 +59,10 @@ struct BusinessCommandCenter: View {
         }
         if let refundAsks, let openOrders = actions.openOrders {
             rows.append(Waiting(words: refundAsks.line, isUrgent: false, identifier: "urgent.refunds") {
-                guard let order = refundAsks.orderId else { return openOrders() }
+                guard let order = refundAsks.orderId else {
+                    BusinessRefundAsksWanted.shared.businessId = businessId.lowercased()
+                    return openOrders()
+                }
                 DeepLinkRouter.shared.handle(path: "/business/\(businessId)/orders/\(order)")
             })
         }

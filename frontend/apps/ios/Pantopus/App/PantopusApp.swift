@@ -96,7 +96,10 @@ struct PantopusApp: App {
                     }
                 }
                 // From Wi-Fi to cellular, or back: the open connection went with the old network.
-                .onChange(of: NetworkMonitor.shared.networkChanges) { SocketClient.shared.reconnectOnNewNetwork() }
+                .onChange(of: NetworkMonitor.shared.networkChanges) {
+                    SocketClient.shared.reconnectOnNewNetwork()
+                    CallCenter.shared.networkChanged()
+                }
                 // A link from outside (a URL, a universal link, a push) goes to a window that is already open; it
                 // never makes a new one.
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])

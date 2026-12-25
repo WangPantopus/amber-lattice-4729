@@ -1621,8 +1621,16 @@ router.get('/rooms/:roomId', verifyToken, async (req, res) => {
       room.plan_id = plan?.post_id || null;
       room.is_active = roomIsActive(room, planStates);
     }
-    const members = Array.isArray(room.participants) ? room.participants : [];
-    if (room.type === 'group') room.group = await groupChats.forViewer({ user: req.user, room, participants: members });
+    let members = Array.isArray(room.participants) ? room.participants : [];
+    if (room.type === 'group') {
+      room.group = await groupChats.forViewer({ user: req.user, room, participants: members });
+      // Whoever left or was removed keeps what was said, not who is in the group now.
+      if (!room.group.role) {
+        members = members.filter((p) => String(p.user_id) === String(req.user.id));
+        room.participants = members;
+        room.group.member_count = 0;
+      }
+    }
     const people = await loadChatPeople(members.map((p) => p.user?.id || p.user_id), { required: true });
     res.json({ room: serializeChatRoomForViewer(room, people) });
     

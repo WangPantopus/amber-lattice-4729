@@ -231,11 +231,12 @@ internal fun FastCheckTextButton(
     )
 }
 
-/** The way a fast check passed, for B3's words: phone, location or document (a bill). */
+/** The way a fast check passed, for B3's words: phone, location, document (a bill) or ID. */
 enum class FastCheckKind(val words: (String) -> String) {
     PHONE({ "Your phone number matches $it." }),
     LOCATION({ "Your phone was at $it." }),
     BILL({ "Your bill matches $it." }),
+    ID({ "Your ID shows $it." }),
 }
 
 /**
@@ -250,6 +251,8 @@ internal fun FastVerifiedPage(
     renter: Boolean,
     onMailCode: (() -> Unit)?,
     onDone: () -> Unit,
+    /** What still has to happen for the mark to stay (the second reading), said right under how it passed. */
+    note: String? = null,
 ) {
     FastCheckPage(
         title = "",
@@ -280,6 +283,7 @@ internal fun FastVerifiedPage(
             )
             FastCheckBody(kind.words(address), address, textAlign = TextAlign.Center)
         }
+        note?.let { FastCheckNote(PantopusIcon.Moon, it) }
         Column(modifier = Modifier.fillMaxWidth().placeCard().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             VerifyOverline("Open now")
             listOfNotNull(

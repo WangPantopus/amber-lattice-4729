@@ -145,15 +145,26 @@ struct BusinessOrderDeclineSheet: View {
 /// All of it back, or a part.
 @MainActor
 struct BusinessOrderRefundSheet: View {
-    let order: BusinessOrderDTO
+    let opened: BusinessOrderDTO
     let viewModel: BusinessOrdersViewModel
     @State private var isPart = false
     @State private var amount = ""
     @State private var note = ""
     @State private var error: String?
     @State private var isSending = false
-    /// One id for one refund: the same amount asked for again, after an answer that was lost, isn't a second one.
-    @State private var requestId = UUID().uuidString.lowercased()
+    /// A refund whose answer never came: it is finished before anything else goes back.
+    @State private var waiting: BusinessRefundAttempt?
+    /// "Maya took this back. Refund anyway?"
+    @State private var confirming: StorefrontFailure.Confirm?
+    /// What "Refund anyway" would send.
+    @State private var refused: BusinessRefundAttempt?
+    /// The amounts here are those of the order as it is now, not as it was when the sheet opened.
+    private var order: BusinessOrderDTO {
+        viewModel.shown(opened)
+    }
+
+    /// The second of two quick taps on the ticket's button was meant for that, not for the one in here.
+    @State private var openedAt = Date()
     @Environment(\.dismiss) private var dismiss
 
     private var left: Int {
@@ -165,7 +176,7 @@ struct BusinessOrderRefundSheet: View {
     }
 
     private var canSend: Bool {
-        !isPart || cents.map { $0 > 0 && $0 <= left } ?? false
+        waiting != nil || !isPart || cents.map { $0 > 0 && $0 <= left } ?? false
     }
 
     /// The iPad card's height for this form at the default text size.
@@ -175,43 +186,23 @@ struct BusinessOrderRefundSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
+                    if let note = order.returnedNote, !note.isEmpty {
+                        StorefrontNotice(icon: .alertCircle, text: note, tone: .warning)
+                            .accessibilityIdentifier("businessOrders.refund.returnedNote")
+                    }
                     if order.refundedCents > 0, let before = order.refundedText {
                         Text("\(before) was already refunded.")
                             .scaledFont(14)
                             .foregroundStyle(Theme.Color.appTextSecondary)
                     }
-                    StorefrontChoiceRow(title: "All of it, \(BusinessMoneyFormat.money(left))", isOn: !isPart) { isPart = false }
-                        .accessibilityIdentifier("businessOrders.refund.all")
-                    StorefrontChoiceRow(title: "A part of it", isOn: isPart) { isPart = true }
-                        .accessibilityIdentifier("businessOrders.refund.part")
-                    if isPart {
-                        PantopusTextField(
-                            "Amount",
-                            text: $amount,
-                            placeholder: "5.00",
-                            keyboardType: .decimalPad,
-                            identifier: "businessOrders.refund.amount",
-                            leadingText: "$"
-                        )
-                    }
-                    PantopusTextField(
-                        "Why? (optional)",
-                        text: $note,
-                        placeholder: "One item was missing",
-                        identifier: "businessOrders.refund.note"
-                    )
-                    if !isPart, let ends = order.refundAsk?.refundNote {
-                        Text(ends)
-                            .scaledFont(14, weight: .semibold)
-                            .foregroundStyle(Theme.Color.appText)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("businessOrders.refund.endsOrder")
-                    }
+                    if let waiting { unfinished(waiting) } else { form }
                     if let error { StorefrontNotice(icon: .alertCircle, text: error, tone: .error) }
-                    Text(whereItGoes)
-                        .scaledFont(13)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if waiting == nil {
+                        Text(whereItGoes)
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .padding(Spacing.s4)
             }
@@ -223,25 +214,100 @@ struct BusinessOrderRefundSheet: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 DestructiveButton(title: title, isLoading: isSending, isEnabled: canSend) {
-                    isSending = true
-                    error = await viewModel.refund(order, cents: isPart ? cents : nil, note: note, requestId: requestId)
-                    isSending = false
-                    if error == nil { dismiss() }
+                    guard Date().timeIntervalSince(openedAt) > 0.5 else { return }
+                    await send(waiting ?? attempt)
                 }
                 .padding(Spacing.s4)
                 .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
                 .accessibilityIdentifier("businessOrders.refund.send")
             }
         }
-        // Another amount is another refund.
-        .onChange(of: isPart) { _, _ in requestId = UUID().uuidString.lowercased() }
-        .onChange(of: amount) { _, _ in requestId = UUID().uuidString.lowercased() }
+        .onAppear { waiting = BusinessRefundAttempts.waiting(order.id) }
+        .alert(
+            confirming?.title ?? "",
+            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+            presenting: confirming
+        ) { confirm in
+            // The shop's own refund now, and a new one.
+            Button(confirm.yes, role: .destructive) { Task { if let refused { await send(refused.anyway) } } }
+            Button(confirm.no, role: .cancel) { dismiss() }
+        } message: { confirm in
+            if let line = confirm.line { Text(line) }
+        }
         .keepsTypedWords(!amount.isEmpty || !note.isEmpty, isBusy: isSending)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("businessOrders.refundSheet")
         .closesOnEscape("Cancel", enabled: !isSending && amount.isEmpty && note.isEmpty) { dismiss() }
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large])
+    }
+
+    /// What goes out. It names the request that was on the ticket when its button was pressed: gone since, the shop is asked first.
+    private var attempt: BusinessRefundAttempt {
+        let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        return BusinessRefundAttempt(
+            cents: isPart ? cents : nil,
+            note: words.isEmpty ? nil : words,
+            askId: opened.refundAsk?.refund?.askId,
+            amount: BusinessMoneyFormat.money(isPart ? cents ?? 0 : left),
+            refundedBefore: order.refundedCents
+        )
+    }
+
+    private func send(_ attempt: BusinessRefundAttempt) async {
+        guard !isSending else { return }
+        isSending = true
+        error = nil
+        let outcome = await viewModel.refund(order, attempt)
+        isSending = false
+        waiting = BusinessRefundAttempts.waiting(order.id)
+        switch outcome {
+        case .done: dismiss()
+        case let .refused(words): error = words
+        case let .gone(confirm):
+            refused = attempt
+            confirming = confirm
+        case .unsure: UIAccessibility.post(notification: .announcement, argument: Self.unknown(attempt.amount))
+        }
+    }
+
+    private static func unknown(_ amount: String) -> String {
+        "We don\u{2019}t know yet if your refund of \(amount) went through. Finish this one before you refund anything else."
+    }
+
+    private func unfinished(_ waiting: BusinessRefundAttempt) -> some View {
+        StorefrontNotice(icon: .alertCircle, text: Self.unknown(waiting.amount), tone: .warning)
+            .accessibilityIdentifier("businessOrders.refund.unfinished")
+    }
+
+    @ViewBuilder private var form: some View {
+        StorefrontChoiceRow(title: "All of it, \(BusinessMoneyFormat.money(left))", isOn: !isPart) { isPart = false }
+            .accessibilityIdentifier("businessOrders.refund.all")
+        StorefrontChoiceRow(title: "A part of it", isOn: isPart) { isPart = true }
+            .accessibilityIdentifier("businessOrders.refund.part")
+        if isPart {
+            PantopusTextField(
+                "Amount",
+                text: $amount,
+                placeholder: "5.00",
+                keyboardType: .decimalPad,
+                identifier: "businessOrders.refund.amount",
+                leadingText: "$"
+            )
+        }
+        PantopusTextField(
+            "Why? (optional)",
+            text: $note,
+            placeholder: "One item was missing",
+            identifier: "businessOrders.refund.note"
+        )
+        if !isPart, let ends = opened.refundAsk?.refundNote {
+            Text(ends)
+                .scaledFont(14, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("businessOrders.refund.endsOrder")
+        }
     }
 
     private var whereItGoes: String {
@@ -255,6 +321,7 @@ struct BusinessOrderRefundSheet: View {
     }
 
     private var title: String {
+        if let waiting { return "Check and finish \(waiting.amount)" }
         let shown = isPart ? cents : left
         return shown.map { "Refund \(BusinessMoneyFormat.money($0))" } ?? "Refund"
     }
@@ -268,6 +335,7 @@ struct BusinessRefundDeclineSheet: View {
     @State private var note = ""
     @State private var error: String?
     @State private var isSending = false
+    @State private var openedAt = Date()
     @Environment(\.dismiss) private var dismiss
     @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 330
 
@@ -296,6 +364,8 @@ struct BusinessRefundDeclineSheet: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 PrimaryButton(title: "Tell \(order.customer.firstName)", isLoading: isSending) {
+                    // The second of two quick taps on the ticket's button was meant for that one.
+                    guard Date().timeIntervalSince(openedAt) > 0.5 else { return }
                     isSending = true
                     error = await viewModel.declineRefund(order, note: note)
                     isSending = false

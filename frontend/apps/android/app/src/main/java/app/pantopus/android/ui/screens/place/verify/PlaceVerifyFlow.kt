@@ -83,11 +83,20 @@ enum class PlaceVerifyMethod(val slug: String, val icon: PantopusIcon, val label
 
     /** Faster home verification: the phone's location once, at home (`home_fast_verify_location`). */
     LOCATION("location", PantopusIcon.MapPin, "I'm at home now", "One tap. We check your phone's location once."),
+
+    /** Confirming a home without documents: Stripe's photo of an ID and a selfie (`home_verify_v2`). */
+    ID("id", PantopusIcon.IdCard, "Use my ID", "A photo of your ID and a selfie. Your ID needs to show this address."),
+
+    /** Someone who says they own the home: the claim, which starts with their ID. Never one of the resident's ways. */
+    OWNER("owner", PantopusIcon.IdCard, "Confirm with your ID", ""),
+
+    /** Not a way to verify: the words for someone who keeps their address out of records checks. */
+    PRIVATE_ADDRESS("private-address", PantopusIcon.EyeOff, "I need to keep my address private", ""),
     ;
 
     companion object {
         /** The ways this build can open. */
-        private val READY = setOf(DOCUMENT, MAIL, LANDLORD, PHONE, LOCATION)
+        private val READY = setOf(DOCUMENT, MAIL, LANDLORD, PHONE, LOCATION, ID)
 
         fun fromSlug(slug: String?): PlaceVerifyMethod = entries.firstOrNull { it.slug == slug } ?: DOCUMENT
 
@@ -217,7 +226,16 @@ fun PlaceVerifySheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = PantopusColors.appSurface) {
-        if (options != null) {
+        if (options?.confirmsWithoutDocuments == true) {
+            ConfirmHomeSheetContent(
+                address = address,
+                options = options,
+                documentInReview = documentInReview,
+                onStart = onStart,
+                onDismiss = onDismiss,
+                onOpenDocumentStatus = onOpenDocumentStatus,
+            )
+        } else if (options != null) {
             FastVerifySheetContent(
                 address = address,
                 options = options,
