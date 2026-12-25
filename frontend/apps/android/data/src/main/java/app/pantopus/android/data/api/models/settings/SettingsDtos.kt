@@ -30,6 +30,8 @@ data class PrivacySettingsDto(
     @Json(name = "show_gig_history") val showGigHistory: String? = null,
     @Json(name = "show_neighborhood") val showNeighborhood: String? = null,
     @Json(name = "show_home_affiliation") val showHomeAffiliation: String? = null,
+    /** "Share how I use Pantopus". Null from an older server: the setting isn't shown. */
+    @Json(name = "usage_analytics") val usageAnalytics: Boolean? = null,
     @Json(name = "created_at") val createdAt: String? = null,
     @Json(name = "updated_at") val updatedAt: String? = null,
 )
@@ -53,6 +55,7 @@ data class PrivacySettingsUpdate(
     @Json(name = "show_gig_history") val showGigHistory: String? = null,
     @Json(name = "show_neighborhood") val showNeighborhood: String? = null,
     @Json(name = "show_home_affiliation") val showHomeAffiliation: String? = null,
+    @Json(name = "usage_analytics") val usageAnalytics: Boolean? = null,
 )
 
 /** Envelope from `GET /api/privacy/blocks`. */

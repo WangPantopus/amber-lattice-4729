@@ -9,6 +9,7 @@ import { businessAccessQuery } from '@/components/business/useBusinessData';
 import type { CatalogCategory } from '@pantopus/api';
 import CatalogItemFields from '@/components/business/shared/CatalogItemFields';
 import { catalogItemFields, catalogItemForm } from '@/components/business/shared/catalogItemForm';
+import { readCatalogItem } from '@/components/business/shared/useBusinessCatalog';
 
 export default function BusinessCatalogEditPage() {
   const params = useParams();
@@ -34,7 +35,7 @@ export default function BusinessCatalogEditPage() {
     setLoading(true);
     setError('');
     try {
-      const [{ item }, groups] = await Promise.all([api.businesses.getCatalogItem(businessId, itemId), api.businesses.getCatalogCategories(businessId)]);
+      const [item, groups] = await Promise.all([readCatalogItem(businessId, itemId), api.businesses.getCatalogCategories(businessId)]);
       setForm(catalogItemForm(item));
       setOrdering(typeof item.is_orderable === 'boolean');
       setCategories(groups.categories || []);

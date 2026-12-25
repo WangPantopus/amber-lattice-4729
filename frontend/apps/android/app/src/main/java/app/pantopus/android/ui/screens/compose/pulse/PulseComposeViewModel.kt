@@ -70,6 +70,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -300,6 +301,23 @@ class PulseComposeViewModel
         /** Opened from the new Pulse's +: the new post shows first in its list there, and Pulse says where it went. */
         val fromPulse: Boolean = savedStateHandle.get<String>(MADE_FROM_KEY) == MADE_FROM_PULSE
 
+        /**
+         * "Pulse, made simple", step 2 ([PulseShortPost]): the new Pulse's + opens the composer on the words. True for the
+         * draft's life, the whole form included.
+         */
+        val opensOnWords: Boolean =
+            fromPulse &&
+                savedStateHandle.get<String>(POST_ID_KEY) == null &&
+                savedStateHandle.get<String>(QUOTED_POST_KEY).isNullOrBlank()
+
+        private val _shortPost = MutableStateFlow(PulseShortPost(isShort = opensOnWords))
+
+        /** Where a post that opened on its words goes, its kind, and whether the rest of the form is still put away. */
+        val shortPost: StateFlow<PulseShortPost> = _shortPost.asStateFlow()
+
+        /** The place was looked for as the composer opened: a turned phone doesn't look again. */
+        var lookedForPlace = false
+
         private val _presses = MutableSharedFlow<PulsePress>(extraBufferCapacity = 4)
 
         /** What became of each press on Post, for the counting ([PulseMakeCountsViewModel]). */
@@ -454,7 +472,8 @@ class PulseComposeViewModel
         val safetyAlertKind: StateFlow<PulseSafetyAlertKind?> = _safetyAlertKind.asStateFlow()
 
         // New Asks start on Handyman; an edited Ask posted without a category has none selected.
-        private val _askCategory = MutableStateFlow<PulseAskCategory?>(PulseAskCategory.Handyman)
+        // The short Post never showed a question's category: none goes with it unless it is picked in the whole form.
+        private val _askCategory = MutableStateFlow(PulseAskCategory.Handyman.takeUnless { opensOnWords })
         val askCategory: StateFlow<PulseAskCategory?> = _askCategory.asStateFlow()
 
         private val _recommendRating = MutableStateFlow(DEFAULT_RECOMMEND_RATING)
@@ -609,13 +628,13 @@ class PulseComposeViewModel
         private var baselineLostFoundKind: PulseLostFoundKind = PulseLostFoundKind.Lost
         private var baselineLostFoundContactPref: PulseLostFoundContactPref = PulseLostFoundContactPref.Dm
         private var baselineAnnounceAudience: PulseAnnounceAudience = PulseAnnounceAudience.Neighbors
-        private var baselineAskCategory: PulseAskCategory? = PulseAskCategory.Handyman
+        private var baselineAskCategory: PulseAskCategory? = _askCategory.value
         private var baselineRecommendRating: Int = DEFAULT_RECOMMEND_RATING
         private var baselineDealExpiresAt = _dealExpiresAt.value
         private var baselineSafetyAlertKind = _safetyAlertKind.value
 
         private var postingTarget: PulsePostingTarget? = null
-        private var composePurpose: PulseComposePurpose? = null
+        private var composePurpose: PulseComposePurpose? = PulseComposePurpose.LocalUpdate.takeIf { opensOnWords }
         private var flowConfigured = false
         private var savedAudienceLabel: String? = null
 
@@ -637,7 +656,7 @@ class PulseComposeViewModel
         private var freshGpsFix: UserCoordinate? = null
 
         /** True when the draft screen was reached via target/purpose pickers. */
-        val isFlowMode: Boolean get() = postingTarget != null
+        val isFlowMode: Boolean get() = postingTarget != null || opensOnWords
 
         val flowPurpose: PulseComposePurpose? get() = composePurpose
 
@@ -695,6 +714,103 @@ class PulseComposeViewModel
                 if (target.isNetworkTarget) PulseComposeVisibility.Connections else PulseComposeVisibility.Neighbors
             baselineIdentity = _identity.value
             baselineVisibility = _visibility.value
+            checkPlaceEligibility()
+        }
+
+        /**
+         * People nearby see posts by place, and this one has none. A place picked for it counts once the server says that
+         * this person may post there.
+         */
+        private val needsPlace: Boolean
+            get() =
+                opensOnWords && !isEditing && postingTarget == null && effectiveAudience() == "nearby" &&
+                    (_selectedPlaceTag.value == null || _eligibilityBasis.value == null)
+
+        /** Post without the place it needs: "Where is this?" stands over the words, and nothing is sent yet. */
+        private fun asksWhere(): Boolean {
+            if (!needsPlace) return false
+            refused(PulseRefusal.Place)
+            _shortPost.update { it.copy(asksWhere = true, placeError = null) }
+            return true
+        }
+
+        /** The device's place, found as the composer opened. One chosen by hand meanwhile stays. */
+        fun foundPlace(target: PulsePostingTarget) {
+            if (!opensOnWords || postingTarget != null || effectiveAudience() != "nearby") return
+            // Post was pressed before the place was known: it goes out now.
+            val isPosting = _shortPost.value.asksWhere
+            _shortPost.update { it.copy(asksWhere = false, placeError = null) }
+            retarget(target, composePurpose)
+            if (isPosting) submit()
+        }
+
+        /**
+         * Who sees a post that opened on its words: people near a place, or the person's connections. With [posts], it
+         * answers "Where is this?", and the Post that was pressed goes out with it.
+         */
+        fun sendTo(
+            target: PulsePostingTarget,
+            posts: Boolean = false,
+        ) {
+            _shortPost.update { it.copy(asksWhere = false, placeError = null) }
+            retarget(target, if (target.isNetworkTarget) null else _shortPost.value.nearbyPurpose)
+            // Picked again after the whole form's "Who can see this" had it go to connections.
+            if (target.isPlaceTarget && _visibility.value == PulseComposeVisibility.Connections) {
+                _visibility.value = PulseComposeVisibility.Neighbors
+            }
+            if (posts) submit()
+        }
+
+        /** The device's place couldn't be used: "Where is this?" says so, or a toast when the post already goes somewhere. */
+        fun placeNotFound() {
+            if (needsPlace) {
+                _shortPost.update { it.copy(asksWhere = true, placeError = PulseShortPost.PLACE_ERROR) }
+            } else {
+                _toast.value = PulseComposeToast(PulseShortPost.PLACE_ERROR, isError = true)
+            }
+        }
+
+        fun selectPurpose(purpose: PulseComposePurpose) {
+            val now = _shortPost.value
+            val openedByKind = purpose.hasOwnFields && (now.isShort || now.openedByKind)
+            // Only a look at another kind had opened the whole form: a kind without fields of its own puts it away again.
+            val isShort = !purpose.hasOwnFields && (now.isShort || (now.openedByKind && !hasMoreThanWords))
+            _shortPost.update { it.copy(nearbyPurpose = purpose, isShort = isShort, openedByKind = openedByKind) }
+            retarget(postingTarget, purpose)
+        }
+
+        /** The whole form holds something that the short screen doesn't show. */
+        private val hasMoreThanWords: Boolean
+            get() =
+                trimmedValue(PulseComposeField.Title).isNotEmpty() || _penName.value != null ||
+                    _visibility.value == PulseComposeVisibility.PublicFeed
+
+        /** "More options": the whole form in its place, with everything kept. */
+        fun showWholeForm() {
+            _shortPost.update { it.copy(isShort = false, openedByKind = false) }
+        }
+
+        /** Where the post goes and its kind. What is written, picked and attached stays. */
+        private fun retarget(
+            target: PulsePostingTarget?,
+            purpose: PulseComposePurpose?,
+        ) {
+            if (target != postingTarget) {
+                _identity.value =
+                    PulseComposeIdentity.entries.firstOrNull { it.key == target?.postAs } ?: PulseComposeIdentity.Personal
+                _visibility.value =
+                    if (target?.isNetworkTarget == true) PulseComposeVisibility.Connections else PulseComposeVisibility.Neighbors
+                baselineIdentity = _identity.value
+                baselineVisibility = _visibility.value
+                // What was said about the last place ("You're posting as a visitor") isn't about this one.
+                precheckDone = false
+                _isVisitorPost.value = false
+            }
+            postingTarget = target
+            composePurpose = purpose
+            _activeIntent.value = purpose?.legacyIntent ?: PulseComposeIntent.Announce
+            _shortPost.update { it.copy(target = target, purpose = purpose) }
+            scheduleEarlierAnswers()
             checkPlaceEligibility()
         }
 
@@ -851,6 +967,8 @@ class PulseComposeViewModel
         }
 
         fun selectPlaceTag(tag: PostPlaceTag) {
+            // A place answers "Where is this?" as well; Post asks again only if this person may not post there.
+            _shortPost.update { it.copy(asksWhere = false, placeError = null) }
             _selectedPlaceTag.value = tag
         }
 
@@ -1156,7 +1274,8 @@ class PulseComposeViewModel
         private fun requiredFieldValidator(field: PulseComposeField): FormValidator =
             when (field) {
                 PulseComposeField.Title ->
-                    if (titleOptional) {
+                    // A post that opened on its words needs no headline, in the whole form too.
+                    if (titleOptional || (opensOnWords && composePurpose?.hasOwnFields != true)) {
                         FormValidator.maxLength(TITLE_MAX)
                     } else {
                         FormValidator.all(listOf(FormValidator.required("Title"), FormValidator.maxLength(TITLE_MAX)))
@@ -1307,8 +1426,9 @@ class PulseComposeViewModel
                 )
                 return
             }
-            // A live posting restriction refuses the draft; words the AI suggested wait for "Post this?" once per draft.
-            if (isBlockedByPrecheck() || needsAIConfirmation()) return
+            // A short Post without a place asks for one. A live posting restriction refuses the draft; words the AI
+            // suggested wait for "Post this?" once per draft.
+            if (asksWhere() || isBlockedByPrecheck() || needsAIConfirmation()) return
             _penNameRefusal.value = null
             _state.value = PulseComposeUiState.Submitting
             // Earlier answers still on their way would only arrive behind the post.

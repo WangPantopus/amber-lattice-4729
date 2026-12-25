@@ -29,6 +29,7 @@ import { searchError } from './AtlasSearch';
 import { mayBePlace, placeMeant, readsAsAddress } from '@/lib/placeWords';
 import { searchFailedText } from '@/lib/searchText';
 import { findPlaces } from './findPlaces';
+import { isServerBehind } from '@/lib/optionalRead';
 import type { PulseAnswer } from './PulseAnswerCard';
 import type { Box, MapData, MapTime, Point } from './listApi';
 import './search.css';
@@ -237,6 +238,17 @@ function usePlaces(
   return { places: asking ? found.places : [], settled, failed: settled ? found.failed : null };
 }
 
+const NOTHING_FOUND: SuggestResponse = { intent: 'search', starters: [], places: [], businesses: [], posts: [], plans: [], people: [] };
+
+async function placesNamed(q: string, near: { lat: number; lng: number } | null, signal: AbortSignal): Promise<PulseSuggestPlace[]> {
+  const rows = (await findPlaces(q, near, signal)).map((p): PulseSuggestPlace => {
+    const label = [p.name, p.region].filter(Boolean).join(', ');
+    const address = p.kind === 'address';
+    return { id: label, kind: address ? 'address' : 'place', title: p.name, label, lat: p.latitude, lng: p.longitude, is_address: address };
+  });
+  return rows.filter((p, i) => rows.findIndex((o) => o.label === p.label) === i).slice(0, MOST_PLACES);
+}
+
 /** Unified 5-type suggest hook (`POST /api/reinvented/suggest`, 180 ms debounce). The last answer stays until the next one. */
 function usePulseSuggest(
   words: string,
@@ -264,6 +276,12 @@ function usePulseSuggest(
         body.east = box.east;
       }
       post<SuggestResponse>('/api/reinvented/suggest', body, { signal: stop.signal })
+        .catch(async (e) => {
+          // A server not updated yet has no such search: towns and addresses are still found the older way.
+          if (!isServerBehind(e)) throw e;
+          const near = box ? { lat: (box.south + box.north) / 2, lng: (box.west + box.east) / 2 } : null;
+          return { ...NOTHING_FOUND, places: q.length >= 3 ? await placesNamed(q, near, stop.signal) : [] };
+        })
         .then((result) => !stop.signal.aborted && setState({ key, result, failed: null }))
         .catch((e) => !stop.signal.aborted && setState({ key, result: null, failed: searchFailedText(e) }));
     }, 180);
