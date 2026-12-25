@@ -26,6 +26,7 @@ const { unopenedMail } = require('../mailUnread');
 const { isUuid, clip, homesOf, firstNameOf, zoneOr } = require('./assistantKit');
 const { sources: old, withinTime } = require('./needsYou');
 const { dispatchSources, myRequests, businessSeats } = require('./needsYouDispatch');
+const dealWords = require('../deals/words');
 const takingCare = require('./takingCare');
 const { todaysIdea, ideasOn } = require('../ideas');
 const week = require('../week');
@@ -65,6 +66,7 @@ const LINKS = [
   ['chat', /^pantopus:\/\/chat\/[^/?]+$/], ['mailbox', /^pantopus:\/\/mailbox/], ['week', /^pantopus:\/\/week$/],
   ['table', /^pantopus:\/\/tables\/[^/]+$/], ['business_tables', /^pantopus:\/\/business\/[^/]+\/tables(?:\/[^/]+)?$/],
   ['away', /^pantopus:\/\/away(?:\?id=[0-9a-f-]{36})?$/],
+  ['bids', /^pantopus:\/\/gigs\/[^/?]+\/bids$/], ['deal', /^pantopus:\/\/deals\/[^/?]+$/], ['gig', /^pantopus:\/\/gigs\/[^/?]+$/],
 ];
 const linkKind = (link) => LINKS.find(([, pattern]) => pattern.test(link))?.[0] || null;
 
@@ -570,6 +572,40 @@ async function homeClock(read, deviceZone) {
   return away.homeClock({ homeId: read.homeId || (await read.homes()).defaultHomeId, deviceZone, zone: read.timeZone, now: read.now });
 }
 
+/**
+ * Bids to compare, jobs that fit, and the person's own bids on tasks that changed (docs/product/deal-agent/02-pilot-contract.md, section 11).
+ * Nothing for people without those switches. A limit or a minimum is never in here.
+ */
+async function dealItems(read) {
+  const found = await require('../deals/rows').waitingFor(read.account, { now: read.now.toMillis() });
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  return [
+    ...found.compare.map((item) => {
+      const until = inZone(item.until, read.timeZone);
+      const link = `pantopus://gigs/${item.gig_id}/bids`;
+      return {
+        id: `deal_bids:${item.deal_id}`, type: 'deal_bids', step: STEP.waiting, closes: true, title: `${dealWords.numberWord(item.count)} ${item.count === 1 ? 'bid' : 'bids'}: ${item.title}`, subtitle: null,
+        line: `Review by ${dealWords.longWhen(until, read.now)}`, deadline: until, hideAfter: until, link, subject: { type: 'gig', id: item.gig_id }, actions: [open(item.count === 1 ? 'See the bid' : 'Compare bids', link)],
+      };
+    }),
+    ...found.outdated.map((item) => {
+      const until = inZone(item.until, read.timeZone);
+      const link = `pantopus://gigs/${item.gig_id}`;
+      return {
+        id: `bid_outdated:${item.bid_id}`, type: 'bid_outdated', step: STEP.waiting, closes: true, title: `Check your bid: ${item.title}`, subtitle: null, line: 'The task changed', deadline: until, hideAfter: until,
+        link, subject: { type: 'gig', id: item.gig_id }, actions: [open('Check it', link)],
+      };
+    }),
+    ...found.matches.map((item) => {
+      const link = `pantopus://deals/${item.deal_id}`;
+      return {
+        id: `deal_matches:${item.deal_id}`, type: 'deal_matches', step: STEP.optional, closes: false, title: `${count(item.count, 'job fits', 'jobs fit')} your ${item.title === 'Weekend work' ? 'weekend' : 'search'}`, subtitle: null, line: null,
+        deadline: null, hideAfter: null, link, subject: { type: 'deal', id: item.deal_id }, actions: [open('See them', link)],
+      };
+    }),
+  ];
+}
+
 // ─── The order and the words ───────────────────────────────────────────────
 
 /** A suggestion about a plan, post or task that already has its own item says nothing new. */
@@ -689,6 +725,7 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
     ['household_request', carried(old.householdRequestItems)],
     ['connection_request', carried(old.connectionItems)],
     ...(dispatch ? dispatchSources.map(([name, run]) => [name, carried(run)]) : []),
+    ['deals', isLaunchFeatureEnabled('open_gigs') ? dealItems : null],
     ['mail', mail ? mailItems : null],
     ['question_answered', carried(old.questionItems)],
     ['nudges', nudgeItems],
@@ -697,7 +734,7 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
   // the list partial. What waits at home does.
   const [results, taking, idea, weekFound, home, clockAtHome] = await Promise.all([
     Promise.allSettled(sources.map(([, run]) => withinTime(run(read)))),
-    withinTime(takingCare.summary(user.id, at)).catch((err) => {
+    withinTime(takingCare.summary(user.id, at, user)).catch((err) => {
       logger.warn('needs_you.taking_care_failed', { userId: user.id, error: err.message });
       return null;
     }),

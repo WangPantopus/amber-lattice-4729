@@ -51,6 +51,7 @@ const { noteChatPrompt } = require('./warmup');
 const memory = require('./memory');
 const followUps = require('./followUps');
 const rules = require('./rules');
+const { dealsOn } = require('../deals/switches');
 const agentRecord = require('./agentRecord');
 const cardState = require('./cardState');
 const scope = require('./scope');
@@ -169,7 +170,7 @@ function launchScopedChatInstructions({
   pickupSchedule = false, actionCards = false, links = false, plans = false, playdates = false, remembers = false, checksBack = false,
   standingRules = false, sports = false, identity = false, identityAsk = false, moments = false, momentDrafts = false,
   letterDrafts = false, cardDrafts = false, dispatch = false, newMenu = false, reinvented = false, cardSheet = false, askBar = false,
-  ideas = false, orders = false,
+  ideas = false, orders = false, deals = false,
 } = {}) {
   const draftsFor = {
     momentDrafts: composeToolOffered('draft_moment', { momentDrafts, moments }),
@@ -199,9 +200,9 @@ function launchScopedChatInstructions({
     ideas,
     orders: ideas && orders,
     ...draftsFor,
-    buttons: links ? buttonRule({ plansEnabled: plans, momentsEnabled: moments, memory: remembers, rules: standingRules, dispatchEnabled: dispatch, cardSheet }) : '',
+    buttons: links ? buttonRule({ plansEnabled: plans, momentsEnabled: moments, memory: remembers, rules: standingRules, dispatchEnabled: dispatch, dealsEnabled: deals, cardSheet }) : '',
     guide: appGuide({
-      identity, chats: chatReading(), moments, ...draftsFor, newMenu, reinvented, cardSheet, askBar,
+      identity, chats: chatReading(), moments, ...draftsFor, newMenu, reinvented, cardSheet, askBar, deals,
       plans, playdates, sports: plans && sports, suggestions: actionCards, actionCards, links, pickupSchedule, remembers: remembers && actionCards, standingRules: standingRules && actionCards,
     }),
   });
@@ -543,6 +544,8 @@ async function streamChat({
   const reinventedRead = isFeatureEnabled('pulse_reinvented', viewer).catch(() => false);
   // Real-world dispatch is per person too: its tools and guide exist only for people who have it.
   const dispatchRead = isFeatureEnabled(DISPATCH_FLAG, viewer).catch(() => false);
+  // The deal agent (services/deals): the person has it, and this app has its screens.
+  const dealsRead = shown.has('deals') ? dealsOn(viewer).catch(() => false) : Promise.resolve(false);
   const ideasRead = isFeatureEnabled('finding_things', viewer).catch(() => false);
   const ordersRead = ordersOn(viewer);
 
@@ -650,6 +653,7 @@ async function streamChat({
     identityAsk: shown.has('identity_ask') && shown.has('link'),
     momentsEnabled,
     dispatchEnabled: (await dispatchRead) && shown.has('action') && shown.has('dispatch'),
+    dealsEnabled: await dealsRead,
     // Finding things: the person has it, and whether this app shows the idea as a card.
     ideasEnabled: await ideasRead,
     ideaCard: shown.has('idea'),
@@ -726,6 +730,7 @@ async function streamChat({
     dispatch: toolContext.dispatchEnabled,
     ideas: toolContext.ideasEnabled,
     ...(toolContext.ordersEnabled ? { orders: true } : {}),
+    ...(toolContext.dealsEnabled ? { deals: true } : {}),
   };
   const tools = launchScopedChatTools(capabilities);
   const toolNames = tools.map((tool) => tool.name);
@@ -1882,7 +1887,7 @@ function displayMessages(stored, { cards = [], startedAt } = {}) {
   // Link buttons (a reply's button lines; show_link calls in older turns) go on the last reply text of their turn.
   // What a button line may open is checked as when it was made, but for the person's own features (Plans,
   // Moments), which a history read doesn't know: a line the chat dropped then was taken out of the stored reply.
-  const buttonContext = { plansEnabled: true, momentsEnabled: true, memory: shown.has('memory'), rules: shown.has('rules'), dispatchEnabled: shown.has('dispatch'), cardSheet: shown.has('card_sheet') };
+  const buttonContext = { plansEnabled: true, momentsEnabled: true, memory: shown.has('memory'), rules: shown.has('rules'), dispatchEnabled: shown.has('dispatch'), dealsEnabled: shown.has('deals'), cardSheet: shown.has('card_sheet') };
   let turnStart = 0;
   let turnLinks = [];
   // "Verify it's me" (a turn whose Mail or Wallet lookup was refused before the phone's identity check): the button

@@ -432,8 +432,10 @@ const PAUSED_KINDS = new Set(['follow_up', 'plan_you_like']);
 async function pausedSince(row) {
   if (row.type !== RULE_TYPE) return PAUSED_KINDS.has(row.metadata?.kind) && pauses.isPaused(row.user_id);
   if (!isUuid(row.metadata?.rule_id)) return false;
-  const { data: rule, error } = await supabaseAdmin.from('AgentRule').select('user_id').eq('id', row.metadata.rule_id).maybeSingle();
+  const { data: rule, error } = await supabaseAdmin.from('AgentRule').select('user_id, enabled').eq('id', row.metadata.rule_id).maybeSingle();
   if (error) throw new Error(`Rule read failed: ${error.message}`);
+  // A deal that was paused, stopped or deleted meanwhile says nothing more.
+  if (String(row.metadata?.kind || '').startsWith('deal_') && !rule?.enabled) return true;
   return Boolean(rule) && pauses.isPaused(rule.user_id);
 }
 

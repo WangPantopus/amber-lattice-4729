@@ -218,7 +218,7 @@ const GIG_TYPES = new Set([
   'gig_started', 'gig_completed', 'gig_confirmed',
   'gig_cancelled', 'gig_auto_cancelled', 'gig_reminder', 'gig_start_reminder',
   'task_accepted', 'worker_starting', 'worker_running_late', 'review_received',
-  'gig_question', 'gig_question_answered',
+  'gig_question', 'gig_question_answered', 'bid_task_changed',
   'no_show_reported', 'urgent_status_update',
   // P6 — saved-search alerts ("new task matches your saved search").
   'gig_saved_search_match',

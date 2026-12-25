@@ -1,0 +1,206 @@
+'use strict';
+
+/**
+ * The terms of a deal: what a person may ask for, checked and completed, and how they are said back
+ * (docs/product/deal-agent/02-pilot-contract.md, sections 8 and 9). Pure but for reading the task and the home. A problem names its field; nothing
+ * is guessed for the person except the defaults the screen shows them.
+ */
+
+const Joi = require('joi');
+const { DateTime } = require('luxon');
+const { GIG_CATEGORIES } = require('./categories');
+const { canonicalGigCategory } = require('../magicTaskService');
+const gigPriceRules = require('../gigPriceRules');
+const words = require('./words');
+const scope = require('./scope');
+const places = require('./places');
+const compare = require('./compare');
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const SOONEST_MS = 3 * HOUR_MS;
+const HELPER_DAYS = 14;
+const HELPER_DAYS_MOST = 60;
+const HHMM = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const MONEY = Joi.number().integer().min(100).max(99999999);
+
+const posterSchema = Joi.object({
+  level: Joi.string().valid('assist').default('assist'),
+  limit_cents: MONEY.allow(null).default(null),
+  must: Joi.array().items(Joi.string().max(40)).max(6).unique().allow(null).default(null),
+  until: Joi.date().iso().allow(null).default(null),
+  must_all: Joi.boolean(),
+  priority: Joi.string().valid(...compare.PRIORITIES).default('best_value'),
+});
+const helperSchema = Joi.object({
+  level: Joi.string().valid('assist').default('assist'),
+  categories: Joi.array().items(Joi.string().max(100)).max(8).unique().default([]),
+  radius_miles: Joi.number().integer().min(1).max(50).default(8),
+  windows: Joi.array().max(7).items(Joi.object({
+    days: Joi.array().items(Joi.number().integer().min(1).max(7)).min(1).max(7).unique().required(),
+    from: Joi.string().pattern(HHMM).required(), to: Joi.string().pattern(HHMM).required(),
+  })).default([{ days: [6, 7], from: '09:00', to: '17:00' }]),
+  min_net_cents_per_hour: MONEY.max(100000).allow(null).default(null),
+  trip_minutes: Joi.number().integer().min(0).max(480).default(30),
+  cents_per_mile: Joi.number().integer().min(0).max(1000).default(0),
+  buffer_minutes: Joi.number().integer().min(0).max(480).default(30),
+  until: Joi.date().iso().allow(null).default(null),
+});
+
+/** 4 PM the day before the job; an hour before it when that is less than three hours away; two days from now without a day. */
+function defaultUntil(gig, zone, now) {
+  const { from } = words.taskTimes(gig, zone);
+  let at = now.plus({ hours: 48 });
+  if (from) {
+    const before = from.minus({ days: 1 }).set({ hour: 16, minute: 0, second: 0, millisecond: 0 });
+    at = before.toMillis() - now.toMillis() >= SOONEST_MS ? before : from.minus({ hours: 1 });
+  }
+  const deadline = Date.parse(gig.deadline || '');
+  return Number.isFinite(deadline) && deadline < at.toMillis() ? words.at(deadline, zone) : at;
+}
+
+const WEEKEND = [6, 7];
+const allDays = (windows) => [...new Set(windows.flatMap((window) => window.days))].sort((a, b) => a - b);
+const dayName = (day, short) => DateTime.fromObject({ weekYear: 2026, weekNumber: 1, weekday: day }).toFormat(short ? 'ccc' : 'cccc');
+/** "Weekend work", "Weekday work", "Saturday work", "Work near you" */
+function helperTitle(terms) {
+  const days = allDays(terms.windows);
+  if (days.length === 1) return `${dayName(days[0])} work`;
+  if (days.every((day) => WEEKEND.includes(day))) return 'Weekend work';
+  return days.every((day) => day <= 5) ? 'Weekday work' : 'Work near you';
+}
+/** "Saturday jobs", "weekend jobs", "jobs" */
+function jobWords(terms) {
+  const days = allDays(terms.windows);
+  if (days.length === 1) return `${dayName(days[0])} jobs`;
+  if (days.every((day) => WEEKEND.includes(day))) return 'weekend jobs';
+  return days.every((day) => day <= 5) ? 'weekday jobs' : 'jobs';
+}
+const clock = (time) => { const [hour, minute] = time.split(':').map(Number); return DateTime.fromObject({ year: 2026, month: 1, day: 5, hour, minute }); };
+/** "Sat–Sun · 9–5", "Mon, Wed · 6–9 PM" */
+function windowText({ days, from, to }) {
+  const sorted = [...days].sort((a, b) => a - b);
+  const run = sorted.length > 1 && sorted.every((day, i) => !i || day === sorted[i - 1] + 1);
+  const said = sorted.length === 7 ? 'Every day' : run ? `${dayName(sorted[0], true)}–${dayName(sorted[sorted.length - 1], true)}` : sorted.map((day) => dayName(day, true)).join(', ');
+  const [a, b] = [clock(from), clock(to)];
+  // "9–5" is how a working day is said; anything else says its half of the day.
+  const plain = a.minute === 0 && b.minute === 0 && a.hour >= 6 && a.hour < 12 && b.hour > 12 && b.hour <= 18;
+  return `${said} · ${plain ? `${a.toFormat('h')}–${b.toFormat('h')}` : words.range(a, b)}`;
+}
+
+/** Windows that touch the hour a clock change skips or repeats, before `until`: never guessed, always asked about. */
+function clockProblem(windows, zone, now, until) {
+  for (let day = now.startOf('day'); day <= until; day = day.plus({ days: 1 })) {
+    const [start, end] = [day.startOf('day').offset, day.endOf('day').offset];
+    if (start === end) continue;
+    for (const window of windows.filter((one) => one.days.includes(day.weekday))) {
+      for (const time of [window.from, window.to]) {
+        const [hour, minute] = time.split(':').map(Number);
+        if (hour >= 1 && hour < 3) {
+          return `The clocks change on ${words.longDay(day, now)}, so ${words.hour(clock(`${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`))} isn’t clear that night. Choose another time.`;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * The poster's terms for one task: { terms, problems, summary, … }. The task's own times win over the goal's.
+ */
+function forPoster(gig, given, now) {
+  const zone = places.gigZone(gig);
+  const local = words.at(now, zone);
+  const problems = [];
+  const asked = scope.asked(gig);
+  const keys = asked.map((item) => item.key);
+  const must = given.must && !given.must_all ? keys.filter((key) => given.must.includes(key)) : keys;
+  const closest = defaultUntil(gig, zone, local);
+  const until = given.until ? words.at(given.until, zone) : closest;
+  const { from } = words.taskTimes(gig, zone);
+  const deadline = Date.parse(gig.deadline || '');
+  if (gig.status !== 'open') problems.push({ field: null, line: 'This task isn’t open any more.' });
+  if (gigPriceRules.priceStyle(gig) === 'need_now') problems.push({ field: null, line: 'The first person who accepts gets this one, so there is nothing to compare.' });
+  if (until.toMillis() <= local.toMillis()) problems.push({ field: 'until', line: 'That time has passed. Choose a later one.' });
+  else if (from && until > from) problems.push({ field: 'until', line: `The task starts ${words.shortWhen(from, local)}. Choose an earlier time.` });
+  else if (Number.isFinite(deadline) && until.toMillis() > deadline) problems.push({ field: 'until', line: `The task closes ${words.shortWhen(words.at(deadline, zone), local)}. Choose an earlier time.` });
+  const terms = { role: 'poster', gig_id: gig.id, level: 'assist', limit_cents: given.limit_cents, must, must_all: must.length === keys.length, until: until.toUTC().toISO(), priority: given.priority, zone };
+  return { terms, problems, title: gig.title, ends: until, local, ...posterWords(gig, terms, local) };
+}
+
+/** "Rake and bags + haul-away + disposal"; more than three are counted. */
+function mustText(items) {
+  if (!items.length) return 'Nothing in particular';
+  const said = scope.notable(items);
+  return said.length > 3 ? `${words.numberWord(items.length)} things` : words.capital(said.map((item) => item.short.toLowerCase()).join(' + '));
+}
+
+const PRIORITY_WORDS = { best_value: 'Best value', lowest_cost: 'Lowest cost', soonest: 'Soonest' };
+function posterWords(gig, terms, now) {
+  const asked = scope.asked(gig).filter((item) => terms.must_all || (terms.must || []).includes(item.key));
+  const until = words.at(terms.until, terms.zone);
+  return {
+    summary: [
+      { label: 'Total limit, with fees', value: terms.limit_cents ? words.dollars(terms.limit_cents) : 'None' },
+      ...(scope.asked(gig).length ? [{ label: 'Must include', value: mustText(asked) }] : []),
+      { label: 'Compare until', value: `${words.shortDay(until, now)} · ${words.hour(until)}` },
+      { label: 'What matters most', value: PRIORITY_WORDS[terms.priority] },
+    ],
+    allowed: ['Compare bids', 'Draft replies for you to send'],
+    never: ['Hire or pay anyone', 'Write to anyone'],
+    others_see: 'Helpers see the task and the time window.',
+    ends_line: `Ends ${words.shortWhen(until, now)}.`,
+    sentence: 'Pantopus compares the bids on this task for you.',
+  };
+}
+
+/** The helper's search: from their home, in its zone. */
+function forHelper(home, given, now, { adult = null } = {}) {
+  const problems = [];
+  // Asked once, the way a first bid asks; a search for someone who can't take a task would only ever find nothing.
+  if (adult) problems.push({ field: null, code: adult.body.code, line: adult.body.error });
+  const zone = home?.zone || 'America/Los_Angeles';
+  const local = words.at(now, zone);
+  const categories = [...new Set(given.categories.map((name) => canonicalGigCategory(name)).filter((name) => GIG_CATEGORIES.includes(name)))];
+  const latest = local.plus({ days: HELPER_DAYS_MOST });
+  const until = given.until ? words.at(given.until, zone) : local.plus({ days: HELPER_DAYS }).set({ hour: 21, minute: 0, second: 0, millisecond: 0 });
+  if (!home) problems.push({ field: 'radius_miles', line: 'Add your home to search near it.' });
+  if (!categories.length) problems.push({ field: 'categories', line: 'Choose at least one kind of job.' });
+  const windows = given.windows.map((window) => ({ days: [...window.days].sort((a, b) => a - b), from: window.from, to: window.to }));
+  if (!windows.length) problems.push({ field: 'windows', line: 'Say when you’re available.' });
+  if (windows.some((window) => window.from >= window.to)) problems.push({ field: 'windows', line: 'A day has to end after it starts. For a night, add two times.' });
+  if (until <= local) problems.push({ field: 'until', line: 'That day has passed. Choose a later one.' });
+  else if (until > latest) problems.push({ field: 'until', line: `Choose a day before ${latest.toFormat('LLL d')}.` });
+  else {
+    const line = clockProblem(windows, zone, local, until);
+    if (line) problems.push({ field: 'windows', line });
+  }
+  const { min_net_cents_per_hour: rate, radius_miles: radius, trip_minutes: trip, cents_per_mile: perMile, buffer_minutes: buffer } = given;
+  const terms = { role: 'helper', level: 'assist', categories, radius_miles: radius, windows, min_net_cents_per_hour: rate, trip_minutes: trip, cents_per_mile: perMile, buffer_minutes: buffer, until: until.toUTC().toISO(), zone };
+  return { terms, problems, title: helperTitle(terms), ends: until, local, ...helperWords(terms, local) };
+}
+
+function helperWords(terms, now) {
+  const until = words.at(terms.until, terms.zone);
+  const miles = `${terms.radius_miles} ${words.plural(terms.radius_miles, 'mile')}`;
+  const said = terms.windows.map(windowText);
+  return {
+    summary: [
+      { label: 'Categories', value: terms.categories.join(' · ') || 'None yet' },
+      { label: 'Within', value: miles },
+      { label: 'Available', value: said.join('; ') || 'Not said' },
+      { label: 'Minimum net rate', value: terms.min_net_cents_per_hour ? `${words.dollars(terms.min_net_cents_per_hour)} / hour` : 'None' },
+      { label: 'Round-trip time allowance', value: words.minutesText(terms.trip_minutes) },
+      { label: 'Cost per mile', value: words.dollars(terms.cents_per_mile, { always: true }) },
+      { label: 'Time between jobs', value: words.minutesText(terms.buffer_minutes) },
+      { label: 'Stop looking', value: words.shortDay(until, now) },
+    ],
+    allowed: ['Look for open tasks that fit', 'Tell you when something new fits, at most once a day'],
+    never: ['Send a bid', 'Write to anyone'],
+    others_see: 'Nobody sees this search, your minimum or your travel numbers.',
+    ends_line: `I’ll find matches until ${until.toFormat('LLL d')}. You choose which bids to send.`,
+    sentence: `${words.capital(words.listed(terms.categories.map((name, i) => (i ? name.toLowerCase() : name))))} within ${miles}, ${said.join('; ')}.`,
+  };
+}
+
+module.exports = { posterSchema, helperSchema, defaultUntil, forPoster, forHelper, posterWords, helperWords, helperTitle, jobWords, windowText, allDays, DAY_MS, SOONEST_MS };

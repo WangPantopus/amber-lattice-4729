@@ -1160,6 +1160,11 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Deals (docs/product/deal-agent) ───
+  // Every 10 minutes: searches and comparisons people turned on (services/deals/job.js). It looks and tells its owner; it never
+  // bids, hires or pays. Each is claimed first, so two servers never run one. Nothing is due while the switch is off.
+  scheduleCron('4-59/10 * * * *', wrapJob('deals', () => require('../services/deals/job').runDeals()), { scheduled: true, timezone: 'UTC' });
+
   // ─── Nearby nudges (AI assistant phase 2) ───
   // Hourly at :27: lost-and-found pairs judged by the model (a pair at most once in 7
   // days), and open questions that got answers. They go out through the nudge engine.

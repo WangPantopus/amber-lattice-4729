@@ -44,6 +44,9 @@ const cardState = require('../services/ai/cardState');
 const memory = require('../services/ai/memory');
 const { needsYou } = require('../services/ai/needsYou');
 const { needsYouToday } = require('../services/ai/needsYouToday');
+const deals = require('../services/deals/instructions');
+const dealStore = require('../services/deals/store');
+const { DealError, dealsRoute } = require('../services/deals/switches');
 const takingCare = require('../services/ai/takingCare');
 const pauses = require('../services/ai/pauses');
 const { isFeatureEnabled } = require('../services/featureFlagService');
@@ -761,6 +764,8 @@ router.get('/taken-care-of/earlier', verifyToken, takenCareRoute((req, opts) => 
   ...opts, before: req.query.before, limit: req.query.limit,
 })));
 
+router.get('/taken-care-of/pause-preview', verifyToken, takenCareRoute((req, opts) => takingCare.pausePreview(req.user, opts)));
+
 router.post('/taken-care-of/pause', verifyToken, takenCareRoute(async (req, opts) => {
   await pauses.pause(req.user.id);
   return takingCare.page(req.user, opts);
@@ -822,6 +827,7 @@ function ruleRoute(handler) {
       await handler(req, res);
     } catch (err) {
       if (err instanceof rules.RuleError) return res.status(err.status).json({ error: err.message, code: err.code });
+      if (err instanceof DealError) return res.status(err.status).json({ error: err.message, code: err.code, ...err.more });
       throw err;
     }
   });
@@ -832,6 +838,11 @@ router.get('/rules', verifyToken, ruleRoute(async (req, res) => {
 }));
 
 router.post('/rules', verifyToken, validate(Joi.object({ card_id: Joi.string().uuid().required() })), ruleRoute(async (req, res) => {
+  const dealCard = await deals.cardOf(req.user.id, req.body.card_id);
+  if (dealCard) {
+    const { status, rule } = await deals.confirm(req.user, dealCard);
+    return res.status(status).json({ rule });
+  }
   const { status, rule } = await rules.saveFromCard(req.user.id, req.body.card_id);
   res.status(status).json({ rule, ...(await pauses.pausedNote(req.user)) });
 }));
@@ -839,13 +850,45 @@ router.post('/rules', verifyToken, validate(Joi.object({ card_id: Joi.string().u
 const ruleChangeSchema = Joi.object({ enabled: Joi.boolean(), extend: Joi.boolean().valid(true) }).or('enabled', 'extend');
 
 router.patch('/rules/:id', verifyToken, validate(ruleChangeSchema), ruleRoute(async (req, res) => {
+  const deal = await dealStore.find(req.user.id, req.params.id);
+  if (deal) return res.json(await deals.change(deal, req.body));
   const changed = await rules.changeRule({ id: req.user.id, role: req.user.role || null }, req.params.id, req.body);
   res.json({ ...changed, ...(req.body.enabled !== false && changed.rule.enabled ? await pauses.pausedNote(req.user) : {}) });
 }));
 
 router.delete('/rules/:id', verifyToken, ruleRoute(async (req, res) => {
+  const deal = await dealStore.find(req.user.id, req.params.id);
+  if (deal) {
+    await deals.remove(deal);
+    return res.status(204).end();
+  }
   await rules.deleteRule(req.user.id, req.params.id);
   res.status(204).end();
+}));
+
+// ─── Deals ──────────────────────────────────────────────────────────────────
+// "Let Pantopus handle it" and "Find work for me" (docs/product/deal-agent/02-pilot-contract.md, sections 8 to 10). A preview gives no
+// permission; the person turns it on through POST /rules with the card it stored. Stopping works with the switch off, too.
+
+const dealPreviewSchema = Joi.object({
+  role: Joi.string().valid('poster', 'helper').required(),
+  subject: Joi.object({ type: Joi.string().valid('gig').required(), id: Joi.string().uuid().required() }).allow(null).when('role', { is: 'poster', then: Joi.required().invalid(null) }),
+  terms: Joi.object().unknown(true).default({}),
+  device_time_zone: Joi.string().max(60).allow(null),
+  rule_id: Joi.string().uuid().allow(null),
+  revision: Joi.number().integer().min(1).allow(null),
+});
+
+router.post('/deals/preview', verifyToken, validate(dealPreviewSchema), dealsRoute(async (req, res) => {
+  res.json(await deals.preview(req.user, req.body));
+}));
+
+router.get('/deals/:id', verifyToken, dealsRoute(async (req, res) => {
+  res.json(await deals.page(req.user, req.params.id));
+}));
+
+router.post('/deals/:id/end', verifyToken, ruleRoute(async (req, res) => {
+  res.json(await deals.end(req.user, req.params.id));
 }));
 
 // ─── Audio Transcription ─────────────────────────────────────────────────────

@@ -263,6 +263,7 @@ const LAUNCH_NOTIFICATION_TYPE_FEATURES = {
   bid_on_standby: ['open_gigs'],
   bid_reopened: ['open_gigs'],
   bid_countered: ['open_gigs'],
+  bid_task_changed: ['open_gigs'],
   counter_accepted: ['open_gigs'],
   counter_declined: ['open_gigs'],
   counter_withdrawn: ['open_gigs'],
