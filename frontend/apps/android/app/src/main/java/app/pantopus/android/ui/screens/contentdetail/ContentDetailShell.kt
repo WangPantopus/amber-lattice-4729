@@ -1711,20 +1711,26 @@ private fun StickyDock(
                 }
             }
             val primaryEnabled = dock.primary.enabled
-            val primaryFg = if (primaryEnabled) PantopusColors.appTextInverse else PantopusColors.appTextSecondary
+            val primaryFilled = primaryEnabled && !dock.primary.outlined
+            val primaryFg =
+                when {
+                    primaryFilled -> PantopusColors.appTextInverse
+                    primaryEnabled -> PantopusColors.appText
+                    else -> PantopusColors.appTextSecondary
+                }
             Row(
                 modifier =
                     Modifier
                         .weight(1f)
                         // The shadow goes under the button: drawn after its color, it darkened the button's own edges.
-                        .then(if (primaryEnabled) Modifier.shadow(8.dp, RoundedCornerShape(Radii.lg)) else Modifier)
+                        .then(if (primaryFilled) Modifier.shadow(8.dp, RoundedCornerShape(Radii.lg)) else Modifier)
                         .clip(RoundedCornerShape(Radii.lg))
                         .then(
-                            if (primaryEnabled) {
+                            if (primaryFilled) {
                                 Modifier.background(PantopusColors.primary600)
                             } else {
                                 Modifier
-                                    .background(PantopusColors.appSurfaceSunken)
+                                    .background(if (primaryEnabled) PantopusColors.appSurface else PantopusColors.appSurfaceSunken)
                                     .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
                             },
                         )

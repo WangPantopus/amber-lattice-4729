@@ -1,7 +1,7 @@
 package app.pantopus.android.data.api.models.mailbox.v2
 
 import app.pantopus.android.data.api.models.businesses.InvoiceRefund
-import app.pantopus.android.data.api.models.businesses.REFUND_SENT
+import app.pantopus.android.data.api.models.businesses.REFUND_CAME_BACK
 import app.pantopus.android.data.api.models.common.JsonArrayValue
 import app.pantopus.android.data.api.models.common.JsonValue
 import app.pantopus.android.data.api.models.mailbox.CardPhoto
@@ -278,9 +278,9 @@ data class MailInvoice(
 
     val refund: InvoiceRefund? get() = InvoiceRefund.of(state)
 
-    /** "Paid", "Refunded" or "Partly refunded", "Refund sent" once the bank sent it back; null while nothing was paid. */
+    /** "Paid", "Refunded" or "Partly refunded", "Refund came back" once the bank sent it back; null while nothing was paid. */
     val settledWords: String?
-        get() = if (refund != null && refundNote != null) REFUND_SENT else refund?.label ?: "Paid".takeIf { status == "paid" }
+        get() = if (refund != null && refundNote != null) REFUND_CAME_BACK else refund?.label ?: "Paid".takeIf { status == "paid" }
 }
 
 /** `summary` on a piece (SRV-2): "Pantopus read this for you", a short note and key facts; null when there's none. */

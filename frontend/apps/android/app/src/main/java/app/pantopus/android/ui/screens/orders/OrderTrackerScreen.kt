@@ -453,8 +453,11 @@ private fun ReceiptCard(order: BuyerOrderDto) {
         order.customerNote?.takeIf { it.isNotBlank() }?.let { Text("Note: $it", color = palette.textSecondary, fontSize = 13.sp) }
         HorizontalDivider(color = palette.borderSubtle)
         Amounts(order)
-        // While the card about the refund stands above, it says the same.
-        order.refund?.note?.takeIf { order.help == null }?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp) }
+        // While the card about the refund, or why the order ended, stands above, it says the same.
+        order.refund
+            ?.note
+            ?.takeIf { order.help == null && order.declineReason?.contains(it.trimEnd('.')) != true }
+            ?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp) }
         listOfNotNull(order.paidWith, order.receiptLine).forEach {
             Text(it, color = palette.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("orderTracker.paidLine"))
         }

@@ -101,7 +101,9 @@ fun InvoiceDetailScreen(
         ContentDetailShell(
             state = state,
             onBack = onBack,
-            onPrimaryAction = { viewModel.pay() },
+            onPrimaryAction = {
+                if (viewModel.onlyShares()) context.shareText(viewModel.shareSummary(), "Share invoice") else viewModel.pay()
+            },
             // Only the paid dock carries a secondary button ("Share") —
             // the due dock's secondary slot is null.
             // The paid dock's Share, or a person's request's Decline (asked first: it can't be undone).

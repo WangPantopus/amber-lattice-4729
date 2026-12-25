@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -32,6 +34,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.api.models.businesses.REFUND_CAME_BACK
 import app.pantopus.android.data.api.models.money.MoneyCardDto
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
@@ -94,10 +97,11 @@ internal fun ChatMoneyCard.chipVariant(): StatusChipVariant =
     when (card.state) {
         "to_pay" -> if (card.viewerRole == "payer") StatusChipVariant.Warning else StatusChipVariant.Neutral
         "paid" -> StatusChipVariant.Success
-        "refunded", "partly_refunded" -> StatusChipVariant.Info
+        "refunded", "partly_refunded" -> if (card.refundNote == null) StatusChipVariant.Info else StatusChipVariant.Neutral
         else -> StatusChipVariant.Neutral
     }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ChatMoneyCardRow(
     model: ChatMoneyCard,
@@ -172,18 +176,22 @@ internal fun ChatMoneyCardRow(
                         maxLines = 3,
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // Beside each other while both fit: an amount never breaks.
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
                     Text(
                         text = card.amountText,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
                         color = PantopusColors.appText,
-                        modifier = Modifier.weight(1f).testTag("chatMoneyCard.amount"),
+                        modifier = Modifier.align(Alignment.CenterVertically).testTag("chatMoneyCard.amount"),
                     )
                     StatusChip(
-                        text = card.label,
+                        text = if (card.refundNote == null) card.label else REFUND_CAME_BACK,
                         variant = model.chipVariant(),
-                        modifier = Modifier.testTag("chatMoneyCard.status"),
+                        modifier = Modifier.align(Alignment.CenterVertically).testTag("chatMoneyCard.status"),
                     )
                 }
                 card.refundNote?.let { RefundNote(it) }

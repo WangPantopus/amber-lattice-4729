@@ -2,7 +2,6 @@
 
 import { useRouter } from 'next/navigation';
 import { Search, MapPin } from 'lucide-react';
-import { toast } from '@/components/ui/toast-store';
 import type { SearchScope } from './discoverTypes';
 import { launchFeatures } from '@/lib/featureFlags';
 
@@ -70,7 +69,7 @@ export function WorkedNearbyBanner() {
 }
 
 // ── No Location Banner ───────────────────────────────────────
-export function NoLocationBanner() {
+export function NoLocationBanner({ onUseLocation }: { onUseLocation: () => void }) {
   const router = useRouter();
   return (
     <div className="bg-blue-50 border border-blue-200 rounded-xl px-5 py-4 mb-4">
@@ -89,13 +88,7 @@ export function NoLocationBanner() {
               Add Home Address
             </button>
             <button
-              onClick={() => {
-                navigator.geolocation?.getCurrentPosition(
-                  () => window.location.reload(),
-                  () => toast.warning('Location access was denied. Please enable it in your browser settings, or add a home address instead.'),
-                  { enableHighAccuracy: true, timeout: 10000 },
-                );
-              }}
+              onClick={onUseLocation}
               className="px-4 py-2 text-xs font-semibold text-blue-700 bg-blue-100 hover:bg-blue-200 rounded-lg transition"
             >
               Use My Location

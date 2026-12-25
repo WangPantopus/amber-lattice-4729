@@ -72,7 +72,6 @@ export default function ExploreMapPage() {
           value={measureFrom}
           onChange={setMeasureFrom}
           hasHome={hasHome}
-          hasGps={gpsCenter != null}
           homeCity={viewerHome?.city}
         />
       </div>

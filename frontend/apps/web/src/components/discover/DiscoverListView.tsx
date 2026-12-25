@@ -1,17 +1,17 @@
 'use client';
 
 import { RefObject, useEffect, useState } from 'react';
-import { Search, Map, MapPin, List, AlertTriangle } from 'lucide-react';
+import { Search, Map, MapPin, List, AlertTriangle, SlidersHorizontal } from 'lucide-react';
 import type { DiscoverySearchResult, ItemSearchResult } from '@pantopus/api';
 import SearchInput from '@/components/SearchInput';
 import PageHeader from '@/components/PageHeader';
 import TrustLensChips from './TrustLensChips';
-import DiscoveryFilterPanel from './DiscoveryFilterPanel';
+import DiscoveryFilterPanel, { filtersOn } from './DiscoveryFilterPanel';
 import type { DiscoveryFilters } from './DiscoveryFilterPanel';
 import BusinessResultCard, { BusinessResultCardSkeleton } from './BusinessResultCard';
 import InquiryChatDrawer from './InquiryChatDrawer';
 import DiscoveryErrorBoundary from './DiscoveryErrorBoundary';
-import type { DiscoverySort } from './constants';
+import { TRUST_LENS_OPTIONS, type DiscoverySort } from './constants';
 import { ScopePills } from './ScopePills';
 import { EmptyState, NoHomeBanner, WorkedNearbyBanner, NoLocationBanner } from './DiscoverBanners';
 import { UnifiedResultCard, UnifiedResultSkeleton } from './UnifiedResultCard';
@@ -91,6 +91,8 @@ interface DiscoverListViewProps {
   showBusinessUI: boolean;
   showUniversalUI: boolean;
   noLocation: boolean;
+  /** "Use My Location": the browser asks on this tap, never as the page opens. */
+  useMyLocation: () => void;
   /** Where the businesses are looked for. */
   center?: { lat: number; lng: number } | null;
   homeLoading: boolean;
@@ -144,6 +146,7 @@ export default function DiscoverListView({
   showBusinessUI,
   showUniversalUI,
   noLocation,
+  useMyLocation,
   center = null,
   homeLoading,
   hasHome,
@@ -159,6 +162,8 @@ export default function DiscoverListView({
     if (next === 'open') { setFilters({ ...filters, openNow: !filters.openNow }); return; }
     setIntent(intent === next ? null : next);
   };
+  const filterCount = filtersOn(filters);
+  const orderLabel = TRUST_LENS_OPTIONS.find((option) => option.value === sort)?.label ?? '';
   const intentLabel = DOORWAY_INTENTS.find((option) => option.key === intent)?.label ?? '';
   const nearby = useNearbyPlaces({ on: businessMapOn && showBusinessUI && !homeLoading, center, words: debouncedQuery, intent, filters });
   const { places } = nearby;
@@ -283,6 +288,13 @@ export default function DiscoverListView({
         {/* The four intents (businesses only) */}
         {showBusinessUI && (
           <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label="What you want to do" data-testid="doorway-intents">
+            {/* On a phone the filters and the list's order wait behind this one button, so the first business isn't a screen down. */}
+            <button type="button" onClick={() => setFiltersCollapsed((c) => !c)} aria-expanded={!filtersCollapsed} aria-controls="discovery-filter-content" data-testid="doorway-filters"
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-semibold transition md:hidden ${
+                filterCount > 0 || !filtersCollapsed ? 'border-primary-600 bg-primary-50 text-primary-700' : 'border-app bg-surface text-app-strong hover:bg-surface-raised'
+              }`}>
+              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" /> Filters{filterCount > 0 && ` · ${filterCount}`}
+            </button>
             {DOORWAY_INTENTS.map((option) => {
               const on = option.key === 'open' ? filters.openNow : intent === option.key;
               return (
@@ -307,7 +319,7 @@ export default function DiscoverListView({
 
         {/* Trust Lens row (businesses only) */}
         {showBusinessUI && (
-          <div className="mt-3 flex items-center gap-3 flex-wrap">
+          <div className="mt-3 hidden items-center gap-3 flex-wrap md:flex">
             <TrustLensChips value={sort} onChange={setSort} />
           </div>
         )}
@@ -320,7 +332,7 @@ export default function DiscoverListView({
       {showBusinessUI && (
         <>
           {/* No Location Banner */}
-          {noLocation && <NoLocationBanner />}
+          {noLocation && <NoLocationBanner onUseLocation={useMyLocation} />}
 
           {/* No Home Banner */}
           {!homeLoading && !hasHome && !noLocation && <NoHomeBanner />}
@@ -331,12 +343,19 @@ export default function DiscoverListView({
           <DiscoveryErrorBoundary section="Search Results">
             <div className="flex flex-col gap-4 md:flex-row md:gap-6">
               {/* Filter panel (sidebar on desktop, collapsible on mobile) */}
-              <div className="w-full md:w-64 md:flex-shrink-0">
+              <div className={`${filtersCollapsed ? 'hidden md:block' : ''} w-full md:w-64 md:flex-shrink-0`}>
                 <DiscoveryFilterPanel
                   filters={filters}
                   onChange={setFilters}
                   collapsed={filtersCollapsed}
                   onToggleCollapse={() => setFiltersCollapsed((c) => !c)}
+                  bar={false}
+                  lead={(
+                    <>
+                      <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-app-secondary">Sort by</h3>
+                      <TrustLensChips value={sort} onChange={setSort} />
+                    </>
+                  )}
                 />
               </div>
 
@@ -373,6 +392,7 @@ export default function DiscoverListView({
                     {intent
                       ? `${shownResults.length} of ${results.length} shown fit “${intentLabel}”`
                       : `${totalCount} business${totalCount !== 1 ? 'es' : ''} found`}
+                    <span className="md:hidden"> · {orderLabel}</span>
                   </p>
                 )}
                 {!reading && !error && listed.length > 0 && shownResults.length === 0 && (

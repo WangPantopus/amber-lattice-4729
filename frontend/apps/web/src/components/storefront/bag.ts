@@ -206,7 +206,7 @@ export interface ShownLine extends BagLine {
 }
 
 /** Whether it is sold at this location; an item that names none is sold at all of them. */
-const soldAt = (item: PublicCatalogItem, locationId: string | null) => !item.sold_at_location_ids || locationId === null || item.sold_at_location_ids.includes(locationId);
+export const soldAt = (item: PublicCatalogItem, locationId: string | null) => !item.sold_at_location_ids || locationId === null || item.sold_at_location_ids.includes(locationId);
 
 /** Where a business's orders can be picked up, its main location first: the places with an address people go to. */
 export function pickupPlaces(locations: BusinessLocation[]): BusinessLocation[] {

@@ -62,14 +62,15 @@ export default function CafeTables({ businessId, requestId = null }: { businessI
 
   const answer = async (request: Request, what: tableRequests.CafeAnswer): Promise<string | null> => {
     // Null: it is gone from the café's list. What was said is still told on this page.
-    const take = (now: Request | null) => {
-      const kept = now ?? { ...request, title: request.title.replace(/\?$/, ''), state: 'said_no', note: `${request.from.split(/[ ,]/)[0]} knows you can’t`, actions: [], nothing_line: null, answer_line: null };
+    const take = (now: Request | null, note?: string | null) => {
+      const kept = now ?? { ...request, title: request.title.replace(/\?$/, ''), state: 'said_no', note: note ?? `${request.from.split(/[ ,]/)[0]} was told that you can’t`, actions: [], nothing_line: null, answer_line: null };
       setAnswered(kept);
       client.setQueryData<typeof read.data>(key, (was) => was && { ...was, requests: was.requests.flatMap((old) => (old.id !== request.id ? [old] : now ? [now] : [])) });
     };
     await client.cancelQueries({ queryKey: key });
     try {
-      take(await tableRequests.answerTable(businessId, request.id, what));
+      const said = await tableRequests.answerTable(businessId, request.id, what);
+      take(said.request, said.note);
       return null;
     } catch (error) {
       // Only the answer may have been lost: what is so now decides.

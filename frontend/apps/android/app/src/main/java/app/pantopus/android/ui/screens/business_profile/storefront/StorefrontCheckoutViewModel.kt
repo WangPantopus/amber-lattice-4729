@@ -763,6 +763,8 @@ class StorefrontCheckoutViewModel
                 // Paused, closed, not eligible, over the limit: the price says it, beside what can be done about it.
                 CommerceCode.STORE_PAUSED, CommerceCode.STORE_CLOSED, in CommerceCode.PICKUP_ONLY ->
                     refusedWith(problem.message, repriced = true)
+                // No answer at all: it may have been placed. The same tap again finds that order, it never makes a second.
+                null -> refusedWith(if (problem.mayPassLater) MAYBE_PLACED else problem.message)
                 else -> refusedWith(problem.message)
             }
         }
@@ -886,6 +888,7 @@ class StorefrontCheckoutViewModel
             const val MAX_NOTE = 300
             const val CONFIRM_TRIES = 4
             const val CONFIRM_WAIT_MS = 900L
+            const val MAYBE_PLACED = "We don't know yet if your order went through. Try again: it can't be ordered twice."
             const val WINDOW_GONE = "That pickup time is no longer available. Choose another time."
             const val NO_LATER = "This store isn't taking orders for a later time right now."
 

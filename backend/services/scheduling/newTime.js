@@ -54,7 +54,7 @@ function wordsOf(booking, { zone, name, service, now: at }) {
   const answer = (kind, label, style) => ({ kind, label, style, booking_id: booking.id, start_at: iso(booking.proposed_start_at) });
   return {
     title: `${service || 'Your booking'}, new time`, line: day(to),
-    facts: [`${name || 'The business'} suggested it`, `It was ${day(from)}`, ...(price > 0 ? [`${money(price)}, the same price`] : [])],
+    facts: [`${name || 'The business'} suggested it`, `Now it's ${day(from)}`, ...(price > 0 ? [`${money(price)}, the same price`] : [])],
     nothing_line: `If you do nothing, it stays ${stays}.`, start_at: iso(booking.proposed_start_at), stays,
     actions: [answer('booking_new_time_yes', `Take ${said(to)}`, 'filled'), answer('booking_new_time_no', `Keep ${said(from)}`, 'plain')],
   };

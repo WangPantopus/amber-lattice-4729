@@ -34,6 +34,8 @@ import { commerceAt, needsVerifying, orderProblem, pausedNow, pickupText, proble
 import { useStorefront } from './Storefront';
 import TipChips, { tipCentsOf, type Tip } from './TipChips';
 
+/** Sent, and its answer never came. */
+const MAYBE_ORDERED = 'We don’t know yet if your order went through. Try again: it can’t be ordered twice.';
 // Stripe's own form on a dark page (its usual dress is white).
 const NIGHT: Appearance = { theme: 'night', variables: { colorPrimary: '#8b5cf6', borderRadius: '8px', spacingUnit: '4px', fontFamily: 'system-ui, -apple-system, sans-serif' } };
 
@@ -312,8 +314,12 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
       if (problem.code === 'LOYALTY_REWARD_UNAVAILABLE') setWantsReward(false);
       if (problem.code === 'GIFT_CARD_INVALID') setGiftCard(null);
       // Refused, the order is over: the next tap makes one of its own. (One that only went unanswered is asked about again.)
-      if (problem.status && problem.status >= 400 && problem.status < 500) dropPurchase(bagScope);
-      setMessage({ tone: problem.code === 'PRICE_CHANGED' ? 'note' : 'error', text: problem.text });
+      const refused = !!problem.status && problem.status >= 400 && problem.status < 500 && problem.status !== 408;
+      if (refused) dropPurchase(bagScope);
+      // No word from our own server (it says what it couldn't do, with a code): the shop may have it already. The next tap brings
+      // that same order, never a second one.
+      const lost = !refused && !(problem.status && (error as { data?: { code?: string } } | null)?.data?.code);
+      setMessage({ tone: problem.code === 'PRICE_CHANGED' ? 'note' : 'error', text: lost ? MAYBE_ORDERED : problem.text });
       // Whatever changed (a price, the stock, the shop's hours), the bag and the page show it as it now is.
       if (problem.status && problem.status < 500) await Promise.allSettled([store.refresh(), preview.refetch()]);
     } finally {

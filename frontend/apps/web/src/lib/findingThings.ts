@@ -7,7 +7,7 @@ import type { IdeaAnswer, IdeaWant } from '@pantopus/types';
 export const WORDS = {
   looking: 'Looking nearby…',
   another: 'Another idea',
-  elsewhere: 'Use another place',
+  change: 'Change',
   where: { title: 'Where are you?', line: 'So we can find something close.', note: 'Used for this answer, then forgotten.' },
   field: 'Town or ZIP code',
   denied: 'We can’t see where you are. Type a town or ZIP code instead.',

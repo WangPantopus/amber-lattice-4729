@@ -59,7 +59,7 @@ export interface Ideas {
   /** They began to type a place instead. */
   typing: () => void; locate: () => void;
   lookIn: (place: IdeaPlace) => void;
-  /** "Use another place". */
+  /** "Change", behind the place's name, and "Type a place" under a list of towns. */
   askWhere: () => void;
   /** Leaves the question; what was on the screen stays. */
   closeQuestion: () => void;

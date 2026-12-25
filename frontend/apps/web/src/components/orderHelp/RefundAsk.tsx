@@ -31,7 +31,7 @@ export default function RefundAsk({ businessId, order, onRefund, onAnswered, onS
     try {
       const answer = await storefrontOrders.declineRefundAsk(businessId, order.id, note.trim() || null);
       setSaying(false);
-      toast.success(`${name} knows you can’t.`);
+      toast.success(`${name} was told that you can’t.`);
       onAnswered(answer.order);
     } catch (error) {
       const now = (error as { data?: { order?: QueueOrder } } | null)?.data?.order;

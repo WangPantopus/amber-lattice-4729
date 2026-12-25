@@ -120,7 +120,7 @@ data class BusinessInvoiceDto(
 
     /** "Refunded", or for a payer whose bank sent it back how that stands ("Being refunded again"). */
     val refundLabel: String?
-        get() = refund?.let { if (refundNote == null) it.label else label?.takeIf(String::isNotBlank) ?: REFUND_SENT }
+        get() = refund?.let { if (refundNote == null) it.label else label?.takeIf(String::isNotBlank) ?: REFUND_CAME_BACK }
 
     /** The status its pill says on the business's screens: the row's own, or what a refund made of it. */
     val shownStatus: String

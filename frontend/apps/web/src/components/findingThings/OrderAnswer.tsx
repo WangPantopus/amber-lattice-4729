@@ -11,7 +11,7 @@ import type { DecisionButton, DecisionView, Fact } from '@/components/decision/t
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { useSettling } from '@/components/takenCareOf/useSettling';
 import { WORDS } from '@/lib/findingThings';
-import { ideaLook, Looking, MessageCard, NearestPlace, TroubleCard, TroubleLine, useAnother, useIdeaButtons, useKeyboardKept, useNameInSight, type IdeaButton } from './parts';
+import { ideaLook, Looking, MessageCard, NearestPlace, TroubleCard, TroubleLine, useAnother, useIdeaButtons, useKeyboardKept, NearLine, useNameInSight } from './parts';
 import PlaceQuestion from './PlaceQuestion';
 import type { Ideas } from './useIdeas';
 
@@ -58,7 +58,8 @@ export default function OrderAnswer({ ideas, headingId, bare = false, onChange, 
   const another = useAnother(ideas);
 
   const looking = busy && slow ? <Looking onStop={ideas.stop} /> : null;
-  const elsewhere: IdeaButton | null = answer?.near ? { label: WORDS.elsewhere, filled: false, disabled: !isOnline, onPress: ideas.askWhere } : null;
+  // In the sheet its close button is beside it.
+  const near = answer?.near ? <p className={`text-[14px] text-app-text-secondary ${bare ? 'mb-2 px-1' : 'mb-3 pr-10'}`}><NearLine answer={answer} onChange={ideas.askWhere} /></p> : null;
   const card = bare ? 'rounded-2xl border border-app-border bg-app-surface p-5' : '';
 
   const body = () => {
@@ -69,7 +70,6 @@ export default function OrderAnswer({ ideas, headingId, bare = false, onChange, 
       const yes = buttonsOf(idea.actions).find((button) => button.href);
       const others: DecisionButton[] = [
         ...(another ? [{ ...another, label: WORDS.anotherOrder, working: another.working ? WORDS.anotherOrder : undefined, onPress: act(another.onPress) }] : []),
-        ...(elsewhere ? [elsewhere] : []),
       ];
       const view: DecisionView = {
         look: ideaLook(idea.look), title: idea.title, line: idea.line, facts: factsOf(idea),
@@ -78,7 +78,7 @@ export default function OrderAnswer({ ideas, headingId, bare = false, onChange, 
         yes: yes ? { label: yes.label, href: yes.href, disabled: !isOnline } : undefined,
         others, nothing: order.nothing_line ?? undefined,
       };
-      return <div className={card} data-testid="order.idea"><p role="status" className="sr-only">{`${idea.title}, ${order.total_text}`}</p><Decision view={view} headingId={headingId} /></div>;
+      return <>{near}<div className={card} data-testid="order.idea"><p role="status" className="sr-only">{`${idea.title}, ${order.total_text}`}</p><Decision view={view} headingId={headingId} /></div></>;
     }
     if (over) return <MessageCard headingId={headingId} title={WORDS.orderOver.title} line={WORDS.orderOver.line} status={looking} buttons={[{ label: WORDS.lookAgain, filled: true, disabled: !isOnline, working: busy ? WORDS.lookAgain : undefined, onPress: act(ideas.again) }]} />;
     if (!answer && trouble) return <TroubleCard headingId={headingId} trouble={trouble} busy={busy} slow={slow} onAgain={ideas.again} onStop={ideas.stop} />;
@@ -87,8 +87,9 @@ export default function OrderAnswer({ ideas, headingId, bare = false, onChange, 
     const status = looking || (trouble && !busy) ? <div className="mt-3">{looking ?? <TroubleLine trouble={trouble!} />}</div> : null;
     return (
       <div className="space-y-3" data-testid="order.nothing">
+        {near}
         <MessageCard headingId={headingId} title={said?.title ?? WORDS.unavailable.title} line={said ? said.line : WORDS.unavailable.line} note={said?.note} status={status}
-          buttons={[...(said ? buttonsOf(answer.actions) : [{ label: WORDS.tryAgain, filled: false, working: busy ? WORDS.tryAgain : undefined, onPress: ideas.again }]), ...(elsewhere ? [elsewhere] : [])]} />
+          buttons={[...(said ? buttonsOf(answer.actions) : [{ label: WORDS.tryAgain, filled: false, working: busy ? WORDS.tryAgain : undefined, onPress: ideas.again }])]} />
         {answer.nearest ? <NearestPlace idea={answer.nearest} buttons={buttonsOf(answer.nearest.actions)} /> : null}
       </div>
     );
