@@ -41,7 +41,7 @@ export default function SellForm({ id, title, photos = null, draft, onChange, ba
   const others = problems.filter((problem) => !['min_net_cents', 'by', 'until', 'target_cents', 'last_cents', 'auto'].includes(problem.field ?? ''));
   const negotiable = read?.levels.some((level) => level.id === 'negotiate' && level.offered) ?? false;
   const negotiating = draft.level === 'negotiate';
-  const automatic = read?.automatic.offered ? read.automatic : null;
+  const automatic = read?.automatic?.offered ? read.automatic : null;
   const strategy = read?.strategies.find((one) => one.id === draft.strategy)?.line;
   const zone = read?.terms.zone;
   const ready = !!read && back.settled && !problems.length && !Object.keys(wrong).length;

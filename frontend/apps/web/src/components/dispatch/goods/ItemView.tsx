@@ -15,7 +15,9 @@ import { CLOSED_STATUSES, dispatchKeys, dispatchPath, putRefusalDispatch, window
 import { CARD, FIELD, ItemSummary, PRIMARY, QUIET, usePhotoPicker } from './itemParts';
 import { askFirst } from '@/components/takenCareOf/useSettling';
 import { takeOffer } from '@/components/deals/private/handOffer';
+import ChangeAudience from '@/components/deals/private/ChangeAudience';
 import PrivateFacts from '@/components/deals/private/PrivateFacts';
+import PrivateSell from '@/components/deals/private/PrivateSell';
 
 const PayWithStripe = dynamic(() => import('@/components/money/PayWithStripe'), { ssr: false });
 
@@ -62,7 +64,8 @@ export default function ItemView({ value }: { value: Item }) {
       {value.status_text ? <p data-testid="item.statusText" className="text-[15px] font-medium text-app-text">{value.status_text}</p> : null}
       <ItemSummary value={value} />
       {/* What its owner confirmed and what it doesn't say (docs/product/deal-agent/08-private-matches-contract.md, section 6): nothing without `deal_private`. */}
-      {value.route_mode === 'item_sale' || value.route_mode === 'item_free' ? <PrivateFacts id={value.id} own={role === 'requester'} category={value.scope?.item_specs?.category ?? null} changeable={['drafting', 'routing', 'offers_ready'].includes(value.status ?? '')} /> : null}
+      {value.route_mode === 'item_sale' || value.route_mode === 'item_free' ? <PrivateFacts key={value.id} id={value.id} own={role === 'requester'} category={value.scope?.item_specs?.category ?? null} changeable={['drafting', 'routing', 'offers_ready'].includes(value.status ?? '')} /> : null}
+      {role === 'requester' && ['routing', 'offers_ready'].includes(value.status ?? '') && (value.route_mode === 'item_sale' || value.route_mode === 'item_free') ? <><PrivateSell id={value.id} /><ChangeAudience from={{ type: 'private', id: value.id }} /></> : null}
       {role === 'requester' ? <OwnerPart value={value} /> : role === 'fulfiller' ? <AcceptedPart value={value} /> : <ProspectPart value={value} />}
     </div>
   );

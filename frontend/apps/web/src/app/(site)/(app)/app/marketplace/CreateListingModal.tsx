@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import * as api from '@pantopus/api';
 import { Wallet, Gift, Search, Home, Car, Wrench, MapPin, Globe, Navigation, AlertTriangle } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -12,7 +12,8 @@ import { toast } from '@/components/ui/toast-store';
 import { InlineDraftHelper } from '@/components/ai-assistant';
 import { useListingDraft } from '@/hooks/useListingDraft';
 import { getErrorMessage } from '@pantopus/utils';
-import { EMPTY_ITEM, factsOf, handoffOf, itemProblem, type ItemDraft } from '@/components/deals/items/draft';
+import type { dealItems, privateItems } from '@pantopus/api';
+import { EMPTY_ITEM, factsOf, handoffOf, itemDraft, itemProblem, type ItemDraft } from '@/components/deals/items/draft';
 import FactFields from '@/components/deals/items/FactFields';
 import HandoffFields from '@/components/deals/items/HandoffFields';
 import { useFactList } from '@/components/deals/items/useItems';
@@ -21,11 +22,16 @@ import { handSelling, startSelling } from '@/components/deals/items/sell';
 import { listingLines } from '@/components/deals/items/draft';
 import { listingPath } from '@/components/deals/items/paths';
 import { dropDraft, readDraft, saveDraft as keepDraft } from '@/components/deals/drafts';
-import { InfoCard } from '@/components/deals/parts';
+import { InfoCard, centsOf } from '@/components/deals/parts';
+import { privatePath } from '@/components/deals/private/handOffer';
+import PrivateReview, { MOST_PRIVATE_PHOTOS } from '@/components/deals/private/PrivateReview';
+import { filesOf, takeReplacing } from '@/components/deals/private/replacing';
+import WhoCanSee, { NO_PRIVATE_TERMS, PrivateTermsFields, type PrivateTerms } from '@/components/deals/private/WhoCanSee';
+import { windowsProblem } from '@/components/deals/WindowFields';
 import { useCoversFab } from '@/components/fabCover';
 import { isRefusal } from '@/components/deals/words';
 import { useMe } from '@/lib/me';
-import { useDealItems, useItemDeals } from '@/lib/takenCareOf';
+import { useDealItems, useDealPrivate, useItemDeals } from '@/lib/takenCareOf';
 import { useRouter } from 'next/navigation';
 import type { SnapSellListingBootstrap } from './snapSellTypes';
 
@@ -121,7 +127,36 @@ export default function CreateListingModal({
   const router = useRouter();
   const sellsOn = useItemDeals().on;
   const [selling, setSelling] = useState(false);
+  // "Who can see it" (while `deal_private` is on): a public listing until somebody chooses otherwise. `replacing`: what it takes the place of, as it was reviewed.
+  const privateOn = useDealPrivate().on;
+  const [audience, setAudience] = useState<privateItems.Audience>('public');
+  const [hiddenTerms, setHiddenTerms] = useState<PrivateTerms>(NO_PRIVATE_TERMS);
+  const [reviewing, setReviewing] = useState(false);
+  const [replacing, setReplacing] = useState<privateItems.AudienceReview | null>(null);
+  const [suggested, setSuggested] = useState<Record<string, dealItems.FactValue>>({});
+  const [copying, setCopying] = useState<{ left: number; missing: number } | null>(null);
   const [fromPhotos, setFromPhotos] = useState(false);
+  const replaceRead = useRef(false);
+  useEffect(() => {
+    if (replaceRead.current) return;
+    replaceRead.current = true;
+    const review = takeReplacing();
+    if (!review) return;
+    const { form } = review;
+    const free = form.free ?? form.isFree ?? false;
+    const cents = form.price_cents ?? (form.price != null ? Math.round(form.price * 100) : null);
+    setReplacing(review); setAudience(review.to);
+    setSelectedType(free ? 'free_item' : 'sell_item'); setStep('form');
+    setTitle(form.title); setDescription(form.description); setCategory(form.category ?? 'other'); if (form.condition) setCondition(form.condition); setPrice(cents ? String(cents / 100) : '');
+    const kept = itemDraft({ facts: Object.entries(form.item?.facts ?? {}).map(([key, value]) => ({ key, value })) } as unknown as dealItems.ItemBlock);
+    const windows = form.pickup_windows ?? form.handoff?.pickup?.windows ?? [];
+    setItem({ ...EMPTY_ITEM, kind: form.item?.kind ?? null, answers: kept.answers, ...(review.to === 'public' && windows.length ? { pickup: true, pickupTimes: windows } : {}) });
+    if (windows.length) setHiddenTerms((now) => ({ ...now, windows }));
+    setSuggested(form.suggested ?? {});
+    if (!form.photos.length) return;
+    setCopying({ left: form.photos.length, missing: 0 });
+    void filesOf(form.photos).then(({ files: copied, missing }) => { setFiles((now) => [...copied, ...now].slice(0, 10)); setCopying(missing ? { left: 0, missing } : null); });
+  }, []);
 
   // Draft auto-save
   const { saveDraft, clearDraft, draft: existingDraft, hasDraft } = useListingDraft();
@@ -135,8 +170,13 @@ export default function CreateListingModal({
   const isFree = selectedType === 'free_item';
   const offersItem = itemsOn && template?.layer === 'goods' && selectedType !== 'wanted_request';
   const factList = useFactList({ category, kind: item.kind, text: `${title}\n${description}`, enabled: offersItem });
-  const facts = offersItem && !factList.isError ? factList.data ?? null : null;
-  const itemWrong = offersItem ? itemProblem(item, facts, isFree) : null;
+  // What was confirmed for people it fits only is proposed again, never taken along.
+  const facts = useMemo(() => { const list = offersItem && !factList.isError ? factList.data ?? null : null; return list && Object.keys(suggested).length ? { ...list, facts: list.facts.map((fact) => (fact.key in suggested ? { ...fact, suggested: suggested[fact.key] } : fact)) } : list; }, [offersItem, factList.isError, factList.data, suggested]);
+  /** Only a thing one sells or gives away can be a private match. */
+  const choosesAudience = privateOn && offersItem && (selectedType === 'sell_item' || selectedType === 'free_item') && !replacing;
+  const hidden = offersItem && audience === 'private' && (choosesAudience || replacing?.to === 'private');
+  const itemWrong = offersItem ? (hidden ? itemProblem({ ...item, pickup: false, delivery: false }, facts, isFree) ?? windowsProblem(hiddenTerms.windows, 'Add at least one time people can come by.') : itemProblem(item, facts, isFree)) : null;
+  const photosOnly = files.filter((file) => file.type.startsWith('image/')).slice(0, MOST_PRIVATE_PHOTOS);
 
   // "Save draft" on "Sell with Pantopus": the whole form but its photos, for this account on this device. It opens with it
   // once, and it goes when the listing is posted and on signing out.
@@ -295,6 +335,7 @@ export default function CreateListingModal({
         openToTrades,
         isNegotiable,
         ...(needsFoodDetails ? { ingredients: ingredientList, bestByDate } : {}),
+        ...(replacing?.to === 'public' ? { replaces: { id: replacing.from.id, review_key: replacing.review_key } } : {}),
         ...(offersItem ? { item: factsOf(item, facts) ?? undefined, handoff: handoffOf(item, { big: !!facts?.needs_loading, free: isFree }) ?? undefined, deliveryAvailable: item.delivery } : {}),
       } as any;
 
@@ -539,10 +580,14 @@ export default function CreateListingModal({
                 </div>
               )}
 
-              {offersItem ? <div id="facts"><FactFields list={facts} draft={item} onChange={changeItem} failed={factList.isError} onRetry={() => { void factList.refetch(); }} /></div> : null}
+              {choosesAudience ? <WhoCanSee category={category} free={isFree} value={audience} onChange={(next, why) => { setAudience(next); if (why) toast.info(`It’s a public listing again. ${why}`); }} /> : null}
+
+              {offersItem ? <div id="facts"><FactFields sees={hidden ? 'Only people it fits will see your answer. It stays a private match.' : undefined} list={facts} draft={item} onChange={changeItem} failed={factList.isError} onRetry={() => { void factList.refetch(); }} /></div> : null}
+
+              {hidden ? <PrivateTermsFields terms={hiddenTerms} onChange={(part) => setHiddenTerms((now) => ({ ...now, ...part }))} priceCents={isFree ? null : centsOf(price)} /> : null}
 
               {/* Meetup preference */}
-              {template?.layer === 'goods' && (
+              {template?.layer === 'goods' && !hidden && (
                 <div>
                   <label className="block text-sm font-medium text-app-text-strong mb-2">Meetup Preference</label>
                   <div className="flex flex-wrap gap-2">
@@ -558,7 +603,7 @@ export default function CreateListingModal({
 
               {/* Delivery toggle. "Open to trades / swaps" is hidden until trades have a
                   full flow: buyers can't propose one yet and sellers can't answer one. */}
-              {offersItem ? <HandoffFields draft={item} onChange={changeItem} big={!!facts?.needs_loading} free={isFree} shown={locationMode === 'exact'} /> : template?.layer === 'goods' && (
+              {hidden ? null : offersItem ? <HandoffFields draft={item} onChange={changeItem} big={!!facts?.needs_loading} free={isFree} shown={locationMode === 'exact'} /> : template?.layer === 'goods' && (
                 <div className="space-y-2">
                   <label className="flex items-center gap-2">
                     <input type="checkbox" checked={deliveryAvailable} onChange={(e) => setDeliveryAvailable(e.target.checked)} className="rounded text-primary-600" />
@@ -567,10 +612,10 @@ export default function CreateListingModal({
                 </div>
               )}
 
-              {offersItem && sellsOn && template?.requiresPrice ? <InfoCard title="Sell with Pantopus" line="Set a private minimum and let me compare offers. You accept." onPress={() => setSelling(true)} testId="listing.sell" /> : null}
+              {offersItem && !hidden && !replacing && sellsOn && template?.requiresPrice ? <InfoCard title="Sell with Pantopus" line="Set a private minimum and let me compare offers. You accept." onPress={() => setSelling(true)} testId="listing.sell" /> : null}
 
               {/* Address attachment toggle */}
-              {userHomeId && (
+              {userHomeId && !hidden && (
                 <div className="flex items-center justify-between p-3 rounded-lg bg-green-50 border border-green-200">
                   <div>
                     <p className="text-sm font-medium text-green-800">Attach to My Address</p>
@@ -592,7 +637,7 @@ export default function CreateListingModal({
               )}
 
               {/* Location sharing */}
-              <div>
+              <div className={hidden ? 'hidden' : undefined}>
                 <label className="block text-sm font-medium text-app-text-strong mb-2">Location Sharing</label>
                 <div className="space-y-1.5">
                   {LOCATION_OPTIONS.filter(opt => opt.key !== 'exact' || isAddressAttached).map((opt) => (
@@ -634,8 +679,11 @@ export default function CreateListingModal({
               {/* Media upload */}
               <div>
                 <label className="block text-sm font-medium text-app-text-strong mb-2">
-                  Photos / Videos ({files.length}/10)
+                  {hidden ? `Photos (${photosOnly.length}/${MOST_PRIVATE_PHOTOS})` : `Photos / Videos (${files.length}/10)`}
                 </label>
+                {copying?.left ? <p role="status" className="mb-2 text-sm text-app-text-secondary">Adding your photos…</p> : null}
+                {copying?.missing ? <p role="status" className="mb-2 text-sm font-semibold text-app-warning" data-testid="listing.photosMissing">{copying.missing === 1 ? 'One photo couldn’t be added. Add it here again.' : `${copying.missing} photos couldn’t be added. Add them here again.`}</p> : null}
+                {hidden && files.length > photosOnly.length ? <p className="mb-2 text-sm text-app-text-secondary">A private match has up to {MOST_PRIVATE_PHOTOS} photos and no videos. The others are left out.</p> : null}
                 <div className="flex flex-wrap gap-3">
                   {files.map((file, i) => (
                     <div key={i} className="relative w-20 h-20 rounded-lg overflow-hidden bg-app-surface-sunken border border-app-border">
@@ -671,7 +719,19 @@ export default function CreateListingModal({
               </div>
             </div>
 
-            {offersItem && sellsOn ? (
+            {hidden ? (
+              <PrivateReview
+                open={reviewing}
+                form={{
+                  title: title.trim(), description: description.trim(), category, condition: template?.requiresCondition ? condition : null, free: isFree, price_cents: isFree ? null : centsOf(price), min_net_cents: hiddenTerms.min.trim() ? centsOf(hiddenTerms.min) : null,
+                  item: factsOf(item, facts), pickup_windows: hiddenTerms.windows, access_kind: hiddenTerms.access, replaces: replacing ? { listing_id: replacing.from.id, review_key: replacing.review_key } : null,
+                }}
+                files={photosOnly}
+                onClose={() => setReviewing(false)}
+                onUp={(id) => { clearDraft(); dropDraft('listing'); toast.success(replacing ? 'It’s a private match now.' : 'It’s up. Pantopus tells you when someone wants it.'); onCreated(); onClose(); router.push(privatePath(id)); }}
+              />
+            ) : null}
+            {offersItem && sellsOn && !hidden ? (
               <SellDraftSheet
                 open={selling}
                 listing={{ title: title.trim(), category, kind: facts?.kind ?? null, price: price ? parseFloat(price) : null, handoff: itemWrong ? null : handoffOf(item, { big: !!facts?.needs_loading, free: isFree }), location: userLocation }}
@@ -691,6 +751,7 @@ export default function CreateListingModal({
 
             {/* Footer */}
             <div className="sticky bottom-0 bg-app-surface border-t border-app-border px-6 py-4 flex flex-wrap gap-3 rounded-b-2xl">
+              {replacing?.to === 'public' ? <div className="basis-full"><InfoCard tone="warn" title="What ends" testId="listing.ends"><ul className="mt-1 space-y-1 text-[14px] leading-5 text-app-text">{replacing.ends.map((line) => <li key={line}>{line}</li>)}</ul></InfoCard></div> : null}
               {itemWrong ? <p role="status" className="basis-full text-[14px] font-semibold leading-5 text-app-warning" data-testid="listing.itemProblem">{itemWrong}</p> : null}
               <button
                 onClick={onClose}
@@ -699,11 +760,12 @@ export default function CreateListingModal({
                 Cancel
               </button>
               <button
-                onClick={() => { void handleCreate(); }}
-                disabled={!title.trim() || foodDetailsMissing || !!itemWrong || creating}
+                onClick={() => { if (hidden) setReviewing(true); else void handleCreate(); }}
+                data-testid="listing.create"
+                disabled={!title.trim() || foodDetailsMissing || !!itemWrong || creating || !!copying?.left}
                 className="flex-1 px-4 py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {creating ? 'Creating...' : 'Create Listing'}
+                {creating ? 'Creating...' : hidden ? 'Review it' : replacing ? 'Make it a public listing' : 'Create Listing'}
               </button>
             </div>
           </>

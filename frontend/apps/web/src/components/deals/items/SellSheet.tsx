@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { dealItems, deals } from '@pantopus/api';
+import { dealItems, deals, privateItems } from '@pantopus/api';
 import DecisionSheet from '@/components/decision/DecisionSheet';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
 import Link from '@/components/takenCareOf/OnlineLink';
@@ -21,10 +21,11 @@ import { forgetSelling, sellDraft, sellTerms, sellWrong, takeSelling, type SellD
 import SellForm from './SellForm';
 import { INBOX_KEY, useInbox } from './useItems';
 
-export default function SellSheet({ listingId, open, ruleId = null, start = null, onClose, onSaved }: {
-  listingId: string; open: boolean; /** The one that is changed. */ ruleId?: string | null; /** What they chose while posting it, when it couldn't be turned on. */ start?: SellDraft | null; onClose: () => void; onSaved?: () => void;
+export default function SellSheet({ listingId, hidden = false, open, ruleId = null, start = null, onClose, onSaved }: {
+  listingId: string; /** It is a private match, and `listingId` is its own id. */ hidden?: boolean; open: boolean; /** The one that is changed. */ ruleId?: string | null; /** What they chose while posting it, when it couldn't be turned on. */ start?: SellDraft | null; onClose: () => void; onSaved?: () => void;
 }) {
   const client = useQueryClient();
+  const preview = (terms: dealItems.SellerTerms, rule?: { id: string; revision: number } | null) => (hidden ? privateItems.previewSellPrivate(listingId, terms, rule) : dealItems.previewSell(listingId, terms, rule));
   const [first, setFirst] = useState<{ title: string; zone: string | null; rule: { id: string; revision: number } | null; negotiable: boolean; automatic: boolean } | null>(null);
   const [draft, setDraft] = useState<SellDraft | null>(null);
   const [lost, setLost] = useState<{ words: string; full: boolean } | null>(null);
@@ -36,13 +37,13 @@ export default function SellSheet({ listingId, open, ruleId = null, start = null
     let current = true;
     setFirst(null); setLost(null); setFailure(null);
     (async () => {
-      const read = await dealItems.previewSell(listingId, {});
+      const read = await preview({});
       const id = ruleId ?? read.rule_id;
       const own = id ? await dealItems.getItemDeal(id) : null;
       const now = own?.role === 'seller' && own.state !== 'over' ? own : null;
       if (!current) return;
       setDraft(start ?? (now ? sellDraft(now.terms, true) : sellDraft(read.terms, false)));
-      setFirst({ title: read.title, zone: read.terms.zone ?? null, rule: now ? { id: now.id, revision: now.revision } : null, negotiable: read.levels.some((level) => level.id === 'negotiate' && level.offered), automatic: read.automatic.offered });
+      setFirst({ title: read.title, zone: read.terms.zone ?? null, rule: now ? { id: now.id, revision: now.revision } : null, negotiable: read.levels.some((level) => level.id === 'negotiate' && level.offered), automatic: read.automatic?.offered ?? false });
     })().catch((error) => {
       if (!current) return;
       if (codeOf(error) === 'DEALS_OFF') { void client.invalidateQueries({ queryKey: ['featureFlag', 'deal_agent'] }); onClose(); } else setLost({ words: isRefusal(error) ? reasonOf(error) : NOT_LOADED, full: codeOf(error) === 'DEAL_LIMIT' });
@@ -52,12 +53,12 @@ export default function SellSheet({ listingId, open, ruleId = null, start = null
   }, [open, listingId, ruleId, start, round]);
   const terms = first && draft ? sellTerms(draft, first.zone, first) : null;
   const readable = !!draft && !Object.keys(sellWrong(draft)).some((key) => key !== 'autoFrom');
-  const back = useReadBack(open && terms && readable ? JSON.stringify([terms, first?.rule]) : null, () => dealItems.previewSell(listingId, terms as dealItems.SellerTerms, first?.rule));
+  const back = useReadBack(open && terms && readable ? JSON.stringify([terms, first?.rule]) : null, () => preview(terms as dealItems.SellerTerms, first?.rule));
   const save = async () => {
     if (!terms || !back.read?.card_id || !back.settled || working) return;
     setWorking(true); setFailure(null);
     try {
-      const fresh = Date.parse(back.read.expires_at ?? '') > Date.now() + 60_000 ? back.read : await dealItems.previewSell(listingId, terms, first?.rule);
+      const fresh = Date.parse(back.read.expires_at ?? '') > Date.now() + 60_000 ? back.read : await preview(terms, first?.rule);
       if (!fresh.card_id || !samePermission(back.read, fresh)) { back.again(); setFailure({ words: 'What I may do has changed. Read it once more.' }); return; }
       await deals.startDeal(fresh.card_id);
       forgetSelling();
