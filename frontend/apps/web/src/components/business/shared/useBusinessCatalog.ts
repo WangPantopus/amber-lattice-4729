@@ -5,17 +5,42 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import type { CatalogItem } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
+import { isServerBehind } from '@/lib/optionalRead';
 
 const PAGE = 500;
 /** The whole catalog, or what was archived: the dashboard's own answer stops at 50 items and leaves out most fields. */
 async function readCatalog(businessId: string, archived = false) {
   const all: CatalogItem[] = [];
   for (let offset = 0; ; offset += PAGE) {
-    const { items } = await api.businesses.getCatalogItems(businessId, { status: archived ? 'archived' : 'active,draft', limit: PAGE, offset });
-    all.push(...(items || []));
+    // No status asked for the list itself: a server not updated yet takes "active,draft" for one status and answers with
+    // an empty list, and it sends what was archived along with the rest.
+    const { items } = await api.businesses.getCatalogItems(businessId, { ...(archived ? { status: 'archived' } : {}), limit: PAGE, offset });
+    all.push(...(items || []).filter((item) => archived || item.status !== 'archived'));
     if ((items || []).length < PAGE) break;
   }
   return [...new Map(all.map((item) => [item.id, item])).values()];
+}
+
+/** One item to edit. A server not updated yet has no address for it: then it is looked up in the catalog. */
+export async function readCatalogItem(businessId: string, itemId: string): Promise<CatalogItem> {
+  try {
+    return (await api.businesses.getCatalogItem(businessId, itemId)).item;
+  } catch (error) {
+    if (!isServerBehind(error)) throw error;
+    const item = [...await readCatalog(businessId), ...await readCatalog(businessId, true)].find((row) => row.id === itemId);
+    if (!item) throw new Error('This item isn’t in your catalog any more.');
+    return item;
+  }
+}
+
+/** One item shown, hidden, archived or put back. */
+export async function setCatalogItemStatus(businessId: string, itemId: string, status: 'active' | 'draft' | 'archived'): Promise<void> {
+  try {
+    await api.businesses.changeCatalogItems(businessId, [itemId], { status });
+  } catch (error) {
+    if (!isServerBehind(error)) throw error;
+    await api.businesses.updateCatalogItem(businessId, itemId, { status });
+  }
 }
 
 export const catalogKey = (businessId: string) => ['business-catalog', businessId] as const;

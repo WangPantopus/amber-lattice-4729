@@ -996,9 +996,11 @@ async function handleRequestError(failure: unknown): Promise<HttpResponse> {
   const readableMachineError = machineError && !looksLikeMachineCode(machineError) && !isServerInternal
     ? machineError
     : '';
+  // The website is released before the server: an address the server doesn't have yet is new, not the person's mistake.
+  const serverBehind = status === 404 && machineError === 'Route not found';
   const errorMessage = isValidationError && validationErrors.length > 0
     ? validationErrors[0]
-    : (
+    : serverBehind ? 'This isn’t ready yet. Please try again in a little while.' : (
         userFacingMessage ||
         readableMachineError ||
         transportMessage ||
