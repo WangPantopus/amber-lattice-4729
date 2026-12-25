@@ -1,5 +1,6 @@
 package app.pantopus.android.data.universalsearch
 
+import app.pantopus.android.data.api.models.universalsearch.GoToResponse
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchBusinessesResponse
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchHomesResponse
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchPeopleResponse
@@ -22,6 +23,9 @@ open class UniversalSearchRepository
     constructor(
         private val api: UniversalSearchApi,
     ) {
+        /** `GET api/go-to`: the screens of Pantopus these words ask for. */
+        open suspend fun goTo(words: String): NetworkResult<GoToResponse> = safeApiCall { api.goTo(words) }
+
         /** `GET api/users/search` scoped to `type=people`. */
         open suspend fun people(
             query: String,
