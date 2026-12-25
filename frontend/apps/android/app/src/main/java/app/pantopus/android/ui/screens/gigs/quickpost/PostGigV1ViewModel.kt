@@ -326,6 +326,9 @@ class PostGigV1ViewModel
         private var includesJob: Job? = null
         private var choseIncludes = false
 
+        /** The kind of work whose list is on show: it stays while the same kind is read again for newer words. */
+        private var includesOf: String? = null
+
         /** The kind's own list. A new task starts with what its words name; an edited one with what it asks for now. */
         fun loadIncludes() {
             val source = deals ?: return
@@ -333,10 +336,13 @@ class PostGigV1ViewModel
             val category = form.categoryForBody()
             if (!DealSwitches.isScopeOn || category == null) return
             includesJob?.cancel()
-            updateContent { it.copy(includes = IncludesUi()) }
+            val again = includesOf == category
+            if (!again) updateContent { it.copy(includes = IncludesUi()) }
             includesJob =
                 viewModelScope.launch {
                     val reply = (source.requirements(category, "${form.title}. ${form.description}") as? NetworkResult.Success)?.data
+                    if (reply == null && again) return@launch
+                    includesOf = category.takeIf { reply != null }
                     updateContent { content ->
                         if (reply == null) return@updateContent content.copy(includes = IncludesUi(failed = true))
                         val list = IncludesUi(reply.items, reply.max)

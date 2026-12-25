@@ -183,7 +183,7 @@ fun PostGigV1Screen(
         viewModel.preselectCategoryIfNeeded(GigsCategory.fromBackendKey(preselectedCategoryKey))
     }
 
-    // Half a second after the last letter, the rows the words name are ticked (`gig_scope`).
+    // A moment after the last letter, the rows the words name are ticked (`gig_scope`).
     LaunchedEffect(content?.form?.title, content?.form?.description) {
         if (content != null) {
             kotlinx.coroutines.delay(WORDS_REST_MS)
