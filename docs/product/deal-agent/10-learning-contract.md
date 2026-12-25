@@ -218,3 +218,7 @@ Everything here is on the server, off. Before a pull request is called done, wit
 6. The other person's answers never show a preference, a target or a repeat.
 7. The switch off with all of this under way.
 8. The largest text, a screen reader's order, dark mode, offline, web at 1280 and 390, iPad, the open Duo.
+
+## 14. Still to do on the server
+
+- **Who said it first** (agreed with the lead, December 25, 2026). Autopilot's foundation gives `AgentMemoryItem` a column `provenance`. Once it is in this branch, one small pull request sets it for preferences: `suggested` when they tapped Remember, `confirmed` after "Edit preference" or "Keep using it". The mark `own` inside `structured`, which says the same today, goes with it. Until then the column's own default would call every preference `confirmed`. Nothing changes for the apps, and there is nothing to move over: the switch has never been on.
