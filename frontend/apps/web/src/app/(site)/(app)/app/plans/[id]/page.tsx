@@ -378,6 +378,9 @@ export default function PlanPage() {
                     Remove guest
                   </button>
                 )}
+                {isHost && person.note && (
+                  <p className="whitespace-pre-wrap break-words text-app-secondary">“{person.note}”</p>
+                )}
               </li>
             ))}
           </ul>
@@ -470,6 +473,7 @@ export default function PlanPage() {
       {role === 'guest' && active && (
         <div className="space-y-2">
           <p className="font-semibold">You’re going</p>
+          <MyWords plan={plan} />
           {plan.my_request?.reconfirm_needed && (
             <button
               className={buttonClass}
@@ -515,6 +519,7 @@ export default function PlanPage() {
               ? 'Chat opens when you’re in.'
               : 'Meeting details and chat will appear when you’re in.'}
           </p>
+          <MyWords plan={plan} />
           {active && (
             <button className={secondaryClass} disabled={busy} onClick={() => void cancel()}>
               Withdraw request
@@ -794,6 +799,7 @@ function JoinRequests({ plan, busy, run }: ParticipationProps) {
                 {requests.data.waitlisted.map((r) => (
                   <li key={r.id}>
                     {r.user.display_name} · Party of {r.party_size}
+                    {r.note && <p className="whitespace-pre-wrap break-words text-app-secondary">“{r.note}”</p>}
                   </li>
                 ))}
               </ol>
@@ -802,6 +808,16 @@ function JoinRequests({ plan, busy, run }: ParticipationProps) {
         </>
       )}
     </section>
+  );
+}
+
+/** What this person wrote with their answer, and who reads it. */
+function MyWords({ plan }: { plan: plans.Detail }) {
+  if (!plan.my_request?.note) return null;
+  return (
+    <p className="whitespace-pre-wrap break-words text-sm text-app-secondary">
+      You wrote to {plan.host.display_name}: “{plan.my_request.note}”
+    </p>
   );
 }
 
@@ -889,6 +905,7 @@ function AskForm({ plan, busy, run }: ParticipationProps) {
       <label className="block text-sm">
         Say hello (optional)
         <textarea className={fieldClass} name="note" maxLength={280} />
+        <span className="text-xs text-app-muted">Only {plan.host.display_name} reads this.</span>
       </label>
       <button className={buttonClass} disabled={busy}>
         {joinLabel}
