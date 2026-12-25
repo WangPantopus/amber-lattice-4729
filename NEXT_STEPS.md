@@ -176,6 +176,8 @@ Checked on December 21 against GitHub, the code and the live servers. The sectio
 - [ ] Yours: Apple's App Attest turned on for `com.pantopus.app` and Google's Play Integrity linked for the Play app, before the location check goes live.
 - [ ] Yours: switching each part on in production after you have tried it on staging. Homes can be verified without postcards, so no Lob key is needed (founder, December 24): while no printer is set up, the apps offer nothing by mail, and a document a person at Pantopus has checked gives the same full proof.
 
+**Made by the founder on December 24 (confirm a home without documents).** You asked for a way to know whether people tell the truth about their address, faster than documents and no less reliable. After the research you said "all yes to your 3 decision questions and yes let's build", behind a switch that goes on only when you say so, staging included. The three: Pantopus may ask who the owner of record is for one home when that person asks, and keeps only yes or no; for owners, a matching ID and record plus 7 days with no objection count as full proof; you open the Twilio account. Progress is in "Confirm a home without documents" at the end.
+
 **Made by the founder on November 21 (two journeys and the house on Today).** You asked how to make Pantopus "the easiest to use app ever for how sophisticated it is". The design went in three rounds on [the design page](https://claude.ai/artifact/BDi4Xkh7aweWqpn2TxdtXJ): three doors in place of the tabs, then two first-visit journeys, then the house on Today. You said "Yes, two journeys", accepted the six choices on the build board, said "yes, with the house", and later "Yes, open the plan" and "Yes, show Yours".
 
 - [ ] Yours: the ten-person test, and the switches in production (see "Two journeys and the house on Today" below).
@@ -1512,4 +1514,29 @@ Two connected people call each other from their chat, on the web, iPhone and And
 - [ ] **Yours, App Store Connect,** with that build: in the review notes, say that voice calls need two connected accounts and give the reviewer two. The app now asks for the background modes Voice over IP and Audio, both for calls. The push key you have covers call pushes; Apple needs nothing new for it.
 - Nothing changes in either store's privacy answers: live sound that is passed on and never kept isn't "collected", and the line a call leaves is a message. The website's privacy page has a new line about calls; it goes live with your promotion.
 - The microphone question on iPhone now also names voice calls.
+
+## Confirm a home without documents (added December 24)
+
+One switch, `home_verify_v2`, off everywhere until you say so. With it off, every screen and answer is what it was. The rules, the words and the server's answers are in [the build contract](docs/product/home-verify-v2/README.md).
+
+- What it adds, once on: a phone check that reads either spelling of Twilio's answer; an ID and selfie for people who live at a home; a second reading at home that has to be on another night; owners confirmed by an ID that matches the county's owner of record, with 7 days in which the people at the home can object; and a question after a recorded sale.
+- Stricter than what you were first told: an owner's name alone isn't enough, because two people can share one. The ID also has to show that home, or a middle name has to agree. A landlord or a recent buyer whose ID shows another address usually needs a document.
+- Not full proof yet: two automatic checks for people who aren't owners. You agreed to wait for the test with real people.
+- **Where it stands (December 24):** the server, the web and Android are in `dev`, switched off ([#7097](https://github.com/WangPantopus/amber-lattice-4729/pull/7097), [#7109](https://github.com/WangPantopus/amber-lattice-4729/pull/7109), [#7123](https://github.com/WangPantopus/amber-lattice-4729/pull/7123), [#7128](https://github.com/WangPantopus/amber-lattice-4729/pull/7128)). A fresh review of the server found 12 faults before it merged, all fixed.
+- [ ] iPhone, iPad and Duo: the code is in [#7100](https://github.com/WangPantopus/amber-lattice-4729/pull/7100) and not used in the app yet. It waits for your yes in the simulator panel.
+- Left for later: on phones, someone who allowed location "Only this time" isn't asked again, so the night reading is skipped and their mark comes off after 14 days (they are told then). A line on Place would say it sooner.
+
+Yours, before the switch goes on. Nothing in the build waits for them:
+
+- [ ] **Twilio:** the account, a Verify service, and its keys on staging and production (the same step as under November 17 above).
+- [ ] **`FAST_CHECK_PHONE_HASH_KEY` last,** right after `home_verify_v2` goes on, and not before. November's phone check is switched on in production and only lacks its keys: with the Twilio keys and this one set it would start by itself, and it tells people the wrong thing ("the phone company's records") and may turn everyone away (it reads one of Twilio's two spellings). Checking a phone for a business claim or for paying at pickup doesn't need this key; those use `PHONE_HASH_KEY`.
+- [ ] **RentCast or Realie:** an account, their written yes to checking a person's own claim, then `HOME_TITLE_PROVIDER` and the key on the servers. Until then every owner goes to a person with a document, as today.
+- [ ] **Stripe Identity:** the live key and webhook on production, if they aren't there yet.
+- [ ] **Apple's App Attest and Google's Play Integrity,** for the check at home only (the same step as under November 17).
+- [ ] **A lawyer's look** at the consent lines, the word "Verified", and Washington's rule on lists of names.
+- [ ] **New store builds first.** The notice that lets someone at the home object opens a page only the new apps have, so switch on after they are out.
+- [ ] **The test:** about 50 people whose homes we know each try their own address and one wrong one, about $16. `node backend/scripts/eval/fast-check-rates.js` prints passes and misses by kind.
+- [ ] Then say "switch it on", for staging first.
+
+Not checked: real Twilio, Stripe, RentCast or Realie answers, real IDs and phones, and production.
 
