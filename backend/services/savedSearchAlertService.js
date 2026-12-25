@@ -20,6 +20,7 @@ const { blockedUserIds } = require('./blockService');
 const logger = require('../utils/logger');
 const { typedWords, holdsWord } = require('../utils/typedWords');
 const { canonicalGigCategory } = require('./magicTaskService');
+const { gigShownPoint } = require('../utils/locationPrivacy');
 
 const THROTTLE_MINUTES = 30;
 const EARTH_RADIUS_MILES = 3958.8;
@@ -66,15 +67,18 @@ async function acrossABlock(gig) {
 }
 
 /**
- * Match + notify. `gig` is the freshly inserted row; `coords` the exact
- * posting coordinates `{latitude, longitude}` (approx coords are fine).
- * Never throws.
+ * Match + notify. `gig` is the freshly inserted row with its
+ * location_precision and reveal_policy; `place` where it was posted,
+ * `{latitude, longitude}`. The distance is measured as the task list
+ * measures it (gigShownPoint). Never throws.
  */
-async function alertMatchingSavedSearches(gig, coords) {
+async function alertMatchingSavedSearches(gig, place) {
   try {
-    if (!gig?.id || !coords || !Number.isFinite(coords.latitude) || !Number.isFinite(coords.longitude)) {
+    if (!gig?.id || !place || !Number.isFinite(place.latitude) || !Number.isFinite(place.longitude)) {
       return { notified: 0 };
     }
+    const coords = gigShownPoint(place, gig);
+    if (!coords) return { notified: 0 };
 
     // Bounding-box prefilter (1° lat ≈ 69 mi); precise haversine below.
     const maxRadiusDeg = 100 / 69;

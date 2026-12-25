@@ -645,6 +645,7 @@ You asked on December 24 that everything a person saves has a place to find it a
 - [x] "Save this search" for Marketplace items (you said yes on December 25): [#7170](https://github.com/WangPantopus/amber-lattice-4729/pull/7170), [#7171](https://github.com/WangPantopus/amber-lattice-4729/pull/7171), [#7173](https://github.com/WangPantopus/amber-lattice-4729/pull/7173) and [#7174](https://github.com/WangPantopus/amber-lattice-4729/pull/7174). A person picks how far to look, 2 to 100 miles around their chosen area, and whether to be told of new items. Only items inside that distance send an alert, never one's own or one from somebody blocked. It opens from Saved just as it was saved, on every app.
 - [x] "Save this search" on the web's Tasks page too, as in the iPhone and Android apps (you said yes on December 25): [#7256](https://github.com/WangPantopus/amber-lattice-4729/pull/7256).
 - [x] A task search no longer tells a person of tasks from somebody they blocked, or who blocked them, as item searches already did (you said yes on December 25).
+- [x] How far away a task is, on its list and in alerts, is worked out from the approximate place its poster chose to show, as for Support Trains (you said yes on December 25). It can differ from the real distance by up to half a mile.
 - [ ] Not checked: physical phones, the hosted staging app, and a household coupon from a real mail campaign.
 
 ## Home Money Check (added November 9)
