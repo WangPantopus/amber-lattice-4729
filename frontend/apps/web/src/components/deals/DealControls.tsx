@@ -20,11 +20,12 @@ import { previewAsking } from './adult';
 import { TaskInstructions } from './Instructions';
 import type { Asked } from './JobIncludes';
 import { COMPARE_KEY, DEAL_KEY } from './keys';
-import { Caption, InfoCard, Lines, Note, SheetButtons } from './parts';
+import { InfoCard, Lines, Note, SheetButtons } from './parts';
 import { dealPath } from './paths';
+import Permission from './Permission';
 import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } from './words';
 
-const DEAL_CONTROLS = new Set(['deal_open', 'deal_edit', 'deal_pause', 'deal_resume', 'deal_end']);
+const DEAL_CONTROLS = new Set(['deal_open', 'deal_talk', 'deal_edit', 'deal_pause', 'deal_resume', 'deal_end']);
 export const isDealControl = (kind: string): boolean => DEAL_CONTROLS.has(kind);
 
 /** Everything that shows deals is read again. */
@@ -38,7 +39,7 @@ export function useDealsChanged() {
 }
 
 /** "Review and start again": the current terms as the server reads them now, then the yes. */
-function ResumeBody({ id, dealId, onStarted, onClose, onEdit }: { id: string; dealId: string; onStarted: () => void; onClose: () => void; onEdit: () => void }) {
+function ResumeBody({ id, dealId, helper, onStarted, onClose, onEdit }: { id: string; dealId: string; helper: boolean; onStarted: () => void; onClose: () => void; onEdit: () => void }) {
   const offline = !useOnlineStatus().isOnline;
   const [preview, setPreview] = useState<deals.DealPreview | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -80,17 +81,14 @@ function ResumeBody({ id, dealId, onStarted, onClose, onEdit }: { id: string; de
         : !preview ? <p role="status" className="text-[15px] text-app-text-secondary">Loading…</p> : (
           <>
             <Lines rows={preview.summary} testId="resume.summary" />
-            <Caption>What I may do</Caption>
-            <Note>{preview.allowed.join(' · ')}</Note>
-            <Caption>What I never do</Caption>
-            <Note>{preview.never.join(' · ')}</Note>
-            <Note>{preview.others_see} {preview.ends_line}</Note>
+            <Permission words={preview} others={helper ? 'What the poster sees' : 'What helpers see'} />
+            <Note>{preview.ends_line}</Note>
             {preview.problems.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status testId="resume.problem" />)}
           </>
         )}
-      {failure ? <InfoCard tone="warn" title={failure} status testId="resume.failure" /> : null}
-      {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
-      <SheetButtons>
+      <SheetButtons after={preview?.terms.level === 'negotiate'}>
+        {failure ? <InfoCard tone="warn" title={failure} status testId="resume.failure" /> : null}
+        {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
         {preview ? <button type="button" onClick={() => { void start(); }} disabled={!preview.card_id || working || offline} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="resume.start">{working ? 'Saving…' : 'Start again'}</button> : null}
         <div className="flex flex-wrap justify-center gap-x-3">
           <button type="button" onClick={() => { onClose(); onEdit(); }} disabled={working} className={TEXT_BUTTON} data-testid="resume.edit">Change it first</button>
@@ -149,7 +147,8 @@ export default function DealControls({ controls, dealId, revision, about, helper
       setWorking(null);
     }
   };
-  const listed = controls.filter((control) => isDealControl(control.kind) && !(skipOpen && control.kind === 'deal_open') && (!onRow || control.on_row));
+  // On the deal's own page a button that opens that page leads nowhere: its discussions are there already.
+  const listed = controls.filter((control) => isDealControl(control.kind) && !(skipOpen && control.kind === 'deal_open') && !(control.kind === 'deal_talk' && !onRow && webPathForAppLink(control.link) === dealPath(dealId)) && (!onRow || control.on_row));
   const shown = first && listed.some((control) => control.kind === first)
     ? [...listed.filter((control) => control.kind === first).map((control) => ({ ...control, style: 'filled' })), ...listed.filter((control) => control.kind !== first).map((control) => (control.style === 'filled' ? { ...control, style: 'plain' } : control))] : listed;
   return (
@@ -157,13 +156,13 @@ export default function DealControls({ controls, dealId, revision, about, helper
       {shown.map((control) => {
         const look = onRow ? TEXT_BUTTON : `flex-1 basis-40 text-center ${control.style === 'destructive' ? DANGER_BUTTON : control.style === 'filled' ? FILLED_BUTTON : QUIET_BUTTON}`;
         const inside = <>{working === control.kind ? 'Saving…' : control.label}<span className="sr-only">: {about}</span></>;
-        if (control.kind === 'deal_open') {
+        if (control.kind === 'deal_open' || control.kind === 'deal_talk') {
           const href = webPathForAppLink(control.link);
-          return href ? <Link key={control.kind} href={href} className={look} data-testid="deal.control.deal_open">{inside}</Link> : null;
+          return href ? <Link key={control.kind} href={href} className={look} data-testid={`deal.control.${control.kind}`}>{inside}</Link> : null;
         }
         return <button key={control.kind} type="button" onClick={() => { void run(control); }} disabled={working !== null || busy || offline} className={look} data-testid={`deal.control.${control.kind}`}>{inside}</button>;
       })}
-      <DecisionSheet onClose={() => setResuming(false)} opened={resuming ? { kind: 'other', name: 'resume', body: (id) => <ResumeBody id={id} dealId={dealId} onStarted={changed} onClose={() => setResuming(false)} onEdit={() => { void edit(); }} /> } : null} />
+      <DecisionSheet onClose={() => setResuming(false)} opened={resuming ? { kind: 'other', name: 'resume', body: (id) => <ResumeBody id={id} dealId={dealId} helper={helper} onStarted={changed} onClose={() => setResuming(false)} onEdit={() => { void edit(); }} /> } : null} />
       {helper ? null : <TaskInstructions gigId={editing?.gigId ?? ''} category={editing?.category} asked={editing?.asked ?? []} open={!!editing} rule={{ id: dealId, revision }} onClose={() => setEditing(null)} onSaved={changed} />}
     </>
   );

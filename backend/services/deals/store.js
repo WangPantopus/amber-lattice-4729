@@ -51,6 +51,14 @@ async function forGig(userId, gigId) {
   return data;
 }
 
+/** The seller's deal for one listing, or null. */
+async function forListing(userId, listingId) {
+  if (!isUuid(listingId)) return null;
+  const { data, error } = await supabaseAdmin.from('AgentRule').select(FIELDS).eq('user_id', userId).eq('kind', KIND).eq('config->>role', 'seller').eq('config->>listing_id', listingId).maybeSingle();
+  if (error) throw new Error(`Deal read failed: ${error.message}`);
+  return data;
+}
+
 /** The helper's own numbers: from their newest search, on or paused, else null. */
 async function helperPrefs(userId) {
   const row = (await mine(userId)).find((one) => one.config?.role === 'helper' && !isOver(one)) || null;
@@ -75,12 +83,17 @@ async function finish(row, reason) {
   return done;
 }
 
-/** Pause all, and a switch that went off: every running deal waits for its owner to read it again. Throws when it can't be sure. */
-async function suspendAll(userId) {
+/**
+ * Pause all, and a switch that went off: every running deal waits for its owner to read it again. Throws when it can't be sure.
+ * `roles`: only these, when it was the switch of one side (Gigs or items) that went off.
+ */
+async function suspendAll(userId, roles = null) {
   let count = 0;
   // One by one, each a new revision; one that changes meanwhile is read again.
   for (let round = 0; round < 5; round += 1) {
-    const { data, error } = await supabaseAdmin.from('AgentRule').select(FIELDS).eq('user_id', userId).eq('kind', KIND).eq('enabled', true).limit(60);
+    let running = supabaseAdmin.from('AgentRule').select(FIELDS).eq('user_id', userId).eq('kind', KIND).eq('enabled', true);
+    if (roles) running = running.in('config->>role', roles);
+    const { data, error } = await running.limit(60);
     if (error) throw new Error(`Deals not paused: ${error.message}`);
     if (!data?.length) {
       if (count) logger.info('deals.suspended', { userId, count });
@@ -91,4 +104,4 @@ async function suspendAll(userId) {
   throw new Error('Deals not paused: they kept changing');
 }
 
-module.exports = { KIND, LIMIT, OVER, FIELDS, isOver, stateOf, mine, find, forGig, helperPrefs, change, finish, suspendAll };
+module.exports = { KIND, LIMIT, OVER, FIELDS, isOver, stateOf, mine, find, forGig, forListing, helperPrefs, change, finish, suspendAll };

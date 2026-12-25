@@ -16,6 +16,10 @@ const { assertListingInteractionAllowed } = require('./listingBlocks');
 const { loadTaskPersonName } = require('../../utils/listingCreatorIdentity');
 
 const invoicePayments = () => require('../businessMoney/invoicePayments');
+// What an offer says beside its price (docs/product/deal-agent/07-items-contract.md, section 5), only behind `deal_items`.
+const dealItems = () => require('../deals/items/listing');
+const itemFacts = () => require('../deals/items/facts');
+const { itemsOn, OFF } = require('../deals/switches');
 
 // ─── Helpers ─────────────────────────────────────────────────
 
@@ -154,7 +158,7 @@ const UNTAKEN = new Set([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHOR
 /** The buyer's payments for this offer, newest first. Throws (503) when they can't be read. */
 async function checkoutPayments(offer) {
   const { data, error } = await supabaseAdmin.from('Payment')
-    .select('id, payer_id, payee_id, amount_total, amount_platform_fee, payment_status, stripe_payment_intent_id, metadata')
+    .select('id, payer_id, payee_id, amount_total, amount_platform_fee, payment_status, stripe_payment_intent_id, metadata, created_at')
     .eq('payment_type', 'gig_payment').is('gig_id', null)
     .contains('metadata', { type: 'listing_offer_checkout', listing_id: offer.listing_id, offer_id: offer.id })
     .order('created_at', { ascending: false }).limit(20);
@@ -262,7 +266,7 @@ async function claimSale(offer, { anyStatus = false } = {}) {
 async function reopenOffer(offerId, at) {
   const { data, error } = await supabaseAdmin.from('ListingOffer').update({
     status: 'accepted', completed_at: null, updated_at: new Date().toISOString(),
-    final_item_cents: null, final_fee_cents: null, payment_evidence: null, sale_payment_id: null, reversal: null, reversed_at: null,
+    final_item_cents: null, final_delivery_cents: null, final_fee_cents: null, payment_evidence: null, sale_payment_id: null, reversal: null, reversed_at: null,
   })
     .eq('id', offerId).eq('status', 'completed').eq('completed_at', at).select('id');
   if (error) logger.error('Failed to reopen offer after a failed sale', { error: error.message, offerId });
@@ -397,11 +401,13 @@ function offerRefusal(listing, amount) {
 }
 const duplicateOffer = () => refusal(409, 'OFFER_EXISTS', 'You already have an active offer on this listing');
 
-async function createOffer({ listingId, buyerId, amount, message }) {
+/** @param {object} [args.terms]  How it changes hands, checked field by field (deals/items/offers.js); `buyer` is then the signed-in person. */
+async function createOffer({ listingId, buyerId, amount, message, terms = null, buyer = null }) {
+  if (terms && !(await itemsOn(buyer))) throw OFF.items();
   // 1. Fetch listing and validate
   const { data: listing, error: listingErr } = await supabaseAdmin
     .from('Listing')
-    .select('id, user_id, title, status, active_offer_count, is_wanted, is_free, listing_type, expires_at')
+    .select(terms ? '*' : 'id, user_id, title, status, active_offer_count, is_wanted, is_free, listing_type, expires_at')
     .eq('id', listingId)
     .single();
 
@@ -411,9 +417,9 @@ async function createOffer({ listingId, buyerId, amount, message }) {
     throw err;
   }
 
-  const refused = offerRefusal(listing, amount);
+  const refused = offerRefusal(listing, terms ? null : amount);
   if (refused) throw refused;
-  const price = amount != null && !isFreeItem(listing) ? Number(amount) : null;
+  let price = amount != null && !isFreeItem(listing) ? Number(amount) : null;
 
   if (buyerId === listing.user_id) {
     const err = new Error('You cannot make an offer on your own listing');
@@ -434,6 +440,10 @@ async function createOffer({ listingId, buyerId, amount, message }) {
 
   if (existing) throw duplicateOffer();
 
+  // What the buyer pays is worked out here, delivery included: an app never names two prices.
+  const said = terms ? await dealItems().built(buyer, listing, terms) : null;
+  if (said) price = isFreeItem(listing) && !said.terms.total_cents ? null : said.amount;
+
   // 3. Insert offer
   const { data: offer, error: insertErr } = await supabaseAdmin
     .from('ListingOffer')
@@ -444,7 +454,8 @@ async function createOffer({ listingId, buyerId, amount, message }) {
       amount: price,
       message: message || null,
       status: 'pending',
-      expires_at: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
+      expires_at: said?.expires_at || new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
+      ...(said ? { terms: said.terms, facts_version: said.facts_version } : {}),
     })
     .select('*')
     .single();
@@ -505,6 +516,12 @@ async function counterOffer({ offerId, sellerId, counterAmount, counterMessage }
 
   await assertListingInteractionAllowed(sellerId, offer.buyer_id);
 
+  // A counter is the whole price, as the offer is: the delivery in it stays what it was.
+  const brings = offer.terms?.delivery_cents || 0;
+  if (brings && Math.round(Number(counterAmount) * 100) < brings) {
+    throw refusal(400, 'COUNTER_TOO_LOW', `That’s less than the delivery in it, $${(brings / 100).toFixed(2).replace(/\.00$/, '')}. Name the whole price.`);
+  }
+
   const { offer: updated, error: updateErr, refused } = await moveOffer(offerId, 'pending', {
     status: 'countered',
     counter_amount: Number(counterAmount),
@@ -544,7 +561,23 @@ const ACCEPT_REFUSED = {
   NOT_YOURS: (status) => refusal(403, 'NOT_YOURS_TO_ACCEPT', status === 'countered' ? 'Only the buyer can accept a counter-offer' : 'Only the seller can accept a pending offer'),
   EXPIRED: () => refusal(409, 'OFFER_EXPIRED', 'This offer has expired'),
   UNAVAILABLE: () => refusal(409, 'LISTING_UNAVAILABLE', 'Listing is no longer available'),
+  OUTDATED: (_status, { byBuyer }) => refusal(409, 'OFFER_OUTDATED', byBuyer ? 'The seller corrected something about this item. Look at it first.' : 'You corrected something after this offer. They have to look at it first.'),
+  CHANGED: () => refusal(409, 'LISTING_CHANGED', 'This listing changed a moment ago. Look at it again.'),
 };
+
+/** The database's yes. An offer that knew the item's facts is only taken while they are still so, asked again under the item's lock. */
+async function sayYes(offer, userId) {
+  const yes = (more = {}) => supabaseAdmin.rpc('accept_listing_offer', { p_offer_id: offer.id, p_actor_id: userId, ...more });
+  if (offer.facts_version == null || !(await itemsOn({ id: userId }))) return yes();
+  for (let round = 0; ; round += 1) {
+    const { data: listing, error } = await supabaseAdmin.from('Listing').select('item_facts, facts_version, facts_changed').eq('id', offer.listing_id).maybeSingle();
+    if (error) return { error };
+    if (listing && itemFacts().isOutdated(listing, offer)) return { data: { error: 'OUTDATED' } };
+    const done = await yes({ p_facts_version: listing?.facts_version ?? 1 });
+    // Changed in the same moment: only what people should know stops a yes, so it is read once more.
+    if (done.error || done.data?.error !== 'CHANGED' || round >= 2) return done;
+  }
+}
 
 /** Tells these buyers that the item went to someone else, and lets go of whatever one of them had begun to pay. */
 async function letOthersGo(listingId, title, declined) {
@@ -579,12 +612,12 @@ async function acceptOffer({ offerId, userId }) {
   if (![offer.seller_id, offer.buyer_id].includes(userId)) throw ACCEPT_REFUSED.NOT_YOURS(offer.status);
   await assertListingInteractionAllowed(offer.seller_id, offer.buyer_id);
 
-  const { data: done, error } = await supabaseAdmin.rpc('accept_listing_offer', { p_offer_id: offerId, p_actor_id: userId });
+  const { data: done, error } = await sayYes(offer, userId);
   if (error) {
     logger.error('Failed to accept offer', { error: error.message, offerId });
     throw error;
   }
-  if (done.error) throw (ACCEPT_REFUSED[done.error] || ACCEPT_REFUSED.UNAVAILABLE)(done.status);
+  if (done.error) throw (ACCEPT_REFUSED[done.error] || ACCEPT_REFUSED.UNAVAILABLE)(done.status, { byBuyer: userId === offer.buyer_id });
   // The same yes again: it did all of this the first time.
   if (done.reused) return { offer: done.offer };
 
@@ -592,11 +625,13 @@ async function acceptOffer({ offerId, userId }) {
   await letOthersGo(offer.listing_id, title, done.declined);
   const byBuyer = done.by === 'buyer';
   const buyerName = byBuyer ? await getUserName(offer.buyer_id) : null;
+  // To the buyer, whose move it is now, also how long it is theirs.
+  const held = byBuyer || !done.offer.accepted_until ? '' : ` It’s held for you until ${await untilWords(offer.buyer_id, done.offer.accepted_until)}.`;
   notificationService.createNotification({
     userId: byBuyer ? offer.seller_id : offer.buyer_id,
     type: 'listing_offer_accepted',
     title: byBuyer ? 'Counter offer accepted!' : 'Offer accepted!',
-    body: byBuyer ? `${buyerName} accepted your counter offer${offer.counter_amount != null ? ` ($${offer.counter_amount})` : ''} on ${title}` : `Your offer on ${title} was accepted`,
+    body: byBuyer ? `${buyerName} accepted your counter offer${offer.counter_amount != null ? ` ($${offer.counter_amount})` : ''} on ${title}` : `Your offer on ${title} was accepted.${held}`,
     icon: '✅',
     link: `/listing/${offer.listing_id}`,
     metadata: { listingId: offer.listing_id, offerId },
@@ -604,6 +639,64 @@ async function acceptOffer({ offerId, userId }) {
     logger.warn('Accept notification failed (non-blocking)', { error: err.message });
   });
 
+  return { offer: done.offer };
+}
+
+// ─── takeListingBack ─────────────────────────────────────────
+
+/**
+ * The seller puts an item back on sale, or away: `to` is active, archived or draft. An offer that was accepted for it ends in the same
+ * step (take_listing_back), so nobody can pay for an item that someone else can have. Its buyer is told, and what they had begun to pay
+ * is let go. Answers { listing }, or null when the item isn't `from` any more.
+ */
+async function takeListingBack({ listingId, sellerId, from, to }) {
+  const { data: done, error } = await supabaseAdmin.rpc('take_listing_back', { p_listing_id: listingId, p_seller_id: sellerId, p_from: from, p_to: to });
+  if (error) {
+    logger.error('Failed to take a listing back', { error: error.message, listingId, to });
+    throw error;
+  }
+  if (done.error) return null;
+  const title = done.title || 'an item';
+  for (const one of done.ended) {
+    notificationService.createNotification({
+      userId: one.buyer_id,
+      type: 'listing_offer_declined',
+      title: to === 'active' ? `${title} is back on sale` : `${title} isn’t for sale any more`,
+      body: 'The seller took it back, so your accepted offer has ended. If your card was held for it, that is let go.',
+      icon: '↩️',
+      link: `/listing/${listingId}`,
+      metadata: { listingId, offerId: one.id },
+    }).catch((err) => {
+      logger.warn('Taken-back notification failed (non-blocking)', { error: err.message });
+    });
+  }
+  await releasePaymentsOf(listingId, done.ended);
+  return { listing: done.listing };
+}
+
+// ─── reviewOffer ─────────────────────────────────────────────
+
+const REVIEW_REFUSED = {
+  NOT_FOUND: () => refusal(404, 'OFFER_NOT_FOUND', 'Offer not found'),
+  CHANGED: () => ACCEPT_REFUSED.CHANGED(),
+  NOT_OPEN: () => refusal(409, 'OFFER_OVER', 'This offer isn’t open any more.'),
+  NOT_OUTDATED: () => refusal(409, 'NOTHING_CHANGED', 'Nothing about this item changed since your offer was accepted. Message the seller if you can’t take it.'),
+};
+/**
+ * The seller corrected something: the buyer keeps their offer as it is, or leaves one that was accepted already, and the item is on sale
+ * again (review_listing_offer). `factsVersion`: what the buyer read; a newer one is read first.
+ */
+async function reviewOffer({ offerId, buyerId, factsVersion, keep }) {
+  const { data: done, error } = await supabaseAdmin.rpc('review_listing_offer', { p_offer_id: offerId, p_buyer_id: buyerId, p_facts_version: factsVersion, p_keep: keep });
+  if (error) {
+    logger.error('Failed to review offer', { error: error.message, offerId });
+    throw error;
+  }
+  if (done.error) throw (REVIEW_REFUSED[done.error] || REVIEW_REFUSED.NOT_OPEN)();
+  if (done.left) {
+    await releasePaymentsOf(done.offer.listing_id, [done.offer]);
+    await tellAbout(done.offer, done.offer.seller_id, { type: 'listing_offer_declined', icon: '↩️', title: `${await getUserName(buyerId)} took back their offer`, body: `${done.title} changed after you accepted it.${done.back ? ' It’s on sale again.' : ''}` });
+  }
   return { offer: done.offer };
 }
 
@@ -975,8 +1068,8 @@ async function settleUnfinishedSales({ olderThanMs = 10 * 60 * 1000 } = {}) {
 /**
  * What the sale came to, on the offer itself (docs/product/deal-agent/02-pilot-contract.md, section 13): the price record later comparisons
  * need. It says how sure it is: `confirmed` when Pantopus charged the card, else `self_reported`. How much of the price was for
- * delivery isn't known here, so it stays empty. A refund or a dispute is noted by the database (note_listing_sale_reversal). Never
- * stops a sale.
+ * delivery is known when the offer said so, else it stays empty. A refund or a dispute is noted by the database
+ * (note_listing_sale_reversal). Never stops a sale.
  */
 // The same words the database uses for a change that comes later.
 const REVERSALS = { [PAYMENT_STATES.REFUNDED_FULL]: 'refunded', [PAYMENT_STATES.REFUND_PENDING]: 'refunded', [PAYMENT_STATES.REFUNDED_PARTIAL]: 'part_refunded',
@@ -985,7 +1078,8 @@ async function recordSale(offer, payment) {
   const reversal = REVERSALS[payment?.payment_status] || null;
   const { error } = await supabaseAdmin.from('ListingOffer').update({
     // An offer without an amount was a sale at a price nobody wrote down.
-    final_item_cents: offer.amount == null ? null : Math.round(Number(offer.amount) * 100),
+    final_item_cents: offer.amount == null ? null : Math.round(Number(offer.amount) * 100) - (offer.terms?.delivery_cents || 0),
+    ...(offer.terms && offer.amount != null ? { final_delivery_cents: offer.terms.delivery_cents } : {}),
     final_fee_cents: payment ? payment.amount_platform_fee ?? null : null,
     payment_evidence: payment ? 'confirmed' : 'self_reported',
     sale_payment_id: payment?.id || null,
@@ -1035,9 +1129,9 @@ async function afterSale(offer, payment, at, { late = false } = {}) {
   });
 }
 
-// ─── expireStaleOffers ───────────────────────────────────────
+// ─── expireOpenOffers ────────────────────────────────────────
 
-async function expireStaleOffers() {
+async function expireOpenOffers() {
   const now = new Date().toISOString();
 
   // 1. Find all expired pending/countered offers
@@ -1116,6 +1210,115 @@ async function expireStaleOffers() {
   return { expiredCount: expired.length };
 }
 
+// ─── An accepted offer that nobody follows up ────────────────
+//
+// A yes holds the item for a week (accepted_until, set by the database). A day before its end both are asked whether it is settled: most
+// sales are paid in cash and end only when somebody says so. Then the offer ends and the item is back on sale, unless a payment is open.
+
+const ASK_BEFORE_MS = 24 * 60 * 60 * 1000;
+const HOLD_MS = 7 * 24 * 60 * 60 * 1000;
+// A payment page that was opened this recently may still be paid on.
+const PAGE_OPEN_MS = 60 * 60 * 1000;
+
+/** The accepted offers that hold an item right now, filtered further by `narrow`. */
+async function holdingOffers(narrow) {
+  const { data, error } = await narrow(supabaseAdmin.from('ListingOffer').select('id, listing_id, buyer_id, seller_id, amount, accepted_until, listing:listing_id!inner(title, status, is_free, listing_type)')
+    .eq('status', 'accepted').eq('listing.status', 'pending_pickup')).order('accepted_until', { ascending: true, nullsFirst: true }).limit(200);
+  if (error) throw new Error(`Accepted offers read failed: ${error.message}`);
+  return data || [];
+}
+
+/**
+ * Whether a payment for this offer is open, by our record and, for one that was only begun, by Stripe's. A page that was opened and left is
+ * closed here, so that it can't be paid on afterwards. Throws when nobody can say.
+ */
+async function isBeingPaid(offer) {
+  for (const payment of await checkoutPayments(offer)) {
+    if ([PAYMENT_STATES.CANCELED, 'failed'].includes(payment.payment_status)) continue;
+    if (![PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED].includes(payment.payment_status)) return true;
+    const intent = await stripeService.retrievePaymentIntent(payment.stripe_payment_intent_id);
+    if (!['requires_payment_method', 'requires_confirmation', 'requires_action', 'canceled'].includes(intent.status)) return true;
+    const begun = Number(intent.created) * 1000 || Date.parse(payment.created_at);
+    if (intent.status !== 'canceled' && !(Date.now() - begun >= PAGE_OPEN_MS)) return true;
+    await letGo(payment);
+  }
+  return false;
+}
+
+const tellAbout = (offer, userId, { type, title, body, icon }) => notificationService.createNotification({
+  userId, type, title, body, icon, link: `/listing/${offer.listing_id}`, metadata: { listingId: offer.listing_id, offerId: offer.id },
+}).catch((err) => logger.warn('Accepted-offer notification failed (non-blocking)', { error: err.message }));
+
+/** "Saturday at 3 PM", by this person's own clock. */
+async function untilWords(userId, until) {
+  const at = new Date(until);
+  const timeZone = await require('../ai/chatContext').userTimeZone(userId);
+  const time = at.toLocaleTimeString('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).replace(':00', '');
+  return `${at.toLocaleDateString('en-US', { timeZone, weekday: 'long' })} at ${time}`;
+}
+
+/** A day before the end: both are asked, once. */
+async function askIfSettled(now) {
+  const due = await holdingOffers((query) => query.is('accepted_reminded_at', null).gt('accepted_until', new Date(now).toISOString()).lte('accepted_until', new Date(now + ASK_BEFORE_MS).toISOString()));
+  let asked = 0;
+  for (const offer of due) {
+    try {
+      // Marked first, and only by one: a stop in between costs a notice, never a second one.
+      const { data: mine, error } = await supabaseAdmin.from('ListingOffer').update({ accepted_reminded_at: new Date(now).toISOString() }).eq('id', offer.id).eq('status', 'accepted').is('accepted_reminded_at', null).select('id');
+      if (error) throw new Error(error.message);
+      if (!mine?.length || await isBeingPaid(offer)) continue;
+      const title = offer.listing.title || 'your item';
+      const buyerName = await getUserName(offer.buyer_id);
+      const free = isFreeItem(offer.listing);
+      await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_accepted', icon: '⏳', title: `Did you get ${title}?`,
+        body: `It’s held for you until ${await untilWords(offer.buyer_id, offer.accepted_until)}. If you have it, mark it done. If not, ${free ? 'pick it up' : 'pay or pick it up'} before then.` });
+      await tellAbout(offer, offer.seller_id, { type: 'listing_offer_accepted', icon: '⏳', title: `Did ${buyerName} get ${title}?`,
+        body: `If so, mark it done. If not, it goes back on sale ${await untilWords(offer.seller_id, offer.accepted_until)}.` });
+      asked += 1;
+    } catch (err) {
+      logger.warn('An accepted offer was not asked about', { offerId: offer.id, error: err.message });
+    }
+  }
+  return asked;
+}
+
+/** Past the end: the offer ends and its item is on sale again, and both are told. Left for the next run while a payment is open. */
+async function endUnsettled(now) {
+  let ended = 0;
+  for (const offer of await holdingOffers((query) => query.lte('accepted_until', new Date(now).toISOString()))) {
+    try {
+      if (await isBeingPaid(offer)) continue;
+      const { data: done, error } = await supabaseAdmin.rpc('end_accepted_offer', { p_offer_id: offer.id });
+      if (error) throw new Error(error.message);
+      if (done.error) continue;
+      ended += 1;
+      const title = done.title || 'your item';
+      await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_expired', icon: '⏰', title: `Your hold on ${title} has ended`, body: 'It wasn’t settled within a week, so the seller can sell it to someone else. Nothing was charged.' });
+      await tellAbout(offer, offer.seller_id, { type: 'listing_offer_expired', icon: '⏰', title: `${title} ${done.back ? 'is back on sale' : 'isn’t held any more'}`, body: `It wasn’t settled with ${await getUserName(offer.buyer_id)} within a week. If they have it after all, mark it sold.` });
+    } catch (err) {
+      logger.warn('An accepted offer was not ended', { offerId: offer.id, error: err.message });
+    }
+  }
+  return ended;
+}
+
+async function followUpAccepted(now = Date.now()) {
+  // Accepted before a yes had an end: their week begins now.
+  for (const offer of await holdingOffers((query) => query.is('accepted_until', null))) {
+    const { error } = await supabaseAdmin.from('ListingOffer').update({ accepted_until: new Date(now + HOLD_MS).toISOString() }).eq('id', offer.id).eq('status', 'accepted').is('accepted_until', null);
+    if (error) logger.warn('An accepted offer got no end', { offerId: offer.id, error: error.message });
+  }
+  return { asked: await askIfSettled(now), ended: await endUnsettled(now) };
+}
+
+/** Every 15 minutes (jobs/expireOffers.js): open offers past their time, then accepted ones. */
+async function expireStaleOffers() {
+  const { expiredCount } = await expireOpenOffers();
+  const followed = await followUpAccepted();
+  if (followed.asked || followed.ended) logger.info('Accepted listing offers followed up', followed);
+  return { expiredCount, ...followed };
+}
+
 // ─── Exports ─────────────────────────────────────────────────
 
 module.exports = {
@@ -1123,6 +1326,8 @@ module.exports = {
   createOffer,
   counterOffer,
   acceptOffer,
+  takeListingBack,
+  reviewOffer,
   declineOffer,
   withdrawOffer,
   completeTransaction,

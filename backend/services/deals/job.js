@@ -16,7 +16,8 @@ const words = require('./words');
 const work = require('./work');
 const scope = require('./scope');
 const rows = require('./rows');
-const { dealsOnOrThrow } = require('./switches');
+const board = require('./items/board');
+const { dealsOnOrThrow, itemDealsOnOrThrow } = require('./switches');
 
 const BATCH = 50;
 const LEASE_MS = 15 * 60 * 1000;
@@ -151,14 +152,17 @@ async function runDeals({ now = Date.now() } = {}) {
 async function runBatch(due, { now, done, people }) {
   for (const row of due) {
     try {
-      if (!people.has(row.user_id)) {
+      // Gigs and items each have their own switch: one that is off stops only its own.
+      const item = board.isItemRole(row);
+      const key = `${row.user_id}:${item}`;
+      if (!people.has(key)) {
         const { data: person, error } = await supabaseAdmin.from('User').select('id, role').eq('id', row.user_id).maybeSingle();
         if (error || !person) throw new Error('Owner read failed');
-        people.set(row.user_id, await dealsOnOrThrow(person));
+        people.set(key, await (item ? itemDealsOnOrThrow(person) : dealsOnOrThrow(person)));
       }
-      if (!people.get(row.user_id)) { await store.suspendAll(row.user_id); done.suspended += 1; continue; }
+      if (!people.get(key)) { await store.suspendAll(row.user_id, item ? board.ROLES : ['poster', 'helper']); done.suspended += 1; continue; }
       if (await pauses.isPaused(row.user_id)) { await store.suspendAll(row.user_id); done.suspended += 1; continue; }
-      const what = Date.parse(row.ends_at) <= now && row.config.role === 'helper' ? await finish(row, 'ended') : row.config.role === 'helper' ? await runHelper(row, now) : await runPoster(row, now);
+      const what = item ? await board.run(row, now, { moveOn, stillOn, runRecord }) : Date.parse(row.ends_at) <= now && row.config.role === 'helper' ? await finish(row, 'ended') : row.config.role === 'helper' ? await runHelper(row, now) : await runPoster(row, now);
       if (what === 'suspended') done.suspended += 1;
       if (what === 'told') done.told += 1;
       if (what === 'finished') done.finished += 1;

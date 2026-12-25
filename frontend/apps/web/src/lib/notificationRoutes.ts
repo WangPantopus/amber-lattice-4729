@@ -105,6 +105,10 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
     return `/app/mailbox/home/${letterMatch[1].toLowerCase()}`;
   }
 
+  // An offer for discussion on a task, for its two people (docs/product/deal-agent/05-negotiation-contract.md, section 12).
+  const talkMatch = path.match(/^\/gigs\/([^/?#]+)\/talks\/([^/?#]+)\/?$/i);
+  if (talkMatch && uuid.test(talkMatch[1]) && uuid.test(talkMatch[2])) return `/app/gigs/${talkMatch[1].toLowerCase()}/talks/${talkMatch[2].toLowerCase()}`;
+
   // An order's own page for whoever placed it, and the business's queue at that order for its team (Wave D).
   const orderMatch = path.match(/^\/order\/([^/?#]+)/i);
   if (orderMatch && uuid.test(orderMatch[1])) return `/app/orders/${orderMatch[1].toLowerCase()}`;

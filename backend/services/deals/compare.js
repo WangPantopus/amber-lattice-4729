@@ -106,6 +106,15 @@ function counterLine(bid) {
   return `${firstName(bid)} said ${bid.counter_status === 'accepted' ? 'yes' : 'no'} to ${words.dollars(Number(bid.counter_amount) * 100)}.`;
 }
 
+/** What "Suggest a change" opens with: the bid as an offer to change (a point it leaves open is asked for), and what a question could ask instead. */
+function proposeFrom(gig, bid) {
+  // Read late: the discussion's own files read this one.
+  const packet = require('./talk/packet');
+  const view = require('./talk/view');
+  const offer = packet.fromBid(gig, bid);
+  return { label: 'Suggest a change', form: view.formFor(gig, offer, 'poster'), can_ask: view.askable(gig, offer) };
+}
+
 function bidView(gig, bid, { zone, now, hired, canCounter, paying = null, talk = null, canTalk = false }) {
   const total = words.dollars(totalOf(bid));
   const why = whyNot(gig, bid, now, paying);
@@ -135,7 +144,7 @@ function bidView(gig, bid, { zone, now, hired, canCounter, paying = null, talk =
     counter_line: counterLine(bid),
     // A counter that waits, also on a bid that ran out or a task that changed meanwhile: today's `counter/withdraw`.
     // Offers for discussion (services/deals/talk): the one there is, or a way to begin one, shown in place of `counter`.
-    talk, propose: canTalk && !talk && bid.status === 'pending' && !(Date.parse(bid.expires_at) <= now.toMillis()) && gig.status === 'open' ? { label: 'Suggest a change' } : null,
+    talk, propose: canTalk && !talk && !paying && bid.status === 'pending' && !(Date.parse(bid.expires_at) <= now.toMillis()) && gig.status === 'open' ? proposeFrom(gig, bid) : null,
     take_back: bid.status === 'countered' ? { label: `Take back ${words.dollars(Number(bid.counter_amount) * 100)}` } : null,
   };
 }
@@ -268,7 +277,7 @@ async function page(gig, { terms = null, deal = null, discussing = false, now: a
   // Once they have begun to book someone, the choice is made.
   const found = terms && !paying ? pick(gig, bids, terms, { now: at.getTime(), out }) : null;
   const talks = require('./talk/talks');
-  const [talking, reach] = await Promise.all([talks.forCompare(gig, bids, at), discussing ? talks.reachable(gig, [...new Set(bids.map((bid) => bid.user_id))]) : new Set()]);
+  const [talking, reach] = await Promise.all([talks.forCompare(gig, bids, at, { on: discussing }), discussing ? talks.reachable(gig, [...new Set(bids.map((bid) => bid.user_id))]) : new Set()]);
   const { from } = words.taskTimes(gig, zone);
   // Whichever closes first: the oldest waiting bid, or the time the poster chose.
   const closes = [...bids.filter((bid) => LIVE.includes(bid.status)).map((bid) => Date.parse(bid.expires_at)), Date.parse(terms?.until)].filter((ms) => ms > at.getTime());

@@ -187,12 +187,15 @@ function differences(gig, before, after, { reader, poster = 'The poster', now })
   if (yours.length) out.push(`${reader === 'poster' ? 'You have' : `${poster} has`} ${nouns(yours)}`);
   if (leaves.length) out.push(`Leaves out ${words.listed(scope.withoutImplied(leaves).map((item) => (item.kind === 'supply' ? scope.bare(item.bring) : item.noun)))}`);
   if (!sameTime(before, after)) {
-    const said = (terms) => terms.window && timeWords(terms, now);
+    // On the same day only the hours moved, and the day stands with the offer.
+    const hours = ({ window }) => words.range(words.at(window.start, window.zone), words.at(window.end, window.zone));
+    const sameDay = after.window && before.window && words.at(after.window.start, after.window.zone).hasSame(words.at(before.window.start, after.window.zone), 'day');
+    const said = (terms) => (sameDay ? hours(terms) : timeWords(terms, now));
     out.push(after.window ? (before.window ? `${said(after)} instead of ${said(before)}` : said(after)) : 'No set time');
   } else if (before.duration_minutes !== after.duration_minutes && after.duration_minutes) out.push(words.capital(words.minutesText(after.duration_minutes)));
   if (extrasKey(before) !== extrasKey(after)) {
     const listed = extraRows(gig, after);
-    out.push(listed.length ? `Extras: ${words.listed(listed.map((item) => `${words.lower(item.label)} ${item.value}`))}` : 'No extras');
+    out.push(listed.length ? `Extras: ${words.listed(listed.map((item) => `${words.lower(item.label)} for ${item.value}`))}` : 'No extras');
   }
   return out;
 }

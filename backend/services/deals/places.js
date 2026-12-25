@@ -5,7 +5,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { haversineMiles } = require('../../utils/geo');
 const parsePostGISPoint = require('../../utils/parsePostGISPoint');
-const { coordinates, timezoneFromCoordinates } = require('../../utils/timezone');
+const { coordinates, timezoneFromCoordinates, validTimezone } = require('../../utils/timezone');
 const { resolveGigPrecision, applyLocationPrecision } = require('../../utils/locationPrivacy');
 
 /** The person's home as the poster's bid list measures it: { id, latitude, longitude, zone }, or null. Throws when unread. */
@@ -32,7 +32,8 @@ function shownPoint(gig) {
 }
 const gigZone = (gig, fallback = null) => {
   const point = parsePostGISPoint(gig.exact_location) || parsePostGISPoint(gig.approx_location);
-  return timezoneFromCoordinates(point?.latitude, point?.longitude, fallback || 'America/Los_Angeles');
+  // `draft_zone`: a task that isn't posted yet and has no place, by the clock of the device it is written on.
+  return timezoneFromCoordinates(point?.latitude, point?.longitude, fallback || validTimezone(gig.draft_zone) || 'America/Los_Angeles');
 };
 const milesBetween = (a, b) => (a && b ? haversineMiles(a.latitude, a.longitude, b.latitude, b.longitude) : null);
 /** Whole miles, never under one, as on a bid. */

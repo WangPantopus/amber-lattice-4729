@@ -55,6 +55,7 @@ const { isIdentityFirewallEnabled, isPersonaEnabled, isPersonaBroadcastEnabled }
 const hubRoutes = require('./routes/hub');                     // Hub (Mission Control)
 const locationRoutes = require('./routes/location');           // Viewing Location
 const listingRoutes = require('./routes/listings');             // Marketplace Listings
+const listingItemRoutes = require('./routes/listingItems');     // Item facts, handoff and offer terms (switch deal_items)
 const listingOfferRoutes = require('./routes/listingOffers');   // Listing Offers
 const listingTradeRoutes = require('./routes/listingTrades');   // Listing Trades
 const businessDiscoveryRoutes = require('./routes/businessDiscovery'); // Neighbor trust + discovery
@@ -643,6 +644,7 @@ if (isPersonaBroadcastEnabled()) {
 app.use('/api/professional', professionalRoutes);  // Professional mode
 app.use('/api/hub', hubRoutes);                        // Hub (Mission Control)
 app.use('/api/location', locationRoutes);              // Viewing Location
+app.use('/api/listings', listingItemRoutes);            // Item facts, handoff and offer terms, before /:id
 app.use('/api/listings', listingRoutes);                // Marketplace Listings
 app.use('/api/listings', listingOfferRoutes);           // Listing Offers
 app.use('/api/listings', listingTradeRoutes);           // Listing Trades (nested under listings)
