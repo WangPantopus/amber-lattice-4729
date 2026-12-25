@@ -296,6 +296,8 @@ struct MomentsProfilePage: View {
                 onBack: back
             )
             .toolbar(.hidden, for: .navigationBar)
+            // The viewer closes by itself for a link (`MomentsViewerMakesWay`).
+            .environment(\.closesChatSheet) {}
         }
     }
 }

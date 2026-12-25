@@ -627,6 +627,7 @@ private struct TodayStoryLinkOpener: ViewModifier {
     /// The link being waited for, so one wait runs per link.
     @State private var waiting: TodayStoryLinkRequest?
     @Environment(\.appSceneID) private var sceneID
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     private static let longestWait: Duration = .seconds(4)
 
@@ -637,8 +638,10 @@ private struct TodayStoryLinkOpener: ViewModifier {
             .onChange(of: aroundYou.page?.magazine != nil) { _, _ in take() }
             .navigationDestination(item: $pushed) { request in
                 LinkedStoryReader(key: request.key) { pushed = nil }
+                    .environment(\.storyFromChat, request.fromChat)
                     .toolbar(.hidden, for: .navigationBar)
             }
+            .onChange(of: pushed) { _, now in if now == nil { rootTabs?.leftChatCard(in: .today) } }
     }
 
     /// The link for this window's Today: with two windows, the one in use opens it.
@@ -648,14 +651,16 @@ private struct TodayStoryLinkOpener: ViewModifier {
 
     private func take() {
         guard let request else { return }
-        if aroundYou.available, aroundYou.page?.magazine != nil {
+        // A chat's story opens on its own at every width: its Back is the chat's.
+        if !request.fromChat, aroundYou.available, aroundYou.page?.magazine != nil {
             links.taken(request)
+            pushed = nil
             half = .around
             aroundYou.magazine.openFromLink(request)
             return
         }
         // Still finding the place, or reading its Around you: wait for it, a moment at most.
-        guard resolved, !hasPlace || aroundYou.page != nil else {
+        guard resolved, request.fromChat || !hasPlace || aroundYou.page != nil else {
             waitAtMost(for: request)
             return
         }

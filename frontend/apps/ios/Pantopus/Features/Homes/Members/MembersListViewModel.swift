@@ -303,6 +303,11 @@ public final class MembersListViewModel: ListOfRowsDataSource {
         applyState()
     }
 
+    /// Whether this member is the person signed in.
+    func isSignedInPerson(_ userId: String) -> Bool {
+        currentUserId != nil && userId == currentUserId
+    }
+
     /// Opens a fresh reviewed command for another member or self leave.
     /// No membership write occurs until that protected review is confirmed.
     public func remove(userId: String) async {
@@ -704,7 +709,7 @@ public final class MembersListViewModel: ListOfRowsDataSource {
     ///    command enforce current permission, target membership and
     ///    ownership/transfer restrictions.
     public func actionTarget(for occ: OccupantDTO, name: String) -> MemberActionTarget {
-        let isSelf = currentUserId != nil && occ.userId == currentUserId
+        let isSelf = isSignedInPerson(occ.userId)
         let assignable = canManageMembers
             ? HomeRoleAssignment.assignableRoles(
                 actorRole: access?.roleBase,
