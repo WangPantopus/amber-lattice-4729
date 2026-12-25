@@ -22,6 +22,7 @@ const places = require('./places');
 const compare = require('./compare');
 const work = require('./work');
 const gigEligibility = require('../gigEligibility');
+const talks = () => require('./talk/talks');
 
 const CARD = 'deal_save';
 const CARD_MS = 30 * 60 * 1000;
@@ -42,12 +43,13 @@ async function gigFor(userId, gigId) {
 
 /** Terms read again for the person: what the sheet shows, with every default filled in. */
 async function understood(user, { role, subject, given }, now) {
+  const negotiation = await talks().talkOn(user);
   if (role === 'poster') {
     const gig = await gigFor(user.id, subject?.id);
-    return { ...terms.forPoster(gig, given, now), gig };
+    return { ...terms.forPoster(gig, given, now, { negotiation }), gig };
   }
   const [home, adult] = await Promise.all([places.homeOf(user.id), gigEligibility.adultRefusal(user.id, 'take tasks')]);
-  return { ...terms.forHelper(home, given, now, { adult }), home };
+  return { ...terms.forHelper(home, given, now, { adult, negotiation }), home };
 }
 
 // The database keeps an object's fields in its own order, so a window is compared by what it says.
@@ -62,6 +64,14 @@ async function roomFor(userId, wanted) {
   if (rows.length >= store.LIMIT) throw new DealError(409, 'DEAL_LIMIT', `Pantopus can handle ${store.LIMIT} at a time. Stop one first.`);
 }
 
+/** Two people who manage one business's task: only one instruction speaks for it, or the helper would hear two voices. */
+async function oneVoice(userId, wanted) {
+  if (wanted.role !== 'poster' || wanted.level !== 'negotiate') return;
+  const { data, error } = await supabaseAdmin.from('AgentRule').select('id').eq('kind', store.KIND).eq('enabled', true).eq('config->>gig_id', wanted.gig_id).eq('config->>level', 'negotiate').neq('user_id', userId).gt('ends_at', new Date().toISOString()).limit(1);
+  if (error) throw new Error(`Instructions read failed: ${error.message}`);
+  if (data?.length) throw new DealError(409, 'DEAL_SPOKEN_FOR', 'Someone else on your team already lets Pantopus negotiate this one.');
+}
+
 /** POST /api/ai/deals/preview */
 async function preview(user, { role, subject = null, terms: raw = {}, rule_id: ruleId = null, revision = null }, now = new Date()) {
   const { value: given, error } = (role === 'poster' ? terms.posterSchema : terms.helperSchema).validate(raw || {}, { abortEarly: true, stripUnknown: true });
@@ -74,6 +84,7 @@ async function preview(user, { role, subject = null, terms: raw = {}, rule_id: r
   } else if (role === 'poster') row = await store.forGig(user.id, subject?.id);
   const read = await understood(user, { role, subject: role === 'poster' ? { id: row?.config.gig_id || subject?.id } : null, given }, now);
   if (!row) await roomFor(user.id, read.terms);
+  await oneVoice(user.id, read.terms);
   const next = row ? row.revision + 1 : 1;
   const expiresAt = new Date(now.getTime() + CARD_MS).toISOString();
   const cardId = read.problems.length ? null : await storeCard(user.id, {
@@ -83,7 +94,15 @@ async function preview(user, { role, subject = null, terms: raw = {}, rule_id: r
   return {
     card_id: cardId, expires_at: cardId ? expiresAt : null, rule_id: row?.id || null, revision: next, title: read.title,
     terms: read.terms, summary: read.summary, allowed: read.allowed, never: read.never, others_see: read.others_see, ends_line: read.ends_line, problems: read.problems,
+    levels: read.levels, ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(read.gig ? { typical: await typicalFor(read.gig) } : {}),
   };
+}
+
+/** The labeled price a poster can aim from, or null: "Typical for about an hour: $40 to $70. Our estimate, for the work alone." */
+async function typicalFor(gig) {
+  if (!(Number(gig.estimated_duration) > 0)) return null;
+  const typical = await compare.typicalPrice(gig);
+  return typical && { low_cents: typical.low_cents, high_cents: typical.high_cents, line: typical.line };
 }
 
 async function storeCard(userId, { title, expiresAt, deal }) {
@@ -124,6 +143,9 @@ async function confirm(user, card, now = new Date()) {
   const again = await understood(user, { role: deal.terms.role, subject: { id: deal.terms.gig_id }, given: deal.terms }, now);
   if (again.problems.length) throw new DealError(409, 'TERMS_CHANGED', again.problems[0].line);
   if (!deal.rule_id) await roomFor(user.id, deal.terms);
+  await oneVoice(user.id, deal.terms);
+  // Reviewed for the task as it was: one that asks for something else since is read again.
+  if (deal.terms.task_key && deal.terms.task_key !== compare.taskKey(again.gig)) throw new DealError(409, 'TERMS_CHANGED', 'The task changed. Read the instructions once more.');
   const fields = {
     summary: deal.summary, config: { ...deal.terms, card_id: cardId }, home_id: deal.home_id, enabled: true, paused_reason: null, ends_at: deal.ends_at, next_run_at: nextRun(now), updated_at: now.toISOString(),
   };
@@ -218,15 +240,17 @@ async function page(user, id, at = new Date()) {
   }
   const said = helper ? terms.helperWords(config, now) : gig ? terms.posterWords(gig, config, now) : null;
   const count = found ? found.fits.length : 0;
+  const discussed = await require('./talk/brief').forDeal(user, row, { gig, at, live: row.enabled && !paused });
+  const negotiating = config.level === 'negotiate';
   return {
-    id: row.id, role: config.role, state: view.state === 'paused' ? 'paused' : store.stateOf(row), revision: row.revision,
-    title: view.title, status_line: helper ? STATUS[store.stateOf(row)] : { on: 'COMPARING BIDS', paused: 'PAUSED', over: 'ENDED' }[store.stateOf(row)],
+    id: row.id, role: config.role, level: config.level, talks: discussed.talks, would_offer: discussed.would, state: view.state === 'paused' ? 'paused' : store.stateOf(row), revision: row.revision,
+    title: view.title, status_line: helper ? STATUS[store.stateOf(row)] : { on: negotiating ? 'NEGOTIATING FOR YOU' : 'COMPARING BIDS', paused: 'PAUSED', over: 'ENDED' }[store.stateOf(row)],
     line: view.line, sentence: said ? said.sentence : view.detail.sentence,
     rows: [
-      ...(said ? said.summary.filter((item) => (helper ? item.label === 'Minimum net rate' : ['Total limit, with fees', 'Must include'].includes(item.label))) : []),
+      ...(said ? said.summary.filter((item) => (helper ? ['Minimum net rate', 'Aim for'].includes(item.label) : ['Total limit, with fees', 'Must include', 'Aim for', 'Last offer'].includes(item.label))) : []),
       { label: helper ? 'Search ends' : 'Compare until', value: helper ? until.toFormat('ccc, LLL d') : `${words.shortDay(until, now)} · ${words.hour(until)}` },
     ],
-    promise: helper ? 'You choose which bids to send.' : 'You pick and pay.',
+    promise: helper ? (negotiating ? 'You send every bid yourself.' : 'You choose which bids to send.') : 'You pick and pay.',
     matches: found ? [...found.fits, ...found.ask].map((item) => work.matchView(item, config, now)) : [],
     matches_line: found && count ? `${words.numberWord(count)} ${words.plural(count, 'job fits', 'jobs fit')}` : null,
     // Under the list, whether or not something fits yet.
@@ -246,10 +270,11 @@ async function page(user, id, at = new Date()) {
  */
 async function forTask(user, gigId) {
   const row = await dealsOn(user) ? await store.forGig(user.id, gigId) : null;
-  if (!row) return { terms: null, deal: null };
+  const discussing = await talks().talkOn(user);
+  if (!row) return { terms: null, deal: null, discussing };
   const ended = Date.parse(row.ends_at) <= Date.now();
   const runs = row.enabled && !ended && !(await pauses.isPaused(user.id));
-  return { terms: runs ? row.config : null, deal: { id: row.id, state: runs ? 'on' : store.isOver(row) || ended ? 'over' : 'paused', revision: row.revision } };
+  return { discussing, terms: runs ? row.config : null, deal: { id: row.id, state: runs ? 'on' : store.isOver(row) || ended ? 'over' : 'paused', revision: row.revision } };
 }
 
 module.exports = { preview, cardOf, confirm, change, end, remove, page, forTask, ruleView, DAY_MS };

@@ -2,7 +2,7 @@
 
 /**
  * The terms of a deal: what a person may ask for, checked and completed, and how they are said back
- * (docs/product/deal-agent/02-pilot-contract.md, sections 8 and 9). Pure but for reading the task and the home. A problem names its field; nothing
+ * (docs/product/deal-agent/02-pilot-contract.md, sections 8 and 9, and 05-negotiation-contract.md, section 7). Pure but for reading the task and the home. A problem names its field; nothing
  * is guessed for the person except the defaults the screen shows them.
  */
 
@@ -24,8 +24,18 @@ const HELPER_DAYS_MOST = 60;
 const HHMM = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const MONEY = Joi.number().integer().min(100).max(99999999);
 
+const LEVELS = ['assist', 'negotiate'];
+const QUESTIONS = ['scope', 'supplies', 'time', 'duration'];
 const posterSchema = Joi.object({
-  level: Joi.string().valid('assist').default('assist'),
+  level: Joi.string().valid(...LEVELS).default('assist'),
+  // What it may offer: the first offer, the last one, and what some more is worth. Under "Assist me" they only shape a suggestion.
+  target_cents: MONEY.allow(null).default(null),
+  last_cents: MONEY.allow(null).default(null),
+  trades: Joi.array().max(6).items(Joi.alternatives(
+    Joi.object({ kind: Joi.string().valid('include').required(), key: Joi.string().max(40).required(), up_to_cents: MONEY.required() }),
+    Joi.object({ kind: Joi.string().valid('supply').required(), key: Joi.string().max(40).required() }),
+  )).unique('key').default([]),
+  questions: Joi.array().items(Joi.string().valid(...QUESTIONS)).unique().default(QUESTIONS),
   limit_cents: MONEY.allow(null).default(null),
   must: Joi.array().items(Joi.string().max(40)).max(6).unique().allow(null).default(null),
   until: Joi.date().iso().allow(null).default(null),
@@ -33,7 +43,13 @@ const posterSchema = Joi.object({
   priority: Joi.string().valid(...compare.PRIORITIES).default('best_value'),
 });
 const helperSchema = Joi.object({
-  level: Joi.string().valid('assist').default('assist'),
+  level: Joi.string().valid(...LEVELS).default('assist'),
+  target_cents_per_hour: MONEY.max(100000).allow(null).default(null),
+  last_cents_per_hour: MONEY.max(100000).allow(null).default(null),
+  covers: Joi.array().items(Joi.string().max(40)).max(60).unique().default([]),
+  other_minutes: Joi.number().integer().min(0).max(480).default(0),
+  start_talks: Joi.boolean().default(true),
+  per_day: Joi.number().integer().min(1).max(5).default(3),
   categories: Joi.array().items(Joi.string().max(100)).max(8).unique().default([]),
   radius_miles: Joi.number().integer().min(1).max(50).default(8),
   windows: Joi.array().max(7).items(Joi.object({
@@ -108,7 +124,7 @@ function clockProblem(windows, zone, now, until) {
 /**
  * The poster's terms for one task: { terms, problems, summary, … }. The task's own times win over the goal's.
  */
-function forPoster(gig, given, now) {
+function forPoster(gig, given, now, { negotiation = false } = {}) {
   const zone = places.gigZone(gig);
   const local = words.at(now, zone);
   const problems = [];
@@ -124,8 +140,44 @@ function forPoster(gig, given, now) {
   if (until.toMillis() <= local.toMillis()) problems.push({ field: 'until', line: 'That time has passed. Choose a later one.' });
   else if (from && until > from) problems.push({ field: 'until', line: `The task starts ${words.shortWhen(from, local)}. Choose an earlier time.` });
   else if (Number.isFinite(deadline) && until.toMillis() > deadline) problems.push({ field: 'until', line: `The task closes ${words.shortWhen(words.at(deadline, zone), local)}. Choose an earlier time.` });
-  const terms = { role: 'poster', gig_id: gig.id, level: 'assist', limit_cents: given.limit_cents, must, must_all: must.length === keys.length, until: until.toUTC().toISO(), priority: given.priority, zone };
-  return { terms, problems, title: gig.title, ends: until, local, ...posterWords(gig, terms, local) };
+  const levels = posterLevels(gig, negotiation);
+  // Only what the task still asks for can be traded.
+  const trades = (given.trades || []).filter((trade) => asked.some((item) => item.key === trade.key && (trade.kind === 'supply' ? item.kind === 'supply' : !must.includes(item.key))));
+  const terms = {
+    role: 'poster', gig_id: gig.id, level: given.level, limit_cents: given.limit_cents, must, must_all: must.length === keys.length, until: until.toUTC().toISO(), priority: given.priority, zone,
+    target_cents: given.target_cents ?? null, last_cents: given.last_cents ?? null, trades, questions: QUESTIONS.filter((kind) => (given.questions || QUESTIONS).includes(kind)),
+    // What it was reviewed for: a task that asks for something else needs a new look.
+    ...(given.level === 'negotiate' ? { scope_version: gig.scope_version ?? 1, task_key: compare.taskKey(gig) } : {}),
+  };
+  problems.push(...(given.level === 'negotiate' && !levels[1].offered && levels[1].why ? [{ field: 'level', line: levels[1].why }] : []), ...posterPriceProblems(terms));
+  return { terms, problems, levels, title: gig.title, ends: until, local, ...posterWords(gig, terms, local) };
+}
+
+/** The two ways to be helped, for the sheet. `offered: false` with `why` null: this app shouldn't show it at all. */
+function posterLevels(gig, negotiation) {
+  const fixed = ['set_price', 'need_now'].includes(gigPriceRules.priceStyle(gig));
+  return [
+    { id: 'assist', title: 'Assist me', line: 'Compare bids and draft replies.', offered: true, why: null },
+    { id: 'negotiate', title: 'Negotiate for me', line: 'Ask about supplies and send proposals. You approve the hire.', offered: negotiation && !fixed, why: !negotiation ? 'This isn’t available right now.' : fixed ? 'This task has a set price, so there’s nothing to negotiate.' : null },
+  ];
+}
+const helperLevels = (negotiation) => [
+  { id: 'assist', title: 'Find jobs for me', line: 'I’ll find matches. You choose which bids to send.', offered: true, why: null },
+  { id: 'negotiate', title: 'Negotiate for me', line: 'Suggest terms for jobs that fit and answer offers. You send every bid.', offered: negotiation, why: negotiation ? null : 'This isn’t available right now.' },
+];
+
+/** The numbers of an instruction have to fit each other, so that nothing it may offer can ever pass the limit. */
+function posterPriceProblems(terms) {
+  const { level, limit_cents: limit, target_cents: target, last_cents: last, trades } = terms;
+  const extra = trades.filter((trade) => trade.kind === 'include').reduce((sum, trade) => sum + trade.up_to_cents, 0);
+  const out = [];
+  if (level === 'negotiate' && !target) out.push({ field: 'target_cents', line: 'Say what to aim for. That’s the first offer I’d make.' });
+  if (last && !target && level !== 'negotiate') out.push({ field: 'target_cents', line: 'Say what to aim for first.' });
+  if (target && limit && target > limit) out.push({ field: 'target_cents', line: `That’s over your ${words.dollars(limit)} limit.` });
+  else if (last && target && last < target) out.push({ field: 'last_cents', line: 'Your last offer can’t be less than what you aim for.' });
+  else if (last && limit && last > limit) out.push({ field: 'last_cents', line: `That’s over your ${words.dollars(limit)} limit.` });
+  else if (extra && limit && (last || target || 0) + extra > limit) out.push({ field: 'trades', line: `With everything extra that could pass your ${words.dollars(limit)} limit. Lower one of them.` });
+  return out;
 }
 
 /** "Rake and bags + haul-away + disposal"; more than three are counted. */
@@ -145,17 +197,37 @@ function posterWords(gig, terms, now) {
       ...(scope.asked(gig).length ? [{ label: 'Must include', value: mustText(asked) }] : []),
       { label: 'Compare until', value: `${words.shortDay(until, now)} · ${words.hour(until)}` },
       { label: 'What matters most', value: PRIORITY_WORDS[terms.priority] },
+      ...(terms.level === 'negotiate' ? negotiationRows(gig, terms) : []),
     ],
-    allowed: ['Compare bids', 'Draft replies for you to send'],
-    never: ['Hire or pay anyone', 'Write to anyone'],
-    others_see: 'Helpers see the task and the time window.',
+    ...(terms.level === 'negotiate' ? {
+      allowed: ['Compare bids', `Make each helper up to two offers for discussion, starting at ${terms.target_cents ? words.dollars(terms.target_cents) : 'what you aim for'}`, ...(terms.questions?.length ? [`Ask helpers about ${questionWords(terms.questions)}`] : []), 'Say yes to terms inside your limit, for discussion'],
+      never: ['Hire or pay anyone', 'Share your limit or your address', 'Write anything but these offers and questions'],
+      others_see: 'Helpers see the task, the time window and any offer I send, marked as from Pantopus for you. Nobody sees your limit or your last offer before it’s made.',
+      sentence: 'Pantopus compares the bids and negotiates for you, inside your limit.',
+    } : {
+      allowed: ['Compare bids', 'Draft replies for you to send'], never: ['Hire or pay anyone', 'Write to anyone'],
+      others_see: 'Helpers see the task and the time window.', sentence: 'Pantopus compares the bids on this task for you.',
+    }),
     ends_line: `Ends ${words.shortWhen(until, now)}.`,
-    sentence: 'Pantopus compares the bids on this task for you.',
   };
 }
 
+const QUESTION_WORDS = { scope: 'what’s included', supplies: 'supplies', time: 'the time', duration: 'how long it takes' };
+const questionWords = (kinds) => words.listed(kinds.map((kind) => QUESTION_WORDS[kind]));
+function negotiationRows(gig, terms) {
+  const rows = new Map(scope.asked(gig).map((item) => [item.key, item]));
+  const of = (kind) => (terms.trades || []).filter((trade) => trade.kind === kind && rows.has(trade.key));
+  return [
+    { label: 'Aim for', value: terms.target_cents ? words.dollars(terms.target_cents) : 'Not said' },
+    { label: 'Last offer', value: terms.last_cents ? words.dollars(terms.last_cents) : 'None' },
+    ...of('include').map((trade) => ({ label: `More for ${rows.get(trade.key).noun}`, value: `up to ${words.dollars(trade.up_to_cents)}` })),
+    ...(of('supply').length ? [{ label: 'I can provide', value: words.capital(words.listed(of('supply').map((trade) => rows.get(trade.key).bring))) }] : []),
+    { label: 'I may ask about', value: terms.questions?.length ? words.capital(questionWords(terms.questions)) : 'Nothing' },
+  ];
+}
+
 /** The helper's search: from their home, in its zone. */
-function forHelper(home, given, now, { adult = null } = {}) {
+function forHelper(home, given, now, { adult = null, negotiation = false } = {}) {
   const problems = [];
   // Asked once, the way a first bid asks; a search for someone who can't take a task would only ever find nothing.
   if (adult) problems.push({ field: null, code: adult.body.code, line: adult.body.error });
@@ -176,9 +248,25 @@ function forHelper(home, given, now, { adult = null } = {}) {
     if (line) problems.push({ field: 'windows', line });
   }
   const { min_net_cents_per_hour: rate, radius_miles: radius, trip_minutes: trip, cents_per_mile: perMile, buffer_minutes: buffer } = given;
-  const terms = { role: 'helper', level: 'assist', categories, radius_miles: radius, windows, min_net_cents_per_hour: rate, trip_minutes: trip, cents_per_mile: perMile, buffer_minutes: buffer, until: until.toUTC().toISO(), zone };
-  return { terms, problems, title: helperTitle(terms), ends: until, local, ...helperWords(terms, local) };
+  const options = coversOptions(categories);
+  const known = new Set(options.flatMap((group) => group.items.map((item) => item.key)));
+  const covers = (given.covers || []).filter((key) => known.has(key));
+  const { level, target_cents_per_hour: target, last_cents_per_hour: last } = given;
+  if (level === 'negotiate') {
+    if (!negotiation) problems.push({ field: 'level', line: 'This isn’t available right now.' });
+    if (!target) problems.push({ field: 'target_cents_per_hour', line: 'Say what to aim for by the hour. That’s the first offer I’d make.' });
+    if (known.size && !covers.length) problems.push({ field: 'covers', line: 'Say what you can do and bring. I never promise anything else.' });
+  }
+  if (target && rate && target < rate) problems.push({ field: 'target_cents_per_hour', line: `That’s under your ${words.dollars(rate)} minimum.` });
+  else if (last && target && last > target) problems.push({ field: 'last_cents_per_hour', line: 'Your last offer can’t be more than what you aim for.' });
+  else if (last && rate && last < rate) problems.push({ field: 'last_cents_per_hour', line: `That’s under your ${words.dollars(rate)} minimum.` });
+  const more = { target_cents_per_hour: target ?? null, last_cents_per_hour: last ?? null, covers, other_minutes: given.other_minutes ?? 0, start_talks: given.start_talks ?? true, per_day: given.per_day ?? 3 };
+  const terms = { role: 'helper', level, ...more, categories, radius_miles: radius, windows, min_net_cents_per_hour: rate, trip_minutes: trip, cents_per_mile: perMile, buffer_minutes: buffer, until: until.toUTC().toISO(), zone };
+  return { terms, problems, levels: helperLevels(negotiation), covers_options: options, title: helperTitle(terms), ends: until, local, ...helperWords(terms, local) };
 }
+
+/** What a helper can say they do and bring, for the kinds of work they chose: [{ category, items: [{ key, label }] }]. */
+const coversOptions = (categories) => categories.map((category) => ({ category, items: scope.catalogue(category).items.map(({ key, label, kind }) => ({ key, label, kind })) })).filter((group) => group.items.length);
 
 function helperWords(terms, now) {
   const until = words.at(terms.until, terms.zone);
@@ -194,11 +282,23 @@ function helperWords(terms, now) {
       { label: 'Cost per mile', value: words.dollars(terms.cents_per_mile, { always: true }) },
       { label: 'Time between jobs', value: words.minutesText(terms.buffer_minutes) },
       { label: 'Stop looking', value: words.shortDay(until, now) },
+      ...(terms.level === 'negotiate' ? [
+        { label: 'Aim for', value: terms.target_cents_per_hour ? `${words.dollars(terms.target_cents_per_hour)} / hour` : 'Not said' },
+        { label: 'Last offer', value: terms.last_cents_per_hour ? `${words.dollars(terms.last_cents_per_hour)} / hour` : 'None' },
+        { label: 'What you do and bring', value: `${words.numberWord(terms.covers.length)} ${words.plural(terms.covers.length, 'thing')}` },
+        { label: 'New discussions a day', value: terms.start_talks ? `Up to ${terms.per_day}` : 'None. I only find jobs.' },
+      ] : []),
     ],
-    allowed: ['Look for open tasks that fit', 'Tell you when something new fits, at most once a day'],
-    never: ['Send a bid', 'Write to anyone'],
-    others_see: 'Nobody sees this search, your minimum or your travel numbers.',
-    ends_line: `I’ll find matches until ${until.toFormat('LLL d')}. You choose which bids to send.`,
+    ...(terms.level === 'negotiate' ? {
+      allowed: ['Look for open tasks that fit', ...(terms.start_talks ? [`Suggest terms on up to ${terms.per_day} of them a day, for discussion`] : []), 'Answer offers there with one more of your own, a yes or a pass'],
+      never: ['Send a bid or take a job', 'Promise work you haven’t said you do', 'Share your minimum, your address or your travel numbers'],
+      others_see: 'The poster sees each offer I send, marked as from Pantopus for you. Nobody sees your minimum, your aim or your travel numbers.',
+      ends_line: `I’ll look and negotiate until ${until.toFormat('LLL d')}. You send every bid yourself.`,
+    } : {
+      allowed: ['Look for open tasks that fit', 'Tell you when something new fits, at most once a day'], never: ['Send a bid', 'Write to anyone'],
+      others_see: 'Nobody sees this search, your minimum or your travel numbers.',
+      ends_line: `I’ll find matches until ${until.toFormat('LLL d')}. You choose which bids to send.`,
+    }),
     sentence: `${words.capital(words.listed(terms.categories.map((name, i) => (i ? name.toLowerCase() : name))))} within ${miles}, ${said.join('; ')}.`,
   };
 }

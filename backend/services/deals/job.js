@@ -67,11 +67,18 @@ async function told(row) {
   return { ids: new Set((data || []).flatMap((run) => run.outcome?.gig_ids || [])), lastAt: data?.[0] ? Date.parse(data[0].closed_at) : 0 };
 }
 
+/** "Negotiate for me": the first offers and questions (services/deals/talk/run.js). A failure there never holds up the rest. */
+async function begin(row, now) {
+  if (row.config.level !== 'negotiate') return;
+  await require('./talk/run').begin(row, now).catch((err) => logger.warn('deals.talks_not_begun', { ruleId: row.id, error: err.message }));
+}
+
 async function runHelper(row, now) {
   const { fits } = await work.matchesFor(row, { now });
   const before = await told(row);
   const fresh = fits.filter((item) => !before.ids.has(item.gig.id));
   const nextMs = Math.min(now + LOOK_MS, Date.parse(row.ends_at));
+  await begin(row, now);
   if (!fresh.length || now - before.lastAt < TELL_EVERY_MS) {
     await moveOn(row, { nextMs, config: { found: fits.length, fresh: Math.min(row.config.fresh || 0, fits.length) || null } }, now);
     return undefined;
@@ -94,6 +101,9 @@ async function runPoster(row, now) {
   const gig = read.gigOf.get(row.config.gig_id);
   const over = rows.overNow(row, gig, now);
   if (over) return finish(row, over, gig?.title);
+  // "Negotiate for me" was said about the task as it was. One that asks for something else since waits for a new look.
+  if (row.config.level === 'negotiate' && (await require('./talk/run').stopIfChanged(row, gig))) return 'suspended';
+  await begin(row, now);
   const ends = Date.parse(row.ends_at);
   const remindAt = ends - BEFORE_END_MS;
   if (now < remindAt) {
@@ -147,6 +157,7 @@ async function runBatch(due, { now, done, people }) {
       if (!people.get(row.user_id)) { await store.suspendAll(row.user_id); done.suspended += 1; continue; }
       if (await pauses.isPaused(row.user_id)) { await store.suspendAll(row.user_id); done.suspended += 1; continue; }
       const what = Date.parse(row.ends_at) <= now && row.config.role === 'helper' ? await finish(row, 'ended') : row.config.role === 'helper' ? await runHelper(row, now) : await runPoster(row, now);
+      if (what === 'suspended') done.suspended += 1;
       if (what === 'told') done.told += 1;
       if (what === 'finished') done.finished += 1;
     } catch (err) {

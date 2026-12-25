@@ -66,6 +66,7 @@ const LINKS = [
   ['chat', /^pantopus:\/\/chat\/[^/?]+$/], ['mailbox', /^pantopus:\/\/mailbox/], ['week', /^pantopus:\/\/week$/],
   ['table', /^pantopus:\/\/tables\/[^/]+$/], ['business_tables', /^pantopus:\/\/business\/[^/]+\/tables(?:\/[^/]+)?$/],
   ['away', /^pantopus:\/\/away(?:\?id=[0-9a-f-]{36})?$/],
+  ['talk', /^pantopus:\/\/gigs\/[^/?]+\/talks\/[^/?]+$/], ['bid', /^pantopus:\/\/gigs\/[^/?]+\/bids\/[^/?]+$/],
   ['bids', /^pantopus:\/\/gigs\/[^/?]+\/bids$/], ['deal', /^pantopus:\/\/deals\/[^/?]+$/], ['gig', /^pantopus:\/\/gigs\/[^/?]+$/],
 ];
 const linkKind = (link) => LINKS.find(([, pattern]) => pattern.test(link))?.[0] || null;
@@ -586,6 +587,16 @@ async function dealItems(read) {
       return {
         id: `deal_bids:${item.deal_id}`, type: 'deal_bids', step: STEP.waiting, closes: true, title: `${dealWords.numberWord(item.count)} ${item.count === 1 ? 'bid' : 'bids'}: ${item.title}`, subtitle: null,
         line: `Review by ${dealWords.longWhen(until, read.now)}`, deadline: until, hideAfter: until, link, subject: { type: 'gig', id: item.gig_id }, actions: [open(item.count === 1 ? 'See the bid' : 'Compare bids', link)],
+      };
+    }),
+    ...found.talks.map((item) => {
+      const until = inZone(item.until, read.timeZone);
+      const [title, line, button] = {
+        offer: [`${item.name} suggests terms: ${item.title}`, 'For discussion. Nothing is booked', 'See the offer'], question: [`${item.name} has a question: ${item.title}`, 'Your answer completes your offer', 'Answer it'],
+        send: [`Send your ${item.price} bid: ${item.title}`, `${item.name} likes these terms. Nothing is booked yet`, 'See the terms'], book: [`Review the ${item.price} booking: ${item.title}`, `${item.name} sent the bid you settled on`, 'Review it'],
+      }[item.kind];
+      return {
+        id: `deal_talk:${item.talk_id}:${item.kind}`, type: 'deal_talk', step: STEP.waiting, closes: true, title, subtitle: null, line, deadline: until, hideAfter: until, link: item.link, subject: { type: 'gig', id: item.gig_id }, actions: [open(button, item.link)],
       };
     }),
     ...found.outdated.map((item) => {
