@@ -248,9 +248,11 @@ async function askedFor(read, dates) {
   return mine.filter((ask) => ask.state === 'asked' && ask.home_id === read.home.id && dates.includes(ask.date)).map((ask) => {
     const [evening, by] = [ask.due_at, ask.answer_by].map((at) => DateTime.fromISO(at, { zone: 'utc' }).setZone(read.zone));
     const day = dayWords(evening, read.now);
+    // A name that can't be read is "They" (homeAsks.mine).
+    const who = ask.name === 'They' ? 'Somebody at home' : ask.name;
     return {
-      id: ask.id, title: `${ask.name} has been asked`, link: TAKEN_CARE_OF,
-      line: `The bins are still yours ${{ today: 'tonight', tomorrow: 'tomorrow' }[day] || `on ${day}`}, unless ${ask.name} says yes by ${dayAndTime(by, read.now)}.`,
+      id: ask.id, title: `${who} has been asked`, link: TAKEN_CARE_OF,
+      line: `The bins are still yours ${{ today: 'tonight', tomorrow: 'tomorrow' }[day] || `on ${day}`}, unless ${ask.name === 'They' ? 'they say' : `${ask.name} says`} yes by ${dayAndTime(by, read.now)}.`,
     };
   });
 }

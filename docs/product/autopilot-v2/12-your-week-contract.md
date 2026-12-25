@@ -323,7 +323,7 @@ For apps that draw [the first part](./10-first-part-contract.md). An app that do
 | Needs you, `type` | `your_week` | Section 5.5. |
 | Needs you, action | `week_not_now`, with `week_id` | `POST /api/ai/week/not-now` with `{ week_id }`, then read the list again. |
 | Needs you, `opens` | `week` | `pantopus://week`; on the web `/app/today/week`. |
-| Needs you, `type` | `home_ask_back` | "Sam can't take the bins". No link; its button is `pickup_days`. |
+| Needs you, `type` | `home_ask_back` | "Sam can't take the bins". No link; its button is `pickup_days`. For somebody who is away that evening it leads to the page about that instead ([contract 16](./16-home-while-away-contract.md), section 7). |
 | Taken care of, `kind` | `home_ask` | A row in "Coming up", also while everything is paused, and in "Done today". |
 | Taken care of, control | `take_back_ask`, whose `id` is the message | `POST /api/chat/items/act` with `{ "message_id": id, "action": "cancel" }`, then read the page again. |
 | Notification, `type` | `home_ask` | Opens the chat. |

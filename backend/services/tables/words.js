@@ -65,14 +65,14 @@ function movedOf({ state, table, plan, say, may, cant }) {
 
 /**
  * A table that doesn't fit its plan any more (contract, 6.8): { title, subtitle, line, why }. `kind`: `time`, the plan is at another time
- * now; `still`, they took another time and the plan says the old one; `place`; `gone` or `over`. `why`: what became of the plan, a
+ * now; `still`, they took another time and the plan says the old one; `place`; `began`, changed and its time has come; `gone`, canceled. `why`: what became of the plan, a
  * sentence without its period. `where`: "at Crown Park", "online".
  */
 function unfitOf({ kind, title, where, name, spot, people, table, plan, say }) {
   const theirs = plan && say.theirs(plan) ? ', their time' : '';
   const sameDay = Boolean(plan) && say.day(plan) === say.day(table);
   const at = plan && `${sameDay ? '' : `${say.onDay(plan)} `}at ${say.time(plan)}`;
-  const why = `${title} ${{ time: `is ${at} now${theirs}`, still: `is still ${at}${theirs}`, place: `is ${where} now`, gone: 'was canceled', over: 'is over' }[kind]}`;
+  const why = `${title} ${{ time: `is ${at} now${theirs}`, still: `is still ${at}${theirs}`, place: `is ${where} now`, began: 'has started already', gone: 'was canceled' }[kind]}`;
   return ['time', 'still'].includes(kind)
     ? { title: `Your table is for ${sameDay ? '' : `${say.day(table)} at `}${say.time(table)}`, subtitle: why, line: `${name}${spot}, for ${people}, ${say.onDay(table)}`, why }
     : { title: 'Let the table go too?', subtitle: `${name}${spot}, ${say.when(table)}, for ${people}`, line: why, why };

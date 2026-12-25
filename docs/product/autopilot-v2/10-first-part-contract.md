@@ -8,7 +8,7 @@
 Anything that changes after December 24, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
 - **December 25, after the second round of the phones' check. No field is new:**
-  - **"Still coming?" names the plan, and says what changed** (3.5): "Saturday walk" · "Now at Crown Park". Before, it asked for a yes to a new place without saying which. The older list (without `view=today`) says "Saturday walk · now at Crown Park" too.
+  - **"Still coming?" names the plan, and says what changed** (3.5): "Saturday walk" · "Now at Crown Park". Before, it asked for a yes to a new place without saying which. When a plan changes twice before somebody answers, first its time and then its place, both are said. The older list (without `view=today`) says "Saturday walk · now at Crown Park" too.
   - **A table that doesn't fit its plan any more** has an item of its own, `table_unfit` ([contract 15](./15-friends-and-plans-contract.md), 6.8).
 - **December 24, after the fresh check of the phones. One field is new, `weather`:**
   - **One row for one plan** (4.2). A weekly plan or a repeating one and the forecast for its next date were two rows with one name, and counted twice. Now the plan's own row carries the forecast: while there is one, it is the row's `line`, and the page about it has both. A plan that isn't repeated keeps its `plan_weather` row. Paused, it stands there once.

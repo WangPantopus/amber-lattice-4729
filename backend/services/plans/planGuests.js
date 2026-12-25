@@ -1228,7 +1228,8 @@ async function planChanged(plan, { timeMoved, placeChanged }) {
     try {
       const firstChange = !row.changed_at;
       const { error } = await supabaseAdmin.from('PlanInvite')
-        .update({ changed_at: nowIso(), changed_reason: reason, updated_at: nowIso() })
+        // One who hasn't answered yet about the other half is asked about both.
+        .update({ changed_at: nowIso(), changed_reason: [reason, null].includes(changedReason(row)) ? reason : 'both', updated_at: nowIso() })
         .eq('id', row.id);
       if (error) throw new Error(error.message);
       if (row.needs_host_ok) continue;

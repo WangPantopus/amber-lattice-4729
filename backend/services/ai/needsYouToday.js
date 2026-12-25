@@ -64,7 +64,7 @@ const LINKS = [
   ['order', /^pantopus:\/\/order\//], ['invoice', /^pantopus:\/\/invoice\//], ['activity', /^pantopus:\/\/activity/],
   ['chat', /^pantopus:\/\/chat\/[^/?]+$/], ['mailbox', /^pantopus:\/\/mailbox/], ['week', /^pantopus:\/\/week$/],
   ['table', /^pantopus:\/\/tables\/[^/]+$/], ['business_tables', /^pantopus:\/\/business\/[^/]+\/tables(?:\/[^/]+)?$/],
-  ['away', /^pantopus:\/\/away$/],
+  ['away', /^pantopus:\/\/away(?:\?id=[0-9a-f-]{36})?$/],
 ];
 const linkKind = (link) => LINKS.find(([, pattern]) => pattern.test(link))?.[0] || null;
 
@@ -316,17 +316,20 @@ const TABLE_ITEMS = { held: 'table_answer', other_time: 'table_answer', said_no:
 
 /**
  * A table that doesn't fit its plan any more (contract 15, 6.8), until it is kept, let go or fits again. One that is only held waits for
- * an answer in any case: when its plan is just at another time now, that item says so.
+ * an answer in any case: when its plan is just at another time now, that item says so. Here it says until when, and is kept by taking it.
  */
-function unfitItem({ row, state, view, unfit }, read) {
+function unfitItem({ row, state, view, unfit, say }, read) {
   const link = `pantopus://tables/${row.id}`;
   const of = (kind) => view.actions.filter((action) => action.kind === kind);
   const lead = { time: of('table_ask_again'), still: of('plan_change') }[unfit.kind] || of('table_let_go').map((action) => ({ ...action, label: 'Let it go', style: 'filled' }));
   const see = open('See it', link);
+  const ends = state === 'taken' ? null : inZone(row.outcome.hold_until, read.timeZone);
+  const keep = ends ? of('table_take') : [unfit.keep];
   return {
-    id: `table_unfit:${row.id}`, type: 'table_unfit', step: STEP.commitment, title: unfit.title, subtitle: unfit.subtitle, line: unfit.line,
-    deadline: null, hideAfter: inZone(state === 'taken' ? row.outcome.at : row.outcome.hold_until, read.timeZone), today: true, link, subject: { type: 'table', id: row.id },
-    actions: lead.length ? [...lead, unfit.keep, see] : [see, unfit.keep],
+    id: `table_unfit:${row.id}`, type: 'table_unfit', step: STEP.commitment, closes: Boolean(ends), title: unfit.title, subtitle: unfit.subtitle,
+    line: ends ? `${unfit.line}. Answer by ${say.when(row.outcome.hold_until)}` : unfit.line,
+    deadline: ends, hideAfter: ends || inZone(row.outcome.at, read.timeZone), today: true, link, subject: { type: 'table', id: row.id },
+    actions: lead.length ? [...lead, ...keep, see] : [see, ...keep],
   };
 }
 
@@ -503,7 +506,10 @@ const BINS_BACK = {
   declined: (name) => `${name} can't this time`, returned: (name) => `${name} can't after all`, closed: (name) => `${name} didn't answer`,
 };
 
-/** "Sam can't take the bins", or didn't answer: for a day, and only until the pickup itself is tomorrow's item. */
+/**
+ * "Sam can't take the bins", or didn't answer: for a day, and only until the pickup itself is tomorrow's item. Somebody who won't be there
+ * is led to the page about being away, and the line about home leaves the bins out then (`awayParts`).
+ */
 async function binsBackItems(read) {
   const asks = await homeAsks.mine(read.userId, read.now.toJSDate());
   const found = await Promise.all(asks.map(async (ask) => {
@@ -515,12 +521,13 @@ async function binsBackItems(read) {
     if (until <= read.now || asks.some((other) => other !== ask && other.date === ask.date && ['asked', 'accepted', 'done'].includes(other.state))) return [];
     const day = dayWords(evening, read.now);
     // They aren't for somebody who won't be there: then nobody has them. Only on their own screen, in an app that has that page.
-    const gone = Boolean(read.names?.has('away')) && await away.awayAt(read.userId, ask.home_id, DateTime.fromISO(ask.date).minus({ days: 1 }).toISODate());
+    const gone = read.names?.has('away') ? await away.binsAway(read.userId, ask.home_id, ask.date, read.now.toJSDate()) : null;
+    if (gone?.hidden) return [];
     return [{
       id: `home_ask:${ask.id}`, type: 'home_ask_back', step: STEP.timely, title: silent ? `${ask.name} didn't answer about the bins` : `${ask.name} can't take the bins`,
-      subtitle: `${gone ? 'Nobody has them' : "They're yours"} ${/^(today|tomorrow)$/.test(day) ? day : `on ${day}`}`, line: null, deadline: null, hideAfter: until, link: null,
-      subject: { type: 'home', id: ask.home_id }, actions: [{ kind: 'pickup_days', label: 'See pickup days', style: 'plain' }],
-      ...(gone ? { private: true } : {}),
+      subtitle: `${gone ? 'Nobody has them' : "They're yours"} ${/^(today|tomorrow)$/.test(day) ? day : `on ${day}`}`, line: null, deadline: null, hideAfter: until, link: gone?.link || null,
+      subject: { type: 'home', id: ask.home_id }, actions: gone ? [open('Take a look', gone.link)] : [{ kind: 'pickup_days', label: 'See pickup days', style: 'plain' }],
+      ...(gone ? { private: true, away: { home: ask.home_id, date: ask.date } } : {}),
     }];
   }));
   return found.flat();
@@ -544,7 +551,10 @@ async function weekItems(read, homeId, deviceZone, names) {
  * app's own screens. An app that doesn't say it opens the page is told nothing, not even that something waits elsewhere.
  */
 async function awayParts(read) {
-  const found = await away.today({ user: read.user, opens: read.names, now: read.now.toJSDate() });
+  const [bins, homes] = await Promise.all([read.binsBack().catch(() => []), read.homes()]);
+  const found = await away.today({
+    user: read.user, opens: read.names, homeId: read.homeId || homes.defaultHomeId, said: bins.flatMap((item) => item.away || []), now: read.now.toJSDate(),
+  });
   return {
     away: found.away, gone: found.gone,
     items: found.items.map(({ hide_after: until, link, ...item }) => ({
@@ -649,11 +659,12 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
   ]);
   let homes = null;
   let listed_ = null;
+  let back = null;
   const names = openNames(opens);
   const read = {
     userId: user.id, user: viewer, account: user, timeZone: zone, now: DateTime.fromJSDate(at, { zone }), dispatch, strict: true, names,
     homeId: isUuid(homeId) ? homeId.toLowerCase() : null, homes: () => (homes ||= homesOf(user.id, { orThrow: true })),
-    plans: () => (listed_ ||= old.myPlans(viewer)),
+    plans: () => (listed_ ||= old.myPlans(viewer)), binsBack: () => (back ||= binsBackItems(read)),
   };
   const mail = isLaunchFeatureEnabled('mailbox');
   const sources = [
@@ -670,7 +681,7 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
     ['bills', billItems],
     ['appointment', schedulingOn() ? appointmentItems : null],
     ['pickup', read.homeId ? pickupItems : null],
-    ['home_asks', binsBackItems],
+    ['home_asks', () => read.binsBack()],
     ['answers', answerItems],
     ['home_invite', carried(old.inviteItems)],
     ['household_request', carried(old.householdRequestItems)],

@@ -14,25 +14,29 @@ const { MORNING_HOUR } = require('../mailDelivery');
 
 const day = (value) => String(value).slice(0, 10);
 
-/** A home with its name and its clock, or null: { id, name, zone }. */
+/** A home with its name and its clock, or null: { id, name, street, line, zone }. `line`: "14 Alder Lane, Camas". */
 async function homeWithZone(id) {
   if (!id) return null;
   const { data, error } = await supabaseAdmin.from('Home').select('id, name, address, city, state, location, map_center_lat, map_center_lng').eq('id', id).maybeSingle();
   if (error) throw new Error(`Home read failed: ${error.message}`);
-  return data ? { id: data.id, name: data.name || String(data.address || '').split(',')[0] || 'Home', zone: zoneOr(resolveHomeTimezone(data, null)) } : null;
+  if (!data) return null;
+  const street = String(data.address || '').split(',')[0].trim() || data.name || 'Home';
+  return { id: data.id, name: data.name || street, street, line: [street, data.city].filter(Boolean).join(', '), zone: zoneOr(resolveHomeTimezone(data, null)) };
 }
 
 /**
- * The trip the page is about: the one they are on, else the next; null without dates, or for a home they have left.
- * { id, hold_id, home, zone, now, first, back, mail_until, state }, `first` and `back` being the starts of those days at home, and
- * `mail_until` the day their letters come: a later one when the next trip begins as this one ends (services/mailVacation.js).
+ * This person's trips, those they are on first, then the next ones; none for a home they have left. Somebody with two homes can have
+ * given dates for both, also the same ones: the first is the one Mail shows.
+ * [{ id, hold_id, home, zone, now, first, back, mail_until, state, several }], `first` and `back` being the starts of those days at home,
+ * `mail_until` the day their letters come: a later one when the next trip begins as this one ends (services/mailVacation.js), and
+ * `several` whether they have more than one home, so that it has to be said which.
  */
-async function tripOf(userId, at = new Date()) {
+async function tripsOf(userId, at = new Date()) {
   // Also one that Mail has just closed by the person's own clock, which may be far ahead of the home's.
   const { data: holds, error } = await supabaseAdmin.from('VacationHold').select('id, home_id, start_date, end_date').eq('user_id', userId)
-    .in('status', ['scheduled', 'active', 'completed']).gte('end_date', new Date(at.getTime() - 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)).order('start_date').order('id').limit(50);
+    .in('status', ['scheduled', 'active', 'completed']).gte('end_date', new Date(at.getTime() - 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)).order('start_date').order('created_at').order('id').limit(50);
   if (error) throw new Error(`Travel dates read failed: ${error.message}`);
-  if (!holds.length) return null;
+  if (!holds.length) return [];
   const { homes } = await homesOf(userId, { orThrow: true });
   const mine = new Set(homes.map((home) => home.id));
   const here = holds.filter((hold) => mine.has(hold.home_id));
@@ -43,16 +47,18 @@ async function tripOf(userId, at = new Date()) {
     const start = (value) => DateTime.fromISO(day(value), { zone: home.zone });
     return { hold, home, now: DateTime.fromJSDate(at, { zone: home.zone }), first: start(hold.start_date), back: start(hold.end_date) };
   }).filter(({ now, back }) => now < back.set({ hour: MORNING_HOUR }));
-  const chosen = trips.find(({ now, first }) => first <= now) || trips[0];
-  if (!chosen) return null;
-  const { hold, home, now, first, back } = chosen;
-  let until = day(hold.end_date);
-  for (const next of holds) if (day(next.start_date) <= until && day(next.end_date) > until) until = day(next.end_date);
-  return {
-    id: store.recordId(userId, hold.id), hold_id: hold.id, home, zone: home.zone, now, first, back, state: now < first ? 'ahead' : 'away',
-    mail_until: DateTime.fromISO(until, { zone: home.zone }),
-  };
+  return [...trips.filter(({ now, first }) => first <= now), ...trips.filter(({ now, first }) => first > now)].map(({ hold, home, now, first, back }) => {
+    let until = day(hold.end_date);
+    for (const next of holds) if (day(next.start_date) <= until && day(next.end_date) > until) until = day(next.end_date);
+    return {
+      id: store.recordId(userId, hold.id), hold_id: hold.id, home, zone: home.zone, now, first, back, state: now < first ? 'ahead' : 'away',
+      mail_until: DateTime.fromISO(until, { zone: home.zone }), several: mine.size > 1,
+    };
+  });
 }
+
+/** The first of these trips for each home. */
+const oneForEachHome = (trips) => trips.filter((trip, i) => trips.findIndex((one) => one.home.id === trip.home.id) === i);
 
 /** Whether this person is away from this home on this local day. */
 async function awayOn(userId, homeId, isoDate) {
@@ -82,4 +88,4 @@ async function endsOf(records) {
   }));
 }
 
-module.exports = { homeWithZone, tripOf, awayOn, endsOf };
+module.exports = { homeWithZone, tripsOf, oneForEachHome, awayOn, endsOf };

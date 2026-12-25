@@ -41,6 +41,8 @@ function refuse(status, code, message) {
 }
 
 const DECLINE = { id: 'decline', label: 'Not now', style: 'plain' };
+// A name that can't be read is "They" (index.js).
+const named = (other) => (other === 'They' ? 'them' : other);
 const declined = (text) => async () => ({ state: 'declined', reply: { text } });
 const does = (who) => (who === 'You' ? "don't" : "doesn't");
 
@@ -215,7 +217,7 @@ ASKS.push({
   actions: () => [{ id: 'accept', label: "I'll do it", style: 'primary' }, { ...DECLINE, label: 'Not this time' }],
   // It sends a message and gives the job back: asked once first.
   later: async ({ ask, messageId, other }) => (await homeAsks().mayHandBack({ ask, messageId }) ? [{
-    id: 'hand_back', label: "I can't after all", style: 'plain', confirm: { title: `Tell ${other} you can't after all?`, body: null, yes: `Tell ${other}`, no: 'Not now' },
+    id: 'hand_back', label: "I can't after all", style: 'plain', confirm: { title: `Tell ${named(other)} you can't after all?`, body: null, yes: `Tell ${named(other)}`, no: 'Not now' },
   }] : []),
   outcome: (who, state, { mine, other }) => {
     if (state === 'accepted') return who === 'You' ? "You'll do it" : `${who} will do it`;

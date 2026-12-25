@@ -27,6 +27,8 @@ const { userTimeZone } = require('./chatContext');
 const { dispatchSources } = require('./needsYouDispatch');
 
 const SOURCE_MS = 1500;
+// Where a plan meets now is worth less than the list itself.
+const PLACE_MS = 500;
 const MAX_ITEMS = 20;
 const ASSIGNED_WITHIN_DAYS = 7;
 const NUDGE_DAYS = 7;
@@ -80,7 +82,7 @@ async function planItems(ctx) {
   const items = [];
   const asking = (mine.going || []).filter((card) => card.my_request?.reconfirm_needed);
   const moved = asking.filter((card) => card.my_request.reconfirm_reason !== 'time');
-  const placeOf = await newPlaces(moved).catch((err) => { logger.warn('needs_you.places_unread', { userId: ctx.userId, error: err.message }); return new Map(); });
+  const placeOf = await withinTime(newPlaces(moved), PLACE_MS).catch((err) => { logger.warn('needs_you.places_unread', { userId: ctx.userId, error: err.message }); return new Map(); });
   for (const card of asking) {
     // What changed, all of it: nobody is asked for a yes to something that isn't said.
     const timed = card.my_request.reconfirm_reason !== 'place';
@@ -281,10 +283,10 @@ async function questionItems(ctx) {
 
 // ─── The list ──────────────────────────────────────────────────────────────
 
-function withinTime(promise) {
+function withinTime(promise, ms = SOURCE_MS) {
   let timer;
   const late = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error('timed out')), SOURCE_MS);
+    timer = setTimeout(() => reject(new Error('timed out')), ms);
     timer.unref?.();
   });
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));

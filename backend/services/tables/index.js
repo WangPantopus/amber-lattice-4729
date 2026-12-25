@@ -569,10 +569,10 @@ async function movedFor(user, row, { plan = undefined, names = null, now, reader
 // `change` of a table that doesn't fit its plan: `howOf` that plan, with an s where they took another time and the plan still says the old one.
 const CHANGE = /^[0-9a-f]{24}s?$/;
 
-/** How a plan stands, as a fingerprint of 24 signs: its time, then its place; or what became of it, when it doesn't go on. */
+/** How a plan stands, as a fingerprint of 24 signs: its time, then its place, also once it is over; or that it was canceled or is gone. */
 function howOf(plan) {
   const print = (text) => crypto.createHash('sha256').update(text).digest('hex').slice(0, 12);
-  if (plan.gone || plan.status !== 'open') return print(plan.gone || plan.status === 'cancelled' ? 'gone' : 'over').repeat(2);
+  if (plan.gone || plan.status === 'cancelled') return print('gone').repeat(2);
   const [starts, ...place] = spotOf(plan).split('|');
   return `${print(starts)}${print(place.join('|'))}`;
 }
@@ -591,29 +591,30 @@ function whereOf(plan, name) {
 function unfitFor(row, { loaded, names, reader = null, now }) {
   const state = stateAt(row, now);
   const { outcome } = row;
-  if (!loaded || !ACTIVE.includes(state) || Date.parse(outcome.at) <= now) return null;
   const table = state === 'other_time' ? outcome.offered : outcome.at;
-  const goesOn = !loaded.gone && loaded.status === 'open';
-  const starts = goesOn ? Date.parse(loaded.post.event_date) : null;
-  // It has begun: nothing is left to put right.
-  if (goesOn && starts <= now) return null;
+  if (!loaded || !ACTIVE.includes(state) || Date.parse(table) <= now) return null;
+  const gone = loaded.gone || loaded.status === 'cancelled';
+  const starts = gone ? null : Date.parse(loaded.post.event_date);
+  // Its time has come: "is at noon now" is no longer so.
+  const begun = !gone && (starts <= now || loaded.status !== 'open');
   const how = howOf(loaded);
   // What is as it was when this was asked. A row from before doesn't know, and counts as a table where the plan met.
   const same = { time: outcome.plan_was?.slice(0, 12) === how.slice(0, 12), place: outcome.plan_was?.slice(12) === how.slice(12) };
-  const there = goesOn && isThere(loaded, names);
+  const there = !gone && isThere(loaded, names);
   let kind = null;
-  if (!goesOn) kind = loaded.gone || loaded.status === 'cancelled' ? 'gone' : 'over';
-  else if (!there && !same.place) kind = 'place';
-  else if (state === 'taken' && outcome.was_at && starts === Date.parse(outcome.was_at)) kind = there ? 'still' : null;
+  if (gone) kind = 'gone';
+  else if (!there && !same.place) kind = begun ? 'began' : 'place';
+  // Also for a table somewhere else than the plan: the plan was asked for at this time, and still says it.
+  else if (state === 'taken' && outcome.was_at && starts === Date.parse(outcome.was_at)) kind = begun ? null : 'still';
   // At the time that was asked for, an offered other time is no move of the plan.
-  else if (!same.time && starts !== Date.parse(table) && !(state === 'other_time' && starts === Date.parse(outcome.at))) kind = 'time';
+  else if (!same.time && starts !== Date.parse(table) && !(state === 'other_time' && starts === Date.parse(outcome.at))) kind = begun ? 'began' : 'time';
   if (!kind) return null;
   const change = kind === 'still' ? `${how}s` : how;
   return {
     kind, change, kept: outcome.kept_for === change, keep: words.keepButton(row.id, change),
     ...words.unfitOf({
-      kind, title: clip(loaded.post?.title, 50) || 'Your plan', where: goesOn ? whereOf(loaded, names.name) : null, name: names.name, spot: words.whichOf(names.name, names.place),
-      people: outcome.people, table, plan: goesOn ? iso(loaded.post.event_date) : null, say: words.clockOf(outcome.zone, now, reader),
+      kind, title: clip(loaded.post?.title, 50) || 'Your plan', where: gone ? null : whereOf(loaded, names.name), name: names.name, spot: words.whichOf(names.name, names.place),
+      people: outcome.people, table, plan: gone ? null : iso(loaded.post.event_date), say: words.clockOf(outcome.zone, now, reader),
     }),
   };
 }
@@ -753,11 +754,13 @@ async function questionAfter(hostId, planId, before, now = Date.now()) {
   const rows = await activeFor(hostId, String(planId).toLowerCase(), now);
   const [plan] = rows.length ? await planService.loadPlanRows([planId]) : [];
   if (!plan || (plan.status === 'open' && before === spotOf(plan))) return null;
-  // "Keep it" was for the change before this one, also when the plan is back where it was then.
-  await Promise.all(rows.filter((row) => row.outcome.kept_for).map((row) => stepOn(row, (current) => (current.outcome.kept_for ? { kept_for: null } : null), now)
-    .catch((err) => logger.warn('tables.still_kept', { id: row.id, error: err.message }))));
   const [names, reader] = await Promise.all([namesFor(rows), readerOf(hostId, null)]);
-  return rows.map((row) => questionOf(row, plan, names.get(row.id), now, reader)).filter(Boolean).reduceRight((next, one) => ({ ...one, next }), null);
+  // "Keep it" was for one change. The next one ends it, so that it is asked again if the plan comes back to where it was then. The same
+  // change twice, like a second cancel, asks nothing.
+  const kept = (row) => Boolean(row.outcome.kept_for) && unfitFor(row, { loaded: plan, names: names.get(row.id), reader, now })?.change === row.outcome.kept_for;
+  await Promise.all(rows.filter((row) => row.outcome.kept_for && !kept(row)).map((row) => stepOn(row, (current) => (current.outcome.kept_for === row.outcome.kept_for ? { kept_for: null } : null), now)
+    .catch((err) => logger.warn('tables.still_kept', { id: row.id, error: err.message }))));
+  return rows.filter((row) => !kept(row)).map((row) => questionOf(row, plan, names.get(row.id), now, reader)).filter(Boolean).reduceRight((next, one) => ({ ...one, next }), null);
 }
 
 function questionOf(row, plan, names, now, reader) {

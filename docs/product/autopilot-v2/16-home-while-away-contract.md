@@ -8,6 +8,10 @@
 
 Anything that changes after this page is agreed is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 25, after the second round of the phones' check:**
+  - **It is always said which home** (sections 4 and 7). Somebody with two gave the dates for the wrong one, and nothing told them. New: `home.line`, "14 Alder Lane, Camas". Show it under the title.
+  - **Dates for both homes** are two trips, also on the same days. New: `others`, and `?id=` for the page of one of them. On Today the line is about the home where something is open.
+  - **A no while they are away is said once** (section 7). "Sam can't take the bins" leads to this page now, and the line about home leaves those bins out. On the page the row says "You could ask a neighbor in a chat." with "Open Messages".
 - **December 24, while building it, with the shapes the website's session had drawn up:**
   - **Everybody in `people` has `says` and `line`.** `says` is exactly what they get; `line` is what else to know before asking.
   - **A task given to somebody** brings them the notice that exists, with its fixed words: "A Home task was assigned to you. Open Pantopus to view the current task details." So `says` has those, not the sentence of section 4, and `line` names what they see: "Sam sees “Water the plants” and its day, Wednesday, March 10."
@@ -114,7 +118,7 @@ Read from the code in `dev` on December 24, 2026. How many people give their tra
 
 ## 4. The page
 
-`GET /api/ai/away`, signed in. It never changes anything. It is about the one home the travel dates name, also for someone with two.
+`GET /api/ai/away`, signed in. It never changes anything. It is about the one home the travel dates name, also for someone with two. **With dates for both, `?id=` says which trip,** by the `id` of `others`. Without it, or with one that is over, it is the trip they are on, else the next: the same one Mail shows.
 
 It is opened from the travel dates ("See what's happening at home while you're away"), from the item in Needs you, from the line on Today, and from Taken care of.
 
@@ -125,7 +129,8 @@ It is opened from the travel dates ("See what's happening at home while you're a
 | `state` | `"none"`, `"ahead"` or `"away"` | No dates · not left yet · away now |
 | `id` | string | Sent back with every action |
 | `title`, `line` | string | "Away March 9 to 12" · "Only you can see this page." |
-| `home` | `{ id, name }` | |
+| `home` | `{ id, name, line }` or `null` | `line`: "14 Alder Lane, Camas". **Always shown under the title.** `null` without dates. |
+| `others` | `{ id, title, line, link }[]` | Dates for another home too: "Away December 27 to January 3" · "9 Cedar Way, Camas". `link` is `pantopus://away?id=…`, and opens the page of that trip. Empty for almost everyone. |
 | `rows` | Row[] | What falls in those days at home, by day |
 | `asked_line` | string | "You haven't asked anyone." · "You asked Sam about the bins. We didn't say why." |
 | `mail_line` | string | "Your letters wait until the morning of March 12." |
@@ -158,7 +163,7 @@ With `none`, only `title` ("Going away?"), `line` ("Give the days, and see what 
 
 | Button | On | What it does |
 |---|---|---|
-| "Ask Sam" (`away_ask`, with `people`) | the bins, `open`, on the days Your week is open (section 5). Otherwise `ask_line` says when, or that it can't be. | Section 5 |
+| "Ask Sam" (`away_ask`, with `people`) | the bins, `open`, on the days Your week is open (section 5). Otherwise `ask_line` says when, or that it can't be. After a no, or no answer, with nobody left to ask: "You could ask a neighbor in a chat.", and "Open Messages" (`open`) among the actions | Section 5 |
 | "Give it to Sam" (`task_give`, with `home_id`, `task_id` and `people`) | a task, `open`, that doesn't come back, and only when this person may change it | First says "Sam gets a notice: you gave them ‘Water the plants’, due Wednesday." Then the request the apps have: `PUT /api/homes/{home}/tasks/{task}` with `assigned_to`. |
 | "Open the task" (`open`) | a task that comes back, or that this person may not change | For one that comes back the page says first: "If you give this one to Sam, Sam has only this one. The ones after it stay as they are." A new person or a new day on such a task counts for that one only. (Until December 25 it stopped the ones after it.) |
 | "It can wait" (`away_hide`) | any `open` row | `POST /api/ai/away/hide`. The row moves to the end, as "You said it can wait". The task stays as it is. |
@@ -211,7 +216,7 @@ An end date for a pause would replace this. It needs one new column, and is ques
 
 `GET /api/ai/needs-you?view=today` gets two more fields, both `null` most of the time.
 
-**`away`,** while away and only for apps that send `away` in `opens`: `{ "title": "At home", "line", "link": "pantopus://away", "private": true }`. The line is the first of these that is true for the days that are left:
+**`away`,** while away and only for apps that send `away` in `opens`: `{ "title": "At home", "line", "link": "pantopus://away", "private": true }`. **For somebody with two homes `title` names it:** "At 14 Alder Lane". Away from both, it is about the one where something is open, and `link` opens that trip (`pantopus://away?id=…`). The line is the first of these that is true for the days that are left:
 
 | When | Line |
 |---|---|
@@ -221,6 +226,8 @@ An end date for a pause would replace this. It needs one new column, and is ques
 | Every row is `covered`, or the person said it can wait | "Nothing on the list is open" |
 | No rows | "Nothing is on the list until Friday" |
 
+**What stands in Needs you already isn't in this line.** When Sam said no to the bins, or didn't answer, and the person won't be there that evening, the item says it: "Sam can't take the bins" · "Nobody has them on Wednesday" · "Take a look", which opens this page. The line then counts only the rest, "1 other thing on the list has nobody yet", or isn't there. "It can wait" on the page ends the item too.
+
 **While a row is `open`, "You're all set." isn't said.** `away` then has `"open": true`, and `quiet` is `null` although `state` is `quiet`: the line about home stands in its place.
 
 **`home_clock`,** whenever the phone's time zone tells another time than home's, with or without travel dates: `{ "time_zone": "America/Los_Angeles", "label": "at home", "times_line": "Times here are the time at home." }`. The clock runs in the app: "7:02 AM at home". The server writes its times for home, so `times_line` belongs beside Needs you when the zones differ. Today nothing says so.
@@ -229,7 +236,7 @@ An end date for a pause would replace this. It needs one new column, and is ques
 
 | `type` | When | Words |
 |---|---|---|
-| `away_ready` | From two days ahead until they leave, while a row is `open` | "Before you go" · "2 things on the list at home have nobody yet" · "Take a look" |
+| `away_ready` | From two days ahead until they leave, while a row is `open` | "Before you go" · "2 things on the list at home have nobody yet", with two homes "… on the list at 14 Alder Lane …" · "Take a look" |
 | `away_back` | Section 6 | "Turn these back on?" |
 
 **Around you and Finding things** keep showing home. "Use my location" in Finding things works anywhere, for one answer, as today.
@@ -299,7 +306,8 @@ Everything else comes from the server.
 ```json
 {
   "state": "ahead", "id": "3e8b…", "title": "Away March 9 to 12", "line": "Only you can see this page.",
-  "home": { "id": "5d0c…", "name": "Alder Lane" },
+  "home": { "id": "5d0c…", "name": "Alder Lane", "line": "14 Alder Lane, Camas" },
+  "others": [],
   "rows": [
     { "id": "task:7d5f…", "kind": "task", "title": "Water the plants", "day": "Tuesday, March 9", "who": "On Sam's list", "state": "covered", "actions": [] },
     { "id": "bins:2027-03-11", "kind": "bins", "title": "The bins", "day": "Wednesday, March 10", "who": "Nobody's yet", "state": "open",
