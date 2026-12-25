@@ -90,7 +90,6 @@ public struct BusinessTeamView: View {
         } message: {
             Text(viewModel.mutationError ?? "Please try again.")
         }
-        .modifier(memberMenu(.screen))
         .alert(
             "Remove member?",
             isPresented: removeBinding,
@@ -137,7 +136,7 @@ public struct BusinessTeamView: View {
         }
     }
 
-    /// A member's •••: on the screen on a phone, at the button on a big screen.
+    /// What a member's ••• opens, at that button.
     private func memberMenu(_ place: DialogPlace) -> BusinessTeamMemberMenu {
         BusinessTeamMemberMenu(target: $overflowTarget, place: place, onPick: follow)
     }

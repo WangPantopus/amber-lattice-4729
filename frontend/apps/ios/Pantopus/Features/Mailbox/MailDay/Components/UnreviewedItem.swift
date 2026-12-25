@@ -13,6 +13,8 @@ struct UnreviewedItem: View {
     let item: UnreviewedMailDayItem
     let onRoute: () -> Void
     let onSecondary: () -> Void
+    /// What the second button opens, drawn behind it.
+    var secondaryDialogs: AnyView?
 
     private var routeFirstName: String {
         item.suggestedName.split(separator: " ").first.map(String.init) ?? item.suggestedName
@@ -127,6 +129,7 @@ struct UnreviewedItem: View {
                 .mailTapReach(vertical: 6)
             }
             .buttonStyle(.plain)
+            .background { secondaryDialogs }
             .accessibilityLabel(item.secondaryLabel)
             .accessibilityIdentifier("mailDayUnreviewedOther.\(item.id)")
         }

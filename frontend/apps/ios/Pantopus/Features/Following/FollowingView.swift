@@ -67,11 +67,10 @@ public struct FollowingView: View {
                 onCancel: { viewModel.closeActions() }
             )
         }
-        .dialogsOpenFromScreen { bulkUnfollowDialog($0, at: .screen) }
         .overlay(alignment: .bottom) { toastOverlay }
     }
 
-    /// Asked before the picked Beacons are unfollowed: from the screen on a phone, at Unfollow on a big screen.
+    /// Asked before the picked Beacons are unfollowed, at Unfollow.
     private func bulkUnfollowDialog(_ view: some View, at place: DialogPlace) -> some View {
         view.confirmationDialog(
             viewModel.pendingBulkUnfollow?.title ?? "Unfollow Beacons?",

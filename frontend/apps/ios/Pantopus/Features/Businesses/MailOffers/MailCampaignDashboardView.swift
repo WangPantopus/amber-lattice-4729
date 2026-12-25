@@ -70,10 +70,9 @@ struct MailCampaignDashboardView: View {
         .onChange(of: viewModel.isUnavailable) { _, gone in
             if gone { onBack() }
         }
-        .modifier(endQuestion(.screen))
     }
 
-    /// "End this campaign?", from the screen on a phone and at its button on a big screen.
+    /// "End this campaign?", at its button.
     private func endQuestion(_ place: DialogPlace) -> MailCampaignEndQuestion {
         MailCampaignEndQuestion(isAsked: $confirmsEnd, place: place) { Task { await perform("end") } }
     }

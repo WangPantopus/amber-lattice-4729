@@ -2,32 +2,30 @@
 //  DialogPlace.swift
 //  Pantopus
 //
-//  Where a dialog about one of several things (a card's options, a reply's report reasons) opens. On phones and the
-//  closed Duo it opens from the screen, as it always has. On an iPad and the open Duo a dialog is a bubble pointing at
-//  the view it is attached to: from the screen it would point at the middle of the list, so there it opens from the
-//  button that asked for it.
+//  Where a dialog about one of several things (a card's options, a reply's report reasons) opens: from the button that
+//  asked for it, on every device (the founder chose it for every list on 2026-12-25). An iPad, the iPhone Duo and an
+//  iPhone on iOS 26 or later draw a dialog as a bubble pointing at the view it is attached to: from the screen it would
+//  point at the middle of the list. An iPhone on iOS 17 or 18 shows it as a sheet from the bottom, wherever it is
+//  attached.
 //
 
 import SwiftUI
 
+/// The dialog of the button of one thing: it opens there while that thing is the one asked about.
 @MainActor
-enum DialogPlace {
-    /// The whole screen's dialog, for phones and the closed Duo.
-    case screen
-    /// The dialog of the button of the thing with this id, for an iPad and the open Duo.
-    case button(String)
+struct DialogPlace {
+    private let id: String
 
-    /// Whether the dialog about `open` is this place's to show.
-    func shows(_ open: String?) -> Bool {
-        guard let open else { return false }
-        return switch self {
-        case .screen: !WideLayout.isBigScreen
-        case let .button(id): WideLayout.isBigScreen && id == open
-        }
+    static func button(_ id: String) -> DialogPlace {
+        DialogPlace(id: id)
     }
 
-    /// Open here while `open` is the id of something. Closed by the person, `clear` forgets it; a Duo that folds or opens
-    /// moves the dialog to the other place and forgets nothing.
+    /// Whether the dialog about `open` is this button's to show.
+    func shows(_ open: String?) -> Bool {
+        open == id
+    }
+
+    /// Open here while `open` is this button's id. Closed by the person, `clear` forgets it.
     func isPresented(
         _ open: @escaping @autoclosure @MainActor () -> String?,
         clear: @escaping @MainActor () -> Void
@@ -45,11 +43,27 @@ enum DialogPlace {
 }
 
 extension View {
-    /// The dialogs this button opens on a big screen, on a clear view behind it that they point at. Nothing on phones.
+    /// The dialogs this button opens, on a clear view behind it that they point at.
     @MainActor
     func dialogsOpenHere(@ViewBuilder _ dialogs: (Color) -> some View) -> some View {
-        background {
-            if WideLayout.mayBeBigScreen { dialogs(Color.clear) }
+        background { dialogs(Color.clear) }
+    }
+}
+
+/// A swipe's Remove or Delete that asks first, at the row. Without the destructive role: with it the list takes the row
+/// away at the tap, and the question goes with it. Colored as that role is: the app's tint from iOS 26, red before.
+struct AskingSwipeButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: "trash")
         }
+        .tint(tint)
+    }
+
+    private var tint: Color {
+        if #available(iOS 26.0, *) { Theme.Color.primaryTint } else { Theme.Color.error }
     }
 }

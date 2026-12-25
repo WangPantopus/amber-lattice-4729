@@ -100,7 +100,6 @@ struct BusinessMapListingCard: View {
         }
         // Try again reads here too, so a card closed meanwhile no longer moves the map.
         .task(id: tries) { await read() }
-        .modifier(reportDialog(.screen))
         .accessibilityIdentifier("businessMap.listingCard")
     }
 

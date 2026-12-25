@@ -35,18 +35,20 @@ public struct NotificationsView: View {
             }
         }
         .opensNotifications(beside: openBeside, of: viewModel)
+        .rowDialogs { row in AnyView(deleteQuestion(ofRow: row.id)) }
         .accessibilityIdentifier("notifications")
         .refreshesOnStoreChange(affects: { $0.names(topic: ScreenTopic.notifications, kind: .notifications) }, perform: {
             await viewModel.load()
         })
         .refreshFailureToast($viewModel.actionFailure)
         .noticeActions(viewModel.noticeActions)
-        .confirmationDialog(
+    }
+
+    /// Asked at the notification's own row, which a swipe or a long press deletes.
+    private func deleteQuestion(ofRow id: String) -> some View {
+        Color.clear.confirmationDialog(
             "Delete notification?",
-            isPresented: Binding(
-                get: { viewModel.pendingDelete != nil },
-                set: { presented in if !presented { viewModel.cancelDelete() } }
-            ),
+            isPresented: DialogPlace.button(id).isPresented(viewModel.pendingDelete?.id) { viewModel.cancelDelete() },
             titleVisibility: .visible,
             presenting: viewModel.pendingDelete
         ) { request in

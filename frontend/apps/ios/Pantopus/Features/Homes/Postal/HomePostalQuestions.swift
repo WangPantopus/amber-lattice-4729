@@ -2,8 +2,7 @@
 //  HomePostalQuestions.swift
 //  Pantopus
 //
-//  The mail check's two questions. A phone and the closed Duo ask from the
-//  screen; an iPad and the open Duo at the button that asks (`DialogPlace`).
+//  The mail check's two questions, at the button that asks (`DialogPlace`).
 //
 
 import SwiftUI

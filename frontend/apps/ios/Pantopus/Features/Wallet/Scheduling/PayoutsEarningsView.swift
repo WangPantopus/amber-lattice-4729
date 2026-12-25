@@ -51,10 +51,9 @@ struct PayoutsEarningsView: View {
         .overlay(alignment: .bottom) { toastOverlay }
         .accessibilityIdentifier("scheduling.payoutsEarnings")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .dialogsOpenFromScreen { withdrawDialog($0, at: .screen) }
     }
 
-    /// Asked before the money goes: from the screen on a phone, at Withdraw on a big screen.
+    /// Asked before the money goes, at Withdraw.
     private func withdrawDialog(_ view: some View, at place: DialogPlace) -> some View {
         view.confirmationDialog(
             "Withdraw $\(model.availableDisplay) to your bank?",

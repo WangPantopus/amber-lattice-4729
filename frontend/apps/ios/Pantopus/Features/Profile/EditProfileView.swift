@@ -80,7 +80,6 @@ public struct EditProfileView: View {
             neighborPhotoSelection = nil
             uploadNeighborPhoto(item)
         }
-        .dialogsOpenFromScreen { cityChoices($0, at: .screen) }
         .alert("Discard your changes?", isPresented: $showsLeaveWithChanges) {
             Button("Keep editing", role: .cancel) {}
             Button("Discard", role: .destructive) {

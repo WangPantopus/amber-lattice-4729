@@ -73,7 +73,6 @@ struct VisitDetailView: View {
         } message: {
             Text(viewModel.actionError ?? "")
         }
-        .asks(cancelQuestion, from: .page)
     }
 
     private var cancelQuestion: SchedulingQuestion {
@@ -328,7 +327,7 @@ struct VisitDetailView: View {
                 HomeSecondaryButton(title: "Cancel", icon: .x, tone: Theme.Color.error) {
                     viewModel.showCancelConfirm = true
                 }
-                .asks(cancelQuestion, from: .button)
+                .asks(cancelQuestion)
                 HomePrimaryButton(title: "Reschedule", icon: .calendarClock) {
                     viewModel.beginEdit()
                 }

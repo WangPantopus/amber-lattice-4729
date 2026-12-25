@@ -54,7 +54,7 @@ public struct InvoiceDetailView: View {
                 PaidInvoiceReviewSection(offer: viewModel.reviewOffer) { await viewModel.postReview() }
             }
         )
-        // Share, or Decline, is the dock's second button: on a big screen what it opens points at it.
+        // Share, or Decline, is the dock's second button: what it opens points at it.
         .buttonDialogs(secondary: dockDialogs)
         .task { await viewModel.load() }
         // Marks the surface as checkout-enabled (the Stripe sheet itself is
@@ -64,7 +64,6 @@ public struct InvoiceDetailView: View {
         .onChange(of: viewModel.paymentStatus) { _, status in
             handle(status)
         }
-        .modifier(DeclineQuestion(isAsked: $confirmsDecline, isOn: !WideLayout.mayBeBigScreen, decline: decline))
         // An invoice that takes a tip: the server's tip choices before the PaymentSheet.
         .sheet(isPresented: $viewModel.isTipSheetPresented) {
             InvoiceTipSheet(viewModel: viewModel)
@@ -74,7 +73,7 @@ public struct InvoiceDetailView: View {
     private func dockDialogs() -> AnyView {
         AnyView(
             Color.clear
-                .modifier(DeclineQuestion(isAsked: $confirmsDecline, isOn: WideLayout.mayBeBigScreen, decline: decline))
+                .modifier(DeclineQuestion(isAsked: $confirmsDecline, decline: decline))
                 .systemShareSheet(item: $shareItem) { [$0.text] }
         )
     }
@@ -192,16 +191,15 @@ private struct InvoiceAdultAskCard: View {
     }
 }
 
-/// "Decline this request?", asked from the page on phones and from the Decline button on a big screen.
+/// "Decline this request?", asked from the Decline button.
 private struct DeclineQuestion: ViewModifier {
     @Binding var isAsked: Bool
-    let isOn: Bool
     let decline: @MainActor () -> Void
 
     func body(content: Content) -> some View {
         content.confirmationDialog(
             "Decline this request?",
-            isPresented: Binding(get: { isOn && isAsked }, set: { if isOn { isAsked = $0 } }),
+            isPresented: $isAsked,
             titleVisibility: .visible
         ) {
             Button("Decline", role: .destructive, action: decline)

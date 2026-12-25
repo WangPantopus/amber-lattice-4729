@@ -207,7 +207,7 @@ public struct PulseComposeFlowView: View {
     }
 
     public var body: some View {
-        momentQuestion(steps, at: .screen)
+        steps
             .background(Theme.Color.appBg)
             .accessibilityIdentifier("pulseComposeFlow")
             // Its steps keep their Back when a page open beside a list ("Share to the feed" on a task) shows it over itself.
@@ -259,7 +259,7 @@ public struct PulseComposeFlowView: View {
 
     private static let momentSwitch = "moment"
 
-    /// "Discard changes?" on the way to a Moment: from the screen on phones, from the Moment | Post switch on a big screen.
+    /// "Discard changes?" on the way to a Moment, from the Moment | Post switch.
     private func momentQuestion(_ view: some View, at place: DialogPlace) -> some View {
         view.confirmationDialog(
             "Discard changes?",

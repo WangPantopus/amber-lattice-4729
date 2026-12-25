@@ -33,8 +33,6 @@ struct SchedulingSettingsScreen: View {
         .navigationBarBackButtonHidden(true)
         .overlay(alignment: .top) { savedToast.besideFold() }
         .task { await model.load() }
-        .asks(resetQuestion, from: .page)
-        .asks(disableQuestion, from: .page)
     }
 
     private var resetQuestion: SchedulingQuestion {
@@ -216,10 +214,10 @@ struct SchedulingSettingsScreen: View {
 
             VStack(spacing: Spacing.s0) {
                 dangerRow(icon: .rotateCcw, label: "Reset booking link", busy: model.isResetting) { confirmReset = true }
-                    .asks(resetQuestion, from: .button)
+                    .asks(resetQuestion)
                 Rectangle().fill(Theme.Color.errorLight).frame(height: 1)
                 dangerRow(icon: .calendarX, label: "Disable scheduling", busy: model.isDisabling) { confirmDisable = true }
-                    .asks(disableQuestion, from: .button)
+                    .asks(disableQuestion)
             }
             .background(Theme.Color.errorBg)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))

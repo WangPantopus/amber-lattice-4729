@@ -20,11 +20,11 @@ struct MomentPinsOverlay: View {
 
     var body: some View {
         if PulseReinventedFlags.shared.isOn, moment.together.replies?.shown == true {
-            reportDialog(pins, at: .screen)
+            pins
         }
     }
 
-    /// The report reasons: over the picture on phones, from the pin's own Report on a big screen.
+    /// The report reasons, from the pin's own Report.
     private func reportDialog(_ view: some View, at place: DialogPlace) -> some View {
         view.confirmationDialog(
             "Why are you reporting this pin?",

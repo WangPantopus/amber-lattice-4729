@@ -75,7 +75,6 @@ public struct BusinessMoneyView: View {
                     canRefund: viewModel.canRefund
                 ) { Task { await viewModel.refresh() } }
             }
-            .modifier(voidQuestion(.screen))
             .overlay(alignment: .bottom) {
                 if let toast = viewModel.toast {
                     ToastView(message: toast)
@@ -87,7 +86,7 @@ public struct BusinessMoneyView: View {
             }
     }
 
-    /// What Void asks first, from the screen on a phone and at the card's button on a big screen.
+    /// What Void asks first, at the card's button.
     private func voidQuestion(_ place: DialogPlace) -> BusinessInvoiceVoidQuestion {
         BusinessInvoiceVoidQuestion(target: $voidTarget, place: place) { id in
             Task { await viewModel.voidInvoice(id: id) }

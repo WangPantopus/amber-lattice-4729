@@ -232,11 +232,7 @@ struct MomentsStrip: View {
     /// The posting whose circle was tapped (its id: the dialog reads how it stands now).
     @State private var askedPosting: String?
 
-    var body: some View {
-        postingDialog(strip, at: .screen)
-    }
-
-    /// What to do with the tapped posting: over the strip on phones, from its own circle on a big screen.
+    /// What to do with the tapped posting, from its own circle.
     private func postingDialog(_ view: some View, at place: DialogPlace) -> some View {
         view.confirmationDialog(
             asked.map { Self.didFail($0) ? "Your Moment didn't post" : "Your Moment is posting" } ?? "",
@@ -259,7 +255,7 @@ struct MomentsStrip: View {
         }
     }
 
-    private var strip: some View {
+    var body: some View {
         let rings = viewModel.stripRings
         return VStack(spacing: 0) {
             header(rings)

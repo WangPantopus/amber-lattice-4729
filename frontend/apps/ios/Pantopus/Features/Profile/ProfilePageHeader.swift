@@ -439,7 +439,7 @@ struct ProfileTopBar: View {
     var leading: Leading = .back
     var title: String?
     var trailingIcon: PantopusIcon = .moreHorizontal
-    /// What ⋯ opens, drawn behind it on a big screen; nil where the page has it.
+    /// What ⋯ opens, drawn behind it.
     var moreDialog: AnyView?
     let onBack: @MainActor () -> Void
     let moreLabel: String

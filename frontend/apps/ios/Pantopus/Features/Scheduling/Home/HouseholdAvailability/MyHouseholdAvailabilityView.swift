@@ -27,7 +27,6 @@ struct MyHouseholdAvailabilityView: View {
             .accessibilityIdentifier("householdAvailability")
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .task { await viewModel.load() }
-            .asks(hideQuestion, from: .page)
     }
 
     private var hideQuestion: SchedulingQuestion {
@@ -138,7 +137,7 @@ struct MyHouseholdAvailabilityView: View {
                             optOutConfirm = true
                         }
                     }
-                    .asks(hideQuestion, from: .button)
+                    .asks(hideQuestion)
                     HouseholdToggleRow(
                         icon: .arrowsRepeat,
                         label: "Include me in round-robin rotation",

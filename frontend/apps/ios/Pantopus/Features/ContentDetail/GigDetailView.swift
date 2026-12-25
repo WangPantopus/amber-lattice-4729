@@ -241,33 +241,6 @@ public struct GigDetailView: View {
         } message: { prompt in
             Text(prompt.message)
         }
-        .confirmationDialog(
-            isSetPrice ? "Pass on this offer?" : "Reject this bid?",
-            isPresented: Binding(
-                get: { rejectCandidate != nil },
-                set: { if !$0 { rejectCandidate = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button(isSetPrice ? "Pass" : "Reject bid", role: .destructive) { confirmReject() }
-            Button(isSetPrice ? "Keep it" : "Keep bid", role: .cancel) { rejectCandidate = nil }
-        } message: {
-            Text(isSetPrice ? "We'll tell them." : "The bidder is notified and can't be selected afterwards.")
-        }
-        // RN copy verbatim (`OffersPanel.tsx:178`).
-        .confirmationDialog(
-            "Withdraw counter-offer?",
-            isPresented: Binding(
-                get: { withdrawCounterCandidate != nil },
-                set: { if !$0 { withdrawCounterCandidate = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Withdraw", role: .destructive) { confirmWithdrawCounter() }
-            Button("Keep counter", role: .cancel) { withdrawCounterCandidate = nil }
-        } message: {
-            Text("The bid will revert to its original amount.")
-        }
         .onChange(of: listedFacts) { old, new in
             if old != nil, new != nil { besideList?.itemChanged() }
         }
@@ -335,6 +308,33 @@ public struct GigDetailView: View {
         )
     }
 
+    /// Reject (or Pass) and Withdraw counter ask at the bid's own buttons.
+    private func bidQuestions(_ bid: GigBidDTO) -> some View {
+        let place = DialogPlace.button(bid.id)
+        return Color.clear
+            .confirmationDialog(
+                isSetPrice ? "Pass on this offer?" : "Reject this bid?",
+                isPresented: place.isPresented($rejectCandidate),
+                titleVisibility: .visible
+            ) {
+                Button(isSetPrice ? "Pass" : "Reject bid", role: .destructive) { confirmReject() }
+                Button(isSetPrice ? "Keep it" : "Keep bid", role: .cancel) { rejectCandidate = nil }
+            } message: {
+                Text(isSetPrice ? "We'll tell them." : "The bidder is notified and can't be selected afterwards.")
+            }
+            // RN copy verbatim (`OffersPanel.tsx:178`).
+            .confirmationDialog(
+                "Withdraw counter-offer?",
+                isPresented: place.isPresented($withdrawCounterCandidate),
+                titleVisibility: .visible
+            ) {
+                Button("Withdraw", role: .destructive) { confirmWithdrawCounter() }
+                Button("Keep counter", role: .cancel) { withdrawCounterCandidate = nil }
+            } message: {
+                Text("The bid will revert to its original amount.")
+            }
+    }
+
     // MARK: - Lifecycle footer (Phase 5 / 5b)
 
     /// Owner bids panel → active-task panel → changes card → payment
@@ -351,6 +351,7 @@ public struct GigDetailView: View {
                     onCounter: { bid in counterTarget = GigCounterSheetTarget(id: bid.id, bid: bid) },
                     onReject: { bid in rejectCandidate = bid },
                     onWithdrawCounter: { bid in withdrawCounterCandidate = bid },
+                    bidDialogs: { AnyView(bidQuestions($0)) },
                     onCancelPayment: { bid in Task { await cancelBidPayment(bid) } },
                     rankings: viewModel.offerRankings,
                     readError: viewModel.ownerBidsReadError,

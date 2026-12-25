@@ -56,7 +56,6 @@ public struct ProfilePortfolioSection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("profilePortfolioSection")
         .task { await viewModel.load() }
-        .dialogsOpenFromScreen { deleteDialog($0, at: .screen) }
         .sheet(isPresented: Binding(
             get: { viewModel.showAddSheet },
             set: { viewModel.showAddSheet = $0 }
@@ -92,7 +91,7 @@ public struct ProfilePortfolioSection: View {
         }
     }
 
-    /// From the page on a phone, at the item on a big screen.
+    /// Asked at the item.
     private func deleteDialog(_ view: some View, at place: DialogPlace) -> some View {
         view.confirmationDialog(
             deleteTitle,

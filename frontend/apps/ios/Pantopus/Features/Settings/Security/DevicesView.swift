@@ -56,15 +56,12 @@ public struct DevicesView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: viewModel.toast)
-        .dialogsOpenFromScreen {
-            lockdownDialog(signOutOthersDialog(removeDialog($0, at: .screen), at: .screen), at: .screen)
-        }
         .accessibilityIdentifier("settings.devices.root")
     }
 
     // MARK: - Questions
 
-    /// Asked before a device is signed out: from the screen on a phone, at its row on a big screen.
+    /// Asked before a device is signed out, at its row.
     private func removeDialog(_ view: some View, at place: DialogPlace) -> some View {
         view.confirmationDialog(
             "Remove this device?",
@@ -278,12 +275,8 @@ public struct DevicesView: View {
                         .dialogsOpenHere { removeDialog($0, at: .button(device.id)) }
                         .accessibilityIdentifier("settings.devices.device.\(device.id)")
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button(role: .destructive) {
-                                viewModel.requestRemove(device)
-                            } label: {
-                                Label("Remove", systemImage: "trash")
-                            }
-                            .accessibilityIdentifier("settings.devices.device.\(device.id).swipeRemove")
+                            AskingSwipeButton(title: "Remove") { viewModel.requestRemove(device) }
+                                .accessibilityIdentifier("settings.devices.device.\(device.id).swipeRemove")
                         }
                     }
                 } header: {

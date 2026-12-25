@@ -17,6 +17,8 @@ struct CommunityFeedCard: View {
     let onReact: (CommunityReactionType) -> Void
     let onRsvp: () -> Void
     let onFlag: () -> Void
+    /// What the flag asks first, drawn behind it.
+    var flagDialogs: AnyView?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -86,6 +88,7 @@ struct CommunityFeedCard: View {
                     .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
+            .background { flagDialogs }
             .accessibilityLabel("Flag for review")
             .accessibilityIdentifier("communityMail_flag_\(item.id)")
         }

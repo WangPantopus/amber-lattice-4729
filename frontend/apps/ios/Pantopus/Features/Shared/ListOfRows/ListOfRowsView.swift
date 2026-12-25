@@ -88,8 +88,8 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     @Environment(\.isHiddenSubTab) private var isHiddenSubTab
     /// A screen's own view for a row, nil for the shell's (`rowContent(_:)`).
     private var rowOverride: (@MainActor (RowModel) -> AnyView?)?
-    /// What a row's ··· opens, pointing at it (`rowMenuDialogs(_:)`).
-    private var rowMenuDialogs: (@MainActor (RowModel) -> AnyView)?
+    /// What a row's own buttons open, pointing at them (`rowDialogs(_:)`).
+    private var rowDialogs: (@MainActor (RowModel) -> AnyView)?
     /// A screen's own words or button under the empty state's, nil for none (`underEmptyNote(_:)`).
     private var underEmptyNote: (@MainActor () -> AnyView)?
     /// The opened row's view beside the list on a big screen, nil for a row that pushes as before (`opensBeside`).
@@ -145,11 +145,12 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
         return copy
     }
 
-    /// The dialogs a row's ··· opens, on a clear view behind that button, which they point at. Each row draws its own, on
-    /// every device: open them only for the row they are given.
-    func rowMenuDialogs(_ dialogs: @escaping @MainActor (RowModel) -> AnyView) -> Self {
+    /// The dialogs a row opens (what its ··· offers, "Delete this?"), on a clear view behind the button that asks, which
+    /// they point at (`RowView.dialogSpot`). Each row draws its own: open them only for the row they are given
+    /// (`DialogPlace.button(row.id)`).
+    func rowDialogs(_ dialogs: @escaping @MainActor (RowModel) -> AnyView) -> Self {
         var copy = self
-        copy.rowMenuDialogs = dialogs
+        copy.rowDialogs = dialogs
         return copy
     }
 
@@ -427,7 +428,7 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                 reservesFABSpace: dataSource.fab != nil,
                 isTyping: searchFocused,
                 rowOverride: rowOverride,
-                rowMenuDialogs: rowMenuDialogs,
+                rowDialogs: rowDialogs,
                 besideTap: besideTap,
                 openedRowID: besideTap == nil ? nil : openedRow?.id,
                 // The opened row covers the list in a narrow window: its keys are the opened screen's.
@@ -915,7 +916,7 @@ private struct LoadedList: View {
     /// The screen's own view for a flat section's row, nil for `RowView`.
     var rowOverride: (@MainActor (RowModel) -> AnyView?)?
     /// What a row's ··· opens on a big screen, pointing at it.
-    var rowMenuDialogs: (@MainActor (RowModel) -> AnyView)?
+    var rowDialogs: (@MainActor (RowModel) -> AnyView)?
     /// Opens a tapped row beside the list (true) instead of what the row says, on a big screen.
     var besideTap: (@MainActor (RowModel) -> Bool)?
     /// The row open beside the list, tinted.
@@ -1054,7 +1055,7 @@ private struct LoadedList: View {
                             row: opening(row),
                             cardContext: .grouped(isLast: index == section.rows.count - 1),
                             isOpen: row.id == openedRowID,
-                            menuDialogs: rowMenuDialogs
+                            dialogs: rowDialogs
                         )
                         .listOfRowsKeyHighlight(row.id, cornerRadius: 0)
                         .closesKeyboardFirst(isTyping)
@@ -1098,7 +1099,7 @@ private struct LoadedList: View {
         if let custom {
             custom
         } else {
-            RowView(row: row, isOpen: row.id == openedRowID, menuDialogs: rowMenuDialogs)
+            RowView(row: row, isOpen: row.id == openedRowID, dialogs: rowDialogs)
         }
     }
 
@@ -1535,10 +1536,33 @@ struct RowView: View {
     var cardContext: RowCardContext = .standalone
     /// The row's item is open beside the list: tinted like the open chat's row, and read as selected.
     var isOpen = false
-    /// What its ··· opens, pointing at it (`ListOfRowsView.rowMenuDialogs(_:)`).
-    var menuDialogs: (@MainActor (RowModel) -> AnyView)?
+    /// What its buttons open, pointing at them (`ListOfRowsView.rowDialogs(_:)`).
+    var dialogs: (@MainActor (RowModel) -> AnyView)?
+
+    /// Which part of the row its dialogs point at.
+    private enum DialogSpot {
+        case row
+        case trailing
+        case footer
+    }
+
+    /// The row's ···; the row itself where a swipe or a long press asks; else the buttons under or beside its words.
+    private var dialogSpot: DialogSpot {
+        if case .kebab = row.trailing, row.onSecondary != nil { return .trailing }
+        if row.destructiveAction != nil { return .row }
+        if row.footer?.actions.isEmpty == false { return .footer }
+        return trailingHasOwnActions ? .trailing : .row
+    }
+
+    private func dialogs(at spot: DialogSpot) -> AnyView? {
+        spot == dialogSpot ? dialogs?(row) : nil
+    }
 
     var body: some View {
+        tappableCard.background { dialogs(at: .row) }
+    }
+
+    @ViewBuilder private var tappableCard: some View {
         let card = cardBody
             .padding(cardContext.paintsOwnBackground ? Spacing.s3 : Spacing.s3)
             .background(rowBackground)
@@ -1625,9 +1649,9 @@ struct RowView: View {
                 TrailingView(
                     trailing: row.trailing,
                     onSecondary: row.secondaryOpensRow ? row.onTap : row.onSecondary,
-                    rowTitle: row.accessibleName,
-                    menuDialogs: menuDialogs.map { dialogs in { dialogs(row) } }
+                    rowTitle: row.accessibleName
                 )
+                .background { dialogs(at: .trailing) }
             }
             .frame(minHeight: row.title.isEmpty && row.body != nil ? 0 : 60)
             if let note = row.note {
@@ -1638,6 +1662,7 @@ struct RowView: View {
             }
             if let footer = row.footer {
                 FooterStack(footer: footer, onOpenRow: row.onTap)
+                    .background { dialogs(at: .footer) }
             }
         }
     }
@@ -1839,10 +1864,8 @@ private extension View {
     func rowDestructiveSwipe(_ action: RowDestructiveAction?) -> some View {
         if let action {
             swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                Button(role: .destructive, action: action.handler) {
-                    Label(action.label, systemImage: "trash")
-                }
-                .accessibilityIdentifier(action.identifier ?? "rowDestructiveAction")
+                AskingSwipeButton(title: action.label, action: action.handler)
+                    .accessibilityIdentifier(action.identifier ?? "rowDestructiveAction")
             }
         } else {
             self
@@ -2020,7 +2043,6 @@ private struct TrailingView: View {
     let trailing: RowTrailing
     let onSecondary: (@Sendable () -> Void)?
     let rowTitle: String
-    let menuDialogs: (@MainActor () -> AnyView)?
 
     var body: some View {
         switch trailing {
@@ -2038,7 +2060,6 @@ private struct TrailingView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(rowTitle.isEmpty ? "More actions" : "More actions for \(rowTitle)")
-                .background { menuDialogs?() }
             }
         case .none:
             EmptyView()

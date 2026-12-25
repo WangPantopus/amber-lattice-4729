@@ -86,12 +86,13 @@ struct PrivateClaimEvidenceView: View {
                 pickerError = nil
             } catch { pickerError = error.localizedDescription }
         }
-        .confirmationDialog(
+    }
+
+    /// Asked at the document's own Remove.
+    private func removalQuestion(_ view: some View, of id: String) -> some View {
+        view.confirmationDialog(
             "Remove this pending document?",
-            isPresented: Binding(
-                get: { removal != nil },
-                set: { if !$0 { removal = nil } }
-            ),
+            isPresented: DialogPlace.button(id).isPresented($removal),
             titleVisibility: .visible
         ) {
             if let record = removal {
@@ -147,6 +148,7 @@ struct PrivateClaimEvidenceView: View {
                         Button(record.state == "retired" ? "Retry file cleanup" : "Remove pending file", role: .destructive) {
                             removal = record
                         }
+                        .dialogsOpenHere { removalQuestion($0, of: record.id) }
                     }
                 }
             }

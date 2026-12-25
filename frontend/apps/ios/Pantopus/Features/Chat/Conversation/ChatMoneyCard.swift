@@ -39,10 +39,9 @@ struct ChatMoneyCardView: View {
         }
         .frame(maxWidth: .infinity, alignment: row.side == .outgoing ? .trailing : .leading)
         .padding(.vertical, Spacing.s1)
-        .dialogsOpenFromScreen { confirmDialog($0, at: .screen) }
     }
 
-    /// Asked before it is done: from the conversation on a phone, at its button on a big screen.
+    /// Asked before it is done, at its button.
     private func confirmDialog(_ view: some View, at place: DialogPlace) -> some View {
         view.confirmationDialog(
             confirming.map(confirmTitle) ?? "",

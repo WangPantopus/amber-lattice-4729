@@ -92,7 +92,6 @@ public struct BusinessProfileView: View {
             savedAffordanceOverlay
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .modifier(moreMenu(.screen))
         .accessibilityIdentifier("businessProfile")
         // Taps that count for the business's funnel (Wave F); the owner's preview sets none.
         .environment(\.businessPageTap, BusinessPageTap { viewModel.beacon($0) })
@@ -300,7 +299,7 @@ public struct BusinessProfileView: View {
         viewModel.showOverflow = true
     }
 
-    /// The ••• button's choices, on the screen or at the button.
+    /// The ••• button's choices.
     private func moreMenu(_ place: DialogPlace) -> BusinessPageMenu {
         let saved = loadedSavedPlace
         return BusinessPageMenu(

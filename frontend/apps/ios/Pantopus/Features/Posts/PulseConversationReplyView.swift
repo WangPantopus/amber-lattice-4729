@@ -21,7 +21,7 @@ struct PulseConversationReplyView: View {
     let onHelpful: () -> Void
     let onThank: () -> Void
     let onMenu: () -> Void
-    /// The dialogs of that menu on a big screen, on a clear view that sits behind the ⋯. `nil`: the page presents them.
+    /// The dialogs of that menu, on a clear view that sits behind the ⋯.
     var menuDialogs: AnyView?
 
     private var authorName: String {

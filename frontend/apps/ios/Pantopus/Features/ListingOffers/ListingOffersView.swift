@@ -27,6 +27,7 @@ public struct ListingOffersView: View {
                 guard let buyerId = viewModel.buyerId(ofOffer: row.id) else { return [] }
                 return [HubRoute.publicProfile(userId: buyerId), YouRoute.publicProfile(userId: buyerId)]
             }
+            .rowDialogs { row in AnyView(declineQuestion(ofOffer: row.id)) }
             .accessibilityIdentifier("listing-offers")
             .sheet(item: $bindable.counterTarget) { target in
                 CounterOfferSheet(
@@ -48,23 +49,24 @@ public struct ListingOffersView: View {
                 )
                 .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
-            .confirmationDialog(
-                declineTitle,
-                isPresented: Binding(
-                    get: { viewModel.declineTarget != nil },
-                    set: { if !$0 { viewModel.cancelDecline() } }
-                ),
-                titleVisibility: .visible,
-                presenting: viewModel.declineTarget
-            ) { target in
-                Button("Decline", role: .destructive) {
-                    Task { await viewModel.confirmDecline(target) }
-                }
-                Button("Keep offer", role: .cancel) { viewModel.cancelDecline() }
-            } message: { _ in
-                Text("A declined offer can't be reopened.")
-            }
             .overlay(alignment: .bottom) { errorToast }
+    }
+
+    /// Asked at the offer's own buttons.
+    private func declineQuestion(ofOffer id: String) -> some View {
+        Color.clear.confirmationDialog(
+            declineTitle,
+            isPresented: DialogPlace.button(id).isPresented(viewModel.declineTarget?.id) { viewModel.cancelDecline() },
+            titleVisibility: .visible,
+            presenting: viewModel.declineTarget
+        ) { target in
+            Button("Decline", role: .destructive) {
+                Task { await viewModel.confirmDecline(target) }
+            }
+            Button("Keep offer", role: .cancel) { viewModel.cancelDecline() }
+        } message: { _ in
+            Text("A declined offer can't be reopened.")
+        }
     }
 
     private var declineTitle: String {

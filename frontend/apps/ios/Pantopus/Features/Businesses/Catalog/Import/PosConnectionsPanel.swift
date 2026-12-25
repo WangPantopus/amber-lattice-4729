@@ -38,7 +38,6 @@ struct PosConnectionsPanel: View {
             }
         }
         .task { await model.load() }
-        .modifier(disconnectQuestion(.screen))
         .accessibilityIdentifier("posSync")
     }
 
@@ -93,7 +92,7 @@ struct PosConnectionsPanel: View {
         .accessibilityIdentifier("posSync.error")
     }
 
-    /// Asked from the panel on a phone, at the connection's own Disconnect on a big screen.
+    /// Asked at the connection's own Disconnect.
     private func disconnectQuestion(_ place: DialogPlace) -> PosDisconnectQuestion {
         PosDisconnectQuestion(target: $leaving, place: place) { provider, keepsItems in
             Task { await model.disconnect(provider, keepsItems: keepsItems) }

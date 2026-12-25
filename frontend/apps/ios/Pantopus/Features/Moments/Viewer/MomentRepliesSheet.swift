@@ -148,10 +148,6 @@ struct MomentRepliesSheet: View {
     }
 
     var body: some View {
-        reportDialog(page, at: .screen)
-    }
-
-    private var page: some View {
         VStack(spacing: Spacing.s0) {
             header
             Divider()
@@ -172,7 +168,7 @@ struct MomentRepliesSheet: View {
         .accessibilityIdentifier("moments.replies")
     }
 
-    /// The report reasons: over the sheet on phones, from the reply's own Report on a big screen.
+    /// The report reasons, from the reply's own Report.
     private func reportDialog(_ view: some View, at place: DialogPlace) -> some View {
         view.confirmationDialog(
             "Why are you reporting this reply?",

@@ -69,22 +69,26 @@ struct HomeTaskMediaView: View {
                     pickerError = nil
                 } catch { pickerError = error.localizedDescription }
             }
-            .confirmationDialog(
-                "Remove this attachment?",
-                isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
-                titleVisibility: .visible
-            ) {
-                if let record = removal {
-                    Button("Remove attachment", role: .destructive) {
-                        removal = nil
-                        Task { await model.remove(record) }
-                    }
-                }
-            } message: { Text("The private file will be removed. Its history remains.") }
         }
         // Not over a file that is chosen and not saved yet.
         .keepsTypedWords(model.pendingUpload != nil || model.busy)
         .closesOnEscape(enabled: model.pendingUpload == nil && !model.busy) { dismiss() }
+    }
+
+    /// Asked at the attachment's own Remove.
+    private func removalQuestion(_ view: some View, of id: String) -> some View {
+        view.confirmationDialog(
+            "Remove this attachment?",
+            isPresented: DialogPlace.button(id).isPresented($removal),
+            titleVisibility: .visible
+        ) {
+            if let record = removal {
+                Button("Remove attachment", role: .destructive) {
+                    removal = nil
+                    Task { await model.remove(record) }
+                }
+            }
+        } message: { Text("The private file will be removed. Its history remains.") }
     }
 
     private var content: some View {
@@ -179,6 +183,7 @@ struct HomeTaskMediaView: View {
                         Button(record.cleanupPending == true ? "Retry file cleanup" : "Remove attachment", role: .destructive) {
                             removal = record
                         }
+                        .dialogsOpenHere { removalQuestion($0, of: record.id) }
                     }
                 }
                 .privateHomeFileCard(shown: beside, isOpen: model.visiblePreview?.record.id == record.id)

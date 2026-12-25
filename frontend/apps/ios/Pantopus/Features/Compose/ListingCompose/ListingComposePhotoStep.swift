@@ -12,12 +12,14 @@ import SwiftUI
 struct ListingComposePhotosStep: View {
     @Bindable var viewModel: ListingComposeWizardViewModel
     let onRequestRemove: (ListingComposePhoto) -> Void
+    /// What a tapped photo asks first, drawn behind it.
+    let removeDialogs: @MainActor (ListingComposePhoto) -> AnyView
 
     var body: some View {
         if viewModel.isCameraCaptureStep {
             ListingComposeCameraStep(viewModel: viewModel)
         } else {
-            ListingComposePhotoGridEditor(viewModel: viewModel, onRequestRemove: onRequestRemove)
+            ListingComposePhotoGridEditor(viewModel: viewModel, onRequestRemove: onRequestRemove, removeDialogs: removeDialogs)
         }
     }
 }
@@ -194,6 +196,8 @@ private struct CameraAccessDeniedBanner: View {
 private struct ListingComposePhotoGridEditor: View {
     @Bindable var viewModel: ListingComposeWizardViewModel
     let onRequestRemove: (ListingComposePhoto) -> Void
+    /// What a tapped photo asks first, drawn behind it.
+    let removeDialogs: @MainActor (ListingComposePhoto) -> AnyView
     @State private var showsPhotosPicker = false
     @State private var photosPickerSelection: [PhotosPickerItem] = []
 
@@ -223,6 +227,7 @@ private struct ListingComposePhotoGridEditor: View {
                         : nil,
                     onMakeHero: index > 0 ? { viewModel.makeHero(id: photo.id) } : nil
                 )
+                .background { removeDialogs(photo) }
             }
             if remainingSlots > 0 {
                 AddPhotoTile { showsPhotosPicker = true }

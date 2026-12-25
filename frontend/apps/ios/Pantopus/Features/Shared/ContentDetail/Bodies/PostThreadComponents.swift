@@ -122,8 +122,8 @@ struct CommentRow: View {
     var onDelete: (@MainActor () -> Void)?
     /// Someone else's reply, under any name: the post's own report reasons.
     var onReport: (@MainActor () -> Void)?
-    /// What Report opens, drawn behind it (`BodyReactionsBody`).
-    var reportDialogs: (@MainActor () -> AnyView)?
+    /// What Report, or Delete on your own reply, asks first, drawn behind it.
+    var askingDialogs: (@MainActor () -> AnyView)?
     /// Wave B: taps the hydrated action chip on a verified business comment.
     var onBusinessAction: (@MainActor (PostCommentBusinessAttachmentDTO) -> Void)?
 
@@ -244,6 +244,7 @@ struct CommentRow: View {
                             .pointerHighlightsWords()
                             .accessibilityIdentifier("pulsePostDetail-deleteComment-\(comment.id)")
                             .accessibilityLabel("Delete your reply")
+                            .background { askingDialogs?() }
                     }
 
                     if !comment.isOwn, let onReport {
@@ -255,7 +256,7 @@ struct CommentRow: View {
                             .pointerHighlightsWords()
                             .accessibilityIdentifier("pulsePostDetail-reportComment-\(comment.id)")
                             .accessibilityLabel("Report \(comment.authorName)'s reply")
-                            .background { reportDialogs?() }
+                            .background { askingDialogs?() }
                     }
                 }
                 .padding(.leading, Spacing.s1)

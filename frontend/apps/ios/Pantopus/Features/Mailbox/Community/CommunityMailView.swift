@@ -39,12 +39,13 @@ public struct CommunityMailView: View {
         .task { await viewModel.load() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .overlay(alignment: .bottom) { toastOverlay }
-        .confirmationDialog(
+    }
+
+    /// Asked at the item's own flag.
+    private func flagQuestion(ofItem id: String) -> some View {
+        Color.clear.confirmationDialog(
             "Flag this item?",
-            isPresented: Binding(
-                get: { viewModel.pendingFlagItemId != nil },
-                set: { if !$0 { viewModel.cancelFlag() } }
-            ),
+            isPresented: DialogPlace.button(id).isPresented(viewModel.pendingFlagItemId) { viewModel.cancelFlag() },
             titleVisibility: .visible
         ) {
             Button("Flag", role: .destructive) {
@@ -226,7 +227,8 @@ public struct CommunityMailView: View {
                 onRsvp: {
                     Task { await viewModel.rsvp(itemId: item.id) }
                 },
-                onFlag: { viewModel.requestFlag(itemId: item.id) }
+                onFlag: { viewModel.requestFlag(itemId: item.id) },
+                flagDialogs: AnyView(flagQuestion(ofItem: item.id))
             )
         }
     }

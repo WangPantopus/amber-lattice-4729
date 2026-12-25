@@ -222,17 +222,19 @@ public struct MailDayView: View {
                     UnreviewedItem(
                         item: item,
                         onRoute: { Task { await viewModel.acceptSuggestion(for: item.id) } },
-                        onSecondary: { otherChoicesItemId = item.id }
+                        onSecondary: { otherChoicesItemId = item.id },
+                        secondaryDialogs: AnyView(otherChoices(ofItem: item.id))
                     )
                 }
             }
         }
-        .confirmationDialog(
+    }
+
+    /// Asked at the piece's own second button.
+    private func otherChoices(ofItem id: String) -> some View {
+        Color.clear.confirmationDialog(
             "Where should this piece go?",
-            isPresented: Binding(
-                get: { otherChoicesItemId != nil },
-                set: { if !$0 { otherChoicesItemId = nil } }
-            ),
+            isPresented: DialogPlace.button(id).isPresented(otherChoicesItemId) { otherChoicesItemId = nil },
             titleVisibility: .visible,
             presenting: otherChoicesItemId
         ) { itemId in

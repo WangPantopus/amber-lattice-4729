@@ -92,12 +92,16 @@ public struct ListingComposeWizardView: View {
         }
         .onChange(of: viewModel.form) { _, _ in persist() }
         .onChange(of: viewModel.pendingEvent) { _, event in handle(event) }
-        .confirmationDialog(
+        .accessibilityIdentifier(mode.isEdit ? "listingEditWizard" : "listingComposeWizard")
+    }
+
+    /// Asked at the photo itself.
+    private func removeQuestion(of photo: ListingComposePhoto) -> some View {
+        Color.clear.confirmationDialog(
             "Remove this photo?",
-            isPresented: Binding(
-                get: { photoPendingRemoval != nil },
-                set: { if !$0 { photoPendingRemoval = nil } }
-            ),
+            isPresented: DialogPlace.button(photo.id.uuidString).isPresented(photoPendingRemoval?.id.uuidString) {
+                photoPendingRemoval = nil
+            },
             titleVisibility: .visible,
             presenting: photoPendingRemoval
         ) { photo in
@@ -108,16 +112,17 @@ public struct ListingComposeWizardView: View {
             .accessibilityIdentifier("listingCompose_removePhotoConfirm")
             Button("Cancel", role: .cancel) { photoPendingRemoval = nil }
         }
-        .accessibilityIdentifier(mode.isEdit ? "listingEditWizard" : "listingComposeWizard")
     }
 
     @ViewBuilder
     private var stepContent: some View {
         switch viewModel.currentStep {
         case .photos:
-            ListingComposePhotosStep(viewModel: viewModel) { photo in
-                photoPendingRemoval = photo
-            }
+            ListingComposePhotosStep(
+                viewModel: viewModel,
+                onRequestRemove: { photoPendingRemoval = $0 },
+                removeDialogs: { AnyView(removeQuestion(of: $0)) }
+            )
         case .titleCategory:
             if viewModel.isSnapReviewStep {
                 if viewModel.isAnalyzing {

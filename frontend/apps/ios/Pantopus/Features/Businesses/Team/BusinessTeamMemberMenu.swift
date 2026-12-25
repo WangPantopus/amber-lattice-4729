@@ -2,8 +2,8 @@
 //  BusinessTeamMemberMenu.swift
 //  Pantopus
 //
-//  What the ••• on a team member's card offers whoever manages the team. A phone asks from the screen; an iPad and the
-//  open Duo at the button itself (`DialogPlace`).
+//  What the ••• on a team member's card offers whoever manages the team, opened at the button
+//  itself (`DialogPlace`).
 //
 
 import SwiftUI

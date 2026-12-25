@@ -74,7 +74,6 @@ struct WorkflowEditorView: View {
                 .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
         }
-        .asks(deleteQuestion, from: .page)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.workflows.editor")
     }
@@ -322,7 +321,7 @@ struct WorkflowEditorView: View {
             .hitAreaOnBigScreens(vertical: 3)
         }
         .buttonStyle(.plain)
-        .asks(deleteQuestion, from: .button)
+        .asks(deleteQuestion)
         .padding(.horizontal, Spacing.s2)
         .accessibilityIdentifier("workflowEditor.delete")
     }

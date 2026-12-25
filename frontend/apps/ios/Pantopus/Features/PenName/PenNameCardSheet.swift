@@ -135,13 +135,12 @@ struct PenNameCardSheet: View {
                     .transition(.opacity)
             }
         }
-        .dialogsOpenFromScreen { reportDialog($0, at: .screen) }
         // A mute, a block or a report on its way keeps the card: only it says when that failed.
         .interactiveDismissDisabled(viewModel.busy)
         .accessibilityIdentifier("penNameCard")
     }
 
-    /// Why it is reported: from the card on a phone, at Report on a big screen.
+    /// Why it is reported, at Report.
     private func reportDialog(_ view: some View, at place: DialogPlace) -> some View {
         view.confirmationDialog("Report this post?", isPresented: place.isPresented($asksReportReason), titleVisibility: .visible) {
             ForEach(pulseReportReasons, id: \.key) { reason in

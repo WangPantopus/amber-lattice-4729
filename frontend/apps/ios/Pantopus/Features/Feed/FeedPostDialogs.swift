@@ -2,9 +2,9 @@
 //  FeedPostDialogs.swift
 //  Pantopus
 //
-//  A Pulse card's ⋯ menu and the questions it leads to: the report reasons, "Delete post?" and "Mute …?". On phones the
-//  feed shows them, as before; on an iPad and the open Duo each card's ⋯ does, so they point at the post they are about
-//  (`DialogPlace`). Split out of `FeedPostActionSurfaces`, and with it the share list its "Share…" opens.
+//  A Pulse card's ⋯ menu and the questions it leads to: the report reasons, "Delete post?" and "Mute …?". Each card's ⋯
+//  shows its own, so they point at the post they are about (`DialogPlace`). Split out of `FeedPostActionSurfaces`, and
+//  with it the share list its "Share…" opens.
 //
 
 import SwiftUI
@@ -13,10 +13,13 @@ import SwiftUI
 struct FeedPostDialogs: ViewModifier {
     let viewModel: PulseFeedViewModel
     @Binding var shareTarget: FeedShareTarget?
-    /// The card the menu is about: the one whose menu is open, or the card these dialogs hang on.
-    let row: PulsePostCardContent?
-    let place: DialogPlace
+    /// The card these dialogs hang on.
+    let row: PulsePostCardContent
     @State private var sendingInChat: ChatItemRef?
+
+    private var place: DialogPlace {
+        .button(row.id)
+    }
 
     func body(content: Content) -> some View {
         content
@@ -78,7 +81,7 @@ struct FeedPostDialogs: ViewModifier {
     }
 
     @ViewBuilder private var overflowMenu: some View {
-        if let row, viewModel.overflowPostId == row.id {
+        if viewModel.overflowPostId == row.id {
             let actions = row.actions
             if actions.canOpenPlan {
                 Button("Open plan") {
@@ -224,27 +227,27 @@ struct FeedPostDialogs: ViewModifier {
 struct FeedPostShare: ViewModifier {
     let viewModel: PulseFeedViewModel
     @Binding var target: FeedShareTarget?
-    let place: DialogPlace
+    /// The card whose ⋯ it hangs on; nil for the feed itself.
+    let cardId: String?
 
     func body(content: Content) -> some View {
-        switch place {
-        case .screen:
-            content.sheet(item: Binding(get: { WideLayout.isPad ? nil : target }, set: { target = $0 })) { target in
-                SystemShareSheet(items: [target.url]) { record(target) }
-            }
-        case let .button(id):
+        if let cardId {
             if WideLayout.isPad {
                 content
                     .systemShareSheet(
-                        isPresented: place.isPresented($target),
+                        isPresented: DialogPlace.button(cardId).isPresented($target),
                         // By the time it is done, nothing is being shared any more.
                         onCompleted: { [target = target] in if let target { record(target) } },
                         items: { target.map { [$0.url] } ?? [] }
                     )
                     // The card had scrolled away when its link was ready: nothing opens once it is back.
-                    .onAppear { if target?.id == id { target = nil } }
+                    .onAppear { if target?.id == cardId { target = nil } }
             } else {
                 content
+            }
+        } else {
+            content.sheet(item: Binding(get: { WideLayout.isPad ? nil : target }, set: { target = $0 })) { target in
+                SystemShareSheet(items: [target.url]) { record(target) }
             }
         }
     }
@@ -257,7 +260,7 @@ struct FeedPostShare: ViewModifier {
 /// "Filter by intent", what the feed's filter button opens.
 @MainActor
 struct FeedIntentPicker: ViewModifier {
-    /// The id of the button it opens at on a big screen (`DialogPlace`).
+    /// The id of the button it opens at (`DialogPlace`).
     static let button = "pulseFilterButton"
 
     @Binding var isShown: Bool

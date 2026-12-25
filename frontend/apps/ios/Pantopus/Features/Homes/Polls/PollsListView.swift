@@ -28,37 +28,12 @@ struct PollsListView: View {
                     )
                 })
             }
+            .rowDialogs { row in AnyView(confirmQuestion(ofPoll: row.id)) }
             .accessibilityIdentifier("pollsList")
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .onAppear { Analytics.track(.screenPollsViewed) }
             .onChange(of: viewModel.pendingEvent) { _, event in
                 handle(event)
-            }
-            .confirmationDialog(
-                confirmTarget?.dialogTitle ?? "",
-                isPresented: Binding(
-                    get: { confirmTarget != nil },
-                    set: { if !$0 { confirmTarget = nil } }
-                ),
-                titleVisibility: .visible,
-                presenting: confirmTarget
-            ) { target in
-                if target.isDestructive {
-                    Button("Delete", role: .destructive) {
-                        Task { await viewModel.deletePoll(pollId: target.pollId) }
-                        confirmTarget = nil
-                    }
-                    .accessibilityIdentifier("pollsList_deleteConfirm")
-                } else {
-                    Button("Close") {
-                        Task { await viewModel.closePoll(pollId: target.pollId) }
-                        confirmTarget = nil
-                    }
-                    .accessibilityIdentifier("pollsList_closeConfirm")
-                }
-                Button("Cancel", role: .cancel) { confirmTarget = nil }
-            } message: { target in
-                Text(target.message)
             }
             .alert(
                 "Something went wrong",
@@ -71,6 +46,33 @@ struct PollsListView: View {
             } message: {
                 Text(viewModel.actionError ?? "")
             }
+    }
+
+    /// Close and Delete ask at the poll's own buttons.
+    private func confirmQuestion(ofPoll pollId: String) -> some View {
+        Color.clear.confirmationDialog(
+            confirmTarget?.dialogTitle ?? "",
+            isPresented: DialogPlace.button(pollId).isPresented(confirmTarget?.pollId) { confirmTarget = nil },
+            titleVisibility: .visible,
+            presenting: confirmTarget
+        ) { target in
+            if target.isDestructive {
+                Button("Delete", role: .destructive) {
+                    Task { await viewModel.deletePoll(pollId: target.pollId) }
+                    confirmTarget = nil
+                }
+                .accessibilityIdentifier("pollsList_deleteConfirm")
+            } else {
+                Button("Close") {
+                    Task { await viewModel.closePoll(pollId: target.pollId) }
+                    confirmTarget = nil
+                }
+                .accessibilityIdentifier("pollsList_closeConfirm")
+            }
+            Button("Cancel", role: .cancel) { confirmTarget = nil }
+        } message: { target in
+            Text(target.message)
+        }
     }
 
     private func handle(_ event: PollsListEvent?) {

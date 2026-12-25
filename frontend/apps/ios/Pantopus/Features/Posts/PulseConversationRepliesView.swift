@@ -19,7 +19,7 @@ struct PulseConversationRepliesView: View {
     let onHelpful: (PulseReplyDTO) -> Void
     let onThank: (PulseReplyDTO) -> Void
     let onMenu: (PulseReplyDTO) -> Void
-    /// The dialogs of a reply's ⋯ on a big screen (`PulseConversationReplyView.menuDialogs`).
+    /// The dialogs of a reply's ⋯ (`PulseConversationReplyView.menuDialogs`).
     var menuDialogs: ((PulseReplyDTO) -> AnyView)?
 
     var body: some View {

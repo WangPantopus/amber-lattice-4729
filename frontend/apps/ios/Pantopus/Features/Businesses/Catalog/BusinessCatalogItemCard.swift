@@ -31,7 +31,7 @@ struct BusinessCatalogItemCard: View {
     let onDelete: @MainActor () -> Void
     /// Open in the editor beside the list, on a big screen.
     var isOpen = false
-    /// Asked at the card's own menu on a big screen; phones ask from the screen.
+    /// Asked at the card's own menu.
     var archiveQuestion: (@MainActor (DialogPlace) -> CatalogArchiveQuestion)?
 
     var body: some View {

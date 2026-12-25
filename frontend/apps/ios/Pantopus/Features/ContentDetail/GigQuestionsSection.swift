@@ -33,12 +33,13 @@ struct GigQuestionsSection: View {
         .accessibilityIdentifier("gigQuestionsSection")
         // Beside the Tasks list, another row asks before it throws away a question or an answer that wasn't sent.
         .hasUnsavedChanges(viewModel.holdsUnsentWords)
-        .confirmationDialog(
+    }
+
+    /// Asked at the question's own Delete.
+    private func deleteQuestion(_ view: some View, id: String) -> some View {
+        view.confirmationDialog(
             "Delete question",
-            isPresented: Binding(
-                get: { pendingDelete != nil },
-                set: { if !$0 { pendingDelete = nil } }
-            ),
+            isPresented: DialogPlace.button(id).isPresented($pendingDelete),
             titleVisibility: .visible
         ) {
             Button("Delete", role: .destructive) {
@@ -339,6 +340,7 @@ struct GigQuestionsSection: View {
                     ) {
                         pendingDelete = question
                     }
+                    .dialogsOpenHere { deleteQuestion($0, id: question.id) }
                 }
                 Spacer()
             }
