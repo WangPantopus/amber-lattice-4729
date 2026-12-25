@@ -104,33 +104,7 @@ final class CompareBidsModel {
 
     /// Reads again whenever a bid comes, changes or lapses, for as long as the page is shown.
     func follow() async {
-        let socket = SocketClient.shared
-        GigRoom.hold(gigId)
-        defer { GigRoom.letGo(gigId) }
-        await withTaskGroup(of: Void.self) { group in
-            for name in ["gig:bid-update", "gig:status-change"] {
-                let events = socket.events(named: name, as: GigRoomEvent.self)
-                group.addTask { [weak self] in
-                    for await event in events {
-                        guard let self, event.gigId == nil || event.gigId == gigId else { continue }
-                        await read()
-                    }
-                }
-            }
-            let states = socket.connectionStates()
-            group.addTask { [weak self] in
-                var was: Bool?
-                for await state in states {
-                    guard let self else { return }
-                    let now = state == .connected
-                    if now, was == false {
-                        await GigRoom.joinAgain(gigId)
-                        await read()
-                    }
-                    was = now
-                }
-            }
-        }
+        await GigRoom.listen(gigId) { [weak self] in await self?.read() }
     }
 
     /// Reads again right after the moment a bid lapses or "Compare until" passes.

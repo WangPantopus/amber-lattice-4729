@@ -197,6 +197,8 @@ The one sheet of contracts 02 and 07 with a row more, **"Repeat this"**, off at 
 
 ## 12. Screens to draw beside 08B, 10A and 10B
 
+Drawn in [16-learning-screens.html](./16-learning-screens.html): 1 is 65, 2 is 66, 3 is 67 and 68, 4 is 69 and 70C, 5 is 70, 6 is 71, 7 is 72 and 73, 8 is 74 and 75, 9 is 76, with the addresses on the website.
+
 1. "What I can learn from": three toggles, the suggestion, what was declined.
 2. The question after something is finished, with its reasons, as a card on Taken care of.
 3. The suggestion as a card, and the same inside a sheet.

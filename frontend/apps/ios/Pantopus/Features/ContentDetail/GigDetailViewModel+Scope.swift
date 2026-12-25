@@ -9,6 +9,63 @@
 import Foundation
 
 extension GigDetailViewModel {
+    /// A helper's discussion of the terms (`docs/product/deal-agent/05-negotiation-contract.md`, section 6). It is asked for also
+    /// while its own switch is off: one that is under way has to be found, and can be ended.
+    func loadTalks(whileCurrent: () -> Bool) async {
+        guard usesScope, !viewerIsOwner, rawGig?.status?.lowercased() == "open" || talkList?.talks.isEmpty == false else {
+            talkList = nil
+            return
+        }
+        // Without an answer what was there stays.
+        guard let fresh = try? await api.request(GigTalkEndpoints.list(gigId: gigId), as: GigTalkList.self),
+              whileCurrent() else { return }
+        talkList = fresh
+    }
+
+    /// Whether a bid by hand would end a discussion. On a slow connection the page stands there before it knows.
+    func learnsOfDiscussion() async -> Bool {
+        if talkList == nil { await loadTalks { true } }
+        return isDiscussing
+    }
+
+    /// The discussion there is: before the bid while it goes on, and after it ended only where there is no bid.
+    var helperTalk: GigTalkItem? {
+        talkList?.talks.first.flatMap { $0.isLive || !viewerCanEditBid ? $0 : nil }
+    }
+
+    /// "Suggest terms first", under "Send a bid".
+    var talkStart: GigTalkList.Start? {
+        viewerIsOwner || viewerCanEditBid || rawGig?.status?.lowercased() != "open" ? nil : talkList?.start
+    }
+
+    /// A bid that is sent, changed or withdrawn by hand ends it.
+    var isDiscussing: Bool {
+        helperTalk?.isLive == true
+    }
+
+    /// While it goes on the way to it is the main button, never the one that would end it.
+    var leadsToDiscussion: Bool {
+        isDiscussing && rawGig?.status?.lowercased() == "open"
+    }
+
+    /// The bar while terms are discussed, or can be. Nil keeps it as it is.
+    func talkDock(_ dock: ContentDetailDock) -> ContentDetailDock? {
+        if leadsToDiscussion, let talk = helperTalk {
+            return ContentDetailDock(
+                secondary: dock.secondary,
+                primary: ContentDetailDockButton(label: talk.state == "agreed" ? "See the settled terms" : "See the discussion"),
+                quiet: ContentDetailDockButton(label: viewerCanEditBid ? "Change my bid by hand" : "Send a bid without it")
+            )
+        }
+        guard let talkStart, dock.primary.enabled else { return nil }
+        return ContentDetailDock(
+            secondary: dock.secondary,
+            primary: dock.primary,
+            quiet: ContentDetailDockButton(label: talkStart.label),
+            quietNote: talkStart.line
+        )
+    }
+
     /// This task's bids answer what it includes. One from before the list works as it did.
     var usesScope: Bool {
         GigScopeFlags.shared.isOn && rawGig?.requirements != nil
