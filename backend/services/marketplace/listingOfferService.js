@@ -694,6 +694,14 @@ async function afterYes(offer, done) {
   });
 }
 
+/** The buyer's notice of a yes that was written just before the server stopped. Nothing when they have it, or when the offer isn't accepted any more. */
+async function tellAcceptedIfUntold(offer, title) {
+  if (offer.status !== 'accepted') return;
+  const { data, error } = await supabaseAdmin.from('Notification').select('id').eq('user_id', offer.buyer_id).eq('type', 'listing_offer_accepted').eq('metadata->>offerId', offer.id).limit(1);
+  if (error) throw new Error(`Notices read failed: ${error.message}`);
+  if (!data.length) await afterYes(offer, { offer, title, by: 'seller', declined: [] });
+}
+
 // ─── takeListingBack ─────────────────────────────────────────
 
 /**
@@ -1384,6 +1392,7 @@ module.exports = {
   acceptByRule,
   takeListingBack,
   reviewOffer,
+  tellAcceptedIfUntold,
   declineOffer,
   withdrawOffer,
   completeTransaction,

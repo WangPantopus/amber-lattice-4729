@@ -4,6 +4,10 @@
 **The design:** [Revision 2](./design-revision-2.html), pages 5, 6, 7, 11, 16, 20, 23 and 31. **The list to tick:** [01-checklist.md](./01-checklist.md), 02.6, 02.7, 05 to 07, 11, 12, 14.4, 16, 20 and 23. **What came before:** [02-pilot-contract.md](./02-pilot-contract.md), whose rules (section 2) hold here too, and [05-negotiation-contract.md](./05-negotiation-contract.md).
 **Server code:** `backend/config/itemFacts.js`, `backend/services/deals/items/`, `backend/routes/listingItems.js`, `backend/services/marketplace/listingOfferService.js`. **What is stored:** [04-storage-proposal.md](./04-storage-proposal.md), section 7.
 
+## Changes
+
+- **December 25, 2026, three points from the website. Fields are added:** something whose price alone is over the buyer's total is never under "would fit", also when its seller hasn't said any hours; an accepted offer in the inbox has `accepted_until` and `held_line` ("It’s held for them until Friday, January 1 at 11 AM."), `null` otherwise; `GET /api/listings/{id}/ask` has `facts_version`, to send back with an answer.
+
 ## 1. In short
 
 - A seller confirms **facts** about an item, says when it can be picked up or delivered, and gets each missing question **once**, for everyone who wants to know.
