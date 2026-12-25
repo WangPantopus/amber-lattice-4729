@@ -122,7 +122,7 @@ A new switch, `deal_negotiation`. Off: no new thread, proposal or claim, the job
 
 ## 6. What has to be seen before anyone gets it
 
-Run on December 25, 2026 against a real local database (Postgres 17, every migration of the branch) and the local backend, with real accounts and with connections that really ran at the same time. "Seen" is what happened, not what the code says.
+Run on December 25, 2026, once more in full after the last change, against a real local database (Postgres 17, every migration of the branch) and the local backend, with real accounts and with connections that really ran at the same time. "Seen" is what happened, not what the code says.
 
 | Case | Expected | Seen |
 |---|---|---|
@@ -131,12 +131,14 @@ Run on December 25, 2026 against a real local database (Postgres 17, every migra
 | 11 PM to 1 AM against 12:30 AM the next day | Refused as an overlap, also across a clock change | Refused, and nothing of the refused one stays. 15 minutes after is refused, 30 minutes after (the person's time between jobs) is free. On March 14, 2027, 11 PM to 3:30 AM: 3:15 AM is refused, 4 AM is free |
 | Two yeses in the same second to overlapping hours that Pantopus offered for one helper | One | One yes, one `HOURS_TAKEN` |
 | A person books by hand what Pantopus only held | The booking goes through, the hold gives way | Beginning the checkout changes nothing for the others. Once it is booked, the other discussions end as `taken` or `hours_taken` |
-| A checkout for someone else is begun and left again | The settled terms still stand | Still settled and held, and a third yes is refused |
+| A checkout for someone else, or for the helper's own older bid, is begun and left again | The settled terms still stand | Still settled and held, and a third yes is refused |
+| The older bid is booked instead of the settled terms | Its own hours are kept | The booked hour, not the settled one |
+| A task gets a set price, or changes and changes back | The discussion ends; the instruction waits for a new look | As expected, and its owner hears of it once |
 | A note that was lost | Put right | With the trigger switched off for a moment: the next run of `expire_deals` ends the discussion and lets go |
 | A second device answers revision 2 after revision 3 exists | `409`, nothing written, the newest shown | `409 TALK_CHANGED` with revision 3 in `talk` |
 | The same tap five times, and once with other terms | One proposal; the changed one is refused | Five at once: one offer, five times the same page. The changed one: `422 REQUEST_REUSED` |
 | A payment that was begun and lost | The claim stays until the payment is known to be over | After its time ran out the claim is still there, and `release_deal_claim` answers `PAYMENT_UNSETTLED`. Once the checkout is canceled it goes, or goes back to being held when terms are settled. Nobody can pass meanwhile: `BOOKING_BEGUN`. Stripe itself wasn't part of it |
-| Pause during a turn, then a block | No further proposal; the other side sees a neutral end | The pause held the instruction's row while the turn waited for it: `STOPPED`, nothing written. "Pause all" and a take-over the same. After the block: "This discussion has ended." |
+| Pause during a turn, then a block | No further proposal; the other side sees a neutral end | The pause held the instruction's row while the turn waited for it: `STOPPED`, nothing written. "Pause all" and a take-over the same. After the block: "This discussion has ended.", and any further step gets the same answer as after any other end |
 | By hand and automatic at the same moment | One | One offer; the other is refused |
 | A fifth proposal, and a thread opened again | Both refused | `NO_TURNS`, also straight into the table; `OVER`, from either side |
 | A step that is changed or taken out, a limit in the terms, a client that reads or writes | Refused | Refused by the trigger, the check and the grants |
