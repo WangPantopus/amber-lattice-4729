@@ -520,12 +520,12 @@ public enum GigsEndpoints {
     }
 }
 
-extension GigsEndpoints {
+public extension GigsEndpoints {
     /// `POST /api/gigs/:gigId/bids/:bidId/accept` — poster accepts a bid.
     /// Paid gigs return PaymentSheet params and require `finalizeAcceptBid`
     /// after the sheet completes.
     /// `expected`: the bid as it was on the screen (Compare bids); one that moved since answers `409 BID_CHANGED`.
-    public static func acceptBid(gigId: String, bidId: String, expected: GigExpectedBid? = nil) -> Endpoint {
+    static func acceptBid(gigId: String, bidId: String, expected: GigExpectedBid? = nil) -> Endpoint {
         Endpoint(
             method: .post,
             path: "/api/gigs/\(gigId)/bids/\(bidId)/accept",
@@ -538,7 +538,7 @@ extension GigsEndpoints {
     /// amount and the bid reverts to `pending`. Returns `{bid}`.
     /// Route `backend/routes/gigs.js:5187`.
     /// `include`: the rows the counter also asks for, as they were shown; nil where it asks for a price alone.
-    public static func acceptCounter(gigId: String, bidId: String, include: [String]? = nil) -> Endpoint {
+    static func acceptCounter(gigId: String, bidId: String, include: [String]? = nil) -> Endpoint {
         Endpoint(
             method: .post,
             path: "/api/gigs/\(gigId)/bids/\(bidId)/counter/accept",

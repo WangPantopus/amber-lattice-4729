@@ -53,12 +53,31 @@ final class BidFormModel {
     private(set) var excludedLines: [String: String] = [:]
 
     var path: [Page] = []
-    var total = "" { didSet { if total != oldValue { changed() } } }
-    var starts: Date? { didSet { if starts != oldValue { changed() } } }
-    var ends: Date? { didSet { if ends != oldValue { changed() } } }
-    var answers: [String: GigScopeAnswer] = [:] { didSet { if answers != oldValue { changed() } } }
-    var extras: [String: BidExtraDraft] = [:] { didSet { if extras != oldValue { changed() } } }
-    var note = "" { didSet { if note != oldValue { changed() } } }
+
+    var total = "" {
+        didSet { if total != oldValue { changed() } }
+    }
+
+    var starts: Date? {
+        didSet { if starts != oldValue { changed() } }
+    }
+
+    var ends: Date? {
+        didSet { if ends != oldValue { changed() } }
+    }
+
+    var answers: [String: GigScopeAnswer] = [:] {
+        didSet { if answers != oldValue { changed() } }
+    }
+
+    var extras: [String: BidExtraDraft] = [:] {
+        didSet { if extras != oldValue { changed() } }
+    }
+
+    var note = "" {
+        didSet { if note != oldValue { changed() } }
+    }
+
     var opensTime = false
 
     /// "The task changed. Check what it includes now."
@@ -246,7 +265,8 @@ final class BidFormModel {
             }
         } catch {
             // The answer got lost on the way: whether it was sent is looked up, never guessed.
-            guard Self.mayHaveArrived(error), await isThere(totalCents, changedSince: before) else {
+            let isSent = Self.mayHaveArrived(error) ? await isThere(totalCents, changedSince: before) : false
+            guard isSent else {
                 await refused(error)
                 return false
             }

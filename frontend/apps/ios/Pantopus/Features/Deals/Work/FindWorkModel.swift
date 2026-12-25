@@ -34,8 +34,14 @@ final class FindWorkModel: Identifiable {
     }
 
     /// "35", as typed.
-    var rate = "" { didSet { if rate != oldValue { terms.minNetCentsPerHour = DealMoney.cents(typed: rate) } } }
-    var perMile = "" { didSet { if perMile != oldValue { terms.centsPerMile = min(DealMoney.cents(typed: perMile) ?? 0, 1000) } } }
+    var rate = "" {
+        didSet { if rate != oldValue { terms.minNetCentsPerHour = DealMoney.cents(typed: rate) } }
+    }
+
+    var perMile = "" {
+        didSet { if perMile != oldValue { terms.centsPerMile = min(DealMoney.cents(typed: perMile) ?? 0, 1000) } }
+    }
+
     var open: Row?
     private(set) var problems: [String: String] = [:]
     private(set) var refusal: String?
