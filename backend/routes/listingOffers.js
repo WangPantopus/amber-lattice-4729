@@ -14,6 +14,8 @@ const listingOfferService = require('../services/marketplace/listingOfferService
 const { hydrateListingCreatorIdentities, serializeTaskPerson } = require('../utils/listingCreatorIdentity');
 const { itemsOn, itemsRoute } = require('../services/deals/switches');
 const dealItems = require('../services/deals/items/listing');
+const itemReserve = require('../services/deals/items/reserve');
+const { itemReserveOn } = require('../services/deals/reserve');
 
 // ============ VALIDATION ============
 
@@ -38,7 +40,15 @@ const completeSchema = Joi.object({
   paid_another_way: Joi.boolean(),
   // The buyer's yes to being charged: the total their page showed (`checkout.confirm.total_cents`).
   total_cents: Joi.number().integer().min(0),
+  terms_key: Joi.string().pattern(/^[a-f0-9]{16}$/),
 });
+
+/** An offer as one of its two people reads it: what the sale cost the seller is the seller's alone. */
+function shownOffer(offer, userId) {
+  if (!offer || offer.seller_id === userId) return offer;
+  const { final_fee_cents: _fee, ...shown } = offer;
+  return shown;
+}
 
 // ============ MIDDLEWARE ============
 
@@ -137,14 +147,20 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
 
     // What each one says, in words for its reader (07-items-contract.md, section 5).
     const views = offers?.length && await itemsOn(req.user) ? await dealItems.viewsOf(listing, offers, { reader: isSeller ? 'seller' : 'buyer' }) : null;
+    const reserving = views && await itemReserveOn(req.user);
     const enriched = await Promise.all(
-      (offers || []).map(async (offer, i) => ({
-        ...offer,
+      (offers || []).map(async (offer, i) => {
+        const checkout = !isSeller ? await listingOfferService.buyerCheckoutSummary({ offer, listing, buyerId: userId }) : undefined;
+        return {
+        ...shownOffer(offer, userId),
         ...(views ? { view: views.get(offer.id) } : {}),
-        ...(!isSeller ? { checkout: await listingOfferService.buyerCheckoutSummary({ offer, listing, buyerId: userId }) } : {}),
+        ...(!isSeller ? { checkout } : {}),
+        // The item is held for them: until when, and what happens then, for each side in its own words.
+        ...(reserving ? { reservation: itemReserve.view(listing, offer, { reader: isSeller ? 'seller' : 'buyer', state: isSeller ? views.get(offer.id).payment?.state : checkout?.state, name: String(serializeTaskPerson(people[i].buyer.creator)?.displayName || '').split(/\s+/)[0] || null }) } : {}),
         buyer: serializeTaskPerson(people[i].buyer.creator),
         seller: serializeTaskPerson(people[i].seller.creator),
-      }))
+        };
+      })
     );
 
     return res.json({ offers: enriched });
@@ -166,7 +182,7 @@ router.post('/:listingId/offers/:offerId/counter', verifyToken, verifyOfferBelon
       counterAmount: req.body.counterAmount,
       counterMessage: req.body.counterMessage,
     });
-    return res.json({ offer });
+    return res.json({ offer: shownOffer(offer, req.user.id) });
   } catch (err) {
     logger.error('Counter offer failed', { error: err.message, offerId: req.params.offerId });
     return res.status(err.status || 500).json(refused(err, 'Failed to counter offer'));
@@ -179,11 +195,16 @@ router.post('/:listingId/offers/:offerId/counter', verifyToken, verifyOfferBelon
  */
 router.post('/:listingId/offers/:offerId/accept', verifyToken, verifyOfferBelongsToListing, async (req, res) => {
   try {
+    // A buyer's yes to a counter-offer over their own limit asks once more; `over_limit: true` is that second yes.
+    if (req.body?.over_limit !== true && await itemReserveOn(req.user)) {
+      const [{ data: listing }, { data: offer }] = await Promise.all([supabaseAdmin.from('Listing').select('id, title, item_facts').eq('id', req.params.listingId).maybeSingle(), supabaseAdmin.from('ListingOffer').select('buyer_id, status, counter_amount').eq('id', req.params.offerId).maybeSingle()]);
+      if (listing && offer) await itemReserve.assertUnderLimit(req.user, listing, offer);
+    }
     const { offer } = await listingOfferService.acceptOffer({
       offerId: req.params.offerId,
       userId: req.user.id,
     });
-    return res.json({ offer });
+    return res.json({ offer: shownOffer(offer, req.user.id) });
   } catch (err) {
     logger.error('Accept offer failed', { error: err.message, offerId: req.params.offerId });
     return res.status(err.status || 500).json(refused(err, 'Failed to accept offer'));
@@ -197,12 +218,27 @@ router.post('/:listingId/offers/:offerId/accept', verifyToken, verifyOfferBelong
 router.post('/:listingId/offers/:offerId/review', verifyToken, verifyOfferBelongsToListing, validate(Joi.object({ facts_version: Joi.number().integer().min(1).required(), keep: Joi.boolean().required() })), itemsRoute(async (req, res) => {
   try {
     const { offer } = await listingOfferService.reviewOffer({ offerId: req.params.offerId, buyerId: req.user.id, factsVersion: req.body.facts_version, keep: req.body.keep });
-    return res.json({ offer });
+    return res.json({ offer: shownOffer(offer, req.user.id) });
   } catch (err) {
     if (!err.status) logger.error('Review offer failed', { error: err.message, offerId: req.params.offerId });
     return res.status(err.status || 500).json(refused(err, 'Failed to save this'));
   }
 }));
+
+/**
+ * POST /api/listings/:listingId/offers/:offerId/let-go
+ * The buyer lets go of an item that is held for them, for free. Behind `deal_reserve`.
+ */
+router.post('/:listingId/offers/:offerId/let-go', verifyToken, verifyOfferBelongsToListing, async (req, res) => {
+  try {
+    if (!(await itemReserveOn(req.user))) return res.status(404).json({ error: 'Not found', code: 'RESERVE_OFF' });
+    const { offer } = await listingOfferService.letGoOffer({ offerId: req.params.offerId, buyerId: req.user.id });
+    return res.json({ offer: shownOffer(offer, req.user.id) });
+  } catch (err) {
+    if (!err.status) logger.error('Let go of offer failed', { error: err.message, offerId: req.params.offerId });
+    return res.status(err.status || 500).json(refused(err, 'Failed to let this go'));
+  }
+});
 
 /**
  * POST /api/listings/:listingId/offers/:offerId/decline
@@ -214,7 +250,7 @@ router.post('/:listingId/offers/:offerId/decline', verifyToken, verifyOfferBelon
       offerId: req.params.offerId,
       sellerId: req.user.id,
     });
-    return res.json({ offer });
+    return res.json({ offer: shownOffer(offer, req.user.id) });
   } catch (err) {
     logger.error('Decline offer failed', { error: err.message, offerId: req.params.offerId });
     return res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to decline offer' });
@@ -231,7 +267,7 @@ router.post('/:listingId/offers/:offerId/withdraw', verifyToken, verifyOfferBelo
       offerId: req.params.offerId,
       buyerId: req.user.id,
     });
-    return res.json({ offer });
+    return res.json({ offer: shownOffer(offer, req.user.id) });
   } catch (err) {
     logger.error('Withdraw offer failed', { error: err.message, offerId: req.params.offerId });
     return res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to withdraw offer' });
@@ -253,8 +289,9 @@ router.post('/:listingId/offers/:offerId/complete', verifyToken, verifyOfferBelo
       completedBy: req.user.id,
       paidAnotherWay: req.body?.paid_another_way === true,
       totalCents: req.body?.total_cents ?? null,
+      termsKey: req.body?.terms_key ?? null,
     });
-    return res.json({ offer, payment });
+    return res.json({ offer: shownOffer(offer, req.user.id), payment });
   } catch (err) {
     logger.error('Complete transaction failed', { error: err.message, offerId: req.params.offerId });
     return res.status(err.status || 500).json({

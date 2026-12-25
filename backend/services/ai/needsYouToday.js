@@ -609,10 +609,18 @@ async function dealItems(read) {
         link, subject: { type: 'gig', id: item.gig_id }, actions: [open('Check it', link)],
       };
     }),
+    // Reserved for two hours at most, and nobody is booked before it is paid.
+    ...(found.reserved || []).map((item) => {
+      const until = inZone(item.until, read.timeZone);
+      return {
+        id: `bid_reserved:${item.bid_id}`, type: 'bid_reserved', step: STEP.closing, closes: true, title: `Pay to book ${item.name}: ${item.title}`, subtitle: null, line: `Reserved until ${dealWords.near(until, read.now)}`, deadline: until, hideAfter: until,
+        link: item.link, subject: { type: 'gig', id: item.gig_id }, actions: [open('See it', item.link)],
+      };
+    }),
     ...found.matches.map((item) => {
       const link = `pantopus://deals/${item.deal_id}`;
       return {
-        id: `deal_matches:${item.deal_id}`, type: 'deal_matches', step: STEP.optional, closes: false, title: `${count(item.count, 'job fits', 'jobs fit')} your ${item.title === 'Weekend work' ? 'weekend' : 'search'}`, subtitle: null, line: null,
+        id: `deal_matches:${item.deal_id}`, type: 'deal_matches', step: STEP.optional, closes: false, title: `${count(item.count, 'job fits', 'jobs fit')} your ${['Weekend work', 'Weekend plan'].includes(item.title) ? 'weekend' : 'search'}`, subtitle: null, line: null,
         deadline: null, hideAfter: null, link, subject: { type: 'deal', id: item.deal_id }, actions: [open('See them', link)],
       };
     }),

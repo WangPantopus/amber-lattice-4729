@@ -267,6 +267,8 @@ public struct GigCompareResponse: Decodable, Sendable, Hashable {
         /// `on`, `paused` or `over`.
         public let state: String?
         public let revision: Int?
+        /// `assist` or `negotiate`.
+        public let level: String?
     }
 
     /// On a price the poster set people make offers: the server counts "2 people" there, "2 bids" elsewhere.

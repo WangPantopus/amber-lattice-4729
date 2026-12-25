@@ -68,8 +68,12 @@ final class LetPantopusModel: Identifiable {
     @ObservationIgnored private var ruleId: String?
     @ObservationIgnored private let api: APIClient
     @ObservationIgnored private var opened: PosterTerms
-    /// The clock at the task; this phone's for a draft.
+    /// The clock at the task; this phone's until the server said it.
     private(set) var zone = TimeZone.current
+    /// Instructions with more in them than this sheet has rows for: they are read as the server says them.
+    private(set) var whole: DealReviewModel?
+    /// The task in the composer, for what the server says of a draft.
+    @ObservationIgnored private let task: DealTaskDraft?
     /// The poster names the price, so people make offers.
     private(set) var speaksOfOffers = false
 
@@ -79,8 +83,15 @@ final class LetPantopusModel: Identifiable {
 
     /// For a draft: `starts` and `closes` are the task's own times, where it has them.
     init(
-        draft terms: PosterTerms?, requirements: [Requirement], starts: Date?, closes: Date?, isOffers: Bool = false, now: Date = Date()
+        draft terms: PosterTerms?,
+        requirements: [Requirement],
+        starts: Date?,
+        closes: Date?,
+        isOffers: Bool = false,
+        task: DealTaskDraft? = nil,
+        now: Date = Date()
     ) {
+        self.task = task
         speaksOfOffers = isOffers
         api = .shared
         subject = .draft
@@ -101,6 +112,7 @@ final class LetPantopusModel: Identifiable {
     /// For a task that is posted: read first, with every usual value filled in.
     init(gigId: String, ruleId: String? = nil, api: APIClient = .shared) {
         self.api = api
+        task = nil
         subject = .task(gigId: gigId, ruleId: ruleId)
         self.ruleId = ruleId
         stage = .reading
@@ -157,16 +169,19 @@ final class LetPantopusModel: Identifiable {
     // MARK: A posted task
 
     func read() async {
-        guard case let .task(gigId, _) = subject, stage != .ready else { return }
+        guard case let .task(gigId, _) = subject else { return await readDraft() }
+        guard stage != .ready else { return }
         stage = .reading
         do {
             async let detail: GigDetailResponse = api.request(GigsEndpoints.detail(id: gigId))
             var given = try await kept()
+            guard whole == nil else { return }
             var seen = try await preview(given, gigId: gigId)
             // This task has instructions already: they are changed as they stand, not made twice.
             if ruleId == nil, let known = seen.ruleId {
                 ruleId = known
                 given = try await kept()
+                guard whole == nil else { return }
                 seen = try await preview(given, gigId: gigId)
             }
             isChange = ruleId != nil
@@ -190,11 +205,38 @@ final class LetPantopusModel: Identifiable {
         }
     }
 
+    /// What the server says of a task that isn't posted: when comparing would end, on the clock at the task, and whether anything
+    /// stands in the way. Without an answer this phone's own reckoning stays.
+    private func readDraft() async {
+        guard let task else { return }
+        do {
+            let seen = try await Self.preview(terms, of: task, api: api)
+            if let until = DealTimes.date(seen.terms.until), pickedUntil == nil { usualUntil = until }
+            zone = seen.terms.zone.flatMap(TimeZone.init(identifier:)) ?? .current
+            show(seen.problems ?? [])
+        } catch {
+            // "Pantopus can handle 5 at a time. Stop one first."
+            if DealWords.code(of: error) != nil { refusal = DealWords.words(for: error) }
+        }
+    }
+
+    static func preview(_ terms: PosterTerms, of task: DealTaskDraft, api: APIClient) async throws -> DealPreviewResponse<PosterTerms> {
+        try await api.request(DealEndpoints.preview(DealPreviewBody(
+            role: "poster",
+            subject: DealPreviewBody.Subject(draft: task),
+            terms: terms,
+            deviceTimeZone: TimeZone.current.identifier,
+            ruleId: nil,
+            revision: nil
+        )))
+    }
+
     /// The instructions this task has now, with the revision they were read at.
     private func kept() async throws -> PosterTerms {
         guard let ruleId else { return PosterTerms() }
         let page: DealPageResponse = try await api.request(DealEndpoints.page(id: ruleId))
         revision = page.revision
+        if !page.isEditable { whole = DealReviewModel(page: page, onlyLooks: page.state != "paused") }
         guard case let .poster(terms)? = page.terms else { return PosterTerms() }
         return terms
     }
@@ -268,7 +310,9 @@ final class LetPantopusModel: Identifiable {
             }
         }
     }
+}
 
+extension LetPantopusModel {
     /// The server's own rule for "Compare until", so a draft shows what will be: 4 PM the day before the job, an hour before
     /// it when that is less than three hours away, two days from now without a day, and never past when the task closes.
     static func usual(starts: Date?, closes: Date?, now: Date) -> Date {
