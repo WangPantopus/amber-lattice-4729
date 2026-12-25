@@ -303,6 +303,11 @@ data class RefundOrderRequest(
     @Json(name = "client_request_id") val clientRequestId: String,
     /** The customer's request it answers; left out when the shop refunds by itself. */
     @Json(name = "ask_id") val askId: String? = null,
+    /**
+     * What the sheet showed as refunded already: when a colleague refunded since, nothing goes back (`409
+     * REFUND_STATE_CHANGED`). Left out where the order didn't say it, as in a live message: missing isn't 0.
+     */
+    @Json(name = "expected_refunded_cents") val expectedRefundedCents: Int? = null,
 )
 
 /** Sold out, or back in stock; a null count is left out, which keeps what the item tracks. */

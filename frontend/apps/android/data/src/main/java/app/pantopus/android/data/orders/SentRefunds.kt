@@ -16,6 +16,8 @@ data class SentRefund(
     val amountCents: Int? = null,
     /** The customer's request it answers; null for one the shop makes by itself. */
     val askId: String? = null,
+    /** What was refunded already, as it was on the screen; null where the order didn't say. */
+    val expectedCents: Int? = null,
     val at: Long = 0,
 )
 

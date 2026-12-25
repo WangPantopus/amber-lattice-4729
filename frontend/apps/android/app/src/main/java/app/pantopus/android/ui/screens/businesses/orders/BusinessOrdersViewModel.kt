@@ -497,13 +497,20 @@ class BusinessOrdersViewModel
         ) {
             if (orderId in _ui.value.working) return
             val before = sentRefunds.of(orderId)
-            val sent = before ?: SentRefund(UUID.randomUUID().toString(), amountCents, askId)
+            val seen = _ui.value.order(orderId)?.refundedCents
+            val sent = before ?: SentRefund(UUID.randomUUID().toString(), amountCents, askId, expectedCents = seen)
             sentRefunds.keep(orderId, sent)
             _ui.update { it.copy(working = it.working + orderId, sheetError = null) }
             viewModelScope.launch {
                 // Also when the screen is left meanwhile: what the server says of it is still heard.
                 withContext(NonCancellable) {
-                    val request = RefundOrderRequest(amountCents = sent.amountCents, clientRequestId = sent.id, askId = sent.askId)
+                    val request =
+                        RefundOrderRequest(
+                            amountCents = sent.amountCents,
+                            clientRequestId = sent.id,
+                            askId = sent.askId,
+                            expectedRefundedCents = sent.expectedCents,
+                        )
                     val answer = orders.refund(businessId, orderId, request)
                     val error = answer.error
                     if (error == null) sentRefunds.forget(orderId)
