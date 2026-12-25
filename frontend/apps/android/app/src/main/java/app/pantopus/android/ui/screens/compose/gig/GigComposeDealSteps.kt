@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.compose.gig
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -10,6 +11,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.deals.RequirementPickDto
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.TimeOnlyPickerDialog
@@ -40,6 +42,7 @@ import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.shared.wizard.blocks.HeadlineBlock
 import app.pantopus.android.ui.screens.shared.wizard.blocks.SubcopyBlock
+import app.pantopus.android.ui.theme.PantopusColors
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -80,6 +83,12 @@ internal fun whenWords(form: GigComposeFormState): String {
         to != null && to.isAfter(from) && to.toLocalDate() == from.toLocalDate() -> "${dayWords(from)} · ${rangeWords(from, to)}"
         else -> "${dayWords(from)} · ${hourWords(from)}"
     }
+}
+
+/** True on a task with a day and a start: "Done by" sets its end, so a deadline of another day is all that is left to change. */
+private fun GigComposeFormState.endsOnItsDay(): Boolean {
+    val from = scheduledStartISO.zoned().takeIf { scheduleType == GigComposeScheduleType.OneTime } ?: return false
+    return deadlineISO.zoned()?.let { it.toLocalDate() == from.toLocalDate() } ?: true
 }
 
 /** "Until", under the start: with it helpers can choose their own time inside the window. */
@@ -224,8 +233,11 @@ internal fun ReviewTaskStep(
             form.title.trim(),
             listOfNotNull(whenWords(form), form.length?.shortWords, place).joinToString(" · "),
             Modifier.testTag("gigReview.task"),
-        )
-        form.description.trim().takeIf { it.isNotEmpty() && it != form.title.trim() }?.let { DealNote(it) }
+        ) {
+            form.description.trim().takeIf { it.isNotEmpty() && it != form.title.trim() }?.let {
+                Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appText)
+            }
+        }
         val included = state.includes?.labels(form.includes).orEmpty()
         DealRowsCard(
             rows =
@@ -267,12 +279,12 @@ internal fun ReviewTaskStep(
         )
         if (showsIncluded) included.forEach { DealNote("• $it") }
         // For everyone too, so they open here, not under what only the poster sees.
-        if (showsDetails) GigComposeOptionsBlock(form = form, vm = vm, withCategory = false)
+        if (showsDetails) GigComposeOptionsBlock(form = form, vm = vm, withCategory = false, withDeadline = !form.endsOnItsDay())
     }
     OnlyYouSeeThis(state, vm)
 }
 
-/** What was added beyond the needed: "Urgent · 2 tags", or that nothing has to be. */
+/** What was added beyond the needed: "Urgent · 2 tags", or that there is nothing. */
 private fun GigComposeFormState.otherDetails(): String {
     val added =
         listOfNotNull(
@@ -280,7 +292,7 @@ private fun GigComposeFormState.otherDetails(): String {
             "Urgent".takeIf { isUrgent },
             tags.size.takeIf { it > 0 }?.let { if (it == 1) "1 tag" else "$it tags" },
         )
-    return added.joinToString(" · ").ifEmpty { "Optional" }
+    return added.joinToString(" · ").ifEmpty { "None yet" }
 }
 
 /** "Get bids", or the price and who gets it. */

@@ -11,6 +11,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /*
  * The words for a task's price and the answers to it, shared by every task screen (docs/product/gigs-set-prices).
@@ -45,6 +46,33 @@ fun asksForBids(
     priceStyle: String?,
     category: String?,
 ): Boolean = DealSwitches.isScopeOn && priceStyle == GigPriceStyle.QUOTES && category != null && !isLicensedWork(category)
+
+/** Instead of a price while nobody is accepted: "Open to offers", and with `gig_scope` on "Open to bids" where helpers name theirs. */
+fun openToLabel(
+    priceStyle: String?,
+    category: String?,
+): String =
+    if (DealSwitches.isScopeOn && priceStyle == GigPriceStyle.QUOTES) {
+        "Open to ${offerWord(priceStyle, count = 2, category)}"
+    } else {
+        OPEN_TO_OFFERS_LABEL
+    }
+
+/** "about 1 hour", "about 30 minutes": as the server says it. Null when the task doesn't say. */
+fun aboutLength(hours: Double?): String? {
+    val minutes = ((hours ?: return null) * MINUTES_IN_HOUR).roundToInt()
+    if (minutes <= 0) return null
+    val whole = minutes / MINUTES_IN_HOUR
+    val rest = minutes % MINUTES_IN_HOUR
+    return when {
+        whole == 0 -> "about $minutes minutes"
+        minutes == HALF_A_DAY -> "about half a day"
+        else -> "about $whole ${if (whole == 1) "hour" else "hours"}${if (rest > 0) " $rest min" else ""}"
+    }
+}
+
+private const val MINUTES_IN_HOUR = 60
+private const val HALF_A_DAY = 240
 
 /** "$40", or "$40.50" when there are cents. */
 fun gigMoney(amount: Double): String = if (amount % 1.0 == 0.0) "$${amount.toLong()}" else String.format(Locale.US, "$%.2f", amount)

@@ -159,7 +159,12 @@ internal fun coverageOf(
     /** "bid", "quote" or "offer". */
     word: String = "bid",
 ): Coverage? {
-    if (asked.isEmpty() || asked.none { it.key in form.answers }) return null
+    if (asked.isEmpty()) return null
+    if (asked.none { it.key in form.answers }) {
+        // Before anything is typed nobody needs telling; with a price in it, the form is on its way to the poster.
+        val unsaid = Coverage("You haven’t said what you’ll provide", "The poster will see that.", DealTone.Info)
+        return unsaid.takeIf { form.amount.isNotBlank() }
+    }
     val left = asked.count { form.answers[it.key] == BidAnswerDto.EXCLUDED }
     val open = asked.count { form.answers[it.key] !in setOf(BidAnswerDto.INCLUDED, BidAnswerDto.EXCLUDED) }
     return when {

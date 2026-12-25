@@ -30,6 +30,7 @@ import app.pantopus.android.ui.screens.deals.bid.rangeWords
 import app.pantopus.android.ui.screens.deals.bid.zone
 import app.pantopus.android.ui.screens.deals.bid.zoned
 import app.pantopus.android.ui.screens.deals.compare.TaskInstructionsCard
+import app.pantopus.android.ui.screens.gigs.aboutLength
 import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -133,8 +134,12 @@ internal fun BidOutdated(
     )
 }
 
+/** "Sat, Dec 26 · 9 AM–noon · about 1 hour": what "Review task" said everyone sees. While the switch is off, [today]'s words. */
+internal fun GigDto.whenLine(today: String): String =
+    if (!DealSwitches.isScopeOn) today else listOfNotNull(windowLine() ?: today, aboutLength(estimatedDuration)).joinToString(" · ")
+
 /** "Sat, Dec 26 · 9 AM–noon" on the clock at the task; null on a task without a window, and while the switch is off. */
-internal fun GigDto.windowLine(): String? {
+private fun GigDto.windowLine(): String? {
     if (!DealSwitches.isScopeOn) return null
     val from = timeWindowStart.zoned(zone) ?: return null
     val to = timeWindowEnd.zoned(zone)?.takeIf { it > from } ?: return null

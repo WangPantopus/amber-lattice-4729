@@ -1010,6 +1010,8 @@ internal fun GigComposeOptionsBlock(
     vm: GigComposeViewModel,
     /** False where the kind of work has a row of its own already. */
     withCategory: Boolean = true,
+    /** False where "Done by", beside the start, sets the same end already. */
+    withDeadline: Boolean = true,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
         Text(
@@ -1024,8 +1026,10 @@ internal fun GigComposeOptionsBlock(
                 vm.presentPicker(GigPickerSheet.Category)
             }
         }
-        OptionFieldRow("Deadline", deadlineLabel(form.deadlineISO), "Flexible", "gigPicker.row.deadline") {
-            vm.presentPicker(GigPickerSheet.Deadline)
+        if (withDeadline) {
+            OptionFieldRow("Deadline", deadlineLabel(form.deadlineISO), "Flexible", "gigPicker.row.deadline") {
+                vm.presentPicker(GigPickerSheet.Deadline)
+            }
         }
         OptionFieldRow("Cancellation policy", form.cancellationPolicy?.label, "Standard", "gigPicker.row.policy") {
             vm.presentPicker(GigPickerSheet.Policy)

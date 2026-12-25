@@ -147,7 +147,7 @@ private fun SendABid(
         if (ui.changed) {
             DealCard(
                 "The task changed. Check your ${gig.word()}.",
-                CHECK_LINE,
+                checkLine(ui),
                 Modifier.testTag("bidForm.changed"),
                 tone = DealTone.Warn,
                 live = true,
@@ -182,6 +182,9 @@ private fun SendABid(
             if (ui.asked.isNotEmpty()) {
                 DealNote("Each row opens Included, Excluded or Unsure. You can add notes about access or equipment.")
             }
+            coverageOf(ui.asked, ui.form, gig.word())?.let {
+                DealCard(it.title, it.line, Modifier.testTag("bidForm.coverage"), tone = it.tone)
+            }
         }
         PantopusTextField(
             label = if (ui.purpose == BidPurpose.Suggest) "Why?" else "Your note to the poster",
@@ -193,12 +196,16 @@ private fun SendABid(
             namesTheField = true,
         )
         if (ui.purpose == BidPurpose.Suggest) DealNote("You can do this once. They’ll say yes or pass.")
-        coverageOf(ui.asked, ui.form, gig.word())?.let { DealCard(it.title, it.line, Modifier.testTag("bidForm.coverage"), tone = it.tone) }
     }
     BidFormSheet(open, ui, gig, viewModel) { open = it }
 }
 
-private const val CHECK_LINE = "Your answers are still here for what it asks. Send it again to confirm."
+private fun checkLine(ui: BidFormUi): String =
+    when {
+        ui.asked.isEmpty() -> "Send it again to confirm."
+        ui.asked.none { it.key in ui.form.answers } -> "Say what you’ll provide, then send it again."
+        else -> "Your answers are still here for what it asks. Send it again to confirm."
+    }
 
 @Composable
 private fun TimeAndPrice(

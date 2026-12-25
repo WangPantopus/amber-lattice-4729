@@ -47,7 +47,6 @@ import app.pantopus.android.data.realtime.GigRooms
 import app.pantopus.android.data.realtime.SocketManager
 import app.pantopus.android.data.reviews.ReviewsRepository
 import app.pantopus.android.ui.screens.gigs.GigsCategory
-import app.pantopus.android.ui.screens.gigs.OPEN_TO_OFFERS_LABEL
 import app.pantopus.android.ui.screens.gigs.authorization.GigAssignedAuthorizationCoordinator
 import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutCoordinator
 import app.pantopus.android.ui.screens.gigs.checkout.GigCheckoutIdentity
@@ -56,6 +55,7 @@ import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.gigs.isOpenToOffers
 import app.pantopus.android.ui.screens.gigs.offerCount
 import app.pantopus.android.ui.screens.gigs.offerWord
+import app.pantopus.android.ui.screens.gigs.openToLabel
 import app.pantopus.android.ui.screens.gigs.refunds.GigRefundCoordinator
 import app.pantopus.android.ui.screens.gigs.refunds.GigRefundFactory
 import app.pantopus.android.ui.screens.marketplace.ListingGradient
@@ -2800,7 +2800,12 @@ class GigDetailViewModel
                         relativeAge(gig.createdAt)?.let { if (it == "now") "Just posted" else "posted $it ago" },
                     )
                 val openToOffers = isOpenToOffers(gig.payType, gig.acceptedBy)
-                val priceLine = if (openToOffers) OPEN_TO_OFFERS_LABEL else gig.price?.let { priceLabel(it, gig.payType) }
+                val priceLine =
+                    if (openToOffers) {
+                        openToLabel(gig.priceStyle, gig.category)
+                    } else {
+                        gig.price?.let { priceLabel(it, gig.payType) }
+                    }
                 val hero =
                     ContentDetailHero(
                         title = gig.title,
@@ -2835,7 +2840,7 @@ class GigDetailViewModel
                                     id = "when",
                                     title = "When",
                                     icon = PantopusIcon.Calendar,
-                                    label = gig.windowLine() ?: formatScheduledStart(iso),
+                                    label = gig.whenLine(formatScheduledStart(iso)),
                                 ),
                             )
                         } ?: gig.deadline?.takeIf { it.isNotEmpty() }?.let { iso ->
@@ -3052,7 +3057,12 @@ class GigDetailViewModel
                         gig.scheduledStart?.takeIf { it.isNotEmpty() }?.let { formatScheduledStart(it) },
                     )
                 val openToOffers = isOpenToOffers(gig.payType, gig.acceptedBy)
-                val priceLine = if (openToOffers) OPEN_TO_OFFERS_LABEL else gig.price?.let { priceLabel(it, gig.payType) }
+                val priceLine =
+                    if (openToOffers) {
+                        openToLabel(gig.priceStyle, gig.category)
+                    } else {
+                        gig.price?.let { priceLabel(it, gig.payType) }
+                    }
                 val hero =
                     ContentDetailHero(
                         title = gig.title,

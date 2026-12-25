@@ -36,6 +36,7 @@ import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.screens.deals.DealChoice
 import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.gigs.asksForBids
 import app.pantopus.android.ui.screens.gigs.gigMoney
@@ -90,13 +91,18 @@ internal fun GigPriceFields(
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         if (DealSwitches.isScopeOn) DealLabel("How to set the price") else PriceStepQuestion("How do you want to find someone?")
         ways.forEach { way ->
-            RadioRow(
-                label = way.labelFor(category),
-                subcopy = way.subcopyNow,
-                isSelected = choice.way == way,
-                testTag = "gigPrice.style.${way.tag}",
-                onTap = { onWay(way) },
-            )
+            val tag = "gigPrice.style.${way.tag}"
+            if (DealSwitches.isScopeOn) {
+                DealChoice(way.labelFor(category), way.subcopyNow, choice.way == way, { onWay(way) }, Modifier.testTag(tag))
+            } else {
+                RadioRow(
+                    label = way.labelFor(category),
+                    subcopy = way.subcopyNow,
+                    isSelected = choice.way == way,
+                    testTag = tag,
+                    onTap = { onWay(way) },
+                )
+            }
         }
     }
     if (choice.way.asksPrice) {

@@ -226,7 +226,7 @@ internal fun BidPerson(
 private fun String.spoken(): String =
     replace("★", "Rated").replace(Regex("""\b1 mi\b"""), "1 mile away").replace(Regex(""" mi\b"""), " miles away")
 
-/** The bid itself: its whole price and what it covers. The one that fits best is outlined; a green tick covers everything. */
+/** The bid itself: its whole price and what it covers. The one that fits best is outlined in blue; a tick covers everything. */
 @Composable
 private fun BidCard(
     bid: ComparedBidDto,
@@ -265,7 +265,13 @@ private fun BidCard(
             }
         }
         if (bid.isComplete) {
-            PantopusIconImage(PantopusIcon.Check, "Everything is included", size = 20.dp, strokeWidth = 2.6f, tint = PantopusColors.success)
+            PantopusIconImage(
+                PantopusIcon.Check,
+                "Everything is included",
+                size = 20.dp,
+                strokeWidth = 2.6f,
+                tint = if (isPick) PantopusColors.primary600 else PantopusColors.success,
+            )
         }
         PantopusIconImage(PantopusIcon.ChevronRight, null, size = 18.dp, tint = PantopusColors.appTextMuted)
     }
