@@ -13,6 +13,11 @@ import { CategoryIcon } from '../../iconMap';
 import { toast } from '@/components/ui/toast-store';
 import { CATEGORIES } from '../../constants';
 import { fetchMe } from '@/lib/me';
+import { EMPTY_ITEM, factsOf, handoffOf, itemDraft, itemOf, itemProblem, type ItemDraft } from '@/components/deals/items/draft';
+import FactFields from '@/components/deals/items/FactFields';
+import HandoffFields from '@/components/deals/items/HandoffFields';
+import { useFactList } from '@/components/deals/items/useItems';
+import type { dealItems } from '@pantopus/api';
 
 // ── Location sharing options ────────────────────────────────
 type LocationMode = 'meetup' | 'neighborhood' | 'none' | 'exact';
@@ -60,6 +65,16 @@ export default function EditListingPage() {
   const ingredientList = ingredients.split(/[,\n]/).map((item) => item.trim()).filter(Boolean);
   const foodDetailsMissing = needsFoodDetails && (ingredientList.length === 0 || !bestByDate);
 
+  // ── Facts, pickup and delivery (only on a listing whose server has them) ──
+  const [before, setBefore] = useState<dealItems.ItemBlock | null>(null);
+  const [item, setItem] = useState<ItemDraft>(EMPTY_ITEM);
+  const [isGoods, setIsGoods] = useState(false);
+  const changeItem = (part: Partial<ItemDraft>) => setItem((now) => ({ ...now, ...part }));
+  const offersItem = !!before && isGoods && !isWanted;
+  const factList = useFactList({ category, kind: item.kind, text: `${title}\n${description}`, enabled: offersItem });
+  const facts = offersItem && !factList.isError ? factList.data ?? null : null;
+  const itemWrong = offersItem ? itemProblem(item, facts, isFree) : null;
+
   // ── Media ───────────────────────────────────────────────────
   const [existingMedia, setExistingMedia] = useState<string[]>([]);
   const [newFiles, setNewFiles] = useState<File[]>([]);
@@ -100,6 +115,9 @@ export default function EditListingPage() {
         setIngredients((listing.ingredients || []).join(', '));
         setBestByDate(listing.best_by_date || '');
         setExistingMedia(listing.media_urls || []);
+        setBefore(itemOf(listing));
+        setItem(itemDraft(itemOf(listing)));
+        setIsGoods(!listing.layer || listing.layer === 'goods');
 
         // Pre-fill location mode from stored precision
         setLocationMode(precisionToLocationMode(listing.location_precision));
@@ -127,9 +145,16 @@ export default function EditListingPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listingId]);
 
+  // "Add it" and "Say when" on the listing lead to their part of this form, once it is drawn.
+  const partsReady = offersItem && (!!facts || factList.isError);
+  useEffect(() => {
+    const part = window.location.hash.slice(1);
+    if (partsReady && ['facts', 'handoff'].includes(part)) document.getElementById(part)?.scrollIntoView({ block: 'start' });
+  }, [partsReady]);
+
   // ── Save ────────────────────────────────────────────────────
   const handleSave = async () => {
-    if (!title.trim() || foodDetailsMissing) return;
+    if (!title.trim() || foodDetailsMissing || itemWrong) return;
     setSaving(true);
 
     try {
@@ -150,6 +175,14 @@ export default function EditListingPage() {
       if (needsFoodDetails) {
         data.ingredients = ingredientList;
         data.bestByDate = bestByDate;
+      }
+
+      if (offersItem) {
+        const confirmed = factsOf(item, facts, before);
+        const handoff = handoffOf(item, { big: !!facts?.needs_loading, free: isFree });
+        if (confirmed) data.item = confirmed;
+        // Nothing said before and nothing now: left as it is.
+        if (handoff || before?.handoff) data.handoff = handoff;
       }
 
       // Existing media that wasn't removed
@@ -368,6 +401,13 @@ export default function EditListingPage() {
               </div>
             </div>
 
+            {offersItem ? (
+              <>
+                <div id="facts" className="scroll-mt-20"><FactFields list={facts} draft={item} onChange={changeItem} failed={factList.isError} onRetry={() => { void factList.refetch(); }} /></div>
+                <div id="handoff" className="scroll-mt-20"><HandoffFields draft={item} onChange={changeItem} big={!!facts?.needs_loading} free={isFree} /></div>
+              </>
+            ) : null}
+
             {/* Location sharing mode */}
             <div>
               <label className="block text-sm font-medium text-app-text-strong mb-2">Location Sharing</label>
@@ -479,6 +519,7 @@ export default function EditListingPage() {
           </div>
 
           {/* ── Footer actions ─────────────────────────────────── */}
+          {itemWrong ? <p role="status" className="px-6 pb-3 text-[14px] font-semibold leading-5 text-app-warning" data-testid="listing.itemProblem">{itemWrong}</p> : null}
           <div className="border-t border-app-border px-6 py-4 flex items-center justify-between">
             {/* Delete button */}
             <button
@@ -501,7 +542,7 @@ export default function EditListingPage() {
               <button
                 type="button"
                 onClick={handleSave}
-                disabled={!title.trim() || foodDetailsMissing || saving}
+                disabled={!title.trim() || foodDetailsMissing || !!itemWrong || saving}
                 className="px-6 py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {saving ? 'Saving...' : 'Save Changes'}
