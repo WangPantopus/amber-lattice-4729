@@ -431,9 +431,8 @@ export type PublicPlanAnswer = {
 };
 
 export type PublicPlanForGuest = {
-  place: { name: string; address: string | null; latitude: number | null; longitude: number | null; link?: string | null };
+  place: { name: string; address: string | null; link?: string | null };
   guest_note: string | null;
-  going: string[];
   /** The bring list (H2), while the host has it on. */
   bring: PublicPlanBring | null;
   changed: 'time' | 'place' | 'both' | null;
