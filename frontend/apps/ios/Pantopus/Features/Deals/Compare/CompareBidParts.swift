@@ -179,7 +179,7 @@ struct CompareBidCard: View {
     /// One sentence for each part. A star is said as a rating.
     private var spoken: String {
         [
-            bid.person.name, bid.person.ratingLine?.replacingOccurrences(of: "\u{2605} ", with: "Rated "),
+            bid.person.name, bid.person.ratingLine.map(DealWords.spoken(rating:)),
             bid.person.badges?.joined(separator: ", "), bid.totalLine, isBeside ? bid.scopeShort : bid.scopeLine, bid.counterLine,
             why, isPicked ? "Pantopus would pick this one" : nil, isBeside ? bid.talk?.line : nil
         ]

@@ -13,22 +13,12 @@ import SwiftUI
 struct FindWorkScreen: View {
     let onBack: @MainActor () -> Void
     @State private var found: String?
-    @State private var running: Running?
-
-    /// Taken care of, to stop something there. Back from it, the search is read again.
-    private struct Running: Hashable {}
 
     var body: some View {
         if let found {
             DealPageView(id: found, onBack: onBack)
         } else {
-            FindWorkView(onBack: onBack, onSeeRunning: { running = Running() }, onFound: { found = $0 })
-                .navigationDestination(item: $running) { _ in
-                    AssistantRulesScreen { running = nil }
-                        .readableColumn()
-                        .toolbar(.hidden, for: .navigationBar)
-                        .pushedPage("running")
-                }
+            FindWorkView(onBack: onBack) { found = $0 }
         }
     }
 }
@@ -39,7 +29,6 @@ struct FindWorkView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     private let isSheet: Bool
     private let onBack: @MainActor () -> Void
-    private let onSeeRunning: @MainActor () -> Void
     /// The search is on, with its id.
     private let onFound: (String) -> Void
 
@@ -47,13 +36,11 @@ struct FindWorkView: View {
         model: FindWorkModel = FindWorkModel(),
         isSheet: Bool = false,
         onBack: @escaping @MainActor () -> Void,
-        onSeeRunning: @escaping @MainActor () -> Void = {},
         onFound: @escaping (String) -> Void
     ) {
         _model = State(initialValue: model)
         self.isSheet = isSheet
         self.onBack = onBack
-        self.onSeeRunning = onSeeRunning
         self.onFound = onFound
     }
 
@@ -69,8 +56,7 @@ struct FindWorkView: View {
                     switch model.stage {
                     case .reading: DealSkeleton(rows: 6)
                     case let .unread(words): DealUnread(words: words) { await model.read() }.padding(.top, Spacing.s10)
-                    case let .full(words):
-                        DealUnread(words: words, instead: seeRunning) { await model.read() }.padding(.top, Spacing.s10)
+                    case let .full(words): DealUnread(words: words, isFull: true) { await model.read() }.padding(.top, Spacing.s10)
                     case .ready: form
                     }
                 }
@@ -97,10 +83,6 @@ struct FindWorkView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("findWork")
-    }
-
-    private var seeRunning: DealAct {
-        DealAct(title: "See what\u{2019}s running", identifier: "findWork.running", run: onSeeRunning)
     }
 
     private var form: some View {

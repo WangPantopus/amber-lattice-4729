@@ -416,25 +416,41 @@ struct DealBottomBar: View {
 /// Before a page's first answer, and when there was none.
 struct DealUnread: View {
     var words = DealWords.unread
-    /// What helps where another try can't.
-    var instead: DealAct?
+    /// Something has to be stopped first (`DealWords.isFull`).
+    var isFull = false
     let retry: () async -> Void
+    @State private var seesRunning = false
 
     var body: some View {
-        // What is gone doesn't come back with another try.
         EmptyState(
-            icon: words == DealWords.gone || instead != nil ? .sparkles : .cloudOff,
+            icon: words == DealWords.gone || isFull ? .sparkles : .cloudOff,
             headline: words,
             subcopy: "",
             cta: button
         )
         .frame(maxWidth: .infinity)
         .accessibilityIdentifier("deal.unread")
+        .showsWhatRuns($seesRunning, onClosed: retry)
     }
 
+    /// What is gone doesn't come back with another try, and as much as may run at a time doesn't get less by one.
     private var button: EmptyState.CTA? {
-        if let instead { return EmptyState.CTA(title: instead.title) { instead.run() } }
-        return words == DealWords.gone ? nil : EmptyState.CTA(title: DealWords.tryAgain) { await retry() }
+        if words == DealWords.gone { return nil }
+        if isFull { return EmptyState.CTA(title: DealWords.seeRunning) { seesRunning = true } }
+        return EmptyState.CTA(title: DealWords.tryAgain) { await retry() }
+    }
+}
+
+extension View {
+    /// "Taken care of" over this screen, to stop something there. What is being written under it stays.
+    func showsWhatRuns(_ isShown: Binding<Bool>, onClosed: @escaping () async -> Void) -> some View {
+        sheet(isPresented: isShown, onDismiss: { Task { await onClosed() } }, content: {
+            NavigationStack {
+                AssistantRulesScreen { isShown.wrappedValue = false }
+                    .readableColumn()
+            }
+            .presentationSizingPageOnIPad()
+        })
     }
 }
 

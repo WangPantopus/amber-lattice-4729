@@ -14,6 +14,13 @@ extension LetPantopusModel {
 
     // MARK: Opening
 
+    /// Something may have been stopped meanwhile.
+    func readAgain() async {
+        refusal = nil
+        await read()
+        await readBack()
+    }
+
     func read() async {
         guard case let .task(gigId, _) = subject else { return await readDraft() }
         guard stage != .ready else { return }
@@ -50,7 +57,7 @@ extension LetPantopusModel {
             stage = .ready
         } catch {
             guard !Task.isCancelled else { return }
-            stage = .unread(DealWords.reading(error))
+            stage = DealWords.isFull(error) ? .full(DealWords.reading(error)) : .unread(DealWords.reading(error))
         }
     }
 
@@ -66,7 +73,7 @@ extension LetPantopusModel {
             show((seen.problems ?? []).filter { $0.field != "target_cents" })
         } catch {
             // "Pantopus can handle 5 at a time. Stop one first."
-            if DealWords.code(of: error) != nil { refusal = DealWords.words(for: error) }
+            if DealWords.code(of: error) != nil { refuse(DealWords.words(for: error), for: error) }
         }
     }
 
@@ -172,7 +179,7 @@ extension LetPantopusModel {
         } catch {
             guard !Task.isCancelled, key == readBackKey else { return }
             (permission, readTerms, cardId) = (nil, nil, nil)
-            refusal = DealWords.refused(error) == nil ? DealWords.unread : DealWords.words(for: error)
+            refuse(DealWords.refused(error) == nil ? DealWords.unread : DealWords.words(for: error), for: error)
         }
     }
 
@@ -222,7 +229,7 @@ extension LetPantopusModel {
                 (permission, readTerms, cardId) = (nil, nil, nil)
                 await readBack()
             }
-            refusal = DealWords.words(for: error)
+            refuse(DealWords.words(for: error), for: error)
             return false
         }
     }

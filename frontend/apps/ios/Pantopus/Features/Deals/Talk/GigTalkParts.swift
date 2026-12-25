@@ -290,7 +290,7 @@ struct GigTalkItemRow: View {
                         if isBeside { price }
                     }
                     if !namesTask, let rating = isBeside ? item.with.ratingShort ?? item.with.ratingLine : item.with.ratingLine {
-                        quiet(rating)
+                        quiet(rating).accessibilityLabel(DealWords.spoken(rating: item.with.ratingLine ?? rating))
                     }
                     if !isBeside { price }
                     quiet(item.statusLine)

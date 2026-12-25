@@ -11,6 +11,8 @@ import Foundation
 enum DealWords {
     static let unread = "We couldn\u{2019}t load this."
     static let tryAgain = "Try again"
+    /// Under "Pantopus can handle 5 at a time. Stop one first."
+    static let seeRunning = "See what\u{2019}s running"
     static let gone = "This isn\u{2019}t here any more."
     static let offline = "You\u{2019}re offline. Nothing was sent."
     /// A save that may have happened.
@@ -37,6 +39,11 @@ enum DealWords {
     static func number(_ count: Int) -> String {
         let words = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
         return words.indices.contains(count) ? words[count] : "\(count)"
+    }
+
+    /// "\u{2605} 4.9 (28 reviews) · 2 mi", as it is read out.
+    static func spoken(rating: String) -> String {
+        rating.replacingOccurrences(of: "\u{2605} ", with: "Rated ")
     }
 
     static func capital(_ text: String) -> String {
@@ -86,6 +93,11 @@ enum DealWords {
         case .forbidden: .person
         default: nil
         }
+    }
+
+    /// As much runs as may run at a time: another try can't help, stopping something does.
+    static func isFull(_ error: any Error) -> Bool {
+        code(of: error) == "DEAL_LIMIT"
     }
 
     /// The server's machine word for a refusal, where it gave one.

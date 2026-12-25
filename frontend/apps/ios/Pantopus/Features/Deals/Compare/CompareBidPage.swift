@@ -106,7 +106,10 @@ struct CompareBidPage: View {
                 VStack(alignment: .leading, spacing: 1) {
                     if isBeside { DealHeading(text: bid.person.name) }
                     if let rating = bid.person.ratingLine {
-                        Text(rating).scaledFont(14).foregroundStyle(Theme.Color.appTextSecondary)
+                        Text(rating)
+                            .scaledFont(14)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .accessibilityLabel(DealWords.spoken(rating: rating))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

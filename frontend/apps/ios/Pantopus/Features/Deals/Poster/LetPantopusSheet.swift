@@ -15,6 +15,7 @@ struct LetPantopusSheet: View {
     /// "Keep it manual".
     let onManual: () -> Void
     let onClose: () -> Void
+    @State private var seesRunning = false
 
     var body: some View {
         if let whole = model.whole {
@@ -32,6 +33,7 @@ struct LetPantopusSheet: View {
                     switch model.stage {
                     case .reading: DealSkeleton()
                     case let .unread(words): DealUnread(words: words) { await model.read() }
+                    case let .full(words): DealUnread(words: words, isFull: true) { await model.read() }
                     case .ready: rows
                     }
                 }
@@ -86,6 +88,10 @@ struct LetPantopusSheet: View {
             }
             if let refusal = model.refusal {
                 DealCard(title: refusal, tone: .warning, identifier: "letPantopus.refusal").id(RefusalInSight.place)
+                if model.isFull {
+                    DealQuietButton(act: DealAct(title: DealWords.seeRunning, identifier: "letPantopus.running") { seesRunning = true })
+                        .showsWhatRuns($seesRunning) { await model.readAgain() }
+                }
             }
             if negotiates { buttons }
         }

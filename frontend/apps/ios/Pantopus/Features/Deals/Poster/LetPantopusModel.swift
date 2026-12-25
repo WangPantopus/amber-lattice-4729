@@ -22,7 +22,8 @@ final class LetPantopusModel: Identifiable {
     }
 
     enum Stage: Equatable {
-        case reading, ready, unread(String)
+        /// `full`: something has to be stopped before anything can be set up.
+        case reading, ready, unread(String), full(String)
     }
 
     /// The row whose editor stands open.
@@ -84,7 +85,12 @@ final class LetPantopusModel: Identifiable {
     /// The first row that keeps them from being used, once it was tried.
     var stoppedAt: DealProblemPlace?
     /// Why it wasn't saved.
-    var refusal: String?
+    var refusal: String? {
+        didSet { isFull = false }
+    }
+
+    /// It wasn't, because something has to be stopped first.
+    private(set) var isFull = false
     var isSaving = false
     var isChange: Bool
     @ObservationIgnored var hasTouchedMust = false
@@ -103,6 +109,11 @@ final class LetPantopusModel: Identifiable {
 
     nonisolated var id: ObjectIdentifier {
         ObjectIdentifier(self)
+    }
+
+    func refuse(_ words: String, for error: any Error) {
+        refusal = words
+        isFull = DealWords.isFull(error)
     }
 
     /// For a draft: `starts` and `closes` are the task's own times, where it has them.

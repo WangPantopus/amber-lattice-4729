@@ -201,7 +201,10 @@ private struct GigTalkHead: View {
                         .foregroundStyle(Theme.Color.appText)
                         .accessibilityAddTraits(.isHeader)
                     if let line = page.isHelpers ? "Posted this task" : page.with.ratingLine {
-                        Text(line).scaledFont(14).foregroundStyle(Theme.Color.appTextSecondary)
+                        Text(line)
+                            .scaledFont(14)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .accessibilityLabel(DealWords.spoken(rating: line))
                     }
                     if let badges = page.with.badges, !badges.isEmpty {
                         Text(badges.joined(separator: " · ").dotsStay)
