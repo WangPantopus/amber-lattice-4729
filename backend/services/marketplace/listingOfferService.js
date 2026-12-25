@@ -634,7 +634,27 @@ async function acceptOffer({ offerId, userId }) {
   if (done.error) throw (ACCEPT_REFUSED[done.error] || ACCEPT_REFUSED.UNAVAILABLE)(done.status, { byBuyer: userId === offer.buyer_id });
   // The same yes again: it did all of this the first time.
   if (done.reused) return { offer: done.offer };
+  await afterYes(offer, done);
+  return { offer: done.offer };
+}
 
+/**
+ * The seller's yes, said by the instruction they confirmed (services/deals/items/auto.js): the same yes, with every term asked again by the database.
+ * Answers { offer }, or { error } when something came first or it isn't covered.
+ */
+async function acceptByRule({ offer, rule, factsVersion }) {
+  const { data: done, error } = await supabaseAdmin.rpc('accept_listing_offer_by_rule', {
+    p_offer_id: offer.id, p_offer_updated_at: offer.updated_at, p_rule_id: rule.id, p_rule_revision: rule.revision, p_facts_version: factsVersion,
+  });
+  if (error) throw error;
+  if (done.error) return { error: done.error };
+  await afterYes(offer, done);
+  return { offer: done.offer };
+}
+
+/** After a yes, whoever said it: everyone else is let go and told, and the other one hears it. */
+async function afterYes(offer, done) {
+  const offerId = offer.id;
   const title = done.title || 'a listing';
   await letOthersGo(offer.listing_id, title, done.declined);
   const byBuyer = done.by === 'buyer';
@@ -652,8 +672,6 @@ async function acceptOffer({ offerId, userId }) {
   }).catch((err) => {
     logger.warn('Accept notification failed (non-blocking)', { error: err.message });
   });
-
-  return { offer: done.offer };
 }
 
 // ─── takeListingBack ─────────────────────────────────────────
@@ -1263,12 +1281,14 @@ const tellAbout = (offer, userId, { type, title, body, icon }) => notificationSe
   userId, type, title, body, icon, link: `/listing/${offer.listing_id}`, metadata: { listingId: offer.listing_id, offerId: offer.id },
 }).catch((err) => logger.warn('Accepted-offer notification failed (non-blocking)', { error: err.message }));
 
-/** "Saturday at 3 PM", by this person's own clock. */
+/** "Saturday at 3 PM", "Friday, January 1 at 8:43 AM", by this person's own clock. */
 async function untilWords(userId, until) {
   const at = new Date(until);
   const timeZone = await require('../ai/chatContext').userTimeZone(userId);
   const time = at.toLocaleTimeString('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).replace(':00', '');
-  return `${at.toLocaleDateString('en-US', { timeZone, weekday: 'long' })} at ${time}`;
+  // A week from now has today's name: then with its date.
+  const far = at.getTime() - Date.now() > 6 * 24 * 60 * 60 * 1000;
+  return `${at.toLocaleDateString('en-US', { timeZone, weekday: 'long', ...(far ? { month: 'long', day: 'numeric' } : {}) })} at ${time}`;
 }
 
 /** A day before the end: both are asked, once. */
@@ -1340,6 +1360,7 @@ module.exports = {
   createOffer,
   counterOffer,
   acceptOffer,
+  acceptByRule,
   takeListingBack,
   reviewOffer,
   declineOffer,

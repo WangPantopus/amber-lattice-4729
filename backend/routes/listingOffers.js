@@ -14,6 +14,7 @@ const listingOfferService = require('../services/marketplace/listingOfferService
 const { hydrateListingCreatorIdentities, serializeTaskPerson } = require('../utils/listingCreatorIdentity');
 const { itemsOn, itemsRoute } = require('../services/deals/switches');
 const dealItems = require('../services/deals/items/listing');
+const dealAuto = require('../services/deals/items/auto');
 
 // ============ VALIDATION ============
 
@@ -78,7 +79,10 @@ router.post('/:listingId/offers', verifyToken, validate(createOfferSchema, { hid
       message: req.body.message,
       ...(req.body.terms || req.body.talk ? { terms: req.body.terms || null, talk: req.body.talk || null, buyer: req.user } : {}),
     });
-    return res.status(201).json({ offer });
+    res.status(201).json({ offer });
+    // A seller may have allowed one automatic yes (07-items-contract.md, section 10). After the answer: it never holds an offer up.
+    if (offer.terms) dealAuto.onOffer({ id: offer.listing_id, user_id: offer.seller_id });
+    return undefined;
   } catch (err) {
     logger.error('Create listing offer failed', { error: err.message, listingId: req.params.listingId });
     return res.status(err.status || 500).json(refused(err, 'Failed to create offer'));

@@ -142,7 +142,7 @@ async function preview(user, { role, subject = null, terms: raw = {}, rule_id: r
     card_id: cardId, expires_at: cardId ? expiresAt : null, rule_id: row?.id || null, revision: next, title: read.title,
     terms: read.terms, summary: read.summary, allowed: read.allowed, never: read.never, others_see: read.others_see, ends_line: read.ends_line, problems: read.problems,
     levels: read.levels, ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(read.gig ? { typical: await typicalFor(read.gig) } : {}),
-    ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents } : {}),
+    ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents, automatic: read.automatic } : {}),
   };
 }
 

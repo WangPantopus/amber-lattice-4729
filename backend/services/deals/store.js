@@ -104,4 +104,4 @@ async function suspendAll(userId, roles = null) {
   throw new Error('Deals not paused: they kept changing');
 }
 
-module.exports = { KIND, LIMIT, OVER, FIELDS, isOver, stateOf, mine, find, forGig, forListing, helperPrefs, change, finish, suspendAll };
+module.exports = { KIND, LIMIT, OVER, KEEP_MS, FIELDS, isOver, stateOf, mine, find, forGig, forListing, helperPrefs, change, finish, suspendAll };

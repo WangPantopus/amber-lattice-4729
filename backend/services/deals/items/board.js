@@ -30,7 +30,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const ASKS_A_RUN = 3;
 const ROLES = ['buyer', 'seller'];
 const isItemRole = (row) => ROLES.includes(row.config?.role);
-const RUN_KINDS = ['deal_item_found', 'deal_item_asked', 'deal_offers_compared', 'deal_item_ended'];
+const RUN_KINDS = ['deal_item_found', 'deal_item_asked', 'deal_offers_compared', 'deal_accepted', 'deal_item_ended'];
 const dealLink = (row) => `pantopus://deals/${row.id}`;
 const offersLink = (listingId) => `pantopus://listings/${listingId}/offers`;
 const control = (kind, label, more = {}) => ({ kind, label, style: 'plain', id: null, link: null, on_row: false, confirm: null, ...more });
@@ -92,7 +92,8 @@ function view(row, read, { now: at, paused }) {
   const waiting = buyer ? [] : read.offersOf(config.listing_id, 'pending');
   const held = buyer ? config.agreed : read.offersOf(config.listing_id, 'accepted').length > 0;
   const { open, settled, sent, name } = read.talking(row);
-  const with_ = (n) => `Discussing terms with ${words.numberWord(n).toLowerCase()} ${buyer ? words.plural(n, 'seller') : words.plural(n, 'buyer')}. Ends ${words.shortWhen(until, now)}.${buyer ? '' : ' You accept.'}`;
+  const auto = !buyer && config.auto ? ` I say yes to ${words.dollars(config.auto.from_cents)} or more, once.` : buyer ? '' : ' You accept.';
+  const with_ = (n) => `Discussing terms with ${words.numberWord(n).toLowerCase()} ${buyer ? words.plural(n, 'seller') : words.plural(n, 'buyer')}. Ends ${words.shortWhen(until, now)}.${auto}`;
   let line;
   if (over === 'fulfilled') line = buyer ? 'You bought one. I stopped looking.' : 'Sold.';
   else if (over === 'closed') line = 'It isn’t for sale any more.';
@@ -100,11 +101,11 @@ function view(row, read, { now: at, paused }) {
   else if (withAll) line = 'Paused with everything else';
   else if (!row.enabled) line = row.paused_reason !== 'review' ? 'You paused it.' : 'Paused. Review it to start again.';
   else if (buyer && held) line = 'You agreed on one, so I’m not looking for others. Tell me when it’s yours.';
-  else if (!buyer && held) line = 'You accepted an offer. If it falls through, I go on comparing.';
+  else if (!buyer && held) line = `${config.accepted_offer && read.offersOf(config.listing_id, 'accepted').some((offer) => offer.id === config.accepted_offer) ? 'I accepted an offer, as you set it up.' : 'You accepted an offer.'} If it falls through, I go on comparing.`;
   else if (settled) line = `Terms settled with ${name}. ${sent ? (buyer ? 'They accept next' : 'Their offer is in: you accept') : buyer ? 'Send your offer' : 'They send the offer next'}. Nothing is ${buyer ? 'bought' : 'sold'} yet.`;
   else if (open) line = with_(open);
   else if (buyer) line = config.found ? `${words.numberWord(config.found)} ${words.plural(config.found, 'fits', 'fit')} within ${config.radius_miles} ${words.plural(config.radius_miles, 'mile')}. You make the offer.` : `Nothing fits yet. I’ll keep looking until ${words.shortWhen(until, now)}.`;
-  else line = waiting.length ? `${waiting.length === 1 ? 'One offer so far' : `Comparing ${words.numberWord(waiting.length).toLowerCase()} offers`}. Ends ${words.shortWhen(until, now)}. You accept.` : `No offers yet. Ends ${words.shortWhen(until, now)}.`;
+  else line = waiting.length ? `${waiting.length === 1 ? 'One offer so far' : `Comparing ${words.numberWord(waiting.length).toLowerCase()} offers`}. Ends ${words.shortWhen(until, now)}.${auto}` : `No offers yet. Ends ${words.shortWhen(until, now)}.${config.auto ? auto : ''}`;
   const noun = config.level === 'negotiate' ? 'negotiation' : NOUNS[config.role];
   const said = buyer ? goals.buyerWords(config, now) : listing ? goals.sellerWords(listing, config, now) : null;
   const controls = over ? [
@@ -120,7 +121,7 @@ function view(row, read, { now: at, paused }) {
     id: `deal:${row.id}`, kind: buyer ? 'deal_buy' : 'deal_sell', title, line, state, next_at: state === 'on' ? until.toUTC().toISO() : null, why: state === 'off' ? over || (row.paused_reason === 'review' ? 'review' : 'you') : null, level: config.level, deal_id: row.id, revision: row.revision, link: dealLink(row),
     detail: {
       sentence: said ? said.sentence : 'The item this was about is gone.', next: state === 'on' ? `Ends ${words.shortWhen(until, now)}` : null,
-      note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : buyer ? 'You approve before anything is bought. Nobody sees your limit.' : 'You accept. Nobody sees your minimum.',
+      note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : buyer ? 'You approve before anything is bought. Nobody sees your limit.' : `${config.auto ? 'I accept only what you allowed.' : 'You accept.'} Nobody sees your minimum.`,
     },
     lately: [], controls,
   };
@@ -141,6 +142,7 @@ function receiptOf(run, time) {
   if (run.kind === 'deal_item_found') return { kind: 'deal', title: `Found ${run.outcome?.count === 1 ? 'one that fits' : `${words.numberWord(run.outcome?.count || 0).toLowerCase()} that fit`}`, line: `${about} · ${time}`, link: run.rule_id ? `pantopus://deals/${run.rule_id}` : null };
   if (run.kind === 'deal_item_asked') return { kind: 'deal', title: `Asked a seller: ${about}`, line: time, link };
   if (run.kind === 'deal_offers_compared') return { kind: 'deal', title: `Compared ${words.numberWord(run.outcome?.count || 2).toLowerCase()} ${words.plural(run.outcome?.count || 2, 'offer')}: ${about}`, line: time, link: run.outcome?.listing_id ? offersLink(run.outcome.listing_id) : null };
+  if (run.kind === 'deal_accepted') return { kind: 'deal', title: `Accepted ${clip(run.outcome?.name, 40) || 'an'}’s ${run.outcome?.price || ''} offer: ${about}`, line: `As you set it up · ${time}`, link: run.outcome?.listing_id ? offersLink(run.outcome.listing_id) : null };
   return { kind: 'deal', title: `${run.outcome?.role === 'seller' ? 'Comparison' : 'Search'} ended: ${about}`, line: time, link: run.rule_id ? `pantopus://deals/${run.rule_id}` : null };
 }
 
@@ -166,7 +168,7 @@ async function page(user, row, { at, history }) {
   const negotiating = config.level === 'negotiate' && state === 'on';
   return {
     id: row.id, role: config.role, level: config.level, state, revision: row.revision, title: shown.title, status_line: negotiating ? 'NEGOTIATING FOR YOU' : STATUS[config.role][state], line: shown.line, sentence: said ? said.sentence : shown.detail.sentence,
-    rows: said ? said.summary : [], promise: over ? null : buyer ? 'You approve before I buy.' : 'You accept. Your minimum stays private.', terms: { ...config, card_id: undefined, agreed: undefined, fresh: undefined, told: undefined, found: undefined }, summary: said ? said.summary : [],
+    rows: said ? said.summary : [], promise: over ? null : buyer ? 'You approve before I buy.' : `${config.auto ? 'I accept only what you allowed.' : 'You accept.'} Your minimum stays private.`, terms: { ...config, card_id: undefined, accepted_offer: undefined, agreed: undefined, fresh: undefined, told: undefined, found: undefined }, summary: said ? said.summary : [],
     controls: shown.controls, history, talks, ...rest,
   };
 }
