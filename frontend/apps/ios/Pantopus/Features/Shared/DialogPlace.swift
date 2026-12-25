@@ -7,6 +7,9 @@
 //  the view it is attached to: from the screen it would point at the middle of the list, so there it opens from the
 //  button that asked for it.
 //
+//  From iOS 26 a phone's dialog is a bubble too. A list whose menus must point at the tapped row there as well uses
+//  `.buttonOnEveryScreen` and has no `.screen` dialog.
+//
 
 import SwiftUI
 
@@ -16,6 +19,8 @@ enum DialogPlace {
     case screen
     /// The dialog of the button of the thing with this id, for an iPad and the open Duo.
     case button(String)
+    /// The dialog of the button of the thing with this id, on phones and the closed Duo as well.
+    case buttonOnEveryScreen(String)
 
     /// Whether the dialog about `open` is this place's to show.
     func shows(_ open: String?) -> Bool {
@@ -23,6 +28,7 @@ enum DialogPlace {
         return switch self {
         case .screen: !WideLayout.isBigScreen
         case let .button(id): WideLayout.isBigScreen && id == open
+        case let .buttonOnEveryScreen(id): id == open
         }
     }
 

@@ -88,7 +88,7 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     @Environment(\.isHiddenSubTab) private var isHiddenSubTab
     /// A screen's own view for a row, nil for the shell's (`rowContent(_:)`).
     private var rowOverride: (@MainActor (RowModel) -> AnyView?)?
-    /// What a row's ··· opens, for a big screen (`rowMenuDialogs(_:)`).
+    /// What a row's ··· opens, pointing at it (`rowMenuDialogs(_:)`).
     private var rowMenuDialogs: (@MainActor (RowModel) -> AnyView)?
     /// A screen's own words or button under the empty state's, nil for none (`underEmptyNote(_:)`).
     private var underEmptyNote: (@MainActor () -> AnyView)?
@@ -145,9 +145,9 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
         return copy
     }
 
-    /// The dialogs a row's ··· opens on an iPad and the open Duo, on a clear view behind that button, which they point at
-    /// (`DialogPlace.button` with the row's id). Phones and the closed Duo don't draw them: the screen has its own, at
-    /// `DialogPlace.screen`.
+    /// The dialogs a row's ··· opens, on a clear view behind that button, which they point at: on every screen with
+    /// `DialogPlace.buttonOnEveryScreen` and the row's id, or only on an iPad and the open Duo with `DialogPlace.button`,
+    /// beside the screen's own at `DialogPlace.screen`.
     func rowMenuDialogs(_ dialogs: @escaping @MainActor (RowModel) -> AnyView) -> Self {
         var copy = self
         copy.rowMenuDialogs = dialogs
@@ -1535,7 +1535,7 @@ struct RowView: View {
     var cardContext: RowCardContext = .standalone
     /// The row's item is open beside the list: tinted like the open chat's row, and read as selected.
     var isOpen = false
-    /// What its ··· opens on a big screen, pointing at it (`ListOfRowsView.rowMenuDialogs(_:)`).
+    /// What its ··· opens, pointing at it (`ListOfRowsView.rowMenuDialogs(_:)`).
     var menuDialogs: (@MainActor (RowModel) -> AnyView)?
 
     var body: some View {
@@ -2037,7 +2037,7 @@ private struct TrailingView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(rowTitle.isEmpty ? "More actions" : "More actions for \(rowTitle)")
-                .dialogsOpenHere { _ in menuDialogs?() }
+                .background { menuDialogs?() }
             }
         case .none:
             EmptyView()
