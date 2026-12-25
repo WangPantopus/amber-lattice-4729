@@ -208,8 +208,12 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
   };
 
   // ── What Pantopus goes on doing ──
-  const pause = async (row: ai.TakenCareRow, rule: string) => {
-    if (!(await askFirst({ title: `Pause “${row.title}”?`, description: 'It stays paused until you turn it on again. We’ll remind you when you’re back.', confirmLabel: 'Pause', cancelLabel: 'Not now' }))) return;
+  const pause = async (row: ai.TakenCareRow, control: ai.TakenCareControl) => {
+    const rule = control.id as string;
+    const { confirm } = control;
+    // The server's words, and ours for one that sends none.
+    if (!(await askFirst(confirm ? { title: confirm.title, description: confirm.body, confirmLabel: confirm.yes, cancelLabel: confirm.no }
+      : { title: `Pause “${row.title}”?`, description: 'It stays paused until you turn it on again. We’ll remind you when you’re back.', confirmLabel: 'Pause', cancelLabel: 'Not now' }))) return;
     await run(`pause:${rule}`, () => homeAway.pauseWhileAway(id, rule));
   };
   const goesOn = (row: ai.TakenCareRow) => {
@@ -217,7 +221,7 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
     const resting = row.state !== 'on' ? row.controls.find((control) => control.kind === 'turn_on' && control.id)?.id : undefined;
     const opens = webPathForAppLink(row.controls.find((control) => control.kind === 'open')?.link);
     return <Row key={row.id} look={kindLook(row.kind)} title={row.title} line={row.line} href={pausing || resting ? undefined : opens} testId="away.goesOn"
-      trailing={pausing ? <button type="button" onClick={() => { void pause(row, pausing.id as string); }} disabled={!isOnline || busy !== null} className={TEXT_BUTTON}>{busy === `pause:${pausing.id}` ? 'Saving…' : 'Pause'}<span className="sr-only">: {row.title}</span></button>
+      trailing={pausing ? <button type="button" onClick={() => { void pause(row, pausing); }} disabled={!isOnline || busy !== null} className={TEXT_BUTTON}>{busy === `pause:${pausing.id}` ? 'Saving…' : 'Pause'}<span className="sr-only">: {row.title}</span></button>
         : resting ? <button type="button" onClick={() => { void run(`on:${resting}`, async () => { await ai.changeRule(resting, { enabled: true }); }); }} disabled={!isOnline || busy !== null} className={TEXT_BUTTON}>{busy === `on:${resting}` ? 'Saving…' : 'Turn on'}<span className="sr-only">: {row.title}</span></button> : null} />;
   };
 
@@ -251,7 +255,12 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
                 const buttons = row.actions.map((action, i) => buttonFor(row, action, i)).filter(Boolean);
                 return <Row key={row.id} look={ROW_LOOK[row.kind] ?? LOOKS.home} title={row.title} testId={`away.row.${row.state}`}
                   line={<><span className="block">{row.day}</span><span className={`block ${row.state === 'open' ? 'font-semibold text-app-warning' : row.state === 'covered' ? 'text-app-text' : ''}`}>{row.state === 'covered' ? <Check aria-hidden className="mr-1 inline h-4 w-4 text-app-success" strokeWidth={2.75} /> : null}{row.who}</span></>}
-                  under={buttons.length ? <div className="flex flex-wrap items-center gap-x-2 gap-y-1">{buttons}</div> : null} />;
+                  under={buttons.length || row.ask_line ? (
+                    <>
+                      {row.ask_line ? <p className="text-[14px] leading-5 text-app-text-secondary" data-testid="away.askLine">{row.ask_line}</p> : null}
+                      {buttons.length ? <div className="flex flex-wrap items-center gap-x-2 gap-y-1">{buttons}</div> : null}
+                    </>
+                  ) : null} />;
               })}</RowList>
             ) : page.nothing_line ? <p className="px-1 text-[15px] leading-6 text-app-text-secondary">{page.nothing_line}</p> : null}
             {page.alone ? <p className="mt-3 px-1 text-[15px] leading-6 text-app-text">{page.alone.line} {webPathForAppLink(page.alone.link) ? <Link href={webPathForAppLink(page.alone.link) as string} className={`-my-2.5 ${TEXT_BUTTON}`}>{page.alone.label}</Link> : null}</p> : null}

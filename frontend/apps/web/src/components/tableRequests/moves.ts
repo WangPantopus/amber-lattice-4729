@@ -76,8 +76,12 @@ export async function moveTable(client: QueryClient, kind: string, id: string): 
  * it go by itself: closing the question keeps it.
  */
 export async function askAboutTable(client: QueryClient, question: plans.TableQuestion | null | undefined): Promise<void> {
-  const go = question?.actions.find((action) => isTableMove(action.kind));
-  if (!question || !go) return;
+  for (let one = question; one; one = one.next) await askAboutOne(client, one);
+}
+
+async function askAboutOne(client: QueryClient, question: plans.TableQuestion): Promise<void> {
+  const go = question.actions.find((action) => isTableMove(action.kind));
+  if (!go) return;
   const keep = question.actions.find((action) => action.kind === 'keep');
   if (!(await askFirst({ title: question.title, description: question.line, confirmLabel: go.label, cancelLabel: keep?.label ?? 'Keep it' }))) return;
   const { request, problem } = await moveTable(client, go.kind, go.request_id);

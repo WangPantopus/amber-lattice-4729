@@ -18,6 +18,7 @@ import AgeLine from '@/components/takenCareOf/AgeLine';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
 import { CouldNotLoad, FOCUS, PageFrame, Row, RowList, RowsWaiting, Section, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { askFirst, useSettling } from '@/components/takenCareOf/useSettling';
+import { toast } from '@/components/ui/toast-store';
 import { useHydrated } from '@/hooks/useHydrated';
 import { useSocketEvent } from '@/hooks/useSocket';
 import { cafeTablesPath } from '@/lib/takenCareOf';
@@ -79,7 +80,8 @@ export default function CafeTables({ businessId, requestId = null }: { businessI
         return (found?.state ?? undefined) === leadsTo(request, what.answer) ? null : DID_NOT_SEND;
       }
       const now = movedOn<Request>(error);
-      if (now) take(now);
+      // Nothing is left of it for the café: it goes from the list, and the reason is said where it can still be read.
+      if (now) take(now); else if (statusOf(error) === 409) toast.info(whyNot(error));
       return whyNot(error);
     } finally {
       needsYouChanged(client);
