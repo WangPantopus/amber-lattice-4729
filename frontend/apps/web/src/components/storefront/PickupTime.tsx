@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { CalendarClock, Clock } from 'lucide-react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { storefrontOrders } from '@pantopus/api';
 import type { PickupSlot, PickupSlots } from '@pantopus/api/endpoints/storefrontOrders';
 import type { BagPickup } from './bag';
@@ -14,15 +14,18 @@ export const slotsKey = (businessId: string) => ['storefront', 'pickup-slots', b
 
 /**
  * The times this business offers, read while someone is choosing one. `prepMinutes`: what the bag takes to prepare,
- * once a preview has said; the list then leaves out the times this bag would be refused as too soon.
+ * once a preview has said; the list then leaves out the times this bag would be refused as too soon. `locationId`: whose
+ * times, for a business with several places to pick up at.
  */
-export function usePickupSlots(businessId: string, enabled: boolean, prepMinutes: number | null = null) {
+export function usePickupSlots(businessId: string, enabled: boolean, prepMinutes: number | null = null, locationId: string | null = null) {
   return useQuery({
-    queryKey: [...slotsKey(businessId), prepMinutes],
-    queryFn: ({ signal }) => storefrontOrders.getPickupSlots(businessId, prepMinutes ? { prep_minutes: prepMinutes } : {}, { signal }),
+    queryKey: [...slotsKey(businessId), locationId, prepMinutes],
+    queryFn: ({ signal }) => storefrontOrders.getPickupSlots(businessId, {
+      ...(prepMinutes ? { prep_minutes: prepMinutes } : {}), ...(locationId ? { location_id: locationId } : {}),
+    }, { signal }),
     enabled: enabled && Boolean(businessId),
     // The list for the bag as it was stays up while the one for the bag as it is now is read.
-    placeholderData: keepPreviousData,
+    placeholderData: (before, query) => (query?.queryKey[slotsKey(businessId).length] === locationId ? before : undefined),
     staleTime: 30_000,
     refetchOnWindowFocus: true,
     retry: 1,

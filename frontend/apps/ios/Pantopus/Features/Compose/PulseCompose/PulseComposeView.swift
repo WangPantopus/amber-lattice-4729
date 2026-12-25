@@ -2,10 +2,8 @@
 //  PulseComposeView.swift
 //  Pantopus
 //
-//  Pulse compose form — replaces the `NotYetAvailableView` placeholder
-//  previously routed under `HubRoute.composePost(intent:)`. Wraps a
-//  `FormShell` whose body is `PulseComposeContent` and which routes
-//  submit through `PulseComposeViewModel`.
+//  Pulse compose form: a `FormShell` whose body is `PulseComposeContent`
+//  and which routes submit through `PulseComposeViewModel`.
 //
 
 import SwiftUI
@@ -18,6 +16,8 @@ import SwiftUI
 public struct PulseComposeView: View {
     @State private var viewModel: PulseComposeViewModel
     @State private var isLoadingMedia = false
+    /// The post stands beside the fields, as Pulse will show it.
+    @State private var showsPost = false
     /// The Photos and Files pickers, presented with UIKit (`PulseSystemPickers` says why).
     @State private var systemPickers = PulseSystemPickers()
     @State private var showsPlacePicker = false
@@ -90,20 +90,26 @@ public struct PulseComposeView: View {
         FormShell(
             title: viewModel.displayTitle,
             rightActionLabel: viewModel.ctaLabel,
-            isValid: viewModel.isValid && !isLoadingMedia && !viewModel.isSuggesting,
+            isValid: isReadyToPost,
             isDirty: viewModel.isDirty,
             isSaving: viewModel.isSubmitting,
             onClose: closeCompose,
             onCommit: {
                 Task { await viewModel.submit() }
             },
+            // "Where is this?" stands at the top, whatever was scrolled to in a long post.
+            scrollsToTopOnChange: viewModel.timesAskedWhere == 0 ? nil : viewModel.timesAskedWhere,
             content: {
                 shellContent
             },
             // With "Post as" the button names the one the post will carry ("Post as Night Gardener"), with the
             // place's warning above it.
-            stickyBottom: viewModel.offersPostAs ? { AnyView(postAsBottomBar) } : nil
+            // The short Post goes out under the person's own name: the made-up one is in the whole form.
+            stickyBottom: viewModel.offersPostAs && !viewModel.isShort ? { AnyView(postAsBottomBar) } : nil
         )
+        // The post as Pulse will show it, beside the fields where the window holds both.
+        .showingPost(of: viewModel, isShown: $showsPost)
+        .modifier(PulseComposePhotoDrop(viewModel: viewModel, isPicking: isLoadingMedia))
         .modifier(PulseComposePenNameSurfaces(viewModel: viewModel))
         .modifier(ReinventedPostLayersSurfaces(viewModel: viewModel))
         .formShakeOnChange(of: viewModel.shakeTrigger)
@@ -133,6 +139,8 @@ public struct PulseComposeView: View {
                     openedEarlierPost = nil
                 }
             }
+            // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+            .presentationSizingPageOnIPad()
         }
         .fullScreenCover(isPresented: $showsCamera, onDismiss: { suggestsAfterPicking = false }, content: {
             SystemCameraPicker(isPresented: $showsCamera) { image in
@@ -163,8 +171,9 @@ public struct PulseComposeView: View {
                 },
                 onDismiss: { showsPlacePicker = false }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            // Page-wide on an iPad, for the map beside the list; a steady height, not one that follows the results.
+            .cardIdealHeight(620)
+            .presentationSizingPageFittedOnIPad([.medium, .large], dragIndicator: .visible)
         }
         .overlay(alignment: .bottom) {
             if let toast = viewModel.toast {
@@ -183,6 +192,11 @@ public struct PulseComposeView: View {
                 await viewModel.loadForEdit()
             }
         }
+        .onChange(of: viewModel.timesAskedWhere) { _, _ in
+            AccessibilityNotification.Announcement(PulseShortPostWhere.question).post()
+        }
+        // The new Pulse's Post opens on the words: its place is found meanwhile.
+        .task { await viewModel.findPlace() }
         // The Place check runs on open and again when the tagged place, the attachments' capture points or the
         // audience change; a newer key cancels the older check.
         .task(id: viewModel.placeEligibilityKey) {
@@ -216,6 +230,7 @@ public struct PulseComposeView: View {
                 if managesDismiss { dismiss() }
             }
         }
+        .environment(\.postPresentationHost, nil) // An earlier post opens its photos and links itself: a host under here can't.
     }
 
     private var signedInUserId: String? {
@@ -278,8 +293,8 @@ public struct PulseComposeView: View {
             }
         case .ready:
             PulseComposeContent(
-                state: viewModel.contentState,
-                actions: actions.withPostLayers(of: viewModel),
+                state: fields,
+                actions: actions.withPostLayers(of: viewModel).withShortPost(of: viewModel),
                 returnsToField: viewModel.returnsToField
             )
             // Words the AI suggested are checked before they go out under the person's name.
@@ -341,15 +356,27 @@ public struct PulseComposeView: View {
             onChangeTarget: changeTargetAction
         )
     }
+}
+
+extension PulseComposeView {
+    /// The form's fields. A quoted post is in the card beside them while that shows, and stands there once.
+    private var fields: PulseComposeContentState {
+        var fields = viewModel.contentState
+        fields.isQuoteInPreview = showsPost
+        return fields
+    }
+
+    /// Every field is in order and nothing that belongs to the post is still on its way.
+    private var isReadyToPost: Bool {
+        viewModel.isValid && !isLoadingMedia && !viewModel.isAddingDropped && !viewModel.isSuggesting
+    }
 
     /// "Change" beside "Posting to …", when the flow offers it.
     private var changeTargetAction: (() -> Void)? {
         guard let onChangeTarget else { return nil }
         return { onChangeTarget() }
     }
-}
 
-extension PulseComposeView {
     /// X: what the Stamp, Play and Illuminate bar placed ("Pulse, reinvented") goes with the draft.
     private func closeCompose() {
         viewModel.postLayers?.drop()
@@ -375,6 +402,9 @@ extension PulseComposeView {
                 .padding(Spacing.s3)
                 .background(note.refused ? Theme.Color.errorBg : Theme.Color.warningBg)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                // As wide as the button under it on an iPad, and on its side of a half-folded Duo.
+                .padBottomActionWidth()
+                .besideFold()
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s2)
                 .accessibilityElement(children: .combine)
@@ -383,63 +413,22 @@ extension PulseComposeView {
             FormBottomCTA(
                 label: viewModel.postAsButtonLabel,
                 icon: nil,
-                isEnabled: viewModel.isValid && !isLoadingMedia && !viewModel.isSuggesting && !viewModel.isSubmitting,
+                isEnabled: canPostAs,
                 isSaving: viewModel.isSubmitting
-            ) {
-                Keyboard.close()
-                Task { await viewModel.submit() }
-            }
+            ) { post() }
         }
         .background(Theme.Color.appSurface)
+        // The form brings this key to its own button; a bar made here brings it itself.
+        .sendsOnCommandReturn("Post", enabled: isReadyToPost, isSending: viewModel.isSubmitting) { post() }
     }
-}
 
-/// View-model → content-state projection. Lives on the view-model so
-/// fixture tests can produce the same shape without `@Observable`
-/// plumbing.
-public extension PulseComposeViewModel {
-    var contentState: PulseComposeContentState {
-        PulseComposeContentState(
-            activeIntent: activeIntent,
-            identity: identity,
-            visibility: visibility,
-            lostFoundKind: lostFoundKind,
-            lostFoundContactPref: lostFoundContactPref,
-            announceAudience: announceAudience,
-            safetyAlertKind: safetyAlertKind,
-            askCategory: askCategory,
-            recommendRating: recommendRating,
-            dealExpiresAt: dealExpiresAt,
-            eligibilityWarning: eligibilityWarning,
-            isPhotoPlaced: eligibilityBasis == "photo",
-            skyArea: skyArea,
-            skyPinnedAt: skyPinnedAt,
-            precheckNudge: precheckNudge,
-            precheckCooldown: precheckCooldown,
-            isVisitorPost: isVisitorPost,
-            fields: fields,
-            photos: photos,
-            selectedPlaceTag: selectedPlaceTag,
-            isIntentLocked: isIntentLocked,
-            isFlowMode: isFlowMode,
-            composePurpose: composePurpose,
-            // Edits open on a Connections target; the header names the post's own (fixed) audience.
-            postingTargetLabel: isEditing ? visibility.label : postingTarget?.displayLabel,
-            isNetworkTarget: !isEditing && postingTarget?.isNetworkTarget == true,
-            earlierAnswers: earlierAnswers,
-            // A quote is a few words about the post under them; the assist writes whole posts from photos.
-            assist: isEditing || quote != nil ? nil : assist,
-            assistHasMaterial: assistHasMaterial,
-            assistPhotoCount: assistPhotoCount,
-            assistCanUndo: canUndoSuggestion,
-            canTakePhoto: UIImagePickerController.isSourceTypeAvailable(.camera),
-            quoted: isEditing ? nil : quote.map { quotedPostIsGone ? .unavailable : .available($0.card) },
-            postAs: offersPostAs
-                ? PulseComposePostAs(voice: voice, me: PenNameStore.shared.me, chosen: penNameChosen)
-                // Editing a made-up-name post: "Posting as …" and words only, with no choice.
-                : editedPenName.map { PulseComposePostAs(voice: .penName, me: nil, chosen: $0, showsChoice: false) },
-            layersBar: postLayersBar
-        )
+    private var canPostAs: Bool {
+        isReadyToPost && !viewModel.isSubmitting
+    }
+
+    private func post() {
+        Keyboard.close()
+        Task { await viewModel.submit() }
     }
 }
 

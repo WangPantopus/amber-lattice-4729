@@ -56,16 +56,6 @@ public struct PaymentsView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("payments.screen")
         .sensitiveScreen()
-        .confirmationDialog(
-            actionMethod?.label ?? "Payment method",
-            isPresented: Binding(
-                get: { actionMethod != nil },
-                set: { if !$0 { actionMethod = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            methodActions
-        }
         // Second, destructive step before `DELETE /api/payments/methods/{id}`
         // — mirrors Android's `RemoveMethodDialog` (`PaymentsScreen.kt:244`),
         // an `AlertDialog` naming the card. Same shape as the Members screen's
@@ -97,6 +87,17 @@ public struct PaymentsView: View {
             Button("OK", role: .cancel) { viewModel.clearActionError() }
         } message: {
             Text(viewModel.actionError ?? "")
+        }
+    }
+
+    /// A card's choices, at the card's own row.
+    private func methodDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
+            actionMethod?.label ?? "Payment method",
+            isPresented: place.isPresented($actionMethod),
+            titleVisibility: .visible
+        ) {
+            methodActions
         }
     }
 
@@ -167,6 +168,8 @@ private extension PaymentsView {
                             .padSectionColumn(.trailing, order: 5)
                     }
                 }
+                // Both columns are read before the footer under them.
+                .accessibilityElement(children: .contain)
                 .padWideMargins()
                 Text(loaded.footerCaption)
                     .font(.system(size: 11, design: .monospaced))
@@ -176,6 +179,8 @@ private extension PaymentsView {
                     .padding(.top, 18)
                     .padding(.bottom, Spacing.s5)
                     .frame(maxWidth: .infinity)
+                    // On one page while the Duo is half folded, not on the crease.
+                    .besideFold()
                     .accessibilityIdentifier("paymentsFooter")
             }
             .padding(.bottom, Spacing.s5)
@@ -233,6 +238,8 @@ private extension PaymentsView {
                             )
                         })
                         .buttonStyle(.plain)
+                        .pointerRowHover()
+                        .dialogsOpenHere { methodDialog($0, at: .button(method.id)) }
                         .accessibilityIdentifier("payments.method.\(method.id)")
                         if index < methods.count - 1 {
                             divider
@@ -376,6 +383,7 @@ private extension PaymentsView {
                 .contentShape(Rectangle())
             })
             .buttonStyle(.plain)
+            .pointerRowHover()
             .accessibilityIdentifier("paymentsRow_closeAccount")
         }
         .background(Theme.Color.appSurface)
@@ -408,6 +416,7 @@ private extension PaymentsView {
             )
         })
         .buttonStyle(.plain)
+        .pointerRowHover()
         .disabled(row.trailing == .gatedDash)
     }
 
@@ -460,6 +469,7 @@ private extension PaymentsView {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .lineLimit(1)
                 }
+                RefundNote(transaction.refundNote, size: 12)
             }
             Spacer(minLength: Spacing.s2)
             Text(transaction.amount)
@@ -534,6 +544,7 @@ private extension PaymentsView {
             .contentShape(Rectangle())
         })
         .buttonStyle(.plain)
+        .pointerRowHover()
         .disabled(viewModel.isAddingMethod || viewModel.isChangingMethod)
         .accessibilityIdentifier("payments.addMethodBtn")
     }
@@ -603,17 +614,22 @@ private extension PaymentsView {
 
     private var loadingFrame: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
+            // In the loaded page's columns, so nothing moves when it arrives.
+            PadSectionStack {
                 Shimmer(height: 96, cornerRadius: 18)
                     .padding(.horizontal, Spacing.s3)
                     .padding(.top, 14)
-                ForEach(0..<3, id: \.self) { _ in
+                    .padSectionColumn(.leading, order: 0)
+                ForEach(0..<3, id: \.self) { index in
                     Shimmer(height: 110, cornerRadius: Radii.lg)
                         .padding(.horizontal, Spacing.s3)
-                        .padding(.top, Spacing.s3)
+                        .padding(.top, Spacing.s6)
+                        .padSectionColumn(index == 1 ? .leading : .trailing, order: index + 1, trimsTop: Spacing.s6 - 14)
                 }
             }
+            .padWideMargins()
         }
+        .padSectionScreen()
         .accessibilityIdentifier("paymentsLoading")
     }
 
@@ -640,6 +656,7 @@ private extension PaymentsView {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("paymentsRetry")
             Spacer()
         }

@@ -389,6 +389,8 @@ export interface DispatchPayment {
   amount_text?: string | null;
   captured_cents?: number;
   refunded_cents?: number;
+  /** What became of a refund that this person's bank sent back; shown under the amount. */
+  refund_note?: string | null;
   hold_expires_at?: string | null;
   payout_after?: string | null;
   fee_cents?: number;

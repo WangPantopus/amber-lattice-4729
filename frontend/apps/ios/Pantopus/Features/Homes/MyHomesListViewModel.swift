@@ -57,6 +57,9 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
     private var generation = 0
     private var visible = false
     private var entries: [MyHome] = []
+    /// The Homes whose row opened their overview when last read: one open beside the list stays while the list, put away
+    /// under another screen, is empty.
+    @ObservationIgnored private var overviewIds: Set<String> = []
     private var requests: [PersonalHomeResidencyRequest] = []
     private var nextCursor: String?
     private var homesError: String?
@@ -149,9 +152,14 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
         requests = page?.requests ?? []
         claims = claimsCopy?.claims ?? []
         nextCursor = page?.nextCursor
-        if homes != nil || page != nil || claimsCopy != nil {
+        // The store holds the Homes back when one of them is a guest's or ends on a date. Drawn without them, the list on
+        // a big screen would close the Home open beside it; it stays loading until they are read.
+        if homes != nil || (!WideLayout.isBigScreen && (page != nil || claimsCopy != nil)) {
             render(revision: revision)
         }
+        // The three are asked together and taken in the list's order.
+        let claimsRead = Task { [store] in try await HomesStoreReads.myClaims(store: store, force: force).value }
+        let requestsRead = Task { [store] in try await Self.firstRequests(store: store, force: force) }
         do {
             try scope.requireCurrent()
             let response = try await HomesStoreReads.myHomes(store: store, force: force).value
@@ -165,18 +173,9 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
             homesError = "Your saved Homes could not be checked. Retry."
         }
         guard current(revision) else { return }
-        await loadClaims(revision: revision, force: force)
+        await loadClaims(claimsRead, revision: revision)
         guard current(revision) else { return }
-        await loadHistory(revision: revision, cursor: nil, force: force)
-    }
-
-    private static func residencyPage(cursor: String?) -> Endpoint {
-        Endpoint(
-            method: .get,
-            path: "/api/homes/my-residency",
-            query: cursor.map { ["after": $0] } ?? [:],
-            cachePolicy: .reloadIgnoringLocalCacheData
-        )
+        await loadHistory(revision: revision, cursor: nil, first: requestsRead)
     }
 
     func loadMoreIfNeeded() async {
@@ -184,21 +183,20 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
         await loadHistory(revision: generation, cursor: cursor)
     }
 
-    private func loadHistory(revision: Int, cursor: String?, force: Bool = false) async {
+    private func loadHistory(
+        revision: Int,
+        cursor: String?,
+        first: Task<PersonalHomeResidencyPage, any Error>? = nil
+    ) async {
         guard current(revision), !loadingHistory else { return }
         loadingHistory = true
         historyError = nil
         render(revision: revision)
         do {
-            // The first page is a store entry; later pages are not.
-            let page: PersonalHomeResidencyPage = if cursor == nil {
-                try await store.load(
-                    Self.residencyPage(cursor: nil),
-                    as: PersonalHomeResidencyPage.self,
-                    kind: .homes,
-                    topics: [ScreenTopic.homes],
-                    force: force
-                ).value
+            let page: PersonalHomeResidencyPage = if let first {
+                try await first.value
+            } else if cursor == nil {
+                try await Self.firstRequests(store: store, force: false)
             } else {
                 try await api.request(Self.residencyPage(cursor: cursor))
             }
@@ -272,6 +270,7 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
     }
 
     private func row(for entry: MyHome, revision: Int) -> RowModel {
+        if entry.accessKind == "shared" { overviewIds.insert(entry.id) } else { overviewIds.remove(entry.id) }
         let home = entry.home
         let personal = Self.pendingVerification(for: entry) == .residency ? requests.first { $0.homeId == entry.id } : nil
         let fallback = Self.pendingVerification(for: entry) == .residency ? "Residency request · \(entry.id.suffix(8))" : "Home"
@@ -284,7 +283,13 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
         // Requests already say "Verification in progress". A claim Pantopus asked more of says so instead.
         if entry.accessKind != "verification", let review = entry.pendingClaimReviewLabel {
             let asked = claims.contains { $0.homeId == entry.id && $0.openInfoRequest != nil }
-            chips.append(.init(text: asked ? OwnershipClaimDTO.infoRequestLabel : review, icon: .clock, tint: .status(.warning)))
+            // An owner's check (VERIFY2) says the same here as on the claim's own row.
+            let owner = claims.first { $0.homeId == entry.id && $0.isInReview && $0.ownerWaitingLabel != nil }?.ownerWaitingLabel
+            chips.append(.init(
+                text: asked ? OwnershipClaimDTO.infoRequestLabel : owner ?? review,
+                icon: .clock,
+                tint: .status(.warning)
+            ))
         }
         if entry.hasSharedAccess, entry.ownershipStatus == "verified" { chips.append(.init(
             text: "Ownership verified",
@@ -373,6 +378,11 @@ extension MyHomesListViewModel {
 // MARK: - Row footers
 
 extension MyHomesListViewModel {
+    /// The row opens a Home's overview, not its tasks or a step of its verification.
+    func opensOverview(_ rowId: String) -> Bool {
+        overviewIds.contains(rowId)
+    }
+
     /// A claim (ownership, or a renter's residency document) is already filed
     /// for this Home. Its status lives in the Waiting Room (which also offers
     /// "Update evidence"), not a blank upload.
@@ -452,6 +462,42 @@ extension MyHomesListViewModel {
 }
 
 private extension MyHomesListViewModel {
+    /// The first page is a store entry; later pages are not.
+    static func firstRequests(store: ScreenStore, force: Bool) async throws -> PersonalHomeResidencyPage {
+        try await store.load(
+            residencyPage(cursor: nil),
+            as: PersonalHomeResidencyPage.self,
+            kind: .homes,
+            topics: [ScreenTopic.homes],
+            force: force
+        ).value
+    }
+
+    static func residencyPage(cursor: String?) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/homes/my-residency",
+            query: cursor.map { ["after": $0] } ?? [:],
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
+    static let checkingRequests = "Checking residency requests…"
+
+    /// On a big screen the note that the requests are being read is a line under the Homes, not a row: with a second row
+    /// the list would have more than one to pick from, and someone's only Home wouldn't open beside it by itself.
+    var checksRequestsUnderHomes: Bool {
+        loadingHistory && WideLayout.isBigScreen && !entries.isEmpty
+    }
+
+    func homesSection(revision: Int) -> RowSection {
+        RowSection(
+            id: "homes",
+            footer: checksRequestsUnderHomes ? Self.checkingRequests : nil,
+            rows: entries.map { row(for: $0, revision: revision) }
+        )
+    }
+
     func render(revision: Int) {
         guard current(revision) else { return }
         if homesError != nil, historyError != nil, entries.isEmpty, requests.isEmpty, shownClaims.isEmpty {
@@ -460,7 +506,7 @@ private extension MyHomesListViewModel {
         }
         var sections = claimSections(revision: revision)
         if !entries.isEmpty {
-            sections.append(RowSection(id: "homes", rows: entries.map { row(for: $0, revision: revision) }))
+            sections.append(homesSection(revision: revision))
         }
         if let homesError {
             sections.append(RowSection(id: "homes-error", rows: [
@@ -505,7 +551,9 @@ private extension MyHomesListViewModel {
             )
         }
         if loadingHistory {
-            history.append(RowModel(id: "residency-loading", title: "Checking residency requests…", template: .avatarKebab))
+            if !checksRequestsUnderHomes {
+                history.append(RowModel(id: "residency-loading", title: Self.checkingRequests, template: .avatarKebab))
+            }
         } else if let historyError {
             history.append(recoveryRow(id: "residency-retry", message: historyError, title: "Retry residency requests", revision: revision))
         } else if nextCursor != nil {
@@ -569,10 +617,10 @@ private extension MyHomesListViewModel {
         return claims.filter { $0.isInReview && (!listed.contains($0.homeId) || ($0.claimType == "owner" && shared.contains($0.homeId))) }
     }
 
-    func loadClaims(revision: Int, force: Bool) async {
+    func loadClaims(_ read: Task<MyOwnershipClaimsResponse, any Error>, revision: Int) async {
         do {
             try scope.requireCurrent()
-            let response = try await HomesStoreReads.myClaims(store: store, force: force).value
+            let response = try await read.value
             guard current(revision), !Task.isCancelled else { return }
             claims = response.claims
             claimsError = nil
@@ -636,6 +684,7 @@ extension OwnershipClaimDTO {
 
     /// What the claim waits on, as web My Homes says it.
     var waitingLabel: String {
+        if let ownerWaitingLabel { return ownerWaitingLabel }
         if openInfoRequest != nil { return Self.infoRequestLabel }
         if let approval { return WaitingRoomApproval.summary(approval) }
         switch hasEvidence {

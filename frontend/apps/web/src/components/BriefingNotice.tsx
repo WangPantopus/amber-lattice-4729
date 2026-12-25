@@ -4,9 +4,32 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { hub } from '@pantopus/api';
 import { BellRing } from 'lucide-react';
+import { pageIsBusy } from '@/components/guidance/GuidanceHost';
+import { appOpenNumber } from '@/components/guidance/store';
 import ModalShell from '@/components/ui/ModalShell';
+import { choiceInAddress } from '@/lib/findingThings';
 import { setNotificationPreferences, useNotificationPreferences } from '@/lib/me';
 
+const LOOK_AGAIN_MS = 1000;
+const VISIT_MS = 30 * 60_000;
+/** They have been here before: not just a reload of the first visit. Kept on this device: when that was. */
+function hasBeenHere(accountId: string): boolean {
+  const opens = appOpenNumber();
+  if (!opens) return false;
+  const key = `pantopus.firstVisit:${accountId}`;
+  try {
+    const first = Number(localStorage.getItem(key));
+    if (first && Date.now() - first < VISIT_MS) return false;
+    if (!first && opens < 2) localStorage.setItem(key, String(Date.now()));
+  } catch {
+    // Storage refused: the count of this page is all there is.
+  }
+  return opens >= 2;
+}
+/** One of Today's questions, or its answer, is open: also beside the page, or in Ask Pantopus, where it covers nothing. */
+const askingNow = () => pageIsBusy() || choiceInAddress() !== null || !!document.querySelector('[data-testid="decision.beside"], [data-testid="whereAreYou"], [data-testid="whichPlace"]');
+
+/** Never on the first visit, which is the person's own, and never over something that is open. */
 export default function BriefingNotice({ accountId }: { accountId: string }) {
   const router = useRouter();
   const { data: preferences } = useNotificationPreferences();
@@ -19,11 +42,12 @@ export default function BriefingNotice({ accountId }: { accountId: string }) {
 
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   useEffect(() => {
-    if (preferences && !preferences.daily_briefing_prompted_at && !attempted.current) {
-      attempted.current = true;
-      setOpen(true);
-    }
-  }, [preferences]);
+    if (!preferences || preferences.daily_briefing_prompted_at || attempted.current) return;
+    const show = () => { attempted.current = true; setOpen(true); };
+    // From the second visit on it waits until the page is plain.
+    const look = setInterval(() => { if (hasBeenHere(accountId) && !askingNow()) { clearInterval(look); show(); } }, LOOK_AGAIN_MS);
+    return () => clearInterval(look);
+  }, [preferences, accountId]);
 
   async function recordNotice() {
     if (acknowledged.current) return true;

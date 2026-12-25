@@ -84,13 +84,21 @@ async function references(homeId, actorId) {
 // by mail, which opens a Pantopus review ('review'). Pantopus restores the membership, keeps the no ('declined'), or
 // closes the review without a decision ('ended' again); after either they can send proof again. Only a dispute from
 // this probation counts: its challenge window started when it began. next_step stays what older apps know.
-function probation(occupancy, dispute) {
-  if (occupancy?.verification_source !== 'probation') return null;
-  if (occupancy.is_active === true && occupancy.verification_status === 'provisional') return 'active';
-  if (occupancy.is_active !== false || occupancy.verification_status !== 'suspended_challenged') return null;
+// Someone who had proved the address when the household turned them down is in the same review, from the start. A request
+// declined before any proof ('resubmit') joins it once they prove the address by mail.
+function probation(occupancy, dispute, request) {
+  const suspended = occupancy?.is_active === false && occupancy.verification_status === 'suspended_challenged'
+    && ['probation', 'address'].includes(occupancy.verification_source);
+  if (!suspended) {
+    if (occupancy?.verification_source === 'probation' && occupancy.is_active === true && occupancy.verification_status === 'provisional') return 'active';
+    if (!occupancy || request?.status !== 'rejected' || occupancy.is_active !== true || occupancy.verification_status === 'verified' || !dispute) return null;
+    if (['open', 'in_review'].includes(dispute.status)) return 'review';
+    return dispute.status === 'rejected' ? 'declined' : null;
+  }
   const current = dispute && !(Date.parse(dispute.created_at) < Date.parse(occupancy.challenge_window_started_at));
   if (current && ['open', 'in_review'].includes(dispute.status)) return 'review';
-  return current && dispute.status === 'rejected' ? 'declined' : 'ended';
+  // A case closed without a decision leaves the household's no standing; 'ended' is about probation.
+  return current && (dispute.status === 'rejected' || occupancy.verification_source === 'address') ? 'declined' : 'ended';
 }
 function nextStep(refs, state, actorId) {
   const { home, access, owners, mode } = state;
@@ -124,14 +132,15 @@ async function read(homeId, actorId) {
   const current = await readAccessState(homeId, actorId);
   if (JSON.stringify(current) !== JSON.stringify(opening)) throw failure('RESIDENCY_PROGRESS_CHANGED');
   const next = nextStep(refs, current, actorId);
-  const probationState = current.mode === 'shared' ? null : probation(current.access.occupancy, refs.dispute);
+  const probationState = current.mode === 'shared' ? null : probation(current.access.occupancy, refs.dispute, refs.request);
   const mayUseMail = ['ownership_verification', 'address_verification'].includes(next)
+    || (next === 'resubmit' && refs.request?.status === 'rejected' && probationState !== 'review')
     || ['active', 'ended', 'declined'].includes(probationState);
   return {
     home_id: homeId, request: refs.request?.status === 'pending' ? project(refs.request) : null,
     current_access: current.mode === 'shared' ? 'shared' : current.mode === 'private_setup' ? 'private_setup' : 'none',
     next_step: next, probation: probationState,
-    mail_available: mayUseMail && await postcardRequests.available({ homeId, actorId }).catch(() => false),
+    mail_available: mayUseMail && await postcardRequests.offered({ homeId, actorId }).catch(() => false),
   };
 }
 function sendError(res, error) {

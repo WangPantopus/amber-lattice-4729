@@ -211,6 +211,7 @@ router.post('/', async (req, res) => {
         if (await require('../services/appealPacket').stripeChargeChanged(event.data.object, event.account)) break;
         if (await require('../services/campaignMoney/settlement').stripeDisputeCreated(event.data.object, event.account)) break;
         await handleDisputeCreated(event.data.object);
+        await returnedRefundsHear(event.data.object);
         await handlePersonaChargeDisputeCreated(event.data.object, event.account);
         break;
 
@@ -221,6 +222,7 @@ router.post('/', async (req, res) => {
       case 'charge.dispute.closed':
         if (await require('../services/campaignMoney/settlement').stripeDisputeClosed(event.data.object, event.account)) break;
         await handleDisputeClosed(event.data.object);
+        await returnedRefundsHear(event.data.object);
         break;
 
       // ============ TRANSFER EVENTS ============
@@ -261,8 +263,13 @@ router.post('/', async (req, res) => {
       case 'refund.updated':
       case 'refund.failed':
       case 'charge.refund.updated':
-        if (await require('../services/campaignMoney/settlement').stripeRefundChanged(event.data.object)) break;
+        if (await require('../services/campaignMoney/settlement').stripeRefundChanged(event.data.object, event.type)) break;
         await handleRefundUpdated(event.data.object);
+        // What has no row in "Refund". One of the messages about the same refund, so that it is told of once.
+        if (event.type !== 'refund.failed') break;
+        if (await require('../services/mailStamps').stripeRefundFailed(event.data.object, event.account)) break;
+        if (await require('../services/appealPacket').stripeRefundFailed(event.data.object, event.account)) break;
+        await handlePersonaRefundFailed(event.data.object, event.account);
         break;
 
       // ============ PAYMENT METHOD EVENTS ============
@@ -1402,7 +1409,32 @@ async function refundedAfterLostDispute(payment, dispute) {
   }
   const charged = capturedFeeCents(payment) ?? payment.amount_total;
   const refundedAmount = Math.max(recorded, Math.min(charged, refunds + dispute.amount));
-  return { refundedAmount, status: refundedAmount >= charged ? PAYMENT_STATES.REFUNDED_FULL : PAYMENT_STATES.REFUNDED_PARTIAL };
+  // What the bank took beyond that: money the payer had back already, or a refund that their bank had sent back (returnedRefunds.js).
+  return { refundedAmount, excess: Math.max(0, refunds + dispute.amount - charged), status: refundedAmount >= charged ? PAYMENT_STATES.REFUNDED_FULL : PAYMENT_STATES.REFUNDED_PARTIAL };
+}
+
+/** Kept on the payment, so that a refund that came back, or comes back later, isn't owed a second time. Throws: Stripe sends the message again. */
+async function keepDisputeExcess(paymentId, cents) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const { data: now, error } = await supabaseAdmin.from('Payment').select('metadata, updated_at').eq('id', paymentId).single();
+    if (error) throw lookupUnavailable('Lost dispute payment lookup failed', { paymentId }, error);
+    if (now.metadata?.dispute_excess_cents === cents) return;
+    // Only on the row as it was read: other steps write to its metadata too.
+    const { data: saved } = assertSupabaseOk(await supabaseAdmin.from('Payment').update({ metadata: { ...now.metadata, dispute_excess_cents: cents } })
+      .eq('id', paymentId).eq('updated_at', now.updated_at).select('id'), 'Lost dispute note failed', { paymentId });
+    if (saved?.length) return;
+  }
+  throw new Error('Lost dispute note failed: the payment kept changing');
+}
+
+/** A dispute changes what the admins should do about a refund of the same payment that the bank sent back. Never throws. */
+async function returnedRefundsHear(dispute) {
+  try {
+    const payment = (await findPaymentByCharge(dispute.charge)) || (dispute.payment_intent && await findPaymentByPI(dispute.payment_intent));
+    if (payment) await require('../services/paymentRefundService').tellReturned(payment.id);
+  } catch (err) {
+    logger.warn('A returned refund was not told of after a dispute', { disputeId: dispute.id, error: err.message });
+  }
 }
 
 async function handleDisputeCreated(dispute) {
@@ -1694,7 +1726,8 @@ async function handleDisputeClosed(dispute) {
     });
 
     // The bank took the money: refunded in full, or in part when the dispute was over less than was left.
-    const { refundedAmount, status: refundedStatus } = await refundedAfterLostDispute(payment, dispute);
+    const { refundedAmount, status: refundedStatus, excess } = await refundedAfterLostDispute(payment, dispute);
+    if (excess > 0) await keepDisputeExcess(payment.id, excess);
     try {
       // disputed → refund_pending → refunded_full or refunded_partial
       await transitionPaymentStatus(payment.id, PAYMENT_STATES.REFUND_PENDING, {
@@ -2806,6 +2839,39 @@ async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
   logger.info('persona.charge_refunded', {
     chargeId: charge.id, subscriptionId: subscription.id,
   });
+}
+
+// refund.failed — the member's bank sent back the refund of a membership.
+// The charge and its refund are the creator's own at Stripe, so the money
+// is with them; nothing here can repay it. The admins hear of it. Same
+// chase as above.
+async function handlePersonaRefundFailed(refund, stripeAccountId = null) {
+  const chargeId = typeof refund?.charge === 'object' ? refund.charge?.id : refund?.charge;
+  if (!stripeAccountId || !chargeId) return;
+  const opts = stripeAccountOpts(stripeAccountId);
+  let subscription = null;
+  try {
+    const charge = await stripe.charges.retrieve(chargeId, opts);
+    if (!charge?.invoice) return;
+    const invoice = await stripe.invoices.retrieve(charge.invoice, opts);
+    if (!invoice?.subscription) return;
+    subscription = await stripe.subscriptions.retrieve(invoice.subscription, opts);
+  } catch (err) {
+    logger.error('persona.refund_failed.lookup_failed', { refundId: refund.id, chargeId, error: err.message });
+    return;
+  }
+  if (!subscription?.metadata?.persona_id) return;
+
+  const told = await require('../services/adminAlerts').notifyOwnRefundSentBack({
+    refundId: refund.id,
+    cents: refund.amount,
+    forWhat: 'a membership with a creator',
+    who: 'member',
+    stands: "Pantopus hasn't told the member that it failed. If they asked for the refund themselves, they can't ask for it a second time there.",
+    creatorAccount: stripeAccountId,
+    ids: [['Subscription at Stripe', subscription.id], ['Persona in Pantopus', subscription.metadata.persona_id]],
+  });
+  if (!told) logger.error('persona.refund_failed.admins_not_told', { refundId: refund.id });
 }
 
 // charge.dispute.created — chargeback handling. Audience-profile

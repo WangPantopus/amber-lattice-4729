@@ -320,7 +320,21 @@ async function emptyFor(user, { time = 'live', filters = null } = {}) {
   };
 }
 
-/** GET /api/reinvented/strip for `user` (CONTRACT 6c): Live from here, plans starting soon, people you know. */
+/**
+ * The Sky (share later): the caller's own Moments waiting for their time, soonest first, as on the Moments map
+ * (GET /api/moments/map `scheduled`), which the new Pulse doesn't read. Never anyone else's; only while the Sky is on.
+ */
+async function waitingToShare(user) {
+  if (!(await store.skyOn(user))) return [];
+  return (await store.ownMoments(user.id))
+    .filter((moment) => moment.state === 'scheduled')
+    .sort((a, b) => String(a.share_at).localeCompare(String(b.share_at)));
+}
+
+/**
+ * GET /api/reinvented/strip for `user` (CONTRACT 6c): Live from here, plans starting soon, people you know, and the
+ * person's own Moments that share later.
+ */
 async function stripFor(user, { latitude = null, longitude = null } = {}) {
   const userId = user.id;
   const placeRead = list.readerPlace(userId, latitude, longitude);
@@ -329,9 +343,10 @@ async function stripFor(user, { latitude = null, longitude = null } = {}) {
   const peopleRead = orEmpty(store.connectionIds(userId)
     .then((ids) => store.peopleRings(userId, ids))
     .then((rings) => rings.sort((a, b) => Date.parse(b.newest_at) - Date.parse(a.newest_at)).slice(0, MAX_PEOPLE)), 'strip_people');
+  const waitingRead = orEmpty(waitingToShare(user), 'strip_scheduled');
   const place = await placeRead;
   if (!place) {
-    return { live_here: [], plans_soon: [], people: await peopleRead };
+    return { live_here: [], plans_soon: [], people: await peopleRead, scheduled: await waitingRead };
   }
   const bands = list.bandsUpTo(STRIP_MILES, null);
   const box = list.boxAround(place.latitude, place.longitude, STRIP_MILES * 1609.344);
@@ -360,10 +375,10 @@ async function stripFor(user, { latitude = null, longitude = null } = {}) {
       <= STRIP_MILES * 1609.344)
       .sort((a, b) => String(a.starts_at).localeCompare(String(b.starts_at)))
       .slice(0, MAX_PLANS_SOON));
-  const [liveHere, plansSoon, people] = await Promise.all([
-    orEmpty(liveRead, 'strip_live'), orEmpty(soonRead, 'strip_plans'), peopleRead,
+  const [liveHere, plansSoon, people, scheduled] = await Promise.all([
+    orEmpty(liveRead, 'strip_live'), orEmpty(soonRead, 'strip_plans'), peopleRead, waitingRead,
   ]);
-  return { live_here: liveHere, plans_soon: plansSoon, people };
+  return { live_here: liveHere, plans_soon: plansSoon, people, scheduled };
 }
 
 module.exports = {

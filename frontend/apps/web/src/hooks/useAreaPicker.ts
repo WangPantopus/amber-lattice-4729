@@ -5,6 +5,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { queryKeys } from '@/lib/query-keys';
 import { useMyHomeCenter } from '@/lib/myHomes';
+import { searchFailedText } from '@/lib/searchText';
+import { locationAlreadyAllowed } from '@/lib/todayArea';
 
 type ResolvedArea = Awaited<ReturnType<typeof api.location.resolveLocation>>;
 
@@ -28,7 +30,12 @@ export interface AreaPickerState {
   areaQuery: string;
   areaSearching: boolean;
   areaSuggestions: Record<string, any>[];
+  /** What a failed search says; null while there is none. */
+  areaSearchFailed: string | null;
 }
+
+/** Shorter than this, nothing is looked for. */
+export const AREA_MIN_CHARS = 3;
 
 export function useAreaPicker(showToast: (msg: string) => void) {
   const queryClient = useQueryClient();
@@ -50,6 +57,8 @@ export function useAreaPicker(showToast: (msg: string) => void) {
   const [areaQuery, setAreaQuery] = useState('');
   const [areaSearching, setAreaSearching] = useState(false);
   const [areaSuggestions, setAreaSuggestions] = useState<Record<string, any>[]>([]);
+  const [areaSearchFailed, setAreaSearchFailed] = useState<string | null>(null);
+  const [areaAttempt, setAreaAttempt] = useState(0);
   // A failed read of the saved area is not the same as having no area.
   const [areaStatus, setAreaStatus] = useState<AreaStatus>(keptArea ? 'ready' : 'resolving');
   const resolveGeneration = useRef(0);
@@ -82,8 +91,8 @@ export function useAreaPicker(showToast: (msg: string) => void) {
     });
   }, []);
 
-  // Primary: resolve server-side viewing location; fallback: browser GPS. With a kept area the
-  // feed shows it at once: a fresh one isn't asked again, an older one is refreshed behind it.
+  // Primary: resolve server-side viewing location; fallback: browser GPS where the person already allowed it. With a kept
+  // area the feed shows it at once: a fresh one isn't asked again, an older one is refreshed behind it.
   const resolveArea = useCallback(async (isCancelled: () => boolean = () => false) => {
     const generation = ++resolveGeneration.current;
     const stale = () => isCancelled() || generation !== resolveGeneration.current;
@@ -109,7 +118,9 @@ export function useAreaPicker(showToast: (msg: string) => void) {
       if (stale()) return;
       if (!keptArea) setAreaStatus('failed');
     }
-    // Always request device GPS in background for eligibility checks
+    // The device's place, for eligibility checks and where there is no saved area: read only where the browser already lets
+    // the site. A page never asks by itself as it opens; it asks on a tap ("Use my location").
+    if (!(await locationAlreadyAllowed()) || stale()) return;
     const loc = await refreshDeviceLocation();
     if (!stale() && loc && !resolved) {
       setViewingLat((prev) => (prev == null ? loc.latitude : prev));
@@ -127,13 +138,12 @@ export function useAreaPicker(showToast: (msg: string) => void) {
 
   // Area search autocomplete
   useEffect(() => {
-    if (!showAreaPicker) {
-      setAreaSuggestions([]);
-      return;
-    }
     const q = areaQuery.trim();
-    if (q.length < 2) {
+    setAreaSearchFailed(null);
+    // The server answers from three letters on.
+    if (!showAreaPicker || q.length < AREA_MIN_CHARS) {
       setAreaSuggestions([]);
+      setAreaSearching(false);
       return;
     }
     let cancelled = false;
@@ -143,8 +153,11 @@ export function useAreaPicker(showToast: (msg: string) => void) {
         const near = userLat != null && userLng != null ? { lat: userLat, lng: userLng } : homeCenter;
         const res = await api.geo.autocomplete(q, { near });
         if (!cancelled) setAreaSuggestions(res?.suggestions || []);
-      } catch {
-        if (!cancelled) setAreaSuggestions([]);
+      } catch (error) {
+        if (!cancelled) {
+          setAreaSuggestions([]);
+          setAreaSearchFailed(searchFailedText(error));
+        }
       } finally {
         if (!cancelled) setAreaSearching(false);
       }
@@ -153,7 +166,8 @@ export function useAreaPicker(showToast: (msg: string) => void) {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [areaQuery, showAreaPicker, userLat, userLng, homeCenter]);
+  }, [areaQuery, showAreaPicker, userLat, userLng, homeCenter, areaAttempt]);
+  const retryAreaSearch = useCallback(() => setAreaAttempt((n) => n + 1), []);
 
   const useCurrentArea = useCallback(async () => {
     const loc = await refreshDeviceLocation();
@@ -248,6 +262,8 @@ export function useAreaPicker(showToast: (msg: string) => void) {
     setAreaQuery,
     areaSearching,
     areaSuggestions,
+    areaSearchFailed,
+    retryAreaSearch,
     useCurrentArea,
     selectAreaSuggestion,
     handleMapUseCurrentLocation,

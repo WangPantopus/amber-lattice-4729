@@ -85,6 +85,9 @@ enum class NavigationDrawerDestination {
     // Personal. ToPay: what the person owes, invoices from businesses and requests from people (money loop, Dec 3).
     ToPay,
 
+    /** What Pantopus does for the person (`taken_care_of`, 2026-12-24): the "Taken care of" page. */
+    TakenCareOf,
+
     /** What the person booked (founder, 2026-12-08), while online booking is on. */
     MyBookings,
 
@@ -325,7 +328,12 @@ data class NavigationDrawerSwitchTarget(
     val pictureUrl: String? = null,
     /** A business's page is live; null when the server doesn't say. */
     val isPublished: Boolean? = null,
-)
+) {
+    companion object {
+        /** A business that a link opened before the person's businesses could be read; its name follows with them. */
+        fun unread(businessId: String) = NavigationDrawerSwitchTarget(id = businessId, title = "Your business", subtitle = "Business")
+    }
+}
 
 /** What a tap in the switcher asks the host for. */
 sealed interface NavigationDrawerSwitchChoice {
@@ -402,6 +410,8 @@ data class NavigationDrawerPersonalCounts(
     val homes: Int? = null,
     /** The person's Businesses: "List your business" at zero. */
     val businesses: Int? = null,
+    /** What Pantopus is taking care of, beside "Taken care of"; null leaves the row out (`taken_care_of` is off). */
+    val takenCare: Int? = null,
     /** The person has a Support Train going: its row shows under Activity instead of in More (BRIEF R3). */
     val supportTrainActive: Boolean = false,
 )
@@ -481,6 +491,8 @@ fun NavigationDrawerContext.sections(
             .filter { it.children.isNotEmpty() || (it.destination.isAvailableAtLaunch && it.destination.isAllowedBy(access)) }
             // The business map's row follows its server switch, whatever the build key `business_directory` says.
             .filter { it.destination != NavigationDrawerDestination.DiscoverBusinesses || businessMap }
+            // "Taken care of": only while its server switch is on for the person.
+            .filter { it.destination != NavigationDrawerDestination.TakenCareOf || counts.takenCare != null }
             // Punch cards and gift cards: only from a server that has them.
             .filter { it.destination != NavigationDrawerDestination.Rewards || rewards }
             .map { it.counted(toPayCount, counts) }
@@ -520,6 +532,7 @@ private fun NavigationDrawerItem.counted(
     when (destination) {
         // What the person owes is in Pay & Wallet now (its To pay card), so the number is there.
         NavigationDrawerDestination.ToPay, NavigationDrawerDestination.WalletAndPayments -> copy(count = toPayCount.coerceAtLeast(0))
+        NavigationDrawerDestination.TakenCareOf -> copy(count = (counts.takenCare ?: 0).coerceAtLeast(0))
         NavigationDrawerDestination.MyOrders -> copy(count = counts.activity.coerceAtLeast(0))
         NavigationDrawerDestination.MyHomes -> if (counts.homes == 0) relabel("Add your home") else this
         NavigationDrawerDestination.MyBusinesses -> if (counts.businesses == 0) relabel("List your business") else this
@@ -547,7 +560,12 @@ private val personalSections: List<NavigationDrawerSection> =
         NavigationDrawerSection(
             id = "activity",
             overline = "Activity",
-            items = listOf(item(PantopusIcon.ShoppingBag, "Orders, bookings & rewards", NavigationDrawerDestination.MyOrders)),
+            items =
+                listOf(
+                    // First in Activity while `taken_care_of` is on (founder, 2026-12-24).
+                    item(PantopusIcon.Sparkles, "Taken care of", NavigationDrawerDestination.TakenCareOf),
+                    item(PantopusIcon.ShoppingBag, "Orders, bookings & rewards", NavigationDrawerDestination.MyOrders),
+                ),
         ),
         NavigationDrawerSection(
             id = "my-places",
@@ -1031,7 +1049,11 @@ private fun DrawerRow(
             modifier = Modifier.weight(1f),
         )
         if (item.count > 0) {
-            DrawerCount(count = item.count, tag = "navDrawer.item.${item.slug}.count")
+            DrawerCount(
+                count = item.count,
+                tag = "navDrawer.item.${item.slug}.count",
+                plain = item.destination == NavigationDrawerDestination.TakenCareOf,
+            )
         }
         if (item.isActive) {
             Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(PantopusColors.primary600))
@@ -1089,12 +1111,18 @@ private fun DrawerGroupRow(
     }
 }
 
-/** The number beside a row: a filled pill, "99+" past 99. */
+/** The number beside a row: a filled pill, "99+" past 99. [plain]: only how many there are, with nothing waiting. */
 @Composable
 private fun DrawerCount(
     count: Int,
     tag: String,
+    plain: Boolean = false,
 ) {
+    val words = if (count > 99) "99+" else count.toString()
+    if (plain) {
+        Text(words, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.magic, modifier = Modifier.testTag(tag))
+        return
+    }
     Box(
         contentAlignment = Alignment.Center,
         modifier =
@@ -1106,7 +1134,7 @@ private fun DrawerCount(
                 .testTag(tag),
     ) {
         Text(
-            text = if (count > 99) "99+" else count.toString(),
+            text = words,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.appTextInverse,

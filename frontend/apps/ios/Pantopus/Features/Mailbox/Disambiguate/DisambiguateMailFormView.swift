@@ -47,8 +47,8 @@ struct DisambiguateMailFormView: View {
                 onClose: onClose,
                 onCommit: {}
             ) {
-                if WideLayout.isPad {
-                    // The envelope beside who it could be for, where an iPad window holds two columns.
+                if WideLayout.mayBeBigScreen {
+                    // The envelope beside who it could be for, where a big screen holds two columns.
                     WideColumns {
                         scannedEnvelopeSection
                             .placeColumn(.leading, order: 0)
@@ -153,6 +153,8 @@ struct DisambiguateMailFormView: View {
                     .foregroundStyle(Theme.Color.primaryInk)
             }
             .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .mailWordHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("disambiguateAddNewPerson")
@@ -214,6 +216,8 @@ struct DisambiguateMailFormView: View {
             ) { await viewModel.submit() }
                 // Not stretched across an iPad window.
                 .mailPadBarWidth()
+                // Half folded like a book, the iPhone Duo keeps it on the larger page beside the fold.
+                .besideFold()
                 .padding(.horizontal, Spacing.s4)
                 .padding(.bottom, Spacing.s4)
                 .accessibilityIdentifier("disambiguateConfirm")

@@ -51,7 +51,8 @@ async function closedGigRoomIds(rooms, actorUserId, identityIds = []) {
   if (gigRooms.length === 0) return closed;
 
   const gigIds = [...new Set(gigRooms.map((r) => String(r.gig_id)))];
-  const { data: gigs, error } = await supabaseAdmin
+  // A room read with its task (readRoomForWrite) needs no second read of it.
+  const { data: gigs, error } = gigRooms.every((r) => r.gig) ? { data: gigRooms.map((r) => r.gig) } : await supabaseAdmin
     .from('Gig')
     .select('id, user_id, accepted_by')
     .in('id', gigIds);
@@ -162,6 +163,10 @@ async function isRoomClosedForWrites(roomId, knownRoom = null) {
   if (data?.type !== 'plan') return false;
   // Cancellation is saved before closeRoom runs. Never reopen writes because
   // the later room update failed or is still in flight.
+  if (data.plans !== undefined) {
+    const plans = [].concat(data.plans || []);
+    return plans.length !== 1 || plans[0].status === 'cancelled' || !!plans[0].chat_closed_at;
+  }
   const { data: plan, error: planError } = await supabaseAdmin
     .from('Plan')
     .select('status, chat_closed_at')
@@ -170,7 +175,22 @@ async function isRoomClosedForWrites(roomId, knownRoom = null) {
   return !!planError || !plan || plan.status === 'cancelled' || !!plan.chat_closed_at;
 }
 
+/**
+ * A room with everything the write checks above need to know about it (its task, its plan's state), in one read:
+ * pass it as `closedGigRoomIds([room], …)` and `isRoomClosedForWrites(id, room)`. Null when there is no such room.
+ */
+async function readRoomForWrite(roomId) {
+  const { data, error } = await supabaseAdmin
+    .from('ChatRoom')
+    .select('id, type, gig_id, is_active, gig:gig_id(id, user_id, accepted_by), plans:Plan(status, chat_closed_at)')
+    .eq('id', roomId)
+    .maybeSingle();
+  if (error) throw gigRoomAccessUnavailable();
+  return data || null;
+}
+
 module.exports = {
+  readRoomForWrite,
   getGigOwnerMessagingContext,
   gigRoomAccessUnavailable,
   closedGigRoomIds,

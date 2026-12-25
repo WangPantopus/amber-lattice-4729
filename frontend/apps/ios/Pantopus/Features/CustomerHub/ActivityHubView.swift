@@ -81,6 +81,12 @@ struct ActivityHubView: View {
     @State private var bookings: MyBookingsViewModel
     /// Read on each opening, so Rewards follows the server.
     @State private var rewardsOffer = RewardsOffer.shared
+    /// The hub is on screen, not under one pushed over it.
+    @State private var isShown = false
+    /// Something changed elsewhere in the hub since Receipts was read.
+    @State private var receiptsAreOld = false
+    /// The height the welcome has.
+    @State private var welcomeHeight: CGFloat = 0
     @Environment(AuthManager.self) private var auth
     private let actions: ActivityHubActions
 
@@ -99,21 +105,40 @@ struct ActivityHubView: View {
             onOpenLink: actions.openLink,
             onOpenBooking: actions.openBooking,
             onOpenPackages: actions.openPackages,
-            onOpenOrder: actions.openOrder
+            onOpenOrder: actions.openOrder,
+            onOpenScheduling: actions.openScheduling
         ))
         _receipts = State(initialValue: CustomerHubViewModel(
             scope: .everything(start: receiptsStart),
             inHub: true,
             onOpenLink: actions.openLink,
             onOpenBooking: actions.openBooking,
-            onOpenPackages: actions.openPackages
+            onOpenPackages: actions.openPackages,
+            onOpenScheduling: actions.openScheduling
         ))
         _bookings = State(initialValue: MyBookingsViewModel(push: actions.openScheduling, client: SchedulingClient.shared))
         self.actions = actions
     }
 
     var body: some View {
+        hub
+            // Each arrival has every segment read itself again.
+            .onAppear {
+                isShown = true
+                receiptsAreOld = false
+            }
+            .onDisappear { isShown = false }
+            .onCustomerHubChanged { followChange() }
+            // What only its own segment hears: a booking moved or cancelled beside Bookings.
+            .onChange(of: listedBookings) { before, _ in
+                if selected == .bookings, !before.isEmpty { tellSegments() }
+            }
+    }
+
+    private var hub: some View {
         VStack(spacing: Spacing.s0) {
+            // From the window's edge, where each segment's list starts, whichever shows: the tabs don't move from under
+            // the finger. Off the half-folded Duo's crease, as Business Mode's strip.
             TabStrip(tabs: tabs, selected: selection)
                 .besideFold()
                 .background(Theme.Color.appSurface)
@@ -122,15 +147,23 @@ struct ActivityHubView: View {
             ZStack {
                 ForEach(Array(opened), id: \.self) { segment in
                     segmentView(segment)
+                        // Its own reading column: a segment that takes the window's width (a list with the opened item
+                        // beside it) doesn't widen the others, which stay alive behind the one that shows.
+                        .readableColumn()
                         .opacity(segment == selected ? 1 : 0)
                         .allowsHitTesting(segment == selected)
+                        .keysRest(while: segment != selected)
                         .accessibilityHidden(segment != selected)
+                        // A conversation open beside a segment's list is left while another segment shows.
+                        .environment(\.isHiddenSubTab, segment != selected)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .environment(\.activityHubStart, ActivityHubStart(explore: actions.explore, payOrRequest: actions.payOrRequest))
         .background(Theme.Color.appBg)
+        // The segments' columns are their own, above.
+        .readableColumnWidens(from: 0)
         .navigationTitle(Self.title)
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("activityHub")
@@ -139,6 +172,36 @@ struct ActivityHubView: View {
         .onChange(of: active.hasSettled) { _, settled in
             if settled, active.isQuiet { Task { await openOnOrdersIfOnlyPast() } }
         }
+        // An item opened beside Active: they are using it, so it stays when its last row goes.
+        .onChange(of: active.itemsOpen) { _, open in if open > 0 { chosen = true } }
+    }
+
+    // MARK: - One segment's change in the others
+
+    private var listedBookings: [BookingDTO] {
+        bookings.toPay + (bookings.upcomingGroups + bookings.pastGroups).flatMap(\.bookings)
+    }
+
+    /// On a big screen an item is paid or cancelled beside its list, and nobody comes back to the other segments, which
+    /// would read them again. Active, whose number is in the strip, and Bookings follow at once; Receipts when it is
+    /// picked, so it keeps its place until then. (A list with an item open beside it hears it from there.) On a Duo it
+    /// may be folded by then, with the item still open.
+    private func followChange() {
+        guard WideLayout.mayBeBigScreen, isShown else { return }
+        if opened.contains(.active), active.itemsOpen == 0 { Task { await active.refresh() } }
+        if opened.contains(.bookings), selected != .bookings {
+            Task {
+                await bookings.reread()
+                // The booking open beside them may be the one that changed: its page is made anew.
+                bookings.opened?.changes += 1
+            }
+        }
+        receiptsAreOld = opened.contains(.receipts) && selected != .receipts && receipts.itemsOpen == 0
+    }
+
+    private func tellSegments() {
+        guard WideLayout.mayBeBigScreen else { return }
+        NotificationCenter.default.post(name: .customerHubItemChanged, object: nil)
     }
 
     private var signedInUserID: String? {
@@ -160,6 +223,10 @@ struct ActivityHubView: View {
                 chosen = true
                 opened.insert(segment)
                 selected = segment
+                if segment == .receipts, receiptsAreOld {
+                    receiptsAreOld = false
+                    Task { await receipts.refresh() }
+                }
             }
         )
     }
@@ -180,10 +247,13 @@ struct ActivityHubView: View {
         case .bookings:
             MyBookingsView(viewModel: bookings, embedded: true, onOpenPackages: actions.openPackages)
         case .receipts:
-            CustomerHubView(viewModel: receipts)
-                // Its own note is centered in the list, under the filters.
+            // On a big screen the two ways to start stand right under the note; on a phone at the foot of the page.
+            CustomerHubView(viewModel: receipts, startsUnderNote: receipts.isQuiet && WideLayout.isBigScreen)
                 .safeAreaInset(edge: .bottom, spacing: Spacing.s0) {
-                    if receipts.isQuiet { ActivityHubStartButtons().padding(.vertical, Spacing.s4) }
+                    if receipts.isQuiet, !WideLayout.isBigScreen {
+                        ActivityHubStartButtons()
+                            .padding(.vertical, Spacing.s4)
+                    }
                 }
         case .rewards:
             RewardsView(onBack: actions.back, onOpenBusiness: actions.openBusiness, embedded: true)
@@ -222,9 +292,11 @@ struct ActivityHubView: View {
             .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             .padding(Spacing.s4)
             .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
+            // In the middle of a big screen, off the half-folded Duo's crease; from the top on a phone.
+            .centeredClearOfFold(minHeight: WideLayout.isBigScreen ? welcomeHeight : 0)
         }
         .refreshable { await active.refresh() }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { welcomeHeight = $0 }
         .accessibilityIdentifier("activityHub.welcome")
     }
 

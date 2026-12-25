@@ -17,6 +17,8 @@ data class PlanPaidDto(
     /** "Paid $18.00". */
     @Json(name = "text") val text: String? = null,
     @Json(name = "refunded_cents") val refundedCents: Int = 0,
+    /** The payer's bank sent a refund back: what became of the money, in a sentence. */
+    @Json(name = "refund_note") val refundNote: String? = null,
     @Json(name = "refund_until") val refundUntil: String? = null,
     /** What leaving now gives back. */
     @Json(name = "leave_back_cents") val leaveBackCents: Int = 0,

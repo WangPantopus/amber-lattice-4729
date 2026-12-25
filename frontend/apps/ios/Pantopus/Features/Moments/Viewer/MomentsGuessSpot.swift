@@ -14,13 +14,12 @@ import MapKit
 import Observation
 import SwiftUI
 
-/// The guess sheet open over the viewer (one at a time).
+/// The author's answers to "Keep this?".
 @Observable
 @MainActor
 final class MomentGuessPrompt {
     static let shared = MomentGuessPrompt()
 
-    var open: MomentDTO?
     /// Moments whose "Keep this?" was answered in this run.
     var keepAnswered: Set<String> = []
 }
@@ -35,7 +34,7 @@ extension MomentsViewerModel {
     /// The viewer holds still while a guess waits or its sheet is open (as the web's viewer does), while its author
     /// hasn't answered "Keep this?", and while phase 2's layers hold it (`playHolds`).
     var guessCovers: Bool {
-        MomentGuessPrompt.shared.open != nil || guessWaits || keepWaits || playHolds || repliesOpen
+        guessWaits || keepWaits || playHolds || somethingOpen
     }
 
     /// "Keep this?" waits for its author's answer (CONTRACT 6d).
@@ -71,7 +70,8 @@ extension MomentsViewerModel {
 /// on and the Moment is a guess-the-spot one.
 struct MomentsViewerPills: View {
     let model: MomentsViewerModel
-    private let prompt = MomentGuessPrompt.shared
+    /// In a picture smaller than a phone's no face stands before them.
+    @Environment(\.momentWordsBeside) private var isSmall
 
     var body: some View {
         if let meta = model.metaPills {
@@ -85,24 +85,32 @@ struct MomentsViewerPills: View {
                 .padding(.top, Spacing.s2)
         }
         if PulseReinventedFlags.shared.isOn, let moment = model.moment, let guess = moment.guess {
-            MomentGuessPill(guess: guess, mine: model.isMine) { prompt.open = moment }
+            MomentGuessPill(guess: guess, mine: model.isMine) { model.over = .guess(moment) }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 58)
+                .padding(.leading, isSmall ? Spacing.s3 : 58)
                 .padding(.top, 2)
-                .sheet(item: Binding(get: { prompt.open }, set: { prompt.open = $0 })) { opened in
-                    MomentGuessSheet(moment: opened) { result in
-                        prompt.open = nil
-                        model.guessed(result, momentId: opened.id)
-                    } onClose: {
-                        prompt.open = nil
-                    }
-                    .presentationDetents([.large])
-                }
         }
         // "Pulse, reinvented" phase 2: the Moment's voice or place sound (`MomentSoundLayer`).
         MomentSoundStrip(model: model)
         // A step deck's steps and "Save the steps" (`MomentDeckStrip`).
         MomentDeckStrip(model: model)
+    }
+}
+
+/// On a table (board T1), on the flat half above the reply box: the chips and the guess. There were none, so a Moment that
+/// waits for a guess stood still with nothing to tap, and what was open closed as the Duo was put down.
+struct MomentsTableChips: View {
+    let model: MomentsViewerModel
+
+    var body: some View {
+        HStack(spacing: Spacing.s2) {
+            if PulseReinventedFlags.shared.isOn, let moment = model.moment, let guess = moment.guess {
+                MomentGuessPill(guess: guess, mine: model.isMine) { model.over = .guess(moment) }
+            }
+            MomentRepliesChip(model: model, onTable: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, Spacing.s5)
     }
 }
 
@@ -121,10 +129,13 @@ struct MomentGuessPill: View {
                     Text("Where is this? Drop a pin")
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .background(Capsule().fill(Theme.Color.primarySolid))
+                .pointerLift(cornerRadius: Radii.pill)
                 .hitArea(horizontal: 4, vertical: 8)
             }
             .buttonStyle(.plain)
@@ -168,30 +179,40 @@ struct MomentGuessSheet: View {
     @State private var sending = false
     @State private var answer: (result: MomentGuessResultDTO, spot: CLLocationCoordinate2D?)?
     @State private var error: String?
+    /// The sheet's width under its bar.
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// The Moment's picture (a video's first frame).
+    private var pictureURL: URL? {
+        moment.kind == .video ? moment.poster : moment.media
+    }
+
+    /// The sheet holds a picture and a map beside each other: an iPad's page sheet and the open Duo's do.
+    private var showsMoment: Bool {
+        pictureURL != nil && WideLayout.sheetSplits(width: width, dynamicTypeSize: dynamicTypeSize)
+    }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                MapReader { proxy in
-                    Map(position: $position) {
-                        if let pin {
-                            Annotation("Your guess", coordinate: pin) { GuessPinMark(color: Theme.Color.primarySolid) }
-                        }
-                        if let spot = answer?.spot {
-                            Annotation("The spot", coordinate: spot) { GuessPinMark(color: Theme.Color.success) }
-                        }
-                    }
-                    .onTapGesture { point in
-                        guard answer == nil, !sending, let tapped = proxy.convert(point, from: .local) else { return }
-                        pin = tapped
-                        error = nil
-                    }
-                    .accessibilityIdentifier("moments.guess.map")
+            // Where the sheet is wide enough (an iPad's page sheet, the open Duo's), the Moment stays in view on the left half while the
+            // map takes the guess on the right; elsewhere the map alone, as before.
+            HStack(spacing: 0) {
+                if showsMoment {
+                    picture
+                        .frame(width: (width / 2).rounded(.down))
                 }
-                footer
+                guessColumn
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            // Up under the bar too: on an iPad the sheet's own ground is as light as the app, and the title, in the viewer's
+            // dark, was white on white over the picture's half.
+            .background(Theme.Color.appBg)
             .navigationTitle("Where is this?")
             .navigationBarTitleDisplayMode(.inline)
+            // Over the two halves the bar has its own background: the map runs up under it on its half only, and the title
+            // would sit across the edge. Elsewhere as before.
+            .toolbarBackground(showsMoment ? .visible : .automatic, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(answer == nil ? "Cancel" : "Done") { finish() }
@@ -201,6 +222,43 @@ struct MomentGuessSheet: View {
         }
         .onAppear(perform: startCamera)
         .interactiveDismissDisabled(sending)
+        .closesOnEscape(answer == nil ? "Cancel" : "Done", enabled: !sending, perform: finish)
+    }
+
+    /// The Moment being guessed, fitted on black.
+    private var picture: some View {
+        AsyncImage(url: pictureURL) { image in
+            image.resizable().scaledToFit()
+        } placeholder: {
+            Color.black
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Black under the picture only, not up under the sheet's bar.
+        .background(Color.black, ignoresSafeAreaEdges: [])
+        .accessibilityLabel(moment.caption ?? "The Moment")
+    }
+
+    /// The map that takes the guess, with the answer and the button under it.
+    private var guessColumn: some View {
+        VStack(spacing: 0) {
+            MapReader { proxy in
+                Map(position: $position) {
+                    if let pin {
+                        Annotation("Your guess", coordinate: pin) { GuessPinMark(color: Theme.Color.primarySolid) }
+                    }
+                    if let spot = answer?.spot {
+                        Annotation("The spot", coordinate: spot) { GuessPinMark(color: Theme.Color.success) }
+                    }
+                }
+                .onTapGesture { point in
+                    guard answer == nil, !sending, let tapped = proxy.convert(point, from: .local) else { return }
+                    pin = tapped
+                    error = nil
+                }
+                .accessibilityIdentifier("moments.guess.map")
+            }
+            footer
+        }
     }
 
     private var footer: some View {
@@ -231,6 +289,7 @@ struct MomentGuessSheet: View {
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .background(RoundedRectangle(cornerRadius: Radii.lg).fill(Theme.Color.primarySolid))
+                    .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .disabled(answer == nil && (pin == nil || sending))
@@ -245,7 +304,7 @@ struct MomentGuessSheet: View {
     private func startCamera() {
         // With location off there is no fix, and the map opened on the whole country: then the area the person was
         // looking at on the Pulse map, which says no more about the spot than the list that offered it.
-        guard let here = DeviceLocationProvider.shared.lastKnown() ?? ReinventedLivingMap.shared.region?.center else { return }
+        guard let here = DeviceLocationProvider.shared.lastKnown() ?? ReinventedLivingMap.current.region?.center else { return }
         let span = MKCoordinateSpan(latitudeDelta: 0.35, longitudeDelta: 0.35)
         position = .region(MKCoordinateRegion(center: here, span: span))
     }

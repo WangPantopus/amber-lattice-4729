@@ -35,6 +35,7 @@ import app.pantopus.android.ui.guidance.GuidanceRoot
 import app.pantopus.android.ui.screens.RootViewModel
 import app.pantopus.android.ui.screens.auth.AuthNavHost
 import app.pantopus.android.ui.screens.auth.ContinueAsScreen
+import app.pantopus.android.ui.screens.inbox.items.SendInChatHost
 import app.pantopus.android.ui.screens.profile.NamePromptHost
 import app.pantopus.android.ui.screens.root.ProvideScrollAwayHeaders
 import app.pantopus.android.ui.screens.root.RootTabScreen
@@ -263,5 +264,6 @@ private fun RootTabsWhenOrdered() {
         }
     } else {
         RootTabScreen()
+        SendInChatHost()
     }
 }

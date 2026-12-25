@@ -3,8 +3,9 @@
 //  Pantopus
 //
 //  The top of the profile with sources (boards 1–4), drawn full width on the
-//  phone: the sky over the person's city when the server sends a place,
-//  running up under the status bar and the page's top bar; the mark around
+//  phone: the person's own picture when they have put one there, else the sky
+//  over their city when the server sends a place, running up under the status
+//  bar and the page's top bar; the mark around
 //  the portrait; the name and headline; the city and its time, and how the
 //  viewer sees the page; the buttons for where the viewer stands; the record
 //  strip ("On record since 2023", Record ›); and up to three key lines. The
@@ -25,11 +26,21 @@ struct ProfileSourcesHeader<Actions: View>: View {
     /// Opens the Record tab; nil when there is none.
     var onOpenRecord: (() -> Void)?
     var onOpenLink: ((ProfilePageLinkDTO) -> Void)?
+    /// A tap on the top: the picture there on the whole screen, or, on your own page without one, setting it up.
+    var onOpenCover: (() -> Void)?
+    /// How much of the picture or the sky shows below the top bar; the mark covers its lower half.
+    var belowBar: CGFloat = Self.skyBelowBar
     /// Where the name's last line is in the scroll view, as the page scrolls: the top bar takes the name once it's gone.
     var onNameMoved: ((CGFloat) -> Void)?
+    /// Your own page, not a preview of it.
+    var canSetCover = false
     @ViewBuilder let actions: () -> Actions
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The picture couldn't be opened: the sky stands in for it.
+    @State private var coverFailed = false
+    /// The profile's reading width, grown with the text size as the profile's column is.
+    @ScaledMetric(relativeTo: .body) private var readingWidth: CGFloat = ProfileWidth.reading
 
     /// How much sky shows below the top bar; the mark covers its lower half.
     static var skyBelowBar: CGFloat {
@@ -39,7 +50,7 @@ struct ProfileSourcesHeader<Actions: View>: View {
     /// The sky's height: up under the status bar and the top bar, or a band of its own under a preview's banner (as
     /// Android and the web draw it).
     private var skyHeight: CGFloat {
-        topRoom > 0 ? topRoom + Self.skyBelowBar : 120
+        topRoom > 0 ? topRoom + belowBar : header.cover == nil ? 120 : 170
     }
 
     private var header: ProfilePageHeaderDTO {
@@ -58,6 +69,23 @@ struct ProfileSourcesHeader<Actions: View>: View {
     var body: some View {
         VStack(spacing: Spacing.s0) {
             top
+            // Under the sky, the header keeps the profile's reading width on a page as wide as the window (an iPad's
+            // two-column profile); narrower screens are within it, as before. On a half-folded Duo it takes the side beside
+            // the fold, with the mark over it, and only the sky runs across.
+            details
+                .frame(maxWidth: readingWidth)
+                .besideFold()
+            Color.clear.frame(height: Spacing.s4)
+        }
+        .frame(maxWidth: .infinity)
+        .background(Theme.Color.appSurface)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("profileSourcesHeader")
+    }
+
+    /// The name, headline and place, the buttons, the record strip and the key lines.
+    private var details: some View {
+        VStack(spacing: Spacing.s0) {
             VStack(spacing: 2) {
                 Text(header.name)
                     .scaledFont(26, weight: .bold)
@@ -108,12 +136,7 @@ struct ProfileSourcesHeader<Actions: View>: View {
                 .padding(.horizontal, Spacing.s5)
                 .padding(.top, Spacing.s4)
             }
-            Color.clear.frame(height: Spacing.s4)
         }
-        .frame(maxWidth: .infinity)
-        .background(Theme.Color.appSurface)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("profileSourcesHeader")
     }
 
     private func linkOpener(_ line: ProfilePageLineDTO) -> ((String) -> Void)? {
@@ -127,22 +150,84 @@ struct ProfileSourcesHeader<Actions: View>: View {
         return Calendar.current.component(.year, from: .now) - max(1, summary.years) + 1
     }
 
-    /// The sky edge to edge with the mark half over it; without a place, the mark alone under the top bar.
+    /// The person's picture, or the sky, edge to edge with the mark half over it; without either, the mark alone under
+    /// the top bar.
     @ViewBuilder private var top: some View {
-        if let place = header.place {
-            let sky = ProfileSky(place.sky)
+        if header.cover != nil || header.place != nil {
             VStack(spacing: Spacing.s0) {
-                ProfileSkyBand(sky: sky)
+                band
                     .frame(height: skyHeight)
-                    .accessibilityElement()
-                    .accessibilityLabel("The sky over \(place.label) now: \(sky.spoken)")
-                    .accessibilityIdentifier("profileSourcesSky")
+                    .overlay { coverDoor }
                 mark
+                    .besideFold()
                     .padding(.top, -markSize / 2)
             }
+            .onChange(of: header.cover?.url) { coverFailed = false }
         } else {
             mark
+                .besideFold()
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .topTrailing) { coverStart }
                 .padding(.top, topRoom + Spacing.s3)
+        }
+    }
+
+    @ViewBuilder private var band: some View {
+        if let cover = header.cover, !coverFailed || header.place == nil {
+            ProfileCoverBand(cover: cover) { coverFailed = true }
+        } else if let place = header.place {
+            let sky = ProfileSky(place.sky)
+            ProfileSkyBand(sky: sky)
+                .accessibilityElement()
+                .accessibilityLabel("The sky over \(place.label) now: \(sky.spoken)")
+                .accessibilityIdentifier("profileSourcesSky")
+        }
+    }
+
+    /// The whole top is one button; on your own page a camera says so.
+    @ViewBuilder private var coverDoor: some View {
+        if let onOpenCover {
+            Button(action: onOpenCover) {
+                Color.clear
+                    .overlay(alignment: .bottomTrailing) {
+                        if canSetCover {
+                            PictureBarButtonFace(icon: .camera, iconSize: 17).padding(6)
+                        }
+                    }
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(
+                header.cover == nil ? "Add a picture to the top of your profile"
+                    : canSetCover ? "Your picture at the top" : "\(header.firstName)'s picture at the top"
+            )
+            .accessibilityHint(header.cover == nil ? "" : "Opens the whole picture")
+            .accessibilityIdentifier(header.cover == nil ? "profileCoverAdd" : "profileCoverOpen")
+        }
+    }
+
+    /// The same way in on your own page with no city and no picture, where nothing is drawn at the top.
+    @ViewBuilder private var coverStart: some View {
+        if let onOpenCover {
+            Button(action: onOpenCover) {
+                VStack(spacing: Spacing.s1) {
+                    Icon(.camera, size: 17, strokeWidth: 2, color: Theme.Color.appText)
+                        .frame(width: 36, height: 36)
+                        .overlay(Circle().strokeBorder(Theme.Color.appBorderStrong, lineWidth: 1))
+                    Text("Add a picture")
+                        .scaledFont(12, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(width: 72)
+                .padding(.vertical, Spacing.s1)
+                .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.lg)
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, Spacing.s2)
+            .accessibilityLabel("Add a picture to the top of your profile")
+            .accessibilityIdentifier("profileCoverAdd")
         }
     }
 
@@ -153,6 +238,7 @@ struct ProfileSourcesHeader<Actions: View>: View {
             if let onOpenRecord {
                 Button(action: onOpenRecord) { rings(portraitSize: portraitSize) }
                     .buttonStyle(.plain)
+                    .pointerCardHover(cornerRadius: Radii.pill)
                     .accessibilityLabel(markLabel)
                     .accessibilityHint("Opens the record")
                     .accessibilityIdentifier("profileSourcesMark")
@@ -350,6 +436,7 @@ struct ProfileRecordWell: View {
         if let onOpen {
             Button(action: onOpen) { content }
                 .buttonStyle(.plain)
+                .pointerCardHover(cornerRadius: 12)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(spoken)
                 .accessibilityHint("Opens the record")

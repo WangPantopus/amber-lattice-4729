@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.gigs.GigStopValidation
+import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Spacing
 
@@ -34,6 +35,8 @@ import app.pantopus.android.ui.theme.Spacing
 fun GigStopSheet(
     coordinator: GigStopCoordinator,
     onReschedule: (() -> Unit)? = null,
+    /** The task's `price_style`: only the older bidding is worded as bidding. */
+    priceStyle: String? = null,
 ) {
     val state by coordinator.state.collectAsStateWithLifecycle()
     DisposableEffect(coordinator) { onDispose { coordinator.close() } }
@@ -47,7 +50,7 @@ fun GigStopSheet(
             if (state.invalidated) {
                 Text("Your session or connection changed. Reopen the task to continue.", Modifier.testTag("gigStop.invalidated"))
             } else {
-                GigStopContent(state, coordinator, onReschedule)
+                GigStopContent(state, coordinator, onReschedule, bidding = offerWord(priceStyle) == "bid")
             }
             TextButton(onClick = coordinator::close) { Text("Close") }
         }
@@ -59,18 +62,19 @@ private fun GigStopContent(
     state: GigStopState,
     coordinator: GigStopCoordinator,
     onReschedule: (() -> Unit)?,
+    bidding: Boolean,
 ) {
-    state.progress?.let { Text(GigStopPresentation.message(it), Modifier.testTag("gigStop.status")) }
+    state.progress?.let { Text(GigStopPresentation.message(it, bidding), Modifier.testTag("gigStop.status")) }
     val original = state.request
     val preview = state.preview
     val terms = original?.terms ?: preview?.terms
     val action = original?.action ?: preview?.action
-    if (action != null) Text(GigStopPresentation.label(action))
+    if (action != null) Text(GigStopPresentation.label(action, bidding))
     if (terms != null) Text("Task amount: ${GigStopPresentation.money(terms.amountCents)}")
     if (original != null && state.progress == null) {
         Text("The original request is not confirmed. Check status before starting another action.")
     }
-    if (original == null && preview != null) GigStopPreviewForm(state, preview, coordinator, onReschedule)
+    if (original == null && preview != null) GigStopPreviewForm(state, preview, coordinator, onReschedule, bidding)
     state.error?.let { Text(it, color = PantopusColors.error, modifier = Modifier.testTag("gigStop.error")) }
     if (state.busy) Text("Checking task action…")
     TextButton(
@@ -93,8 +97,9 @@ private fun GigStopPreviewForm(
     preview: app.pantopus.android.data.api.models.gigs.GigStopPreview,
     coordinator: GigStopCoordinator,
     onReschedule: (() -> Unit)?,
+    bidding: Boolean,
 ) {
-    var reason by remember(preview.action, preview.terms) { mutableStateOf<String?>(null) }
+    var reason by remember(preview.action, preview.terms) { mutableStateOf(state.suggestedReason) }
     if (!preview.eligible) {
         Text(
             GigStopPresentation.startedFreeTaskMessage(preview)
@@ -112,17 +117,29 @@ private fun GigStopPreviewForm(
             },
         )
         Text("Reason (optional)")
-        GigStopValidation.reasons.forEach { option ->
+        val leaving = preview.action == "worker_release"
+        GigStopValidation.reasons.filter { leaving || it != GigStopValidation.BIGGER_THAN_DESCRIBED }.forEach { option ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = reason == option, onClick = { reason = option }, enabled = state.maySubmit)
-                Text(option.replace('_', ' '))
+                RadioButton(
+                    selected = reason == option,
+                    onClick = { reason = option },
+                    enabled = state.maySubmit,
+                    modifier = Modifier.testTag("gigStop.reason_$option"),
+                )
+                Text(option.replace('_', ' ').replaceFirstChar { it.uppercase() })
             }
+        }
+        if (reason == GigStopValidation.BIGGER_THAN_DESCRIBED) {
+            Text(
+                "They'll be told it was bigger than described. This leaves no mark against you.",
+                Modifier.testTag("gigStop.biggerThanDescribed"),
+            )
         }
         TextButton(
             onClick = { coordinator.submit(reason) },
             enabled = state.maySubmit,
             modifier = Modifier.testTag("gigStop.confirm"),
-        ) { Text("Confirm ${GigStopPresentation.label(preview.action).lowercase()}") }
+        ) { Text("Confirm ${GigStopPresentation.label(preview.action, bidding).lowercase()}") }
     }
     if (preview.action == "cancel" && onReschedule != null && !state.busy) {
         TextButton(onClick = {

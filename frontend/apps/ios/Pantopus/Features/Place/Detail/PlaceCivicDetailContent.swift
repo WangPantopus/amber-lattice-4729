@@ -26,52 +26,73 @@ struct PlaceCivicDetailContent: View {
         return source
     }
 
+    /// One column on a phone; on a big screen the districts, representatives, local government and the election
+    /// side by side (`PlaceColumns(balanced:)`), each section whole.
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        PlaceColumns(balanced: true) {
             if let districts = vm.section(.civicDistricts, in: intel) {
-                PlaceDetailSectionLabel(text: "Your districts")
                 if let data = districts.civicDistricts, !data.districts.isEmpty {
-                    DistrictsCard(districts: data.districts)
-                    PlaceSourceNote(name: "District boundaries · public GIS records", asOf: "current")
-                    if let governments = data.governments {
-                        GovernmentsRow(governments: governments) { showGovernments = true }
-                            .padding(.top, Spacing.s3)
-                    }
-                    if !data.representatives.isEmpty {
-                        PlaceDetailSectionLabel(text: "Your representatives")
-                        VStack(spacing: 8) {
-                            ForEach(Array(data.representatives.enumerated()), id: \.offset) { _, rep in
-                                RepRow(rep: rep)
-                            }
+                    VStack(alignment: .leading, spacing: 0) {
+                        PlaceDetailSectionLabel(text: "Your districts")
+                        DistrictsCard(districts: data.districts)
+                        PlaceSourceNote(name: "District boundaries · public GIS records", asOf: "current")
+                        if let governments = data.governments {
+                            GovernmentsRow(governments: governments) { showGovernments = true }
+                                .padding(.top, Spacing.s3)
                         }
-                        PlaceSourceNote(name: "unitedstates/congress-legislators · OpenStates", asOf: nil)
                     }
-                    PlaceDetailSectionLabel(text: "Local government")
-                    LocalGovernmentCard(governments: data.localGovernments)
+                    .placeColumn(.leading, order: 0)
+                    if !data.representatives.isEmpty {
+                        VStack(alignment: .leading, spacing: 0) {
+                            PlaceDetailSectionLabel(text: "Your representatives")
+                            VStack(spacing: 8) {
+                                ForEach(Array(data.representatives.enumerated()), id: \.offset) { _, rep in
+                                    RepRow(rep: rep)
+                                }
+                            }
+                            PlaceSourceNote(name: "unitedstates/congress-legislators · OpenStates", asOf: nil)
+                        }
+                        .placeColumn(.leading, order: 1)
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        PlaceDetailSectionLabel(text: "Local government")
+                        LocalGovernmentCard(governments: data.localGovernments)
+                    }
+                    .placeColumn(.leading, order: 2)
                 } else {
-                    vm.fallbackCard(districts)
+                    VStack(alignment: .leading, spacing: 0) {
+                        PlaceDetailSectionLabel(text: "Your districts")
+                        vm.fallbackCard(districts)
+                    }
+                    .placeColumn(.leading, order: 0)
                 }
             }
 
             if let election = vm.section(.civicElection, in: intel) {
-                PlaceDetailSectionLabel(text: "Election")
-                // With Ballot on, the section keeps a past election for the
-                // week after it (for the Place card's results link); it is
-                // not an upcoming one.
-                if let data = election.civicElection, data.ballotCard?.phase != .after,
-                   election.status == .ready || election.status == .stale {
-                    ElectionCard(data: data)
-                    PlaceSourceNote(name: electionSource(election), asOf: nil)
-                } else {
-                    NoElectionCard(office: vm.section(.civicDistricts, in: intel)?.civicDistricts?.electionOffice)
+                VStack(alignment: .leading, spacing: 0) {
+                    PlaceDetailSectionLabel(text: "Election")
+                    // With Ballot on, the section keeps a past election for the
+                    // week after it (for the Place card's results link); it is
+                    // not an upcoming one.
+                    if let data = election.civicElection, data.ballotCard?.phase != .after,
+                       election.status == .ready || election.status == .stale {
+                        ElectionCard(data: data)
+                        PlaceSourceNote(name: electionSource(election), asOf: nil)
+                    } else if election.status == .error {
+                        // A read that failed isn't "no election".
+                        vm.fallbackCard(election)
+                    } else {
+                        NoElectionCard(office: vm.section(.civicDistricts, in: intel)?.civicDistricts?.electionOffice)
+                    }
                 }
+                .placeColumn(.leading, order: 3)
             }
         }
         .sheet(isPresented: $showGovernments) {
             if let governments {
                 BallotGovernmentsView(governments: governments, address: intel.place.line1) { showGovernments = false }
-                    .presentationDetents([.large])
                     .presentationDragIndicator(.hidden)
+                    .presentationSizingPageFittedOnIPad()
             }
         }
     }
@@ -105,6 +126,7 @@ private struct GovernmentsRow: View {
                     PlaceChevron()
                 }
             }
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("place.civic.governments")
@@ -176,13 +198,13 @@ private struct RepRow: View {
                 Spacer(minLength: 0)
                 HStack(spacing: 8) {
                     if let phone = rep.phone, let url = URL(string: "tel:\(phone.filter(\.isNumber))") {
-                        contactButton(.bell, url: url, label: "Call \(rep.name)")
+                        contactButton(.phone, url: url, label: "Call \(rep.name)")
                     }
                     if let email = rep.email, let url = URL(string: "mailto:\(email)") {
                         contactButton(.mail, url: url, label: "Email \(rep.name)")
                     }
                     if let url = ExternalLink.webURL(rep.website) {
-                        contactButton(.mapPin, url: url, label: "Visit \(rep.name)'s website")
+                        contactButton(.globe, url: url, label: "Visit \(rep.name)'s website")
                     }
                 }
             }
@@ -195,6 +217,7 @@ private struct RepRow: View {
                 .frame(width: 30, height: 30)
                 .background(Theme.Color.primary100)
                 .clipShape(Circle())
+                .pointerHighlight(cornerRadius: Radii.pill)
         }
         .accessibilityLabel(label)
     }
@@ -247,10 +270,7 @@ private struct ElectionCard: View {
     /// Election Day arrives date-only ("2026-11-03"): read and show it as that calendar day.
     private var monthAbbrev: String {
         guard let d = PlacePresentation.parseCalendarDay(data.date) else { return "" }
-        let f = DateFormatter()
-        f.timeZone = TimeZone(identifier: "UTC")
-        f.dateFormat = "MMM"
-        return f.string(from: d).uppercased()
+        return PlaceFormatters.date("MMM", timeZone: PlaceFormatters.utc).string(from: d).uppercased()
     }
 
     private var dayNumber: String {

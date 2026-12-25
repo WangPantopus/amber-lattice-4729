@@ -43,6 +43,7 @@ struct EditProfileSkillsBlock: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .disabled(!canAdd)
                 .accessibilityIdentifier("editProfileAddSkillButton")
                 .padding(.top, Spacing.s5)
@@ -82,6 +83,7 @@ private struct EditProfileSkillChips: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.pill)
                 .accessibilityIdentifier("editProfileSkillChip_\(skill)")
                 .accessibilityLabel("Remove \(skill)")
             }

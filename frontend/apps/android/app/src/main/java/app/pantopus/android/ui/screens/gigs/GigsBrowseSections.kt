@@ -307,7 +307,7 @@ internal fun GigRailCard(
                                 .padding(horizontal = 6.dp, vertical = 1.dp),
                     ) {
                         Text(
-                            text = "${card.bidCount} ${if (card.bidCount == 1) "bid" else "bids"}",
+                            text = offerCount(card.priceStyle, card.bidCount),
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
                             color = PantopusColors.warning,

@@ -48,6 +48,7 @@ struct NeighborsSeeYouCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerCardHover(cornerRadius: Radii.lg)
             .accessibilityElement(children: .combine)
             .accessibilityHint("Opens Edit profile")
             .accessibilityIdentifier("neighborsSeeYou")

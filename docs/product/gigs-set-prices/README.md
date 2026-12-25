@@ -36,7 +36,7 @@ composers no longer make one.
 
 | Call | What is new |
 | --- | --- |
-| `GET /api/gigs/price-benchmark?category&lat&lng&duration_hours` | With `duration_hours`: finished tasks nearby of about that length when there are 3 or more (`source: "local"`), else our starting range (`source: "estimate"`). Without it, as before. |
+| `GET /api/gigs/price-benchmark?category&lat&lng&duration_hours` | With `duration_hours`: finished tasks nearby of about that length when there are 3 or more (`source: "local"`), else our starting range (`source: "estimate"`), and up to three amounts for the buttons (`suggested`). Without it, as before. |
 | `POST /api/gigs`, `POST /api/gigs/magic-post` | `hold_payment_method_id`: the saved card (an `id` from `GET /api/payments/methods`) for a paid Need now (`engagement_mode: "instant_accept"`). Without one: 400 `CARD_REQUIRED`; past its date: 400 `CARD_EXPIRED`. A set price is `engagement_mode: "curated_offers"`, `pay_type: "fixed"` and a price above 0; quotes are `engagement_mode: "quotes"`, `pay_type: "offers"`. |
 | `POST /api/gigs/:id/bids` | On a set price: the posted amount is a yes. A higher amount needs a `message` and is allowed once (409 `PRICE_ALREADY_SUGGESTED`). Without one: 400 `REASON_NEEDED`. A lower one: 400 `BELOW_POSTED_PRICE`. `at_posted_price: true` answers 409 `PRICE_CHANGED` if the price moved. On Need now: 409 `ACCEPT_INSTEAD`. |
 | `GET /api/gigs/:id/bids`, `GET /api/v2/gigs/:id/offers` | Each offer has `posted_price`, `is_suggested_price`, `bidder_verified_home`, `bidder_is_new`, `expires_at`; sorted as above. |
@@ -65,9 +65,12 @@ dollars are shown without cents.
    verified home who accepts gets it." **Get quotes**: "Each person names a price. Best for licensed or large work."
    Set a price is selected first; for a licensed category Get quotes is. The older choices (Hourly, Open to bids, Instant
    accept, Curated offers) are not shown for a new task. Editing an `open_bids` task keeps what it has.
-3. For the first two, the price, a whole or decimal dollar amount above 0. Under it, once a length is chosen: `source: "local"`:
+3. For the first two, the price, a whole or decimal dollar amount above 0. Under it, once a length is chosen, the
+   server's `suggested` amounts as buttons, then "Custom": $65 · $80 · $100 · Custom. A tap on an amount fills in the price;
+   Custom goes to the field, and is the one marked when the price is none of the three. Then the range. `source: "local"`:
    "Neighbors paid $35 to $55 for about an hour." `source: "estimate"`: "Typical: $35 to $55 for about an hour. Our estimate,
-   not prices from your area." Nothing when there is no range. The range never fills in or blocks the price.
+   not prices from your area." and, on a line of its own, "For one person. Materials and mileage are extra.", which we can say
+   of our estimate only. Nothing when there is no range. Only a tap fills in the price, and the range never blocks one.
 4. For Need now, the card: "$40 will be held on Visa ···· 4242 as soon as someone accepts. If nobody does, nothing is held." with
    Change, or Add a card, through the app's existing saved cards. Posting waits for a card.
 
@@ -80,7 +83,7 @@ button is **Accept for $40**; then "It's yours. $40 is held for you." or, when `
 yet: the payment isn't held. We've asked them to fix it." On `quotes` the existing form reads "Send a quote".
 
 **The task page, for the poster.** The list keeps the server's order. Each row: name, "Verified home" when they have one, "New here"
-or their rating and finished tasks, the distance, and "Yes to $40" or "Suggests $55" with the reason. **Pick** (the existing
+or their rating and finished tasks, the distance in whole miles (never finer: a few tasks would otherwise show where a helper lives), and "Yes to $40" or "Suggests $55" with the reason. **Pick** (the existing
 accept and payment step) and **Pass**. Above the list, the earliest `expires_at`: "Pick by Thu 9:40 PM, or the first offer lapses."
 No counter-offer on `set_price`.
 
@@ -93,10 +96,11 @@ $40. You can do it for that, or leave without a mark against you." with **Leave 
 and payment step for `next.bid_id`. If they leave that step, the offer waits at the top of their list. On 202 the app asks again
 every 2 seconds, up to 10 times.
 
-## Waiting for the founder
+## The typical prices
 
-- **The starting ranges** in `backend/config/gigStartingPrices.js` are our estimates and need the founder's yes before
-  Gigs goes on. The apps call them typical prices, "our estimate", never local prices.
+`backend/config/gigStartingPrices.js` holds our starting ranges, which the founder adjusted and approved on December 23, 2026.
+They are for one person's work, without materials, purchases or mileage, and never start under $15. The apps call them
+typical prices, "our estimate", never local prices; three finished jobs of the same kind and length nearby replace them.
 
 ## Later
 

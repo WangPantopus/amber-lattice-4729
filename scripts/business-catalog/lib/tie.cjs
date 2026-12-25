@@ -45,6 +45,7 @@
 const fs = require('node:fs');
 const { insideOther, namesAgree, normalizeStreet } = require('../../../backend/utils/businessTieRule.js');
 const { nameWords } = require('../../../backend/utils/businessNameMatch.js');
+const { houseNumber } = require('./houseNumber.cjs');
 const { lines } = require('./lines.cjs');
 
 const NEAR_M = 1000;
@@ -96,10 +97,10 @@ const zip5 = (row) => (String(row.postcode || '').match(/\d{5}/) || [])[0] || nu
  * give one number less than once in a billion pairs.
  */
 function addressNumber(row) {
-  const house = String(row.street || '').match(/^\s*(\d+)/);
   const zip = zip5(row);
-  if (!house || !zip) return 0;
-  const key = `${house[1]}|${zip}`;
+  const house = zip && houseNumber(row.street, zip);
+  if (!house) return 0;
+  const key = `${house}|${zip}`;
   let hash = 0x811c9dc5;
   for (let i = 0; i < key.length; i += 1) hash = Math.imul(hash ^ key.charCodeAt(i), 0x01000193) >>> 0;
   return hash || 1;
@@ -309,11 +310,18 @@ function join(a, b, reason, { groups, counts }) {
   if (groups.join(a, b, reason)) counts[reason] = (counts[reason] || 0) + 1;
 }
 
+/** A territory's street that doesn't start with its number is the same street only word for word. */
+function wordForWord(row) {
+  const zip = zip5(row);
+  if (!zip || !houseNumber(row.street, zip)) return null;
+  return `${String(row.street).toLowerCase().normalize('NFD').replace(/\p{M}+/gu, '').replace(/[^a-z0-9]+/g, ' ').trim()}|${zip}`;
+}
+
 /** Rule 1. The rows of one house number and ZIP: those of one street key meet, then those whose pins stand together. */
 function sameAddress(rows, ctx) {
   const byStreet = new Map();
   for (const row of rows) {
-    row.key = normalizeStreet(row.street, row.postcode);
+    row.key = normalizeStreet(row.street, row.postcode) || wordForWord(row);
     if (!row.key) continue;
     if (!byStreet.has(row.key)) byStreet.set(row.key, []);
     byStreet.get(row.key).push(row);

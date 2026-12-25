@@ -67,7 +67,12 @@ data class RefundPaymentSummary(
 }
 
 @JsonClass(generateAdapter = true)
-data class PaymentRefundHistoryDto(val requests: List<PaymentRefundRequestDto>, val payment: RefundPaymentSummary)
+data class PaymentRefundHistoryDto(
+    val requests: List<PaymentRefundRequestDto>,
+    val payment: RefundPaymentSummary,
+    /** The payer's bank sent a refund back: what became of the money, in a sentence. */
+    @Json(name = "refund_note") val refundNote: String? = null,
+)
 
 @JsonClass(generateAdapter = true)
 data class PaymentRefundResultDto(val refundRequest: PaymentRefundRequestDto, val payment: RefundPaymentSummary)

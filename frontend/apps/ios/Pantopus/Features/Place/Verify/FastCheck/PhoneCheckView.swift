@@ -45,10 +45,10 @@ struct PhoneCheckView: View {
                         if viewModel.stage == .code { viewModel.changeNumber() } else { onBack() }
                     }
                     ScrollView {
-                        VStack(alignment: .leading, spacing: Spacing.s4) {
+                        Group {
                             if viewModel.stage == .number { numberForm } else { codeForm }
                         }
-                        .padding(.horizontal, Spacing.s4)
+                        .placeWideSections()
                         .padding(.top, Spacing.s3)
                         .padding(.bottom, Spacing.s5)
                     }
@@ -63,6 +63,18 @@ struct PhoneCheckView: View {
                     onMailCode: HomeVerifyOptionsStore.shared.cached(homeId: viewModel.homeId)?.offers(.mail) == true ? onMailCode : nil,
                     onGoToPlace: onGoToPlace
                 )
+            case .noMatch where viewModel.isV2:
+                VStack(spacing: 0) {
+                    FastCheckTopBar(title: "Phone check", onBack: onBack)
+                    HomeCheckNoMatchView(
+                        rows: PlaceVerifySheet.otherWays(
+                            HomeVerifyOptionsStore.shared.cached(homeId: viewModel.homeId),
+                            excluding: .phone
+                        ),
+                        onStart: onStart,
+                        onNotNow: onBack
+                    )
+                }
             case .noMatch:
                 VStack(spacing: 0) {
                     FastCheckTopBar(title: "Phone check", onBack: onBack)
@@ -82,48 +94,64 @@ struct PhoneCheckView: View {
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
+        .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
         .accessibilityIdentifier("phoneCheck")
     }
 
     // MARK: V2, the number
 
+    /// What is asked and why on the left, the number and the name on the right on an iPad window that holds two
+    /// columns; one column in this order everywhere else.
     private var numberForm: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            Text("What's your mobile number?")
-                .scaledFont(28, weight: .bold)
-                .foregroundStyle(Theme.Color.appText)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            (Text("We text you a code. Then we ask the phone company's records one thing: is this number billed to ")
-                + Text(viewModel.address).bold() + Text("?"))
-                .scaledFont(16)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                Text("Mobile number")
-                    .scaledFont(14, weight: .medium)
+        WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                Text("What's your mobile number?")
+                    .scaledFont(28, weight: .bold)
                     .foregroundStyle(Theme.Color.appText)
-                field("Mobile number", text: $viewModel.phoneInput, field: .phone, contentType: .telephoneNumber)
-                    .keyboardType(.phonePad)
-                    .accessibilityIdentifier("phoneCheck.number")
-            }
-            accountName
-            HStack(alignment: .top, spacing: Spacing.s3) {
-                Icon(.lock, size: 16, color: Theme.Color.primary700)
-                    .accessibilityHidden(true)
-                Text("We send your name, this address and your number to our phone-check service. "
-                    + "It answers match or no match. We never see your phone records.")
-                    .scaledFont(14)
-                    .foregroundStyle(Theme.Color.primary700)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                asked
+                    .scaledFont(16)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(Spacing.s3)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.infoBg))
-            .accessibilityElement(children: .combine)
-            errorLine
+            .placeColumn(.leading, order: 0)
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                VStack(alignment: .leading, spacing: Spacing.s2) {
+                    Text("Mobile number")
+                        .scaledFont(14, weight: .medium)
+                        .foregroundStyle(Theme.Color.appText)
+                    field("Mobile number", text: $viewModel.phoneInput, field: .phone, contentType: .telephoneNumber)
+                        .keyboardType(.phonePad)
+                        .accessibilityIdentifier("phoneCheck.number")
+                }
+                accountName
+            }
+            .placeSection(.trailing, order: 1)
+            FastCheckNote(
+                icon: .lock,
+                text: viewModel.isV2
+                    ? "We send your name, this address and your number to Twilio, our checking service. "
+                    + "It answers match or no match. We keep only that."
+                    : "We send your name, this address and your number to our phone-check service. "
+                    + "It answers match or no match. We never see your phone records.",
+                ink: viewModel.isV2 ? Theme.Color.primaryInkStrong : Theme.Color.primary700
+            )
+            .placeSection(.leading, order: 2)
+            if let error = viewModel.error {
+                errorText(error).placeSection(.trailing, order: 3)
+            }
         }
+    }
+
+    private var asked: Text {
+        if viewModel.isV2 {
+            return Text("We text you a code. Then we ask a records service one thing: do your name, this number and ")
+                + Text(viewModel.address).bold() + Text(" belong together?")
+        }
+        return Text("We text you a code. Then we ask the phone company's records one thing: is this number billed to ")
+            + Text(viewModel.address).bold() + Text("?")
     }
 
     /// "Name on the phone account": the account's name, or someone else's when the bill is in their name.
@@ -171,6 +199,7 @@ struct PhoneCheckView: View {
                 .foregroundStyle(Theme.Color.appText)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("phoneCheck.otherName")
@@ -178,42 +207,46 @@ struct PhoneCheckView: View {
 
     // MARK: V3, the code
 
+    /// Where the code went on the left, the code on the right on an iPad window that holds two columns.
     private var codeForm: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            Text("Enter the 6-digit code")
-                .scaledFont(28, weight: .bold)
-                .foregroundStyle(Theme.Color.appText)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            (Text("We texted it to ") + Text(viewModel.sentTo.map(PhoneCheckViewModel.display) ?? "").bold() + Text("."))
-                .scaledFont(16)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-            Button(action: viewModel.changeNumber) {
-                Text("Change number")
-                    .scaledFont(14)
+        WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                Text("Enter the 6-digit code")
+                    .scaledFont(28, weight: .bold)
                     .foregroundStyle(Theme.Color.appText)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("phoneCheck.changeNumber")
-            CodeInput(value: $viewModel.code, identifier: "phoneCheck.code") { _ in
-                Task { await viewModel.verify() }
-            }
-            resendLine
-            HStack(alignment: .top, spacing: Spacing.s3) {
-                Icon(.info, size: 16, color: Theme.Color.primary700)
-                    .accessibilityHidden(true)
-                Text("Next we check this number against your home's address. It takes a few seconds.")
-                    .scaledFont(14)
-                    .foregroundStyle(Theme.Color.primary700)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                (Text("We texted it to ") + Text(viewModel.sentTo.map(PhoneCheckViewModel.display) ?? "").bold() + Text("."))
+                    .scaledFont(16)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                Button(action: viewModel.changeNumber) {
+                    Text("Change number")
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.Color.appText)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        .pointerHighlightsWords()
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("phoneCheck.changeNumber")
             }
-            .padding(Spacing.s3)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.infoBg))
-            .accessibilityElement(children: .combine)
-            errorLine
+            .placeColumn(.leading, order: 0)
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                CodeInput(value: $viewModel.code, identifier: "phoneCheck.code") { _ in
+                    Task { await viewModel.verify() }
+                }
+                resendLine
+            }
+            .placeSection(.trailing, order: 1)
+            FastCheckNote(
+                icon: .info,
+                text: "Next we check this number against your home's address. It takes a few seconds.",
+                ink: viewModel.isV2 ? Theme.Color.primaryInkStrong : Theme.Color.primary700
+            )
+            .placeSection(.leading, order: 2)
+            if let error = viewModel.error {
+                errorText(error).placeSection(.trailing, order: 3)
+            }
         }
     }
 
@@ -236,6 +269,7 @@ struct PhoneCheckView: View {
                             .foregroundStyle(Theme.Color.primaryInk)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
+                            .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .disabled(viewModel.isWorking)
@@ -248,15 +282,12 @@ struct PhoneCheckView: View {
 
     // MARK: Pieces
 
-    @ViewBuilder
-    private var errorLine: some View {
-        if let error = viewModel.error {
-            Text(error)
-                .scaledFont(14)
-                .foregroundStyle(Theme.Color.error)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("phoneCheck.error")
-        }
+    private func errorText(_ error: String) -> some View {
+        Text(error)
+            .scaledFont(14)
+            .foregroundStyle(Theme.Color.error)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("phoneCheck.error")
     }
 
     private var dock: some View {
@@ -296,6 +327,8 @@ struct PhoneCheckView: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .stroke(focus == field ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: focus == field ? 1.5 : 1)
             )
+            // The placeholder is read as the box's value, and only while it is empty.
+            .accessibilityLabel(label)
     }
 }
 
@@ -315,11 +348,14 @@ struct FastCheckTopBar: View {
                 .padding(.horizontal, 52)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .accessibilityAddTraits(.isHeader)
+                // On one page, not across the fold, while the iPhone Duo is half folded like a book.
+                .besideFold()
             HStack {
                 Button(action: onBack) {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")

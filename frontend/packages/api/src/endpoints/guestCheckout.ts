@@ -70,6 +70,8 @@ export interface GuestPlanSpot {
   text: string;
   paid_text: string | null;
   refunded_cents: number;
+  /** What became of a refund that this person's bank sent back; shown under the amount. */
+  refund_note?: string | null;
   leave_text: string | null;
   refund_until: string | null;
   starts_at: string;

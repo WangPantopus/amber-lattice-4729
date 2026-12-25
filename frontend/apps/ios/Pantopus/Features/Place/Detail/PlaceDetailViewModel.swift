@@ -27,6 +27,8 @@ final class PlaceDetailViewModel {
     private(set) var loadedAt: Date?
     /// Set when a pull to refresh fails while the content stays on screen.
     var refreshFailureMessage: String?
+    /// Counts the pulls to refresh and Try agains: the cards with a read of their own ask again with each.
+    private(set) var refreshes = 0
     let homeId: String
     let savedPlaceId: String?
     /// Today for the city around someone with no address yet (TABCARD 4a),
@@ -95,6 +97,8 @@ final class PlaceDetailViewModel {
         sessionScope = HomeClaimSessionScope(api: api)
         self.onStartVerify = onStartVerify
         self.onOpenVerificationStatus = onOpenVerificationStatus
+        // The first frame is the copy another page already holds, where it may show before the re-check.
+        if let copy = storedCopy { show(copy) }
     }
 
     /// Guests and service providers can't verify this address (server `verify_available`),
@@ -117,10 +121,22 @@ final class PlaceDetailViewModel {
         return { [weak self] in self?.showVerify = true }
     }
 
-    /// "Mail me a code" for someone verified by a fast check (FASTVERIFY): the postcard screen.
-    var mailCodeAction: (() -> Void)? {
-        guard let onStartVerify else { return nil }
-        return { onStartVerify(.mail) }
+    /// For someone verified by a fast check (FASTVERIFY): the proof the mail-level cards still need, and its screen.
+    /// Nil for everyone else, and while the options are off or not read yet.
+    var neededProof: PlaceNeededProof? {
+        guard let onStartVerify, let options = HomeVerifyOptionsStore.shared.cached(homeId: homeId), options.needsMail else { return nil }
+        if options.offers(.mail) { return .mailedCode { onStartVerify(.mail) } }
+        if options.offers(.document) { return .document { onStartVerify(.document) } }
+        return options.option(.document)?.reason == "IN_REVIEW" ? .inReview(onOpenVerificationStatus) : nil
+    }
+
+    /// Reads the verify options on a page with a mail-level card: a link may open it before Place has read them, and
+    /// they change after a document is sent.
+    func loadNeededProof() async {
+        guard onStartVerify != nil, [.identity, .block, .risk, .money].contains(group) else { return }
+        let store = HomeVerifyOptionsStore.shared
+        guard store.cached(homeId: homeId)?.level != .proven else { return }
+        await store.load(homeId: homeId)
     }
 
     func load() async {
@@ -156,7 +172,14 @@ final class PlaceDetailViewModel {
 
     /// Pull to refresh and Try again: always fetches now.
     func refresh() async {
+        refreshes += 1
         await fetch(quietly: false, force: true)
+    }
+
+    /// An alerts check that found none says so for 30 minutes, on a page that stays open too.
+    private func markOldAlerts() {
+        guard case let .loaded(shown) = state, let marked = shown.markingAlerts(checkedAt: loadedAt) else { return }
+        state = .loaded(marked)
     }
 
     /// A change signal concerns this page's copy: one of its topics (`today`,
@@ -204,6 +227,7 @@ final class PlaceDetailViewModel {
     /// answer, and with nothing loaded the error shows.
     private func fetch(quietly: Bool, force: Bool) async {
         discardTemporaryCopy()
+        markOldAlerts()
         let revision = copyRevision
         let hadFallback = fallbackCalendar != nil
         do {

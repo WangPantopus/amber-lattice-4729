@@ -120,25 +120,23 @@ final class PostGigV1ViewModelTests: XCTestCase {
         XCTAssertEqual(vm.state.form.title, PostGigV1SampleData.filledForm.title)
     }
 
-    func testFreePriceTypeClearsPriceAndPassesValidation() async {
+    func testQuotesPassValidationWithoutAPrice() async {
         SequencedURLProtocol.sequence = [
-            .status(201, body: "{\"gig\":{\"id\":\"gig-free\",\"title\":\"t\"}}")
+            .status(201, body: "{\"gig\":{\"id\":\"gig-quotes\",\"title\":\"t\"}}")
         ]
         let vm = filledViewModel()
-        vm.updatePrice("")
-        vm.updatePriceType(.free)
-        XCTAssertTrue(vm.state.form.price.isEmpty, "Picking Free clears the price field")
+        vm.updatePricing(GigPriceChoice(style: .quotes))
         let id = await vm.submit()
-        XCTAssertEqual(id, "gig-free", "Free + empty price passes validation")
+        XCTAssertEqual(id, "gig-quotes", "Quotes + empty price passes validation")
         XCTAssertTrue(vm.state.validationErrors.isEmpty)
     }
 
-    func testEmptyPriceWithoutFreeFailsWithDesignCopy() async {
+    func testEmptyPriceOnASetPriceFails() async {
         let vm = filledViewModel()
         vm.updatePrice("")
         let id = await vm.submit()
         XCTAssertNil(id)
-        XCTAssertEqual(vm.error(for: .price), "Enter a price, or pick Open to offers.")
+        XCTAssertEqual(vm.error(for: .price), "Enter a price.")
     }
 
     // MARK: - Photo uploads

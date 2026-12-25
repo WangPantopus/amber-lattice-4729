@@ -17,9 +17,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -53,10 +55,14 @@ import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutHost
+import app.pantopus.android.ui.screens.gigs.gigMoney
+import app.pantopus.android.ui.screens.gigs.offerWord
+import app.pantopus.android.ui.screens.inbox.items.SendInChat
 import app.pantopus.android.ui.screens.my_bids.EditBidFailure
 import app.pantopus.android.ui.screens.my_bids.EditBidSheetContent
 import app.pantopus.android.ui.screens.my_bids.EditBidSheetTarget
 import app.pantopus.android.ui.screens.root.NotYetAvailableView
+import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -102,6 +108,8 @@ fun GigDetailScreen(
     var showTipSheet by remember { mutableStateOf(false) }
     var showReportSheet by remember { mutableStateOf(false) }
     var showRescheduleSheet by remember { mutableStateOf(false) }
+    var showSuggestSheet by remember { mutableStateOf(false) }
+    var showPayoutPrompt by remember { mutableStateOf(false) }
     var toastText by remember { mutableStateOf<String?>(null) }
     // Failures use the error colour; everything else keeps the success pill.
     var toastIsError by remember { mutableStateOf(false) }
@@ -155,6 +163,7 @@ fun GigDetailScreen(
     app.pantopus.android.ui.screens.gigs.stop.GigStopSheet(
         viewModel.taskStop,
         onReschedule = if (viewModel.viewerIsOwner() && cancelPreview?.canReschedule == true) ({ showRescheduleSheet = true }) else null,
+        priceStyle = viewModel.gigSnapshot()?.priceStyle,
     )
 
     LaunchedEffect(Unit) { viewModel.load() }
@@ -167,6 +176,7 @@ fun GigDetailScreen(
         viewModel.lifecycleEvents.collect { event ->
             when (event) {
                 is GigLifecycleEvent.Toast -> showToast(event.text, event.isError)
+                GigLifecycleEvent.SetUpPayouts -> showPayoutPrompt = true
                 is GigLifecycleEvent.PresentPaymentSheet ->
                     lifecyclePaymentSheet.presentWithPaymentIntent(
                         paymentIntentClientSecret = event.params.clientSecret.orEmpty(),
@@ -209,7 +219,9 @@ fun GigDetailScreen(
 
     LaunchedEffect(toastText) {
         if (toastText != null) {
-            kotlinx.coroutines.delay(toastDurationMillis(toastText.orEmpty(), minimumMillis = 2_500))
+            // "Saved." has a button, so it stays long enough to reach it.
+            val shown = if (toastText == SavedDoor.SAVED) SavedDoor.TOAST_MILLIS else 2_500L
+            kotlinx.coroutines.delay(toastDurationMillis(toastText.orEmpty(), minimumMillis = shown))
             toastText = null
         }
     }
@@ -245,6 +257,11 @@ fun GigDetailScreen(
             }
             // Launch cut #4 (Open Gigs): no public task link to share.
             if (LaunchFeatures.openGigs) {
+                add(
+                    ContentDetailOverflowItem(label = "Send in a chat", testTag = "gigDetail.sendInChat") {
+                        SendInChat.open("task", viewModel.currentGigId())
+                    },
+                )
                 add(ContentDetailOverflowItem(label = "Share", testTag = "gigDetail.share", onClick = shareGig))
             }
             add(
@@ -331,6 +348,8 @@ fun GigDetailScreen(
                 viewModel.canStartTask() -> viewModel.startTask()
                 // Phase 5 work item 3 — instant accept claims the task directly.
                 viewModel.canInstantAccept() -> viewModel.instantAccept()
+                // A set price: one tap says yes to it.
+                viewModel.canSayYes() -> viewModel.sayYesToPrice()
                 // The viewer already bid → the same sheet in edit mode,
                 // pre-filled; `bidId != null` flips submit to a PUT update.
                 viewModel.viewerCanEditBid() ->
@@ -342,10 +361,12 @@ fun GigDetailScreen(
                             gigId = viewModel.currentGigId(),
                             gigTitle = gig?.title ?: "this task",
                             bidId = null,
+                            word = offerWord(viewModel.gigSnapshot()?.priceStyle),
                         )
             }
         },
         onSecondaryAction = openChat,
+        onQuietAction = { showSuggestSheet = true },
         onRetry = { viewModel.load() },
         onMessageCounterparty = openChat,
         onOpenCounterparty = onOpenProfile,
@@ -357,7 +378,7 @@ fun GigDetailScreen(
             if (LaunchFeatures.openGigs) {
                 GigSaveToggle(
                     saved = saved,
-                    onToggle = { viewModel.toggleSave { message -> showToast(message, true) } },
+                    onToggle = { viewModel.toggleSave(showToast) },
                 )
             }
         },
@@ -379,7 +400,9 @@ fun GigDetailScreen(
                 // Bidder side — "Your bid" with Update / Withdraw and,
                 // while a counter-offer is live, Accept / Decline.
                 // Launch cut #4 (Open Gigs): bids and task Q&A are hidden.
-                if (viewModel.showViewerBidPanel() && LaunchFeatures.openGigs) {
+                if (viewModel.isSetPrice()) {
+                    if (LaunchFeatures.openGigs && !viewModel.viewerIsPartOfTask()) GigMyOfferPanel(viewModel)
+                } else if (viewModel.showViewerBidPanel() && LaunchFeatures.openGigs) {
                     val heroTitle = (state as? ContentDetailUiState.Loaded)?.content?.hero?.title
                     GigViewerBidPanel(
                         viewModel = viewModel,
@@ -396,6 +419,38 @@ fun GigDetailScreen(
     // Phase 5 — invisible anchor for the instant-accept dock CTA.
     if (viewModel.canInstantAccept()) {
         Box(modifier = Modifier.size(0.dp).testTag("gigDetail.instantAccept"))
+    }
+
+    if (showSuggestSheet) {
+        PriceAskSheet(
+            copy =
+                PriceAskCopy(
+                    title = "Suggest a different price",
+                    amountLabel = "Your price ($)",
+                    hint = "You can do this once. They'll say yes or pass.",
+                    verb = "Suggest",
+                    submit = { "Suggest ${gigMoney(it)}" },
+                ),
+            above = viewModel.gigSnapshot()?.price ?: 0.0,
+            onSubmit = { amount, why, submit ->
+                viewModel.suggestPrice(amount, why, onFailure = submit::fail) { ok ->
+                    submit.end()
+                    if (ok) showSuggestSheet = false
+                }
+            },
+            onDismiss = { showSuggestSheet = false },
+        )
+    }
+
+    if (showPayoutPrompt) {
+        PayoutsFirstDialog(
+            onSetUp = {
+                showPayoutPrompt = false
+                showSuggestSheet = false
+                onOpenPayouts()
+            },
+            onDismiss = { showPayoutPrompt = false },
+        )
     }
 
     if (showReportSheet) {
@@ -494,7 +549,8 @@ fun GigDetailScreen(
                         }
                     if (ok) {
                         sheetTarget = null
-                        showToast(if (target.isEditing) "Bid updated." else "Bid submitted.", false)
+                        val sent = if (target.word == "bid") "submitted" else "sent"
+                        showToast("${viewModel.viewerOfferWord()} ${if (target.isEditing) "updated" else sent}.", false)
                     }
                     ok
                 },
@@ -570,6 +626,7 @@ fun GigDetailScreen(
                         textStyle = PantopusTextStyle.small,
                         sideMargin = 0.dp,
                     ),
+                action = SavedDoor.toastAction(text, "tasks"),
                 modifier =
                     Modifier
                         .padding(Spacing.s4)
@@ -598,6 +655,23 @@ private fun editBidTarget(
         initialAmount = bid.bidAmount,
         initialMessage = bid.message,
         initialProposedTime = bid.proposedTime,
+        word = offerWord(viewModel.gigSnapshot()?.priceStyle),
+    )
+}
+
+/** A helper is paid through their Wallet, so taking a paid task starts there. */
+@Composable
+private fun PayoutsFirstDialog(
+    onSetUp: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Set up how you get paid first.") },
+        confirmButton = {
+            TextButton(onClick = onSetUp, modifier = Modifier.testTag("gigDetail.setUpPayouts")) { Text("Go to Wallet") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Not now") } },
     )
 }
 

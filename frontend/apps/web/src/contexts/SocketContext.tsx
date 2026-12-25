@@ -13,8 +13,9 @@ import {
 } from 'react';
 import type { Socket, io as connectSocketIo } from 'socket.io-client';
 import { clearAuthSession, getAuthToken, onTokenChange, refreshAuthSession } from '@pantopus/api';
-import { API_BASE_URL } from '@pantopus/utils';
 import { SESSION_ENDED_NOTICE_KEY, hardNavigate } from '@/lib/session-refresh';
+import { ROOM_EVENTS, noteRoomEvent } from '@/lib/chatEcho';
+import { directAddress, firstRoute, noteDirectFailed, requestLivePass, type LiveRoute } from '@/lib/liveConnection';
 
 // ── Context ──────────────────────────────────────────────────
 
@@ -28,25 +29,12 @@ const SocketContext = createContext<SocketContextValue>({
   connected: false,
 });
 
-/** Where Socket.IO should connect from the browser. */
-function getSocketBaseUrl(): string {
-  if (typeof window === 'undefined') return API_BASE_URL;
-  const host = window.location.hostname;
-  const isLocalDevHost =
-    host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
-  // Local Next dev: rewrites do not reliably proxy WebSocket upgrades to an external
-  // backend — connect straight to NEXT_PUBLIC_API_URL (same as before).
-  // Production: same origin as the page so httpOnly `pantopus_access` is sent on the handshake.
-  if (isLocalDevHost) {
-    const backend = new URL(API_BASE_URL, window.location.origin);
-    // Cookie sessions belong to a host, not a port. Keep a localhost browser's
-    // cookie on localhost even when the configured loopback API uses 127.0.0.1
-    // (and vice versa); REST already preserves that host through Next's proxy.
-    if (['localhost', '127.0.0.1', '[::1]'].includes(backend.hostname)) backend.hostname = host;
-    return backend.origin;
-  }
-  return window.location.origin;
-}
+/** The direct way has this long to connect a page for the first time, and to come back after a drop. */
+const DIRECT_FIRST_MS = 5_000;
+const DIRECT_BACK_MS = 15_000;
+/** Some networks let it open and cut it again: so many in a row that ended this soon, and it counts as closed. */
+const DIRECT_CUT_SHORT_MS = 10_000;
+const DIRECT_CUTS = 3;
 
 /**
  * The server revoked this browser's session (`auth:session_revoked`: signed out
@@ -79,6 +67,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
   const [sessionRevision, setSessionRevision] = useState(0);
   const socketRef = useRef<Socket | null>(null);
   const socketTokenRef = useRef<string | null>(null);
+  const routeRef = useRef<LiveRoute>('site');
 
   const syncToken = useCallback(() => {
     const next = getAuthToken();
@@ -145,15 +134,22 @@ export function SocketProvider({ children }: { children: ReactNode }) {
     // scripts: the first screen reads over HTTP, and live updates follow.
     let retired = false;
     let opened: Socket | null = null;
-    const open = (io: typeof connectSocketIo): Socket => {
-      const nextSocket = io(getSocketBaseUrl(), {
+    const route = firstRoute();
+    // Asked for while Socket.IO is still being fetched. Every later connection asks for its own.
+    let firstPass = route === 'direct' ? requestLivePass() : null;
+    const open = (io: typeof connectSocketIo, route: LiveRoute): Socket => {
+      const direct = route === 'direct';
+      const nextSocket: Socket = io(direct ? directAddress()! : window.location.origin, {
         // Next redirects /socket.io/ to /socket.io before its rewrite runs, so
         // ask for /socket.io directly (the server accepts both).
         addTrailingSlash: false,
-        auth: { token: authToken },
-        transports: ['websocket', 'polling'],
+        // Direct, the pass is the sign-in. Through the site it is the httpOnly cookie, which the browser adds.
+        auth: direct ? (send: (data: object) => void) => { void signInDirect(send); } : { token: authToken },
+        // The site passes requests on but refuses an open connection, so on it requests come first: trying the open
+        // one first cost a tenth of a second at every connect. Socket.IO still moves to one wherever it can.
+        transports: direct ? ['websocket'] : ['polling', 'websocket'],
         tryAllTransports: true,
-        withCredentials: true, // Send cookies for httpOnly cookie auth fallback
+        withCredentials: !direct,
         reconnectionAttempts: Infinity,
         // The first retry after a drop waits 0.25–0.75 s; connect_error below sets the later waits.
         reconnectionDelay: 500,
@@ -171,8 +167,69 @@ export function SocketProvider({ children }: { children: ReactNode }) {
         return Math.round(wait * (0.5 + Math.random()));
       };
 
+      const isCurrent = () => !retired && socketRef.current === nextSocket;
+
+      // The direct way in may be closed (a network that blocks it, no pass to be had): this connection makes way for one
+      // through the site, which is as good as it always was, only slower. It never ran, or has dropped, so nothing
+      // arrives twice; what came meanwhile is read again when the new one connects, as after any drop.
+      let connectedBefore = false;
+      let connectedAt = 0;
+      let cutShort = 0;
+      let giveUpTimer: ReturnType<typeof setTimeout> | undefined;
+      const goThroughSite = () => {
+        if (!isCurrent()) return;
+        noteDirectFailed(true);
+        nextSocket.disconnect();
+        opened = open(io, 'site');
+      };
+      const giveUpIn = (ms: number) => {
+        clearTimeout(giveUpTimer);
+        if (!direct) return;
+        giveUpTimer = setTimeout(() => {
+          if (!isCurrent() || nextSocket.connected) return;
+          // With no network at all, neither way works: wait for it.
+          if (navigator.onLine) goThroughSite();
+          else giveUpIn(DIRECT_FIRST_MS);
+        }, ms);
+      };
+
+      // The server answered and refused, or there is no pass: Socket.IO doesn't try again by itself then. After a sleep
+      // longer than the access cookie's hour, or while the server can't read its sessions, live updates used to stop
+      // until a reload.
+      const tryAgain = (wait: number, renewSignIn: boolean) => {
+        // Not when something else has begun to connect meanwhile (`active`), such as the tab's return: one connection
+        // must not sign in twice.
+        const idle = () => isCurrent() && !nextSocket.active;
+        setTimeout(() => {
+          if (!idle()) return;
+          if (!renewSignIn) { nextSocket.connect(); return; }
+          void refreshAuthSession({ trigger: 'session_revoked' }).then((result) => {
+            // A sign-in that really ended is noticed by the page's next request, which leaves for sign-in.
+            if (idle() && result.status !== 'invalid') nextSocket.connect();
+          });
+        }, wait);
+      };
+
+      // Every connection presents a pass of its own.
+      const signInDirect = async (send: (data: object) => void) => {
+        if (!isCurrent()) { nextSocket.disconnect(); return; }
+        const transport = nextSocket.io.engine;
+        const asked = firstPass ?? requestLivePass();
+        firstPass = null;
+        const answer = await asked;
+        // Dropped meanwhile: the next connection asks for its own.
+        if (!isCurrent() || nextSocket.io.engine !== transport) return;
+        if (typeof answer === 'object') { send(answer); return; }
+        if (answer === 'none' && !connectedBefore) { goThroughSite(); return; }
+        nextSocket.disconnect();
+        tryAgain(nextRetryWait(), answer === 'signin');
+      };
+      let passesRefused = 0;
+
+      routeRef.current = route;
       socketRef.current = nextSocket;
       socketTokenRef.current = authToken;
+      giveUpIn(DIRECT_FIRST_MS);
       // A transition: everything under this provider reads its value, and a change of it before the page's own scripts
       // arrive made React drop the page the server drew, for the spinner, and start it over (its open tab lost). As a
       // transition it waits for the page to take over first.
@@ -180,6 +237,10 @@ export function SocketProvider({ children }: { children: ReactNode }) {
 
       nextSocket.on('connect', () => {
         unreachableSince = 0;
+        passesRefused = 0;
+        connectedBefore = true;
+        connectedAt = Date.now();
+        clearTimeout(giveUpTimer);
         if (socketRef.current !== nextSocket) return;
         console.log('[Socket] Connected:', nextSocket.id);
         startTransition(() => setConnected(true));
@@ -189,15 +250,38 @@ export function SocketProvider({ children }: { children: ReactNode }) {
         if (socketRef.current !== nextSocket) return;
         console.log('[Socket] Disconnected:', reason);
         setConnected(false);
+        if (direct) {
+          // Also heard for one that never got to sign in; the time it has to come back is running then already.
+          // A drop with no network at all says nothing about this way in.
+          const lasted = connectedAt && Date.now() - connectedAt >= DIRECT_CUT_SHORT_MS;
+          cutShort = lasted || !navigator.onLine ? 0 : cutShort + 1;
+          if (connectedAt) giveUpIn(DIRECT_BACK_MS);
+          connectedAt = 0;
+          if (cutShort >= DIRECT_CUTS) { goThroughSite(); return; }
+        }
+        // Through the site only because the direct way failed a while ago: a new connection starts with it again.
+        // (The server itself disconnects only for the sign-in: auth:session_revoked below.)
+        if (!direct && !reason.startsWith('io ') && firstRoute() === 'direct') replaceSession();
       });
 
       nextSocket.on('connect_error', (err) => {
         if (socketRef.current !== nextSocket) return;
         console.warn('[Socket] Connection retry:', err.message);
         setConnected(false);
+        if (direct) {
+          firstPass = null;
+          // A pass counts only with the server process that made it: during a release, the other one refuses it.
+          if (err.message === 'Live pass refused' && ++passesRefused <= 2) { tryAgain(0, false); return; }
+          if (passesRefused > 2 || (nextSocket.active && !connectedBefore && navigator.onLine)) { goThroughSite(); return; }
+        }
+        const wait = nextRetryWait();
         // socket.io schedules the next attempt right after this event.
-        nextSocket.io.reconnectionDelayMax(nextRetryWait());
+        nextSocket.io.reconnectionDelayMax(wait);
+        // "Authentication unavailable" says nothing about this session. Any other refusal is the sign-in: renew it first.
+        if (!nextSocket.active) tryAgain(wait, !/unavailable/i.test(err.message));
       });
+
+      for (const event of ROOM_EVENTS) nextSocket.on(event, (payload: unknown) => noteRoomEvent(event, payload));
 
       nextSocket.on('auth:session_revoked', (payload?: { reason?: string }) => {
         // A sign-out in this browser revokes its own session too; the tab that
@@ -209,7 +293,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       return nextSocket;
     };
     void import('socket.io-client').then(({ io }) => {
-      if (!retired) opened = open(io);
+      if (!retired) opened = open(io, route);
     }, () => { /* the next session change or reload tries again */ });
 
     return () => {
@@ -230,17 +314,24 @@ export function SocketProvider({ children }: { children: ReactNode }) {
   // foreground, try at once (a manual reconnect also resets the back-off).
   useEffect(() => {
     if (!socket) return;
+    const isCurrent = () => socketRef.current === socket; // else another has taken its place and is on its way here
     const retryNow = () => {
-      if (socket.connected || !navigator.onLine || document.visibilityState !== 'visible') return;
+      if (!isCurrent() || socket.connected || !navigator.onLine || document.visibilityState !== 'visible') return;
       socket.disconnect().connect();
     };
-    window.addEventListener('online', retryNow);
+    const networkBack = () => {
+      // It may be another network, where the direct way is open.
+      noteDirectFailed(false);
+      if (isCurrent() && !socket.connected && routeRef.current === 'site' && firstRoute() === 'direct') replaceSession();
+      else retryNow();
+    };
+    window.addEventListener('online', networkBack);
     document.addEventListener('visibilitychange', retryNow);
     return () => {
-      window.removeEventListener('online', retryNow);
+      window.removeEventListener('online', networkBack);
       document.removeEventListener('visibilitychange', retryNow);
     };
-  }, [socket]);
+  }, [socket, replaceSession]);
 
   // A token sync that leaves the socket as it was doesn't re-render every consumer (the whole app shell).
   const value = useMemo(() => ({ socket, connected }), [socket, connected]);

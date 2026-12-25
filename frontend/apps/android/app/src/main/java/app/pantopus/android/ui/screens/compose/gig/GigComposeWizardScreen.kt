@@ -63,6 +63,7 @@ import app.pantopus.android.ui.components.ListKeptAboveKeyboard
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.rememberAddressSearchArea
+import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.shared.wizard.WizardShell
 import app.pantopus.android.ui.screens.shared.wizard.blocks.FormFieldsBlock
 import app.pantopus.android.ui.screens.shared.wizard.blocks.HeadlineBlock
@@ -215,7 +216,10 @@ fun GigComposeWizardScreen(
                     ManualPickerStep(state, viewModel)
                 }
             GigComposeStep.FillGaps -> FillGapsStep(state, viewModel)
-            GigComposeStep.BudgetMode -> BudgetModeStep(state, viewModel)
+            GigComposeStep.BudgetMode ->
+                PriceStep(state, viewModel) {
+                    GigHoldCardSection(price = state.form.priceValue, card = state.form.holdCard, onCard = viewModel::setHoldCard)
+                }
             GigComposeStep.Review -> ReviewStep(state, viewModel)
             GigComposeStep.Success -> SuccessStep(state, viewModel)
         }
@@ -676,151 +680,34 @@ private fun UploadingPhotoTile(
     }
 }
 
-// MARK: - Step 3: Budget & mode
+// MARK: - Step 3: Price
 
-/**
- * A12.8 — pay selector (fixed/hourly/offers + amount + estimated hours)
- * plus the editable wire `engagement_mode` segmented control.
- */
+/** How long it takes, how to find someone, and the price ([GigPriceFields]). */
 @Composable
-internal fun BudgetModeStep(
+internal fun PriceStep(
     state: GigComposeUiState,
     vm: GigComposeViewModel,
+    /** Need now's card. */
+    holdCard: @Composable () -> Unit = {},
 ) {
-    // P1.G — covers a restored wizard landing directly on this step;
-    // each visit uses the current category and task address.
-    LaunchedEffect(Unit) { vm.fetchPriceBenchmark() }
-    HeadlineBlock("Budget & mode")
-    SubcopyBlock("Pick a price model. Helpers see this on the gig card.")
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        GigComposeBudgetType.entries.forEach { type ->
-            RadioRow(
-                label = type.label,
-                subcopy = type.subcopy(),
-                isSelected = state.form.budgetType == type,
-                testTag = "composeGig_budget_${type.wireValue}",
-                onTap = { vm.selectBudgetType(type) },
-            )
-        }
-    }
-    val selected = state.form.budgetType
-    if (selected != null && selected != GigComposeBudgetType.Offers) {
-        val suffix = if (selected == GigComposeBudgetType.Hourly) "/ hr" else "total"
-        FormFieldsBlock {
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                PantopusTextField(
-                    label = "Min $suffix",
-                    value = state.form.budgetMin,
-                    onValueChange = vm::setBudgetMin,
-                    placeholder = "20",
-                    keyboardType = KeyboardType.Decimal,
-                    fieldTestTag = "composeGig_budgetMin",
-                    modifier = Modifier.weight(1f),
-                )
-                PantopusTextField(
-                    label = "Max $suffix",
-                    value = state.form.budgetMax,
-                    onValueChange = vm::setBudgetMax,
-                    placeholder = "Optional",
-                    keyboardType = KeyboardType.Decimal,
-                    fieldTestTag = "composeGig_budgetMax",
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-    if (selected != null && selected != GigComposeBudgetType.Offers) {
-        FormFieldsBlock {
-            PantopusTextField(
-                label = "Estimated hours (optional)",
-                value = state.form.estimatedHours,
-                onValueChange = vm::setEstimatedHours,
-                placeholder = "2",
-                keyboardType = KeyboardType.Decimal,
-                fieldTestTag = "composeGig_estimatedHours",
-            )
-        }
-    }
-    // P1.G — nearby price-benchmark hint; hidden when the fetch failed
-    // or there are no comparable tasks.
-    state.priceBenchmark?.takeIf { state.form.budgetType == GigComposeBudgetType.Fixed }?.let { benchmark ->
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .testTag("gigCompose.priceBenchmark"),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = benchmark.hintText,
-                fontSize = 12.sp,
-                color = PantopusColors.appTextSecondary,
-            )
-            benchmark.basis?.let { basis ->
-                Text(
-                    text = basis,
-                    fontSize = 11.sp,
-                    color = PantopusColors.appTextMuted,
-                )
-            }
-        }
-    }
-    EngagementWireControl(state, vm)
-}
-
-/**
- * A12.8 — segmented control for the wire `engagement_mode`. Selection
- * defaults to [GigComposeViewModel.resolvedEngagementMode]'s inference
- * (pro → quotes, asap/urgent → instant accept, else curated offers).
- */
-@Composable
-private fun EngagementWireControl(
-    state: GigComposeUiState,
-    vm: GigComposeViewModel,
-) {
-    val resolvedWire = vm.resolvedEngagementMode(state.form)
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        SectionOverline("ENGAGEMENT MODE")
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(Radii.lg))
-                    .background(PantopusColors.appSurfaceSunken)
-                    .padding(Spacing.s1),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
-        ) {
-            GigEngagementMode.entries.forEach { option ->
-                val active = option.wireValue == resolvedWire
-                Box(
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(Radii.md))
-                            .background(if (active) PantopusColors.appSurface else androidx.compose.ui.graphics.Color.Transparent)
-                            .let {
-                                if (active) {
-                                    it.border(1.dp, PantopusColors.primary600, RoundedCornerShape(Radii.md))
-                                } else {
-                                    it
-                                }
-                            }
-                            .clickable(role = Role.Button, onClick = { vm.selectEngagementOverride(option) })
-                            .padding(vertical = Spacing.s2)
-                            .testTag("gigCompose.engagementMode_${option.wireValue}")
-                            .semantics { contentDescription = option.label },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        option.label,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (active) PantopusColors.primary700 else PantopusColors.appTextSecondary,
-                    )
-                }
-            }
-        }
-    }
+    // Covers a restored wizard landing directly on this step; each visit reads the range for the current category and address.
+    LaunchedEffect(Unit) { vm.fetchTypicalPrice() }
+    HeadlineBlock("Price")
+    SubcopyBlock("Helpers see this on the task.")
+    GigPriceFields(
+        choice =
+            GigPriceChoice(
+                way = state.form.way,
+                length = state.form.length,
+                price = state.form.price,
+                typicalPrice = state.typicalPrice,
+            ),
+        onLength = vm::selectLength,
+        onWay = vm::selectWay,
+        onPrice = vm::setPrice,
+        ways = GigEngagementMode.entries.filter { state.form.beneficiaryUserId == null || it != GigEngagementMode.InstantAccept },
+        holdCard = holdCard,
+    )
 }
 
 // MARK: - Step 4: Review & post
@@ -846,10 +733,10 @@ private fun ReviewStep(
                 ReviewSummaryRow("Title", form.title.ifEmpty { "—" }),
                 ReviewSummaryRow("Description", condensedDescription(form.description)),
                 ReviewSummaryRow("Photos", photosSummary(form.photoIds.size)),
-                ReviewSummaryRow("Budget", budgetSummary(form)),
+                ReviewSummaryRow("Price", priceSummary(form)),
                 ReviewSummaryRow("Schedule", scheduleSummary(form)),
                 ReviewSummaryRow("Location", locationSummary(form)),
-                ReviewSummaryRow("Mode", GigEngagementMode.fromWire(vm.resolvedEngagementMode(form))?.label ?: "—"),
+                ReviewSummaryRow("Mode", form.way.label),
             ),
     )
     // E.1 — optional composer fields backed by the picker sheets.
@@ -887,33 +774,18 @@ private fun photosSummary(count: Int): String =
         else -> "$count photos"
     }
 
-private fun budgetSummary(form: GigComposeFormState): String =
-    when (val type = form.budgetType) {
-        null -> "—"
-        GigComposeBudgetType.Offers -> "Open to bids"
-        else -> pricedBudgetSummary(form, type)
-    }
+private fun priceSummary(form: GigComposeFormState): String =
+    if (form.way.asksPrice) form.priceValue?.let(::gigMoney) ?: "—" else "Each person names a price"
 
-private fun pricedBudgetSummary(
-    form: GigComposeFormState,
-    type: GigComposeBudgetType,
-): String {
-    val suffix = if (type == GigComposeBudgetType.Hourly) "/hr" else ""
-    return if (form.budgetMax.isNotEmpty()) {
-        "\$${form.budgetMin}–\$${form.budgetMax}$suffix"
-    } else {
-        "\$${form.budgetMin}$suffix"
+private fun scheduleSummary(form: GigComposeFormState): String {
+    val type = form.scheduleType
+    return when {
+        form.way == GigEngagementMode.InstantAccept -> "As soon as someone accepts"
+        type == GigComposeScheduleType.OneTime && form.scheduledStartISO != null ->
+            formattedScheduledStart(form.scheduledStartISO, type.label)
+        else -> type?.label ?: "—"
     }
 }
-
-private fun scheduleSummary(form: GigComposeFormState): String =
-    form.scheduleType?.let { type ->
-        if (type == GigComposeScheduleType.OneTime && form.scheduledStartISO != null) {
-            formattedScheduledStart(form.scheduledStartISO, type.label)
-        } else {
-            type.label
-        }
-    } ?: "—"
 
 private fun formattedScheduledStart(
     iso: String,
@@ -964,7 +836,7 @@ private fun SuccessStep(
     val result = state.postResult
     SuccessHeroBlock(
         headline = "Task posted",
-        subcopy = "Helpers can now see it on the Gigs feed. We'll notify you when bids come in.",
+        subcopy = "Helpers can now see it on the Gigs feed. ${postedNextLine(state.form.way)}",
     )
     if (result != null) {
         Column(
@@ -983,6 +855,13 @@ private fun SuccessStep(
         }
     }
 }
+
+private fun postedNextLine(way: GigEngagementMode): String =
+    when (way) {
+        GigEngagementMode.CuratedOffers -> "We'll notify you when offers come in."
+        GigEngagementMode.InstantAccept -> "We'll notify you when someone accepts."
+        GigEngagementMode.Quotes -> "We'll notify you when quotes come in."
+    }
 
 @Composable
 private fun UndoCountdownPill(
@@ -1097,7 +976,7 @@ private fun OneTimeDateRow(
 }
 
 @Composable
-private fun RadioRow(
+internal fun RadioRow(
     label: String,
     subcopy: String,
     isSelected: Boolean,

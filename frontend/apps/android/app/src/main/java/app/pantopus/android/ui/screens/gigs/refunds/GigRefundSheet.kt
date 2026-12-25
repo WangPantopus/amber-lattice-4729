@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.payments.RefundValidation
+import app.pantopus.android.ui.components.RefundNote
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Spacing
@@ -119,7 +120,8 @@ private fun RefundStatus(
     coordinator: GigRefundCoordinator,
 ) {
     state.summary?.let { RefundValidation.releaseMessage(it) }?.let { Text(it) }
-    state.requests.forEach { Text(RefundValidation.receiptMessage(it)) }
+    state.requests.forEach { Text(RefundValidation.receiptMessage(it, sentBack = state.refundNote != null)) }
+    state.refundNote?.let { RefundNote(it) }
     state.error?.let { Text(it, color = PantopusColors.error) }
     if (state.unconfirmed) Text("This request has not been confirmed yet.")
     if (state.hasNoRequests) {

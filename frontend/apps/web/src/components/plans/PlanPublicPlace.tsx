@@ -2,8 +2,10 @@
 import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import { MapPin } from 'lucide-react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { plans } from '@pantopus/api';
+import { useDebouncedText } from '@/hooks/useDebouncedText';
+import { searchFailedText } from '@/lib/searchText';
 import { readKindDetails } from './PlanKindFields';
 import { readTimes } from './PlanScheduleFields';
 import { fieldClass, secondaryClass, usePlansArea } from './PlansWorkspace';
@@ -46,12 +48,18 @@ export default function PlanPublicPlace({
       );
     },
   });
+  const words = useDebouncedText(search);
   const choices = useQuery({
-    queryKey: ['plans', 'places', point, kind, search],
-    queryFn: () => plans.places(point!, kind, search),
+    queryKey: ['plans', 'places', point, kind, words],
+    queryFn: () => plans.places(point!, kind, words),
     enabled: !!point,
+    // The last places stay until the next ones are here.
+    placeholderData: keepPreviousData,
     refetchInterval: (q) => (q.state.data?.loading && q.state.dataUpdateCount < 6 ? 4_000 : false),
   });
+  const typed = search.trim();
+  const found = choices.data?.places ?? [];
+  const looking = typed !== words || choices.isPending || choices.isPlaceholderData || (!found.length && !!choices.data?.loading);
   function choose(place: plans.PublicPlace) {
     setPin({ latitude: place.latitude, longitude: place.longitude });
     setVenue(place.name);
@@ -68,6 +76,7 @@ export default function PlanPublicPlace({
           <label className="block text-sm font-medium">
             Find a public place
             <input
+              autoCorrect="off"
               className={fieldClass}
               value={search}
               maxLength={100}
@@ -75,8 +84,51 @@ export default function PlanPublicPlace({
                 setSearch(e.target.value);
                 suggestions.reset();
               }}
+              onKeyDown={(e) => {
+                // Return picks the first place found; it never sends the plan.
+                if (e.key !== 'Enter' || !typed) return;
+                e.preventDefault();
+                if (!looking && found.length) {
+                  choose(found[0]);
+                  setSearch('');
+                }
+              }}
             />
           </label>
+          {typed && (
+            <div className="space-y-2">
+              {choices.isError ? (
+                <p role="alert" className="text-sm">
+                  {searchFailedText(choices.error)}{' '}
+                  <button type="button" className="font-medium text-primary-700" onClick={() => void choices.refetch()}>
+                    Try again
+                  </button>
+                </p>
+              ) : !found.length ? (
+                <p role="status" className="text-sm text-app-muted">
+                  {looking ? 'Searching…' : 'No public place by that name nearby. Type its name below and set the pin on the map.'}
+                </p>
+              ) : (
+                <ul className="kept-results max-h-56 space-y-1 overflow-y-auto" aria-label="Places found" aria-busy={looking}>
+                  {found.map((place) => (
+                    <li key={place.place_id}>
+                      <button
+                        type="button"
+                        className="block min-h-10 w-full text-left text-sm text-primary-700"
+                        onClick={() => {
+                          choose(place);
+                          setSearch('');
+                        }}
+                      >
+                        <strong>{place.name}</strong>
+                        {place.address ? ' · ' + place.address : ''}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           <button
             type="button"
             className={secondaryClass}
@@ -113,7 +165,7 @@ export default function PlanPublicPlace({
           )}
         </div>
       )}
-      {!!choices.data?.places.length && (
+      {!typed && !!choices.data?.places.length && (
         <label className="block text-sm font-medium">
           Nearby places
           <select
@@ -187,6 +239,7 @@ export default function PlanPublicPlace({
       <label className="block text-sm font-medium">
         Meeting address (optional)
         <input
+          autoCorrect="off"
           className={fieldClass}
           name="placeAddress"
           value={address}

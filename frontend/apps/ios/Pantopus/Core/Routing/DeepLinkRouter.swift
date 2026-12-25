@@ -64,6 +64,8 @@ final class DeepLinkRouter {
         case homeDetail(id: String)
         case homeDashboard(id: String)
         case homeTask(homeId: String, taskId: String, openDueDateEdit: Bool = false)
+        /// `pantopus://homes/:id/tasks`: the household's tasks.
+        case homeTasks(homeId: String)
         case homeMemberRequests(id: String)
         /// `pantopus://homes/:id/members` — the Members list on its default tab
         /// (`challenge_window_opened`, `member_moved_out`, and
@@ -255,12 +257,19 @@ final class DeepLinkRouter {
         case businessOrders(businessId: String, orderId: String?)
         /// `pantopus://homes/:id/waiting-room` — A18.4 persistent waiting room.
         case waitingRoom(id: String)
+        /// `/homes/:id/owner-notice?claim=<claimId>` (a `home_owner_waiting` notice): someone confirmed they own the
+        /// home, for the other people there.
+        case homeOwnerNotice(id: String, claimId: String)
         /// `/app/dispatch/:id` (`pantopus://dispatch/:id`): a "What do you need?" request, for the person who asked (its
         /// quotes, status and buttons). Track A dispatch, addendum `ta-core` K/L.
         case dispatch(id: String)
         /// `/app/businesses/:businessId/dispatch/:id` (`pantopus://business/:businessId/dispatch/:id`): a quote request
         /// or a job, for that business's team. Opens the owner view, then the request acting as the business.
         case businessDispatch(businessId: String, dispatchId: String)
+        /// `/tables/:id` (`pantopus://tables/:id`): a table asked for at a café, for the person who asked.
+        case table(id: String)
+        /// `/business/:businessId/tables` and `…/tables/:id`: a café's table requests, for its team.
+        case businessTables(businessId: String, requestId: String?)
         case homeResidency(id: String)
         /// `pantopus://hub-today?deliveryId=&kind=morning|evening` — the Hub
         /// "Today" briefing opened from a Morning/Evening Briefing push. The
@@ -272,6 +281,11 @@ final class DeepLinkRouter {
         case hubToday(briefingDeliveryId: String?, kind: String?)
         /// `/app/today` opens the address Today tab, without a briefing detail.
         case todayTab
+        /// `pantopus://week` and `/app/today/week`: "Your week" over Today, or Today alone while it is off for the person.
+        case yourWeek
+        /// `pantopus://away` and `/app/at-home`: "Home while you're away", over Today.
+        /// `id`: one of two trips.
+        case homeAway(id: String?)
         /// `/app/today/around/:storyId` (a notification, a briefing row) and a public story's
         /// `https://pantopus.com/news/:state/:city/:slug` tapped inside the app: Today's Around you with the story in
         /// the Story Reader. `key` is the story's id, its post's id or its slug (`GET /api/around-you/stories/:key`).
@@ -295,6 +309,8 @@ final class DeepLinkRouter {
         /// existing recipient invoice detail, whose endpoint only returns an
         /// invoice addressed to the signed-in user.
         case invoiceDetail(invoiceId: String)
+        /// `/saved?category=` — everything the person saved, on one category (`SavedView`), in the profile cover.
+        case saved(category: String?)
         /// `/app/audience/inbox/:membershipId` — a fan's persona DM to the
         /// creator (`persona_dm_received_creator`). Opens the Creator Inbox;
         /// the link names a membership, not a thread.
@@ -317,6 +333,8 @@ final class DeepLinkRouter {
         case planGuests(id: String)
         /// `/plans/:id/check` — the guest's check at the place (Plans for the holidays B5; the check's notices open it).
         case planCheck(id: String)
+        /// `/plans/:id/edit` — the host changes the plan, with what a suggestion filled in (contract 15, section 4).
+        case planChange(id: String, ask: PlanChangeAsk)
         /// `/plans/new` — the host composer (H1).
         case planNew
         /// `/pay/:token`: a business's payment link. `stopsEmails` from its email's "Don't send me payment requests".
@@ -357,6 +375,8 @@ final class DeepLinkRouter {
 
     /// The most recent pending destination. Consumers read this and then call `consume()`.
     private(set) var pending: Destination?
+    /// `pending` was tapped in a chat, where Back from its screen returns (`ChatReturn`).
+    private(set) var pendingFromChat = false
     /// Prevent a queued auth-state replay from dispatching an active arrival twice.
     private(set) var activeContentArrival: Destination?
 
@@ -406,10 +426,17 @@ final class DeepLinkRouter {
         if case let .businessProfile(business) = destination, let link = StorefrontLink(url) {
             StorefrontOpening.want(link, business: business)
         }
+        // `…/orders?status=refund_asks`: the shop's orders, at the refunds somebody asked for.
+        if case let .businessOrders(business, nil) = destination,
+           let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+           query.contains(URLQueryItem(name: "status", value: "refund_asks")) {
+            BusinessRefundAsksWanted.shared.businessId = business
+        }
         // URLs and enum-associated values can contain reset tokens, invite
         // secrets, addresses or account identifiers. Diagnostics receive only
         // a fixed category; the original destination stays in the routing flow.
         onDiagnostic(Self.routingKind(of: destination).rawValue)
+        pendingFromChat = false
         apply(destination: destination, persistencePath: Self.normalizedPath(for: url))
     }
 
@@ -420,6 +447,12 @@ final class DeepLinkRouter {
         let normalized = Self.normalizeIncoming(path)
         guard let url = URL(string: normalized) else { return }
         handle(url: url)
+    }
+
+    /// `handle(path:)` for a card or a link tapped in a chat.
+    func handleFromChat(path: String) {
+        handle(path: path)
+        pendingFromChat = pending != nil
     }
 
     /// A notification action may resume only for its server-selected recipient.
@@ -449,7 +482,10 @@ final class DeepLinkRouter {
     }
 
     func consume() -> Destination? {
-        defer { pending = nil }
+        defer {
+            pending = nil
+            pendingFromChat = false
+        }
         return pending
     }
 
@@ -736,6 +772,7 @@ final class DeepLinkRouter {
             if segments.dropFirst(2).first == "requests" { return .planRequests(id: id) }
             if segments.dropFirst(2).first == "guests" { return .planGuests(id: id) }
             if segments.dropFirst(2).first == "check" { return .planCheck(id: id) }
+            if segments.dropFirst(2).first == "edit" { return .planChange(id: id, ask: PlanChangeAsk(comps)) }
             // `?open=`: the plan's one link for everyone (Plans for the holidays, contract 6.9), from the browser
             // page's "Open app" (`pantopus:///plans/<id>?open=`) or `https://…/plans/<id>?open=`: claimed for this
             // account. Signed out it waits through sign-in like any plan link.
@@ -752,6 +789,9 @@ final class DeepLinkRouter {
             return .cards(slug: segments.dropFirst().first)
         case "notifications":
             return .notifications
+        case "saved":
+            // `/saved?category=tasks`: everything the person saved, on one kind of it (the web's own address).
+            return .saved(category: queryValue("category", in: comps))
         case "support-trains", "support_train":
             guard let id = segments.dropFirst().first else { return .unknown(url) }
             // `/support-trains/:id/manage` → A13.13 organizer surface.
@@ -798,6 +838,9 @@ final class DeepLinkRouter {
         case "dispatch":
             guard segments.count == 2, UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
             return .dispatch(id: segments[1].lowercased())
+        case "tables":
+            guard segments.count == 2, UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
+            return .table(id: segments[1].lowercased())
         case "order", "orders":
             // A guest's receipt (`/order/<43-character token>`) is the web's page: only an order's id opens here.
             guard let id = segments.dropFirst().first else { return segments == ["orders"] ? .myOrders : .unknown(url) }
@@ -847,8 +890,15 @@ final class DeepLinkRouter {
             // token-accept surface it uses for `.invite`.
             if let code = segments.dropFirst().first, !code.isEmpty { return .joinInvite(code: code) }
             return .unknown(url)
+        case "week" where segments.count == 1 && url.scheme != "http" && url.scheme != "https":
+            return .yourWeek
+        case "away" where segments.count == 1 && url.scheme != "http" && url.scheme != "https":
+            return .homeAway(id: idQuery)
+        case "at-home" where segments.count == 1 && rawSegments.first == "app":
+            return .homeAway(id: idQuery)
         case "today":
             if segments.count == 1 { return .todayTab }
+            if segments.count == 2, segments[1] == "week" { return .yourWeek }
             // `/app/today/around/:storyId`: the story in Around you's reader.
             if segments.count == 3, segments[1] == "around", !segments[2].isEmpty { return .todayStory(key: segments[2]) }
             return .unknown(url)
@@ -1101,6 +1151,7 @@ final class DeepLinkRouter {
     private func homeDestination(url: URL, segments: [String], tabQuery: String?) -> Destination {
         guard let id = segments.dropFirst().first else { return .unknown(url) }
         let trailing = Array(segments.dropFirst(2))
+        if trailing == ["tasks"], UUID(uuidString: id) != nil { return .homeTasks(homeId: id.lowercased()) }
         if trailing.first == "tasks" {
             guard trailing.count == 2, UUID(uuidString: id) != nil,
                   let taskId = trailing.last, UUID(uuidString: taskId) != nil else { return .unknown(url) }
@@ -1151,6 +1202,11 @@ final class DeepLinkRouter {
         // B1.6 — `pantopus://homes/:id/waiting-room` opens the A18.4 room.
         if trailing.first == "waiting-room" || trailing.first == "waiting_room" {
             return .waitingRoom(id: id)
+        }
+        if trailing == ["owner-notice"], UUID(uuidString: id) != nil,
+           let claim = queryValue("claim", in: URLComponents(url: url, resolvingAgainstBaseURL: false)),
+           UUID(uuidString: claim) != nil {
+            return .homeOwnerNotice(id: id.lowercased(), claimId: claim.lowercased())
         }
         return .homeDetail(id: id)
     }
@@ -1215,8 +1271,15 @@ final class DeepLinkRouter {
         return .businessOrders(businessId: segments[1].lowercased(), orderId: segments[3].lowercased())
     }
 
-    /// `…/:businessId/dispatch/:dispatchId`: a quote request or a job, for the business's team (Track A dispatch).
+    /// `…/:businessId/dispatch/:dispatchId`: a quote request or a job, for the business's team (Track A dispatch); and its
+    /// table requests.
     private func businessDispatchDestination(_ segments: [String]) -> Destination? {
+        if segments.count == 3 || segments.count == 4, segments[2] == "tables", UUID(uuidString: segments[1]) != nil {
+            // `…/tables` and `…/tables/:id`: the tables people asked a café for.
+            let request = segments.dropFirst(3).first
+            guard request == nil || request.flatMap(UUID.init(uuidString:)) != nil else { return nil }
+            return .businessTables(businessId: segments[1].lowercased(), requestId: request?.lowercased())
+        }
         guard segments.count == 4, segments[2] == "dispatch",
               UUID(uuidString: segments[1]) != nil, UUID(uuidString: segments[3]) != nil else { return nil }
         return .businessDispatch(businessId: segments[1].lowercased(), dispatchId: segments[3].lowercased())

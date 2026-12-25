@@ -99,6 +99,8 @@ public final class MailboxMapViewModel {
             workingSpots = spots
             state = .populated(filtered(spots))
         } catch {
+            // Drawn anew by a turn or a fold: the new page reads.
+            if Task.isCancelled { return }
             workingSpots = []
             state = .error(
                 message: (error as? APIError)?.errorDescription

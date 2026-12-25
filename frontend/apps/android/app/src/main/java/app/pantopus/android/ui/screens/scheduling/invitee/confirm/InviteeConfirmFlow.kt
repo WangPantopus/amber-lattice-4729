@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
 import app.pantopus.android.ui.screens.scheduling._shared.ConflictAlternativesSheet
@@ -482,9 +483,8 @@ private fun filterTimezones(
     options: List<TimezoneOption>,
     query: String,
 ): List<TimezoneOption> {
-    val q = query.trim()
-    if (q.isEmpty()) return options
-    return options.filter { it.name.contains(q, ignoreCase = true) || it.id.contains(q, ignoreCase = true) }
+    val typed = TypedWords(query)
+    return options.filter { typed.foundIn(it.name, it.id.replace('_', ' '), it.id) }
 }
 
 private fun addToCalendar(

@@ -73,6 +73,11 @@ final class QuoteBillViewModel: Identifiable {
         tipsChoice = on
     }
 
+    /// Nothing was added to the bill yet: closing loses nothing.
+    var hasNothingTyped: Bool {
+        taxText.isEmpty && extraLines.allSatisfy { $0.what.isEmpty && $0.price.isEmpty }
+    }
+
     var payoutsReady: Bool {
         preview?.payoutsReady ?? true
     }

@@ -34,7 +34,7 @@ const verifyToken = require('../middleware/verifyToken');
 const { invalidateRoleCache } = require('../middleware/verifyToken');
 const logger = require('../utils/logger');
 const { OLD_TO_NEW_PERM, homeAccessExpiresAt } = require('../utils/homeAccessPolicy');
-const { isOpenForReview } = require('../services/homeClaimRoutingService');
+const { isOpenForReview, withoutClaimants } = require('../services/homeClaimRoutingService');
 const homeAuthorityService = require('../services/homeAuthorityService');
 const homeExternalShareService = require('../services/homeExternalShareService');
 const homeInstantClaimService = require('../services/homeInstantClaimService');
@@ -382,9 +382,10 @@ router.get('/:id/audit-log', verifyToken, async (req, res) => {
 
     // A readable sentence beside each raw code, the same one the Home activity timeline shows. Actors go by the Local
     // Profile they show neighbors (services/chatPeople.js), as on the timeline.
-    const people = await loadChatPeople((data || []).map((entry) => entry.actor?.id));
+    const rows = await withoutClaimants(data);
+    const people = await loadChatPeople(rows.map((entry) => entry.actor?.id));
     await requireCurrentIamAccess(homeId, actorId, 'members.manage', opening);
-    res.json({ entries: (data || []).map((entry) => ({ ...entry, actor: chatPersonRow(entry.actor, people),
+    res.json({ entries: rows.map((entry) => ({ ...entry, actor: chatPersonRow(entry.actor, people),
       description: describeHomeActivity(entry) })) });
   } catch (err) {
     logger.error('Audit log error', { error: err.message });

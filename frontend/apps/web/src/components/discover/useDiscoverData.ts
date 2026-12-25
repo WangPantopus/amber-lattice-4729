@@ -2,10 +2,11 @@
 
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import type { DiscoverySearchResult, DiscoverySearchResponse, MapBusinessMarker } from '@pantopus/api';
+import { toast } from '@/components/ui/toast-store';
 import useViewerHome from '@/hooks/useViewerHome';
 import { useAreaPicker } from '@/hooks/useAreaPicker';
 import { DEFAULT_FILTERS } from './DiscoveryFilterPanel';
@@ -20,6 +21,9 @@ import { launchFeatures } from '@/lib/featureFlags';
 import { DISCOVER_PATH, doorwayHref, doorwayListHref, doorwayMapHref } from '@/lib/doorway';
 import { useUniversalSearch } from './useUniversalSearch';
 import { DOORWAY_INTENTS, type DoorwayIntent } from './doorwayIntents';
+
+// "Use My Location" that brought no place: refused, or off.
+const sayNoLocation = () => { toast.warning('Couldn’t get your location. Allow it in your browser settings, or add a home address instead.'); };
 
 const URL_SEARCH_SCOPES: SearchScope[] = ['all', 'local_profiles', 'public_profiles', 'businesses', 'items', 'tasks', 'listings'];
 // Launch cuts: a link to a hidden scope opens the search across the rest.
@@ -84,11 +88,19 @@ export function useDiscoverData() {
   const [filters, setFilters] = useState<DiscoveryFilters>({ ...DEFAULT_FILTERS, openNow: asked.openNow });
   const [filtersCollapsed, setFiltersCollapsed] = useState(true);
 
-  const area = useAreaPicker(() => {});
+  const area = useAreaPicker(sayNoLocation);
+
+  const [measureFrom, setMeasureFrom] = useState<MeasureFrom>('home');
 
   // ── GPS fallback ──────────────────────────────────────────
   const gpsLat = area.userLat;
   const gpsLng = area.userLng;
+  // Measuring from "here" asks for the place on this tap, where the page hasn't got it.
+  const readHere = area.refreshDeviceLocation;
+  const pickMeasureFrom = useCallback(async (from: MeasureFrom) => {
+    if (from === 'here' && gpsLat == null && !(await readHere())) { sayNoLocation(); return; }
+    setMeasureFrom(from);
+  }, [gpsLat, readHere]);
 
   // ── Inline chat drawer ───────────────────────────────────
   const [chatTarget, setChatTarget] = useState<{ id: string; name: string } | null>(null);
@@ -101,7 +113,6 @@ export function useDiscoverData() {
   // ── Map state ─────────────────────────────────────────────
   // Launch cut #6 (Business directory): the map opens on Posts.
   const [mapLayers, setMapLayers] = useState<Set<MapLayerKey>>(() => new Set([launchFeatures.businessDirectory ? 'businesses' : 'posts']));
-  const [measureFrom, setMeasureFrom] = useState<MeasureFrom>('home');
 
   const sentinelRef = useRef<HTMLDivElement>(null);
 
@@ -181,7 +192,7 @@ export function useDiscoverData() {
 
   // ── Universal search (extracted hook) ──────────────────────
   const searchCenter = useMemo(() => (homeCenter ? { lat: homeCenter[0], lng: homeCenter[1] } : null), [homeCenter]);
-  const { uniResults, uniLoading, uniItems, uniItemsTotal } = useUniversalSearch(debouncedQuery, scope, showUniversalUI, searchCenter);
+  const { uniResults, uniLoading, uniStale, uniError, retryUni, uniItems, uniItemsTotal } = useUniversalSearch(debouncedQuery, scope, showUniversalUI, searchCenter);
 
   // Resolve no-location state
   const noLocation = !homeLoading && area.areaStatus !== 'resolving' && (centerLat == null || centerLng == null);
@@ -259,6 +270,8 @@ export function useDiscoverData() {
       lastPage?.pagination?.has_more ? (lastPage.pagination.page + 1) : undefined,
     enabled,
     staleTime: 30_000,
+    // The last words' businesses stay until the next ones are here.
+    placeholderData: keepPreviousData,
   });
 
   // Derived state (preserves the old useState shape consumed below)
@@ -352,7 +365,9 @@ export function useDiscoverData() {
   }, [scope, uniResults]);
 
   // Finding where the person is counts too: "No results found" showed until it was known.
-  const showLoading = showBusinessUI && (loading || homeLoading || (area.areaStatus === 'resolving' && centerLat == null));
+  // With none on screen from the last words, neither is "No results" said for the ones still being looked for.
+  const looking = query.trim() !== debouncedQuery.trim() || businessesQuery.isPlaceholderData;
+  const showLoading = showBusinessUI && (loading || (looking && results.length === 0 && !error) || homeLoading || (area.areaStatus === 'resolving' && centerLat == null));
 
   // When switching scope, force map to list for non-business scopes
   useEffect(() => {
@@ -367,6 +382,7 @@ export function useDiscoverData() {
     homeLoading,
     hasHome,
     noLocation,
+    useMyLocation: area.useCurrentArea,
     homeCenter,
     areaLabel: area.viewingLabel,
     gpsCenter,
@@ -403,6 +419,9 @@ export function useDiscoverData() {
     // Universal results
     uniResults,
     uniLoading,
+    uniStale,
+    uniError,
+    retryUni,
     uniItems,
     uniItemsTotal,
     showUniResults,
@@ -423,7 +442,7 @@ export function useDiscoverData() {
     mapLayers,
     setMapLayers,
     measureFrom,
-    setMeasureFrom,
+    setMeasureFrom: pickMeasureFrom,
     handleMapBusinessSelect,
     handleMapGigSelect,
     openBusinessMap,

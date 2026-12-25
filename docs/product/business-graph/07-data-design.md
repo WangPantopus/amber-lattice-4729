@@ -595,6 +595,17 @@ These are the plan's rules, made exact by what the data showed.
    person's home. A name counts as a person's when many of the licensed people
    the build reads share its first and its last word
    (`scripts/business-catalog/lib/storefronts.cjs`, `onlyPeople`).
+   A place whose street line has no number for its building shows no street
+   either, and its point is moved to the middle of its ZIP. On the mainland the
+   number comes first. In Puerto Rico and the other territories (in the listings
+   since December 24, 2026) most lines start with something else, so there the
+   number counts wherever it stands: "Ave. Ponce de León 1250", "Urb. Puerto
+   Nuevo 705 Ave. Andalucía", "Carr. 2 Km 14.7". A road's or a street's own
+   number doesn't count ("PR-311", "Calle 14"), nor does a line that names a
+   mailbox, an apartment or a house ("HC 1 Box 23", "Apt. 4", "Casa #1"). A
+   mall, a plaza or an airport there counts by its name alone ("Mayaguez
+   Mall"), unless the line names a condominium or a housing development. The
+   rule is in `scripts/business-catalog/lib/houseNumber.cjs`.
 4. **A PO box is shown as city and ZIP.** 15.5% of active licences give one.
 5. **A home on Pantopus still blocks a business from listing there**, as
    today.

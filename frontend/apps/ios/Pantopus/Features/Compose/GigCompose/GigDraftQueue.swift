@@ -7,7 +7,9 @@
 //  URLError network-class failure), the wizard persists its full
 //  `GigComposeFormState` here; the Gigs feed surfaces a "draft waiting"
 //  banner and replays the post through the same magic-post path via
-//  `GigMagicPostBuilder`. JSON-in-UserDefaults, capped at 5 drafts.
+//  `GigMagicPostBuilder`. JSON-in-UserDefaults, capped at 5 drafts each
+//  for the people who sign in on this phone: nobody sees or posts
+//  another's.
 //
 
 import Foundation
@@ -18,11 +20,14 @@ public struct GigPendingDraft: Codable, Sendable, Equatable, Identifiable {
     public let id: String
     public let savedAt: Date
     public let form: GigComposeFormState
+    /// The account that wrote it; nil on one saved before drafts said so.
+    public let owner: String?
 
-    public init(id: String = UUID().uuidString, savedAt: Date = Date(), form: GigComposeFormState) {
+    public init(id: String = UUID().uuidString, savedAt: Date = Date(), form: GigComposeFormState, owner: String?) {
         self.id = id
         self.savedAt = savedAt
         self.form = form
+        self.owner = owner
     }
 }
 
@@ -30,6 +35,7 @@ public struct GigPendingDraft: Codable, Sendable, Equatable, Identifiable {
 /// discard). Tests drive a `GigDraftQueue` over an ephemeral suite.
 @MainActor
 public protocol GigDraftQueueing: AnyObject {
+    /// The signed-in person's, oldest first.
     var drafts: [GigPendingDraft] { get }
     /// Append a form snapshot (oldest drafts are dropped past the cap).
     /// `replacing` removes a previously-enqueued draft first so repeated
@@ -51,7 +57,13 @@ public final class GigDraftQueue: GigDraftQueueing {
     public static let maxDrafts = 5
     private static let storageKey = "gigPendingDraftsV1"
 
-    public private(set) var drafts: [GigPendingDraft]
+    /// Everybody's on this phone, oldest first.
+    private var all: [GigPendingDraft]
+
+    public var drafts: [GigPendingDraft] {
+        let account = ScreenStore.accountKey
+        return all.filter { $0.owner == account }
+    }
 
     private let defaults: UserDefaults
 
@@ -59,33 +71,34 @@ public final class GigDraftQueue: GigDraftQueueing {
         self.defaults = defaults
         if let data = defaults.data(forKey: Self.storageKey),
            let stored = try? Self.decoder.decode([GigPendingDraft].self, from: data) {
-            drafts = stored
+            // One that doesn't say whose it is could be anybody's: it goes, from the phone too.
+            all = stored.filter { $0.owner != nil }
+            if all.count < stored.count { persist() }
         } else {
-            drafts = []
+            all = []
         }
     }
 
     @discardableResult
     public func enqueue(_ form: GigComposeFormState, replacing replacedId: String? = nil) -> String {
         if let replacedId {
-            drafts.removeAll { $0.id == replacedId }
+            all.removeAll { $0.id == replacedId }
         }
-        let draft = GigPendingDraft(form: form)
-        drafts.append(draft)
-        if drafts.count > Self.maxDrafts {
-            drafts.removeFirst(drafts.count - Self.maxDrafts)
-        }
+        let draft = GigPendingDraft(form: form, owner: ScreenStore.accountKey)
+        all.append(draft)
+        let past = drafts.dropLast(Self.maxDrafts).map(\.id)
+        all.removeAll { past.contains($0.id) }
         persist()
         return draft.id
     }
 
     public func remove(id: String) {
-        drafts.removeAll { $0.id == id }
+        all.removeAll { $0.id == id }
         persist()
     }
 
     private func persist() {
-        guard let data = try? Self.encoder.encode(drafts) else { return }
+        guard let data = try? Self.encoder.encode(all) else { return }
         defaults.set(data, forKey: Self.storageKey)
     }
 
@@ -114,7 +127,6 @@ enum GigMagicPostBuilder {
     /// per-step validation gates).
     static func body(
         from form: GigComposeFormState,
-        fallbackScheduleType: String? = nil,
         privacyLevel: String = "exact_after_accept",
         aiConfidence: Double? = nil,
         aiDraft: MagicDraftDTO? = nil
@@ -125,14 +137,8 @@ enum GigMagicPostBuilder {
               title.count <= GigComposeLimits.titleMax,
               description.count >= GigComposeLimits.descriptionMin
         else { return nil }
-        guard let budgetType = form.budgetType else { return nil }
-        let budgetMin = Double(form.budgetMin) ?? 0
-        switch budgetType {
-        case .fixed, .hourly:
-            guard budgetMin > 0 else { return nil }
-        case .offers:
-            break
-        }
+        guard let style = form.pricing.style, priceStyles(for: form).contains(style),
+              form.pricing.isComplete(for: style) else { return nil }
         // One-time needs its date; aPlace needs a complete address.
         if form.scheduleType == .oneTime, form.scheduledStartISO == nil { return nil }
         if form.locationMode == .aPlace, !form.placeAddress.isComplete { return nil }
@@ -158,10 +164,10 @@ enum GigMagicPostBuilder {
             description: description,
             category: form.category?.backendLabel,
             tags: form.tags.isEmpty ? nil : form.tags,
-            payType: budgetType.wireValue,
-            budgetFixed: budgetType == .fixed ? budgetMin : nil,
-            hourlyRate: budgetType == .hourly ? budgetMin : nil,
-            estimatedHours: Double(form.estimatedHours),
+            payType: style.payType,
+            budgetFixed: style.hasPostersPrice ? form.pricing.amount : nil,
+            hourlyRate: nil,
+            estimatedHours: form.pricing.length?.hours,
             scheduleType: wireSchedule,
             timeWindowStart: form.scheduleType == .oneTime ? form.scheduledStartISO : nil,
             // E.1's optional deadline rides as the window's end.
@@ -201,25 +207,26 @@ enum GigMagicPostBuilder {
             // user id posts on the business's behalf.
             beneficiaryUserId: form.beneficiaryUserId,
             sourceFlow: form.composeMode == .magic ? "magic" : "classic",
-            engagementMode: engagementMode(for: form, fallbackScheduleType: fallbackScheduleType).rawValue,
+            engagementMode: style.engagementMode,
+            holdPaymentMethodId: style == .needNow ? form.pricing.cardId : nil,
             taskFormat: isVirtual ? "remote" : nil,
             aiConfidence: form.composeMode == .magic ? aiConfidence : nil,
             aiDraftJson: form.composeMode == .magic ? aiDraft : nil
         )
     }
 
-    /// The engagement mode the post carries — user override first,
-    /// archetype/schedule/urgency inference otherwise.
-    static func engagementMode(
-        for form: GigComposeFormState,
-        fallbackScheduleType: String? = nil
-    ) -> GigEngagementMode {
-        if let override = form.engagementOverride { return override }
-        return GigComposeViewModel.inferEngagementMode(
-            archetype: form.taskArchetype,
-            scheduleType: form.scheduleType?.wireValue ?? fallbackScheduleType,
-            isUrgent: form.isUrgent
-        )
+    /// The ways this task can be posted. A Need now price is held on a card of
+    /// whoever the task belongs to, and a business's cards can't be read here,
+    /// so a task posted for a business has no Need now.
+    static func priceStyles(for form: GigComposeFormState) -> [GigPriceStyle] {
+        GigPriceStyle.choices.filter { $0 != .needNow || form.beneficiaryUserId == nil }
+    }
+
+    /// The way that applies: the poster's choice, else quotes for licensed work and a set price for the rest.
+    static func priceStyle(for form: GigComposeFormState) -> GigPriceStyle {
+        if let chosen = form.pricing.style, priceStyles(for: form).contains(chosen) { return chosen }
+        let licensed = form.category?.isLicensedWork == true || form.taskArchetype == "pro_service_quote"
+        return licensed ? .quotes : .setPrice
     }
 
     /// Which archetype module field group applies — parsed archetype
@@ -294,5 +301,10 @@ extension GigComposeCategory {
              .paintingPro, .flooring: .proService
         case .other: nil
         }
+    }
+
+    /// Work that takes a licence, where each helper names a price first.
+    var isLicensedWork: Bool {
+        moduleGroup == .proService
     }
 }

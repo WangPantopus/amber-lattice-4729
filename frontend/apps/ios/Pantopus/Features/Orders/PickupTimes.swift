@@ -26,6 +26,8 @@ final class PickupTimes {
     /// The times an order was just refused for, by when they start. The server keeps its list for 30 seconds, so until
     /// that has surely passed these are full, or gone, whatever the list says.
     private var lost: [Date: (full: Bool, until: Date)] = [:]
+    /// The location the days are of.
+    private var place: String?
     /// The days as the server last sent them.
     private var days: [PickupDayDTO]?
     private static let lostFor: TimeInterval = 35
@@ -41,6 +43,11 @@ final class PickupTimes {
     }
 
     func read(at locationId: String?) async {
+        if locationId != place {
+            // Another location's times, and what was refused there, are its own.
+            place = locationId
+            lost = [:]
+        }
         do {
             let answer: PickupSlotsResponse = try await StorefrontAPI.send(
                 StorefrontEndpoints.pickupSlots(businessId: businessId, locationId: locationId), api: api
@@ -100,6 +107,9 @@ struct PickupTimeSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 560
+
     var body: some View {
         NavigationStack {
             content
@@ -113,10 +123,11 @@ struct PickupTimeSheet: View {
                     }
                 }
         }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .task { await onRead() }
         .accessibilityIdentifier("pickupTime")
+        .closesOnEscape("Cancel") { dismiss() }
     }
 
     @ViewBuilder private var content: some View {
@@ -183,6 +194,7 @@ struct PickupTimeSheet: View {
                                 .frame(minHeight: 40)
                                 .background(Capsule().fill(on ? Theme.Color.businessSolid : Theme.Color.appSurface))
                                 .overlay(Capsule().stroke(on ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                                .pointerLift(cornerRadius: Radii.pill)
                                 .hitArea(vertical: 2)
                         }
                         .buttonStyle(.plain)
@@ -226,6 +238,7 @@ struct PickupTimeSheet: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(on ? Theme.Color.business : Theme.Color.appBorder, lineWidth: on ? 2 : 1)
             )
+            .pointerLift()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

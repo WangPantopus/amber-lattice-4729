@@ -2,7 +2,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
@@ -149,10 +149,19 @@ export default function GigsBrowsePage() {
   }, []);
 
   // ── Filter & Sort State (server-side) ──
-  const [filters, setFilters] = useState<FilterState>({});
+  // A saved search opens here as it was saved (services/saved/savedList.js builds the address).
+  const searchParams = useSearchParams();
+  const [filters, setFilters] = useState<FilterState>(() => {
+    const asked = (key: string) => (Number(searchParams.get(key)) > 0 ? Number(searchParams.get(key)) : undefined);
+    const kind = searchParams.get('category');
+    // The filter keeps meters; a saved search is in miles.
+    const within = asked('within');
+    const from: FilterState = { minPrice: asked('min_price'), maxPrice: asked('max_price'), max_distance: within && Math.round(within * METERS_PER_MILE), categories: kind ? [kind] : undefined };
+    return Object.fromEntries(Object.entries(from).filter(([, value]) => value !== undefined)) as FilterState;
+  });
   const [sortOption, setSortOption] = useState<string>('newest');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') ?? '');
+  const [debouncedSearch, setDebouncedSearch] = useState(searchQuery);
 
   // ── Force flat list mode (set when browse feed errors or user clicks "See all") ──
   const [forceFlatList, setForceFlatList] = useState(false);
@@ -283,8 +292,11 @@ export default function GigsBrowsePage() {
   }, [searchQuery]);
 
   // ── Fetch gigs (server-side filter + sort) — only when in flat list mode ──
+  // Answers whether it was still the newest read: a slower one for earlier words never replaces it.
+  const newestFetch = useRef(0);
   const fetchGigs = useCallback(
-    async (pageNum = 1, append = false) => {
+    async (pageNum = 1, append = false): Promise<boolean> => {
+      const mine = ++newestFetch.current;
       try {
         setFetchError(null);
         setAppendFailed(false);
@@ -301,6 +313,7 @@ export default function GigsBrowsePage() {
         );
 
         const result = await api.gigs.getGigs(apiParams);
+        if (mine !== newestFetch.current) return false;
         const resultData = result as Record<string, any>;
         const raw = (resultData?.gigs ?? resultData?.data ?? []) as GigListItem[];
         const items = Array.isArray(raw) ? raw : [];
@@ -314,11 +327,14 @@ export default function GigsBrowsePage() {
         setHasMore(items.length >= PAGE_SIZE);
         setPage(pageNum);
       } catch (err) {
+        if (mine !== newestFetch.current) return false;
         console.warn('Failed to fetch gigs:', err);
+        if (!append) setGigs([]);
         // A failed page 1 replaces the list with the error; a failed "load more" keeps the list and shows the banner.
         setFetchError(append ? "Couldn't load more tasks." : 'Failed to load tasks. Please try again.');
         setAppendFailed(append);
       }
+      return true;
     },
     [filters, debouncedSearch, sortOption, userLat, userLng, radiusMiles]
   );
@@ -328,7 +344,7 @@ export default function GigsBrowsePage() {
     if (showSectionFeed) return;
     setLoading(true);
     resetNewGigCount();
-    fetchGigs(1, false).finally(() => setLoading(false));
+    void fetchGigs(1, false).then((newest) => { if (newest) setLoading(false); });
   }, [fetchGigs, showSectionFeed, resetNewGigCount]);
 
   // Load more
@@ -343,8 +359,7 @@ export default function GigsBrowsePage() {
   const onRefresh = useCallback(async () => {
     setLoading(true);
     resetNewGigCount();
-    await fetchGigs(1, false);
-    setLoading(false);
+    if (await fetchGigs(1, false)) setLoading(false);
   }, [fetchGigs, resetNewGigCount]);
 
   // Banner tap → refresh feed (both flat list and section modes)
@@ -510,7 +525,7 @@ export default function GigsBrowsePage() {
           </button>
           <span className="text-app-text-muted">·</span>
           <button
-            onClick={() => router.push('/app/gigs/saved')}
+            onClick={() => router.push('/app/saved?category=tasks')}
             className="font-semibold text-primary-600 transition hover:text-primary-700 dark:text-primary-300 dark:hover:text-primary-200"
           >
             Saved tasks
@@ -527,7 +542,7 @@ export default function GigsBrowsePage() {
         {headerBar}
         <div className="relative h-[calc(100vh-120px)] w-full overflow-hidden">
           <GigsMap
-            searchQuery={searchQuery}
+            searchQuery={debouncedSearch}
             selectedCategory={filterStateToCategory(filters)}
             priceFilter={filterStateToPriceFilter(filters)}
             sortOption={sortOption as SortKey}

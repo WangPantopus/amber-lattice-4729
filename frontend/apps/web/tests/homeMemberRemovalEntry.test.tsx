@@ -14,7 +14,7 @@ jest.mock('../src/hooks/useHomeAccess', () => ({ useHomeAccess: () => ({ loading
 jest.mock('@pantopus/api', () => ({ authSessionMarker: () => 'session', getApiBaseUrl: jest.fn(() => 'http://127.0.0.1:18080'), getAuthToken: jest.fn(() => 'synthetic'),
   AUTH_SESSION_CHANGE_KEY: 'session-marker', onTokenChange: jest.fn(() => () => {}),
   homeIam: { getHomeMembers: jest.fn(), getMyHomeAccess: jest.fn(), getAuditLog: jest.fn(), removeMember: jest.fn() },
-  homeOwnership: { getRemovalVotes: jest.fn(), getCurrentPostcardStatus: jest.fn(async () => ({ can_request: false })) }, getHouseholdAccessRequests: jest.fn(), post: jest.fn() }));
+  homeOwnership: { getRemovalVotes: jest.fn(), getMovedOutReports: jest.fn(async () => ({ about_you: null, reported: [], can_report: [] })), getCurrentPostcardStatus: jest.fn(async () => ({ can_request: false })) }, getHouseholdAccessRequests: jest.fn(), post: jest.fn() }));
 const home = '10000000-0000-4000-8000-000000000001';
 const target = '10000000-0000-4000-8000-000000000002';
 const row = (role: string, id = target, username = 'fixture_member') => ({ id: '10000000-0000-4000-8000-000000000003',

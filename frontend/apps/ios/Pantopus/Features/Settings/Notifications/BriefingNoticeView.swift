@@ -16,13 +16,24 @@ struct BriefingNoticeView: View {
     /// False while something else is asking (RootTabView: the "Keep this
     /// address handy" step, a plan or post opened by a link): the notice waits.
     var mayShow = true
+    /// The tab on screen: Place to Today is an arrival too, with nothing else changed.
+    var tab: RootTab?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The first minutes in the app are the person's own: on the first open a
+    /// notice waits three minutes, and then for the next arrival on Place or
+    /// Today. That open still asks, since this is where notifications are
+    /// allowed. Android: `RootTabScreen`'s `pastFirstMinutes`.
+    @State private var pastFirstMinutes = false
     @State private var model = NotificationSettingsViewModel()
     /// This phone hasn't answered the notification question yet.
     @State private var needsPermission = false
     /// The briefing notice showed during this launch: Suggestions waits for the next one.
     @MainActor private static var briefingShownThisLaunch = false
+    /// When this account first came here on this phone, with the simpler Today.
+    private static let firstVisitKey = "pantopus.briefingNotice.firstVisit."
+    /// Set during this launch: this is the first visit.
+    @MainActor private static var firstVisitThisLaunch = false
     /// "Continue" asked this phone the notification question.
     private static let askedHereKey = "pantopus.briefingNotice.askedForNotifications"
     private var scope: HomeClaimSessionScope {
@@ -48,15 +59,20 @@ struct BriefingNoticeView: View {
             .task { await load() }
             // No guidance card while this sheet is deciding or up (GUIDE spec §2).
             .onChange(of: notice == nil) { _, _ in noteGuidanceWait() }
-            .onChange(of: mayShow) { _, _ in noteGuidanceWait() }
+            .onChange(of: mayShow, initial: true) { _, _ in noteFirstMinutes() }
+            .onChange(of: tab) { _, _ in noteFirstMinutes() }
+            .onChange(of: GuidanceCenter.shared.open.isFirst) { _, _ in noteFirstMinutes() }
             .onDisappear { GuidanceCenter.shared.briefingNoticeBusy = false }
-            .sheet(item: Binding(get: { mayShow ? notice : nil }, set: { notice = $0 })) { shown in
+            .sheet(item: Binding(get: { mayShow && pastFirstMinutes ? notice : nil }, set: { notice = $0 })) { shown in
                 if shown.kind == .suggestions {
                     suggestionsNotice
                 } else if managing {
                     NavigationStack {
                         NotificationSettingsView { notice = nil }
                     }
+                    .dismissesOnEscape()
+                    // The whole settings page: page-sized on an iPad, not the notice's card.
+                    .presentationSizingPageOnIPad()
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -88,6 +104,7 @@ struct BriefingNoticeView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .foregroundStyle(Theme.Color.appText)
+                    .closesOnEscape("Got it", enabled: !saving && !needsPermission) { notice = nil }
                     .presentationDetentsFittingContentOnIPad(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
                     .interactiveDismissDisabled(saving || needsPermission)
                     .accessibilityIdentifier("briefingDefaultsNotice")
@@ -123,6 +140,7 @@ struct BriefingNoticeView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .foregroundStyle(Theme.Color.appText)
+        .closesOnEscape("Not now", enabled: !saving) { Task { await answerSuggestions(false) } }
         .presentationDetentsFittingContentOnIPad(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         // One tap answers it; closing it without one would only bring it back.
         .interactiveDismissDisabled()
@@ -144,7 +162,13 @@ struct BriefingNoticeView: View {
     }
 
     private func noteGuidanceWait() {
-        GuidanceCenter.shared.briefingNoticeBusy = notice != nil && mayShow
+        GuidanceCenter.shared.briefingNoticeBusy = notice != nil && mayShow && pastFirstMinutes
+    }
+
+    private func noteFirstMinutes() {
+        let open = GuidanceCenter.shared.open
+        if mayShow, !open.isFirst || open.firstMinutesOver { pastFirstMinutes = true }
+        noteGuidanceWait()
     }
 
     private func load() async {
@@ -160,6 +184,8 @@ struct BriefingNoticeView: View {
             try scope.requireCurrent()
             // Until "Continue" has asked this phone, for an account that saw the notice elsewhere.
             let askHere = needsPermission && !UserDefaults.standard.bool(forKey: Self.askedHereKey)
+            guard await mayOpenByItself() else { return }
+            try scope.requireCurrent()
             if prefs.dailyBriefingPromptedAt == nil || askHere {
                 Self.briefingShownThisLaunch = true
                 notice = Notice(kind: .briefing, preferences: prefs)
@@ -167,6 +193,25 @@ struct BriefingNoticeView: View {
                 notice = Notice(kind: .suggestions, preferences: prefs)
             }
         } catch { /* Try again on the next app entry; never block sign-in. */ }
+    }
+
+    /// With the simpler Today nothing lies over its first question: both notices wait for the second visit, and then for
+    /// a moment without another question open. With its switch off they come as they did.
+    @MainActor
+    private func mayOpenByItself() async -> Bool {
+        await TakenCareOfFlags.shared.askedOnce()
+        guard TakenCareOfFlags.shared.isOn else { return true }
+        let key = Self.firstVisitKey + (PlansStoreReads.viewerId ?? "")
+        if UserDefaults.standard.object(forKey: key) == nil {
+            UserDefaults.standard.set(Date(), forKey: key)
+            Self.firstVisitThisLaunch = true
+        }
+        guard !Self.firstVisitThisLaunch else { return false }
+        while AppWindow.isCovered {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return false }
+        }
+        return true
     }
 
     /// The phone's notification question, with the reason on screen.

@@ -111,6 +111,7 @@ import app.pantopus.android.ui.components.NavigationMenuButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.RefreshFailedLine
 import app.pantopus.android.ui.components.RefreshNotice
+import app.pantopus.android.ui.components.RefundNote
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.StatusChip
 import app.pantopus.android.ui.components.VerifiedBadge
@@ -1321,6 +1322,7 @@ internal fun RowView(
                 rowTitle = row.accessibleName(),
             )
         }
+        row.statement?.let { RefundNote(it) }
         if (row.note != null) {
             NoteBlock(row.note)
         }
@@ -1761,10 +1763,15 @@ private fun ThumbnailView(leading: RowLeading.Thumbnail) {
             size = (size.value * 0.42f).dp,
             tint = PantopusColors.appTextInverse,
         )
-        // Remote photo overlay deferred to feature PRs that wire Coil
-        // through the design tokens; this fallback renders the icon-on-
-        // gradient placeholder which the design accepts when no photo
-        // is available.
+        // The photo covers the icon once it is here; the icon stays for one that can't be read.
+        if (image is ThumbnailImage.Remote) {
+            AsyncImage(
+                model = image.url,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 

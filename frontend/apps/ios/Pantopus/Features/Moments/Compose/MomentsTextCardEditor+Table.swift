@@ -42,6 +42,7 @@ extension MomentsTextCardEditor {
                     Icon(.x, size: 22, strokeWidth: 2.2, color: .white)
                         .frame(width: 44, height: 44)
                         .background(Circle().fill(Color.white.opacity(0.12)))
+                        .pointerHighlight(cornerRadius: Radii.pill)
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -63,7 +64,8 @@ extension MomentsTextCardEditor {
                 if !focused {
                     MomentsModeTabs(model: model)
                         .frame(width: duo.size.width)
-                        .offset(y: fold.maxY + 372.5)
+                        // As on the camera: with Moment | Post under them, both end where the tabs alone do.
+                        .offset(y: fold.maxY + (postUnderTabs ? 326 : 372.5))
                 }
             }
         }

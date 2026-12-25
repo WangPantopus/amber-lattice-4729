@@ -445,37 +445,6 @@ export async function getAdEarnings(): Promise<{
 }
 
 /**
- * Search mail
- */
-export async function searchMail(query: string, filters?: {
-  type?: Mail['type'];
-  viewed?: boolean;
-  archived?: boolean;
-  starred?: boolean;
-  limit?: number;
-  offset?: number;
-}): Promise<{ 
-  mail: Mail[];
-  total: number;
-}> {
-  return getMailbox({
-    ...filters,
-  }).then((result) => {
-    const normalizedQuery = query.trim().toLowerCase();
-    const filtered = normalizedQuery
-      ? result.mail.filter((item) => {
-          const subject = (item.subject || '').toLowerCase();
-          const sender = (item.sender_business_name || item.sender_address || '').toLowerCase();
-          const content = (item.content || '').toLowerCase();
-          return subject.includes(normalizedQuery) || sender.includes(normalizedQuery) || content.includes(normalizedQuery);
-        })
-      : result.mail;
-
-    return { mail: filtered, total: filtered.length };
-  });
-}
-
-/**
  * Archive mail
  */
 export async function archiveMail(mailId: string): Promise<ApiResponse> {

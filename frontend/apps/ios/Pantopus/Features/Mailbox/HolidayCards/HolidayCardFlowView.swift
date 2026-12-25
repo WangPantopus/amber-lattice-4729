@@ -28,12 +28,14 @@ struct HolidayCardFlowView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    /// The flow's own width: on an iPad window at least `WideLayout.minimumScreenWidth` wide, the window's (or the Mail
-    /// pane's) whole width (`wideColumnsScreen()`).
+    /// The flow's own width: on a big screen at least `WideLayout.minimumScreenWidth` wide, the window's (or the Mail
+    /// pane's) whole width (`mailCardGridWidens()`).
     @State private var width: CGFloat = 0
     /// The flow's own height without the keyboard, for how large the cards on an iPad's desk can be: the tallest seen
     /// at this width, so the cards don't shrink while the keyboard is up (a turn or a resize measures it again).
     @State private var height: CGFloat = 0
+    /// The open Duo's fold where it runs down the flow (held sideways), in the flow's own coordinates.
+    @State private var fold: PlaceHinge?
     /// The page's scroller, for keeping the caret above the keyboard on an iPad's desk.
     @State private var scroller: ScrollViewProxy?
     /// Where the desk last scrolled the caret to, as a share of the back's height.
@@ -45,6 +47,11 @@ struct HolidayCardFlowView: View {
     /// Cards cost digital stamps for this person.
     private var postageOn: Bool {
         viewModel.cards?.postageEnabled == true
+    }
+
+    /// The stamps left stand over the steps while a card may need one.
+    private var showsStamps: Bool {
+        postageOn && !viewModel.hidesStamps
     }
 
     /// The moments the stamps can have moved: each step, a card or list sent, a card taken back.
@@ -92,25 +99,17 @@ struct HolidayCardFlowView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.s3) {
                         content
-                        if viewModel.step == .sent, viewModel.sent != nil || viewModel.listResults != nil {
-                            if postageOn {
-                                HolidayCardPaperButton(title: "Send another card", fullWidth: true) { viewModel.startOver() }
-                                    .accessibilityIdentifier("sendAnotherCard")
-                            }
-                            // The fastest second card (experience plan Part 6).
-                            if viewModel.canSendAnother, viewModel.design != nil {
-                                HolidayCardPaperButton(title: "Send this card to someone else", fullWidth: true) {
-                                    viewModel.sendThisCardAgain()
-                                }
-                                .accessibilityIdentifier("sendThisCardAgain")
-                            }
+                        // In two columns the sent screen puts them beside the card, under its own buttons.
+                        if padRoom != .twoColumns, let another = sendAnother {
+                            another
                         }
                     }
                     .frame(maxWidth: column.width)
                     .padding(.horizontal, column.margin)
                     .padding(.top, Spacing.s3)
                     .padding(.bottom, Spacing.s8)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: pageBesideFold ?? .infinity)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .id(Self.top)
                 }
                 .scrollDismissesKeyboard(.interactively)
@@ -136,12 +135,13 @@ struct HolidayCardFlowView: View {
         }
         // At the table its words are light ink on the cloth; the cream fields, rows and cards keep their dark ink.
         .environment(\.colorScheme, desk)
-        // An iPad window wide enough: Pick a card is a page across it (its shelves, grid and collection pages).
+        // A big screen wide enough: Pick a card is a page across it (its shelves, grid and collection pages).
         .environment(\.holidayCardWidePage, padRoom == .page)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
             height = size.width == width ? max(height, size.height) : size.height
             width = size.width
         }
+        .readsPlaceHinge($fold)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             caretShown = nil
         }
@@ -177,10 +177,10 @@ struct HolidayCardFlowView: View {
                 store: viewModel.stamps,
                 short: viewModel.stampShort,
                 forMedia: viewModel.stampsForMedia,
+                mediaLine: viewModel.linkMediaLine ?? HolidayCardMediaRow.needsStampLine,
+                linkFree: viewModel.cards?.linkFree == true,
                 season: StampSeasonWords(viewModel.cards)
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
         }
         // Stamps bought (or spent elsewhere): whether a photo and greeting can go, read again without leaving the step.
         .onChange(of: viewModel.stamps.balance?.paidRemaining) { old, _ in
@@ -196,16 +196,15 @@ struct HolidayCardFlowView: View {
             set: { if !$0, viewModel.asksTown { viewModel.townCancelled() } }
         )) {
             CardTravelTownSheet(onChosen: viewModel.townChosen, onCancel: viewModel.townCancelled)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
         // Seal it by hand: the table over the flow, from Look it over until Done.
         .modifier(CardTableSendCover(viewModel: viewModel, onDone: done))
         // "Make a photo card" (cards-next 4.2).
         .modifier(HolidayCardPhotoStudioCover(viewModel: viewModel))
-        // On an iPad window wide enough, the reading column leaves the flow the whole width: the header runs it, and each
-        // step lays out its own column in it (`column`). Phones and the iPhone Duo keep the column.
-        .wideColumnsScreen()
+        // On a big screen wide enough, the reading column leaves the flow the whole width: the header runs it, and each
+        // step lays out its own column in it (`column`). Phones and narrower windows keep the column.
+        .mailCardGridWidens()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sendCard")
     }
@@ -230,6 +229,7 @@ struct HolidayCardFlowView: View {
                     Icon(.chevronLeft, size: 24, color: HolidayCardDesk.text(desk))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
@@ -242,7 +242,7 @@ struct HolidayCardFlowView: View {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("sendCardTitle")
                 // An iPad's desk: the stamps as a pill beside the dots, as on the web.
-                if padDesk, postageOn, !shelves {
+                if padDesk, showsStamps, !shelves {
                     StampPill(store: viewModel.stamps) { viewModel.showsStampBooks = true }
                         .padding(.trailing, heading.dots == nil ? 14 : 6)
                 }
@@ -255,11 +255,11 @@ struct HolidayCardFlowView: View {
             .padding(.top, Spacing.s2)
             // On an iPad, Back in the window's top-left corner and the dots in its top-right.
             .topBarSpansWindow()
-            if postageOn, !shelves, !padDesk {
-                if WideLayout.isPad {
+            if showsStamps, !shelves, !padDesk {
+                if WideLayout.mayBeBigScreen {
                     // Over the step's column: the first of two columns, else no wider than a phone's page.
                     let room = column
-                    StampChip(store: viewModel.stamps) { viewModel.showsStampBooks = true }
+                    StampChip(store: viewModel.stamps, linkFree: viewModel.cards?.linkFree == true) { viewModel.showsStampBooks = true }
                         .frame(maxWidth: padRoom == .twoColumns
                             ? max(0, (min(room.width, width - 2 * room.margin) - HolidayCardPad.gap) / 2)
                             : 560)
@@ -267,52 +267,73 @@ struct HolidayCardFlowView: View {
                         .padding(.horizontal, room.margin)
                         .frame(maxWidth: .infinity)
                 } else {
-                    StampChip(store: viewModel.stamps) { viewModel.showsStampBooks = true }
+                    StampChip(store: viewModel.stamps, linkFree: viewModel.cards?.linkFree == true) { viewModel.showsStampBooks = true }
                         .padding(.horizontal, Spacing.s4)
                 }
             }
         }
     }
 
-    // MARK: The room on an iPad
+    // MARK: The room on a big screen
 
-    /// How this step uses an iPad window (founder, 2026-11-23: "take advantage of the iPad screen"): Pick a card as a
-    /// page across a window at least `HolidayCardPad.pageFrom` wide, and Write on the back, Seal it for the day
-    /// and Look it over as two columns (the card beside its words) from `HolidayCardPad.twoColumnsFrom`, below the
-    /// accessibility text sizes. Everything else, phones and the iPhone Duo and narrower windows keep the phone's page.
+    /// How this step uses an iPad window (founder, 2026-11-23: "take advantage of the iPad screen") or the open iPhone Duo
+    /// (founder, 2026-12-20: "not the same as iPhone simply"): Pick a card as a page across it, Write on the back on the
+    /// desk, and the other steps in two columns (the card beside its words) where two fit, below the accessibility text
+    /// sizes. Everything else, phones and narrower windows keep the phone's page.
     private var padRoom: HolidayCardPadRoom {
+        let split = WideLayout.splits(width: width, dynamicTypeSize: dynamicTypeSize)
+        // On its way, a list on its way and Today's card: the card beside what to do next.
+        if showsSent { return split ? .twoColumns : .phone }
+        // Loading: Pick a card is what opens most often, a page.
+        if case .loading = viewModel.state { return HolidayCardPad.isPage(width: width) || openDuo ? .page : .phone }
         guard viewModel.cards?.open == true, viewModel.today == nil else { return .phone }
         switch viewModel.step {
         case .pick:
             return HolidayCardPad.isPage(width: width) || (openDuo && padDesk) ? .page : .phone
-        case .write, .seal, .look:
-            // The open Duo: Write and Look it over on the desk; Seal it stays the phone's page.
-            if openDuo {
-                guard padDesk, !dynamicTypeSize.isAccessibilitySize else { return .phone }
-                return viewModel.step == .write || lookDesk != nil ? .desk : .phone
-            }
-            guard HolidayCardPad.hasTwoColumns(width: width, typeSize: dynamicTypeSize) else { return .phone }
-            if padDesk, viewModel.step == .write || lookDesk != nil { return .desk }
-            return .twoColumns
+        case .write:
+            return hasDesk ? .desk : split ? .twoColumns : .phone
+        case .seal:
+            return split ? .twoColumns : .phone
+        case .look:
+            return lookDesk != nil ? .desk : split ? .twoColumns : .phone
         case .to:
-            // An iPad's desk: the chosen card beside the search, as Write lays its front (one shape).
-            guard padDesk, viewModel.design != nil,
-                  HolidayCardPad.hasTwoColumns(width: width, typeSize: dynamicTypeSize) else { return .phone }
-            return .desk
+            // The chosen card beside the search, as Write lays its front (one shape).
+            return split && padDesk && viewModel.design != nil ? .desk : .phone
         case .sent:
             return .phone
         }
     }
 
-    /// The step's column, as wide as it gets and its margin at each side: 560 and 16, as on a phone, unless the iPad's
+    /// A card or a list just sent, or today's card: the sent screen, not a step.
+    private var showsSent: Bool {
+        guard viewModel.cards != nil else { return false }
+        return viewModel.step == .sent ? viewModel.sent != nil || viewModel.listResults != nil : viewModel.today != nil
+    }
+
+    /// "Send another card" and "Send this card to someone else" under a card or a list just sent; nil when neither shows.
+    private var sendAnother: HolidayCardSendAnother? {
+        guard viewModel.step == .sent, viewModel.sent != nil || viewModel.listResults != nil else { return nil }
+        let another = HolidayCardSendAnother(viewModel: viewModel, postageOn: postageOn)
+        return another.isEmpty ? nil : another
+    }
+
+    /// The step's column, as wide as it gets and its margin at each side: 560 and 16, as on a phone, unless a big screen's
     /// room says more.
     private var column: (width: CGFloat, margin: CGFloat) {
         switch padRoom {
         case .phone: (width: 560, margin: Spacing.s4)
         case .page: (width: HolidayCardPad.pageWidth, margin: HolidayCardPad.margin)
-        case .twoColumns: (width: HolidayCardPad.twoColumnsWidth, margin: HolidayCardPad.twoColumnsMargin)
-        case .desk: (width: HolidayCardWriteDesk.widest, margin: HolidayCardPad.twoColumnsMargin)
+        case .twoColumns: (width: HolidayCardPad.twoColumnsWidth, margin: HolidayCardPad.twoColumnsMargin(in: width))
+        case .desk: (width: HolidayCardWriteDesk.widest, margin: HolidayCardPad.twoColumnsMargin(in: width))
         }
+    }
+
+    /// The page left of the crease while the Duo is half folded like a book, for a step that is one column there (at the
+    /// largest text sizes), which would lie across it; nil everywhere else. The bars at the bottom keep beside the crease
+    /// by themselves (`besideFold()`).
+    private var pageBesideFold: CGFloat? {
+        guard padRoom == .phone, let fold, fold.isHalfFolded, fold.minX >= PlaceColumnsSplit.minimumColumn else { return nil }
+        return fold.minX
     }
 
     /// An iPad with the round's switch on (cards on big screens, founder 2026-11-29): the flow fills the window, the
@@ -322,9 +343,16 @@ struct HolidayCardFlowView: View {
         (WideLayout.isPad || openDuo) && viewModel.improved
     }
 
+    /// The desk fits: its two sides side by side, from an iPad window or the open Duo `HolidayCardWriteDesk.from` wide,
+    /// below the accessibility text sizes. Elsewhere the card turns over.
+    private var hasDesk: Bool {
+        padDesk && !dynamicTypeSize.isAccessibilitySize && width >= HolidayCardWriteDesk.from
+    }
+
     /// The iPhone Duo open, flat or half open (an iPhone's window this wide is nothing else): with the round's switch on
     /// it gets the iPad's upright desk (cards on big screens, the Duo survey's decision, 2026-11-29): Pick a card as a
-    /// page, and Write on the back and Look it over with the front and the back side by side, the rest under them.
+    /// page, and Write on the back and Look it over with the front and the back side by side, the rest under them. Held
+    /// sideways, one side lies on each half (`HolidayCardWriteDesk.fold`).
     private var openDuo: Bool {
         !WideLayout.isPad && width >= HolidayCardPad.openDuoFrom
     }
@@ -352,34 +380,40 @@ struct HolidayCardFlowView: View {
         }
     }
 
-    /// Write on the back's sides and controls on an iPad's desk; nil where the card turns over as before.
+    /// Write on the back's sides and controls on the desk; nil where the card turns over as before.
     private var writeDesk: HolidayCardWriteDesk? {
         guard padRoom == .desk, viewModel.step == .write else { return nil }
-        return HolidayCardWriteDesk(content: deskContent, height: height)
+        return sidesDesk()
     }
 
-    /// Who it's for on an iPad's desk: the chosen card the size Write gives its front.
+    /// Who it's for on the desk: the chosen card the size Write gives its front.
     private var toDesk: HolidayCardWriteDesk? {
         guard padRoom == .desk, viewModel.step == .to else { return nil }
-        return HolidayCardWriteDesk(content: deskContent, height: height)
+        return sidesDesk()
     }
 
-    /// Look it over on an iPad's desk held sideways, for one person on Pantopus (an email, a link and a list keep their
-    /// two columns): the front and the back where Write had them, the rest beside. Its pinned "Seal and send" takes room
-    /// under the sides.
+    /// Look it over on the desk, for one person on Pantopus (an email, a link and a list keep their two columns): the
+    /// front and the back where Write had them, the rest beside, or under them on the open Duo and in a window too narrow
+    /// for two columns. An iPad held upright keeps its two columns. Its pinned "Seal and send" takes room under the sides.
     private var lookDesk: HolidayCardWriteDesk? {
-        guard padDesk, viewModel.step == .look, let recipient = viewModel.recipient, recipient.entries == nil,
+        guard hasDesk, viewModel.step == .look, let recipient = viewModel.recipient, recipient.entries == nil,
               !recipient.isEmail else { return nil }
-        // The open Duo stacks the rest under the sides; an upright iPad keeps its two columns.
-        if openDuo { return dynamicTypeSize.isAccessibilitySize ? nil : HolidayCardWriteDesk(content: deskContent, height: height) }
-        guard HolidayCardPad.hasTwoColumns(width: width, typeSize: dynamicTypeSize) else { return nil }
-        let desk = HolidayCardWriteDesk(content: deskContent, height: height, reserve: HolidayCardWriteDesk.lookFooter)
-        return desk.controlsBeside ? desk : nil
+        let desk = sidesDesk(reserve: HolidayCardWriteDesk.lookFooter)
+        let keepsColumns = !openDuo && WideLayout.splits(width: width, dynamicTypeSize: dynamicTypeSize)
+        return desk.controlsBeside || !keepsColumns ? desk : nil
     }
 
-    /// The desk's content width: the window less its margins, up to the widest.
-    private var deskContent: CGFloat {
-        min(HolidayCardWriteDesk.widest, width - 2 * HolidayCardPad.twoColumnsMargin)
+    /// The desk in this window, its fold between the sides on the open Duo held sideways.
+    private func sidesDesk(reserve: CGFloat = 0) -> HolidayCardWriteDesk {
+        // The window less its margins, up to the widest.
+        let content = min(HolidayCardWriteDesk.widest, width - 2 * HolidayCardPad.twoColumnsMargin(in: width))
+        let inset = (width - content) / 2
+        return HolidayCardWriteDesk(
+            content: content,
+            height: height,
+            reserve: reserve,
+            fold: fold.map { PlaceHinge(minX: $0.minX - inset, maxX: $0.maxX - inset, isHalfFolded: $0.isHalfFolded) }
+        )
     }
 
     /// Who the card is for while Look it over shows (its footer pins under it).
@@ -422,7 +456,19 @@ struct HolidayCardFlowView: View {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 Shimmer(height: 48, cornerRadius: Radii.lg)
                 Shimmer(width: 220, height: 14)
-                Shimmer(height: 180, cornerRadius: Radii.lg)
+                if padRoom == .page {
+                    // A row of cards and the next, as many across as the page's.
+                    let across = HolidayCardShelfSizes.padAcross(
+                        column: min(width - 2 * HolidayCardPad.margin, HolidayCardPad.pageWidth)
+                    )
+                    HolidayCardPickGrid {
+                        ForEach(0..<(2 * across), id: \.self) { _ in
+                            Shimmer(height: 220, cornerRadius: Radii.sm)
+                        }
+                    }
+                } else {
+                    Shimmer(height: 180, cornerRadius: Radii.lg)
+                }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Loading the Christmas cards")
@@ -444,7 +490,8 @@ struct HolidayCardFlowView: View {
                 results: results,
                 cards: cards,
                 onDone: done,
-                onSeeInSent: onSeeInSent.map { open in { open(nil) } }
+                onSeeInSent: onSeeInSent.map { open in { open(nil) } },
+                sendAnother: padRoom == .twoColumns ? sendAnother : nil
             )
         } else if viewModel.step == .sent, let sent = viewModel.sent {
             HolidayCardSentView(
@@ -453,7 +500,8 @@ struct HolidayCardFlowView: View {
                 cards: cards,
                 title: sent.byLink ? "Your card" : "On its way",
                 onDone: done,
-                onSeeInSent: onSeeInSent.map { open in { open(sent.id) } }
+                onSeeInSent: onSeeInSent.map { open in { open(sent.id) } },
+                sendAnother: padRoom == .twoColumns ? sendAnother : nil
             )
         } else if let today = viewModel.today {
             HolidayCardSentView(viewModel: viewModel, card: today, cards: cards, title: "Today’s card", onDone: onClose)
@@ -477,7 +525,7 @@ struct HolidayCardFlowView: View {
                         .accessibilityIdentifier("sendCardTookBack")
                 }
                 if viewModel.step != .to, let recipient = viewModel.recipient {
-                    if shelves, postageOn {
+                    if shelves, showsStamps {
                         // The card shelves: the stamps left as a chip at the line's end, where the box was.
                         HStack(spacing: Spacing.s2) {
                             toLine(recipient)
@@ -514,7 +562,7 @@ struct HolidayCardFlowView: View {
             if let design = viewModel.design, viewModel.recipient?.entries != nil, let look = viewModel.listPreview {
                 HolidayCardListLookStep(viewModel: viewModel, cards: cards, design: design, look: look)
             } else if let design = viewModel.design, let recipient = viewModel.recipient, let preview = viewModel.preview {
-                if WideLayout.isPad || lookDesk != nil {
+                if WideLayout.mayBeBigScreen {
                     // The end goes at the foot of the step's second column when it has two (the stack's gap above it).
                     HolidayCardLookStep(
                         viewModel: viewModel,
@@ -626,6 +674,37 @@ private struct ShelfBarMotion: ViewModifier {
 
 // MARK: - The card flow on an iPad
 
+/// "Send another card" (with digital stamps) and "Send this card to someone else" (the fastest second card, experience
+/// plan Part 6), once a card or a list is on its way.
+struct HolidayCardSendAnother: View {
+    let viewModel: HolidayCardFlowViewModel
+    let postageOn: Bool
+
+    private var sendsThisAgain: Bool {
+        viewModel.canSendAnother && viewModel.design != nil
+    }
+
+    /// Neither button shows.
+    var isEmpty: Bool {
+        !postageOn && !sendsThisAgain
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            if postageOn {
+                HolidayCardPaperButton(title: "Send another card", fullWidth: true) { viewModel.startOver() }
+                    .accessibilityIdentifier("sendAnotherCard")
+            }
+            if sendsThisAgain {
+                HolidayCardPaperButton(title: "Send this card to someone else", fullWidth: true) {
+                    viewModel.sendThisCardAgain()
+                }
+                .accessibilityIdentifier("sendThisCardAgain")
+            }
+        }
+    }
+}
+
 /// How a step of the card flow uses the room it has (`HolidayCardFlowView.padRoom`).
 enum HolidayCardPadRoom {
     /// The phone's page: one column, 560 wide at most.
@@ -634,15 +713,19 @@ enum HolidayCardPadRoom {
     case page
     /// The card in one column and its words and buttons in the other.
     case twoColumns
-    /// Write on the back on an iPad's desk: the front and the back side by side, the controls beside or under them.
+    /// Write on the back on the desk: the front and the back side by side, the controls beside or under them.
     case desk
 }
 
-/// Write on the back on an iPad's desk (cards on big screens, founder 2026-11-29, in the web's shape): the front and
-/// the back side by side, each up to 470 pt wide, so the note is written while the picture shows. The controls go in a
-/// third column beside them in a window at least `besideFrom` wide (iPads held sideways), with the sides sized to the
-/// window's height so "Seal it" is on screen; under them in a narrower one (an iPad held upright), as the web at 1024.
+/// Write on the back on an iPad's or the open Duo's desk (cards on big screens, founder 2026-11-29, in the web's shape):
+/// the front and the back side by side, each up to 470 pt wide, so the note is written while the picture shows. The
+/// controls go in a third column beside them in a window at least `besideFrom` wide (iPads held sideways), with the sides
+/// sized to the window's height so "Seal it" is on screen; under them in a narrower one (an iPad held upright), as the web
+/// at 1024. On the open Duo held sideways each side lies on its own half (`fold`). `HolidayCardDeskLayout` places them.
 struct HolidayCardWriteDesk: Equatable {
+    /// The narrowest window with a desk: an upright iPad mini, half an iPad, the open Duo held upright. Each side is
+    /// about 290 pt wide or wider there.
+    static let from: CGFloat = 640
     /// The widest the desk's content gets.
     static let widest: CGFloat = 1400
     static let largest: CGFloat = 470
@@ -655,11 +738,36 @@ struct HolidayCardWriteDesk: Equatable {
     /// Look it over's label over the sides and its "Seal and send" pinned under the page.
     static let lookFooter: CGFloat = 150
 
+    /// The desk's own width: the window less its margins.
+    let content: CGFloat
     let cardWidth: CGFloat
     let controlsBeside: Bool
+    /// The open Duo's fold where it runs down between the sides, in the desk's coordinates; nil on one page.
+    let fold: PlaceHinge?
+
+    /// Between the two sides: the fold, else a gap.
+    var between: CGFloat {
+        fold.map { $0.maxX - $0.minX } ?? Self.gap
+    }
+
+    /// The room before the front in a desk `width` wide, the same in every step so the card stays where it is: up to the
+    /// fold on the two halves of the Duo; elsewhere the sides, and the controls beside them, are centered.
+    func beforeFront(in width: CGFloat) -> CGFloat {
+        if let fold { return fold.minX - cardWidth }
+        let across = 2 * cardWidth + Self.gap + (controlsBeside ? Self.gap + Self.controlsWidth : 0)
+        return max(0, (width - across) / 2)
+    }
 
     /// `reserve`: more of the height taken around the sides (Look it over's label and pinned footer).
-    init(content: CGFloat, height: CGFloat, reserve: CGFloat = 0) {
+    init(content: CGFloat, height: CGFloat, reserve: CGFloat = 0, fold: PlaceHinge? = nil) {
+        self.content = content
+        if let fold, min(fold.minX, content - fold.maxX) >= PlaceColumnsSplit.minimumColumn {
+            self.fold = fold
+            controlsBeside = false
+            cardWidth = min(Self.largest, fold.minX, content - fold.maxX).rounded(.down)
+            return
+        }
+        self.fold = nil
         controlsBeside = content >= Self.besideFrom
         let byWidth = controlsBeside ? (content - Self.controlsWidth - 2 * Self.gap) / 2 : (content - Self.gap) / 2
         let byHeight = controlsBeside && height > 0 ? (height - Self.chrome - reserve) / 1.2 : .infinity
@@ -668,7 +776,7 @@ struct HolidayCardWriteDesk: Equatable {
 }
 
 /// The card flow's measures on an iPad (founder, 2026-11-23: "take advantage of the iPad screen", and of Pick a card,
-/// "the cards are messy in the screen"). Phones and the iPhone Duo never use them.
+/// "the cards are messy in the screen") and on the open iPhone Duo. Phones never use them.
 enum HolidayCardPad {
     /// Pick a card is a page from this width: an upright iPad mini, an iPad beside another app, the Mail tab's pane.
     static let pageFrom: CGFloat = 640
@@ -683,25 +791,41 @@ enum HolidayCardPad {
     static let frameAspect: CGFloat = 960.0 / 1022.0
     /// An iPhone's window from this wide is the Duo open (`HolidayCardFlowView.openDuo`).
     static let openDuoFrom: CGFloat = 600
-    /// Two columns from this width: each about 440 or wider, so the card stays large beside its words; the Mail tab's
-    /// pane beside the Mailbox on a 13-inch iPad held sideways (956) has them.
-    static let twoColumnsFrom: CGFloat = 900
+    /// The widest the two columns get together.
     static let twoColumnsWidth: CGFloat = 1040
-    static let twoColumnsMargin = Spacing.s6
+
+    /// The margin at each side of the desk and of the two columns: a phone's in a window so narrow that the columns need
+    /// the room.
+    static func twoColumnsMargin(in width: CGFloat) -> CGFloat {
+        width < 780 ? Spacing.s4 : Spacing.s6
+    }
 
     /// The page's margin at each side: twice the gap between cards, so the next card in a row peeks past the margin
     /// by a gap's width.
     static let margin = Spacing.s10
 
+    /// `across` cards side by side on the page, in the same frame each.
+    static func columns(_ across: Int) -> [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: gap, alignment: .top), count: across)
+    }
+
+    /// A collection's grid in a column `width` wide. On the open Duo held sideways two cards lie on each side of its fold
+    /// (`fold`, in the column's coordinates), all as wide as the narrower side lets them be, so the page starts `inset`
+    /// further in and lies even about the fold. Everywhere else as many across as a shelf shows.
+    static func grid(in width: CGFloat, fold: PlaceHinge?) -> (inset: CGFloat, columns: [GridItem]) {
+        guard let fold else { return (0, columns(HolidayCardShelfSizes.padAcross(column: width))) }
+        let side = min(fold.minX, width - fold.maxX)
+        let card = ((side - gap) / 2).rounded(.down)
+        guard card >= 150 else { return (0, columns(HolidayCardShelfSizes.padAcross(column: width))) }
+        return (fold.minX - 2 * card - gap, [gap, fold.maxX - fold.minX, gap, gap].map { after in
+            GridItem(.fixed(card), spacing: after, alignment: .top)
+        })
+    }
+
     /// Pick a card is a page across the window: an iPad window from `pageFrom` wide, at every text size (its rows stay
     /// rows; the phone's page there would leave the rows running off from a narrow column in the middle of the window).
     @MainActor static func isPage(width: CGFloat) -> Bool {
         WideLayout.isPad && width >= pageFrom
-    }
-
-    /// Write on the back, Seal it for the day and Look it over take two columns.
-    @MainActor static func hasTwoColumns(width: CGFloat, typeSize: DynamicTypeSize) -> Bool {
-        WideLayout.isPad && !typeSize.isAccessibilitySize && width >= twoColumnsFrom
     }
 }
 
@@ -710,8 +834,8 @@ private struct HolidayCardWidePageKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Pick a card is a page across an iPad window (`HolidayCardPadRoom.page`): its rows and grids draw every card in
-    /// the same frame, as many across as fit, from the page's margins.
+    /// Pick a card is a page across an iPad window or the open Duo (`HolidayCardPadRoom.page`): its rows and grids draw
+    /// every card in the same frame, as many across as fit, from the page's margins.
     var holidayCardWidePage: Bool {
         get { self[HolidayCardWidePageKey.self] }
         set { self[HolidayCardWidePageKey.self] = newValue }

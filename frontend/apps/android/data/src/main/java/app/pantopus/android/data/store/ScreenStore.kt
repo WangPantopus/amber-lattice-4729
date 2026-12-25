@@ -240,6 +240,15 @@ class ScreenStore
             return (copy.data as T).takeIf { kept }
         }
 
+        /**
+         * [readAhead] while the app runs, for the signed-in account: the saved copy a screen is about to open on (a Home
+         * switched to) is read and decoded off the caller's thread. Returns once it is ready, or at once without one.
+         */
+        suspend fun <T : Any> prepare(key: StoreKey<T>) {
+            val account = accountId() ?: return
+            withContext(Dispatchers.IO) { readAhead(key, account) }
+        }
+
         class ChatMediaAccess internal constructor(
             val read: () -> SavedCopies.MediaCopy?,
             val write: (SavedCopies.MediaCopy) -> Unit,

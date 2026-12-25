@@ -41,6 +41,7 @@ import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.RefreshFailedLine
 import app.pantopus.android.ui.components.RefreshNotice
 import app.pantopus.android.ui.screens.place.FullWidthShimmer
+import app.pantopus.android.ui.screens.place.components.placeColumn
 import app.pantopus.android.ui.screens.place.detail.PlaceDetailCard
 import app.pantopus.android.ui.screens.place.detail.PlaceDetailHeader
 import app.pantopus.android.ui.screens.place.detail.PlaceDetailSectionLabel
@@ -155,13 +156,19 @@ fun PlacePulseScreen(
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = viewModel::refresh, modifier = Modifier.weight(1f)) {
             when (val current = state) {
                 PlacePulseUiState.Loading ->
-                    Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(
+                        modifier = Modifier.placeColumn().padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         Spacer(modifier = Modifier.height(26.dp))
                         repeat(3) { FullWidthShimmer(height = 84.dp, cornerRadius = 16.dp) }
                     }
                 is PlacePulseUiState.Error -> ErrorState(message = current.message, onRetry = viewModel::refresh)
                 is PlacePulseUiState.Loaded ->
-                    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                    Column(
+                        modifier =
+                            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).placeColumn().padding(horizontal = 16.dp),
+                    ) {
                         refreshNotice?.let { RefreshFailedLine(it) }
                         if (current.pulse.signals.isEmpty()) {
                             AllClear(current.pulse)

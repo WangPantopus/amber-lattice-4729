@@ -28,6 +28,8 @@ struct GigOwnerBidsPanel: View {
     /// Poster pulls back the counter they sent (`/counter/withdraw`).
     /// Mirrors RN's "Withdraw Counter" (`OffersPanel.tsx:475`).
     var onWithdrawCounter: @MainActor (GigBidDTO) -> Void = { _ in }
+    /// What Reject and Withdraw counter ask first, drawn behind them.
+    var bidDialogs: (@MainActor (GigBidDTO) -> AnyView)?
     var onCancelPayment: @MainActor (GigBidDTO) -> Void = { _ in }
     /// Server ranking per bid id, present only when the list came from
     /// `GET /api/v2/gigs/:gigId/offers`. Empty on the `/bids` fallback,
@@ -36,52 +38,63 @@ struct GigOwnerBidsPanel: View {
     var readError: String?
     var onRetry: @MainActor () -> Void = {}
     var isRefreshing = false
+    /// On a set price the rows are offers to pick from or pass on, in the server's order.
+    var style: GigPriceStyle = .openBids
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            Text("Bids (\(bids.count))")
+            Text(style.hasPostersPrice ? "Offers (\(listedBids.count))" : "Bids (\(bids.count))")
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
+            if let pickByNote {
+                Text(pickByNote)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .accessibilityIdentifier("gigDetail.offers.pickBy")
+            }
             if let readError {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     Text(readError)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                     if !bids.isEmpty {
-                        Text("Showing the last loaded bids.")
+                        Text(isSetPrice ? "Showing the last loaded offers." : "Showing the last loaded bids.")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.Color.appTextSecondary)
                     }
-                    Button(isRefreshing ? "Retrying…" : "Retry", action: onRetry)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.Color.primaryInk)
-                        .disabled(isRefreshing)
-                        .accessibilityIdentifier("gigDetail.bids.retry")
+                    Button(action: onRetry) {
+                        Text(isRefreshing ? "Retrying…" : "Retry").pointerHighlight(outset: Spacing.s2)
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .disabled(isRefreshing)
+                    .accessibilityIdentifier("gigDetail.bids.retry")
                 }
                 .padding(Spacing.s3)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.Color.appSurfaceMuted)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
-            if bids.isEmpty, readError == nil {
+            if listedBids.isEmpty, readError == nil {
                 emptyCard
             }
-            ForEach(bids) { bid in
+            ForEach(listedBids) { bid in
                 bidCard(bid)
             }
         }
         .padding(.horizontal, Spacing.s5)
         .padding(.top, 22)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("gigDetail.bids")
     }
 
     private var emptyCard: some View {
         VStack(spacing: Spacing.s2) {
             Icon(.handCoins, size: 24, strokeWidth: 1.8, color: Theme.Color.appTextSecondary)
-            Text("No bids yet")
+            Text(style.hasPostersPrice ? "No offers yet" : "No bids yet")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
-            Text("People usually bid within the first few hours.")
+            Text(style.hasPostersPrice ? style.subcopy : "People usually bid within the first few hours.")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
@@ -119,15 +132,21 @@ struct GigOwnerBidsPanel: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .opacity(rejected ? 0.55 : 1)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("gigDetail.bid_\(bid.id)")
     }
 
+    @ViewBuilder
     private func headerRow(_ bid: GigBidDTO) -> some View {
+        if isSetPrice { offerRow(bid) } else { bidRow(bid) }
+    }
+
+    private func bidRow(_ bid: GigBidDTO) -> some View {
         let name = bid.bidder?.resolvedDisplayName ?? "Bidder"
         return HStack(spacing: Spacing.s2) {
             BidderAvatar(
                 initials: GigDetailViewModel.initialsFromName(name),
-                verified: bid.bidder?.resolvedVerified ?? false,
+                verified: bid.hasVerifiedHome,
                 imageUrl: bid.bidder?.resolvedAvatarURL
             )
             VStack(alignment: .leading, spacing: 1) {
@@ -135,7 +154,7 @@ struct GigOwnerBidsPanel: View {
                     Text(name)
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(Theme.Color.appText)
-                    if bid.bidder?.resolvedVerified == true {
+                    if bid.hasVerifiedHome {
                         Icon(.shieldCheck, size: 12, strokeWidth: 2.4, color: Theme.Color.primaryInk)
                     }
                 }
@@ -206,6 +225,7 @@ struct GigOwnerBidsPanel: View {
                     style: .outline,
                     identifier: "gigDetail.bid_\(bid.id).withdrawCounter"
                 ) { onWithdrawCounter(bid) }
+                    .background { bidDialogs?(bid) }
                     .disabled(inFlight)
                     .opacity(inFlight ? 0.6 : 1)
             } else if bid.counterStatus?.lowercased() == "accepted" {
@@ -218,7 +238,9 @@ struct GigOwnerBidsPanel: View {
                     .disabled(inFlight)
             }
         } else if status == "rejected" {
-            statusPill(label: "Rejected", icon: .x, fg: Theme.Color.appTextSecondary, bg: Theme.Color.appSurfaceSunken)
+            statusPill(
+                label: isSetPrice ? "Passed" : "Rejected", icon: .x, fg: Theme.Color.appTextSecondary, bg: Theme.Color.appSurfaceSunken
+            )
         } else if status == "pending" {
             actionRow(bid, inFlight: inFlight)
         }
@@ -227,23 +249,27 @@ struct GigOwnerBidsPanel: View {
     private func actionRow(_ bid: GigBidDTO, inFlight: Bool) -> some View {
         HStack(spacing: Spacing.s2) {
             panelButton(
-                "Accept",
+                isSetPrice ? "Pick" : "Accept",
                 icon: .check,
                 style: .primary,
                 identifier: "gigDetail.bid_\(bid.id).accept"
             ) { onAccept(bid) }
+            // No counter-offer on a set price: the poster picks the offer or passes.
+            if !isSetPrice {
+                panelButton(
+                    "Counter",
+                    icon: .arrowsRepeat,
+                    style: .outline,
+                    identifier: "gigDetail.bid_\(bid.id).counter"
+                ) { onCounter(bid) }
+            }
             panelButton(
-                "Counter",
-                icon: .arrowsRepeat,
-                style: .outline,
-                identifier: "gigDetail.bid_\(bid.id).counter"
-            ) { onCounter(bid) }
-            panelButton(
-                "Reject",
+                isSetPrice ? "Pass" : "Reject",
                 icon: .x,
-                style: .destructive,
+                style: isSetPrice ? .outline : .destructive,
                 identifier: "gigDetail.bid_\(bid.id).reject"
             ) { onReject(bid) }
+                .background { bidDialogs?(bid) }
         }
         .disabled(inFlight)
         .opacity(inFlight ? 0.6 : 1)
@@ -292,6 +318,7 @@ struct GigOwnerBidsPanel: View {
             .frame(height: 34)
             .background(bg)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -314,6 +341,70 @@ struct GigOwnerBidsPanel: View {
         if interval < 3600 { return "\(Int(interval / 60))m" }
         if interval < 86400 { return "\(Int(interval / 3600))h" }
         return "\(Int(interval / 86400))d"
+    }
+}
+
+// MARK: - Offers on a set price
+
+private extension GigOwnerBidsPanel {
+    var isSetPrice: Bool {
+        style == .setPrice
+    }
+
+    /// Offers that lapsed or were taken back are nothing to pick from.
+    var listedBids: [GigBidDTO] {
+        isSetPrice ? bids.filter { !["expired", "withdrawn"].contains($0.status?.lowercased() ?? "") } : bids
+    }
+
+    /// "Pick by Thu 9:40 PM, or the first offer lapses."
+    var pickByNote: String? {
+        guard isSetPrice else { return nil }
+        let first = bids.filter { $0.status?.lowercased() == "pending" }
+            .compactMap { bid in GigDetailViewModel.parseTimestamp(bid.expiresAt).map { (at: $0, bid: bid) } }
+            .min { $0.at < $1.at }
+        return GigDetailViewModel.weekdayTime(first?.bid.expiresAt).map { "Pick by \($0), or the first offer lapses." }
+    }
+
+    /// On a set price: who it is and what they say to the price ("Yes to $40", "Suggests $55").
+    func offerRow(_ offer: GigBidDTO) -> some View {
+        let name = offer.bidder?.resolvedDisplayName ?? "Someone"
+        let amount = Self.amountLabel(offer.bidAmount ?? offer.amount ?? 0)
+        return HStack(spacing: Spacing.s2) {
+            BidderAvatar(
+                initials: GigDetailViewModel.initialsFromName(name),
+                verified: offer.bidderVerifiedHome == true,
+                imageUrl: offer.bidder?.resolvedAvatarURL
+            )
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Theme.Color.appText)
+                Text(Self.helperLine(offer))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .accessibilityIdentifier("gigDetail.bid_\(offer.id).helper")
+            }
+            Spacer(minLength: Spacing.s2)
+            Text(offer.isSuggestedPrice == true ? "Suggests \(amount)" : "Yes to \(amount)")
+                .font(.system(size: 14, weight: .heavy).monospacedDigit())
+                .foregroundStyle(Theme.Color.primaryInk)
+                .fixedSize()
+                .accessibilityIdentifier("gigDetail.bid_\(offer.id).price")
+        }
+    }
+
+    /// "Verified home · New here · 1 mi away", or their rating and finished tasks in place of "New here".
+    static func helperLine(_ offer: GigBidDTO) -> String {
+        var pieces: [String] = []
+        if offer.bidderVerifiedHome == true { pieces.append("Verified home") }
+        if offer.bidderIsNew == true {
+            pieces.append("New here")
+        } else {
+            if let rating = offer.bidder?.averageRating, rating > 0 { pieces.append(String(format: "%.1f★", rating)) }
+            if let tasks = offer.bidder?.gigsCompleted, tasks > 0 { pieces.append("\(tasks) task\(tasks == 1 ? "" : "s")") }
+        }
+        if let miles = offer.bidderDistanceMiles { pieces.append("\(Int(miles.rounded())) mi away") }
+        return pieces.joined(separator: " · ")
     }
 }
 
@@ -517,6 +608,7 @@ struct GigActiveTaskPanel: View {
                 .frame(height: 40)
                 .background(Theme.Color.warningBg)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigDetail.runningLate")
@@ -560,6 +652,7 @@ struct GigActiveTaskPanel: View {
                 .frame(height: 40)
                 .background(Theme.Color.errorBg)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigDetail.noShow")
@@ -576,6 +669,7 @@ struct GigActiveTaskPanel: View {
                 .frame(height: 40)
                 .background(Theme.Color.errorBg)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigDetail.cantMakeIt")
@@ -608,6 +702,7 @@ struct GigActiveTaskPanel: View {
             .frame(height: 40)
             .background(onCooldown ? Theme.Color.appSurfaceSunken : Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(onCooldown)
@@ -631,6 +726,7 @@ struct GigActiveTaskPanel: View {
             .frame(height: 40)
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -671,6 +767,7 @@ struct GigReviewSection: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("gigDetail.review")
@@ -759,7 +856,7 @@ struct GigCounterSheet: View {
                     .foregroundStyle(Theme.Color.error)
             }
             HStack(spacing: Spacing.s2) {
-                SheetButton(title: "Cancel", style: .ghost, identifier: "gigDetail.counterSheet.cancel") {
+                SheetButton(title: "Cancel", style: .ghost, enabled: !submitting, identifier: "gigDetail.counterSheet.cancel") {
                     onDismiss()
                 }
                 SheetButton(
@@ -773,8 +870,19 @@ struct GigCounterSheet: View {
             }
         }
         .padding(Spacing.s5)
-        .presentationDetents([.height(380)])
+        .presentationDetentsFittingContentOnIPad([.height(380)])
         .accessibilityIdentifier("gigDetail.counterSheet")
+        .sendsOnCommandReturn("Send Counter", enabled: parsedAmount != nil, isSending: submitting) {
+            Task { await submit() }
+        }
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(!closesFreely, isBusy: submitting)
+        .closesOnEscape("Cancel", enabled: closesFreely, perform: onDismiss)
+    }
+
+    /// Nothing typed or on its way: Esc closes the sheet, and so does a tap beside it on a big screen.
+    private var closesFreely: Bool {
+        !submitting && amountText.isEmpty && messageText.isEmpty
     }
 
     private var parsedAmount: Double? {
@@ -849,20 +957,27 @@ struct GigReportSheet: View {
                         enabled: selected != nil && !submitting,
                         identifier: "gigDetail.reportSheet.submit"
                     ) {
-                        guard let selected else { return }
-                        Task {
-                            submitting = true
-                            let trimmed = detailsText.trimmingCharacters(in: .whitespacesAndNewlines)
-                            await onSubmit(selected, trimmed.isEmpty ? nil : String(trimmed.prefix(1000)))
-                            submitting = false
-                        }
+                        submit()
                     }
                 }
             }
             .padding(Spacing.s5)
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("gigDetail.reportSheet")
+        .sendsOnCommandReturn("Submit Report", enabled: selected != nil, isSending: submitting, perform: submit)
+        .keepsTypedWords(submitting || !detailsText.isEmpty)
+        .closesOnEscape("Cancel", enabled: !submitting && detailsText.isEmpty, perform: onDismiss)
+    }
+
+    private func submit() {
+        guard let selected, !submitting else { return }
+        submitting = true
+        let trimmed = detailsText.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task {
+            await onSubmit(selected, trimmed.isEmpty ? nil : String(trimmed.prefix(1000)))
+            submitting = false
+        }
     }
 }
 
@@ -917,6 +1032,7 @@ struct GigCancelSheet: View {
                         .frame(height: 44)
                         .background(Theme.Color.primary50)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("gigDetail.reschedule")
@@ -941,8 +1057,10 @@ struct GigCancelSheet: View {
             }
             .padding(Spacing.s5)
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("gigDetail.cancelSheet")
+        // No ⌘↩: a key never cancels a task.
+        .closesOnEscape("Keep Task", enabled: !submitting, perform: onDismiss)
     }
 
     private var feeCard: some View {
@@ -984,6 +1102,8 @@ struct GigRescheduleSheet: View {
     let onDismiss: @MainActor () -> Void
 
     @State private var newStart = Self.defaultStart()
+    /// Another day or time was picked than the one it opens with.
+    @State private var startPicked = false
     @State private var noteText = ""
     @State private var submitting = false
     @State private var errorText: String?
@@ -1009,6 +1129,7 @@ struct GigRescheduleSheet: View {
             .foregroundStyle(Theme.Color.appText)
             .tint(Theme.Color.primary600)
             .accessibilityIdentifier("gigDetail.rescheduleSheet.date")
+            .onChange(of: newStart) { _, _ in startPicked = true }
             TextField("Add a note for your helper (optional)", text: $noteText, axis: .vertical)
                 .lineLimit(2...3)
                 .font(.system(size: 13.5))
@@ -1024,7 +1145,7 @@ struct GigRescheduleSheet: View {
                     .foregroundStyle(Theme.Color.error)
             }
             HStack(spacing: Spacing.s2) {
-                SheetButton(title: "Back", style: .ghost, identifier: "gigDetail.rescheduleSheet.cancel") {
+                SheetButton(title: "Back", style: .ghost, enabled: !submitting, identifier: "gigDetail.rescheduleSheet.cancel") {
                     onDismiss()
                 }
                 SheetButton(
@@ -1038,8 +1159,19 @@ struct GigRescheduleSheet: View {
             }
         }
         .padding(Spacing.s5)
-        .presentationDetents([.height(360)])
+        .presentationDetentsFittingContentOnIPad([.height(360)])
         .accessibilityIdentifier("gigDetail.rescheduleSheet")
+        .sendsOnCommandReturn("Reschedule Task", enabled: newStart > Date.now, isSending: submitting) {
+            Task { await submit() }
+        }
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(!closesFreely, isBusy: submitting)
+        .closesOnEscape("Back", enabled: closesFreely, perform: onDismiss)
+    }
+
+    /// Nothing picked, typed or on its way: Esc closes the sheet, and so does a tap beside it on a big screen.
+    private var closesFreely: Bool {
+        !submitting && !startPicked && noteText.isEmpty
     }
 
     /// Top of the next hour, at least an hour out — a sane future default
@@ -1117,8 +1249,11 @@ struct GigNoShowSheet: View {
             }
         }
         .padding(Spacing.s5)
-        .presentationDetents([.height(320)])
+        .presentationDetentsFittingContentOnIPad([.height(320)])
         .accessibilityIdentifier("gigDetail.noShowSheet")
+        .keepsTypedWords(submitting || !descriptionText.isEmpty)
+        // No ⌘↩: this cancels the task and counts against the other person.
+        .closesOnEscape("Back", enabled: !submitting && descriptionText.isEmpty, perform: onDismiss)
     }
 }
 
@@ -1156,6 +1291,8 @@ struct GigPaymentCard: View {
                 } else {
                     totalRow
                 }
+                RefundNote(payment.refundNote, size: 13)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(Spacing.s3)
@@ -1173,9 +1310,10 @@ struct GigPaymentCard: View {
     /// `stateInfo.label` ("Authorized", "Payment Captured", …) tinted by
     /// the backend's tone; falls back to a humanized raw status.
     private var statusChip: some View {
-        let label = stateInfo?.label
+        let wasSentBack = payment.refundNote != nil && payment.paymentStatus?.hasPrefix("refunded") == true
+        let label = (wasSentBack ? RefundNote.cameBack : stateInfo?.label)
             ?? (payment.paymentStatus ?? "Pending").replacingOccurrences(of: "_", with: " ").capitalized
-        let tone = Self.chipTone(stateInfo?.color)
+        let tone = Self.chipTone(wasSentBack ? nil : stateInfo?.color)
         return Text(label)
             .font(.system(size: 11, weight: .bold))
             .foregroundStyle(tone.fg)
@@ -1258,7 +1396,7 @@ struct GigChangesCard: View {
     let orders: [GigChangeOrderDTO]
     let inFlightOrderId: String?
     /// Set when price changes can't be approved on this task: a pending price order shows this
-    /// sentence instead of Approve (Reject stays).
+    /// sentence (none when empty) instead of Approve (Reject stays).
     var priceChangeUnavailableReason: String?
     /// `true` when the signed-in viewer proposed the order (→ Withdraw);
     /// otherwise the viewer is the counterparty (→ Approve / Reject).
@@ -1353,7 +1491,7 @@ struct GigChangesCard: View {
     private func pendingActions(_ order: GigChangeOrderDTO, inFlight: Bool) -> some View {
         let approveUnavailableReason = (order.amountChange ?? 0) != 0 ? priceChangeUnavailableReason : nil
         return VStack(alignment: .leading, spacing: Spacing.s2) {
-            if !isOwnOrder(order), let approveUnavailableReason {
+            if !isOwnOrder(order), let approveUnavailableReason, !approveUnavailableReason.isEmpty {
                 Text(approveUnavailableReason)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.Color.appTextSecondary)
@@ -1405,6 +1543,7 @@ struct GigChangesCard: View {
             .frame(height: 40)
             .background(Theme.Color.primary50)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("gigDetail.changes.propose")
@@ -1448,6 +1587,7 @@ struct GigChangesCard: View {
             .frame(height: 34)
             .background(style.bg)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -1500,7 +1640,7 @@ struct GigChangesCard: View {
 /// optional extra minutes → `POST /:gigId/change-orders`.
 struct GigChangeOrderSheet: View {
     /// Set when the server refuses price changes on this task: the sheet leaves out the two price
-    /// types and the amount field and shows this sentence in their place.
+    /// types and the amount field and shows this sentence (none when empty) in their place.
     let priceChangeUnavailableReason: String?
     let onSubmit: @MainActor (GigChangeOrderType, String, Double?, Int?) async -> String?
     let onDismiss: @MainActor () -> Void
@@ -1546,7 +1686,7 @@ struct GigChangeOrderSheet: View {
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }
-                if let priceChangeUnavailableReason {
+                if let priceChangeUnavailableReason, !priceChangeUnavailableReason.isEmpty {
                     Text(priceChangeUnavailableReason)
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.Color.appTextSecondary)
@@ -1564,7 +1704,7 @@ struct GigChangeOrderSheet: View {
                         .foregroundStyle(Theme.Color.error)
                 }
                 HStack(spacing: Spacing.s2) {
-                    SheetButton(title: "Cancel", style: .ghost, identifier: "gigDetail.changeSheet.cancel") {
+                    SheetButton(title: "Cancel", style: .ghost, enabled: !submitting, identifier: "gigDetail.changeSheet.cancel") {
                         onDismiss()
                     }
                     SheetButton(
@@ -1579,8 +1719,17 @@ struct GigChangeOrderSheet: View {
             }
             .padding(Spacing.s5)
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("gigDetail.changeSheet")
+        .sendsOnCommandReturn("Send Request", enabled: isValid, isSending: submitting) { Task { await submit() } }
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(!closesFreely, isBusy: submitting)
+        .closesOnEscape("Cancel", enabled: closesFreely, perform: onDismiss)
+    }
+
+    /// Nothing typed or on its way: Esc closes the sheet, and so does a tap beside it on a big screen.
+    private var closesFreely: Bool {
+        !submitting && descriptionText.isEmpty && amountText.isEmpty && minutesText.isEmpty
     }
 
     private var typePicker: some View {
@@ -1602,6 +1751,7 @@ struct GigChangeOrderSheet: View {
                                 .stroke(selected ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("gigDetail.changeSheet.type_\(candidate.rawValue)")
@@ -1639,6 +1789,7 @@ struct GigChangeOrderSheet: View {
                         .frame(width: 44, height: 48)
                         .background(Theme.Color.appSurfaceSunken)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("gigDetail.changeSheet.amountSign")
@@ -1751,6 +1902,7 @@ struct GigRunningLateSheet: View {
                             .frame(height: 40)
                             .background(selected ? Theme.Color.warningSolid : Theme.Color.appSurfaceSunken)
                             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                            .pointerLift(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("gigDetail.runningLateSheet.eta_\(minutes)")
@@ -1771,7 +1923,7 @@ struct GigRunningLateSheet: View {
                     .foregroundStyle(Theme.Color.error)
             }
             HStack(spacing: Spacing.s2) {
-                SheetButton(title: "Back", style: .ghost, identifier: "gigDetail.runningLateSheet.cancel") {
+                SheetButton(title: "Back", style: .ghost, enabled: !submitting, identifier: "gigDetail.runningLateSheet.cancel") {
                     onDismiss()
                 }
                 SheetButton(
@@ -1785,8 +1937,12 @@ struct GigRunningLateSheet: View {
             }
         }
         .padding(Spacing.s5)
-        .presentationDetents([.height(340)])
+        .presentationDetentsFittingContentOnIPad([.height(340)])
         .accessibilityIdentifier("gigDetail.runningLateSheet")
+        .sendsOnCommandReturn("Send", enabled: true, isSending: submitting) { Task { await submit() } }
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(!noteText.isEmpty, isBusy: submitting)
+        .closesOnEscape("Back", enabled: !submitting && noteText.isEmpty, perform: onDismiss)
     }
 
     private func submit() async {
@@ -1832,6 +1988,7 @@ private struct RadioRow: View {
                 RoundedRectangle(cornerRadius: Radii.md)
                     .stroke(selected ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -1839,7 +1996,7 @@ private struct RadioRow: View {
 }
 
 /// 46pt sheet action button in ghost / primary / destructive flavours.
-private struct SheetButton: View {
+struct SheetButton: View {
     enum Style { case ghost, primary, destructive }
 
     let title: String
@@ -1861,6 +2018,8 @@ private struct SheetButton: View {
                         .stroke(style == .ghost ? Theme.Color.appBorder : Color.clear, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerClickArea()
+                .pointerControl(filled: style != .ghost, cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

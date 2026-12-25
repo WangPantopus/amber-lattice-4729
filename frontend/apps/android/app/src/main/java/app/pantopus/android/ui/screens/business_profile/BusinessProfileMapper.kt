@@ -19,6 +19,10 @@ import app.pantopus.android.data.api.models.profile.PublicProfileReview
 import app.pantopus.android.data.api.models.rewards.GiftCardOfferDto
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontContent
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontItem
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPlaces
+import app.pantopus.android.ui.screens.business_profile.storefront.asPlace
+import app.pantopus.android.ui.screens.business_profile.storefront.onlyAtWords
+import app.pantopus.android.ui.screens.business_profile.storefront.soldAtSome
 import app.pantopus.android.ui.screens.businesses.MyBusinessesViewModel
 import app.pantopus.android.ui.screens.businesses.create_business.BusinessCategory
 import app.pantopus.android.ui.screens.saved_places.PendingSavePlace
@@ -143,11 +147,19 @@ object BusinessProfileMapper {
     ): StorefrontContent? {
         val commerce = response?.commerce?.takeIf { it.orderingEnabled } ?: return null
         if (response.catalog.none { it.isOrderable == true }) return null
+        val everywhere = response.locations.map { it.asPlace() }
         return StorefrontContent(
             commerce = commerce,
+            places = StorefrontPlaces.of(response.locations, response.catalog.soldAtSome()),
             items =
                 response.catalog.zip(services) { item, row ->
-                    StorefrontItem.from(item, priceLabel = row.priceLabel, booking = row.booking, quotable = row.quotable)
+                    StorefrontItem.from(
+                        dto = item,
+                        priceLabel = row.priceLabel,
+                        booking = row.booking,
+                        quotable = row.quotable,
+                        onlyAt = onlyAtWords(item.soldAt, everywhere),
+                    )
                 },
         )
     }
@@ -207,7 +219,7 @@ object BusinessProfileMapper {
                 BusinessStatCell(
                     id = "rating",
                     value = String.format(Locale.US, "%.1f", rating),
-                    label = "$reviewCount reviews",
+                    label = if (reviewCount == 1) "1 review" else "$reviewCount reviews",
                     leadingStar = true,
                     tint = BusinessStatTint.Star,
                 )
@@ -586,6 +598,7 @@ object BusinessProfileMapper {
             icon = PantopusIcon.Tag,
             quotable = canAskForQuote(business) && item.canAskQuote == true,
             booking = if (isCustomer(business)) booking(item, booksHere) else null,
+            imageUrl = item.imageUrl,
         )
 
     /** Nobody books or asks for a quote from a business they work for. */

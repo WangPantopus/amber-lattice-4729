@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import * as api from '@pantopus/api';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import ModalShell from '@/components/ui/ModalShell';
@@ -14,11 +14,10 @@ import {
   COMPOSE_FIELD_CLASS, COMPOSE_SELECT_CLASS, COMPOSE_TEXTAREA_CLASS,
   STRUCTURED_COMPOSE_DEFAULTS,
 } from './mailbox-constants';
+import { useRecipientSearch, type RecipientUser } from './useRecipientSearch';
 import { useMyHomeCenter } from '@/lib/myHomes';
 import type { LetterChatDraft } from '@pantopus/types';
 import { LETTER_KIND_SUBJECTS } from '@/lib/aiDraftHandoff';
-
-type RecipientUser = { id: string; name?: string; username?: string; city?: string | null; state?: string | null };
 
 // The Home records a sent letter could not be added to (the send's fanoutFailed).
 const FANOUT_LABELS: Record<string, string> = { bill: 'bills', document: 'documents', package: 'packages', task: 'tasks' };
@@ -112,12 +111,7 @@ export default function ComposeMailModal({
       ? prev : { ...prev, destinationHomeId: homeId }));
   }, [letter, availableHomes]);
   const [quickAddressInput, setQuickAddressInput] = useState('');
-  const [quickRecipientResults, setQuickRecipientResults] = useState<RecipientUser[]>([]);
-  const [quickRecipientLoading, setQuickRecipientLoading] = useState(false);
-  const [quickRecipientDropdownOpen, setQuickRecipientDropdownOpen] = useState(false);
-  const [quickRecipientActiveIndex, setQuickRecipientActiveIndex] = useState(-1);
   const [quickRecipientCopied, setQuickRecipientCopied] = useState(false);
-  const quickRecipientContainerRef = useRef<HTMLDivElement | null>(null);
 
   // Structured compose state
   const [structuredComposeData, setStructuredComposeData] = useState<StructuredComposeForm>(() => ({
@@ -125,11 +119,8 @@ export default function ComposeMailModal({
     recipientHomeId: scopeHomeId || availableHomes[0]?.id || '',
   }));
   const [structuredAddressInput, setStructuredAddressInput] = useState('');
-  const [structuredRecipientResults, setStructuredRecipientResults] = useState<RecipientUser[]>([]);
-  const [structuredRecipientLoading, setStructuredRecipientLoading] = useState(false);
-  const [structuredRecipientDropdownOpen, setStructuredRecipientDropdownOpen] = useState(false);
-  const [structuredRecipientActiveIndex, setStructuredRecipientActiveIndex] = useState(-1);
-  const structuredRecipientContainerRef = useRef<HTMLDivElement | null>(null);
+  // An address picked here that isn't one of your homes: a letter can't be sent there.
+  const [notYourHome, setNotYourHome] = useState(false);
   // Businesses this user may send as (the server's own list); "Send as" shows only when there is one.
   const [senderBusinesses, setSenderBusinesses] = useState<api.mailbox.SenderBusiness[]>([]);
 
@@ -154,59 +145,18 @@ export default function ComposeMailModal({
     if (selected) setStructuredAddressInput(selected.label);
   }, [structuredComposeData.recipientHomeId, availableHomes]);
 
-  // Quick recipient search
-  useEffect(() => {
-    if (composeMode !== 'quick' || quickComposeData.destinationType !== 'person') {
-      setQuickRecipientResults([]); setQuickRecipientDropdownOpen(false); setQuickRecipientLoading(false); setQuickRecipientActiveIndex(-1);
-      return;
-    }
-    const query = quickComposeData.recipientQuery.trim();
-    // The person the assistant's letter came with is already chosen: no search, and no list opening over the letter,
-    // until the name is changed.
-    const letterNameKept = Boolean(letter) && quickComposeData.recipientUserId === letter?.recipient.userId
-      && query === letterRecipientName(letter as LetterChatDraft).trim();
-    if (query.length < 2 || letterNameKept) {
-      setQuickRecipientResults([]); setQuickRecipientDropdownOpen(false); setQuickRecipientLoading(false); setQuickRecipientActiveIndex(-1);
-      return;
-    }
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      setQuickRecipientLoading(true);
-      try {
-        const response = await api.users.searchUsers(query, { limit: 6 });
-        if (cancelled) return;
-        const users = response?.users || [];
-        setQuickRecipientResults(users); setQuickRecipientDropdownOpen(true); setQuickRecipientActiveIndex(users.length > 0 ? 0 : -1);
-      } catch { if (!cancelled) { setQuickRecipientResults([]); setQuickRecipientDropdownOpen(false); setQuickRecipientActiveIndex(-1); }
-      } finally { if (!cancelled) setQuickRecipientLoading(false); }
-    }, 250);
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [composeMode, quickComposeData.recipientQuery, quickComposeData.destinationType, quickComposeData.recipientUserId, letter]);
-
-  // Structured recipient search
-  useEffect(() => {
-    if (composeMode !== 'structured' || structuredComposeData.recipientMode !== 'user') {
-      setStructuredRecipientResults([]); setStructuredRecipientDropdownOpen(false); setStructuredRecipientLoading(false); setStructuredRecipientActiveIndex(-1);
-      return;
-    }
-    const query = structuredComposeData.recipientQuery.trim();
-    if (query.length < 2) {
-      setStructuredRecipientResults([]); setStructuredRecipientDropdownOpen(false); setStructuredRecipientLoading(false); setStructuredRecipientActiveIndex(-1);
-      return;
-    }
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      setStructuredRecipientLoading(true);
-      try {
-        const response = await api.users.searchUsers(query, { limit: 6 });
-        if (cancelled) return;
-        const users = response?.users || [];
-        setStructuredRecipientResults(users); setStructuredRecipientDropdownOpen(true); setStructuredRecipientActiveIndex(users.length > 0 ? 0 : -1);
-      } catch { if (!cancelled) { setStructuredRecipientResults([]); setStructuredRecipientDropdownOpen(false); setStructuredRecipientActiveIndex(-1); }
-      } finally { if (!cancelled) setStructuredRecipientLoading(false); }
-    }, 250);
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [composeMode, structuredComposeData.recipientMode, structuredComposeData.recipientQuery]);
+  const quickRecipients = useRecipientSearch({
+    on: composeMode === 'quick' && quickComposeData.destinationType === 'person',
+    query: quickComposeData.recipientQuery,
+    picked: Boolean(quickComposeData.recipientUserId),
+    onPick: (user) => selectQuickRecipient(user),
+  });
+  const structuredRecipients = useRecipientSearch({
+    on: composeMode === 'structured' && structuredComposeData.recipientMode === 'user',
+    query: structuredComposeData.recipientQuery,
+    picked: Boolean(structuredComposeData.recipientUserId),
+    onPick: (user) => selectStructuredRecipient(user),
+  });
 
   // Auto-set self recipient
   useEffect(() => {
@@ -217,29 +167,6 @@ export default function ComposeMailModal({
     });
   }, [quickComposeData.destinationType, currentUserId]);
 
-  // Outside click handlers
-  useEffect(() => {
-    if (!quickRecipientDropdownOpen) return;
-    const handleOutsideClick = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (quickRecipientContainerRef.current && target && !quickRecipientContainerRef.current.contains(target))
-        setQuickRecipientDropdownOpen(false);
-    };
-    document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, [quickRecipientDropdownOpen]);
-
-  useEffect(() => {
-    if (!structuredRecipientDropdownOpen) return;
-    const handleOutsideClick = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (structuredRecipientContainerRef.current && target && !structuredRecipientContainerRef.current.contains(target))
-        setStructuredRecipientDropdownOpen(false);
-    };
-    document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, [structuredRecipientDropdownOpen]);
-
   const matchHomeRouteFromAddress = (address: string) => {
     const normalized = address.trim().toLowerCase();
     if (!normalized) return null;
@@ -248,19 +175,20 @@ export default function ComposeMailModal({
       return search.includes(normalized) || normalized.includes(search);
     }) || null;
   };
+  // A picked address is written as your home's own line, so it doesn't start a new search.
+  const pickedAddressText = (picked: { address: string }) => matchHomeRouteFromAddress(picked.address)?.label || picked.address;
 
   // Recipient handlers
   const handleQuickRecipientInputChange = (value: string) => {
     const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
     const isUuid = uuidPattern.test(value.trim());
     setQuickComposeData(prev => ({ ...prev, recipientQuery: value, recipientUserId: isUuid ? value.trim() : '' }));
-    setQuickRecipientActiveIndex(0);
   };
 
   const selectQuickRecipient = (user: RecipientUser) => {
     const display = user.name || (user.username ? `@${user.username}` : user.id);
     setQuickComposeData(prev => ({ ...prev, recipientUserId: user.id, recipientQuery: display }));
-    setQuickRecipientDropdownOpen(false); setQuickRecipientActiveIndex(-1); setQuickRecipientCopied(false);
+    setQuickRecipientCopied(false);
   };
 
   const handleCopyQuickRecipientId = async () => {
@@ -268,33 +196,15 @@ export default function ComposeMailModal({
     try { await navigator.clipboard.writeText(quickComposeData.recipientUserId); setQuickRecipientCopied(true); window.setTimeout(() => setQuickRecipientCopied(false), 1200); } catch { setQuickRecipientCopied(false); }
   };
 
-  const handleQuickRecipientKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (!quickRecipientDropdownOpen || quickRecipientResults.length === 0) return;
-    if (event.key === 'ArrowDown') { event.preventDefault(); setQuickRecipientActiveIndex((prev) => (prev + 1) % quickRecipientResults.length); return; }
-    if (event.key === 'ArrowUp') { event.preventDefault(); setQuickRecipientActiveIndex((prev) => (prev <= 0 ? quickRecipientResults.length - 1 : prev - 1)); return; }
-    if (event.key === 'Enter') { event.preventDefault(); const selected = quickRecipientResults[Math.max(0, quickRecipientActiveIndex)]; if (selected) selectQuickRecipient(selected); return; }
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setQuickRecipientDropdownOpen(false); setQuickRecipientActiveIndex(-1); }
-  };
-
   const handleStructuredRecipientInputChange = (value: string) => {
     const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
     const isUuid = uuidPattern.test(value.trim());
     setStructuredComposeData(prev => ({ ...prev, recipientQuery: value, recipientUserId: isUuid ? value.trim() : '' }));
-    setStructuredRecipientActiveIndex(0);
   };
 
   const selectStructuredRecipient = (user: RecipientUser) => {
     const display = user.name || (user.username ? `@${user.username}` : user.id);
     setStructuredComposeData(prev => ({ ...prev, recipientUserId: user.id, recipientQuery: display }));
-    setStructuredRecipientDropdownOpen(false); setStructuredRecipientActiveIndex(-1);
-  };
-
-  const handleStructuredRecipientKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (!structuredRecipientDropdownOpen || structuredRecipientResults.length === 0) return;
-    if (event.key === 'ArrowDown') { event.preventDefault(); setStructuredRecipientActiveIndex((prev) => (prev + 1) % structuredRecipientResults.length); return; }
-    if (event.key === 'ArrowUp') { event.preventDefault(); setStructuredRecipientActiveIndex((prev) => (prev <= 0 ? structuredRecipientResults.length - 1 : prev - 1)); return; }
-    if (event.key === 'Enter') { event.preventDefault(); const selected = structuredRecipientResults[Math.max(0, structuredRecipientActiveIndex)]; if (selected) selectStructuredRecipient(selected); return; }
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setStructuredRecipientDropdownOpen(false); setStructuredRecipientActiveIndex(-1); }
   };
 
   // Payload builders
@@ -399,8 +309,7 @@ export default function ComposeMailModal({
   };
 
   const handleClose = () => {
-    setQuickRecipientDropdownOpen(false); setQuickRecipientActiveIndex(-1);
-    setStructuredRecipientDropdownOpen(false); setStructuredRecipientActiveIndex(-1);
+    quickRecipients.close(); structuredRecipients.close();
     onClose();
   };
 
@@ -426,17 +335,19 @@ export default function ComposeMailModal({
   };
 
   const renderRecipientDropdown = (
-    results: RecipientUser[], loading: boolean, query: string,
-    activeIndex: number, setActiveIndex: (i: number) => void,
+    { results, failed, loading, activeIndex, setActiveIndex, retry }: ReturnType<typeof useRecipientSearch>,
     selectUser: (u: RecipientUser) => void,
   ) => (
     <div className="absolute z-10 mt-1 w-full rounded-lg border border-app-border bg-app-surface shadow-lg max-h-56 overflow-auto">
-      {query.trim().length < 2 ? (
-        <p className="px-3 py-2 text-xs text-app-text-secondary">Type at least 2 characters.</p>
-      ) : loading ? (
-        <p className="px-3 py-2 text-xs text-app-text-secondary">Searching users...</p>
+      {failed ? (
+        <p role="alert" className="px-3 py-2 text-xs text-app-text-secondary">
+          {failed}{' '}
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={retry} className="font-semibold text-blue-600 hover:text-blue-700">Try again</button>
+        </p>
+      ) : results.length === 0 && loading ? (
+        <p className="px-3 py-2 text-xs text-app-text-secondary">Searching…</p>
       ) : results.length === 0 ? (
-        <p className="px-3 py-2 text-xs text-app-text-secondary">No users found.</p>
+        <p className="px-3 py-2 text-xs text-app-text-secondary">No one by that name. Check the spelling, or try their username.</p>
       ) : (
         results.map((user) => (
           <button
@@ -496,7 +407,6 @@ export default function ComposeMailModal({
                       recipientQuery: nextType === 'person' ? prev.recipientQuery : nextType === 'self' ? 'Me' : '',
                       visibility: nextType === 'home' ? 'home_members' : 'attn_only'
                     }));
-                    setQuickRecipientDropdownOpen(false); setQuickRecipientActiveIndex(-1);
                   }}
                   className={COMPOSE_SELECT_CLASS}>
                   <option value="home">Home (Current Resident @ Address)</option>
@@ -510,14 +420,18 @@ export default function ComposeMailModal({
 
               <div className="space-y-2">
                 <label className="text-xs font-medium text-app-text-secondary">Step 2 — Address Route</label>
-                <AddressAutocomplete near={homeCenter} value={quickAddressInput}
-                  onChange={(value) => { setQuickAddressInput(value); setQuickComposeData(prev => ({ ...prev, destinationHomeId: '' })); }}
+                <AddressAutocomplete near={homeCenter} value={quickAddressInput} streetOnly quietUntilTyped fillPicked={pickedAddressText}
+                  onChange={(value) => { setNotYourHome(false); setQuickAddressInput(value); setQuickComposeData(prev => ({ ...prev, destinationHomeId: '' })); }}
                   onSelectNormalized={(normalized) => {
                     const matchedHome = matchHomeRouteFromAddress(normalized?.address || '');
+                    setNotYourHome(!matchedHome);
                     if (matchedHome) { setQuickComposeData(prev => ({ ...prev, destinationHomeId: matchedHome.id })); setQuickAddressInput(matchedHome.label); }
                   }}
                   placeholder="Search an address"
                 />
+                {notYourHome && availableHomes.length > 0 && !quickComposeData.destinationHomeId && !letterRecipientKept && (
+                  <p role="alert" className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">That isn&rsquo;t one of your homes. A letter from here goes to one of yours: {availableHomes.map((home) => home.label).join('; ')}.</p>
+                )}
                 {letterRecipientKept && !quickComposeData.destinationHomeId && (
                   <p className="text-xs text-app-text-secondary">No address needed. This letter goes to {quickComposeData.recipientQuery.trim() || 'them'} in Mail.</p>
                 )}
@@ -529,14 +443,14 @@ export default function ComposeMailModal({
               {quickComposeData.destinationType === 'person' && (
                 <div className="space-y-2">
                   <label className="text-xs font-medium text-app-text-secondary">Step 3 — Attn Person</label>
-                  <div className="relative" ref={quickRecipientContainerRef}>
-                    <input type="text" placeholder="Search by name, username, or email" value={quickComposeData.recipientQuery}
-                      onChange={(e) => handleQuickRecipientInputChange(e.target.value)} onKeyDown={handleQuickRecipientKeyDown}
-                      onFocus={() => { if (quickComposeData.recipientQuery.trim().length >= 2) setQuickRecipientDropdownOpen(true); }}
-                      onBlur={() => { window.setTimeout(() => setQuickRecipientDropdownOpen(false), 120); }}
+                  <div className="relative" ref={quickRecipients.containerRef}>
+                    <input autoCorrect="off" type="text" placeholder="Search by name or username" value={quickComposeData.recipientQuery}
+                      onChange={(e) => handleQuickRecipientInputChange(e.target.value)} onKeyDown={quickRecipients.handleKeyDown}
+                      onFocus={quickRecipients.reopen}
+                      onBlur={() => { window.setTimeout(quickRecipients.close, 120); }}
                       className={COMPOSE_FIELD_CLASS}
                     />
-                    {quickRecipientLoading && <p className="mt-1 text-xs text-app-text-secondary">Searching users...</p>}
+                    {quickRecipients.loading && <p className="mt-1 text-xs text-app-text-secondary">Searching…</p>}
                     {quickComposeData.recipientUserId && (
                       <div className="mt-1 flex items-center gap-2">
                         <p className="text-xs text-app-text-secondary">Recipient ID: {quickComposeData.recipientUserId}</p>
@@ -545,10 +459,7 @@ export default function ComposeMailModal({
                         </button>
                       </div>
                     )}
-                    {quickRecipientDropdownOpen && renderRecipientDropdown(
-                      quickRecipientResults, quickRecipientLoading, quickComposeData.recipientQuery,
-                      quickRecipientActiveIndex, setQuickRecipientActiveIndex, selectQuickRecipient
-                    )}
+                    {quickRecipients.open && renderRecipientDropdown(quickRecipients, selectQuickRecipient)}
                   </div>
                 </div>
               )}
@@ -627,14 +538,18 @@ export default function ComposeMailModal({
 
               <div className="space-y-2">
                 <label className="text-xs font-medium text-app-text-secondary">Address (Home)</label>
-                <AddressAutocomplete near={homeCenter} value={structuredAddressInput}
-                  onChange={(value) => { setStructuredAddressInput(value); setStructuredComposeData(prev => ({ ...prev, recipientHomeId: '' })); }}
+                <AddressAutocomplete near={homeCenter} value={structuredAddressInput} streetOnly quietUntilTyped fillPicked={pickedAddressText}
+                  onChange={(value) => { setNotYourHome(false); setStructuredAddressInput(value); setStructuredComposeData(prev => ({ ...prev, recipientHomeId: '' })); }}
                   onSelectNormalized={(normalized) => {
                     const matchedHome = matchHomeRouteFromAddress(normalized?.address || '');
+                    setNotYourHome(!matchedHome);
                     if (matchedHome) { setStructuredComposeData(prev => ({ ...prev, recipientHomeId: matchedHome.id })); setStructuredAddressInput(matchedHome.label); }
                   }}
                   placeholder="Search an address"
                 />
+                {notYourHome && availableHomes.length > 0 && !structuredComposeData.recipientHomeId && (
+                  <p role="alert" className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">That isn&rsquo;t one of your homes. A letter from here goes to one of yours: {availableHomes.map((home) => home.label).join('; ')}.</p>
+                )}
                 {availableHomes.length === 0 && (
                   <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">No home address found yet. Attach to a home to use address-routed delivery.</p>
                 )}
@@ -643,19 +558,16 @@ export default function ComposeMailModal({
               {structuredComposeData.recipientMode === 'user' && (
                 <div className="space-y-2">
                   <label className="text-xs font-medium text-app-text-secondary">Recipient User</label>
-                  <div className="relative" ref={structuredRecipientContainerRef}>
-                    <input type="text" placeholder="Search by name, username, or email" value={structuredComposeData.recipientQuery}
-                      onChange={(e) => handleStructuredRecipientInputChange(e.target.value)} onKeyDown={handleStructuredRecipientKeyDown}
-                      onFocus={() => { if (structuredComposeData.recipientQuery.trim().length >= 2) setStructuredRecipientDropdownOpen(true); }}
-                      onBlur={() => { window.setTimeout(() => setStructuredRecipientDropdownOpen(false), 120); }}
+                  <div className="relative" ref={structuredRecipients.containerRef}>
+                    <input autoCorrect="off" type="text" placeholder="Search by name or username" value={structuredComposeData.recipientQuery}
+                      onChange={(e) => handleStructuredRecipientInputChange(e.target.value)} onKeyDown={structuredRecipients.handleKeyDown}
+                      onFocus={structuredRecipients.reopen}
+                      onBlur={() => { window.setTimeout(structuredRecipients.close, 120); }}
                       className={COMPOSE_FIELD_CLASS}
                     />
-                    {structuredRecipientLoading && <p className="mt-1 text-xs text-app-text-secondary">Searching users...</p>}
+                    {structuredRecipients.loading && <p className="mt-1 text-xs text-app-text-secondary">Searching…</p>}
                     {structuredComposeData.recipientUserId && <p className="mt-1 text-xs text-app-text-secondary">Recipient ID: {structuredComposeData.recipientUserId}</p>}
-                    {structuredRecipientDropdownOpen && renderRecipientDropdown(
-                      structuredRecipientResults, structuredRecipientLoading, structuredComposeData.recipientQuery,
-                      structuredRecipientActiveIndex, setStructuredRecipientActiveIndex, selectStructuredRecipient
-                    )}
+                    {structuredRecipients.open && renderRecipientDropdown(structuredRecipients, selectStructuredRecipient)}
                   </div>
                 </div>
               )}

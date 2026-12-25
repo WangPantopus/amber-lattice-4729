@@ -37,6 +37,8 @@ public struct ShareLinkSheet: View {
     @State private var copied = false
     @State private var copiedResetTask: Task<Void, Never>?
     @State private var showQR = false
+    /// The system's share, opened from the Share tile on a big screen.
+    @State private var sharing = false
     @State private var confirmRegenerate = false
     /// Print-resolution QR render, produced once per `url` by `.task(id:)` —
     /// body evaluations must never rasterize (CoreImage work on every state
@@ -47,6 +49,26 @@ public struct ShareLinkSheet: View {
     /// Transient Save-to-Photos outcome toast (success and failure).
     @State private var saveFeedback: SaveFeedback?
     @State private var saveFeedbackTask: Task<Void, Never>?
+    /// The full-screen QR's room and the Duo's fold through it, for its place and size on a big screen.
+    @State private var qrScreen: CGSize = .zero
+    @State private var qrHinge: PlaceHinge?
+    @State private var qrFold: CGRect?
+    /// The sheet is wide enough for the code beside its words (the open Duo's).
+    @State private var isWideSheet = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The sheet is an iPad's card, which always holds a large code.
+    @Environment(\.sheetIsFittedCard) private var isFittedCard
+
+    /// Where the full-screen QR and its words go.
+    private enum QRPlacing {
+        /// One under the other, as on a phone.
+        case stacked
+        /// A big screen held sideways: the code on the left, its words beside it, each on its own side of the Duo's
+        /// fold.
+        case sideBySide(PlaceColumnsSplit)
+        /// The Duo half folded like a laptop: the code stands in the upper half, its words lie in the lower one.
+        case standing(CGRect)
+    }
 
     private struct SaveFeedback {
         let text: String
@@ -85,8 +107,10 @@ public struct ShareLinkSheet: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 11) {
-                if !isLive { draftBanner }
+            // On an iPad whose card holds two columns: the code on the left, the link and what to do with it on the
+            // right; elsewhere one column in this order.
+            WideColumns {
+                if !isLive { draftBanner.schedulingSection(.trailing, order: 0, spacing: 11) }
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     overline
                     urlCard
@@ -94,17 +118,22 @@ public struct ShareLinkSheet: View {
                         .font(.system(size: 11, weight: .regular))
                         .foregroundStyle(Theme.Color.appTextMuted)
                 }
-                shareTargets
-                qrCard
-                toggles
-                regenerate
+                .schedulingSection(.trailing, order: 1, spacing: 11, isFirst: isLive)
+                shareTargets.schedulingSection(.trailing, order: 2, spacing: 11)
+                qrCard.schedulingSection(.leading, order: 3, spacing: 11)
+                toggles.schedulingSection(.trailing, order: 4, spacing: 11)
+                regenerate.schedulingSection(.trailing, order: 5, spacing: 11)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.vertical, Spacing.s5)
         }
+        .onGeometryChange(for: Bool.self) { $0.size.width >= Self.codeBesideWordsWidth + 2 * Spacing.s4 } action: {
+            isWideSheet = $0
+        }
         .background(Theme.Color.appSurface)
+        .dismissesOnEscape()
         .accessibilityIdentifier("scheduling.shareLinkSheet")
-        .overlay(alignment: .bottom) { copiedToast }
+        .overlay(alignment: .bottom) { copiedToast.besideFold() }
         .task(id: url) { qrCG = Self.qrCGImage(url, size: Self.qrRenderSize) }
         .fullScreenCover(isPresented: $showQR) { qrFullScreen }
         .alert("Regenerate this link?", isPresented: $confirmRegenerate) {
@@ -157,6 +186,8 @@ public struct ShareLinkSheet: View {
                             Icon(.arrowRight, size: 12, strokeWidth: 2.4, color: Theme.Color.warning)
                         }
                         .foregroundStyle(Theme.Color.warning)
+                        .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                     }
                     .buttonStyle(.plain)
                 }
@@ -213,6 +244,8 @@ public struct ShareLinkSheet: View {
                 .background(copied ? Theme.Color.successSolid : Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .pantopusShadow(PantopusShadow.md)
+                .pointerLift(cornerRadius: 10)
+                .hitAreaOnBigScreens(vertical: 5)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(copied ? "Link copied" : "Copy link")
@@ -231,8 +264,14 @@ public struct ShareLinkSheet: View {
 
     private var shareTargets: some View {
         HStack(spacing: Spacing.s2) {
-            shareTile(icon: .share, label: "Share", action: onShare)
-            shareTile(icon: .qrCode, label: "QR code") { showQR = true }
+            shareTile(icon: .share, label: "Share") {
+                if WideLayout.isBigScreen { sharing = true } else { onShare() }
+            }
+            .systemShareSheet(isPresented: $sharing) { [url] }
+            // A large code in the card has a button of its own for the full screen.
+            if !showsLargeCode {
+                shareTile(icon: .qrCode, label: "QR code") { showQR = true }
+            }
             shareTile(icon: .messageCircle, label: "Messages", action: onMessages)
             shareTile(icon: .mail, label: "Email", action: onEmail)
         }
@@ -256,50 +295,36 @@ public struct ShareLinkSheet: View {
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(Theme.Color.appTextStrong)
             }
+            .clickTakesAll()
+            .pointerHighlight()
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity)
         .accessibilityLabel(label)
     }
 
+    /// The card holds a code to scan at once: an iPad's, and the open Duo's. For what goes with it; the code itself is
+    /// picked as the card is laid out (`qrCard`).
+    private var showsLargeCode: Bool {
+        WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize && (isFittedCard || isWideSheet)
+    }
+
+    /// The least width of the large code beside its words.
+    private static let codeBesideWordsWidth: CGFloat = 480
+
+    /// The code to scan, as large as its place allows; a phone's row shows what "Show QR" opens. Picked by the room as
+    /// the card is laid out, so the card opens at its own size.
     private var qrCard: some View {
-        HStack(spacing: 11) {
-            qrImage
-                .frame(width: 32, height: 32)
-                .padding(4)
-                .background(Color.white)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(Theme.Color.appBorder, lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Scan to book")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appText)
-                Text("Print it or show it at a desk.")
-                    .font(.system(size: 10.5, weight: .regular))
-                    .foregroundStyle(Theme.Color.appTextMuted)
+        Group {
+            if WideLayout.isBigScreen, !dynamicTypeSize.isAccessibilitySize {
+                ViewThatFits(in: .horizontal) {
+                    codeBesideWords
+                    if isFittedCard { codeOverWords } else { codeRow }
+                }
+            } else {
+                codeRow
             }
-            Spacer(minLength: Spacing.s2)
-            Button { showQR = true } label: {
-                Text("Show QR")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Theme.Color.primary700)
-                    .padding(.horizontal, Spacing.s3)
-                    .padding(.vertical, 7)
-                    .background(Theme.Color.primary50)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .stroke(Theme.Color.primary100, lineWidth: 1)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Show QR code")
         }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 9)
         .background(Theme.Color.appSurface)
         .overlay(
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
@@ -307,6 +332,91 @@ public struct ShareLinkSheet: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .pantopusShadow(PantopusShadow.sm)
+    }
+
+    private var codeRow: some View {
+        HStack(spacing: 11) {
+            framedCode(side: 32, border: 4)
+            codeWords(title: 12.5, line: 10.5, spacing: 1)
+            Spacer(minLength: Spacing.s2)
+            showQRButton("Show QR", spoken: "Show QR code")
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+    }
+
+    /// The whole card's width in one column.
+    private var codeBesideWords: some View {
+        HStack(spacing: Spacing.s5) {
+            framedCode(side: 180, border: 18)
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                codeWords(title: 16, line: 13, spacing: 3)
+                showQRButton("Full screen", spoken: "Full screen QR code")
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(Spacing.s4)
+        .frame(minWidth: Self.codeBesideWordsWidth, maxWidth: .infinity)
+    }
+
+    /// A column of its own.
+    private var codeOverWords: some View {
+        VStack(spacing: Spacing.s4) {
+            framedCode(side: 220, border: 22)
+            codeWords(title: 16, line: 13, spacing: 3, alignment: .center)
+            showQRButton("Full screen", spoken: "Full screen QR code")
+        }
+        .padding(Spacing.s4)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func framedCode(side: CGFloat, border: CGFloat) -> some View {
+        qrImage
+            .frame(width: side, height: side)
+            .padding(border)
+            .background(Color.white)
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(Theme.Color.appBorder, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func codeWords(
+        title: CGFloat,
+        line: CGFloat,
+        spacing: CGFloat,
+        alignment: HorizontalAlignment = .leading
+    ) -> some View {
+        VStack(alignment: alignment, spacing: spacing) {
+            Text("Scan to book")
+                .font(.system(size: title, weight: .semibold))
+                .foregroundStyle(Theme.Color.appText)
+            Text("Print it or show it at a desk.")
+                .font(.system(size: line, weight: .regular))
+                .foregroundStyle(Theme.Color.appTextMuted)
+        }
+    }
+
+    private func showQRButton(_ title: String, spoken: String) -> some View {
+        Button { showQR = true } label: {
+            Text(title)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Theme.Color.primary700)
+                .padding(.horizontal, Spacing.s3)
+                .padding(.vertical, 7)
+                .background(Theme.Color.primary50)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .stroke(Theme.Color.primary100, lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .pointerLift(cornerRadius: 9)
+                .hitAreaOnBigScreens(vertical: Spacing.s2)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(spoken)
+        .accessibilityIdentifier("scheduling.shareLinkSheet.showQR")
     }
 
     private var toggles: some View {
@@ -375,6 +485,8 @@ public struct ShareLinkSheet: View {
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(Theme.Color.error)
             }
+            .pointerHighlightsWords()
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 14)
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity)
@@ -385,69 +497,51 @@ public struct ShareLinkSheet: View {
 
     private var qrFullScreen: some View {
         VStack(spacing: 0) {
-            HStack {
+            switch qrPlacing {
+            case .stacked:
+                qrDoneRow
                 Spacer()
-                Button("Done") { showQR = false }
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Theme.Color.primaryInk)
-            }
-            .padding(.horizontal, Spacing.s3)
-            .padding(.vertical, Spacing.s2)
-
-            Spacer()
-
-            VStack(spacing: 0) {
-                overline
-                Spacer().frame(height: 18)
-                qrImage
-                    .frame(width: 184, height: 184)
-                    .padding(18)
-                    .background(Color.white)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Radii.xl3, style: .continuous)
-                            .stroke(Theme.Color.appBorder, lineWidth: 1)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.xl3, style: .continuous))
-                    .pantopusShadow(PantopusShadow.xl)
-                Text(url)
-                    .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 22)
-                Text("Point a camera here to open the booking page.")
-                    .font(.system(size: 11.5, weight: .regular))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 200)
-                    .padding(.top, 14)
-            }
-            .padding(.horizontal, Spacing.s6)
-
-            Spacer()
-
-            Button(action: saveQRToPhotos) {
-                HStack(spacing: 7) {
-                    Icon(.download, size: 15, color: Theme.Color.appTextStrong)
-                    Text("Save to Photos")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Theme.Color.appTextStrong)
+                VStack(spacing: 0) {
+                    overline
+                    Spacer().frame(height: 18)
+                    qrTile
+                    qrWords
                 }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.vertical, 10)
-                .background(Theme.Color.appSurface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .stroke(Theme.Color.appBorder, lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .pantopusShadow(PantopusShadow.sm)
+                .padding(.horizontal, Spacing.s6)
+                Spacer()
+                saveToPhotos
+                    .padding(.bottom, Spacing.s6)
+            case let .sideBySide(sides):
+                qrDoneRow
+                Spacer(minLength: 0)
+                HStack(spacing: sides.trailingX - sides.leadingWidth) {
+                    qrTile
+                        .frame(width: sides.leadingWidth)
+                    qrWordsAndSave
+                        .frame(width: sides.trailingWidth)
+                }
+                Spacer(minLength: 0)
+            case let .standing(fold):
+                VStack(spacing: 0) {
+                    qrDoneRow
+                    Spacer(minLength: 0)
+                    qrTile
+                    Spacer(minLength: 0)
+                }
+                .frame(height: fold.minY)
+                qrWordsAndSave
+                    .frame(maxHeight: .infinity)
+                    .padding(.top, fold.height)
             }
-            .buttonStyle(.plain)
-            .padding(.bottom, Spacing.s6)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Zero, not the halves' fixed widths, is the least it can be: `qrScreen` is the room given, so the page follows
+        // a window that gets narrower (an iPad turned upright).
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { qrScreen = $0 }
+        .readsPlaceHinge($qrHinge)
+        .readsActiveFold($qrFold)
         .background(Theme.Color.appSurface)
-        .overlay(alignment: .bottom) { saveFeedbackToast }
+        .overlay(alignment: .bottom) { saveFeedbackToast.besideFold() }
         .alert("Allow access to save", isPresented: $showSaveDenied) {
             Button("Open Settings") {
                 if let settings = URL(string: UIApplication.openSettingsURLString) {
@@ -458,6 +552,124 @@ public struct ShareLinkSheet: View {
         } message: {
             Text("Photos access is off for Pantopus. Turn on \"Add Photos Only\" in Settings to save the QR code.")
         }
+    }
+
+    private var qrPlacing: QRPlacing {
+        guard WideLayout.isBigScreen else { return .stacked }
+        if let qrFold, qrFold.width > qrFold.height, qrFold.minY >= 300, qrScreen.height - qrFold.maxY >= 220 {
+            return .standing(qrFold)
+        }
+        if qrScreen.width > qrScreen.height,
+           WideLayout.splits(width: qrScreen.width, dynamicTypeSize: dynamicTypeSize),
+           let sides = WideLayout.columns(width: qrScreen.width, hinge: qrHinge) {
+            return .sideBySide(sides)
+        }
+        return .stacked
+    }
+
+    /// The code's edge: 184 pt on a phone; on a big screen as large as its place allows, so it scans from across a
+    /// counter.
+    private var qrEdge: CGFloat {
+        let phone: CGFloat = 184
+        guard WideLayout.isBigScreen else { return phone }
+        // Above the code, Done's row; around it, the screen's margins and the tile's border, a tenth of the code a side.
+        let doneRow: CGFloat = 40
+        let margins = 2 * Spacing.s6
+        let room: CGFloat = switch qrPlacing {
+        case .stacked:
+            // Done, the title, the link, the hint and Save take about 234 pt of a short window.
+            min(min(qrScreen.width, qrScreen.height) * 0.55, (qrScreen.height - 234) / 1.2)
+        case let .sideBySide(sides):
+            (min(sides.leadingWidth, qrScreen.height - doneRow) - margins) / 1.2
+        case let .standing(fold):
+            (min(qrScreen.width, fold.minY - doneRow) - margins) / 1.2
+        }
+        return min(max(phone, room), 600)
+    }
+
+    /// The white around the code, which a scanner needs to find it: it grows with a large code.
+    private var qrBorder: CGFloat {
+        WideLayout.isBigScreen ? max(18, qrEdge / 10) : 18
+    }
+
+    private var qrDoneRow: some View {
+        HStack {
+            Spacer()
+            Button { showQR = false } label: {
+                Text("Done")
+                    .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 13)
+            }
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(Theme.Color.primaryInk)
+        }
+        .padding(.horizontal, Spacing.s3)
+        .padding(.vertical, Spacing.s2)
+        .closesOnEscape("Done") { showQR = false }
+    }
+
+    private var qrTile: some View {
+        qrImage
+            .frame(width: qrEdge, height: qrEdge)
+            .padding(qrBorder)
+            .background(Color.white)
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.xl3, style: .continuous)
+                    .stroke(Theme.Color.appBorder, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: Radii.xl3, style: .continuous))
+            .pantopusShadow(PantopusShadow.xl)
+    }
+
+    /// The link and what to do with the code, a little larger on a big screen, where they are read from further away.
+    @ViewBuilder
+    private var qrWords: some View {
+        let isBig = WideLayout.isBigScreen
+        Text(url)
+            .font(.system(size: isBig ? 17 : 12.5, weight: .semibold, design: .monospaced))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .multilineTextAlignment(.center)
+            .padding(.top, 22)
+        Text("Point a camera here to open the booking page.")
+            .font(.system(size: isBig ? 15 : 11.5, weight: .regular))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: isBig ? 260 : 200)
+            .padding(.top, 14)
+    }
+
+    /// What goes beside or under the code where it has a place of its own.
+    private var qrWordsAndSave: some View {
+        VStack(spacing: 0) {
+            overline
+            qrWords
+            saveToPhotos
+                .padding(.top, Spacing.s6)
+        }
+        .padding(.horizontal, Spacing.s6)
+    }
+
+    private var saveToPhotos: some View {
+        Button(action: saveQRToPhotos) {
+            HStack(spacing: 7) {
+                Icon(.download, size: 15, color: Theme.Color.appTextStrong)
+                Text("Save to Photos")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Theme.Color.appTextStrong)
+            }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.vertical, 10)
+            .background(Theme.Color.appSurface)
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .stroke(Theme.Color.appBorder, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .pantopusShadow(PantopusShadow.sm)
+            .pointerLift(cornerRadius: 11)
+            .hitAreaOnBigScreens(vertical: Spacing.s1)
+        }
+        .buttonStyle(.plain)
     }
 
     /// Transient Save-to-Photos outcome pill (success and failure), floating

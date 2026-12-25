@@ -7,6 +7,7 @@ import app.pantopus.android.core.notifications.LiveCards
 import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
 import app.pantopus.android.data.chats.ChatBadgeCoordinator
 import app.pantopus.android.data.chats.ChatConversationPreferences
+import app.pantopus.android.data.chats.ChatItemRepository
 import app.pantopus.android.data.chats.ChatOutbox
 import app.pantopus.android.data.gigs.GigCameraPhotos
 import app.pantopus.android.data.gigs.GigDraftQueue
@@ -15,6 +16,7 @@ import app.pantopus.android.data.mailbox.MailEnclosureFiles
 import app.pantopus.android.data.mailbox.MailboxRepository
 import app.pantopus.android.data.moments.MomentsPosting
 import app.pantopus.android.data.moments.MomentsRepository
+import app.pantopus.android.data.orders.SentRefunds
 import app.pantopus.android.data.orders.StorefrontBagStore
 import app.pantopus.android.data.plans.PlansRepository
 import app.pantopus.android.data.posts.PostCameraPhotos
@@ -24,6 +26,7 @@ import app.pantopus.android.data.store.ScreenStore
 import app.pantopus.android.data.widget.TodayWidgetStore
 import app.pantopus.android.data.widget.WidgetSnapshotStore
 import app.pantopus.android.ui.screens.audience_profile.broadcast_detail.BroadcastDetailSeedCache
+import app.pantopus.android.ui.screens.audience_profile.compose_broadcast.BroadcastDraftStore
 import app.pantopus.android.ui.screens.feed.reinvented.ReinventedHomePromptOffers
 import app.pantopus.android.ui.screens.feed.reinvented.ReinventedPulseSuggestViewModel
 import app.pantopus.android.ui.screens.inbox.conversation.ChatMediaUrl
@@ -60,6 +63,7 @@ class AccountDeviceData
         private val gigDrafts: GigDraftQueue,
         private val screenStore: ScreenStore,
         private val chatOutbox: ChatOutbox,
+        private val chatItems: ChatItemRepository,
         private val plans: PlansRepository,
         private val moments: MomentsRepository,
         private val momentsPosting: MomentsPosting,
@@ -78,6 +82,7 @@ class AccountDeviceData
             momentSignals.clearAccount()
             postcards.clearAccount()
             chatOutbox.clear()
+            chatItems.clear()
             screenStore.wipe()
             plans.clearAccount()
             // The next person must not see the last account's rings, nor send its photos and videos as theirs.
@@ -90,6 +95,7 @@ class AccountDeviceData
             TodayAreaStore.forgetAnswers()
             chatBadges.reset()
             broadcastSeeds.clear()
+            BroadcastDraftStore.clearAll()
             gigDrafts.drafts.value.forEach { gigDrafts.remove(it.id) }
             withContext(Dispatchers.IO) {
                 runCatching {
@@ -118,6 +124,8 @@ class AccountDeviceData
                 // And what it was about to order.
                 runCatching { StorefrontBagStore.forgetAccounts(context) }
                     .onFailure { Timber.w(it, "Sign-out could not remove the bags") }
+                runCatching { SentRefunds.forgetAccounts(context) }
+                    .onFailure { Timber.w(it, "Sign-out could not remove the refunds being sent") }
                 // And what it searched for lately, in Pulse and on the business map.
                 runCatching {
                     ReinventedPulseSuggestViewModel.forgetAccounts(context)

@@ -33,6 +33,7 @@ struct FindATimeSetupView: View {
 
     var body: some View {
         content
+            .wideColumnsScreen()
             .background(Theme.Color.appBg)
             .navigationTitle("Find a time")
             .navigationBarTitleDisplayMode(.inline)
@@ -40,7 +41,6 @@ struct FindATimeSetupView: View {
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .task { await viewModel.load() }
             .accessibilityIdentifier("scheduling.findATimeSetup")
-            .sheet(isPresented: $viewModel.showDateSheet) { dateSheet }
             .alert("Couldn't check times", isPresented: computeErrorPresented) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -68,32 +68,43 @@ struct FindATimeSetupView: View {
                 onClose: { dismiss() },
                 onCommit: { Task { await viewModel.next() } },
                 content: {
-                    if viewModel.isComputing {
-                        computingBody
-                    } else {
+                    if !viewModel.isComputing {
                         formBody
+                    } else if !WideLayout.isBigScreen {
+                        computingBody
                     }
                 }
             )
+            // On a big screen it stands in the middle of the page, clear of the Duo's fold.
+            .overlay {
+                if WideLayout.isBigScreen, viewModel.isComputing {
+                    computingBody.centeredClearOfFold()
+                }
+            }
         }
     }
 
     // MARK: - Form body
 
-    @ViewBuilder
+    /// Where the form holds two phone-wide columns, the title and who's needed sit beside the options; elsewhere one
+    /// column in this order, at the form's spacing.
     private var formBody: some View {
-        explainer
-        if let message = viewModel.noOverlapMessage {
-            noOverlapBanner(message)
+        WideColumns {
+            explainer.schedulingSection(.leading, order: 0, spacing: Spacing.s5)
+            if let message = viewModel.noOverlapMessage {
+                noOverlapBanner(message).schedulingSection(.leading, order: 1, spacing: Spacing.s5)
+            }
+            titleCard.schedulingSection(.leading, order: 2, spacing: Spacing.s5)
+            whosNeededSection.schedulingSection(.leading, order: 3, spacing: Spacing.s5)
+            howItWorksSection.schedulingSection(.trailing, order: 4, spacing: Spacing.s5)
+            if viewModel.mode == .roundRobin {
+                ruleSection.schedulingSection(.trailing, order: 5, spacing: Spacing.s5)
+            }
+            durationSection.schedulingSection(.trailing, order: 6, spacing: Spacing.s5)
+            dateWindowSection.schedulingSection(.trailing, order: 7, spacing: Spacing.s5)
         }
-        titleCard
-        whosNeededSection
-        howItWorksSection
-        if viewModel.mode == .roundRobin {
-            ruleSection
-        }
-        durationSection
-        dateWindowSection
+        // Phones keep the cards at the screen's edges, as they are.
+        .wideColumnsMargins(WideLayout.isBigScreen ? Spacing.s4 : Spacing.s0)
     }
 
     // MARK: Explainer
@@ -127,6 +138,8 @@ struct FindATimeSetupView: View {
                     }
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Theme.Color.info)
+                    .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                 }
                 .buttonStyle(.plain)
             }
@@ -229,6 +242,8 @@ struct FindATimeSetupView: View {
                     .frame(height: 38)
                     .background(Theme.Color.homeBg)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(vertical: 3)
                 }
                 .buttonStyle(.plain)
             }
@@ -252,7 +267,9 @@ struct FindATimeSetupView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Color.appText)
             Spacer(minLength: Spacing.s2)
+            // In a column on a big screen a long name wraps, not the toggle's words.
             requirementToggle(row)
+                .fixedSize(horizontal: WideLayout.isBigScreen, vertical: false)
         }
         .padding(.vertical, Spacing.s1)
     }
@@ -302,6 +319,8 @@ struct FindATimeSetupView: View {
                 .background(isOn ? onColor : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                 .contentShape(Rectangle())
+                .pointerCardHover(cornerRadius: Radii.sm)
+                .hitAreaOnBigScreens(vertical: 10)
         }
         .buttonStyle(.plain)
     }
@@ -347,6 +366,7 @@ struct FindATimeSetupView: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .strokeBorder(isOn ? Theme.Color.home : Theme.Color.appBorder, lineWidth: 1.5)
             }
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.findATimeSetup.mode.\(tileMode.rawValue)")
@@ -400,8 +420,12 @@ struct FindATimeSetupView: View {
             Button { viewModel.customMinutes = max(5, viewModel.customMinutes - 15) } label: {
                 Icon(.minus, size: 14, color: Theme.Color.appTextStrong)
                     .frame(width: 30, height: 32)
+                    .clickTakesAll()
+                    .pointerHighlight(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(horizontal: 7, vertical: 6)
             }
             .buttonStyle(.plain)
+            .hoverEffectDisabled(viewModel.customMinutes <= 5)
             Text("\(viewModel.customMinutes) min")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
@@ -409,8 +433,12 @@ struct FindATimeSetupView: View {
             Button { viewModel.customMinutes = min(480, viewModel.customMinutes + 15) } label: {
                 Icon(.plus, size: 14, color: Theme.Color.home)
                     .frame(width: 30, height: 32)
+                    .clickTakesAll()
+                    .pointerHighlight(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(horizontal: 7, vertical: 6)
             }
             .buttonStyle(.plain)
+            .hoverEffectDisabled(viewModel.customMinutes >= 480)
         }
         .overlay {
             RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
@@ -440,9 +468,13 @@ struct FindATimeSetupView: View {
                         .strokeBorder(viewModel.dateRangeValid ? Theme.Color.appBorder : Theme.Color.error, lineWidth: 1.5)
                 }
                 .contentShape(Rectangle())
+                .pointerCardHover(cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(vertical: 2)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("scheduling.findATimeSetup.dateWindow")
+            // Points at the field on iPad; the half sheet on phones.
+            .pickerPopover(isPresented: $viewModel.showDateSheet, idealHeight: 240) { dateSheet }
             if !viewModel.dateRangeValid {
                 FindATimeInlineError(message: "End date is before the start date")
             }
@@ -462,6 +494,8 @@ struct FindATimeSetupView: View {
                         RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                             .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                     }
+                    .pointerLift(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(vertical: 3)
                 }
                 .buttonStyle(.plain)
             }
@@ -482,7 +516,7 @@ struct FindATimeSetupView: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetentsFittingContentOnIPad([.medium])
     }
 
     // MARK: Computing
@@ -519,6 +553,7 @@ struct FindATimeSetupView: View {
                     }
                 }
             }
+            .centeredNoteWidth()
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, Spacing.s10)
@@ -531,9 +566,10 @@ struct FindATimeSetupView: View {
 
     private var loadingSkeleton: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                Shimmer(height: 56, cornerRadius: Radii.lg)
-                ForEach(0..<2, id: \.self) { _ in
+            // In the form's two columns where the window holds them; elsewhere one column in this order.
+            WideColumns {
+                Shimmer(height: 56, cornerRadius: Radii.lg).schedulingSection(.leading, order: 0)
+                ForEach(0..<2, id: \.self) { index in
                     VStack(alignment: .leading, spacing: Spacing.s3) {
                         Shimmer(width: 100, height: 11, cornerRadius: Radii.xs)
                         ForEach(0..<3, id: \.self) { _ in
@@ -543,9 +579,11 @@ struct FindATimeSetupView: View {
                     .padding(Spacing.s4)
                     .background(Theme.Color.appSurface)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+                    .schedulingSection(index == 0 ? .leading : .trailing, order: 1 + index)
                 }
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
         }
     }
 

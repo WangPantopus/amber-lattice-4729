@@ -17,11 +17,17 @@ struct HomeRecordBlocksView: View {
     let onOpen: (String) -> Void
 
     var body: some View {
-        let blocks = record.drawnBlocks
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                HomeRecordBlockView(block: block, onOpen: onOpen)
-                    .padding(.top, index == 0 ? 0 : Self.space(before: block))
+        let parts = Self.parts(of: record.drawnBlocks)
+        HomeRecordColumns {
+            ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(part.enumerated()), id: \.offset) { place, block in
+                        HomeRecordBlockView(block: block, onOpen: onOpen)
+                            .padding(.top, place == 0 ? 0 : Self.space(before: block))
+                    }
+                }
+                .padding(.top, index == 0 ? 0 : Self.space(before: part[0]) - HomeRecordColumnsSpacing.between)
+                .homeRecordColumnPart()
             }
             if let footer = record.footer, !footer.isEmpty {
                 Text(footer)
@@ -29,11 +35,30 @@ struct HomeRecordBlocksView: View {
                     .lineSpacing(5)
                     .foregroundStyle(Theme.Color.appTextMuted)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, Spacing.s1)
-                    .padding(.top, Spacing.s5)
+                    .padding(.horizontal, Spacing.s4 + Spacing.s1)
+                    .padding(.top, Spacing.s5 - HomeRecordColumnsSpacing.between)
                     .accessibilityIdentifier("homeRecord.footer")
             }
         }
+    }
+
+    /// The blocks in the parts that stay whole in two columns: a heading with the block it opens, any other block
+    /// alone.
+    private static func parts(of blocks: [HomeRecordBlock]) -> [[HomeRecordBlock]] {
+        var parts: [[HomeRecordBlock]] = []
+        var followsHeading = false
+        for block in blocks {
+            if followsHeading, !parts.isEmpty {
+                parts[parts.count - 1].append(block)
+            } else {
+                parts.append([block])
+            }
+            followsHeading = switch block {
+            case .intro, .sectionLabel: true
+            default: false
+            }
+        }
+        return parts
     }
 
     /// Room above a block: a heading that opens a new part of the page gets more.
@@ -43,6 +68,73 @@ struct HomeRecordBlocksView: View {
         case .sectionLabel: Spacing.s6
         case let .meters(_, meters) where meters.title?.isEmpty == false: Spacing.s6
         default: Spacing.s3
+        }
+    }
+}
+
+/// Between the record's parts; a part adds what it wants over it (`HomeRecordBlocksView.space(before:)`).
+enum HomeRecordColumnsSpacing {
+    static let between = Spacing.s3
+}
+
+/// The record's parts one under another; on a big screen wide enough for two columns, down the left one and on down the
+/// right in the same order, split where the two end most level (a form's columns do the same).
+struct HomeRecordColumns<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if WideLayout.mayBeBigScreen {
+            FormColumnsStack(spacing: HomeRecordColumnsSpacing.between, content: content)
+                // Its own group for VoiceOver: the columns number their parts, and the page's header is read first.
+                .accessibilityElement(children: .contain)
+        } else {
+            VStack(alignment: .leading, spacing: HomeRecordColumnsSpacing.between, content: content)
+        }
+    }
+}
+
+extension View {
+    /// One part of the record's columns, with the page's side margin.
+    func homeRecordColumnPart() -> some View {
+        padding(.horizontal, Spacing.s4)
+            .formColumnGroup()
+    }
+
+    /// A photo of the lot: `height` tall on a phone, and in a column wider than a phone's as much taller as it is
+    /// wider, so the lot's outline stays in view.
+    func homeRecordPhotoHeight(_ height: CGFloat) -> some View {
+        modifier(HomeRecordPhotoHeight(height: height))
+    }
+}
+
+private struct HomeRecordPhotoHeight: ViewModifier {
+    let height: CGFloat
+
+    func body(content: Content) -> some View {
+        if WideLayout.mayBeBigScreen {
+            HomeRecordPhotoLayout(height: height, grows: WideLayout.isBigScreen) { content }
+        } else {
+            content.frame(height: height)
+        }
+    }
+}
+
+private struct HomeRecordPhotoLayout: Layout {
+    /// The photo's width on the widest iPhone.
+    private static let phoneWidth: CGFloat = 384
+
+    let height: CGFloat
+    let grows: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews _: Subviews, cache _: inout ()) -> CGSize {
+        let width = proposal.width ?? Self.phoneWidth
+        guard grows, width.isFinite else { return CGSize(width: width, height: height) }
+        return CGSize(width: width, height: max(height, (width * height / Self.phoneWidth).rounded()))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        for subview in subviews {
+            subview.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
         }
     }
 }
@@ -158,6 +250,7 @@ private struct HomeRecordLinkButton: View {
                         .strokeBorder(Theme.Color.appBorderStrong, lineWidth: 1)
                 }
             }
+            .pointerLift()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -485,9 +578,10 @@ struct HomeRecordPromiseBlock: View {
                         .font(.system(size: 13))
                         .lineSpacing(5)
                         .multilineTextAlignment(.center)
+                        .pointerHighlight(outset: Spacing.s2)
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: 32)
-                        .contentShape(Rectangle())
+                        .hitArea(horizontal: WideLayout.isPad ? Spacing.s2 : Spacing.s0)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("homeRecord.promise.alt")
@@ -681,7 +775,7 @@ struct HomeRecordPhotoYearsBlock: View {
             if photos.photos.indices.contains(shown) {
                 let photo = photos.photos[shown]
                 HomeRecordAerialView(imageURL: photo.imageURL, outline: photo.outline, dimsOutside: false)
-                    .frame(height: 216)
+                    .homeRecordPhotoHeight(216)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                     .overlay(alignment: .bottomLeading) {
                         HomeRecordPhotoChip(text: photo.label ?? photo.year, dark: true)
@@ -692,13 +786,16 @@ struct HomeRecordPhotoYearsBlock: View {
                     .accessibilityLabel("Photo from above of the lot, \(photo.label ?? photo.year)")
                     .accessibilityAddTraits(.isImage)
                 if photos.photos.count > 1 {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 4), spacing: Spacing.s2) {
+                    // Four across on a phone, as many as fit on a big screen (never fewer than a phone in the narrowest
+                    // window); half folded like a book, kept to the larger side of the fold.
+                    LazyVGrid(columns: WideLayout.gridColumns(phone: 4, minimum: 70, spacing: Spacing.s2), spacing: Spacing.s2) {
                         ForEach(Array(photos.photos.enumerated()), id: \.offset) { index, item in
                             YearButton(photo: item, isOn: index == shown) {
                                 withAnimation(.easeInOut(duration: 0.2)) { selected = index }
                             }
                         }
                     }
+                    .besideFold()
                     .padding(.top, 10)
                 }
             }
@@ -733,6 +830,7 @@ struct HomeRecordPhotoYearsBlock: View {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .strokeBorder(isOn ? Theme.Color.primaryInk : Theme.Color.appBorder, lineWidth: 2)
                 )
+                .pointerLift(cornerRadius: 10)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

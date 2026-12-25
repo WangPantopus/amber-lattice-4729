@@ -22,6 +22,8 @@
 
 import SwiftUI
 
+// swiftlint:disable file_length
+
 // MARK: - Entry point (doc routing)
 
 public struct LegalContentView: View {
@@ -65,6 +67,7 @@ struct LegalLongFormView: View {
             tocOpen: tocOpen,
             showBackToTop: showBackToTop,
             onShare: openShare,
+            shareSheet: shareSheet,
             onBack: onBack
         ) {
             withAnimation(Motion.screenTransition) { tocOpen.toggle() }
@@ -73,11 +76,11 @@ struct LegalLongFormView: View {
             // Mirror the design threshold: the fab appears past `scrollTop > 220`.
             showBackToTop = offset > 220
         }
-        .sheet(isPresented: $showsShareSheet) {
-            if let shareURL {
-                SystemShareSheet(items: [shareURL])
-            }
-        }
+    }
+
+    /// Behind the bar's Share: on an iPad the share sheet is a popover pointing at it.
+    private var shareSheet: @MainActor @Sendable () -> AnyView {
+        { AnyView(Color.clear.systemShareSheet(isPresented: $showsShareSheet) { shareURL.map { [$0] } ?? [] }) }
     }
 
     /// The document's public web page, which Share hands out.
@@ -104,6 +107,8 @@ struct LegalScaffold: View {
     let showBackToTop: Bool
     /// Opens the share sheet for the document's public page; `nil` hides Share.
     var onShare: (@MainActor () -> Void)?
+    /// The share sheet itself, drawn behind the Share button it opens from.
+    var shareSheet: (@MainActor @Sendable () -> AnyView)?
     let onBack: @MainActor () -> Void
     let onToggleTOC: () -> Void
 
@@ -111,6 +116,21 @@ struct LegalScaffold: View {
     /// `LegalSection`'s own `"sec-<n>"` ids.
     static let topAnchorID = "sec-0"
     private let scrollSpace = "legalScroll"
+
+    /// The document's width inside the reading column: where it holds two columns (an iPad window), the contents stay
+    /// beside the text.
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The text's column beside the contents: the reading width, grown with the text size.
+    @ScaledMetric(relativeTo: .body) private var readingWidth: CGFloat = 672
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+
+    /// The contents in a column of their own on the left, the text beside them; else the contents card above the text.
+    /// Beside the list of documents they are a third pane, which takes more room.
+    private var contentsBeside: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+            && (!isOpenedBesideList || width >= ListBesideDetailWidth.minimumDetailWithPanel)
+    }
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
@@ -121,54 +141,90 @@ struct LegalScaffold: View {
             )
             DocMetaStrip(lastUpdated: model.lastUpdated, version: model.version)
             ScrollViewReader { proxy in
-                ZStack(alignment: .bottomTrailing) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: Spacing.s0) {
-                            LegalTOCCard(
-                                items: model.sectionTitles,
-                                isOpen: tocOpen,
-                                onToggle: onToggleTOC
-                            ) { index in
-                                withAnimation(Motion.screenTransition) {
-                                    proxy.scrollTo("sec-\(index + 1)", anchor: .top)
+                HStack(alignment: .top, spacing: Spacing.s0) {
+                    if contentsBeside {
+                        ScrollView {
+                            contents(proxy)
+                                .padding(Spacing.s5)
+                        }
+                        .frame(width: Self.contentsWidth)
+                        .background(Theme.Color.appBg)
+                        .overlay(alignment: .trailing) {
+                            Rectangle().fill(Theme.Color.appBorderSubtle).frame(width: 1)
+                        }
+                    }
+                    ZStack(alignment: .bottomTrailing) {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: Spacing.s0) {
+                                if contentsBeside {
+                                    Color.clear.frame(height: 0).id(Self.topAnchorID)
+                                } else {
+                                    contents(proxy)
+                                        .id(Self.topAnchorID)
                                 }
+
+                                ForEach(Array(model.sections.enumerated()), id: \.offset) { index, section in
+                                    LegalSectionBody(number: index + 1, section: section)
+                                }
+
+                                LegalContactFooter(email: model.contactEmail, label: model.contactLabel)
+                                    .padding(.top, Spacing.s4)
+                                    .padding(.bottom, Spacing.s2)
                             }
-                            .id(Self.topAnchorID)
+                            // Beside the contents, or the list of documents, the text keeps the reading width, in the
+                            // middle of its side.
+                            .frame(maxWidth: contentsBeside || isOpenedBesideList ? readingWidth : .infinity, alignment: .leading)
+                            .padding(.horizontal, Spacing.s5)
+                            .padding(.top, 14)
+                            .padding(.bottom, Spacing.s6)
+                            .frame(maxWidth: .infinity)
+                            .background(scrollOffsetReader)
+                        }
+                        .coordinateSpace(name: scrollSpace)
+                        .background(Theme.Color.appSurface)
 
-                            ForEach(Array(model.sections.enumerated()), id: \.offset) { index, section in
-                                LegalSectionBody(number: index + 1, section: section)
+                        BackToTopFab(isVisible: showBackToTop) {
+                            withAnimation(Motion.screenTransition) {
+                                proxy.scrollTo(Self.topAnchorID, anchor: .top)
                             }
-
-                            LegalContactFooter(email: model.contactEmail, label: model.contactLabel)
-                                .padding(.top, Spacing.s4)
-                                .padding(.bottom, Spacing.s2)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, Spacing.s5)
-                        .padding(.top, 14)
-                        .padding(.bottom, Spacing.s6)
-                        .background(scrollOffsetReader)
+                        .padding(Spacing.s4)
                     }
-                    .coordinateSpace(name: scrollSpace)
-                    .background(Theme.Color.appSurface)
-
-                    BackToTopFab(isVisible: showBackToTop) {
-                        withAnimation(Motion.screenTransition) {
-                            proxy.scrollTo(Self.topAnchorID, anchor: .top)
-                        }
-                    }
-                    .padding(Spacing.s4)
                 }
             }
         }
+        // The width the reading column leaves the document (its side padding taken off), so the contents go beside
+        // the text only where the document really has that room: an iPad window it widens on, not the open Duo's
+        // 672 pt column.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width - $0.safeAreaInsets.leading - $0.safeAreaInsets.trailing } action: {
+            width = $0
+        }
         .background(Theme.Color.appSurface)
+        // On an iPad window that holds two columns the document takes the window's whole width.
+        .wideColumnsScreen()
         .accessibilityIdentifier(accessibilityID)
+    }
+
+    /// The contents' column beside the text.
+    private static let contentsWidth: CGFloat = 300
+
+    /// "Jump to section": a row per section scrolls the text to it.
+    private func contents(_ proxy: ScrollViewProxy) -> some View {
+        LegalTOCCard(
+            items: model.sectionTitles,
+            isOpen: tocOpen,
+            onToggle: onToggleTOC
+        ) { index in
+            withAnimation(Motion.screenTransition) {
+                proxy.scrollTo("sec-\(index + 1)", anchor: .top)
+            }
+        }
     }
 
     /// Top-bar Share, present only when there's a public page to share.
     private var shareAction: ContentDetailTopBarAction? {
         guard onShare != nil else { return nil }
-        return ContentDetailTopBarAction(icon: .share, accessibilityLabel: "Share") {
+        return ContentDetailTopBarAction(icon: .share, accessibilityLabel: "Share", dialogs: shareSheet) {
             Task { @MainActor in onShare?() }
         }
     }
@@ -291,6 +347,7 @@ private struct LegalContactFooter: View {
             card
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg)
         .accessibilityIdentifier("legalContactFooter")
         .accessibilityLabel("\(label) \(email)")
     }
@@ -425,7 +482,13 @@ private struct LegacyLegalContentView: View {
         .heading("Web"),
         .paragraph(
             "On the web, we use cookies to keep you signed in and to remember your light/dark mode preference. " +
-                "Analytics is opt-in via Settings → Privacy."
+                "We count page visits without cookies and without linking them to your account. Before you have an account, " +
+                "a random number kept in your browser joins the steps of an address lookup or a card."
+        ),
+        .heading("How you use Pantopus"),
+        .paragraph(
+            "Linking how you use Pantopus to your account is off unless you turn it on in Settings → Privacy. " +
+                "Turning it off again unlinks what was linked."
         )
     ]
 

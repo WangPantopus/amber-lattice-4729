@@ -27,6 +27,8 @@ const { userTimeZone } = require('./chatContext');
 const { dispatchSources } = require('./needsYouDispatch');
 
 const SOURCE_MS = 1500;
+// Where a plan meets now is worth less than the list itself.
+const PLACE_MS = 500;
 const MAX_ITEMS = 20;
 const ASSIGNED_WITHIN_DAYS = 7;
 const NUDGE_DAYS = 7;
@@ -56,19 +58,42 @@ async function namesOf(ids) {
 
 // ─── Sources ───────────────────────────────────────────────────────────────
 
-const RECONFIRM_WORDS = { time: 'new time', place: 'new place', both: 'new time and place' };
+const myPlans = async (user) => planService.listMine(await loadViewer(user));
+
+/**
+ * Where these plans meet now, for a guest who is in and so may read it: Map id → "at Crown Park". Never an online plan's link itself: it
+ * is in the plan. One that can't be read is missing.
+ */
+async function newPlaces(cards) {
+  if (!cards.length) return new Map();
+  const plans = await planService.loadPlanRows(cards.map((card) => card.id));
+  const cardOf = new Map(cards.map((card) => [card.id, card]));
+  return new Map(plans.map((plan) => {
+    if (plan.place_kind === 'online') return [plan.post_id, 'online, with a new link'];
+    if (plan.place_kind === 'home') return [plan.post_id, `at ${firstNameOf(cardOf.get(plan.post_id).host) || 'the host'}'s place`];
+    const name = clip(plan.place_name || plan.area_label, 50);
+    return [plan.post_id, name ? `at ${name}` : null];
+  }));
+}
 
 async function planItems(ctx) {
-  const viewer = await loadViewer(ctx.user);
-  const mine = await planService.listMine(viewer);
+  // Read once for a list that has more than one use for them (needsYouToday.js).
+  const mine = await (ctx.plans ? ctx.plans() : myPlans(ctx.user));
   const items = [];
-  for (const card of mine.going || []) {
-    if (!card.my_request?.reconfirm_needed) continue;
-    const changed = card.my_request.reconfirm_reason === 'place' ? RECONFIRM_WORDS.place : `now ${when(card.starts_at, ctx.timeZone) || 'a new time'}`;
+  const asking = (mine.going || []).filter((card) => card.my_request?.reconfirm_needed);
+  const moved = asking.filter((card) => card.my_request.reconfirm_reason !== 'time');
+  const placeOf = await withinTime(newPlaces(moved), PLACE_MS).catch((err) => { logger.warn('needs_you.places_unread', { userId: ctx.userId, error: err.message }); return new Map(); });
+  for (const card of asking) {
+    // What changed, all of it: nobody is asked for a yes to something that isn't said.
+    const timed = card.my_request.reconfirm_reason !== 'place';
+    const where = moved.includes(card) ? placeOf.get(card.id) || 'at a new place' : null;
+    const said = [timed ? when(card.starts_at, ctx.timeZone) || 'at a new time' : null, where].filter(Boolean).join(', ');
     items.push({
       id: `still_coming:${card.my_request.id}`, type: 'still_coming', title: 'Still coming?',
-      subtitle: joined(clip(card.title, 60), changed), due_at: card.starts_at || null,
+      subtitle: joined(clip(card.title, 60), `now ${said}`), due_at: card.starts_at || null,
       link: `pantopus://plans/${card.id}`, subject: { type: 'plan', id: card.id },
+      // For the simpler Today, which says it in two lines (needsYouToday.js).
+      ...(ctx.strict ? { changed: { title: clip(card.title, 60), timed, where } } : {}),
     });
   }
   const hosted = (mine.hosting || []).filter((card) => card.requests_count > 0);
@@ -78,21 +103,22 @@ async function planItems(ctx) {
   hosted.forEach((card, i) => {
     const waiting = counts[i];
     if (!waiting) return;
+    // Its host still offers a few dates (only a viewer who can draw such a plan gets one): it has no time yet.
+    const picking = card.dates?.state === 'picking';
     items.push({
       id: `plan_requests:${card.id}`, type: 'plan_requests',
       title: `${waiting} ${waiting === 1 ? 'person wants' : 'people want'} to join`,
-      subtitle: joined(clip(card.title, 60), when(card.starts_at, ctx.timeZone)),
-      due_at: card.asking_closes_at || card.starts_at || null,
+      subtitle: joined(clip(card.title, 60), picking ? 'Picking a date' : when(card.starts_at, ctx.timeZone)),
+      due_at: picking ? null : card.asking_closes_at || card.starts_at || null,
       link: `pantopus://plans/${card.id}/requests`, subject: { type: 'plan', id: card.id },
     });
   });
   return items;
 }
 
-async function taskItems(ctx) {
+/** The open tasks of the person's homes that they may see: [{ home, task }]. A home that refuses has none. */
+async function openTasks(ctx) {
   const { homes } = await ctx.homes();
-  const now = Date.now();
-  const soon = now + ASSIGNED_WITHIN_DAYS * 24 * 60 * 60 * 1000;
   const perHome = await Promise.all(homes.map(async (home) => {
     try {
       return { home, records: (await homeRecordService.listCollection({ homeId: home.id, actorId: ctx.userId, kind: 'task' })).records || [] };
@@ -101,9 +127,15 @@ async function taskItems(ctx) {
       throw err;
     }
   }));
-  const open = perHome.flatMap(({ home, records }) => records
+  return perHome.flatMap(({ home, records }) => records
     .filter((task) => task.status === 'open' || task.status === 'in_progress')
     .map((task) => ({ home, task })));
+}
+
+async function taskItems(ctx) {
+  const now = Date.now();
+  const soon = now + ASSIGNED_WITHIN_DAYS * 24 * 60 * 60 * 1000;
+  const open = await openTasks(ctx);
   const names = await namesOf(open.map(({ task }) => task.assigned_to));
   const items = [];
   for (const { home, task } of open) {
@@ -146,8 +178,12 @@ async function inviteItems(ctx) {
 async function householdRequestItems(ctx) {
   const { homes } = await ctx.homes();
   const perHome = await Promise.all(homes.map((home) => homeInvitationService.listRequests(home.id, ctx.userId)
-    // Only homes where they manage members answer; the others refuse.
-    .then((requests) => requests.map((request) => ({ home, request }))).catch(() => [])));
+    // Only homes where they manage members answer; the others refuse. Any other failure is told apart where the
+    // caller needs that (needsYouToday.js: `strict`).
+    .then((requests) => requests.map((request) => ({ home, request }))).catch((err) => {
+      if (ctx.strict && ![403, 404].includes(err?.statusCode)) throw err;
+      return [];
+    })));
   const rows = perHome.flat().filter(({ request }) => !request.status || request.status === 'pending');
   const names = await namesOf(rows.map(({ request }) => request.requester?.id));
   return rows.map(({ home, request }) => ({
@@ -169,8 +205,11 @@ async function connectionItems(ctx) {
   }));
 }
 
-/** Briefs and nudges of the last 7 days whose card is still open and unexpired (a follow-up that ran included). */
-async function nudgeItems(ctx) {
+/**
+ * Briefs and nudges of the last 7 days whose card is still open and unexpired (a follow-up that ran included), newest
+ * first: [{ row, request }], `row` the notification and `request` what it was about ({ kind, subject }).
+ */
+async function openNudges(ctx) {
   const now = new Date().toISOString();
   const { data: steps, error } = await supabaseAdmin.from('AgentStep')
     .select('request_id, expires_at')
@@ -184,14 +223,20 @@ async function nudgeItems(ctx) {
   const requestIds = [...new Set((steps || []).map((step) => step.request_id))];
   if (!requestIds.length) return [];
   const { data: requests, error: requestError } = await supabaseAdmin.from('AgentRequest')
-    .select('id, outcome, created_at').eq('user_id', ctx.userId).eq('origin', 'nudge').in('id', requestIds);
+    .select('id, kind, subject, outcome, created_at').eq('user_id', ctx.userId).eq('origin', 'nudge').in('id', requestIds);
   if (requestError) throw new Error(`Nudges read failed: ${requestError.message}`);
   const notificationIds = (requests || []).map((request) => request.outcome?.notification_id).filter(isUuid);
   if (!notificationIds.length) return [];
   const { data: rows, error: rowError } = await supabaseAdmin.from('Notification')
-    .select('id, title, created_at').eq('user_id', ctx.userId).in('id', notificationIds);
+    .select('id, title, created_at, idempotency_key').eq('user_id', ctx.userId).in('id', notificationIds);
   if (rowError) throw new Error(`Nudge rows read failed: ${rowError.message}`);
-  return (rows || []).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).map((row) => ({
+  const requestOf = new Map((requests || []).map((request) => [request.outcome?.notification_id, request]));
+  return (rows || []).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+    .map((row) => ({ row, request: requestOf.get(row.id) || null }));
+}
+
+async function nudgeItems(ctx) {
+  return (await openNudges(ctx)).map(({ row }) => ({
     id: `nudge_card:${row.id}`, type: 'nudge_card', title: clip(row.title, 80) || 'A suggestion from Pantopus',
     subtitle: day(row.created_at, ctx.timeZone), due_at: null,
     link: `pantopus://assistant?nudge=${row.id}`, subject: null,
@@ -238,10 +283,10 @@ async function questionItems(ctx) {
 
 // ─── The list ──────────────────────────────────────────────────────────────
 
-function withinTime(promise) {
+function withinTime(promise, ms = SOURCE_MS) {
   let timer;
   const late = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error('timed out')), SOURCE_MS);
+    timer = setTimeout(() => reject(new Error('timed out')), ms);
     timer.unref?.();
   });
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));
@@ -312,4 +357,8 @@ async function runNeedsYou(ctx) {
   };
 }
 
-module.exports = { needsYou, needsYouDefinition, runNeedsYou, ORDER };
+module.exports = {
+  needsYou, needsYouDefinition, runNeedsYou, ORDER,
+  // For the simpler Today's own view (needsYouToday.js), which reads the same sources.
+  sources: { myPlans, planItems, openTasks, inviteItems, householdRequestItems, connectionItems, openNudges, questionItems }, withinTime,
+};

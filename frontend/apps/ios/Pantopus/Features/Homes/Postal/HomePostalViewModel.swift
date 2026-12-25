@@ -229,7 +229,7 @@ final class HomePostalViewModel {
             self.status = nil
             self.progress = nil
             try self.coordinator.prepareMail(address: selected)
-            _ = try await self.coordinator.resolve(.submit)
+            try await self.resolve(.submit)
         }
     }
 
@@ -240,7 +240,7 @@ final class HomePostalViewModel {
             self.status = nil
             self.progress = nil
             try self.coordinator.prepareMail(address: address, originalRequestId: requestId)
-            _ = try await self.coordinator.resolve(.submit)
+            try await self.resolve(.submit)
         }
     }
 
@@ -252,7 +252,7 @@ final class HomePostalViewModel {
             self.status = nil
             self.progress = nil
             try self.coordinator.prepareCode(code, postcardId: postcardId)
-            _ = try await self.coordinator.resolve(.submit)
+            try await self.resolve(.submit)
         }
     }
 
@@ -260,7 +260,7 @@ final class HomePostalViewModel {
         guard pending != nil else { await open()
             return
         }
-        await perform { _ in _ = try await self.coordinator.resolve(action) }
+        await perform { _ in try await self.resolve(action) }
     }
 
     func acknowledge() async {
@@ -300,20 +300,24 @@ final class HomePostalViewModel {
         visible && generation == revision && isCurrent
     }
 
+    private func resolve(_ action: HomePostalAction) async throws {
+        _ = try await coordinator.resolve(action)
+        HomeVerifyOptionsStore.shared.changed(homeId: homeId)
+    }
+
     private func loadCurrent(_ revision: Int) async throws {
         status = nil
         progress = nil
-        let raw: JSONValue = try await api.request(Endpoint(
+        async let card: JSONValue = api.request(Endpoint(
             method: .get, path: "/api/homes/\(homeId)/postcard-status", cachePolicy: .reloadIgnoringLocalCacheData
         ))
-        guard current(revision), !Task.isCancelled else { throw HomePostalError.sessionChanged }
-        let postal = HomePostalStatus(value: raw)
-        guard postal.matches(scope) else { throw HomePostalError.unavailable }
-        let residency: PersonalHomeResidencyProgress = try await api.request(Endpoint(
+        async let standing: PersonalHomeResidencyProgress = api.request(Endpoint(
             method: .get, path: "/api/homes/\(homeId)/my-residency", cachePolicy: .reloadIgnoringLocalCacheData
         ))
+        let postal = try await HomePostalStatus(value: card)
+        let residency = try await standing
         guard current(revision), !Task.isCancelled else { throw HomePostalError.sessionChanged }
-        guard residency.matches(homeId) else { throw HomePostalError.unavailable }
+        guard postal.matches(scope), residency.matches(homeId) else { throw HomePostalError.unavailable }
         status = postal
         progress = residency
         if address.isBlank, let saved = postal.mailingAddress { address = HomePostalAddressForm(saved) }

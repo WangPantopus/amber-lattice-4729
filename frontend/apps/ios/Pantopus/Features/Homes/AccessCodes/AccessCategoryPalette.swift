@@ -142,15 +142,22 @@ public enum AccessCategory: String, CaseIterable, Sendable, Hashable {
 
 // MARK: - Category grid
 
-/// 3-column grid of category tiles. Selected tile carries the
+/// Grid of category tiles, three across on a phone. Selected tile carries the
 /// category's tinted background + a 2pt primary600 border so the
 /// selection is unambiguous against the white card.
 @MainActor
 struct AccessCodeCategoryGrid: View {
     let selected: AccessCategory
     let onSelect: (AccessCategory) -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 3)
+    /// The phone's three across; as many as fit on a big screen (WideLayout.gridColumns), never fewer than a phone in
+    /// the narrowest window, and the phone's three again at the accessibility text sizes.
+    private var columns: [GridItem] {
+        dynamicTypeSize.isAccessibilitySize
+            ? Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 3)
+            : WideLayout.gridColumns(phone: 3, minimum: 96, spacing: Spacing.s2)
+    }
 
     var body: some View {
         LazyVGrid(columns: columns, spacing: Spacing.s2) {
@@ -163,6 +170,8 @@ struct AccessCodeCategoryGrid: View {
                 }
             }
         }
+        // Half folded like a book, the tiles keep to the larger side of the fold instead of one on the crease.
+        .besideFold()
         .accessibilityIdentifier(EditAccessCodeA11y.categoryGrid)
     }
 }
@@ -200,6 +209,7 @@ private struct CategoryTile: View {
                         lineWidth: isSelected ? 2 : 1
                     )
             )
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("\(EditAccessCodeA11y.categoryOption)_\(category.rawValue)")

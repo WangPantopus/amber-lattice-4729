@@ -240,7 +240,8 @@ public final class ReviewClaimsViewModel: ListOfRowsDataSource {
             RowFooterAction(
                 title: "Review claim",
                 icon: .arrowRight,
-                variant: .primary
+                variant: .primary,
+                opensRow: true
             ) {
                 MainActor.assumeIsolated { onOpen(id) }
             }

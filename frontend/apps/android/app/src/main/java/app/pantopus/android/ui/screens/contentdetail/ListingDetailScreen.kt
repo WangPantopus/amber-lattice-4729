@@ -38,11 +38,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.components.toastDurationMillis
+import app.pantopus.android.ui.screens.inbox.items.SendInChat
+import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -110,7 +113,9 @@ fun ListingDetailScreen(
     LaunchedEffect(Unit) { viewModel.load() }
     LaunchedEffect(toastText) {
         if (toastText != null) {
-            kotlinx.coroutines.delay(toastDurationMillis(toastText.orEmpty(), minimumMillis = 2_500))
+            // "Saved." has a button, so it stays long enough to reach it.
+            val shown = if (toastText == SavedDoor.SAVED) SavedDoor.TOAST_MILLIS else 2_500L
+            kotlinx.coroutines.delay(toastDurationMillis(toastText.orEmpty(), minimumMillis = shown))
             toastText = null
         }
     }
@@ -124,24 +129,18 @@ fun ListingDetailScreen(
     }
 
     // Owner-only overflow: "Edit listing" surfaces here so the dock can
-    // stay clean ("Message" + "View offers"). Buyers see no overflow.
+    // stay clean ("Message" + "View offers").
     val overflowItems =
-        if (onEditListing != null && viewModel.isOwnedByMe()) {
-            val listing = viewModel.listingSnapshot()
-            if (listing != null) {
-                listOf(
-                    ContentDetailOverflowItem(
-                        label = "Edit listing",
-                        testTag = "listingDetailEditListing",
-                        onClick = { onEditListing(listing) },
-                    ),
-                )
-            } else {
-                emptyList()
-            }
-        } else {
-            emptyList()
-        }
+        viewModel.listingSnapshot()?.let { listing ->
+            listOfNotNull(
+                ContentDetailOverflowItem(label = "Send in a chat", testTag = "listingDetail.sendInChat") {
+                    SendInChat.open("listing", listing.id)
+                }.takeIf { LaunchFeatures.marketplace },
+                onEditListing?.takeIf { viewModel.isOwnedByMe() }?.let { edit ->
+                    ContentDetailOverflowItem(label = "Edit listing", testTag = "listingDetailEditListing", onClick = { edit(listing) })
+                },
+            )
+        }.orEmpty()
 
     ContentDetailShell(
         state = state,
@@ -164,8 +163,8 @@ fun ListingDetailScreen(
         onMessageCounterparty = openMessages,
         overflowItems = overflowItems,
         onGlassAction = { icon ->
-            onListingGlassAction(icon, context, viewModel) { message ->
-                toastKind = ToastKind.Error
+            onListingGlassAction(icon, context, viewModel) { message, isError ->
+                toastKind = if (isError) ToastKind.Error else ToastKind.Success
                 toastText = message
             }
         },
@@ -232,6 +231,7 @@ fun ListingDetailScreen(
                     Modifier
                         .padding(Spacing.s4)
                         .testTag("listing-detail-toast"),
+                action = SavedDoor.toastAction(text, "items"),
             )
         }
     }
@@ -318,11 +318,11 @@ private fun onListingGlassAction(
     icon: PantopusIcon,
     context: android.content.Context,
     viewModel: ListingDetailViewModel,
-    onError: (String) -> Unit,
+    onSaved: (words: String, isError: Boolean) -> Unit,
 ) {
     when (icon) {
         PantopusIcon.Share -> viewModel.listingSnapshot()?.let { shareListing(context, it) }
-        PantopusIcon.Bookmark -> viewModel.toggleSave(onError)
+        PantopusIcon.Bookmark -> viewModel.toggleSave(onSaved)
         else -> Unit
     }
 }

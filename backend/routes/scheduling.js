@@ -21,13 +21,14 @@ const validate = require('../middleware/validate');
 const { asyncHandler } = require('../errorHandler');
 const logger = require('../utils/logger');
 const availabilityService = require('../services/scheduling/availabilityService');
-const { customerAddress, describeBookings, forTeam, serviceNameOf, withoutAddress } = require('../services/scheduling/bookingPlace');
+const { customerAddress, describeBookings, forTeam, serviceNameOf } = require('../services/scheduling/bookingPlace');
 const { moneyFor, moneyShown, waitingToBePaid, cancelText, canCollect, payLinkFor, collectBalance, cancelOutcome } = require('../services/scheduling/bookingMoney');
 const { isVisitType } = require('../services/scheduling/quoteVisits');
 const bookingService = require('../services/scheduling/bookingService');
 const { isBookedOnline } = require('../services/scheduling/serviceBooking');
 const { businessNameOf, hostBookingLink } = require('../services/scheduling/bookingNotifyService');
 const bookingMetrics = require('../services/scheduling/bookingMetricsService');
+const myBookings = require('../services/scheduling/myBookings');
 const schedulingNotifyPrefs = require('../services/scheduling/schedulingNotifyPrefs');
 const packages = require('../services/scheduling/packageService');
 const invoicePayments = require('../services/businessMoney/invoicePayments');
@@ -40,6 +41,7 @@ const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 const { resolveOwner, assertCanManageOwner, canManageOwner, ownerColumns, normalizeEmail, generateToken, requireSchedulingOn, schedulingOn } = require('../services/scheduling/schedulingShared');
 const { findPage, ensurePage, uniqueViolation } = require('../services/scheduling/bookingPages');
 const { bookingNudgeLimiter } = require('../middleware/rateLimiter');
+const { ilikeContains } = require('../utils/escapeIlike');
 const guestCheckout = require('../services/guestCheckout');
 
 // Buying a business's package can be done without an account (services/guestCheckout.js); everything else here is signed in.
@@ -493,7 +495,15 @@ router.get('/availability', asyncHandler(async (req, res) => {
       supabaseAdmin.from('AvailabilityOverride').select('*').in('schedule_id', ids),
     ]);
   }
-  res.json({ schedules: schedules || [], rules: rules || [], overrides: overrides || [] });
+  // `never_set`: the hours everyone is given at first, which a business is never booked by. The apps say so.
+  const of = (rows, id) => (rows || []).filter((row) => row.schedule_id === id);
+  res.json({
+    schedules: (schedules || []).map((s) => ({
+      ...s, never_set: availabilityService.isUntouchedSchedule({ ...s, rules: of(rules, s.id), overrides: of(overrides, s.id) }),
+    })),
+    rules: rules || [],
+    overrides: overrides || [],
+  });
 }));
 
 const scheduleSchema = Joi.object({
@@ -663,7 +673,9 @@ router.get('/bookings', withOwner('view'), asyncHandler(async (req, res) => {
     if (!Number.isFinite(Date.parse(req.query.to))) return res.status(400).json({ error: 'BAD_FILTER', message: 'to must be an ISO datetime.' });
     q = q.lte('start_at', req.query.to);
   }
-  if (req.query.q) q = q.ilike('invitee_name', `%${String(req.query.q).slice(0, 200).replace(/[%_]/g, '')}%`);
+  for (const word of String(req.query.q || '').trim().slice(0, 200).split(/\s+/).filter(Boolean).slice(0, 6)) {
+    q = q.or(`invitee_name.ilike.${ilikeContains(word)},invitee_email.ilike.${ilikeContains(word)}`);
+  }
   const [{ data, error }, runsBookings] = await Promise.all([
     q.limit(200),
     ownerType === 'business' ? canManageOwner('business', ownerId, req.user.id, 'edit') : false,
@@ -964,8 +976,12 @@ router.post('/bookings/:id/decline', validate(actionSchema), asyncHandler((req, 
 function paymentForBusiness(booking, outcome, canChange = true) {
   if (!outcome || booking.owner_type !== 'business' || !schedulingOn()) return outcome;
   const payments = require('../services/scheduling/schedulingPaymentsService');
-  const answer = { ...outcome, can_retry: Boolean(outcome.can_retry && canChange) };
-  const said = payments.backTextForBusiness(booking, answer);
+  // `refund_note` is the customer's: it speaks of their bank.
+  const { refund_note: sentBack, ...rest } = outcome;
+  const answer = { ...rest, can_retry: Boolean(outcome.can_retry && canChange) };
+  const told = payments.backTextForBusiness(booking, answer);
+  // Sent, and sent back since: "Their bank can take a few days" isn't true any more.
+  const said = sentBack && told && outcome.status === 'succeeded' ? `${told.split('. ')[0].replace(/\.$/, '')}. Their bank sent it back, and Pantopus has to look at it.` : told;
   if (!said) return answer;
   return { ...answer, business_message: said, support_url: payments.supportUrl('booking', booking.id, answer.message, said) };
 }
@@ -1733,74 +1749,28 @@ router.get('/my-packages', asyncHandler(async (req, res) => {
 // MY BOOKINGS (invitee/customer list across owners)
 // ============================================================
 
-// A business's booking as its customer sees it: the business hosts it and makes its changes. Which owner or staff
-// member hosts it, booked it for them, cancelled it or proposed a new time stays with the business's team (its
-// booking list and detail). The customer's own actions keep their own id.
-function customerBookingView(booking, viewerId) {
-  if (!booking || booking.owner_type !== 'business') return booking;
-  const asBusiness = (id) => (id == null ? null : String(id) === String(viewerId) ? id : booking.owner_id);
-  return {
-    ...withoutAddress(booking, viewerId),
-    host_user_id: asBusiness(booking.host_user_id),
-    created_by: asBusiness(booking.created_by),
-    cancelled_by: asBusiness(booking.cancelled_by),
-    proposed_by: asBusiness(booking.proposed_by),
-    proposed_host_id: asBusiness(booking.proposed_host_id),
-  };
-}
-
 router.get('/my-bookings', asyncHandler(async (req, res) => {
-  const email = req.user.email ? normalizeEmail(req.user.email) : null;
-  // Two parameterized queries (no filter-string interpolation), merged + deduped — matches by
-  // linked user id OR exact invitee_email (stored normalized at booking time).
-  const byUser = supabaseAdmin.from('Booking').select('*').eq('invitee_user_id', req.user.id).order('start_at', { ascending: false }).limit(200);
-  const byEmail = email
-    ? supabaseAdmin.from('Booking').select('*').eq('invitee_email', email).order('start_at', { ascending: false }).limit(200)
-    : Promise.resolve({ data: [] });
-  const [r1, r2] = await Promise.all([byUser, byEmail]);
-  if (r1.error) throw r1.error;
-  // Bookings found only by their email are theirs once that email is confirmed: until then they, and the way to pay
-  // one, stay off the list. Asked only when there is one; unanswered, they stay off.
-  const byMail = (r2.data || []).some((b) => b.invitee_user_id !== req.user.id)
-    && !(await bookingService.confirmedEmailOf(req.user).catch(() => null))
-    ? (r2.data || []).filter((b) => b.invitee_user_id === req.user.id) : r2.data || [];
-  const seen = new Set();
-  const merged = [...(r1.data || []), ...byMail]
-    .filter((b) => (seen.has(b.id) ? false : seen.add(b.id)))
-    .sort((a, b) => new Date(b.start_at) - new Date(a.start_at))
-    .slice(0, 200);
-  // "Book again" opens the booking page, so each row carries the page's slug while
-  // the page is live (null otherwise, and the clients hide the button).
-  const pageIds = [...new Set(merged.map((b) => b.page_id).filter(Boolean))];
-  const liveSlugs = new Map();
-  if (pageIds.length) {
-    const { data: pages } = await supabaseAdmin.from('BookingPage').select('id, slug, is_live').in('id', pageIds);
-    for (const p of pages || []) if (p.is_live) liveSlugs.set(p.id, p.slug);
-  }
-  const [money, described, blocked] = schedulingOn()
-    ? await Promise.all([moneyShown(merged, 'customer', req.user.id), describeBookings(merged, { viewer: 'customer', viewerId: req.user.id }), blocksOf(req.user.id, merged)]) : [];
-  res.json({ bookings: merged.map((b) => ({
-    ...customerBookingView(b, req.user.id),
-    page_slug: blocked?.(b) ? null : liveSlugs.get(b.page_id) || null,
-    ...(money && b.owner_type === 'business' ? { money: payable(money.get(b.id), blocked(b)), ...described.get(b.id) } : {}),
-  })) });
+  res.json({ bookings: await myBookings.listMine(req.user) });
 }));
-
-/** A booking's money without the way to pay it, across a block. */
-const payable = (money, blocked) => (money && blocked ? { ...money, pay_now_text: null } : money || null);
-
-/** Whether each of someone's bookings is with a business across a block, which can't be booked again. Unread, none can. */
-async function blocksOf(userId, bookings) {
-  if (!bookings.some((b) => b.owner_type === 'business')) return () => false;
-  const ids = await require('../services/blockService').blockedUserIds(userId).catch(() => null);
-  return (b) => b.owner_type === 'business' && (!ids || ids.has(b.owner_id));
-}
 
 // Opens one of them on this device: its manage link. Someone else's booking and none at all are answered the same.
 router.post('/my-bookings/:id/manage', requireSchedulingOn, asyncHandler(async (req, res) => {
   const manageToken = await bookingService.manageTokenFor(req.params.id, req.user);
   if (!manageToken) return res.status(404).json({ error: 'NOT_FOUND', message: "We couldn't find that booking." });
   res.json({ manageToken });
+}));
+
+// Their yes or no to the new time the business suggested (14-ordering-contract.md, section 9). Every answer carries the
+// booking as it stands, a refusal too.
+router.post('/my-bookings/:id/new-time', requireSchedulingOn, validate(Joi.object({ start_at: Joi.string().isoDate().required(), accept: Joi.boolean().required() })), asyncHandler(async (req, res) => {
+  try {
+    await require('../services/scheduling/newTime').answer(req.user, req.params.id, { startAt: req.body.start_at, accept: req.body.accept });
+  } catch (err) {
+    if (!err.statusCode) throw err;
+    const booking = err.statusCode === 404 ? null : await myBookings.oneOfMine(req.user, req.params.id).catch(() => null);
+    return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message, ...(booking ? { booking } : {}) });
+  }
+  res.json({ booking: await myBookings.oneOfMine(req.user, req.params.id) });
 }));
 
 // ============================================================

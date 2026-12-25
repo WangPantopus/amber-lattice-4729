@@ -14,7 +14,6 @@ import SwiftUI
 /// NavigationStack wrapper for the Inbox tab.
 public struct InboxTabRoot: View {
     @Environment(AuthManager.self) private var auth
-    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
     /// Regular width (the iPhone Duo open) puts the list and the open conversation side by side.
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -25,6 +24,8 @@ public struct InboxTabRoot: View {
     /// when something changed.
     @State private var chatListModel = ChatListViewModel()
     @State private var router = DeepLinkRouter.shared
+    /// The window these tabs are in: a link opens in the one the person is using.
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
     /// P6.6 — "Invite to Pantopus" opens the system share sheet with the
     /// store link prefilled.
     @State private var systemSheet: SystemSheetRequest?
@@ -54,23 +55,23 @@ public struct InboxTabRoot: View {
                 }
             }
         }
-        .onChange(of: router.pending) { _, pending in
+        .onChange(of: router.pending(in: rootTabs?.sceneID)) { _, pending in
             consumeDeepLinkIfNeeded(pending: pending)
         }
         .onAppear {
-            consumeDeepLinkIfNeeded(pending: router.pending)
+            consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs?.sceneID))
         }
         .task {
-            consumeDeepLinkIfNeeded(pending: router.pending)
+            consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs?.sceneID))
         }
-        .sheet(item: $systemSheet) { request in request.makeView() }
+        .systemSheet($systemSheet)
         .alert("Couldn't open profile. Please try again.", isPresented: $profileUnavailable) {}
-        .onChange(of: path.routes) { _, routes in
+        .onChange(of: path.routes) { before, routes in
+            rootTabs?.messagesStackChanged(from: before, to: routes)
             conversationModels.retain(routes: routes, userId: currentUserId)
         }
-        .onChange(of: currentUserId) { _, userId in
-            conversationModels.retain(routes: [], userId: userId)
-        }
+        .onChange(of: currentUserId) { _, userId in conversationModels.retain(routes: [], userId: userId) }
+        .takesMessagesKeys($path, sideBySide: isSideBySide)
     }
 
     private var navigationPathBinding: Binding<NavigationPath> {
@@ -85,13 +86,11 @@ public struct InboxTabRoot: View {
             router.completeConversationArrival(id: roomId)
             return
         }
-        guard case let .room(id) = destination.mode else { return }
-        router.completeConversationArrival(id: id)
+        if case let .room(id) = destination.mode { router.completeConversationArrival(id: id) }
     }
 
     private var currentUserId: String {
-        if case let .signedIn(user) = auth.state { return user.id }
-        return ""
+        if case let .signedIn(user) = auth.state { user.id } else { "" }
     }
 
     private func destination(from row: ConversationRowContent) -> InboxConversationDestination {
@@ -137,13 +136,15 @@ public struct InboxTabRoot: View {
             let viewerId = currentUserId
             Task { @MainActor in
                 let destination = await Self.linkedConversation(roomId: id, viewerId: viewerId)
-                path.open(.conversation(destination), sideBySide: isSideBySide)
+                if path.openLinked(destination, sideBySide: isSideBySide, conversationModels) { completeConversationArrival(destination) }
+                rootTabs?.linkedChatOpened(destination.mode, on: path.routes)
             }
         case let .assistant(nudgeId, conversationId, launch):
             _ = router.consume()
             let nudge = nudgeId.map { AIAssistantNudge(notificationId: $0, conversationId: conversationId) }
             // A link's fixed keys, or Siri's words handed over in memory.
             openAssistant(nudge: nudge, launch: launch ?? AIAssistantLaunchInbox.shared.take(userId: currentUserId))
+            rootTabs?.linkedChatOpened(.ai, on: path.routes)
         default:
             break
         }
@@ -354,7 +355,7 @@ private extension InboxTabRoot {
                         // the picker.
                         if !path.isEmpty { path.removeLast() }
                         path.append(.conversation(InboxConversationDestination(
-                            mode: .person(otherUserId: destination.userId),
+                            mode: destination.roomId.map { .room(id: $0) } ?? .person(otherUserId: destination.userId),
                             displayName: destination.displayName,
                             initials: destination.initials,
                             avatarURL: destination.avatarURL?.absoluteString,
@@ -362,12 +363,12 @@ private extension InboxTabRoot {
                             verified: destination.verified
                         )))
                     },
-                    onCancel: { if !path.isEmpty { path.removeLast() } },
-                    onInvite: { systemSheet = .share(items: InviteLinks.shareItems) }
+                    onCancel: { if !path.isEmpty { path.removeLast() } }
                 )
             },
-            invitesBusinesses: true
-        )
+            invitesBusinesses: true,
+            startsGroups: true
+        ) { InviteLinks.shareItems }
     }
 
     func businessProfileDestination(businessId: String) -> some View {

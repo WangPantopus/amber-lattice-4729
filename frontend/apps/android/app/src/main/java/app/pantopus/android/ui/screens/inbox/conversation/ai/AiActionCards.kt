@@ -26,8 +26,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -37,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.ideas.HandedWords
 import app.pantopus.android.ui.components.PantopusButton
 import app.pantopus.android.ui.components.PantopusButtonKind
 import app.pantopus.android.ui.components.keepsKeyboard
@@ -507,6 +510,22 @@ internal fun AiContextStrip(label: String) {
         Spacer(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorder))
     }
 }
+
+/** "What needs doing?", over the empty box: what to say here, and that saying it does nothing yet. */
+@Composable
+internal fun AiAsksLine(asks: HandedWords) =
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.s4, vertical = Spacing.s2)
+                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+                .testTag("chatAIAsks"),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(asks.question.orEmpty(), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+        asks.line?.let { Text(it, fontSize = 14.sp, lineHeight = 19.sp, color = PantopusColors.appTextSecondary) }
+    }
 
 /** The screen's starter prompts above the composer, until the person sends something. Part of the composer: they keep the keyboard. */
 @Composable

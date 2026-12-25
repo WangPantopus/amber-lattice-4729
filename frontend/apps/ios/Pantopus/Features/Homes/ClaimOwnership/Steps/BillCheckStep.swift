@@ -20,34 +20,23 @@ struct BillCheckStep: View {
     @State private var libraryItem: PhotosPickerItem?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
+        // Where the step holds two columns: what to photograph on the left, what happens with it on the right.
+        WideColumns {
             HeadlineBlock("Take a photo of a bill", subtitle: "A utility bill, bank statement or lease from the last 90 days.")
+                .placeColumn(.leading, order: 0)
             whatWeRead
-            HStack(alignment: .top, spacing: Spacing.s3) {
-                Icon(.info, size: 16, color: Theme.Color.primary700)
-                    .accessibilityHidden(true)
-                Text(
-                    "If your name and address match, you may be verified right away. Otherwise, a reviewer will check the document."
-                )
-                .pantopusTextStyle(.caption)
-                .foregroundStyle(Theme.Color.primary700)
-                .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(Spacing.s3)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.infoBg))
-            .accessibilityElement(children: .combine)
-            HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
-                Icon(.lock, size: 14, color: Theme.Color.appTextSecondary)
-                    .accessibilityHidden(true)
-                Text("Cover account numbers if you like. We only read the name, address and date.")
-                    .pantopusTextStyle(.caption)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .combine)
+                .padding(.top, Spacing.s4)
+                .placeColumn(.leading, order: 1)
+            matchNote
+                .padding(.top, Spacing.s4)
+                .placeColumn(.trailing, order: 2, trimsTop: Spacing.s4)
+            privacyNote
+                .padding(.top, Spacing.s4)
+                .placeColumn(.trailing, order: 3, trimsTop: Spacing.s4)
             if let error = viewModel.startLoadError == nil ? viewModel.submitError : nil {
                 ClaimUploadErrorBanner(message: error)
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.trailing, order: 4, trimsTop: Spacing.s4)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -55,18 +44,57 @@ struct BillCheckStep: View {
             SystemCameraPicker(isPresented: $showsCamera) { image in use(image) }
                 .ignoresSafeArea()
         }
+        .acceptsDroppedPhotos(limit: 1, enabled: viewModel.canPick, isLoading: $viewModel.isLoadingDrop) { photos in
+            if let photo = photos.first, let image = UIImage(data: photo.data) { use(image) }
+        }
         .fileImporter(isPresented: $showsFiles, allowedContentTypes: [.pdf, .image]) { result in
             guard viewModel.canPick else { return }
-            do { try viewModel.picked(.residency, file: ClaimPickedFile.read(result.get())) } catch { viewModel.filePickFailed(error) }
+            do {
+                try viewModel.picked(.residency, file: ClaimPickedFile.read(result.get()))
+                libraryItem = nil
+            } catch { viewModel.filePickFailed(error) }
         }
         .photosPicker(isPresented: $showsLibrary, selection: $libraryItem, matching: .images)
         .onChange(of: libraryItem) { _, item in
+            viewModel.isLoadingPick = item != nil
             guard let item else { return }
             Task {
-                if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) { use(image) }
+                let data = try? await item.loadTransferable(type: Data.self)
+                // Something newer was chosen while this one came in: the newer one is the bill to send.
+                guard libraryItem == item else { return }
+                if let data, let image = UIImage(data: data) { use(image) }
                 libraryItem = nil
             }
         }
+    }
+
+    private var matchNote: some View {
+        HStack(alignment: .top, spacing: Spacing.s3) {
+            Icon(.info, size: 16, color: Theme.Color.primary700)
+                .accessibilityHidden(true)
+            Text(
+                "If your name and address match, you may be verified right away. Otherwise, a reviewer will check the document."
+            )
+            .pantopusTextStyle(.caption)
+            .foregroundStyle(Theme.Color.primary700)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(Spacing.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.infoBg))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var privacyNote: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+            Icon(.lock, size: 14, color: Theme.Color.appTextSecondary)
+                .accessibilityHidden(true)
+            Text("Cover account numbers if you like. We only read the name, address and date.")
+                .pantopusTextStyle(.caption)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     /// The photo beside the three things the server reads from it.
@@ -133,8 +161,10 @@ struct BillCheckStep: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }
             }
-            .frame(width: 92, height: 120)
+            // Large enough to check the name, address and date on it, where the screen has the room.
+            .frame(width: WideLayout.isBigScreen ? 168 : 92, height: WideLayout.isBigScreen ? 220 : 120)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
             .contentShape(Rectangle())
         }
         .disabled(!viewModel.canPick)
@@ -161,6 +191,7 @@ struct BillCheckStep: View {
     private func use(_ image: UIImage) {
         guard viewModel.canPick, let data = Self.jpeg(image) else { return }
         viewModel.picked(.residency, file: ClaimPickedFile(filename: "bill.jpg", mimeType: "image/jpeg", data: data))
+        libraryItem = nil
     }
 
     private static func jpeg(_ image: UIImage) -> Data? {

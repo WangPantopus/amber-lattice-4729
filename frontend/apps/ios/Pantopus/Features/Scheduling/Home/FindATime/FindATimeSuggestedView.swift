@@ -5,7 +5,8 @@
 //  Stream I11 — F5 Find a Time · Suggested Slots. Ranked find-a-time results
 //  with per-member free/busy dots, a Best badge, expand-to-book, and a sticky
 //  "Send proposal to members" (opens a time poll). Composing / no-overlap /
-//  single-best / proposal-sent / booked states all first-class.
+//  single-best / proposal-sent / booked states all first-class. On a big screen
+//  a time opens beside the list (`SuggestedTimesBeside.swift`).
 //
 
 import SwiftUI
@@ -30,6 +31,7 @@ struct FindATimeSuggestedView: View {
 
     var body: some View {
         content
+            .wideColumnsScreen()
             .background(Theme.Color.appBg)
             .navigationTitle("Suggested times")
             .navigationBarTitleDisplayMode(.inline)
@@ -52,6 +54,9 @@ struct FindATimeSuggestedView: View {
                     onSelect: { identifier in Task { await viewModel.changeTimezone(identifier) } },
                     onDone: { showTimezoneSheet = false }
                 )
+                // A steady card on iPad: the search's results would otherwise grow and shrink it.
+                .frame(idealHeight: 560)
+                .presentationDetentsFittingContentOnIPad([.large])
             }
             .sheet(isPresented: $showEdit) {
                 NavigationStack {
@@ -62,6 +67,8 @@ struct FindATimeSuggestedView: View {
                         }
                     )
                 }
+                // Page-sized on iPad: the setup form gets the room to lay out its columns.
+                .presentationSizingPageOnIPad()
             }
             .alert("Something went wrong", isPresented: actionErrorPresented) {
                 Button("OK", role: .cancel) {}
@@ -115,6 +122,8 @@ struct FindATimeSuggestedView: View {
                     .padding(.vertical, 5)
                     .background(Theme.Color.appSurfaceSunken)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
+                    .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: 11)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scheduling.findATimeSuggested.timezone")
@@ -126,7 +135,7 @@ struct FindATimeSuggestedView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
         }
-        .padding(.horizontal, Spacing.s3)
+        .wideColumnsMargins(Spacing.s3)
         .padding(.vertical, Spacing.s2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.appSurface)
@@ -144,32 +153,55 @@ struct FindATimeSuggestedView: View {
     // MARK: Results list
 
     private var resultsView: some View {
-        VStack(spacing: 0) {
+        let picked = viewModel.pickedSlot
+        return VStack(spacing: 0) {
             subHead
-            ScrollView {
-                LazyVStack(spacing: Spacing.s2) {
-                    ForEach(viewModel.suggested) { slot in
-                        slotRow(slot)
+            SuggestedTimesSplit { beside in
+                ScrollView {
+                    LazyVStack(spacing: Spacing.s2) {
+                        ForEach(viewModel.suggested) { slot in
+                            slotRow(slot, pickedBeside: beside ? slot.id == picked?.id : nil)
+                        }
+                    }
+                    // Beside the picked time the two columns keep the page's margins.
+                    .padding(.horizontal, beside ? Spacing.s0 : Spacing.s3)
+                    .padding(.vertical, Spacing.s3)
+                }
+            } panel: {
+                if let picked {
+                    SuggestedTimeCard(
+                        slot: picked,
+                        tz: viewModel.tz,
+                        durationMin: viewModel.durationMin,
+                        isBest: viewModel.isBest(picked),
+                        covererName: viewModel.mode == .roundRobin ? picked.soleCovererName : nil,
+                        isBooking: viewModel.isActing
+                    ) {
+                        await viewModel.book(picked)
                     }
                 }
-                .padding(Spacing.s3)
             }
         }
         .safeAreaInset(edge: .bottom) { sendProposalBar }
     }
 
-    private func slotRow(_ slot: SuggestedSlot) -> some View {
-        let expanded = viewModel.expandedSlotStart == slot.slot.start
+    /// A suggested time. `pickedBeside` is nil where a tap opens it in the list, else whether it is the one shown
+    /// beside the list.
+    private func slotRow(_ slot: SuggestedSlot, pickedBeside: Bool?) -> some View {
+        let expanded = pickedBeside == nil && viewModel.expandedSlotStart == slot.slot.start
         let best = viewModel.isBest(slot)
+        let outlined = pickedBeside ?? (best || expanded)
         return VStack(spacing: 0) {
-            Button { viewModel.toggleExpand(slot) } label: {
+            Button {
+                if pickedBeside == nil { viewModel.toggleExpand(slot) } else { viewModel.pick(slot) }
+            } label: {
                 HStack(spacing: Spacing.s3) {
                     VStack(alignment: .leading, spacing: 7) {
                         HStack(spacing: Spacing.s2) {
                             Text(FindATimeFormat.dayTimeLabel(utcISO: slot.slot.start, tz: viewModel.tz))
                                 .font(.system(size: 13.5, weight: .bold))
                                 .foregroundStyle(Theme.Color.appText)
-                            if best { bestBadge }
+                            if best { FindATimeBestBadge() }
                         }
                         HStack(spacing: Spacing.s2) {
                             MemberDotStack(members: slot.members, freeIds: slot.freeMemberIds)
@@ -177,17 +209,23 @@ struct FindATimeSuggestedView: View {
                                 .font(.system(size: 10.5, weight: .semibold))
                                 .foregroundStyle(slot.allFree ? Theme.Color.homeDark : Theme.Color.appTextSecondary)
                             if viewModel.mode == .roundRobin, let name = slot.soleCovererName {
-                                assigneePill(name)
+                                FindATimeCoversPill(name: name)
                             }
                         }
                     }
                     Spacer(minLength: Spacing.s2)
-                    Icon(expanded ? .chevronUp : .chevronDown, size: 17, color: Theme.Color.appTextMuted)
+                    Icon(
+                        pickedBeside != nil ? .chevronRight : expanded ? .chevronUp : .chevronDown,
+                        size: 17,
+                        color: Theme.Color.appTextMuted
+                    )
                 }
                 .padding(Spacing.s3)
                 .contentShape(Rectangle())
+                .pointerRowHover()
             }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(pickedBeside == true ? .isSelected : [])
             if expanded {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     HStack(spacing: Spacing.s1) {
@@ -211,41 +249,15 @@ struct FindATimeSuggestedView: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
-                .strokeBorder(best || expanded ? Theme.Color.home : Theme.Color.appBorder, lineWidth: 1.5)
+                .strokeBorder(outlined ? Theme.Color.home : Theme.Color.appBorder, lineWidth: 1.5)
         }
-    }
-
-    private var bestBadge: some View {
-        HStack(spacing: 3) {
-            Icon(.star, size: 9, color: Theme.Color.homeDark)
-            Text("BEST")
-        }
-        .font(.system(size: 9, weight: .bold))
-        .foregroundStyle(Theme.Color.homeDark)
-        .padding(.horizontal, Spacing.s1)
-        .padding(.vertical, 2)
-        .background(Theme.Color.homeBg)
-        .clipShape(Capsule())
-    }
-
-    private func assigneePill(_ name: String) -> some View {
-        HStack(spacing: 3) {
-            Icon(.userCheck, size: 10, color: Theme.Color.business)
-            Text("\(name) covers")
-        }
-        .font(.system(size: 9.5, weight: .bold))
-        .foregroundStyle(Theme.Color.business)
-        .padding(.horizontal, Spacing.s1)
-        .padding(.vertical, 2)
-        .background(Theme.Color.businessBg)
-        .clipShape(Capsule())
     }
 
     private var sendProposalBar: some View {
         FindATimeSecondaryButton(title: "Send proposal to members", icon: .send, isLoading: viewModel.isActing) {
             await viewModel.sendProposal()
         }
-        .padding(.horizontal, Spacing.s3)
+        .dockedAction(margin: Spacing.s3)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s3)
         .background(.ultraThinMaterial)
@@ -262,10 +274,15 @@ struct FindATimeSuggestedView: View {
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                     if let slot = viewModel.suggested.first {
-                        singleBestCard(slot)
+                        // Who is free then beside the time, where the window holds two phone-wide columns.
+                        WideColumns {
+                            singleBestCard(slot).schedulingSection(.leading, order: 0)
+                            SuggestedTimeMembersBeside(slot: slot).schedulingSection(.trailing, order: 1, isFirst: true)
+                        }
                     }
                 }
-                .padding(Spacing.s3)
+                .wideColumnsMargins(Spacing.s3)
+                .padding(.vertical, Spacing.s3)
             }
         }
         .safeAreaInset(edge: .bottom) { sendProposalBar }
@@ -297,6 +314,7 @@ struct FindATimeSuggestedView: View {
             FindATimePrimaryButton(title: "Book it", icon: .check, isLoading: viewModel.isActing) {
                 await viewModel.book(slot)
             }
+            .padBottomActionWidth()
         }
         .padding(Spacing.s4)
         .frame(maxWidth: .infinity)
@@ -336,10 +354,11 @@ struct FindATimeSuggestedView: View {
                         showEdit = true
                     }
                 }
+                .centeredNoteWidth()
                 .padding(.top, Spacing.s2)
             }
             .padding(Spacing.s6)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .centeredClearOfFold()
         }
     }
 
@@ -371,10 +390,11 @@ struct FindATimeSuggestedView: View {
                     }
                 }
             }
+            .centeredNoteWidth()
             .padding(.top, Spacing.s2)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
     }
 
     // MARK: Booked
@@ -399,10 +419,11 @@ struct FindATimeSuggestedView: View {
                 }
             }
             FindATimePrimaryButton(title: "Back to calendar", icon: .home) { dismiss() }
+                .centeredNoteWidth()
                 .padding(.top, Spacing.s2)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
     }
 
     // MARK: Composing
@@ -421,26 +442,36 @@ struct FindATimeSuggestedView: View {
                             .foregroundStyle(Theme.Color.appTextSecondary)
                     }
                     .padding(.vertical, Spacing.s3)
-                    ForEach(0..<4, id: \.self) { _ in
-                        VStack(alignment: .leading, spacing: Spacing.s2) {
-                            Shimmer(width: 150, height: 12, cornerRadius: Radii.xs)
-                            HStack(spacing: Spacing.s2) {
-                                Shimmer(width: 56, height: 20, cornerRadius: Radii.lg)
-                                Shimmer(width: 50, height: 9, cornerRadius: Radii.xs)
-                            }
+                    // The times on the left and the picked one on the right, where the window holds both.
+                    WideColumns {
+                        ForEach(0..<4, id: \.self) { index in
+                            composingRow.schedulingSection(.leading, order: index, spacing: Spacing.s2)
                         }
-                        .padding(Spacing.s3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Theme.Color.appSurface)
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
-                                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
-                        }
+                        SchedulingSplitOnly { Shimmer(height: 240, cornerRadius: Radii.xl) }
+                            .schedulingSection(.trailing, order: 4, isFirst: true)
                     }
                 }
-                .padding(Spacing.s3)
+                .wideColumnsMargins(Spacing.s3)
+                .padding(.vertical, Spacing.s3)
             }
+        }
+    }
+
+    private var composingRow: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Shimmer(width: 150, height: 12, cornerRadius: Radii.xs)
+            HStack(spacing: Spacing.s2) {
+                Shimmer(width: 56, height: 20, cornerRadius: Radii.lg)
+                Shimmer(width: 50, height: 9, cornerRadius: Radii.xs)
+            }
+        }
+        .padding(Spacing.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
         }
     }
 

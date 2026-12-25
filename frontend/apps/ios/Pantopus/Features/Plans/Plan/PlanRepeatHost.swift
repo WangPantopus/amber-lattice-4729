@@ -79,6 +79,7 @@ struct PlanSeriesHostCard: View {
                 if card.isPrivate { PlanPrivateChip() }
             }
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -128,6 +129,9 @@ struct PlanSeriesListCard: View {
     @State private var asking: Ask?
     @State private var isWorking = false
     @State private var error: String?
+    /// A café has a table for the date that was skipped: asked before the next one opens.
+    @State private var tableQuestion: TableQuestionDTO?
+    @State private var next: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -158,6 +162,15 @@ struct PlanSeriesListCard: View {
         } message: { ask in
             Text(question(ask).message)
         }
+        .modifier(AsksAboutTable(question: $tableQuestion) { _ in openNext() })
+    }
+
+    private func openNext() {
+        guard let next else { return }
+        self.next = nil
+        // Said on the next date's screen, which opens at once.
+        PlansNavigator.shared.toast = PlanRepeatCopy.skippedToast
+        onOpenNext(next)
     }
 
     /// What the alert asks, and its button.
@@ -188,11 +201,8 @@ struct PlanSeriesListCard: View {
                     PlansEndpoints.cancel(id: card.id, note: nil, keepRepeating: true)
                 )
                 PlansStoreReads.changed(planId: card.id)
-                if let next = reply.nextPlanId {
-                    // Said on the next date's screen, which opens at once.
-                    PlansNavigator.shared.toast = PlanRepeatCopy.skippedToast
-                    onOpenNext(next)
-                }
+                next = reply.nextPlanId
+                if reply.tableQuestion?.letsGo != nil { tableQuestion = reply.tableQuestion } else { openNext() }
             case .stop:
                 var body = UpdatePlanBody()
                 body.repeatChange = .stop

@@ -180,6 +180,8 @@ data class GigCardContent(
     val distanceLabel: String?,
     /** P1.A — amber URGENT pill next to the category badge. */
     val isUrgent: Boolean = false,
+    /** What [bidCount] counts: offers, quotes or bids ([offerCount]). */
+    val priceStyle: String? = null,
 )
 
 /** P1.F — one ~240dp card in a horizontal browse rail (urgent / high paying). */
@@ -193,6 +195,8 @@ data class GigRailCardContent(
     val bidCount: Int,
     /** Browse `first_image` — replaces the glyph tile when present. */
     val imageUrl: String? = null,
+    /** What [bidCount] counts: offers, quotes or bids ([offerCount]). */
+    val priceStyle: String? = null,
 )
 
 /** P1.F — one "Browse by category" cluster chip. */

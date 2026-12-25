@@ -35,7 +35,7 @@ import { MadeUpAuthorName, MadeUpAuthorPicture, MadeUpNameMarks, OnlyYouLine } f
 import { isMadeUp, isMadeUpByMe, penNameIdOf } from '@/components/penName/penName';
 import ErrorState from '@/components/ui/ErrorState';
 import PostMetadata from '@/components/feed/PostMetadata';
-import { canSharePost, sharePostLink } from '@/components/feed/sharePostLink';
+import { canSendPost, sharePost } from '@/components/feed/sharePostLink';
 import RepostChooser from '@/components/feed/RepostChooser';
 import QuotedPostCard from '@/components/feed/QuotedPostCard';
 import { mergePostPatch, readQuotedPost, useRepostToggle } from '@/components/feed/repost';
@@ -369,20 +369,8 @@ export default function PostDetailPage() {
 
   const handleShare = () => {
     if (!post) return;
-    const share = async () => {
-      if (!await sharePostLink(post)) return;
-      const res = await api.posts.sharePost(post.id);
-      setPost((p: Post | null) => (p ? { ...p, share_count: res.shareCount } : p));
-      showToast('Post link shared');
-    };
-
-    share().catch((err: unknown) => {
-      // A post that isn't public is never counted as shared, but the link is already copied and opens for people who can see the post.
-      if ((err as { code?: string } | null)?.code === 'SHARE_NOT_ALLOWED') {
-        showToast('Post link shared. Only people who can see this post in Pantopus can open it.');
-        return;
-      }
-      showToast('Failed to share post');
+    sharePost(post, () => {
+      api.posts.sharePost(post.id).then((res) => setPost((p: Post | null) => (p ? { ...p, share_count: res.shareCount } : p))).catch(() => {});
     });
   };
 
@@ -885,7 +873,7 @@ export default function PostDetailPage() {
             <div className="flex-1" />
 
             {/* Share */}
-            {!isRemovedByModerator && canSharePost(post) && (
+            {!isRemovedByModerator && canSendPost(post) && (
               <button
                 onClick={handleShare}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-app-muted hover-bg-app transition"

@@ -16,6 +16,8 @@ struct BusinessMapTopLine: View {
     let onClear: () -> Void
     var onFocusChange: (Bool) -> Void = { _ in }
     var onTextChange: (String) -> Void = { _ in }
+    /// The place typed couldn't be found: the box is typed in again, under the words that say so.
+    var typesAgain = false
     /// Back to the screen under the map; nil (nothing is under it) keeps the side menu's button.
     var onBack: (@MainActor () -> Void)?
     @FocusState private var typing: Bool
@@ -29,6 +31,7 @@ struct BusinessMapTopLine: View {
                         .background(Circle().fill(.regularMaterial))
                         .shadow(color: .black.opacity(0.12), radius: 5, x: 0, y: 2)
                         .contentShape(Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
@@ -41,6 +44,8 @@ struct BusinessMapTopLine: View {
         .padding(.horizontal, Spacing.s3)
         .onChange(of: typing) { _, now in onFocusChange(now) }
         .onChange(of: list.text) { _, now in onTextChange(now) }
+        .onChange(of: typesAgain) { _, now in if now { typing = true } }
+        .offersKeys(search: AppCommandAction(title: list.findsItems ? "Search Items Nearby" : "Search Businesses") { typing = true })
     }
 
     private var searchBox: some View {
@@ -68,6 +73,7 @@ struct BusinessMapTopLine: View {
                     Icon(.x, size: 16, strokeWidth: 2.2, color: Theme.Color.appTextSecondary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear the search")
@@ -137,6 +143,7 @@ struct BusinessMapChips: View {
                 .overlay(Capsule().stroke(on ? Theme.Color.primarySolid : Theme.Color.appBorder, lineWidth: 1))
                 .shadow(color: .black.opacity(0.08), radius: 3, y: 1)
                 .contentShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
@@ -160,6 +167,7 @@ struct BusinessMapSearchThisArea: View {
             .frame(minHeight: 40)
             .background(Capsule().fill(Theme.Color.primarySolid))
             .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minHeight: 44)
             .contentShape(Capsule())
         }
@@ -192,6 +200,7 @@ struct BusinessMapRail: View {
                 .background(Circle().fill(.regularMaterial))
                 .overlay(Circle().stroke(Theme.Color.appBorder.opacity(0.6), lineWidth: 0.5))
                 .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
+                .pointerLift(cornerRadius: Radii.pill)
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }

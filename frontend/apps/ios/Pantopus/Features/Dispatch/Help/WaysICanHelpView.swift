@@ -12,13 +12,16 @@ import SwiftUI
 
 struct WaysICanHelpView: View {
     @State private var model = WaysICanHelpModel()
+    @State private var asksToDiscard = false
+    /// "Set up payouts" was tapped with changes: Payments takes this page's place, so they would go too.
+    @State private var asksBeforePayouts = false
     let onBack: @MainActor () -> Void
     /// Settings → Payments, for payouts.
     let onOpenPayouts: @MainActor () -> Void
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            SettingsTopBar(title: "Ways I Can Help", onBack: onBack)
+            SettingsTopBar(title: "Ways I Can Help") { if holdsChanges { asksToDiscard = true } else { onBack() } }
             content
         }
         .background(Theme.Color.appBg)
@@ -26,18 +29,33 @@ struct WaysICanHelpView: View {
         .accessibilityIdentifier("waysICanHelp")
         .task { await model.load() }
         .dispatchToast($model.toast)
+        .swipeBackDisabled(holdsChanges)
+        .discardQuestion(isPresented: $asksToDiscard, discard: onBack)
+        .discardQuestion(isPresented: $asksBeforePayouts, discard: onOpenPayouts)
+    }
+
+    /// On a big screen the menu is one tap away: it, Back and "Set up payouts" ask before changes are dropped. A phone is
+    /// as before.
+    private var holdsChanges: Bool {
+        WideLayout.isBigScreen && model.isDirty
     }
 
     @ViewBuilder private var content: some View {
         switch model.phase {
         case .loading:
             ScrollView {
-                VStack(spacing: Spacing.s3) {
+                // The loaded page's columns where it has two.
+                WideColumns {
                     Shimmer(height: 90, cornerRadius: Radii.lg)
+                        .placeColumn(.leading, order: 0)
                     Shimmer(height: 200, cornerRadius: Radii.lg)
+                        .padding(.top, Spacing.s3)
+                        .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
                 }
-                .padding(Spacing.s4)
+                .padding(.vertical, Spacing.s4)
+                .wideColumnsMargins()
             }
+            .wideColumnsScreen()
         case .unavailable:
             EmptyState(icon: .info, headline: "Not available yet", subcopy: "Ways I Can Help isn't open for your account.")
                 .frame(maxHeight: .infinity)
@@ -56,39 +74,63 @@ struct WaysICanHelpView: View {
 
     private var loaded: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                DispatchNote(
-                    text: "Only you see this. Nobody can look you up or see what you said yes to, "
-                        + "and a request you pass on is never shown to anyone.",
-                    icon: .lock
-                )
-                if !model.canHelp { needsPanel }
-                DispatchPanel(identifier: "waysICanHelp.pause") {
-                    Toggle("Pause everything", isOn: $model.paused)
-                        .scaledFont(15, weight: .medium)
-                        .tint(Theme.Color.primary600)
-                        .accessibilityIdentifier("waysICanHelp.paused")
-                    DispatchNote(text: "While paused, nobody is asked to reach you.", icon: .pause)
+            // On a wide window: the note, pause, quiet hours and what was asked of you in one column, the two kinds of
+            // help (what you'd do, how far, the rates) and why Save is off beside them. Elsewhere one column, in this
+            // order, as on a phone.
+            WideColumns {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    DispatchNote(
+                        text: "Only you see this. Nobody can look you up or see what you said yes to, "
+                            + "and a request you pass on is never shown to anyone.",
+                        icon: .lock
+                    )
+                    if !model.canHelp { needsPanel }
+                    DispatchPanel(identifier: "waysICanHelp.pause") {
+                        Toggle("Pause everything", isOn: $model.paused)
+                            .scaledFont(15, weight: .medium)
+                            .tint(Theme.Color.primary600)
+                            .accessibilityIdentifier("waysICanHelp.paused")
+                        DispatchNote(text: "While paused, nobody is asked to reach you.", icon: .pause)
+                    }
+                    .disabled(!model.canHelp)
                 }
-                .disabled(!model.canHelp)
-                WaysICanHelpPoolPanel(model: model, paidPool: false)
-                if model.saved?.showsPaid == true {
-                    WaysICanHelpPoolPanel(model: model, paidPool: true, onOpenPayouts: onOpenPayouts)
+                .placeColumn(.leading, order: 0)
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    WaysICanHelpPoolPanel(model: model, paidPool: false)
+                    if model.saved?.showsPaid == true {
+                        WaysICanHelpPoolPanel(model: model, paidPool: true) {
+                            if holdsChanges { asksBeforePayouts = true } else { onOpenPayouts() }
+                        }
+                    }
                 }
-                quietPanel
-                if !model.invites.isEmpty { invitesPanel }
+                // In one column the gap under Pause; beside it, level with the note.
+                .padding(.top, Spacing.s4)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    quietPanel
+                    if !model.invites.isEmpty { invitesPanel }
+                }
+                .padding(.top, Spacing.s4)
+                .placeColumn(.leading, order: 2)
+                // Why Save is off: under the kinds of help it is usually about.
                 if let problem = model.problem ?? model.blocker {
                     DispatchNote(text: problem, icon: .alertCircle, tint: Theme.Color.error)
                         .accessibilityIdentifier("waysICanHelp.problem")
+                        .padding(.top, Spacing.s4)
+                        .placeColumn(.trailing, order: 3)
                 }
             }
-            .padding(Spacing.s4)
+            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins()
         }
         .refreshable { await model.load() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if model.isDirty {
                 PrimaryButton(title: "Save", isLoading: model.isSaving, isEnabled: model.blocker == nil) { await model.save() }
                     .accessibilityIdentifier("waysICanHelp.save")
+                    .padBottomActionWidth()
+                    // Half folded like a book, on one side of the iPhone Duo's fold; the bar itself stays full width.
+                    .besideFold()
                     .padding(.horizontal, Spacing.s4)
                     .padding(.vertical, Spacing.s2)
                     .background(alignment: .top) {
@@ -98,6 +140,8 @@ struct WaysICanHelpView: View {
                     }
             }
         }
+        // Where two columns fit, the window's whole width.
+        .wideColumnsScreen()
     }
 
     /// Not a verified resident, or not confirmed as an adult yet: read-only, with the way on.
@@ -153,6 +197,7 @@ struct WaysICanHelpView: View {
                     }
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerRowHover(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("waysICanHelp.invite.\(invite.id)")
@@ -296,9 +341,15 @@ private struct WrappingChips: View {
     let options: [HelperCategoryDTO]
     let picked: Set<String>
     let onTap: @MainActor (String) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// A chip's narrowest; at the accessibility text sizes a big screen gives its words more.
+    private var narrowest: CGFloat {
+        WideLayout.isBigScreen && typeSize.isAccessibilitySize ? 280 : 130
+    }
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: Spacing.s2)], alignment: .leading, spacing: Spacing.s2) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: narrowest), spacing: Spacing.s2)], alignment: .leading, spacing: Spacing.s2) {
             ForEach(options) { option in
                 let on = picked.contains(option.key)
                 Button { onTap(option.key) } label: {
@@ -308,6 +359,7 @@ private struct WrappingChips: View {
                         .padding(.horizontal, Spacing.s3)
                         .frame(maxWidth: .infinity, minHeight: 36)
                         .background(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken, in: Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)

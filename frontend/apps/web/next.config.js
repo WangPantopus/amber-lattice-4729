@@ -140,6 +140,9 @@ const createNextConfig = (phase) => ({
   distDir:
     process.env.NEXT_DIST_DIR ||
     (phase === PHASE_DEVELOPMENT_SERVER ? '.next-dev' : '.next'),
+  // Pages named page.dev.tsx exist only while developing: a production build doesn't compile them, so the made-up
+  // people, orders and prices they show (src/app/(site)/dev/day) are never in what is deployed.
+  ...(phase === PHASE_DEVELOPMENT_SERVER ? { pageExtensions: ['dev.tsx', 'tsx', 'ts', 'jsx', 'js'] } : {}),
   output: 'standalone',
   reactStrictMode: true,
   // Search engines and link-preview fetchers get a page's title, description, canonical and robots tags in <head>.
@@ -393,8 +396,8 @@ const createNextConfig = (phase) => ({
         source: '/api/:path*',
         destination: `${backendUrl}/api/:path*`,
       },
-      // Socket.IO must be same-origin as the page so httpOnly `pantopus_access` is sent
-      // (see SocketContext + backend/socket/chatSocketio.js cookie fallback for `__session__`).
+      // The live connection's way in when the direct one is closed (src/lib/liveConnection.ts): same-origin as the page,
+      // so httpOnly `pantopus_access` is sent (backend/socket/chatSocketio.js reads it for `__session__`).
       {
         source: '/socket.io/:path*',
         destination: `${backendUrl}/socket.io/:path*`,

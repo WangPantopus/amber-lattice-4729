@@ -20,9 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -389,8 +387,10 @@ private fun RealRentForm(
     initialBedrooms: String = "",
     onCancel: (() -> Unit)? = null,
 ) {
-    var rent by remember(initialRent) { mutableStateOf(initialRent) }
-    var bedrooms by remember(initialBedrooms) { mutableStateOf(initialBedrooms) }
+    val draft =
+        remember(initialRent, initialBedrooms) {
+            viewModel.drafts.rent.of(initialRent to initialBedrooms) { RentDraft(initialRent, initialBedrooms) }
+        }
     val isSaving by viewModel.isSavingRent.collectAsStateWithLifecycle()
     // A rejected save keeps this form — with the typed amount still in
     // it — and reports here. It must never collapse the section.
@@ -406,8 +406,8 @@ private fun RealRentForm(
                 color = PantopusColors.appTextSecondary,
             )
             OutlinedTextField(
-                value = rent,
-                onValueChange = { rent = it },
+                value = draft.rent,
+                onValueChange = { draft.rent = it },
                 label = { Text("Monthly rent") },
                 placeholder = { Text("2150") },
                 singleLine = true,
@@ -418,8 +418,8 @@ private fun RealRentForm(
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
-                value = bedrooms,
-                onValueChange = { bedrooms = it },
+                value = draft.bedrooms,
+                onValueChange = { draft.bedrooms = it },
                 label = { Text("Bedrooms") },
                 placeholder = { Text("2") },
                 singleLine = true,
@@ -437,8 +437,8 @@ private fun RealRentForm(
             PrimaryButton(
                 title = if (isSaving) "Saving…" else cta,
                 isLoading = isSaving,
-                isEnabled = rent.isNotBlank() && !isSaving,
-                onClick = { viewModel.setRentReport(rent, bedrooms) },
+                isEnabled = draft.rent.isNotBlank() && !isSaving,
+                onClick = { viewModel.setRentReport(draft.rent, draft.bedrooms) },
             )
             onCancel?.let { cancel ->
                 Text(

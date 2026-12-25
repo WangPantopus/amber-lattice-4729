@@ -45,7 +45,6 @@ struct HubComposedNote: View {
         .padding(.vertical, 9)
         .background(theme.accentBg)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .padding(.horizontal, Spacing.s4)
         .padding(.bottom, Spacing.s3)
     }
 
@@ -81,7 +80,11 @@ struct HubLinkCard: View {
     /// The next open start times for the preview; nil when unknown.
     var previewTimes: [String]?
     let onCopy: () -> Void
-    let onShare: () -> Void
+    /// What Share and the QR button share; each opens the share sheet from itself (on an iPad a popover pointing at
+    /// the button). Without it they do nothing.
+    let shareURL: URL?
+    @State private var sharingFromQR = false
+    @State private var sharing = false
 
     private var theme: SchedulingIdentityTheme {
         owner.theme
@@ -97,7 +100,6 @@ struct HubLinkCard: View {
         }
         .padding(14)
         .setupCard(radius: Radii.xl)
-        .padding(.horizontal, Spacing.s4)
         .padding(.top, 14)
     }
 
@@ -124,14 +126,17 @@ struct HubLinkCard: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: onShare) {
+            Button(action: shareFromQR) {
                 Icon(.qrCode, size: 15, color: Theme.Color.appTextStrong)
                     .frame(width: 30, height: 30)
                     .background(Theme.Color.appSurface)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+                    .pointerLift(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(horizontal: 7, vertical: 7)
             }
             .accessibilityLabel("Show QR code")
+            .systemShareSheet(isPresented: $sharingFromQR) { shareItems }
         }
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, 9)
@@ -145,10 +150,23 @@ struct HubLinkCard: View {
             ghost(title: "Copy link", icon: .copy, action: onCopy)
                 .accessibilityIdentifier("schedulingHubCopyLink")
             if !readOnly {
-                ghost(title: "Share", icon: .share, action: onShare)
+                ghost(title: "Share", icon: .share, action: share)
                     .accessibilityIdentifier("schedulingHubShare")
+                    .systemShareSheet(isPresented: $sharing) { shareItems }
             }
         }
+    }
+
+    private var shareItems: [Any] {
+        shareURL.map { [$0] } ?? []
+    }
+
+    private func shareFromQR() {
+        if shareURL != nil { sharingFromQR = true }
+    }
+
+    private func share() {
+        if shareURL != nil { sharing = true }
     }
 
     private func ghost(title: String, icon: PantopusIcon, action: @escaping () -> Void) -> some View {
@@ -162,6 +180,8 @@ struct HubLinkCard: View {
             .background(Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+            .pointerLift(cornerRadius: 10)
+            .hitAreaOnBigScreens(vertical: 3)
         }
     }
 }
@@ -174,6 +194,16 @@ private struct HubLinkPreview: View {
     let paused: Bool
     /// Real next open times; `[]` shows "No open times yet", nil shows none.
     let times: [String]?
+    @State private var width: CGFloat = 0
+
+    /// The miniature is half as large again in a card wider than a phone's, instead of a small page in a wide band.
+    private var isLarge: Bool {
+        WideLayout.isBigScreen && width >= 440
+    }
+
+    private var scale: CGFloat {
+        isLarge ? 1.5 : 1
+    }
 
     private var theme: SchedulingIdentityTheme {
         owner.theme
@@ -190,17 +220,24 @@ private struct HubLinkPreview: View {
                 .padding(Spacing.s2)
             if paused { pausedOverlay }
         }
-        .frame(height: 140)
+        .frame(height: 140 * scale)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
+    /// The badge and "Paused" keep in step with the page they stand on; the badge a little behind, as a label.
     private var livePreviewBadge: some View {
         HStack(spacing: Spacing.s1) {
-            Circle().fill(paused ? Theme.Color.appTextMuted : Theme.Color.success).frame(width: 5, height: 5)
-            Text("LIVE PREVIEW").font(.system(size: 9, weight: .bold)).tracking(0.4).foregroundStyle(Theme.Color.appTextSecondary)
+            Circle()
+                .fill(paused ? Theme.Color.appTextMuted : Theme.Color.success)
+                .frame(width: isLarge ? 6 : 5, height: isLarge ? 6 : 5)
+            Text("LIVE PREVIEW")
+                .font(.system(size: isLarge ? 11 : 9, weight: .bold))
+                .tracking(0.4)
+                .foregroundStyle(Theme.Color.appTextSecondary)
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 2)
+        .padding(.horizontal, isLarge ? 9 : 7)
+        .padding(.vertical, isLarge ? 3 : 2)
         .background(Theme.Color.appSurface.opacity(0.92))
         .clipShape(Capsule())
         .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
@@ -210,24 +247,24 @@ private struct HubLinkPreview: View {
         VStack(spacing: Spacing.s0) {
             ZStack(alignment: .bottomLeading) {
                 LinearGradient(colors: [theme.accent, theme.accent.opacity(0.8)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    .frame(height: 30)
+                    .frame(height: 30 * scale)
                 Text(setupInitials(name))
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.system(size: 9 * scale, weight: .bold))
                     .foregroundStyle(Theme.Color.appTextInverse)
-                    .frame(width: 26, height: 26)
+                    .frame(width: 26 * scale, height: 26 * scale)
                     .background(theme.accent)
                     .clipShape(Circle())
                     .overlay(Circle().stroke(Theme.Color.appSurface, lineWidth: 2))
-                    .offset(x: 12, y: 12)
+                    .offset(x: 12 * scale, y: 12 * scale)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(name).font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.Color.appText).lineLimit(1)
-                Text(role).font(.system(size: 8)).foregroundStyle(Theme.Color.appTextSecondary).lineLimit(1)
+                Text(name).font(.system(size: 10 * scale, weight: .bold)).foregroundStyle(Theme.Color.appText).lineLimit(1)
+                Text(role).font(.system(size: 8 * scale)).foregroundStyle(Theme.Color.appTextSecondary).lineLimit(1)
                 if let times, !times.isEmpty {
                     HStack(spacing: Spacing.s1) {
                         ForEach(times, id: \.self) { t in
                             Text(t)
-                                .font(.system(size: 8, weight: .bold))
+                                .font(.system(size: 8 * scale, weight: .bold))
                                 .foregroundStyle(paused ? Theme.Color.appTextMuted : theme.accent)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
@@ -244,16 +281,16 @@ private struct HubLinkPreview: View {
                     .padding(.top, 6)
                 } else if times != nil {
                     Text("No open times yet")
-                        .font(.system(size: 8, weight: .semibold))
+                        .font(.system(size: 8 * scale, weight: .semibold))
                         .foregroundStyle(Theme.Color.appTextMuted)
                         .padding(.top, 6)
                 }
             }
-            .padding(.horizontal, Spacing.s3)
-            .padding(.top, 14)
-            .padding(.bottom, 10)
+            .padding(.horizontal, Spacing.s3 * scale)
+            .padding(.top, 14 * scale)
+            .padding(.bottom, 10 * scale)
         }
-        .frame(width: 188)
+        .frame(width: 188 * scale)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
@@ -263,12 +300,12 @@ private struct HubLinkPreview: View {
     private var pausedOverlay: some View {
         ZStack {
             Theme.Color.appBg.opacity(0.55)
-            HStack(spacing: 5) {
-                Icon(.pause, size: 12, color: Theme.Color.warning)
-                Text("Paused").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.Color.warning)
+            HStack(spacing: 5 * scale) {
+                Icon(.pause, size: 12 * scale, color: Theme.Color.warning)
+                Text("Paused").font(.system(size: 11 * scale, weight: .bold)).foregroundStyle(Theme.Color.warning)
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 5)
+            .padding(.horizontal, 11 * scale)
+            .padding(.vertical, 5 * scale)
             .background(Theme.Color.appSurface)
             .clipShape(Capsule())
             .overlay(Capsule().stroke(Theme.Color.warningLight, lineWidth: 1))
@@ -303,7 +340,6 @@ struct HubPauseRow: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 13)
         .setupCard(radius: Radii.lg)
-        .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
     }
 }
@@ -331,6 +367,8 @@ struct HubPausedBanner: View {
                     .padding(.vertical, Spacing.s2)
                     .background(Theme.Color.warmAmber)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
+                    .hitAreaOnBigScreens(vertical: 7)
             }
             .accessibilityIdentifier("schedulingHubResume")
         }
@@ -339,18 +377,21 @@ struct HubPausedBanner: View {
         .background(Theme.Color.warningBg)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.warningLight, lineWidth: 1))
-        .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
     }
 }
 
-/// Permission-gated read-only status row ("Managed by the home owner").
+/// Permission-gated read-only status row ("Managed by the home owner", "Managed by the business").
 struct HubReadOnlyStatus: View {
     let owner: SchedulingOwner
     let isPaused: Bool
 
     private var theme: SchedulingIdentityTheme {
         owner.theme
+    }
+
+    private var managedBy: String {
+        if case .business = owner { "Managed by the business" } else { "Managed by the home owner" }
     }
 
     var body: some View {
@@ -360,7 +401,7 @@ struct HubReadOnlyStatus: View {
                 Text(isPaused ? "Bookings are paused" : "Accepting bookings")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
-                Text("Managed by the home owner").font(.system(size: 11.5)).foregroundStyle(Theme.Color.appTextSecondary)
+                Text(managedBy).font(.system(size: 11.5)).foregroundStyle(Theme.Color.appTextSecondary)
             }
             Spacer(minLength: Spacing.s2)
             Icon(.lock, size: 16, color: Theme.Color.appTextMuted)
@@ -368,7 +409,6 @@ struct HubReadOnlyStatus: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 13)
         .setupCard(radius: Radii.lg)
-        .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
     }
 }
@@ -387,7 +427,6 @@ struct HubAgendaDateHeader: View {
             }
             Spacer(minLength: Spacing.s0)
         }
-        .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s2)
     }
@@ -456,7 +495,6 @@ struct HubBookingRowCard: View {
         }
         .padding(Spacing.s3)
         .setupCard(radius: Radii.lg)
-        .padding(.horizontal, Spacing.s4)
     }
 }
 
@@ -506,6 +544,7 @@ struct HubManageRows: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 13)
                     .contentShape(Rectangle())
+                    .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 .disabled(readOnly)
@@ -516,7 +555,6 @@ struct HubManageRows: View {
             }
         }
         .setupCard(radius: Radii.lg)
-        .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s2)
     }
 }
@@ -558,11 +596,14 @@ struct HubEmptyState: View {
     }
 
     var body: some View {
-        VStack(spacing: Spacing.s0) {
-            hero
-            banner.padding(.top, 18)
-            placeholders.padding(.top, 22)
+        // The steps beside the hero where the window holds two phone-wide columns; elsewhere one column in this order.
+        WideColumns {
+            hero.schedulingSection(.leading, order: 0, alignment: .center)
+            HubSetupBanner(owner: owner, ctaTitle: ctaTitle, onSetUp: onSetUp)
+                .schedulingSection(.trailing, order: 1, spacing: 18)
+            placeholders.schedulingSection(.leading, order: 2, spacing: 22)
         }
+        .wideColumnsMargins()
         .padding(.bottom, Spacing.s10)
     }
 
@@ -594,40 +635,8 @@ struct HubEmptyState: View {
                 .lineSpacing(3)
                 .frame(maxWidth: 280)
         }
-        .padding(.horizontal, Spacing.s6)
+        .padding(.horizontal, Spacing.s2)
         .padding(.top, 34)
-    }
-
-    private var banner: some View {
-        VStack(alignment: .leading, spacing: Spacing.s0) {
-            HStack(alignment: .top, spacing: Spacing.s3) {
-                setupIconTile(.wandSparkles, bg: Theme.Color.warmAmberBg, fg: Theme.Color.warmAmber, size: 38, glyph: 19)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Three quick steps").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.Color.appText)
-                    Text(stepsLine)
-                        .pantopusTextStyle(.caption)
-                        .foregroundStyle(Theme.Color.appTextStrong)
-                        .lineSpacing(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: Spacing.s0)
-            }
-            SetupPrimaryCTA(title: ctaTitle, icon: .arrowRight, owner: owner, height: 46, action: onSetUp)
-                .padding(.top, 14)
-        }
-        .padding(Spacing.s4)
-        .background(Theme.Color.warningBg)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.warningLight, lineWidth: 1))
-        .padding(.horizontal, Spacing.s4)
-    }
-
-    private var stepsLine: String {
-        switch owner {
-        case .personal: "Set your hours, add a meeting type, then share your link."
-        case .home: "Pick members, choose how times combine, then share your link."
-        case .business: "Claim your link, add a service, then share it with clients."
-        }
     }
 
     private var placeholders: some View {
@@ -651,7 +660,6 @@ struct HubEmptyState: View {
             }
         }
         .opacity(0.5)
-        .padding(.horizontal, Spacing.s4)
     }
 
     // swiftlint:disable:next large_tuple
@@ -666,24 +674,40 @@ struct HubEmptyState: View {
 struct HubFooterCTA: View {
     let owner: SchedulingOwner
     let isPaused: Bool
-    let action: () -> Void
+    /// What "Share booking link" shares, from the button (on an iPad a popover pointing at it); without it the button
+    /// does nothing.
+    let shareURL: URL?
+    let onResume: () -> Void
+    @State private var sharing = false
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorder).frame(height: 1).topBarSpansWindow()
             SetupPrimaryCTA(
                 title: isPaused ? "Resume bookings" : "Share booking link",
                 icon: isPaused ? .play : .share,
                 iconTrailing: false,
                 owner: owner,
                 height: 48,
-                action: action
+                action: tapped
             )
+            .systemShareSheet(isPresented: $sharing) { shareURL.map { [$0] } ?? [] }
+            // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
+            .padBottomActionWidth()
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s6)
         }
         .background(Theme.Color.appSurface.opacity(0.94))
         .background(.ultraThinMaterial)
+    }
+
+    private func tapped() {
+        if isPaused {
+            onResume()
+        } else if shareURL != nil {
+            sharing = true
+        }
     }
 }

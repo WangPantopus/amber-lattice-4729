@@ -7,7 +7,8 @@
 //  once, the shared draft fields, then the link the server made with Copy
 //  link / Share / its QR and, when it wasn't emailed, the server's reason.
 //  The counter QR is the business's standing link: a big QR to print or
-//  share, and whether it asks for a tip.
+//  share, and whether it asks for a tip. On a wide sheet a QR is bigger still,
+//  beside what can be done with it, so it scans from across the counter.
 //
 
 import SwiftUI
@@ -17,7 +18,6 @@ struct SendPayLinkTab: View {
     @Bindable var viewModel: BusinessSendViewModel
     let onDone: @MainActor () -> Void
     let onCopied: @MainActor () -> Void
-    let onShare: @MainActor (MoneyShareItem) -> Void
 
     var body: some View {
         if let made = viewModel.madePayLink {
@@ -28,7 +28,7 @@ struct SendPayLinkTab: View {
     }
 
     private var form: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
+        SendColumns {
             Text("Whoever opens the link can pay it once, signed in to Pantopus. Share it or email it.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -50,6 +50,9 @@ struct SendPayLinkTab: View {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             SendDraftFields(viewModel: viewModel)
+        } result: {
+            SendPreview(viewModel: viewModel)
+            SendDraftMoney(viewModel: viewModel)
             if let blocked = viewModel.payLinkBlockedText {
                 Text(blocked)
                     .font(.system(size: 13))
@@ -65,7 +68,7 @@ struct SendPayLinkTab: View {
             PrimaryButton(
                 title: "Make pay-link",
                 isLoading: viewModel.isSending,
-                isEnabled: viewModel.payoutsReady && viewModel.payLinkBlockedText == nil
+                isEnabled: viewModel.canSendTab
             ) {
                 await viewModel.makePayLink()
             }
@@ -83,27 +86,28 @@ struct SendPayLinkTab: View {
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
-            MoneyQRCode(url: made.url)
-            Text(made.url)
-                .font(.system(size: 12, design: .monospaced))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-                .textSelection(.enabled)
-                .accessibilityIdentifier("createPayLink.url")
-            MoneyLinkActions(url: made.url, onCopied: onCopied, onShare: onShare)
-            if let note = made.emailNote {
-                Text(note)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.Color.warningDeep)
+            SendQRColumns(url: made.url, side: 220) {
+                Text(made.url)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
                     .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("createPayLink.emailNote")
-            }
-            PrimaryButton(title: "Done") { onDone() }
-                .accessibilityIdentifier("createPayLink.done")
-            if viewModel.bookingId == nil {
-                GhostButton(title: "Make another") { viewModel.startAnotherPayLink() }
-                    .accessibilityIdentifier("createPayLink.another")
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("createPayLink.url")
+                MoneyLinkActions(url: made.url, onCopied: onCopied)
+                if let note = made.emailNote {
+                    Text(note)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.Color.warningDeep)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("createPayLink.emailNote")
+                }
+                PrimaryButton(title: "Done") { onDone() }
+                    .accessibilityIdentifier("createPayLink.done")
+                if viewModel.bookingId == nil {
+                    GhostButton(title: "Make another") { viewModel.startAnotherPayLink() }
+                        .accessibilityIdentifier("createPayLink.another")
+                }
             }
         }
         .frame(maxWidth: .infinity)
@@ -117,7 +121,6 @@ struct SendPayLinkTab: View {
 struct CounterQRPanel: View {
     @Bindable var viewModel: BusinessSendViewModel
     let onCopied: @MainActor () -> Void
-    let onShare: @MainActor (MoneyShareItem) -> Void
 
     var body: some View {
         VStack(spacing: Spacing.s4) {
@@ -142,6 +145,10 @@ struct CounterQRPanel: View {
                 }
             } else if let url = viewModel.counterURL {
                 ready(url)
+            } else if WideLayout.isBigScreen {
+                SendQRColumns(url: nil, side: 260) {
+                    ForEach(0..<3, id: \.self) { _ in Shimmer(height: 44, cornerRadius: Radii.lg) }
+                }
             } else {
                 Shimmer(width: 260, height: 260, cornerRadius: Radii.md)
             }
@@ -158,48 +165,48 @@ struct CounterQRPanel: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            MoneyQRCode(url: url, side: 260)
-            Text(url)
-                .font(.system(size: 12, design: .monospaced))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .textSelection(.enabled)
-                .accessibilityIdentifier("counterQR.url")
-            MoneyLinkActions(
-                url: url,
-                showsPrint: true,
-                printTitle: "Counter QR",
-                onCopied: onCopied,
-                onShare: onShare
-            )
-            if let counter = viewModel.counterQR, counter.tipsAvailable, viewModel.canManage {
-                Toggle(isOn: Binding(
-                    get: { counter.tipsOn },
-                    set: { isOn in Task { await viewModel.setCounterTips(isOn) } }
-                )) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Ask for a tip")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Theme.Color.appText)
-                        Text("Customers who scan it can add a tip or choose no tip.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                    }
-                }
-                .tint(Theme.Color.business)
-                .disabled(viewModel.isSavingCounterTips)
-                .padding(Spacing.s3)
-                .background(Theme.Color.appSurface)
-                .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                        .stroke(Theme.Color.appBorder, lineWidth: 1)
+            SendQRColumns(url: url, side: 260) {
+                Text(url)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("counterQR.url")
+                MoneyLinkActions(
+                    url: url,
+                    showsPrint: true,
+                    printTitle: "Counter QR",
+                    onCopied: onCopied
                 )
-                .accessibilityIdentifier("counterQR.tips")
-            }
-            if let error = viewModel.counterQRError {
-                Text(error)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.Color.error)
+                if let counter = viewModel.counterQR, counter.tipsAvailable, viewModel.canManage {
+                    Toggle(isOn: Binding(
+                        get: { counter.tipsOn },
+                        set: { isOn in Task { await viewModel.setCounterTips(isOn) } }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Ask for a tip")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.Color.appText)
+                            Text("Customers who scan it can add a tip or choose no tip.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                        }
+                    }
+                    .tint(Theme.Color.business)
+                    .disabled(viewModel.isSavingCounterTips)
+                    .padding(Spacing.s3)
+                    .background(Theme.Color.appSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                            .stroke(Theme.Color.appBorder, lineWidth: 1)
+                    )
+                    .accessibilityIdentifier("counterQR.tips")
+                }
+                if let error = viewModel.counterQRError {
+                    Text(error)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.Color.error)
+                }
             }
         }
     }

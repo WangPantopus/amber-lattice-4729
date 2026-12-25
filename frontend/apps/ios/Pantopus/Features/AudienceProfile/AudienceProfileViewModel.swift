@@ -134,13 +134,8 @@ public final class AudienceProfileViewModel {
         if let rank = selectedTierRank {
             rows = rows.filter { $0.tierRank == rank }
         }
-        let query = followerSearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if !query.isEmpty {
-            rows = rows.filter { row in
-                row.displayName.lowercased().contains(query)
-                    || row.handle.lowercased().contains(query)
-            }
-        }
+        let words = SearchWords(followerSearchText)
+        if !words.isEmpty { rows = rows.filter { words.match($0.displayName, $0.handle) } }
         return Self.sortFollowers(rows, by: followerSort)
     }
 
@@ -210,7 +205,9 @@ public final class AudienceProfileViewModel {
     }
 
     private static func updateCard(_ dto: PersonaPostDTO) -> UpdateCardContent? {
-        let visibility = UpdateVisibility(rawValue: dto.visibility ?? "followers") ?? .followers
+        // A `Post` row can't say "tier_or_above": one for a tier is stored as "followers" with the tier's rank.
+        let forTier = (dto.targetTierRank ?? 0) > 0
+        let visibility = forTier ? .tierOrAbove : UpdateVisibility(rawValue: dto.visibility ?? "followers") ?? .followers
         return UpdateCardContent(
             id: dto.id,
             body: dto.body ?? "",
@@ -318,7 +315,8 @@ public final class AudienceProfileViewModel {
     }
 
     private static func timeAgo(from iso: String?) -> String {
-        guard let iso, let date = ISO8601DateFormatter().date(from: iso) else { return "" }
+        // The server's times carry fractions of a second.
+        guard let date = MomentTime.parse(iso) else { return "" }
         let interval = Date().timeIntervalSince(date)
         let minutes = Int(interval / 60)
         if minutes < 1 { return "Just now" }

@@ -27,9 +27,10 @@ const { requireIdentityFirewallEnabled, requirePersonaEnabled } = require('../ut
 const { writeIdentityAuditLog } = require('../utils/identityAudit');
 const { ensureLocalProfile, ownLocalProfileView, syncLocalProfileFromAccount } = require('../utils/identityProfiles');
 const { actingBusinessInRoom, canActAsBusiness } = require('../services/chatBusinessAccess');
-const { isGigRoomClosedTo, isRoomClosedForWrites } = require('../services/chatGigRoomAccess');
+const { isRoomClosedForWrites, readRoomForWrite, closedGigRoomIds } = require('../services/chatGigRoomAccess');
 const blockService = require('../services/blockService');
 const gigBrowseCache = require('../services/gig/browseCacheService');
+const profileCover = require('../services/profilePage/cover');
 const {
   createDiskUpload,
   allUploadedFiles,
@@ -474,6 +475,28 @@ router.post('/local-profile-picture', requireIdentityFirewallEnabled, uploadLimi
   }
 });
 
+/**
+ * POST /api/upload/profile-cover
+ * The picture at the top of the person's own profile, new or in the place of the last one. Field `file` (an image) and,
+ * optionally, `frame`: the part to show there as JSON, `{"x","y","width","height"}` in shares of the picture. Answers
+ * `{ cover: { url, width, height, frame } }`, as the profile page's `header.cover` (services/profilePage/cover.js).
+ */
+router.post('/profile-cover', uploadLimiter, verifyToken, upload.single('file'), enforceFileSizeLimits, validateAndStripUploads, async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: 'No file provided' });
+    if (!req.file.mimetype.startsWith('image/')) return res.status(400).json({ error: 'Choose a picture.' });
+    const saved = await profileCover.saveCover(String(req.user.id), {
+      buffer: await readFileBuffer(req.file), frame: req.body?.frame, abortSignal: req._uploadAbortSignal,
+    });
+    logger.info('Profile cover uploaded', { userId: req.user.id });
+    return res.json(saved);
+  } catch (err) {
+    if (err instanceof profileCover.CoverRefusal) return res.status(err.status).json({ error: err.message, code: err.code });
+    logger.error('Profile cover upload error', { error: err.message });
+    return res.status(500).json({ error: 'Your picture couldn\'t be saved. Please try again.' });
+  }
+});
+
 // ============ PERSONA MEDIA (avatar / banner) ============
 
 /**
@@ -750,6 +773,8 @@ router.delete('/gig-media/:gigId/:mediaId', verifyToken, async (req, res) => {
  * Upload chat attachments (documents/images) and return File records.
  */
 const streamedChatUpload = require('../services/chatMediaUpload')({ validateFileMime });
+const { prepareThumbnail } = require('../services/chatThumbnails');
+const { chatAttachmentDetails } = require('../services/chatAttachments');
 const chatUploadLimiter = rateLimit({ windowMs: 60 * 1000, max: 60,
   keyGenerator: req => req.user.id, standardHeaders: true, legacyHeaders: false,
   handler: (_req, res) => res.status(429).set('Retry-After', '60').json({
@@ -760,13 +785,23 @@ async function authorizeChatUpload(req, res, next) {
   try {
     const { roomId } = req.params;
     if (require('joi').string().uuid().validate(roomId).error) return res.status(400).json({ error: 'Invalid room' });
-    const { data: participant, error } = await supabaseAdmin.from('ChatParticipant')
-      .select('id').eq('room_id', roomId).eq('user_id', req.user.id).eq('is_active', true).maybeSingle();
-    if (error) throw error;
+    const [{ data: participant, error }, room, { data: others, error: othersError }] = await Promise.all([
+      supabaseAdmin.from('ChatParticipant')
+        .select('id').eq('room_id', roomId).eq('user_id', req.user.id).eq('is_active', true).maybeSingle(),
+      readRoomForWrite(roomId),
+      supabaseAdmin.from('ChatParticipant').select('user_id').eq('room_id', roomId).eq('is_active', true).neq('user_id', req.user.id).limit(3),
+    ]);
+    if (error || othersError) throw error || othersError;
     const actingFor = participant ? null : await actingBusinessInRoom(roomId, req.user.id);
-    if ((!participant && !actingFor) || await isGigRoomClosedTo(roomId, req.user.id, actingFor ? [actingFor] : [])
-      || await isRoomClosedForWrites(roomId)) {
+    if (!room || (!participant && !actingFor) || (await closedGigRoomIds([room], req.user.id, actingFor ? [actingFor] : [])).size
+      || await isRoomClosedForWrites(roomId, room)) {
       return res.status(403).json({ error: 'Not authorized to upload files to this room' });
+    }
+    // The message would be refused across a block; say so before the file is sent, not after.
+    if (room.type === 'direct') {
+      for (const other of others || []) if (await blockService.isBlocked(req.user.id, other.user_id)) {
+        return res.status(403).json({ error: 'Unable to message this user' });
+      }
     }
     next();
   } catch (error) {
@@ -808,6 +843,11 @@ router.post('/chat-media/:roomId', verifyToken, chatUploadLimiter, authorizeChat
           const clip = take(slot.liveVideoIndex);
           if (!still.mimetype.startsWith('image/') || !clip.mimetype.startsWith('video/')) throw new Error('A Live Photo needs a still and video');
         }
+        // A video's own still, drawn before it plays: only the app that sends it can make one (no video decoder here).
+        if (slot.posterIndex != null) {
+          const poster = take(slot.posterIndex);
+          if (!still.mimetype.startsWith('video/') || !poster.mimetype.startsWith('image/')) throw new Error('A poster needs a video and an image');
+        }
       }
       if (used.size !== files.length) throw new Error('Every file must belong to an attachment');
     } catch (error) {
@@ -846,8 +886,17 @@ router.post('/chat-media/:roomId', verifyToken, chatUploadLimiter, authorizeChat
       pairMetadata[slot.fileIndex] = { live_video_file_id: recordIds[slot.liveVideoIndex] };
       pairMetadata[slot.liveVideoIndex] = { live_photo_file_id: recordIds[slot.fileIndex] };
     }
-    const uploaded = [];
-    for (const [index, file] of files.entries()) {
+    // A poster is a private file of its own, stored and deleted like any other, but never an attachment of the message:
+    // it is read through its video (GET /api/chat/files/:id?variant=thumbnail).
+    const posters = new Set();
+    for (const slot of slots) {
+      if (slot.posterIndex == null) continue;
+      posters.add(slot.posterIndex);
+      pairMetadata[slot.fileIndex] = { poster_file_id: recordIds[slot.posterIndex] };
+      pairMetadata[slot.posterIndex] = { poster_of_file_id: recordIds[slot.fileIndex] };
+    }
+    // Each file is stored on its own, together with the others: `{ status, body }` refuses, otherwise it's the attachment.
+    const store = async (file, index) => {
       const id = requestId ? recordIds[index] : null;
       const readExisting = async () => {
         const { data, error } = await supabaseAdmin.from('File').select('*').eq('id', id).maybeSingle();
@@ -859,14 +908,15 @@ router.post('/chat-media/:roomId', verifyToken, chatUploadLimiter, authorizeChat
         id: saved.id, file_url: `/api/chat/files/${saved.id}`,
         original_filename: saved.original_filename, mime_type: saved.mime_type,
         file_size: saved.file_size, file_type: saved.file_type,
+        ...chatAttachmentDetails(saved.id, saved.mime_type, { ...file.details, ...pairMetadata[index], ...saved.metadata }),
         ...pairMetadata[index],
       });
+      const refuse = (status, body) => ({ refusal: { status, body } });
       if (id) {
         const existing = await readExisting();
         if (existing) {
-          if (conflict(existing)) return res.status(409).json({ error: 'This upload request was already used. Send the attachment again.', code: 'CHAT_UPLOAD_REQUEST_REUSED' });
-          uploaded.push(responseFile(existing));
-          continue;
+          if (conflict(existing)) return refuse(409, { error: 'This upload request was already used. Send the attachment again.', code: 'CHAT_UPLOAD_REQUEST_REUSED' });
+          return responseFile(existing);
         }
       }
 
@@ -903,6 +953,7 @@ router.post('/chat-media/:roomId', verifyToken, chatUploadLimiter, authorizeChat
             room_id: roomId,
             category,
             uploaded_via: 'chat',
+            ...file.details,
             ...pairMetadata[index],
             ...(fingerprint ? { upload_fingerprint: fingerprint } : {}),
           }
@@ -917,7 +968,7 @@ router.post('/chat-media/:roomId', verifyToken, chatUploadLimiter, authorizeChat
         // An uncertain keyed commit may already own this object. Retry uses
         // exactly the same name; deleting it could break a successful upload.
         if (!id) await s3.deleteFromS3(key);
-        return res.status(500).json({ error: 'Failed to save uploaded file metadata' });
+        return refuse(500, { error: 'Failed to save uploaded file metadata' });
       }
       const saved = inserted || (id ? await readExisting() : null);
       if (!saved) throw new Error('Upload returned no file');
@@ -928,14 +979,23 @@ router.post('/chat-media/:roomId', verifyToken, chatUploadLimiter, authorizeChat
           // A delayed same-key write must invalidate a previous absence receipt
           // before attempting best-effort deletion. Its inventory remains durable.
           const invalidated = await supabaseAdmin.rpc('invalidate_chat_file_cleanup', { p_file_id: id, p_key: key });
-          if (invalidated.error) return res.status(503).json({ error: 'Attachment deletion could not be confirmed. Please retry.' });
+          if (invalidated.error) return refuse(503, { error: 'Attachment deletion could not be confirmed. Please retry.' });
         }
         await s3.deleteFromS3(key);
-        return res.status(409).json({ error: 'This upload request was already used. Send the attachment again.', code: 'CHAT_UPLOAD_REQUEST_REUSED' });
+        return refuse(409, { error: 'This upload request was already used. Send the attachment again.', code: 'CHAT_UPLOAD_REQUEST_REUSED' });
       }
 
-      uploaded.push(responseFile(saved));
-    }
+      // The preview the conversation shows, from the copy still on this disk. The reply waits for it: the temporary copy
+      // goes with this request, and the first person to open the message would wait longer.
+      if (file.mimetype.startsWith('image/')) await prepareThumbnail({ ...row, id: recordId }, file.path);
+      return responseFile(saved);
+    };
+    const settledFiles = await Promise.allSettled(files.map(store));
+    const failed = settledFiles.find((result) => result.status === 'rejected');
+    if (failed) throw failed.reason;
+    const refused = settledFiles.find((result) => result.value.refusal)?.value.refusal;
+    if (refused) return res.status(refused.status).json(refused.body);
+    const uploaded = settledFiles.map((result) => result.value).filter((_, index) => !posters.has(index));
 
     res.json({
       message: `${uploaded.length} file(s) uploaded`,

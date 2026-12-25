@@ -2,6 +2,7 @@ package app.pantopus.android.ui.screens.place.launch
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,12 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -40,6 +41,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -47,6 +50,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -92,6 +96,7 @@ import app.pantopus.android.ui.screens.place.components.PlaceLockedCard
 import app.pantopus.android.ui.screens.place.components.PlaceSectionCard
 import app.pantopus.android.ui.screens.place.components.PlaceSectionCardState
 import app.pantopus.android.ui.screens.place.components.placeCard
+import app.pantopus.android.ui.screens.place.components.placeColumn
 import app.pantopus.android.ui.theme.MarkVariant
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -137,6 +142,8 @@ fun PlaceLaunchScreen(
         }
     }
 
+    // The phone's Back leaves an address for the search, as the arrow on it does.
+    BackHandler(enabled = step != LaunchStep.Hero) { viewModel.backToHero() }
     Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg)) {
         when (val current = step) {
             LaunchStep.Hero -> Hero(viewModel, onSignIn, browse, signedInEntry = onSavePreview != null, embedded = embedded)
@@ -299,6 +306,7 @@ private fun Hero(
                 Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
+                    .placeColumn()
                     .padding(horizontal = 24.dp)
                     .padding(top = if (embedded == null) 32.dp else Spacing.s2, bottom = 24.dp),
         ) {
@@ -333,6 +341,7 @@ private fun Hero(
                 query = query,
                 onChange = viewModel::onQueryChange,
                 onClear = { viewModel.onQueryChange("") },
+                onGo = viewModel::seeTypedPlace,
                 focus = embedded?.addressFocus,
             )
 
@@ -365,9 +374,13 @@ private fun Hero(
                     }
                 }
             } else {
-                PrimaryButton(title = "See your place", isLoading = loading, isEnabled = query.isNotBlank(), onClick = {
-                    viewModel.loadPreview(query)
-                }, modifier = Modifier.fillMaxWidth())
+                PrimaryButton(
+                    title = "See your place",
+                    isLoading = loading,
+                    isEnabled = query.isNotBlank(),
+                    onClick = viewModel::seeTypedPlace,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 if (signedInEntry) {
                     Text("Only you will see this.", fontSize = 13.sp, color = PantopusColors.appTextSecondary)
                 } else {
@@ -496,6 +509,8 @@ private fun AddressField(
     query: String,
     onChange: (String) -> Unit,
     onClear: () -> Unit,
+    /** The keyboard's Go does what "See your place" does. */
+    onGo: () -> Unit,
     focus: FocusRequester? = null,
 ) {
     Row(
@@ -515,6 +530,14 @@ private fun AddressField(
                 onValueChange = onChange,
                 singleLine = true,
                 textStyle = TextStyle(fontSize = 16.sp, color = PantopusColors.appText),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions =
+                    KeyboardActions(
+                        onGo = {
+                            defaultKeyboardAction(ImeAction.Done)
+                            onGo()
+                        },
+                    ),
                 modifier = Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
                 // The placeholder sits inside the field, so a screen reader reads it as the field's name.
                 decorationBox = { inner ->
@@ -551,6 +574,14 @@ private fun PreviewBody(
     onOpenRecord: () -> Unit,
     onAsk: () -> Unit,
 ) {
+    // The bar over the page's end grows with the text, and the page leaves that much room under its last block. On a low
+    // window (a phone on its side) it would cover the page, so there it comes after the last block instead.
+    val density = LocalDensity.current
+    var footerHeight by remember { mutableStateOf(FOOTER_ROOM) }
+    val footerFloats = LocalConfiguration.current.screenHeightDp >= FOOTER_FLOATS_FROM_DP
+    val footer: @Composable (Modifier) -> Unit = { modifier ->
+        PreviewSaveFooter(place = preview.place, onContinue = onCreateAccount, signedInEntry = signedInEntry, modifier = modifier)
+    }
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.Top) {
@@ -598,14 +629,7 @@ private fun PreviewBody(
             val jumps = rememberPreviewJumps(scroll)
             Column(modifier = Modifier.fillMaxSize().then(jumps.viewport()).verticalScroll(scroll)) {
                 // On a tablet or an unfolded phone the page keeps a readable column in the middle.
-                Column(
-                    modifier =
-                        Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .widthIn(max = PREVIEW_MAX_WIDTH)
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                ) {
+                Column(modifier = Modifier.placeColumn().padding(horizontal = 16.dp)) {
                     // The order is the server's (LOOKUPORDER): the stand-out card first, the record button under
                     // the glance and the money card, the closed group near the end.
                     PlacePreviewFindings(
@@ -618,17 +642,14 @@ private fun PreviewBody(
                         onUnlock = onCreateAccount,
                         onAsk = onAsk,
                     )
-                    // Room for the bar over the page's end, which grows with the text size.
-                    Spacer(modifier = Modifier.height(FOOTER_ROOM))
+                    Spacer(modifier = Modifier.height(if (footerFloats) footerHeight + Spacing.s6 else Spacing.s6))
                 }
+                if (!footerFloats) footer(Modifier)
             }
         }
-        PreviewSaveFooter(
-            place = preview.place,
-            onContinue = onCreateAccount,
-            signedInEntry = signedInEntry,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
+        if (footerFloats) {
+            footer(Modifier.align(Alignment.BottomCenter).onSizeChanged { footerHeight = with(density) { it.height.toDp() } })
+        }
     }
 }
 
@@ -644,8 +665,7 @@ private fun PreviewSaveFooter(
             modifier
                 .fillMaxWidth()
                 .background(PantopusColors.appSurface)
-                .wrapContentWidth(Alignment.CenterHorizontally)
-                .widthIn(max = PREVIEW_MAX_WIDTH)
+                .placeColumn()
                 .padding(horizontal = 16.dp)
                 .padding(top = 14.dp, bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -819,8 +839,8 @@ private fun RegionBody(
     // Replaces the primary button's title (the Place tab's first-run screen).
     primaryTitle: String? = null,
 ) {
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp)) {
-        Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(top = 8.dp)) {
             Box(
                 modifier = Modifier.size(34.dp).clip(CircleShape).background(PantopusColors.appSurface).clickable(onClick = onBack),
                 contentAlignment = Alignment.Center,
@@ -828,11 +848,11 @@ private fun RegionBody(
                 PantopusIconImage(PantopusIcon.ChevronLeft, "Back", size = 20.dp, strokeWidth = 2.5f, tint = PantopusColors.appTextStrong)
             }
         }
-        Spacer(modifier = Modifier.weight(1f))
+        // Centered in the room under the arrow, and scrolling where there is less of it than the words need.
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).placeColumn().padding(horizontal = 28.dp),
         ) {
             Box(modifier = Modifier.size(80.dp).clip(CircleShape).background(PantopusColors.homeBg), contentAlignment = Alignment.Center) {
                 PantopusIconImage(PantopusIcon.MapPin, null, size = 34.dp, strokeWidth = 2f, tint = PantopusColors.home)
@@ -866,7 +886,6 @@ private fun RegionBody(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        Spacer(modifier = Modifier.weight(1f))
     }
 }
 
@@ -956,11 +975,11 @@ private val BUILT_IN_ORDER =
         "privacy",
     )
 
-/** The lookup's readable column on a tablet or an unfolded phone. */
-private val PREVIEW_MAX_WIDTH = 680.dp
+/** The save bar's height until it is measured. */
+private val FOOTER_ROOM = 176.dp
 
-/** Room under the page's last block for the save bar drawn over it. */
-private val FOOTER_ROOM = 200.dp
+/** From this window height (dp) the save bar stays over the page's end. */
+private const val FOOTER_FLOATS_FROM_DP = 480
 
 /** How far below the top edge a glance line leaves its card. */
 private const val JUMP_MARGIN_DP = 12

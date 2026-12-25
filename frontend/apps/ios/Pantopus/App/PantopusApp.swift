@@ -24,30 +24,48 @@ struct PantopusApp: App {
 
     var body: some Scene {
         WindowGroup {
+            // Every window is this same root: the first one, and on an iPad any other the person opens (a chat, a
+            // post or a plan in a window of its own, `AppWindowLink`), so every screen works in every window.
             RootView()
+            #if DEBUG
+                // `PANTOPUS_DESIGNED=<number>` opens one designed screen, with made-up content.
+                .opensDesignedScreen()
+            #endif
                 // A tap outside the text being typed closes the keyboard, on every screen.
                 .dismissesKeyboardOnTapOutside()
+                // A window opened for a chat, a post or a plan goes straight to it.
+                .opensWindowLink()
+                // Each window knows its own scene, and which window the person is using (`AppScenes`).
+                .carriesAppScene()
                 .environment(environment)
                 .environment(authManager)
                 .environment(apiClient)
                 .environment(socketClient)
                 .environment(appLock)
                 .task {
-                    #if DEBUG
-                    if !ProcessInfo.processInfo.isUITestSeededAuthSession {
+                    // Once for the app, not once per window.
+                    guard AppLaunchOnce.claim() else { return }
+                    // In a task of its own: this window's ends with the window, and the others need the session too.
+                    Task {
+                        #if DEBUG
+                        if !ProcessInfo.processInfo.isUITestSeededAuthSession {
+                            await authManager.restoreSession()
+                        }
+                        #else
                         await authManager.restoreSession()
+                        #endif
+                        PilotEvents.shared.authChanged()
+                        if scenePhase == .active {
+                            PilotEvents.shared.enterForeground()
+                            takeNightReadingIfDue()
+                        }
+                        #if DEBUG
+                        if UITestArrivalFixture.enabled,
+                           let link = ProcessInfo.processInfo.environment["UI_TESTS_ENTRY_LINK"] {
+                            DeepLinkRouter.shared.handle(path: link)
+                        }
+                        #endif
                     }
-                    #else
-                    await authManager.restoreSession()
-                    #endif
-                    PilotEvents.shared.authChanged()
-                    if scenePhase == .active { PilotEvents.shared.enterForeground() }
-                    #if DEBUG
-                    if UITestArrivalFixture.enabled,
-                       let link = ProcessInfo.processInfo.environment["UI_TESTS_ENTRY_LINK"] {
-                        DeepLinkRouter.shared.handle(path: link)
-                    }
-                    #endif
                 }
                 // Universal links (`https://pantopus.com/…`) and custom-scheme
                 // URLs (`pantopus://…`). Both funnel into the same router the
@@ -75,52 +93,76 @@ struct PantopusApp: App {
                 // The network is back: reconnect now rather than at the end of
                 // a long backoff, so open threads catch up at once.
                 .onChange(of: NetworkMonitor.shared.isOnline) { _, online in
-                    if online { SocketClient.shared.reconnectNowIfWaiting() }
-                }
-                .onChange(of: scenePhase) { _, phase in
-                    switch phase {
-                    case .active:
-                        PilotEvents.shared.enterForeground()
-                        ChatOutbox.shared.enteredForeground()
-                        capturePrivacy.coversAppSwitcher = false
-                        appLock.appDidBecomeActive()
-                        Task { await appLock.unlockIfNeeded(automatic: true) }
-                        // Proactive DPoP refresh when < 120 s of access-token
-                        // life remain, so the first request after a long
-                        // background never pays the 401 + replay tax
-                        // (CONTRACT "Client behaviour"), then reconnect the
-                        // realtime socket with the fresh token.
-                        let resumeGeneration = SocketClient.shared.beginForegroundResume()
-                        Task {
-                            await authManager.refreshIfExpiringSoon()
-                            let token: String? = if case .signedIn = authManager.state {
-                                authManager.accessToken
-                            } else {
-                                nil
-                            }
-                            SocketClient.shared.completeForegroundResume(generation: resumeGeneration, token: token)
-                        }
-                    case .inactive:
-                        // Transient interruption — Control Centre, the
-                        // notification shade, an incoming call, or the
-                        // LocalAuthentication prompt itself. Raise the
-                        // app-switcher cover (it has to be up before iOS takes
-                        // its snapshot) but do NOT arm the lock: that is
-                        // `.background` only, mirroring Android's
-                        // `MainActivity.onStop()`. Our own prompt's screen has
-                        // its cover already, and says what the prompt is for.
-                        capturePrivacy.coversAppSwitcher = !appLock.isPrompting
-                    case .background:
-                        PilotEvents.shared.enterBackground()
-                        SocketClient.shared.enterBackground()
-                        ChatOutbox.shared.enteredBackground()
-                        capturePrivacy.coversAppSwitcher = true
-                        appLock.appDidEnterBackground()
-                    @unknown default:
-                        capturePrivacy.coversAppSwitcher = true
+                    if online {
+                        SocketClient.shared.reconnectNowIfWaiting()
+                        CallCenter.shared.networkChanged()
                     }
                 }
+                // From Wi-Fi to cellular, or back: the open connection went with the old network.
+                .onChange(of: NetworkMonitor.shared.networkChanges) {
+                    SocketClient.shared.reconnectOnNewNetwork()
+                    CallCenter.shared.networkChanged()
+                }
+                // A link from outside (a URL, a universal link, a push) goes to a window that is already open; it
+                // never makes a new one.
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         }
+        // The app's own coming and going: once for the app, whatever its number of windows. `scenePhase` read here is
+        // the app's (active while any window is), so with one window this is exactly that window's phase.
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .active:
+                PilotEvents.shared.enterForeground()
+                ChatOutbox.shared.enteredForeground()
+                capturePrivacy.coversAppSwitcher = false
+                appLock.appDidBecomeActive()
+                Task { await appLock.unlockIfNeeded(automatic: true) }
+                // Proactive DPoP refresh when < 120 s of access-token
+                // life remain, so the first request after a long
+                // background never pays the 401 + replay tax
+                // (CONTRACT "Client behaviour"), then reconnect the
+                // realtime socket with the fresh token.
+                let resumeGeneration = SocketClient.shared.beginForegroundResume()
+                Task {
+                    await authManager.refreshIfExpiringSoon()
+                    let token: String? = if case .signedIn = authManager.state {
+                        authManager.accessToken
+                    } else {
+                        nil
+                    }
+                    SocketClient.shared.completeForegroundResume(generation: resumeGeneration, token: token)
+                    takeNightReadingIfDue()
+                }
+            case .inactive:
+                // Transient interruption — Control Centre, the
+                // notification shade, an incoming call, or the
+                // LocalAuthentication prompt itself. Raise the
+                // app-switcher cover (it has to be up before iOS takes
+                // its snapshot) but do NOT arm the lock: that is
+                // `.background` only, mirroring Android's
+                // `MainActivity.onStop()`. Our own prompt's screen has
+                // its cover already, and says what the prompt is for.
+                capturePrivacy.coversAppSwitcher = !appLock.isPrompting
+            case .background:
+                PilotEvents.shared.enterBackground()
+                SocketClient.shared.enterBackground()
+                ChatOutbox.shared.enteredBackground()
+                capturePrivacy.coversAppSwitcher = true
+                appLock.appDidEnterBackground()
+            @unknown default:
+                capturePrivacy.coversAppSwitcher = true
+            }
+        }
+        // An iPad keyboard's ⌘1–⌘9 tabs, ⌘F search and ⌘N new post, in the menu bar and the list held ⌘ shows; each
+        // does what the window in use offers (`AppKeyboardShortcuts`). No change on a phone without a keyboard.
+        .commands { AppCommands() }
+    }
+
+    /// "We'll check once more on another night, when you open Pantopus at home" (VERIFY2): nothing happens unless a
+    /// reading is waiting, it is night at the home and location is already allowed.
+    private func takeNightReadingIfDue() {
+        guard case let .signedIn(user) = authManager.state else { return }
+        Task { await LocationRecheck.runAtNight(userId: user.id) }
     }
 
     /// Pick the AuthManager for this launch. Under `UI_TESTS_SIGNED_IN=1`
@@ -137,6 +179,33 @@ struct PantopusApp: App {
         }
         #endif
         return AuthManager.shared
+    }
+}
+
+/// The app's start-up work (restoring the session) runs once, in the first window that appears; a second window on an
+/// iPad shares the session the first restored.
+@MainActor
+private enum AppLaunchOnce {
+    private static var claimed = false
+
+    static func claim() -> Bool {
+        guard !claimed else { return false }
+        claimed = true
+        return true
+    }
+}
+
+/// What follows a sign-in happens once for each session, however many windows hear of it: the first to ask does it.
+@MainActor
+private enum SignInOnce {
+    private static var claimed: Int?
+
+    /// `session` is its number (`AuthManager.requestSessionGeneration`), so one that ended while no window was up leaves
+    /// nothing taken for the next.
+    static func claim(_ session: Int) -> Bool {
+        guard claimed != session else { return false }
+        claimed = session
+        return true
     }
 }
 
@@ -193,8 +262,10 @@ struct RootView: View {
                     ContinueAsView(hint: hint, sessionEndReason: auth.sessionEndReason)
                         .readableColumn()
                         .id(hint.userId)
-                case .signedIn:
+                case let .signedIn(user):
+                    // One person's tabs are never the next one's: a window that is away may not draw the moment between.
                     RootTabsWhenOrdered()
+                        .id(user.id)
                 }
             }
             // While covered the subtree takes no touches and drops out of the
@@ -244,6 +315,8 @@ struct RootView: View {
                 InstallLinkPaste.retire()
                 // Signing in or up (not a session restored at launch) may also open a plan invitation.
                 let freshSignIn = if case .signedOut = previous { true } else { false }
+                // Once for the app: with a window more, the second one would open an invitation over the first one's link.
+                guard SignInOnce.claim(auth.requestSessionGeneration) else { return }
                 Task { @MainActor in
                     replayDeferredDeepLinkIfNeeded(freshSignIn: freshSignIn)
                 }
@@ -384,6 +457,7 @@ private struct SplashView: View {
                     .accessibilityHidden(true)
                 ProgressView()
             }
+            .centeredClearOfFold()
         }
         .accessibilityLabel("Loading Pantopus")
     }

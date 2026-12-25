@@ -67,6 +67,8 @@ export interface ClaimDetail {
   evidence: ClaimEvidence[];
   /** Null when it couldn't be read; approval itself still decides. */
   approval?: ClaimReviewApproval | null;
+  /** Who approving would affect; null when it couldn't be read. */
+  household?: { current_owners: { id: string; name: string | null }[]; other_members: number } | null;
   claim_session: { actor_id: string; session_scope: string; home_id: string; claim_id: string };
 }
 
@@ -89,6 +91,8 @@ export async function reviewClaim(
     note?: string;
     approve_as?: ClaimApprovalRole;
     identity_confirmed?: boolean;
+    /** The home was sold: approving also ends the current owners' ownership and membership. Off unless chosen. */
+    home_sold?: boolean;
   },
   sessionScope?: string,
 ): Promise<{ message: string }> {
@@ -837,4 +841,148 @@ export async function approveListingSubmission(id: string): Promise<{ submission
 
 export async function rejectListingSubmission(id: string): Promise<{ submission: ListingSubmission }> {
   return post(`/api/admin/business-listing-submissions/${encodeURIComponent(id)}/reject`, {});
+}
+
+// ── Address review queue ────────────────────────────────────
+
+/** `people`: a decision changes something for someone. `records`: it only records what the reviewer found. */
+/** people and records wait for a decision; blocked are the holds an admin kept with "It looks wrong". */
+export type AddressReviewGroup = 'people' | 'records' | 'blocked';
+export type AddressReviewOutcome = 'approved' | 'rejected' | 'dismissed';
+
+export interface AddressReviewPerson {
+  id: string;
+  name: string | null;
+  username: string | null;
+  email?: string | null;
+  created_at?: string | null;
+  profile_picture_url?: string | null;
+}
+
+export interface AddressReviewCase {
+  id: string;
+  /** Which kind of case: probation_dispute, moved_out_report, removal_vote and so on; null on older address checks. */
+  trigger: string | null;
+  verdict_status: string;
+  /** What was recorded, by kind: codes, or objects such as the reporter's note and the person's answer. */
+  reasons: (string | Record<string, any>)[];
+  status: 'open' | 'in_review' | AddressReviewOutcome;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+  resolution_note: string | null;
+  home: { id: string; name: string | null; address: string; address2: string | null; city: string; state: string; zipcode: string } | null;
+  /** The address that was checked, on an address check. */
+  address: { line1: string; line2: string | null; city: string; state: string; zip: string } | null;
+  /** Who the case is about. */
+  person: AddressReviewPerson | null;
+  /** Who said that person moved out. Never shown to them or to the household. */
+  reporter: AddressReviewPerson | null;
+  /** The admin who decided it. */
+  resolver: AddressReviewPerson | null;
+  /** Decided "It looks wrong", so the hold stays until an admin lifts it. Its status reads in_review. */
+  hold_kept: boolean;
+  /** A kept hold that was lifted since. */
+  hold_lifted: { by: AddressReviewPerson | null; at: string; note: string | null } | null;
+}
+
+export interface AddressReviewCaseDetail extends AddressReviewCase {
+  /** False when the reviewer is part of the case or of that home: the server refuses their decision. */
+  can_decide: boolean;
+  membership: {
+    role: string | null;
+    role_base: string | null;
+    is_active: boolean;
+    verification_status: string | null;
+    verification_source: string | null;
+    verified_at: string | null;
+    start_at: string | null;
+    end_at: string | null;
+  } | null;
+  household: { id: string; name: string | null; username: string | null; owner: boolean; role: string | null; verified_by: string | null }[] | null;
+  /** Address watch about a person only: everyone new to the home is held too, so ending this hold leaves that one. */
+  home_held?: boolean;
+  /** Address watch and residency disputes: a reported postcard also holds them here, so mail isn't open to them. */
+  mail_held?: boolean;
+  /** Reported postcards only: when the person last proved this address, if they ever did. */
+  proved_at?: string | null;
+  /** Residency disputes only. */
+  request?: { status: string; claimed_role: string | null; created_at: string } | null;
+  household_answer?: { by: AddressReviewPerson | null; at: string | null; note: string | null } | null;
+  /** The postcard whose code they entered. Never the code. */
+  postcard?: {
+    status: string;
+    requested_at: string;
+    verified_at: string | null;
+    reported_at: string | null;
+    sent_to: { address?: string | null; address2?: string | null; city?: string | null; state?: string | null; zipcode?: string | null } | null;
+    /** The postcard went to the address the home has now. Letting someone in needs it. */
+    matches_home: boolean;
+  } | null;
+}
+
+/** Cases oldest first, with how many each part of the queue has. */
+export async function getAddressReviewQueue(params: { group?: AddressReviewGroup; limit?: number; offset?: number } = {}): Promise<{
+  cases: AddressReviewCase[];
+  total: number;
+  counts: Record<AddressReviewGroup, number>;
+}> {
+  return get('/api/admin/address-review/queue', params);
+}
+
+/** One case, open or decided. */
+export async function getAddressReviewCase(caseId: string): Promise<{ case: AddressReviewCaseDetail }> {
+  return get(`/api/admin/address-review/${encodeURIComponent(caseId)}`);
+}
+
+/** Decide a case. `seen` is its updated_at as read: 409 REVIEW_CASE_CHANGED when something was added since. */
+export async function resolveAddressReviewCase(
+  caseId: string,
+  decision: { outcome: AddressReviewOutcome; note?: string; seen: string },
+): Promise<{ message: string; outcome: AddressReviewOutcome }> {
+  return post(`/api/admin/address-review/${encodeURIComponent(caseId)}/resolve`, decision);
+}
+
+/** End a hold that "It looks wrong" kept. `seen` as in resolveAddressReviewCase. */
+export async function liftAddressReviewHold(caseId: string, lift: { note?: string; seen: string }): Promise<{ message: string }> {
+  return post(`/api/admin/address-review/${encodeURIComponent(caseId)}/lift`, lift);
+}
+
+// ─── Refunds the bank sent back (docs/product/autopilot-v2/14-ordering-contract.md, 8.1) ───
+
+/** A refund that a customer's bank returned. No customer is named. */
+export interface ReturnedRefundRow {
+  id: string;
+  /** "Order P-1042". */
+  about: string;
+  /** At Stripe, and in our own payments: to look up. */
+  refund_id: string | null;
+  payment_id: string;
+  returned_at: string | null;
+  cents_text: string;
+  /** Cents nobody has repaid or settled yet. */
+  owed_cents: number;
+  owed_text: string;
+  /** Cents repaid at Stripe that aren't confirmed yet. */
+  again: number;
+  settled: boolean;
+  settled_cents: number;
+  /** Cents that may have been paid twice. */
+  over: number;
+  /** Stripe's word for a dispute about the payment. */
+  dispute: string | null;
+  /** Also beside `settled`: what came back later is owed again. */
+  can_settle: boolean;
+  repaid: { refund_id: string; status: string; text: string }[];
+  log: { did: string; text: string | null; at: string; by: string; note: string | null }[];
+}
+
+/** Those still owed first; with `refundId` only that one. */
+export async function getReturnedRefunds(refundId?: string | null): Promise<{ refunds: ReturnedRefundRow[] }> {
+  return get('/api/admin/payment-ops/returned-refunds', refundId ? { refund: refundId } : undefined);
+}
+
+/** "Settled another way", with how and the amount that was on the page (409 OWED_CHANGED when it is another by now), or the undo of all of it. It moves no money. */
+export async function settleReturnedRefund(id: string, settled: { settled: true; owed_cents: number; note: string } | { settled: false }): Promise<{ refund: ReturnedRefundRow }> {
+  return post(`/api/admin/payment-ops/returned-refunds/${encodeURIComponent(id)}/settled`, settled);
 }

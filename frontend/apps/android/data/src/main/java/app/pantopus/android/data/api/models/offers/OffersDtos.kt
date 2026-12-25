@@ -63,6 +63,10 @@ data class BidDto(
     val shortlisted: Boolean? = null,
     @Json(name = "your_rank") val yourRank: Int? = null,
     @Json(name = "top_price") val topPrice: Double? = null,
+    /** The task's price when the offer was made; null where the task had no set price. */
+    @Json(name = "posted_price") val postedPrice: Double? = null,
+    /** On a set price: another price than the posted one, instead of a yes to it (`GET /api/gigs/:id/my-bid`). */
+    @Json(name = "is_suggested_price") val isSuggestedPrice: Boolean? = null,
 )
 
 /** Inlined gig summary on each bid. */

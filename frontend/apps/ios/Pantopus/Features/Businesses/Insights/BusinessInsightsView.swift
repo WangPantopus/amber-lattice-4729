@@ -17,6 +17,8 @@ import SwiftUI
 public struct BusinessInsightsView: View {
     @State private var viewModel: BusinessInsightsViewModel
     @State private var sharing: BizInsightsShareText?
+    /// The scroll view's height, for a message in the middle of a big screen.
+    @State private var height: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private let onBack: @MainActor () -> Void
@@ -74,18 +76,22 @@ public struct BusinessInsightsView: View {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     stateBody
                 }
-                .padding(.horizontal, Spacing.s4)
+                // A wider margin around the two columns on a wide window (`WideColumns`); phones keep 16 pt.
+                .wideColumnsMargins(Spacing.s4)
                 .padding(.top, Spacing.s3)
                 .padding(.bottom, Spacing.s10)
             }
             // Its own task: the iOS 18 SDK cancels a refresh task on redraw (PR 4536).
             .refreshable { await Task { await viewModel.refresh() }.value }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         // No `.offlineBanner` here: `BusinessOwnerView` and `BusinessInsightsTab`, which draw this frame, carry it.
         .background(Theme.Color.appBg)
+        // On a window that holds two columns the tiles and cards take the window's whole width (`WideColumns`), as Business
+        // Mode's Customers · Insights too: each of its sub-tabs has a reading column of its own.
+        .wideColumnsScreen()
         .accessibilityIdentifier("insights.screen")
         .task { await viewModel.load() }
-        .sheet(item: $sharing) { SystemShareSheet(items: [$0.text]) }
     }
 
     // MARK: - The window
@@ -109,6 +115,7 @@ public struct BusinessInsightsView: View {
                             .frame(minWidth: 52, minHeight: 34)
                             .background(isOn ? Theme.Color.businessSolid : Color.clear)
                             .clipShape(Capsule())
+                            .pointerControl(filled: isOn, cornerRadius: Radii.pill)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -134,7 +141,8 @@ public struct BusinessInsightsView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Spacing.s4)
+        // The page's own margins, so the switcher starts where the tiles do.
+        .wideColumnsMargins(Spacing.s4)
         .padding(.vertical, Spacing.s1)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
@@ -162,7 +170,9 @@ public struct BusinessInsightsView: View {
                 tint: Theme.Color.businessBg,
                 accent: Theme.Color.business
             )
-            .padding(.top, Spacing.s6)
+            .padding(.top, WideLayout.isBigScreen ? Spacing.s0 : Spacing.s6)
+            // In the middle of a big screen, inside the page's own padding.
+            .centeredClearOfFold(minHeight: WideLayout.isBigScreen ? max(0, height - Spacing.s3 - Spacing.s10) : 0)
             .accessibilityIdentifier("insights.error")
         case let .loaded(response):
             loaded(response)
@@ -178,33 +188,53 @@ public struct BusinessInsightsView: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .accessibilityIdentifier("insights.staleNote")
         }
-        if response.isWaveF, response.hasNoActivity {
-            // Nothing yet: one warm card, never a wall of zeros.
-            emptyCard
-        } else {
+        let isEmpty = response.isWaveF && response.hasNoActivity
+        if !isEmpty {
             Text("\(period.heading). Trends compare with the \(period.spoken) before.")
                 .scaledFont(12.5)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             BizInsightsKPIGrid(tiles: response.kpis(for: period), period: period)
-            cards(response, period: period)
         }
-        if response.isWaveF {
-            BizInsightsLocalPotentialCard(
-                potential: viewModel.localPotential,
-                radiusMiles: $viewModel.radiusMiles,
-                onSendMailer: onSendMailer
-            )
+        // On a wide window: traffic (views, how people reach you, Moments and Pulse) in one column, the business it
+        // brings (quotes and bookings, customers, revenue, homes near you) beside it. Elsewhere one column, in this
+        // order, as on a phone.
+        WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                if isEmpty {
+                    // Nothing yet: one warm card, never a wall of zeros.
+                    emptyCard
+                } else {
+                    trafficCards(response, period: period)
+                }
+            }
+            .placeColumn(.leading, order: 0)
+            if response.isWaveF {
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    if !isEmpty {
+                        businessCards(response, period: period)
+                    }
+                    BizInsightsLocalPotentialCard(
+                        potential: viewModel.localPotential,
+                        radiusMiles: $viewModel.radiusMiles,
+                        onSendMailer: onSendMailer
+                    )
+                }
+                // In one column the gap between the two groups is the cards' own gap; beside the other column it is
+                // left out.
+                .padding(.top, Spacing.s3)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+            }
         }
     }
 
+    /// How people found the business: page views, how they reach you, Moments and Pulse.
     @ViewBuilder
-    private func cards(_ response: BusinessInsightsResponse, period: BusinessInsightsPeriod) -> some View {
-        let capabilities = response.capabilities
+    private func trafficCards(_ response: BusinessInsightsResponse, period: BusinessInsightsPeriod) -> some View {
         if response.views != nil || response.isWaveF {
             BizInsightsViewsCard(views: response.views, period: period, timezone: response.timezone)
         }
-        if response.isWaveF, let capabilities {
+        if response.isWaveF, let capabilities = response.capabilities {
             BizInsightsFunnelCard(funnel: response.funnel, views: response.views, showsMap: capabilities.businessMapOn, period: period)
             if capabilities.businessMomentsOn || capabilities.businessPulseRepliesOn {
                 BizInsightsPresenceCard(
@@ -215,6 +245,13 @@ public struct BusinessInsightsView: View {
                     onOpenAsks: onOpenAsks
                 )
             }
+        }
+    }
+
+    /// What it brought: quotes and bookings, customers, and revenue with `finance.view`.
+    @ViewBuilder
+    private func businessCards(_ response: BusinessInsightsResponse, period: BusinessInsightsPeriod) -> some View {
+        if response.isWaveF, let capabilities = response.capabilities {
             BizInsightsServicesCard(
                 services: response.services,
                 reviews: response.reviews,
@@ -245,6 +282,7 @@ public struct BusinessInsightsView: View {
                 BizInsightsCardButton(title: "Share your page link", icon: .share, identifier: "insights.empty.share") {
                     sharing = BizInsightsShareText(text: shareText)
                 }
+                .systemShareSheet(item: $sharing) { [$0.text] }
             }
             if let onShareMoment {
                 BizInsightsCardButton(
@@ -278,25 +316,53 @@ struct BizInsightsShareText: Identifiable {
     let text: String
 }
 
-/// The loading frame: the tiles and the first cards' shapes.
+/// The loading frame: the tiles and the first cards' shapes, where they come. A wide window has the tiles in one row and
+/// cards on both sides.
 @MainActor
 private struct BizInsightsSkeleton: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var width: CGFloat = 0
+    @State private var hinge: PlaceHinge?
+
     var body: some View {
+        // The tiles' own rule (`BizInsightsKPIGrid`), inside the page's margins.
+        let isWide = WideLayout.splits(width: width + 2 * Spacing.s4, dynamicTypeSize: typeSize)
+        let columns = BizInsightsKPIGrid.columns(isWide ? 4 : 2, width: width, hinge: isWide ? hinge : nil)
         VStack(alignment: .leading, spacing: Spacing.s3) {
             Shimmer(width: 220, height: 14, cornerRadius: Radii.sm)
-            HStack(spacing: Spacing.s3) {
-                Shimmer(height: 92, cornerRadius: Radii.lg)
-                Shimmer(height: 92, cornerRadius: Radii.lg)
+            LazyVGrid(columns: columns, spacing: Spacing.s3) {
+                ForEach(0..<4, id: \.self) { _ in Shimmer(height: 92, cornerRadius: Radii.lg) }
             }
-            HStack(spacing: Spacing.s3) {
-                Shimmer(height: 92, cornerRadius: Radii.lg)
-                Shimmer(height: 92, cornerRadius: Radii.lg)
+            WideColumns {
+                VStack(spacing: Spacing.s3) {
+                    Shimmer(height: 220, cornerRadius: Radii.lg)
+                    Shimmer(height: 160, cornerRadius: Radii.lg)
+                }
+                .placeColumn(.leading, order: 0)
+                BizInsightsBesideSkeleton()
+                    .placeColumn(.trailing, order: 1)
             }
-            Shimmer(height: 220, cornerRadius: Radii.lg)
-            Shimmer(height: 160, cornerRadius: Radii.lg)
         }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading Insights")
         .accessibilityIdentifier("insights.loading")
+    }
+}
+
+/// The other side's cards, where there is one.
+@MainActor
+private struct BizInsightsBesideSkeleton: View {
+    @Environment(\.wideColumnsSplit) private var isBeside
+
+    var body: some View {
+        if isBeside {
+            VStack(spacing: Spacing.s3) {
+                Shimmer(height: 150, cornerRadius: Radii.lg)
+                Shimmer(height: 230, cornerRadius: Radii.lg)
+            }
+        }
     }
 }

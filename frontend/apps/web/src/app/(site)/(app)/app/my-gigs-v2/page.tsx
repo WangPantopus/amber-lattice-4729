@@ -9,6 +9,7 @@ import { useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import SearchInput from '@/components/SearchInput';
+import { matchesTyped } from '@/lib/searchText';
 import { GIG_STATUS, statusClasses, statusLabel } from '@/components/statusColors';
 import { Inbox } from 'lucide-react';
 import ErrorState from '@/components/ui/ErrorState';
@@ -189,14 +190,7 @@ export default function MyGigsV2Page() {
 
   const filteredGigs = gigs.filter(gig => {
     if (filter !== 'all' && listStatus(gig) !== filter) return false;
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      const title = (gig.title || '').toLowerCase();
-      const desc = (gig.description || '').toLowerCase();
-      const cat = (gig.category || '').toLowerCase();
-      if (!title.includes(q) && !desc.includes(q) && !cat.includes(q)) return false;
-    }
-    return true;
+    return matchesTyped(search, gig.title, gig.description, gig.category);
   });
 
   const stats = {

@@ -5,6 +5,7 @@ import * as api from '@pantopus/api';
 import type { ScheduleType, Home } from '@pantopus/types';
 import AddressAutocomplete from '../AddressAutocomplete';
 import { fetchPrimaryHome } from '@/lib/primaryHome';
+import { useMyHomeCenter } from '@/lib/myHomes';
 
 type LocationTab = 'home' | 'current' | 'other' | 'remote';
 type PriceOption = 'ai' | 'custom';
@@ -144,6 +145,7 @@ export default function QuickModifiers({
 }: QuickModifiersProps) {
   // ── Location state ──
   const [locationTab, setLocationTab] = useState<LocationTab>(() => initialTabFor(selectedLocation));
+  const homeCenter = useMyHomeCenter();
   const [homes, setHomes] = useState<Home[]>([]);
   const [primaryHome, setPrimaryHome] = useState<Home | null>(null);
   const [homesLoading, setHomesLoading] = useState(false);
@@ -384,7 +386,9 @@ export default function QuickModifiers({
     setEditGeoLoading(true);
     setEditGeoError('');
     try {
-      const data = await api.geo.autocomplete(editedAddress.trim());
+      const at = selectedLocation && selectedLocation.mode !== 'remote' ? selectedLocation : null;
+      const near = at?.latitude != null && at?.longitude != null ? { lat: at.latitude, lng: at.longitude } : homeCenter;
+      const data = await api.geo.autocomplete(editedAddress.trim(), { near, streetOnly: true });
       const best = data?.suggestions?.[0];
       if (!best?.center) {
         setEditGeoError('Could not find that address. Try being more specific.');
@@ -500,6 +504,8 @@ export default function QuickModifiers({
               value={customText}
               onChange={setCustomText}
               onSelectNormalized={onAutocompleteSelect}
+              near={homeCenter}
+              streetOnly
               placeholder="Start typing an address…"
             />
           </div>
@@ -556,6 +562,7 @@ export default function QuickModifiers({
         {editingCurrentAddress && (
           <div className="edit-address-box">
             <input
+              autoCorrect="off"
               type="text"
               value={editedAddress}
               onChange={(e) => setEditedAddress(e.target.value)}

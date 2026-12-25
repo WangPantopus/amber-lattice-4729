@@ -144,6 +144,8 @@ struct PlanVerifyScreen: View {
                 Button("See other plans", action: onClose)
                     .planButton(.text, size: .extraSmall)
             }
+            .padBottomActionWidth()
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.appSurface)
@@ -218,6 +220,7 @@ struct PlanCancelSheet: View {
                     }
                     Button("Keep plan", action: onClose)
                         .planButton(viewModel.card?.seriesGoesOn == true ? .text : .secondary)
+                        .closesOnEscape("Keep plan", enabled: note.isEmpty && !isCancelling, perform: onClose)
                 }
                 VStack(alignment: .leading, spacing: Spacing.s1) {
                     Text("Removing one guest instead?").planFont(.smallStrong).foregroundStyle(Theme.Color.appText)
@@ -238,11 +241,14 @@ struct PlanCancelSheet: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         // Just tall enough (board H12); taller than the screen opens fully and scrolls.
-        .presentationDetents(contentHeight > 0 ? [.height(contentHeight), .large] : [.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad(
+            contentHeight > 0 ? [.height(contentHeight), .large] : [.large],
+            dragIndicator: .visible
+        )
         .presentationCornerRadius(26)
         // Opaque, as the boards draw the modal: the plan behind must not show through.
         .presentationBackground(Theme.Color.appSurface)
+        .keepsTypedWords(!note.isEmpty || isCancelling)
         .accessibilityIdentifier("planCancelSheet")
     }
 

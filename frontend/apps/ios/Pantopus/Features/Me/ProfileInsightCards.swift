@@ -72,6 +72,7 @@ public struct MonthlyReceiptCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHoverPastEdges(vertical: 6)
         .accessibilityIdentifier("monthlyReceipt.toggle")
     }
 
@@ -209,6 +210,7 @@ public struct MonthlyReceiptCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerHighlight(cornerRadius: Radii.md)
         .accessibilityIdentifier("monthlyReceipt.share")
     }
 

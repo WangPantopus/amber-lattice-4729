@@ -14,50 +14,74 @@
 //  `backend/routes/businesses.js:2350`).
 //
 
-// swiftlint:disable multiple_closures_with_trailing_closure
-
 import SwiftUI
 
-/// Item create / edit sheet.
+/// Item create / edit form: in a sheet, or beside the catalog on a big screen.
 @MainActor
 struct BusinessCatalogItemEditorView: View {
     let target: BusinessCatalogEditorTarget
+    /// The item as the list beside this has it now. Nil for a new one, while the list is read, and in a sheet.
+    var listed: BusinessCatalogItemRow?
     let categories: [BusinessCatalogCategoryRow]
+    /// Where the business sells; with more than one, the item says which have it.
+    let places: [Storefront.Place]
     let isSaving: Bool
     let errorMessage: String?
     /// Whose item it is: "Online booking" shows on a saved service (business Wave C, behind `public_scheduling`).
     var businessId: String?
+    let isUploadingPhoto: Bool
+    let onUploadPhoto: @MainActor (Data?) async -> CatalogItemPhotoDTO?
     let onCancel: @MainActor () -> Void
-    let onSave: @MainActor (BusinessCatalogItemDraft) async -> Void
+    /// True once it is saved.
+    let onSave: @MainActor (BusinessCatalogItemDraft) async -> Bool
 
     @State private var draft: BusinessCatalogItemDraft
+    /// The item as it was when this opened, or as it was last saved here.
+    @State private var original: BusinessCatalogItemDraft
+    /// What is being saved.
+    @State private var sent: BusinessCatalogItemDraft?
     @State private var showsBooking = false
-    private let original: BusinessCatalogItemDraft
 
     init(
         target: BusinessCatalogEditorTarget,
+        listed: BusinessCatalogItemRow? = nil,
         categories: [BusinessCatalogCategoryRow],
+        places: [Storefront.Place] = [],
         isSaving: Bool,
         errorMessage: String? = nil,
         businessId: String? = nil,
         offersOrdering: Bool = false,
+        isUploadingPhoto: Bool = false,
+        onUploadPhoto: @escaping @MainActor (Data?) async -> CatalogItemPhotoDTO? = { _ in nil },
         onCancel: @escaping @MainActor () -> Void,
-        onSave: @escaping @MainActor (BusinessCatalogItemDraft) async -> Void
+        onSave: @escaping @MainActor (BusinessCatalogItemDraft) async -> Bool
     ) {
         self.target = target
+        self.listed = listed
         self.categories = categories
+        self.places = places
         self.isSaving = isSaving
         self.errorMessage = errorMessage
         self.businessId = businessId
+        self.isUploadingPhoto = isUploadingPhoto
+        self.onUploadPhoto = onUploadPhoto
         self.onCancel = onCancel
         self.onSave = onSave
         var seed: BusinessCatalogItemDraft = switch target {
         case .create: BusinessCatalogItemDraft()
+        case let .copy(row): BusinessCatalogItemDraft(copyOf: row)
         case let .edit(row): BusinessCatalogItemDraft(row: row)
         }
         seed.offersOrdering = offersOrdering
-        _draft = State(initialValue: seed)
-        original = seed
+        let opened = Self.opened(seed, among: places)
+        _draft = State(initialValue: opened.draft)
+        _original = State(initialValue: opened.original)
+    }
+
+    /// A copy can be saved as it is.
+    private var isCopy: Bool {
+        if case .copy = target { return true }
+        return false
     }
 
     private var isEditing: Bool {
@@ -70,34 +94,66 @@ struct BusinessCatalogItemEditorView: View {
             title: isEditing ? "Edit item" : "New item",
             rightActionLabel: nil,
             bottomActionLabel: isEditing ? "Save item" : "Add item",
-            isValid: draft.isValid,
-            isDirty: draft != original,
+            isValid: draft.isValid && !isUploadingPhoto,
+            isDirty: isCopy || draft != original,
             isSaving: isSaving,
             onClose: onCancel,
-            onCommit: { Task { await onSave(draft) } },
+            onCommit: save,
             scrollsToTopOnChange: errorMessage
         ) {
-            VStack(spacing: Spacing.s5) {
-                if let message = errorMessage ?? (draft != original ? draft.validationError : nil) {
-                    Text(message)
-                        .pantopusTextStyle(.small)
-                        .foregroundStyle(Theme.Color.error)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("businessCatalog.editor.error")
-                }
-                itemGroup
-                if draft.kind != .donation { pricingGroup }
-                if draft.canBeOrdered { orderingGroup }
-                placementGroup
-                if bookableId != nil { bookingGroup }
+            if let message = errorMessage ?? (draft != original ? draft.validationError : nil) {
+                Text(message)
+                    .pantopusTextStyle(.small)
+                    .foregroundStyle(Theme.Color.error)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("businessCatalog.editor.error")
             }
+            itemGroup
+            if draft.kind != .donation { pricingGroup }
+            if draft.canBeOrdered { orderingGroup }
+            if !places.isEmpty, places.count > 1 || draft.soldAt != nil {
+                CatalogItemPlacesField(places: places, isBought: [.product, .menuItem].contains(draft.kind), soldAt: $draft.soldAt)
+            }
+            placementGroup
+            if bookableId != nil { bookingGroup }
         }
         .accessibilityIdentifier("businessCatalog.editor")
+        .hasUnsavedChanges(draft != original)
+        .onChange(of: listed) { _, listed in if let listed { show(listed) } }
         .sheet(isPresented: $showsBooking) {
             if let businessId, let bookableId {
                 ServiceBookingSheet(businessId: businessId, itemId: bookableId, serviceName: original.name) { showsBooking = false }
             }
         }
+    }
+
+    private func save() {
+        let typed = draft
+        sent = typed
+        Task {
+            // Beside the list it stays open: nothing is left to save.
+            if await onSave(typed), draft == typed { original = typed }
+            sent = nil
+        }
+    }
+
+    /// The item changed in the list this is open beside (saved here, sold out there): it shows as it is now, unless
+    /// something else was typed.
+    private func show(_ row: BusinessCatalogItemRow) {
+        guard draft == original || draft == sent else { return }
+        var now = BusinessCatalogItemDraft(row: row)
+        now.offersOrdering = draft.offersOrdering
+        (draft, original) = Self.opened(now, among: places)
+    }
+
+    /// An item as it opens: without the locations that were removed since. When that leaves none, it is a change to make.
+    private static func opened(
+        _ item: BusinessCatalogItemDraft,
+        among places: [Storefront.Place]
+    ) -> (draft: BusinessCatalogItemDraft, original: BusinessCatalogItemDraft) {
+        var draft = item
+        draft.keepSoldAt(among: places)
+        return (draft, draft.soldAt?.isEmpty == true ? item : draft)
     }
 
     // MARK: - Online booking
@@ -121,6 +177,7 @@ struct BusinessCatalogItemEditorView: View {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerRowHover(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("businessCatalog.editor.booking")
@@ -138,7 +195,14 @@ struct BusinessCatalogItemEditorView: View {
                 isRequired: true,
                 identifier: "businessCatalog.editor.name"
             )
-            fieldLabel("Type")
+            fieldLabel("Photo")
+            CatalogItemPhotoField(
+                imageUrl: $draft.imageUrl,
+                imageFileId: $draft.imageFileId,
+                isUploading: isUploadingPhoto,
+                upload: onUploadPhoto
+            )
+            fieldLabel("What it is")
             ChipPicker(
                 options: BusinessCatalogKind.allCases.map {
                     ChipPicker.Option(id: $0.rawValue, label: $0.label, icon: $0.icon)
@@ -180,20 +244,27 @@ struct BusinessCatalogItemEditorView: View {
                 leadingText: "$"
             )
             PantopusTextField(
-                "Price unit",
+                "Price is per",
                 text: $draft.priceUnit,
-                placeholder: "e.g. hour, day, visit",
+                placeholder: "e.g. hour, person, lb",
                 identifier: "businessCatalog.editor.priceUnit"
             )
-            PantopusTextField(
-                "Duration (minutes)",
-                text: $draft.durationMinutes,
-                placeholder: "e.g. 60",
-                state: draft.durationError.map { .error($0) } ?? .default,
-                keyboardType: .numberPad,
-                identifier: "businessCatalog.editor.duration"
-            )
+            if asksDuration {
+                PantopusTextField(
+                    "Minutes it takes",
+                    text: $draft.durationMinutes,
+                    placeholder: "e.g. 60",
+                    state: draft.durationError.map { .error($0) } ?? .default,
+                    keyboardType: .numberPad,
+                    identifier: "businessCatalog.editor.duration"
+                )
+            }
         }
+    }
+
+    /// Nobody times a loaf of bread: asked of what is done for people, or kept where it was filled in.
+    private var asksDuration: Bool {
+        ![.product, .menuItem].contains(draft.kind) || !original.durationMinutes.isEmpty
     }
 
     /// The till an item is kept in step with, if any: its count is the till's.
@@ -266,17 +337,19 @@ struct BusinessCatalogItemEditorView: View {
             )
         }
     }
+}
 
-    // MARK: - Pieces
+// MARK: - Pieces
 
-    private func fieldLabel(_ text: String) -> some View {
+private extension BusinessCatalogItemEditorView {
+    func fieldLabel(_ text: String) -> some View {
         Text(text)
             .pantopusTextStyle(.caption)
             .foregroundStyle(Theme.Color.appTextSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func toggleRow(
+    func toggleRow(
         title: String,
         subtitle: String,
         isOn: Binding<Bool>,
@@ -301,5 +374,5 @@ struct BusinessCatalogItemEditorView: View {
     }
 
     /// Sentinel id for the "None" category chip — `nil` can't be a chip id.
-    private static let noCategoryId = "__none__"
+    static let noCategoryId = "__none__"
 }

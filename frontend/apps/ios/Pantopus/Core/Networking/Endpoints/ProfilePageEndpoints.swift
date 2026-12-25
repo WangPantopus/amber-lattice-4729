@@ -94,6 +94,18 @@ public enum ProfilePageEndpoints {
         Endpoint(method: .put, path: "/api/profile-page/me/share", body: ProfileLinksEnabledBody(linksEnabled: on))
     }
 
+    /// `PUT /api/profile-page/me/cover` — another part of the picture at the top of your page (a new picture goes with
+    /// `MultipartUploader.uploadProfileCover`). 404 `COVER_NOT_FOUND` when there is none. Route
+    /// backend/routes/profilePage.js; the rules are in backend/services/profilePage/cover.js.
+    public static func moveCover(_ frame: ProfileCoverFrameDTO) -> Endpoint {
+        Endpoint(method: .put, path: "/api/profile-page/me/cover", body: ProfileCoverMoveBody(frame: frame))
+    }
+
+    /// `DELETE /api/profile-page/me/cover` — no picture at the top: the sky again.
+    public static func removeCover() -> Endpoint {
+        Endpoint(method: .delete, path: "/api/profile-page/me/cover")
+    }
+
     /// `POST /api/profile-page/me/links` — a link for one purpose (409 `PROFILE_LINKS_LIMIT` past ten live ones).
     public static func createLink(_ body: ProfileShareLinkBody) -> Endpoint {
         Endpoint(method: .post, path: "/api/profile-page/me/links", body: body)
@@ -472,10 +484,11 @@ public struct ProfileLinksEnabledBody: Encodable, Sendable {
 /// "Cards left for you". For anything waiting for the person in a part not named here, the server sends a `notice`
 /// row that opens it on pantopus.com. `handshake`: the handshake sheet, "Met in person" and your own handshakes.
 /// `distances` (P5.1, board 15): Who sees what's tracks, so the share read sends each part's `choices` and its stored
-/// distance, and Preview as lists the distances. `ask` (P5.3, board 16): Ask the record.
+/// distance, and Preview as lists the distances. `ask` (P5.3, board 16): Ask the record. `wall`: "On Maria's wall" at
+/// the front of the first tab.
 public enum ProfilePageParts {
     public static let header = "X-Pantopus-Profile-Parts"
-    public static let drawn = "pieces, credits, roles, circle, shelf, known_for, doors, handshake, distances, ask"
+    public static let drawn = "pieces, credits, roles, circle, shelf, known_for, doors, handshake, distances, ask, wall"
 
     /// The header for a profile-page request, none for any other.
     public static func headers(for path: String) -> [String: String] {

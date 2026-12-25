@@ -5,22 +5,28 @@ import app.pantopus.android.core.network.HomeDocumentTemporaryFiles
 import app.pantopus.android.core.routing.PendingDeepLinkStore
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.PostHogAnalytics
+import app.pantopus.android.data.analytics.UsageSharing
+import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.gigs.GigCameraPhotos
 import app.pantopus.android.data.observability.Observability
 import app.pantopus.android.data.posts.PostCameraPhotos
+import app.pantopus.android.data.privacy.PrivacyRepository
 import app.pantopus.android.data.storage.ImageDiskCache
 import app.pantopus.android.data.storage.StorageLimit
+import app.pantopus.android.ui.screens.audience_profile.compose_broadcast.BroadcastDraftStore
 import app.pantopus.android.ui.screens.inbox.conversation.ChatMediaUrl
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.memory.MemoryCache
 import coil.request.CachePolicy
 import com.stripe.android.PaymentConfiguration
+import dagger.Lazy
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.HiltAndroidApp
 import dagger.hilt.components.SingletonComponent
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import timber.log.Timber
 import java.io.File
@@ -39,6 +45,8 @@ class PantopusApplication :
     ImageLoaderFactory {
     @Inject lateinit var observability: Observability
 
+    @Inject lateinit var privacy: Lazy<PrivacyRepository>
+
     override fun onCreate() {
         super.onCreate()
         HomeDocumentTemporaryFiles.clearPreviousLaunch(cacheDir)
@@ -52,6 +60,7 @@ class PantopusApplication :
 
         // Workstream 1.4 — persist pre-auth deep links across process death.
         PendingDeepLinkStore.init(this)
+        BroadcastDraftStore.init(this)
         app.pantopus.android.core.routing.PlacePendingStore.init(this)
         // The photo card's decorated styles: read on first use from the app's own styles.json.
         app.pantopus.android.ui.screens.mailbox.cards.table.PhotoStyles.attach(this)
@@ -65,15 +74,20 @@ class PantopusApplication :
         observability.start(this)
         Analytics.bind(observability)
 
-        // Product analytics (PostHog). No-ops until POSTHOG_API_KEY is set, so
-        // dev / CI builds send nothing. Matches iOS's vendor + event names.
-        Analytics.bindVendor(
-            PostHogAnalytics.create(
-                context = this,
-                apiKey = BuildConfig.POSTHOG_API_KEY,
-                host = BuildConfig.POSTHOG_HOST,
-            ),
-        )
+        // Product analytics (PostHog), only for someone who turned "Share how I use
+        // Pantopus" on, and only in a build with POSTHOG_API_KEY: dev / CI builds
+        // send nothing. Matches iOS's vendor + event names.
+        UsageSharing.bind(
+            context = this,
+            vendor =
+                PostHogAnalytics.create(
+                    context = this,
+                    apiKey = BuildConfig.POSTHOG_API_KEY,
+                    host = BuildConfig.POSTHOG_HOST,
+                ),
+        ) {
+            (privacy.get().settings(force = true) as? NetworkResult.Success)?.let { it.data.settings.usageAnalytics ?: false }
+        }
 
         // Phase 3 (3A) — configure the Stripe SDK once at launch with the
         // publishable key from BuildConfig (.env → build.gradle.kts). The SDK
@@ -115,6 +129,9 @@ class PantopusApplication :
                 .okHttpClient()
                 .newBuilder()
                 .cache(null)
+                // Its own line to the server: a screen full of photos took every one of the five connections a host gets,
+                // and a message waited for one of them to finish.
+                .dispatcher(Dispatcher())
                 .build()
         return ImageLoader
             .Builder(this)

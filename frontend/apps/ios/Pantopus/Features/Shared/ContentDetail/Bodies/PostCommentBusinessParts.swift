@@ -77,6 +77,7 @@ struct PostCommentBusinessChip: View {
                     .stroke(inactive ? Theme.Color.appBorder : Theme.Color.business.opacity(0.25), lineWidth: 1)
             )
             .contentShape(Rectangle())
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(inactive)

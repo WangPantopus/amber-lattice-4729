@@ -925,6 +925,7 @@ export default function MomentComposer({
                       <label>
                         Nearby place
                         <input
+                          autoCorrect="off"
                           value={venueTerm}
                           onChange={(e) => setVenueTerm(e.target.value)}
                           placeholder="Search nearby places"

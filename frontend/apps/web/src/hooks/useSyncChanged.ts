@@ -10,9 +10,11 @@
 // their own state (the Home dashboard) hear the same topics via
 // lib/syncSignals.ts. Called once, in the app shell.
 
-import { useEffect } from 'react';
+import { isRoomEcho } from '@/lib/chatEcho';
+import { useEffect, useRef } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useSocket } from '@/contexts/SocketContext';
+import { needsYouChanged } from '@/components/takenCareOf/keys';
 import { queryKeys } from '@/lib/query-keys';
 import { EVERYTHING, RECONNECTED, emitSyncTopics } from '@/lib/syncSignals';
 
@@ -44,7 +46,8 @@ export function markTopic(client: QueryClient, topic: string): void {
       mark(client, queryKeys.placeMyClaims());
       mark(client, queryKeys.hub());
       break;
-    case 'home': // its dashboard copy and summary cards, and its property details
+    case 'home': // its dashboard copy and summary cards, and its property details; its tasks are in Needs you
+      needsYouChanged(client);
       if (id) { mark(client, queryKeys.homeDashboard(id)); mark(client, queryKeys.homePropertyDetails(id)); }
       break;
     case 'place': // that home's Place sections
@@ -75,26 +78,46 @@ export function markTopic(client: QueryClient, topic: string): void {
   }
 }
 
+/** How long a busy group is left to go quiet before its details are read again. */
+const GROUP_QUIET_MS = 10_000;
+
+/** A message that just reached an open group as its own event. Its details, up to 200 people, are read again when a line
+ * says they changed (ChatRoomView) or once the group is quiet, not with every message somebody writes. */
+function isGroupMessage(client: QueryClient, topic: string): boolean {
+  return topic.startsWith('chat:') && isRoomEcho([topic], { newMessagesOnly: true })
+    && client.getQueryData<{ type?: string } | null>(queryKeys.chatRoom(topic.slice(5)))?.type === 'group';
+}
+
 export function useSyncChanged(): void {
   const client = useQueryClient();
   const socket = useSocket();
+  // Kept over a new socket: one that takes another's place (a renewed sign-in, another way to the server) comes after
+  // a gap like any reconnect.
+  const connectedBefore = useRef(false);
 
   useEffect(() => {
     if (!socket) return;
     let inboxRefresh: ReturnType<typeof setTimeout> | undefined;
+    const quietGroups = new Map<string, ReturnType<typeof setTimeout>>();
     const changed = (payload: { topics?: unknown } | null) => {
       const topics = Array.isArray(payload?.topics) ? payload.topics.filter((t): t is string => typeof t === 'string') : [];
-      topics.filter((topic) => topic !== 'chats').forEach((topic) => markTopic(client, topic));
-      if (topics.includes('chats') && !inboxRefresh) inboxRefresh = setTimeout(() => {
+      topics.filter((topic) => topic !== 'chats').forEach((topic) => {
+        clearTimeout(quietGroups.get(topic));
+        quietGroups.delete(topic);
+        if (!isGroupMessage(client, topic)) { markTopic(client, topic); return; }
+        // It may be more than the message: being removed right after one comes with no line of its own.
+        quietGroups.set(topic, setTimeout(() => { quietGroups.delete(topic); markTopic(client, topic); }, GROUP_QUIET_MS));
+      });
+      // A new message has already moved its row in the Messages list (lib/conversationEvents).
+      if (topics.includes('chats') && !isRoomEcho(topics, { newMessagesOnly: true }) && !inboxRefresh) inboxRefresh = setTimeout(() => {
         inboxRefresh = undefined;
         markTopic(client, 'chats');
       }, 500);
       emitSyncTopics(topics);
     };
     // A reconnect may have missed signals: Household, Messages and Notifications are marked.
-    let connectedBefore = socket.connected;
     const connected = () => {
-      if (connectedBefore) {
+      if (connectedBefore.current) {
         mark(client, ['homes']);
         // The list first, as for the `homes` topic: the primary read derives from it.
         mark(client, queryKeys.placeMyHomes());
@@ -106,15 +129,16 @@ export function useSyncChanged(): void {
         mark(client, queryKeys.notifications());
         emitSyncTopics([RECONNECTED]);
       }
-      connectedBefore = true;
+      connectedBefore.current = true;
     };
+    if (socket.connected) connected();
     socket.on('sync:changed', changed);
     // Account-scoped and emitted only when notification preferences change.
     // Ordinary message/read events must not refetch every open mute control.
     const preferencesChanged = () => refreshChatPreferences(client);
     socket.on('chat:preferences_changed', preferencesChanged);
     socket.on('connect', connected);
-    return () => { if (inboxRefresh) clearTimeout(inboxRefresh); socket.off('sync:changed', changed);
+    return () => { if (inboxRefresh) clearTimeout(inboxRefresh); quietGroups.forEach((timer) => clearTimeout(timer)); socket.off('sync:changed', changed);
       socket.off('chat:preferences_changed', preferencesChanged); socket.off('connect', connected); };
   }, [socket, client]);
 

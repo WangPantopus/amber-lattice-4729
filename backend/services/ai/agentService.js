@@ -58,6 +58,8 @@ const { MAIL_TOOL_NAMES } = require('./readToolsMail');
 const { CHAT_TOOL_NAMES } = require('./readToolsChats');
 const { MOMENT_TOOL_NAMES } = require('./readToolsMoments');
 const { AROUND_TOOL_NAMES } = require('./readToolsAround');
+const { IDEA_TOOL_NAMES, ORDER_TOOL_NAME, careLineLeftOut } = require('./readToolsIdeas');
+const { ordersOn } = require('../ideas/orders');
 const { COMPOSE_TOOL_NAMES, COMPOSE_DRAFT_TYPES, composeToolOffered, cardsOn } = require('./composeDrafts');
 const { WALLET_TOOL_NAMES } = require('./readToolsWallet');
 const { DISPATCH_TOOL_NAMES, DISPATCH_FLAG } = require('./dispatchTools');
@@ -92,7 +94,7 @@ const PLAYDATE_TOOLS = new Map([...playdateReadToolDefinitions, ...playdateCardD
 function launchScopedChatTools({
   pickupSchedule = false, actionCards = false, links = false, plans = false, playdates = false, remembers = false, checksBack = false,
   standingRules = false, sports = false, identity = false, moments = false, momentDrafts = false, letterDrafts = false,
-  cardDrafts = false, dispatch = false,
+  cardDrafts = false, dispatch = false, ideas = false, orders = false,
 } = {}) {
   const giftFunds = isLaunchFeatureEnabled('gift_funds');
   return toolDefinitions
@@ -126,6 +128,10 @@ function launchScopedChatTools({
       if (MOMENT_TOOL_NAMES.has(tool.name)) return moments;
       // Around you follows the backend's AROUND_YOU switch, as Today's second half does.
       if (AROUND_TOOL_NAMES.has(tool.name)) return aroundYouEnabled();
+      // One good idea for right now follows the person's `finding_things` switch.
+      // One order to look at is another switch's, `suggest_orders`, beside it.
+      if (tool.name === ORDER_TOOL_NAME) return ideas && orders;
+      if (IDEA_TOOL_NAMES.has(tool.name)) return ideas;
       // A Moment, a letter and a Christmas card go to apps whose composers open them (`cards` lists "moment",
       // "letter", "christmas_card"), with the lookups they need (composeDrafts.js).
       if (COMPOSE_TOOL_NAMES.has(tool.name)) return composeToolOffered(tool.name, { momentDrafts, letterDrafts, cardDrafts, moments });
@@ -162,7 +168,8 @@ function withoutGiftFunds(tool) {
 function launchScopedChatInstructions({
   pickupSchedule = false, actionCards = false, links = false, plans = false, playdates = false, remembers = false, checksBack = false,
   standingRules = false, sports = false, identity = false, identityAsk = false, moments = false, momentDrafts = false,
-  letterDrafts = false, cardDrafts = false, dispatch = false, newMenu = false, reinvented = false, cardSheet = false,
+  letterDrafts = false, cardDrafts = false, dispatch = false, newMenu = false, reinvented = false, cardSheet = false, askBar = false,
+  ideas = false, orders = false,
 } = {}) {
   const draftsFor = {
     momentDrafts: composeToolOffered('draft_moment', { momentDrafts, moments }),
@@ -189,10 +196,12 @@ function launchScopedChatInstructions({
     around: aroundYouEnabled(),
     cards: cardsOn(),
     dispatch,
+    ideas,
+    orders: ideas && orders,
     ...draftsFor,
     buttons: links ? buttonRule({ plansEnabled: plans, momentsEnabled: moments, memory: remembers, rules: standingRules, dispatchEnabled: dispatch, cardSheet }) : '',
     guide: appGuide({
-      identity, chats: chatReading(), moments, ...draftsFor, newMenu, reinvented, cardSheet,
+      identity, chats: chatReading(), moments, ...draftsFor, newMenu, reinvented, cardSheet, askBar,
       plans, playdates, sports: plans && sports, suggestions: actionCards, actionCards, links, pickupSchedule, remembers: remembers && actionCards, standingRules: standingRules && actionCards,
     }),
   });
@@ -263,6 +272,8 @@ const TOOL_STATUS = {
   catch_up_nearby: 'Catching up on Pulse…',
   find_recommendations: 'Looking at what people near you recommend…',
   find_around_you: 'Looking at what’s around you…',
+  find_idea: 'Looking nearby…',
+  find_order: 'Looking nearby…',
   get_place_facts: 'Checking your home…',
   get_saved_place_facts: 'Checking your saved place…',
   get_today: 'Checking today…',
@@ -532,6 +543,8 @@ async function streamChat({
   const reinventedRead = isFeatureEnabled('pulse_reinvented', viewer).catch(() => false);
   // Real-world dispatch is per person too: its tools and guide exist only for people who have it.
   const dispatchRead = isFeatureEnabled(DISPATCH_FLAG, viewer).catch(() => false);
+  const ideasRead = isFeatureEnabled('finding_things', viewer).catch(() => false);
+  const ordersRead = ordersOn(viewer);
 
   // Pantopus's context, the screen they asked from and the photos are read while the conversation loads.
   const contextRead = buildChatContext(userId).catch((err) => {
@@ -637,6 +650,12 @@ async function streamChat({
     identityAsk: shown.has('identity_ask') && shown.has('link'),
     momentsEnabled,
     dispatchEnabled: (await dispatchRead) && shown.has('action') && shown.has('dispatch'),
+    // Finding things: the person has it, and whether this app shows the idea as a card.
+    ideasEnabled: await ideasRead,
+    ideaCard: shown.has('idea'),
+    // One order to look at (services/ideas/orders.js), the same way.
+    ordersEnabled: (await ideasRead) && (await ordersRead),
+    orderCard: shown.has('order'),
   };
   if (images?.length && photos.length === 0) {
     // Answering without the photo or PDF would only confuse: say it couldn't be opened.
@@ -699,10 +718,14 @@ async function streamChat({
     cardDrafts: shown.has('christmas_card'),
     // The side menu of December 20, 2026: apps that have it list "new_menu"; the web always does. Without it, the older rows.
     newMenu: clientKind === 'web' || shown.has('new_menu'),
+    // The simpler Today, for people with its switch: apps that show it list "ask_bar"; the web too.
+    askBar: shown.has('ask_bar'),
     cardSheet: toolContext.cardSheet,
     reinvented: await reinventedRead,
     // Real-world dispatch: the person has it and this app shows its cards.
     dispatch: toolContext.dispatchEnabled,
+    ideas: toolContext.ideasEnabled,
+    ...(toolContext.ordersEnabled ? { orders: true } : {}),
   };
   const tools = launchScopedChatTools(capabilities);
   const toolNames = tools.map((tool) => tool.name);
@@ -873,6 +896,13 @@ async function streamChat({
     }
   }
   if (askIdentity) links.push({ ...VERIFY_LINK });
+  // A dish was suggested in words: that nobody checked its ingredients is there, whatever the model wrote.
+  const careLine = turn.outcome === 'complete' ? careLineLeftOut([...ran.values()], turn.messages, toolContext) : null;
+  if (careLine) {
+    replyText.push(`\n\n${careLine}`);
+    const last = [...turn.messages].reverse().find((m) => m.role === 'assistant' && Array.isArray(m.content) && m.content.some((b) => b.type === 'text'));
+    if (last) last.content = [...last.content, { type: 'text', text: `\n\n${careLine}` }];
+  }
 
   const logged = {
     inputTokens: usage.inputTokens,

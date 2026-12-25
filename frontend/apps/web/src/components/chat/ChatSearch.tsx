@@ -1,17 +1,43 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Search, X } from 'lucide-react';
 import * as api from '@pantopus/api';
 import SearchInput from '@/components/SearchInput';
+import { searchFailedText } from '@/lib/searchText';
+
+/** Left out beside other words, as on the server (backend/utils/typedWords.js). */
+const FILLER = new Set(['a', 'an', 'and', 'at', 'by', 'for', 'from', 'in', 'my', 'of', 'on', 'or', 'the', 'to', 'with']);
+/** Lower case, without accents and with one apostrophe, each letter in its place. */
+const folded = (text: string) => text.replace(/[‘’ʼ`´]/g, "'").replace(/[A-ZÀ-ſ]/g, (letter) => letter.normalize('NFD')[0].toLowerCase());
+
+/** The message around what was found, in bold: as typed or, where the words are in another order, each of them. */
+function FoundText({ text, query }: { text: string; query: string }) {
+  const said = folded(text);
+  const typed = folded(query.trim());
+  const words = typed.split(/\s+/).map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter(Boolean);
+  const telling = words.filter((word) => !FILLER.has(word));
+  const sought = said.includes(typed) ? [typed] : (telling.length ? telling : words).sort((a, b) => b.length - a.length);
+  const places = sought.length ? [...said.matchAll(new RegExp(sought.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g'))] : [];
+  const longest = places.reduce((best, place) => (place[0].length > best[0].length ? place : best), places[0]);
+  const from = longest && longest.index > 60 ? longest.index - 24 : 0;
+  let done = from;
+  return <>{from > 0 && '…'}{places.filter((place) => place.index >= from).map((place) => {
+    const before = text.slice(done, place.index);
+    done = place.index + place[0].length;
+    return <Fragment key={place.index}>{before}<b className="font-semibold text-primary-700">{text.slice(place.index, done)}</b></Fragment>;
+  })}{text.slice(done)}</>;
+}
 
 export type ChatSearchTarget = { roomId?: string; otherUserId?: string; asBusinessUserId?: string; currentUserId?: string | null };
 
 /** The same authorized search powers the inbox and an individual conversation. */
-export function ChatSearchResults({ query, target = {}, onSelect }: {
+export function ChatSearchResults({ query, target = {}, onSelect, onAnswer }: {
   query: string; target?: ChatSearchTarget; onSelect?: () => void;
+  /** Told how many messages were found, null until the answer is in. Whoever asks says it when there are none. */
+  onAnswer?: (found: number | null) => void;
 }) {
   const router = useRouter();
   const [result, setResult] = useState<api.chat.ChatSearchResult | null>(null);
@@ -21,23 +47,26 @@ export function ChatSearchResults({ query, target = {}, onSelect }: {
   const generation = useRef(0);
   const inFlight = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const scope = JSON.stringify([query.trim(), target.roomId, target.otherUserId, target.asBusinessUserId, target.currentUserId]);
+  const where = JSON.stringify([target.roomId, target.otherUserId, target.asBusinessUserId, target.currentUserId]);
+  const scope = `${query.trim()}|${where}`;
+  // Another conversation's or account's messages never stay; the last words' do until the new ones' are here.
+  useEffect(() => setResult(null), [where]);
   useEffect(() => {
     const current = ++generation.current;
-    setResult(null); setError(null); inFlight.current = false;
-    if (!query.trim() || !target.currentUserId) { setLoading(false); return; }
+    setError(null); inFlight.current = false;
+    if (!query.trim() || !target.currentUserId) { setResult(null); setLoading(false); return; }
     setLoading(true);
     const timer = setTimeout(() => {
       void api.chat.searchChatMessages(query.trim(), target).then((next) => {
         if (generation.current === current) setResult(next);
       }).catch((error) => {
-        if (generation.current === current) setError(error instanceof Error ? error.message : 'Could not search messages.');
+        if (generation.current === current) { setResult(null); setError(searchFailedText(error, 'Couldn’t search your messages.')); }
       }).finally(() => { if (generation.current === current) setLoading(false); });
     }, 300);
     return () => { clearTimeout(timer); generation.current += 1; };
   }, [scope, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
   const loadMore = async () => {
-    if (inFlight.current || !result?.hasMore || !result.nextCursor) return;
+    if (loading || inFlight.current || !result?.hasMore || !result.nextCursor) return;
     const current = generation.current;
     inFlight.current = true; setLoading(true); setError(null);
     try {
@@ -53,13 +82,15 @@ export function ChatSearchResults({ query, target = {}, onSelect }: {
   const rows = result?.messages || [];
   const virtualizer = useVirtualizer({ count: rows.length, getScrollElement: () => scrollRef.current,
     getItemKey: (index) => rows[index].id, estimateSize: () => 88, overscan: 3 });
-  if (!query.trim()) return null;
+  const found = result && !loading && !error ? rows.length : null;
+  useEffect(() => { onAnswer?.(found); }, [found, onAnswer]);
+  if (!query.trim() || (onAnswer && found === 0)) return null;
   return <div className="rounded-xl border border-app bg-surface p-3">
-    <div className="text-xs font-semibold text-app-text-secondary mb-2">Messages{rows.length ? ` · ${rows.length}${result?.hasMore ? '+' : ''} matches` : ''}</div>
+    <div className="text-xs font-semibold text-app-text-secondary mb-2">Messages{rows.length ? ` · ${rows.length}${result?.hasMore ? '+ matches' : rows.length === 1 ? ' match' : ' matches'}` : ''}</div>
     {error && <div role="alert" className="text-sm text-red-600 mb-2">{error} <button className="underline" onClick={() => result ? void loadMore() : setAttempt((n) => n + 1)}>Try again</button></div>}
     {!result && loading && <p className="text-sm text-app-muted">Searching messages…</p>}
-    {result && !rows.length && !loading && <p className="text-sm text-app-muted">No messages match.</p>}
-    {!!rows.length && <div ref={scrollRef} className="max-h-72 overflow-y-auto" style={{ height: Math.min(288, rows.length * 88) }} aria-label="Message search results">
+    {result && !rows.length && !loading && <p className="text-sm text-app-muted">No messages match. Try another word.</p>}
+    {!!rows.length && <div ref={scrollRef} aria-busy={loading} className="kept-results max-h-72 overflow-y-auto" style={{ height: Math.min(288, rows.length * 88) }} aria-label="Message search results">
       <div style={{ position: 'relative', height: virtualizer.getTotalSize() }}>
         {virtualizer.getVirtualItems().map((row) => {
           const message = rows[row.index];
@@ -75,7 +106,7 @@ export function ChatSearchResults({ query, target = {}, onSelect }: {
               onSelect?.();
             }}>
             <div className="text-xs text-app-muted truncate">{context?.name || 'Conversation'} · {new Date(message.created_at).toLocaleDateString()}</div>
-            <div className="text-sm text-app-text-strong line-clamp-2">{message.message_text || message.message || message.content}</div>
+            <div className="text-sm text-app-text-strong line-clamp-2"><FoundText text={message.message_text || message.message || message.content || ''} query={query} /></div>
           </button>;
         })}
       </div>
@@ -91,7 +122,7 @@ export default function ChatSearch({ target }: { target: ChatSearchTarget }) {
   return <div className="relative">
     <button aria-label="Search messages" className="p-1 text-app-muted hover:text-app" onClick={() => setOpen(!open)}><Search className="w-5 h-5" /></button>
     {open && <div className="absolute right-0 top-9 z-30 w-[min(90vw,420px)] rounded-xl border border-app bg-surface shadow-lg p-3" onKeyDown={(event) => { if (event.key === 'Escape') setOpen(false); }}>
-      <div className="flex items-center gap-2 mb-2"><SearchInput value={query} onChange={setQuery} placeholder="Search messages…" className="flex-1" /><button aria-label="Close message search" className="p-1" onClick={() => setOpen(false)}><X className="w-4 h-4" /></button></div>
+      <div className="flex items-center gap-2 mb-2"><SearchInput autoFocus value={query} onChange={setQuery} placeholder="Search messages…" className="flex-1" /><button aria-label="Close message search" className="p-1" onClick={() => setOpen(false)}><X className="w-4 h-4" /></button></div>
       <ChatSearchResults query={query} target={target} onSelect={() => setOpen(false)} />
     </div>}
   </div>;

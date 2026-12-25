@@ -1077,16 +1077,23 @@ async function editPlan(user, postId, patch, { io = null } = {}) {
     // Not someone the move to a home made wait (6.9 item 7): they get their own notice.
     const accepted = requests.filter((r) => r.status === 'accepted' && !heldAsks.some((h) => h.id === r.id));
     if (accepted.length > 0) {
+      const reason = timeMoved && placeChanged ? 'both' : timeMoved ? 'time' : 'place';
       const { error } = await supabaseAdmin.from('PlanRequest')
         .update({
           reconfirm_requested_at: stamp,
           reconfirmed: null,
-          reconfirm_reason: timeMoved && placeChanged ? 'both' : timeMoved ? 'time' : 'place',
+          reconfirm_reason: reason,
           updated_at: stamp,
           ...(remindAgain ? { reminded_at: null } : {}),
         })
         .eq('post_id', postId).eq('status', 'accepted');
       if (error) throw new Error(`Failed to ask "Still coming?": ${error.message}`);
+      // Somebody who hasn't answered yet about the other half: then it is about both, and nothing stays unsaid.
+      const both = accepted.filter((r) => r.reconfirm_requested_at && r.reconfirmed == null && r.reconfirm_reason && r.reconfirm_reason !== reason).map((r) => r.id);
+      if (both.length) {
+        const { error: bothError } = await supabaseAdmin.from('PlanRequest').update({ reconfirm_reason: 'both' }).in('id', both).is('reconfirmed', null);
+        if (bothError) logger.warn('plans.edit.both_unsaved', { planId: postId, error: bothError.message });
+      }
       const hostFirst = await hostFirstOf(updated);
       for (const request of accepted) {
         await planNotify.changed({ plan: updated, request, hostFirst, timeMoved, placeChanged, linkChanged });
@@ -1803,7 +1810,10 @@ async function decide(user, postId, requestId, action, body = {}, { io = null } 
 
   if (action === 'accept') {
     if (request.status === 'accepted') return requestResult(postId, viewer, null).then((r) => ({ ...r, request: { id: request.id, status: 'accepted' } }));
-    if (!['pending', 'waitlisted'].includes(request.status)) fail(409, 'not_waiting', 'This person is no longer waiting.');
+    // Blocked since the list was read: they aren't in it any more, and can't be let in from an old one.
+    if (!['pending', 'waitlisted'].includes(request.status) || viewer.blockedUserIds.has(String(request.user_id))) {
+      fail(409, 'not_waiting', 'This person is no longer waiting.');
+    }
     if (state === 'ended' || state === 'cancelled') fail(409, 'ended', 'This plan is over.');
     if (plan.place_kind === 'home' && body.confirm_shares_address !== true) {
       const { count } = await supabaseAdmin.from('PlanRequest').select('id', { count: 'exact', head: true })

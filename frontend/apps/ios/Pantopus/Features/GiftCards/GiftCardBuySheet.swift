@@ -23,10 +23,14 @@ struct GiftCardTarget: Identifiable, Hashable {
 struct GiftCardBuySheet: View {
     @State private var model: GiftCardBuyModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(target: GiftCardTarget) {
         _model = State(initialValue: GiftCardBuyModel(target))
     }
+
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 700
 
     var body: some View {
         NavigationStack {
@@ -44,10 +48,19 @@ struct GiftCardBuySheet: View {
                 }
             }
         }
-        .interactiveDismissDisabled(model.isPaying)
-        .presentationDragIndicator(.visible)
+        .keepsTypedWords(!closesFreely, isBusy: model.isPaying)
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("giftCard")
+        // No key pays: only the button does.
+        .closesOnEscape(model.outcome == nil ? "Cancel" : "Done", enabled: closesFreely) { dismiss() }
+    }
+
+    /// Cancel drops what was typed without asking, so Esc is Cancel only while nothing was.
+    private var closesFreely: Bool {
+        if model.outcome != nil { return true }
+        return !model.isPaying && [model.typed, model.recipientName, model.recipientEmail, model.note].allSatisfy(\.isEmpty)
     }
 
     private var form: some View {
@@ -75,7 +88,9 @@ struct GiftCardBuySheet: View {
     private var amounts: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             title("How much")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: Spacing.s2)], spacing: Spacing.s2) {
+            // At the accessibility text sizes a big screen gives an amount more room.
+            let narrowest: CGFloat = WideLayout.isBigScreen && typeSize.isAccessibilitySize ? 160 : 92
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: narrowest), spacing: Spacing.s2)], spacing: Spacing.s2) {
                 ForEach(model.offer.presets, id: \.self) { preset in
                     chip(BusinessMoneyFormat.money(preset), on: !model.isCustom && model.cents == preset) { model.pick(preset) }
                         .accessibilityIdentifier("giftCard.amount.\(preset)")
@@ -199,6 +214,7 @@ struct GiftCardBuySheet: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(Capsule().fill(on ? Theme.Color.businessSolid : Theme.Color.appSurface))
                 .overlay(Capsule().stroke(on ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)

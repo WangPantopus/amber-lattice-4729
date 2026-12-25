@@ -49,7 +49,8 @@ All of it goes in the `:data` module (`data/src/main/java/app/pantopus/android/�
 3. Wrap call sites in a `<Feature>Repository` under `data/<feature>/` that
    uses `safeApiCall { api.…() }` to map throwables into the
    `NetworkResult<T>` taxonomy (`Success / Failure(NetworkError)`).
-4. Register the API in `di/NetworkModule.kt`:
+4. Register the API in `di/NetworkModule.kt`, or in `di/ChatNetworkModule.kt` if it carries messages or calls. detekt limits a
+   module's size: when one is full, give an area a module of its own, as chat has:
    ```kotlin
    @Provides @Singleton
    fun provideXApi(retrofit: Retrofit): XApi = retrofit.create(XApi::class.java)
@@ -163,10 +164,13 @@ For every change, the iOS counterpart must:
   `.accessibilityIdentifier(…)`),
 - hit the same backend endpoint with the same query params.
 
-When in doubt, write the test first against the projection, mirror to iOS,
-then mirror the screen.
+Don't write new unit tests for a change ([AGENTS.md](../../../AGENTS.md)). If an
+intended change breaks an existing test, update or remove it in the same PR, and
+mirror the change to iOS.
 
 ## Testing
+
+For updating the tests that exist:
 
 - VM unit tests run on the JVM (no Robolectric needed) under
   `app/src/test/java/.../<feature>/`. Use mockk + Turbine when you need to

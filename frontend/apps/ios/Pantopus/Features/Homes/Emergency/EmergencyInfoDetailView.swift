@@ -18,6 +18,8 @@ import SwiftUI
 public struct EmergencyInfoDetailView: View {
     @State private var viewModel: EmergencyInfoDetailViewModel
     @State private var editingDraft: EmergencyFormDraft?
+    /// The form as a page, its fields beside the item (`HomeSheetWay.fillsWindow`).
+    @State private var editingOnPage: EmergencyFormDraft?
     @State private var isVisible = false
     @State private var needsForegroundRead = false
     @Environment(\.scenePhase) private var scenePhase
@@ -103,19 +105,29 @@ public struct EmergencyInfoDetailView: View {
         }
         // swiftlint:disable:next trailing_closure
         .sheet(item: $editingDraft, onDismiss: reloadIfVisible, content: { draft in
-            NavigationStack {
-                AddEmergencyInfoFormView(
-                    viewModel: AddEmergencyInfoFormViewModel(
-                        homeId: homeId,
-                        mode: .edit(draft),
-                        // swiftlint:disable:next trailing_closure
-                        onUpdated: { [viewModel] updated in
-                            Task { @MainActor in viewModel.apply(updated: updated) }
-                        }
-                    )
-                )
-            }
+            NavigationStack { form(for: draft) }
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+                .presentationSizingPageOnIPad()
         })
+        // Back from the page this screen reads the item again by itself.
+        .homeFormPage(item: $editingOnPage) { form(for: $0) }
+    }
+
+    private func form(for draft: EmergencyFormDraft) -> some View {
+        AddEmergencyInfoFormView(
+            viewModel: AddEmergencyInfoFormViewModel(
+                homeId: homeId,
+                mode: .edit(draft),
+                // swiftlint:disable:next trailing_closure
+                onUpdated: { [viewModel] updated in
+                    Task { @MainActor in viewModel.apply(updated: updated) }
+                }
+            )
+        )
+    }
+
+    private func edit(_ draft: EmergencyFormDraft) {
+        if HomeSheetWay.fillsWindow { editingOnPage = draft } else { editingDraft = draft }
     }
 
     private func reloadIfVisible() {
@@ -141,6 +153,7 @@ public struct EmergencyInfoDetailView: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        .headerBeside()
     }
 
     private var missingShell: some View {
@@ -155,7 +168,7 @@ public struct EmergencyInfoDetailView: View {
                     subcopy: "This emergency entry may have been removed by another household member.",
                     cta: EmptyState.CTA(title: "Back") { onBack() }
                 )
-                .frame(height: 400)
+                .homeStateFrame()
             }
         )
     }
@@ -174,7 +187,7 @@ public struct EmergencyInfoDetailView: View {
                         await viewModel.load()
                     }
                 )
-                .frame(height: 400)
+                .homeStateFrame()
             }
         )
     }
@@ -195,7 +208,7 @@ public struct EmergencyInfoDetailView: View {
                     MetaCard(draft: draft)
                     if viewModel.canManage {
                         ActionsRow(
-                            onEdit: { editingDraft = draft },
+                            onEdit: { edit(draft) },
                             onDelete: { viewModel.showsDeleteConfirm = true }
                         )
                     }
@@ -203,6 +216,26 @@ public struct EmergencyInfoDetailView: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        // On a big screen: the item in a panel, what it says beside it.
+        .headerBeside()
+    }
+}
+
+/// What the item's page says, for the form that writes it (`FormShell.livePreview`).
+struct EmergencyItemPicture: View {
+    let draft: EmergencyFormDraft
+    /// The title is an example yet: nothing is typed.
+    let titleIsExample: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            DetailHeader(draft: draft, titleIsExample: titleIsExample)
+            if !draft.details.isEmpty {
+                DetailsCard(text: draft.details)
+            }
+            MetaCard(draft: draft)
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -210,6 +243,7 @@ public struct EmergencyInfoDetailView: View {
 
 private struct DetailHeader: View {
     let draft: EmergencyFormDraft
+    var titleIsExample = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -227,7 +261,7 @@ private struct DetailHeader: View {
                 VStack(alignment: .leading, spacing: Spacing.s1) {
                     Text(draft.title)
                         .pantopusTextStyle(.h3)
-                        .foregroundStyle(Theme.Color.appText)
+                        .foregroundStyle(titleIsExample ? Theme.Color.appTextMuted : Theme.Color.appText)
                         .accessibilityAddTraits(.isHeader)
                     Text(draft.category.label)
                         .pantopusTextStyle(.caption)
@@ -363,6 +397,7 @@ private struct ActionsRow: View {
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+                .pointerLift()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("emergencyDetail_edit")
@@ -378,6 +413,7 @@ private struct ActionsRow: View {
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .background(Theme.Color.errorBg)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+                .pointerLift()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("emergencyDetail_delete")

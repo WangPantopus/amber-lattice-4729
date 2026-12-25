@@ -10,10 +10,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.Message
+import androidx.compose.material.icons.automirrored.filled.PhoneCallback
+import androidx.compose.material.icons.automirrored.filled.PhoneForwarded
+import androidx.compose.material.icons.automirrored.filled.PhoneMissed
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
@@ -51,6 +55,7 @@ import androidx.compose.material.icons.filled.BorderColor
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CardGiftcard
@@ -153,6 +158,7 @@ import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MergeType
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MoreTime
@@ -247,6 +253,7 @@ import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.filled.ZoomOutMap
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Terrain
@@ -333,6 +340,9 @@ enum class PantopusIcon(
     ShieldAlert("shield-alert"),
     CheckCheck("check-check"),
     Bookmark("bookmark"),
+
+    /** Not saved yet, beside [Bookmark] for what is. */
+    BookmarkOutline("bookmark-outline"),
     History("history"),
     Receipt("receipt"),
     Clock("clock"),
@@ -445,6 +455,7 @@ enum class PantopusIcon(
     Siren("siren"),
     Cross("cross"),
     Flag("flag"),
+    Footprints("footprints"),
     UserRound("user-round"),
     FlaskConical("flask-conical"),
     FlameKindling("flame-kindling"),
@@ -504,6 +515,7 @@ enum class PantopusIcon(
     // [app.pantopus.android.ui.screens.homes.maintenance.MaintenanceCategoryPalette].
     Fan("fan"),
     CloudRain("cloud-rain"),
+    CloudRainWind("cloud-rain-wind"),
 
     // A10.3 Today briefing — weather + transit glyphs from `today-frames.jsx`.
     Snowflake("snowflake"),
@@ -737,6 +749,13 @@ enum class PantopusIcon(
     Volume2("volume-2"),
     VolumeX("volume-x"),
 
+    // Voice calls: hang up (Material `CallEnd`), the microphone off, and a call that came in, went out or was missed.
+    PhoneOff("phone-off"),
+    MicOff("mic-off"),
+    PhoneIncoming("phone-incoming"),
+    PhoneOutgoing("phone-outgoing"),
+    PhoneMissed("phone-missed"),
+
     // Moment marks (Text and Draw, board T3): Draw's Undo is Lucide `undo` (Material `Undo`, SF `arrow.uturn.backward`).
     Undo("undo"),
 
@@ -848,6 +867,7 @@ internal fun PantopusIcon.source(): IconSource =
         PantopusIcon.ShieldAlert -> IconSource.Material(Icons.Filled.Warning)
         PantopusIcon.CheckCheck -> IconSource.Material(Icons.Filled.DoneAll)
         PantopusIcon.Bookmark -> IconSource.Material(Icons.Filled.Bookmark)
+        PantopusIcon.BookmarkOutline -> IconSource.Material(Icons.Outlined.BookmarkBorder)
         PantopusIcon.History -> IconSource.Material(Icons.Filled.History)
         PantopusIcon.Receipt -> IconSource.Material(Icons.Filled.Receipt)
         PantopusIcon.Clock -> IconSource.Material(Icons.Filled.Schedule)
@@ -938,6 +958,7 @@ internal fun PantopusIcon.source(): IconSource =
         PantopusIcon.HeartPulse -> IconSource.Material(Icons.Filled.MonitorHeart)
         PantopusIcon.Siren -> IconSource.Material(Icons.Filled.EmergencyShare)
         PantopusIcon.Cross -> IconSource.Material(Icons.Filled.Healing)
+        PantopusIcon.Footprints -> IconSource.Material(Icons.AutoMirrored.Filled.DirectionsWalk)
         PantopusIcon.Flag -> IconSource.Material(Icons.Filled.Flag)
         PantopusIcon.UserRound -> IconSource.Material(Icons.Filled.PersonPin)
         PantopusIcon.FlaskConical -> IconSource.Material(Icons.Filled.Science)
@@ -1022,6 +1043,7 @@ internal fun PantopusIcon.source(): IconSource =
         // ships a wrench glyph).
         PantopusIcon.Fan -> IconSource.Material(Icons.Filled.Air)
         PantopusIcon.CloudRain -> IconSource.Material(Icons.Filled.Grain)
+        PantopusIcon.CloudRainWind -> IconSource.Drawable(R.drawable.ic_lucide_cloud_rain_wind)
         // A10.3 Today briefing.
         PantopusIcon.Snowflake -> IconSource.Material(Icons.Filled.AcUnit)
         PantopusIcon.Wind -> IconSource.Material(Icons.Filled.Air)
@@ -1193,6 +1215,11 @@ internal fun PantopusIcon.source(): IconSource =
         PantopusIcon.CircleDashed -> IconSource.Drawable(R.drawable.ic_lucide_circle_dashed)
         PantopusIcon.Volume2 -> IconSource.Material(Icons.AutoMirrored.Filled.VolumeUp)
         PantopusIcon.VolumeX -> IconSource.Material(Icons.AutoMirrored.Filled.VolumeOff)
+        PantopusIcon.PhoneOff -> IconSource.Material(Icons.Filled.CallEnd)
+        PantopusIcon.MicOff -> IconSource.Material(Icons.Filled.MicOff)
+        PantopusIcon.PhoneIncoming -> IconSource.Material(Icons.AutoMirrored.Filled.PhoneCallback)
+        PantopusIcon.PhoneOutgoing -> IconSource.Material(Icons.AutoMirrored.Filled.PhoneForwarded)
+        PantopusIcon.PhoneMissed -> IconSource.Material(Icons.AutoMirrored.Filled.PhoneMissed)
     }
 
 /**

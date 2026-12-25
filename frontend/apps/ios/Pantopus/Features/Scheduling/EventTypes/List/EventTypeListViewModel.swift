@@ -592,3 +592,27 @@ private extension EventTypeListViewModel {
         )
     }
 }
+
+extension EventTypeListViewModel {
+    /// For someone whose role may not change the services, where none is listed: on a big screen the page would be the
+    /// banner over a blank. Nil while there are rows, and when the list itself was refused.
+    var nothingToReadContent: ListOfRowsState.EmptyContent? {
+        guard !roleMayEdit, !listRefused, visibleTypes.isEmpty else { return nil }
+        guard tab == .active else {
+            return calm(.eye, "Nothing hidden", "Hidden services stay off the booking page.")
+        }
+        return hiddenCount == 0
+            ? calm(.calendar, "Nothing to book yet", "Services show up here once the owner adds them.")
+            : calm(.eyeOff, "Everything's hidden", "Switch to Hidden to see it.")
+    }
+
+    private func calm(_ icon: PantopusIcon, _ headline: String, _ subcopy: String) -> ListOfRowsState.EmptyContent {
+        .init(
+            icon: icon,
+            headline: headline,
+            subcopy: subcopy,
+            tint: Theme.Color.appSurfaceSunken,
+            accent: Theme.Color.appTextSecondary
+        )
+    }
+}

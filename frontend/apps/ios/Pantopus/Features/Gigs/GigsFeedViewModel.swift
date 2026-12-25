@@ -92,6 +92,16 @@ public final class GigsFeedViewModel {
     /// backend told us. Always false in browse mode.
     public private(set) var hasMore = false
 
+    /// The server said the last page read was the last there is. `hasMore`
+    /// alone doesn't say so: a page that failed turns it off as well.
+    private var isReadToTheEnd = false
+
+    /// `feedRows` are all there is, so they can be counted: no page left or
+    /// failed, and the Support Trains of this scope read, short of a full load.
+    var hasEveryRow: Bool {
+        isReadToTheEnd && supportTrainsNotice == nil && loadedTrains.count < Self.supportTrainsPageSize
+    }
+
     private let api: APIClient
     private let latitude: Double?
     private let longitude: Double?
@@ -282,12 +292,18 @@ public final class GigsFeedViewModel {
         isPostingDraft = true
         defer { isPostingDraft = false }
         do {
-            _ = try await api.request(GigsEndpoints.magicPost(body: body), as: MagicPostResponse.self)
+            _ = try await GigAdultAsk.send(GigsEndpoints.magicPost(body: body), api: api, as: MagicPostResponse.self)
             draftQueue.remove(id: draft.id)
             toast = ToastMessage(text: "Draft posted", kind: .success)
             await fetch()
         } catch {
-            toast = ToastMessage(text: "Couldn't post your draft — it's still saved.", kind: .error)
+            // A refusal says what to fix (a card that expired since); the draft stays either way.
+            var refusal: String?
+            switch error as? APIError {
+            case .clientError, .forbidden: refusal = (error as? APIError)?.errorDescription
+            default: break
+            }
+            toast = ToastMessage(text: refusal ?? "Couldn't post your draft — it's still saved.", kind: .error)
         }
     }
 
@@ -358,6 +374,7 @@ public final class GigsFeedViewModel {
         } else {
             // Support-Trains-only scope: no gig request at all.
             hasMore = false
+            isReadToTheEnd = true
             nextOffset = 0
             rebuildState()
         }
@@ -467,6 +484,7 @@ public final class GigsFeedViewModel {
                 loadedItems = response.gigs
             }
             hasMore = response.hasMorePages(offset: offset, limit: Self.pageSize)
+            isReadToTheEnd = !hasMore
             nextOffset = offset + response.gigs.count
             let visibleCount = rebuildState()
             // The radius ladder reacts to the first page only — a thin
@@ -724,19 +742,24 @@ extension GigsFeedViewModel {
             price: price,
             bidCount: gig.bidCount ?? 0,
             distanceLabel: Self.distanceLabel(miles: gig.distanceMiles),
-            isUrgent: gig.isUrgent ?? false
+            isUrgent: gig.isUrgent ?? false,
+            hasPostersPrice: gig.priceStyle?.hasPostersPrice == true
         )
     }
 
-    /// Browse response → sectioned render content. Vertical sections cap
-    /// at 3 rows; rails keep the backend's 5-item batches.
+    /// A vertical section's rows on a phone.
+    static let phoneSectionRows = 3
+
+    /// Browse response → sectioned render content, with every row the
+    /// backend sent (5 a section, up to 10 new ones). The view draws a
+    /// phone's three of a vertical section, or whole lines on a big screen.
     static func projectBrowse(_ response: GigsBrowseResponse) -> GigsBrowseContent {
         GigsBrowseContent(
-            bestMatches: response.sections.bestMatches.prefix(3).map(projectBrowseRow),
+            bestMatches: response.sections.bestMatches.map(projectBrowseRow),
             urgentRail: response.sections.urgent.map(projectRail),
-            newToday: response.sections.newToday.prefix(3).map(projectBrowseRow),
+            newToday: response.sections.newToday.map(projectBrowseRow),
             highPayingRail: response.sections.highPaying.map(projectRail),
-            quickJobs: response.sections.quickJobs.prefix(3).map(projectBrowseRow),
+            quickJobs: response.sections.quickJobs.map(projectBrowseRow),
             clusters: response.sections.clusters.map(projectCluster),
             totalActive: response.totalActive ?? 0
         )
@@ -805,7 +828,8 @@ extension GigsFeedViewModel {
     static func widgetTasks(fromBrowse content: GigsBrowseContent) -> [GigWidgetTask] {
         var seen = Set<String>()
         var tasks: [GigWidgetTask] = []
-        let rows = content.bestMatches + content.newToday + content.quickJobs
+        // As many of each as a phone's page shows, so no section crowds the others out.
+        let rows = [content.bestMatches, content.newToday, content.quickJobs].flatMap { $0.prefix(phoneSectionRows) }
         for row in rows where seen.insert(row.id).inserted {
             tasks.append(widgetTask(from: row))
         }
@@ -840,7 +864,8 @@ extension GigsFeedViewModel {
             : String(format: "$%.2f", value)
     }
 
-    private static func priceLabel(price: Double?, payType: String?) -> String {
+    /// Also the task composer's preview of the draft (`GigComposeDraftPreview`).
+    static func priceLabel(price: Double?, payType: String?) -> String {
         guard let price else { return "—" }
         let formatted = moneyLabel(price)
         switch payType {

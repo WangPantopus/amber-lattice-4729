@@ -44,6 +44,7 @@ final class PlaceResidencyLetterViewModel {
     /// Fetches the exact issued PDF and opens it in the phone's viewer.
     func openPDF(_ letter: ResidencyLetter) async {
         openingLetterId = letter.id
+        toast = nil
         defer { openingLetterId = nil }
         do {
             let data = try await api.requestData(ResidencyLettersEndpoints.pdf(homeId: homeId, letterId: letter.id))
@@ -59,16 +60,18 @@ final class PlaceResidencyLetterViewModel {
         }
     }
 
-    func load() async {
+    /// `keepsShown`: a re-read that fails leaves the letters on screen; after a change they would be the old ones.
+    func load(keepsShown: Bool = true) async {
         do {
             let response: ResidencyLettersResponse = try await api.request(
                 ResidencyLettersEndpoints.list(homeId: homeId)
             )
             state = .loaded(response.letters)
-        } catch let error as APIError {
-            state = .error(message: error.errorDescription ?? "Couldn't load your letters.")
         } catch {
-            state = .error(message: "Couldn't load your letters.")
+            // Left before the answer: the next showing asks again.
+            if Task.isCancelled { return }
+            if keepsShown, case .loaded = state { return }
+            state = .error(message: (error as? APIError)?.errorDescription ?? "Couldn't load your letters.")
         }
     }
 
@@ -77,6 +80,7 @@ final class PlaceResidencyLetterViewModel {
         // same purpose reuses its request id, so the server returns the letter it already issued.
         guard !isIssuing, !purpose.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         isIssuing = true
+        toast = nil
         defer { isIssuing = false }
         if pendingIssue?.purpose != purpose {
             pendingIssue = (purpose, UUID().uuidString)
@@ -90,7 +94,7 @@ final class PlaceResidencyLetterViewModel {
             ) as ResidencyLetterResponse
             pendingIssue = nil
             purpose = ""
-            await load()
+            await load(keepsShown: false)
         } catch let error as APIError {
             // A refused issue (403, daily limit, outage) must not look like a
             // no-op: the list reload succeeds, so say why. The purpose stays
@@ -104,12 +108,13 @@ final class PlaceResidencyLetterViewModel {
     }
 
     func revoke(_ letterId: String) async {
+        toast = nil
         do {
             _ = try await api.request(
                 ResidencyLettersEndpoints.revoke(homeId: homeId, letterId: letterId)
             ) as ResidencyLetterResponse
             toast = ("Letter revoked — its code no longer verifies.", false)
-            await load()
+            await load(keepsShown: false)
         } catch let error as APIError {
             // Revocation is a promise. A silent failure lets the resident
             // believe a live letter carrying their name and street address
@@ -157,10 +162,11 @@ final class PlaceMailboxCheckViewModel {
                 MailboxCheckEndpoints.check(homeId: homeId)
             )
             state = .loaded(response.check)
-        } catch let error as APIError {
-            state = .error(message: error.errorDescription ?? "Couldn't run the mailbox check.")
         } catch {
-            state = .error(message: "Couldn't run the mailbox check.")
+            // Left before the answer, or a re-read that failed: what shows stays.
+            if Task.isCancelled { return }
+            if case .loaded = state { return }
+            state = .error(message: (error as? APIError)?.errorDescription ?? "Couldn't run the mailbox check.")
         }
     }
 }
@@ -218,21 +224,9 @@ struct PlaceIdentityDetailContent: View {
         intel.tier == .t4
     }
 
-    /// Verified by a fast check (FASTVERIFY): letters and passes still need the mailed code, and the server refuses
-    /// them (`MAIL_PROOF_REQUIRED`), so the page offers the postcard instead of a form. Nil options (the switch
-    /// off, or not read yet) keep today's page.
-    private var lettersNeedMail: Bool {
-        HomeVerifyOptionsStore.shared.cached(homeId: vm.homeId)?.canRequestNeededMail == true
-    }
-
-    private func mailCodeCard(icon: PantopusIcon, title: String) -> some View {
-        PlaceLockedCard(
-            icon: icon,
-            title: title,
-            reason: "This needs a mailed code. Ask for the postcard in Place.",
-            cta: "Mail me a code",
-            onTap: vm.mailCodeAction
-        )
+    /// The place itself says so in the first frame; which of the two (guest or service provider) comes with `access`.
+    private var isNonResident: Bool {
+        intel.viewer?.role == "nonresident" || access.isNonResident
     }
 
     private var hasIssuedClaims: Bool {
@@ -240,15 +234,16 @@ struct PlaceIdentityDetailContent: View {
         return false
     }
 
-    /// The residency letter and Residency Pass sections (residents only).
+    /// The residency letter section (residents only).
     @ViewBuilder
-    private var residencySections: some View {
+    private var residencyLetterSection: some View {
         PlaceDetailSectionLabel(text: "Residency letter")
-        if isVerified, lettersNeedMail {
-            mailCodeCard(icon: .fileText, title: "Verified residency letter")
+        // Verified by a fast check: the server refuses letters and passes, so the page offers the proof, not a form.
+        if isVerified, let proof = vm.neededProof {
+            PlaceNeededProofCard(icon: .fileText, title: "Verified residency letter", proof: proof)
         } else if isVerified {
             ResidencyLetterSection(vm: letters)
-                .task { await letters.load() }
+                .task(id: vm.refreshes) { await letters.load() }
         } else {
             PlaceLockedCard(
                 icon: .fileText,
@@ -260,13 +255,17 @@ struct PlaceIdentityDetailContent: View {
                 onTap: vm.verifyAction
             )
         }
+    }
 
+    /// The Residency Pass section (residents only).
+    @ViewBuilder
+    private var residencyPassSection: some View {
         PlaceDetailSectionLabel(text: "Residency Pass")
-        if isVerified, lettersNeedMail {
-            mailCodeCard(icon: .idCard, title: "Prove residency without sharing your address")
+        if isVerified, let proof = vm.neededProof {
+            PlaceNeededProofCard(icon: .idCard, title: "Prove residency without sharing your address", proof: proof)
         } else if isVerified {
             PlaceResidencyPassSection(vm: pass)
-                .task { await pass.load() }
+                .task(id: vm.refreshes) { await pass.load() }
         } else {
             PlaceLockedCard(
                 icon: .idCard,
@@ -280,46 +279,72 @@ struct PlaceIdentityDetailContent: View {
         }
     }
 
+    /// One column on a phone; on a big screen the sections side by side (`PlaceColumns(balanced:)`), each whole.
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            PlaceDetailSectionLabel(text: "Verification")
-            VerifiedStatusCard(isVerified: isVerified, roleBase: access.roleBase, address: placeDetailAddress(intel.place))
+        PlaceColumns(balanced: true) {
+            VStack(alignment: .leading, spacing: 0) {
+                PlaceDetailSectionLabel(text: "Verification")
+                VerifiedStatusCard(
+                    isVerified: isVerified,
+                    roleBase: access.roleBase ?? (isNonResident ? "guest" : nil),
+                    address: placeDetailAddress(intel.place)
+                )
+            }
+            .placeColumn(.leading, order: 0)
 
-            if isVerified, access.isNonResident {
+            if isVerified, isNonResident {
                 // No issuing, but letters and passes from when they lived
                 // here stay listed so they can still open or revoke them.
-                PlaceDetailSectionLabel(text: "Residency letter")
-                ResidencyLetterSection(vm: letters, canIssue: false)
-                    .task {
-                        await letters.load()
-                        await pass.load()
-                    }
+                VStack(alignment: .leading, spacing: 0) {
+                    PlaceDetailSectionLabel(text: "Residency letter")
+                    ResidencyLetterSection(vm: letters, canIssue: false)
+                        .task(id: vm.refreshes) {
+                            await letters.load()
+                            await pass.load()
+                        }
+                }
+                .placeColumn(.leading, order: 1)
                 if hasIssuedClaims {
-                    PlaceDetailSectionLabel(text: "Residency Pass")
-                    PlaceResidencyPassSection(vm: pass, canIssue: false)
+                    VStack(alignment: .leading, spacing: 0) {
+                        PlaceDetailSectionLabel(text: "Residency Pass")
+                        PlaceResidencyPassSection(vm: pass, canIssue: false)
+                    }
+                    .placeColumn(.leading, order: 2)
                 }
             } else {
-                residencySections
+                VStack(alignment: .leading, spacing: 0) { residencyLetterSection }
+                    .placeColumn(.leading, order: 1)
+                VStack(alignment: .leading, spacing: 0) { residencyPassSection }
+                    .placeColumn(.leading, order: 2)
             }
 
             // Unlisted is gated on ACCESS, not verification: someone who
             // has just claimed their address is exactly who needs to start
             // removing it, and making them wait for a postcard would
             // invert the product.
-            PlaceDetailSectionLabel(text: "Get your address off the internet")
-            PlaceUnlistedSection(vm: unlisted)
-                .task { await unlisted.load() }
+            VStack(alignment: .leading, spacing: 0) {
+                PlaceDetailSectionLabel(text: "Get your address off the internet")
+                PlaceUnlistedSection(vm: unlisted)
+                    .task(id: vm.refreshes) { await unlisted.load() }
+            }
+            .placeColumn(.leading, order: 3)
 
-            PlaceDetailSectionLabel(text: "Mailbox")
-            MailboxCheckSection(vm: mailbox)
-                .task { await mailbox.load() }
+            VStack(alignment: .leading, spacing: 0) {
+                PlaceDetailSectionLabel(text: "Mailbox")
+                MailboxCheckSection(vm: mailbox)
+                    .task(id: vm.refreshes) { await mailbox.load() }
+            }
+            .placeColumn(.leading, order: 4)
 
-            PlaceDetailSectionLabel(text: "Portable ID")
-            PlaceComingSoonRow(
-                icon: .shieldCheck,
-                title: "Portable ID",
-                subtitle: "Carry your verified status to other apps"
-            )
+            VStack(alignment: .leading, spacing: 0) {
+                PlaceDetailSectionLabel(text: "Portable ID")
+                PlaceComingSoonRow(
+                    icon: .shieldCheck,
+                    title: "Portable ID",
+                    subtitle: "Carry your verified status to other apps"
+                )
+            }
+            .placeColumn(.leading, order: 5)
         }
         .task { await access.load() }
     }
@@ -340,9 +365,12 @@ private struct MailboxCheckSection: View {
             }
         case let .error(message):
             PlaceDetailCard {
-                Text(message)
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(Theme.Color.appTextMuted)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(message)
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(Theme.Color.appTextMuted)
+                    PlaceRetryLink { Task { await vm.load() } }
+                }
             }
         case let .loaded(check):
             MailboxCheckCard(check: check)
@@ -466,7 +494,7 @@ private struct VerifiedStatusCard: View {
                     Text(address)
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.Color.appTextMuted)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                 }
                 Spacer(minLength: 0)
             }
@@ -482,13 +510,7 @@ private struct ResidencyLetterSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let toast = vm.toast {
-                Text(toast.message)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(toast.isError ? Theme.Color.error : Theme.Color.success)
-                    .task {
-                        try? await Task.sleep(for: .seconds(3))
-                        vm.clearToast()
-                    }
+                PlaceInlineNotice(message: toast.message, isError: toast.isError, clear: vm.clearToast)
             }
             if canIssue {
                 composer
@@ -545,12 +567,7 @@ private struct ResidencyLetterSection: View {
                 Text(message)
                     .font(.system(size: 12.5))
                     .foregroundStyle(Theme.Color.appTextMuted)
-                Button("Try again") {
-                    Task { await vm.load() }
-                }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.Color.primaryInk)
-                .buttonStyle(.plain)
+                PlaceRetryLink { Task { await vm.load() } }
             }
         }
     }
@@ -576,13 +593,16 @@ private struct LetterRow: View {
                         .foregroundStyle(Theme.Color.appTextMuted)
                 }
                 Spacer(minLength: 0)
-                Button(vm.openingLetterId == letter.id ? "Opening…" : "PDF") { Task { await vm.openPDF(letter) } }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.Color.home)
-                    .disabled(vm.openingLetterId != nil)
-                    .accessibilityIdentifier("place.letter.pdf")
+                // Each word's tap area reaches halfway to the other's and 44 pt high.
+                Button { Task { await vm.openPDF(letter) } } label: {
+                    Text(vm.openingLetterId == letter.id ? "Opening…" : "PDF").hitArea(horizontal: 5, vertical: 14)
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.Color.home)
+                .disabled(vm.openingLetterId != nil)
+                .accessibilityIdentifier("place.letter.pdf")
                 if letter.status == .issued {
-                    Button("Revoke") { confirmingRevoke = true }
+                    Button { confirmingRevoke = true } label: { Text("Revoke").hitArea(horizontal: 5, vertical: 14) }
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.error)
                 } else {

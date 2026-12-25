@@ -195,6 +195,9 @@ public extension Theme.Color {
     /// overline, the sparkles disc glyph, and the magic FAB's overlay
     /// dot foreground.
     static let magic = SwiftUI.Color("Identity/Magic", bundle: Theme.bundle)
+    /// Ink counterpart of `magic` for glyphs and text on the page: the same `#6D28D9` in light, `#A78BFA` in dark, where
+    /// `magic` reads 2.4:1 on a dark card and this 6.4:1.
+    static let magicInk = SwiftUI.Color("Identity/MagicInk", bundle: Theme.bundle)
     /// Magic background — `#EDE9FE`. The lavender fill for empty-state
     /// illustration discs and the Magic-Task gradient tile's soft tint.
     static let magicBg = SwiftUI.Color("Identity/MagicBg", bundle: Theme.bundle)

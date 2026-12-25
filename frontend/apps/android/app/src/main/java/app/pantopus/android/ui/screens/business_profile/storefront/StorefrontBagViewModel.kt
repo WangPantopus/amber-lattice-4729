@@ -47,11 +47,26 @@ class StorefrontBagViewModel
             wayIn: String?,
         ) = store.update(businessId) { lines.fold(StorefrontBag(wayIn = wayIn), StorefrontBag::adding) }
 
-        /** [wayIn]: where the person found the business, kept with the bag's first item. */
+        /** What Pantopus suggested goes in ([StorefrontBag.suggested]). */
+        suspend fun takeSuggested(
+            businessId: String,
+            step: SuggestedStep.Bag,
+            placeId: String?,
+        ) = store.update(businessId) { it.suggested(step.lines, placeId, step.seenCents) }
+
+        suspend fun current(businessId: String): StorefrontBag = store.bag(businessId).first()
+
+        /** [wayIn]: where the person found the business, and [placeId] the place it was found at, kept with the bag's first item. */
         fun add(
             line: BagLine,
             wayIn: String?,
-        ) = change { bag -> bag.adding(line).copy(wayIn = bag.wayIn.takeUnless { bag.isEmpty } ?: wayIn) }
+            placeId: String? = null,
+        ) = change { bag ->
+            bag.adding(line).copy(
+                wayIn = bag.wayIn.takeUnless { bag.isEmpty } ?: wayIn,
+                locationId = placeId.takeIf { bag.isEmpty } ?: bag.locationId,
+            )
+        }
 
         fun step(
             key: String,

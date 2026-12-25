@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,9 +95,18 @@ fun PayWalletActions(
     bills: List<BusinessInvoiceDto>,
     routes: PayWalletActionRoutes,
     modifier: Modifier = Modifier,
+    /** "pay" or "scan", asked for by a search ("pay someone"): what that button opens is up with the page, once. */
+    opening: String? = null,
 ) {
     var scanning by remember { mutableStateOf(false) }
     var choosingPay by remember { mutableStateOf(false) }
+    var hasOpened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (hasOpened) return@LaunchedEffect
+        hasOpened = true
+        choosingPay = opening == "pay"
+        scanning = opening == "scan"
+    }
     Column(
         modifier = modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(top = Spacing.s3),
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),

@@ -12,6 +12,7 @@
 import { ImageResponse } from 'next/og';
 import type { NextRequest } from 'next/server';
 import { cardFonts } from '../_font';
+import { publicReadLimit } from '@/lib/publicReadLimit';
 
 export const runtime = 'edge';
 
@@ -58,6 +59,8 @@ export async function GET(req: NextRequest) {
           ...(edgeSecret ? { 'x-pantopus-edge': edgeSecret, 'x-pantopus-share-card': '1' } : {}),
         },
         cache: 'no-store',
+        // An address nobody has looked up yet can take this long; the card then draws without its facts.
+        signal: publicReadLimit(9_000),
       });
       if (res.ok) preview = (await res.json()) as Preview;
     } catch {

@@ -46,7 +46,9 @@ fun GigBidCheckoutHost(coordinator: GigBidCheckoutCoordinator) {
         AlertDialog(
             modifier = Modifier.testTag("gigBidCheckout.recovery"),
             onDismissRequest = { if (!state.busy) coordinator.dismiss() },
-            title = { Text(if (terminal) "Payment progress" else "Bid payment") },
+            title = {
+                Text(if (terminal) "Payment progress" else "${coordinator.offerWord().replaceFirstChar { it.uppercase() }} payment")
+            },
             text = {
                 Column {
                     state.amountCents?.let { Text("Agreed amount: $${String.format(Locale.US, "%.2f", it / 100.0)}") }

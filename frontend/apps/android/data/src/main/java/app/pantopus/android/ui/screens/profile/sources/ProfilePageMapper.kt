@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.profile.sources
 
+import app.pantopus.android.data.api.models.profile.ProfileCoverDto
 import app.pantopus.android.data.api.models.profile.ProfileInCommonResponse
 import app.pantopus.android.data.api.models.profile.ProfilePageDto
 import app.pantopus.android.data.api.models.profile.ProfilePageMonthDto
@@ -79,6 +80,7 @@ fun mapProfilePage(
                         }
                     },
                 rings = rings,
+                cover = mapProfileCover(header.cover),
             ),
         summary = summary,
         tabs = tabs,
@@ -87,6 +89,16 @@ fun mapProfilePage(
         previewAs = dto.previewAs?.let { ProfileView.fromApi(it) },
         previewKey = dto.previewAs?.trim()?.lowercase()?.takeIf { it.isNotEmpty() },
     )
+}
+
+/** The picture at the top; null when there is none, or not enough of it to draw. */
+fun mapProfileCover(dto: ProfileCoverDto?): ProfileCover? {
+    val url = dto?.url?.takeIf { it.isNotBlank() }
+    val width = dto?.width?.takeIf { it > 0f }
+    val height = dto?.height?.takeIf { it > 0f }
+    val frame = dto?.frame?.takeIf { it.width > 0f && it.height > 0f }
+    val whole = if (url != null && width != null && height != null) Triple(url, width, height) else null
+    return whole?.let { (at, w, h) -> frame?.let { ProfileCover(at, w, h, ProfileCoverPart(it.x, it.y, it.width, it.height)) } }
 }
 
 /** One month, opened; null when it has no lines. */
@@ -187,6 +199,29 @@ internal fun mapLine(map: Map<String, Any?>?): ProfileLine? {
         whenText = map.str("when"),
         role = mapRole(map),
     )
+}
+
+/** A frame on the wall, or null for a kind this app doesn't draw, or one with nothing in it. */
+private fun mapWallFrame(map: Map<String, Any?>): WallFrame? {
+    val kind = WallFrameKind.entries.firstOrNull { it.key == map.str("kind") }
+    val id = map.str("id")
+    val title = map.str("title")
+    if (kind == null || id == null || title == null) return null
+    return WallFrame(
+        id = id,
+        kind = kind,
+        ink = ProfileInk.fromApi(map.str("ink")),
+        title = title,
+        how = map.str("how"),
+        whenText = map.str("when"),
+        pictureUrl = map.str("picture_url")?.takeIf { it.startsWith("https://") || it.startsWith("http://") },
+        text = map.str("text"),
+        who =
+            map.obj("who")?.let { who ->
+                ProfileWho(who.str("name"), who.str("portrait_url"), who.str("did"), who.str("user_id"), who.str("username"))
+            },
+        link = mapLink(map.obj("link")),
+    ).takeIf { it.hasSomething() }
 }
 
 /** A role or school line's own fields (P2.6), or null when the line isn't one. */
@@ -374,6 +409,17 @@ private fun mapBlock(
                 }.take(SHELF_MOST)
                 .takeIf { it.isNotEmpty() }
                 ?.let { ProfileBlock.Shelf(id, title, it) }
+        "wall" ->
+            ProfileBlock
+                .Wall(
+                    id = id,
+                    title = title,
+                    light = map.str("light") ?: "day",
+                    frames = map.objs("frames").mapNotNull(::mapWallFrame),
+                    more = mapMore(map.obj("more")),
+                    note = map.str("note"),
+                    add = map.obj("add")?.str("text"),
+                ).takeIf { it.frames.isNotEmpty() || it.add != null }
         "prompts" ->
             map
                 .objs("prompts")

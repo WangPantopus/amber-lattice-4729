@@ -74,6 +74,7 @@ class IconTest {
             "shield-alert",
             "check-check",
             "bookmark",
+            "bookmark-outline",
             "history",
             "receipt",
             "clock",
@@ -185,6 +186,7 @@ class IconTest {
             // T6.3b — Maintenance category glyphs.
             "fan",
             "cloud-rain",
+            "cloud-rain-wind",
             "refrigerator",
             "bug",
             "trees",
@@ -343,6 +345,12 @@ class IconTest {
             "circle-dashed",
             "volume-2",
             "volume-x",
+            // Voice calls: hang up, the microphone off, and a call that came in, went out or was missed.
+            "phone-off",
+            "mic-off",
+            "phone-incoming",
+            "phone-outgoing",
+            "phone-missed",
             // Moment heights: the "Elevation" chip and a Moment's height.
             "mountain",
             // Moment marks: Draw's Undo.
@@ -351,6 +359,8 @@ class IconTest {
             "highlighter",
             "eraser",
             "pipette",
+            // "What would make today better?": something to do, on foot.
+            "footprints",
         )
 
     @Test

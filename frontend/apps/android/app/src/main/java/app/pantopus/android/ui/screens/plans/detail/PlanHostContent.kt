@@ -54,6 +54,7 @@ import app.pantopus.android.ui.components.DestructiveButton
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.inbox.items.ShareMenu
 import app.pantopus.android.ui.screens.plans.LocalPlanOpenProfile
 import app.pantopus.android.ui.screens.plans.bring.PlanBringClaimed
 import app.pantopus.android.ui.screens.plans.bring.PlanBringHostCard
@@ -80,6 +81,7 @@ import app.pantopus.android.ui.screens.plans.opensPlanProfile
 import app.pantopus.android.ui.screens.plans.repeat.PlanRepeatLine
 import app.pantopus.android.ui.screens.plans.repeat.PlanSeriesActions
 import app.pantopus.android.ui.screens.plans.repeat.PlanSeriesHostCard
+import app.pantopus.android.ui.screens.tables.PlanTableRow
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -131,6 +133,8 @@ internal fun ColumnScope.PlanHostBody(
     onExtrasChanged: () -> Unit = {},
     /** The holidays' board 29: "Plan the next one with the same people" on a plan that is over; null leaves it out. */
     onPlanNext: (() -> Unit)? = null,
+    /** A table's own page (`table_requests`). */
+    onOpenTable: (requestId: String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val closed = plan.planState == PlanState.CANCELLED || plan.planState == PlanState.ENDED
@@ -153,6 +157,7 @@ internal fun ColumnScope.PlanHostBody(
         // Nobody to answer, but people are waiting for a spot: the host can still see who (H10's waitlist).
         WaitlistCard(waitingCount, waiting.mapNotNull { it.user?.displayName }, onOpenRequests)
     }
+    PlanTableRow(plan.tableRow, onOpenTable)
     InviteCard(plan, closed, onOpen = onInvite)
     // Business track B5: the three totals, opening the guest list with money (C3).
     PlanChecksCard(plan, checks)
@@ -184,7 +189,15 @@ internal fun ColumnScope.PlanHostBody(
                 GhostButton(title = "Message guests", onClick = onMessageGuests, modifier = Modifier.weight(1f))
             }
             // No Share for a private plan: the Invite row above invites each person (Plans step 1).
-            if (!plan.isPrivate) GhostButton(title = "Share", onClick = { context.sharePlan(plan) }, modifier = Modifier.weight(1f))
+            if (!plan.isPrivate) {
+                Box(Modifier.weight(1f)) {
+                    ShareMenu(
+                        "plan",
+                        plan.id,
+                        { context.sharePlan(plan) },
+                    ) { GhostButton(title = "Share", onClick = it, modifier = Modifier.fillMaxWidth()) }
+                }
+            }
         }
         Column {
             PlanTextButton(title = changeTitle(plan), onClick = onChange, enabled = !busy)

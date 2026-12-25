@@ -27,6 +27,8 @@ data class StorefrontItem(
     val choices: List<CatalogModifierGroupDto>,
     val booking: BusinessServiceBooking?,
     val quotable: Boolean,
+    /** "Only at Downtown, Camas", for what isn't sold at every location. */
+    val onlyAt: String? = null,
 ) {
     val hasChoices: Boolean get() = choices.any { !it.options.isNullOrEmpty() }
 
@@ -52,9 +54,20 @@ data class StorefrontItem(
         )
     }
 
-    /** What is picked when its sheet opens: the first choice of each group that has to have one. */
+    /**
+     * What is picked when its sheet opens: the first choice of each group that has to have one, when it costs nothing
+     * more. Nobody pays for oat milk they never picked.
+     */
     val startingChoices: Set<String>
-        get() = choices.filter { it.required == true }.mapNotNull { it.options?.firstOrNull()?.id }.toSet()
+        get() =
+            choices
+                .filter { it.required == true }
+                .mapNotNull { group -> group.options?.firstOrNull()?.takeIf { (it.priceDeltaCents ?: 0) <= 0 }?.id }
+                .toSet()
+
+    /** Only what leaves nothing to choose: Pantopus suggested the thing, and never chooses for them (contract 14, rule 6). */
+    val onlyChoices: Set<String>
+        get() = choices.filter { it.required == true }.mapNotNull { it.options?.singleOrNull()?.id }.toSet()
 
     /** The first group still owed a choice, or null when the item can go in the bag. */
     fun missing(optionIds: Set<String>): CatalogModifierGroupDto? =
@@ -83,6 +96,7 @@ data class StorefrontItem(
             priceLabel: String,
             booking: BusinessServiceBooking?,
             quotable: Boolean,
+            onlyAt: String? = null,
         ) = StorefrontItem(
             id = dto.id,
             name = dto.name,
@@ -100,6 +114,7 @@ data class StorefrontItem(
             choices = dto.modifiers.orEmpty(),
             booking = booking,
             quotable = quotable,
+            onlyAt = onlyAt,
         )
     }
 }
@@ -107,6 +122,8 @@ data class StorefrontItem(
 /** What a link, a coupon, a Moment or "Order again" opened a business's page for. */
 data class StorefrontOpening(
     val itemId: String? = null,
+    /** Saved opened it at [itemId]: that is marked in its place, and nothing opens over the page. */
+    val marksItem: Boolean = false,
     /** Straight to the bag; to the menu while there is nothing in it. */
     val bag: Boolean = false,
     /** A clipped mail coupon to put on the bag. */
@@ -114,12 +131,15 @@ data class StorefrontOpening(
     /** The bag an assistant's link carries ([StorefrontPrefill]), and the pickup window it asked for. */
     val prefill: String? = null,
     val pickupAt: String? = null,
+    /** Pantopus suggested ordering here ([SuggestedOrder]). */
+    val suggested: SuggestedOrder? = null,
 )
 
 /** A business's page as a place to order from; null on a business that takes no orders, whose page stays as it was. */
 data class StorefrontContent(
     val commerce: StorefrontCommerceDto,
     val items: List<StorefrontItem>,
+    val places: StorefrontPlaces = StorefrontPlaces(),
 ) {
     /** Its categories in the order its items name them. */
     val categories: List<String> get() = items.mapNotNull { it.category }.distinct()

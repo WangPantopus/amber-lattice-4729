@@ -61,6 +61,15 @@ final class ListingComposeWizardViewModel: WizardModel {
     /// "AI suggested" framing on the review surface.
     private(set) var aiDraftApplied: Bool = false
 
+    /// Photos are being dropped on the wizard and aren't read yet; the drop itself sets it.
+    var isReceivingDrop = false
+
+    /// Drops whose photos are being made smaller.
+    var dropsPreparing = 0
+
+    /// How many times photos were chosen from the library that are still coming in.
+    var picksLoading = 0
+
     /// One-shot navigation events the host view consumes.
     var pendingEvent: ListingComposeOutboundEvent?
 
@@ -608,4 +617,15 @@ final class ListingComposeWizardViewModel: WizardModel {
             return false
         }
     }
+}
+
+// MARK: - Steps listed beside the wizard on a big screen
+
+extension ListingComposeWizardViewModel: WizardStepNaming {
+    /// The steps' short names, listed down the left of the wizard on a big screen (`WizardShell`).
+    var stepNames: [String] {
+        Self.stepNameList
+    }
+
+    private static let stepNameList = ["Photos", "Title and category", "Condition", "Price", "Location", "Review"]
 }

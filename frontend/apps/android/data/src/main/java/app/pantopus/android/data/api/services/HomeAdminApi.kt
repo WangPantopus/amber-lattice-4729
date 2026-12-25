@@ -9,6 +9,11 @@ import app.pantopus.android.data.api.models.homes.HomeAuditLogResponse
 import app.pantopus.android.data.api.models.homes.HomeVerificationAccessDto
 import app.pantopus.android.data.api.models.homes.HouseholdAccessRequestActionResponse
 import app.pantopus.android.data.api.models.homes.HouseholdAccessRequestsResponse
+import app.pantopus.android.data.api.models.homes.MovedOutAnswerRequest
+import app.pantopus.android.data.api.models.homes.MovedOutAnswerResponse
+import app.pantopus.android.data.api.models.homes.MovedOutReportRequest
+import app.pantopus.android.data.api.models.homes.MovedOutReportResponse
+import app.pantopus.android.data.api.models.homes.MovedOutReportsDto
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -123,6 +128,40 @@ interface HomeAdminApi {
         @Path("id") homeId: String,
         @Path("userId") userId: String,
     ): ConfirmClaimMemberResponse
+
+    /**
+     * `GET /api/homes/:id/moved-out-reports` — route
+     * `backend/routes/homeOwnership.js:1765`. What the viewer sees on
+     * Members: an open report about them, the members they reported, and
+     * the members they could report.
+     */
+    @GET("api/homes/{id}/moved-out-reports")
+    suspend fun movedOutReports(
+        @Path("id") homeId: String,
+    ): MovedOutReportsDto
+
+    /**
+     * `POST /api/homes/:id/moved-out-reports` — route
+     * `backend/routes/homeOwnership.js:1770`. Someone who proved the
+     * address tells Pantopus that a member moved out. It changes nobody's
+     * access: the person is asked, and Pantopus decides.
+     */
+    @POST("api/homes/{id}/moved-out-reports")
+    suspend fun reportMovedOut(
+        @Path("id") homeId: String,
+        @Body body: MovedOutReportRequest,
+    ): MovedOutReportResponse
+
+    /**
+     * `POST /api/homes/:id/moved-out-reports/:reportId/still-here` — route
+     * `backend/routes/homeOwnership.js:1778`. The reported person answers.
+     */
+    @POST("api/homes/{id}/moved-out-reports/{reportId}/still-here")
+    suspend fun answerMovedOutReport(
+        @Path("id") homeId: String,
+        @Path("reportId") reportId: String,
+        @Body body: MovedOutAnswerRequest,
+    ): MovedOutAnswerResponse
 
     /**
      * `GET /api/homes/:id/household-access-requests` — route

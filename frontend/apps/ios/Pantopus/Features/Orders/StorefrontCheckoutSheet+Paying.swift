@@ -41,6 +41,7 @@ extension StorefrontCheckoutSheet {
                             .padding(.horizontal, Spacing.s4)
                             .frame(minHeight: 44)
                             .background(Theme.Color.businessSolid, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                            .pointerLift()
                     }
                     .buttonStyle(.plain)
                     .disabled(code.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -54,6 +55,7 @@ extension StorefrontCheckoutSheet {
                             .scaledFont(13.5, weight: .semibold)
                             .foregroundStyle(Theme.Color.business)
                     }
+                    .pointerHighlight(outset: 6)
                     .hitArea(horizontal: 6, vertical: 12)
                 }
                 .buttonStyle(.plain)
@@ -88,6 +90,7 @@ extension StorefrontCheckoutSheet {
                 Text(button)
                     .scaledFont(13, weight: .semibold)
                     .foregroundStyle(Theme.Color.business)
+                    .pointerHighlight(outset: Spacing.s2)
                     .hitArea(horizontal: 10, vertical: 14)
             }
             .buttonStyle(.plain)
@@ -155,15 +158,18 @@ extension StorefrontCheckoutSheet {
                         keyboardType: .decimalPad,
                         identifier: "checkout.tip.amount"
                     )
-                    Button("Set") {
+                    Button {
                         Keyboard.close()
                         typesTip = false
                         model.setTip(BusinessMoneyFormat.cents(fromDollars: tipText).map { .custom(cents: $0) } ?? .none)
+                    } label: {
+                        Text("Set")
+                            .scaledFont(14, weight: .semibold)
+                            .foregroundStyle(Theme.Color.business)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .pointerClickArea()
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
-                    .scaledFont(14, weight: .semibold)
-                    .foregroundStyle(Theme.Color.business)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
                     .accessibilityIdentifier("checkout.tip.set")
                 }
             }
@@ -198,6 +204,7 @@ extension StorefrontCheckoutSheet {
                 .frame(minHeight: 40)
                 .background(Capsule().fill(on ? Theme.Color.businessSolid : Theme.Color.appSurface))
                 .overlay(Capsule().stroke(on ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                .pointerLift(cornerRadius: Radii.pill)
                 .hitArea(vertical: 2)
         }
         .buttonStyle(.plain)
@@ -213,7 +220,7 @@ extension StorefrontCheckoutSheet {
             StorefrontNotice(icon: .checkCircle, text: good, tone: .success)
                 .accessibilityIdentifier("checkout.goodNews")
         }
-        if let notice = model.notice {
+        if let notice = model.notice ?? model.unknownOrder {
             StorefrontNotice(icon: .info, text: notice, tone: .warning)
                 .accessibilityIdentifier("checkout.notice")
         }
@@ -230,6 +237,22 @@ extension StorefrontCheckoutSheet {
                 GhostButton(title: "Try again") { await model.retryPricing() }
                     .accessibilityIdentifier("checkout.retry")
             }
+        }
+    }
+
+    /// "Your ginger bowl is $13.90 now": it was suggested at another price. The server says both.
+    @ViewBuilder var priceChanged: some View {
+        if let missing {
+            StorefrontNotice(icon: .info, text: missing, tone: .warning)
+                .accessibilityIdentifier("checkout.missing")
+        }
+        if let changed = model.changed {
+            StorefrontNotice(
+                icon: .info,
+                text: [changed.title, changed.line].compactMap(\.self).joined(separator: "\n"),
+                tone: .warning
+            )
+            .accessibilityIdentifier("checkout.changed")
         }
     }
 
@@ -296,7 +319,7 @@ extension StorefrontCheckoutSheet {
                 HStack {
                     Text("Total").scaledFont(17, weight: .bold)
                     Spacer()
-                    Text(preview.totalText).scaledFont(17, weight: .bold).monospacedDigit()
+                    Text(preview.totalText).scaledFont(17, weight: .bold).monospacedDigit().wholePrice()
                 }
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityElement(children: .combine)
@@ -316,7 +339,7 @@ extension StorefrontCheckoutSheet {
         HStack(alignment: .firstTextBaseline) {
             Text(label).foregroundStyle(ink == Theme.Color.appText ? Theme.Color.appTextSecondary : ink)
             Spacer(minLength: Spacing.s2)
-            Text(text).monospacedDigit().foregroundStyle(ink)
+            Text(text).monospacedDigit().foregroundStyle(ink).wholePrice()
         }
         .scaledFont(14)
         .accessibilityElement(children: .combine)
@@ -324,9 +347,19 @@ extension StorefrontCheckoutSheet {
 
     var bottom: some View {
         VStack(spacing: Spacing.s2) {
+            if let line = model.cancelLine {
+                Text(line)
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // It stays in place under the bag: at the largest sizes it would leave the bag no room.
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .accessibilityIdentifier("checkout.cancelLine")
+            }
             Button {
                 Keyboard.close()
-                if model.needsTime { picksTime = true } else { Task { await model.place() } }
+                if asksTime { picksTime = true } else { Task { await model.place() } }
             } label: {
                 ZStack {
                     Text(placeTitle)
@@ -340,10 +373,11 @@ extension StorefrontCheckoutSheet {
                 .padding(.vertical, Spacing.s2)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(Theme.Color.businessSolid, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                .opacity(model.canPlace || model.isPlacing || model.needsTime ? 1 : 0.5)
+                .opacity(model.canPlace || model.isPlacing || asksTime ? 1 : 0.5)
+                .pointerLift()
             }
             .buttonStyle(.plain)
-            .disabled(!model.canPlace && !model.needsTime)
+            .disabled(!model.canPlace && !asksTime)
             .accessibilityLabel(placeTitle)
             .accessibilityIdentifier("checkout.place")
         }
@@ -355,7 +389,13 @@ extension StorefrontCheckoutSheet {
         .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
     }
 
+    /// Choosing a time is the next step.
+    private var asksTime: Bool {
+        model.needsTime && model.linesNotHere.isEmpty
+    }
+
     var placeTitle: String {
+        if !model.linesNotHere.isEmpty { return "Fix what\u{2019}s marked above to go on" }
         if model.needsTime { return "Choose a pickup time" }
         guard let preview = model.preview else { return "Place order" }
         if model.mode == .prepaid, !preview.needsCard { return "Place order" }

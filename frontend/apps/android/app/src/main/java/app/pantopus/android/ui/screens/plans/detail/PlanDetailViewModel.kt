@@ -39,9 +39,11 @@ import app.pantopus.android.data.plans.planMessage
 import app.pantopus.android.data.plans.planState
 import app.pantopus.android.data.plans.standing
 import app.pantopus.android.data.plans.takesKids
+import app.pantopus.android.data.saved.SavedRepository
 import app.pantopus.android.ui.screens.place.HubVerificationTarget
 import app.pantopus.android.ui.screens.plans.PlansRoutes
 import app.pantopus.android.ui.screens.plans.plansVerificationTarget
+import app.pantopus.android.ui.screens.saved.SavedDoor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -96,6 +98,9 @@ data class PlanDetailUi(
     val ask: AskDraft = AskDraft(),
     val busy: Boolean = false,
     val notice: String? = null,
+    /** The person's own last answer to Save here, over what the plan was read with. */
+    val saved: Boolean? = null,
+    val savingSave: Boolean = false,
     val reveal: Boolean = false,
     val cancelOpen: Boolean = false,
     val cancelNote: String = "",
@@ -148,6 +153,7 @@ class PlanDetailViewModel
         private val locations: PlanLocationResolver,
         private val checksRepository: PlanChecksRepository,
         private val feature: PlansFeature,
+        private val savedRepository: SavedRepository,
     ) : ViewModel() {
         val planId: String = savedStateHandle.get<String>(PlansRoutes.PLAN_ID_KEY).orEmpty()
         private val askOnOpen: Boolean = savedStateHandle.get<Boolean>(PlansRoutes.ASK_KEY) ?: false
@@ -438,6 +444,24 @@ class PlanDetailViewModel
                 }
                 repository.setOrigin(PlanOrigin(fix.latitude, fix.longitude, fix.at))
                 read()
+            }
+        }
+
+        /** Save on the plan's page: kept in Saved without asking to join. [wanted] shows at once and settles on the answer. */
+        fun setSaved(wanted: Boolean) {
+            if (_ui.value.savingSave) return
+            val was = _ui.value.saved
+            _ui.update { it.copy(saved = wanted, savingSave = true) }
+            viewModelScope.launch {
+                val result = if (wanted) savedRepository.savePlan(planId) else savedRepository.remove("plan", planId)
+                _ui.update {
+                    if (result is NetworkResult.Success) {
+                        it.copy(savingSave = false, notice = if (wanted) SavedDoor.SAVED else SavedDoor.REMOVED)
+                    } else {
+                        val words = if (wanted) "Couldn't save this plan. Try again." else SavedDoor.NOT_REMOVED
+                        it.copy(saved = was, savingSave = false, notice = words)
+                    }
+                }
             }
         }
 

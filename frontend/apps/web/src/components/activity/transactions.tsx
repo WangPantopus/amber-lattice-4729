@@ -7,8 +7,9 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { CalendarCheck, ChevronRight, FileText, HandCoins, MessageSquareQuote, QrCode, Ticket, Users } from 'lucide-react';
 import { customerTransactions, scheduling } from '@pantopus/api';
 import { buildBookingManagePath } from '@pantopus/utils';
-import { apiError } from '@/components/money/money';
+import { apiError, isPartly, refundedOf } from '@/components/money/money';
 import PdfButton from '@/components/money/PdfButton';
+import RefundNote, { REFUND_CAME_BACK } from '@/components/money/RefundNote';
 import { TRANSACTIONS_KEY } from '@/components/money/useToPay';
 import StarPicker from '@/components/reviews/StarPicker';
 import { toast } from '@/components/ui/toast-store';
@@ -54,7 +55,11 @@ export function TransactionRow({ item, onReview }: { item: Item; onReview: ((ite
       setOpening(false);
     }
   };
-  const detail = [item.title, item.when_text || item.detail_text].filter(Boolean).join(' · ');
+  // What became of a refund the bank sent back stands below the row, over the card's full width.
+  // Of what was paid: a deposit that is back whole isn't a part of the price. Said once, also where the server's detail has it.
+  const partly = isPartly(item.refunded_cents, item.paid_cents) ? `${refundedOf(item.refunded_cents, item.paid_cents)} refunded` : null;
+  const detailText = item.refund_note || (partly && /\brefunded\b/i.test(item.detail_text ?? '')) ? null : item.detail_text;
+  const detail = [item.title, item.when_text || detailText].filter(Boolean).join(' · ');
   const body = (
     <>
       <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-app-business-bg text-app-business" aria-hidden>
@@ -67,12 +72,12 @@ export function TransactionRow({ item, onReview }: { item: Item; onReview: ((ite
         <span className="block truncate text-sm font-semibold text-app-text">{item.business.name}</span>
         <span className="mt-0.5 block break-words text-xs text-app-text-secondary">{detail}</span>
         <span className="mt-0.5 block text-[11px] text-app-text-muted">
-          {[item.kind_text, item.when_text ? item.detail_text : item.date_text].filter(Boolean).join(' · ')}
+          {[item.kind_text, item.when_text ? detailText : item.date_text, partly].filter(Boolean).join(' · ')}
         </span>
       </span>
       <span className="shrink-0 text-right">
         {item.amount_cents > 0 && <span className="block text-sm font-bold text-app-text">{item.amount_text}</span>}
-        <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${TONES[item.status] || 'bg-app-surface-sunken text-app-text-secondary'}`}>{item.status_text}</span>
+        <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${(!item.refund_note && TONES[item.status]) || 'bg-app-surface-sunken text-app-text-secondary'}`}>{item.refund_note && !item.refunded_cents ? REFUND_CAME_BACK : item.status_text}</span>
       </span>
       {href && <ChevronRight className="h-4 w-4 shrink-0 text-app-text-muted" aria-hidden />}
     </>
@@ -85,6 +90,7 @@ export function TransactionRow({ item, onReview }: { item: Item; onReview: ((ite
         : item.kind === 'booking'
           ? <button type="button" onClick={() => void openBooking()} aria-busy={opening} className={`${row} rounded-xl transition hover:bg-app-hover ${opening ? 'opacity-60' : ''}`}>{body}</button>
           : <Link href={href} className={`${row} rounded-xl transition hover:bg-app-hover`}>{body}</Link>}
+      <RefundNote note={item.refund_note} className="px-4 pb-3 text-sm" plain />
       {(item.action || papers.length > 0 || (item.can_review && onReview)) && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-app-border-subtle px-4 py-2.5">
           {papers.map((paper) => (

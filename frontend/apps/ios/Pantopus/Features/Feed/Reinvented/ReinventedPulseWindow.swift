@@ -2,7 +2,7 @@
 //  ReinventedPulseWindow.swift
 //  Pantopus
 //
-//  "Pulse, reinvented" phase 6 (PHASE-6 §8 M, the founder's words of 2026-11-28 16:35): on a screen 700 pt wide or more
+//  "Pulse, reinvented" phase 6 (PHASE-6 §8 M, the founder's words of 2026-11-28 16:35): on a screen 660 pt wide or more
 //  the map is the whole screen and the list is a window floating on it. Its header moves it anywhere over the map; let
 //  go, it stays (wholly on the screen, taking the height it wants as far as the room under it allows; within 24 pt of an
 //  edge it settles against it, 12 pt off, and on the right beside the rail). A handle at its bottom makes it shorter
@@ -14,6 +14,34 @@
 
 import MapKit
 import SwiftUI
+
+/// From what width the list is a window over the map.
+enum ReinventedPulseColumns {
+    /// A Moment or post opened from the new Pulse plays in its own window over the map from here (its card needs a
+    /// phone's 375 pt beside or over its column); the Business map's panel uses it too.
+    static let panelFrom: CGFloat = 700
+    /// The new Pulse's list as a window over the map: from 660 pt, set from the measured widths (big screens build,
+    /// 2026-12-20), so the open iPhone Duo held upright (669 pt) and a 13-inch iPad's half of the screen held sideways
+    /// (683 pt) get it as wider screens do; narrower iPad windows (600 pt and under) and phones keep the phone's sheet.
+    /// Moments there still open in today's viewer (`panelFrom`).
+    static let listWindowFrom: CGFloat = 660
+    static let margin: CGFloat = 12
+    static let peek: CGFloat = 28
+
+    static func fits(width: CGFloat) -> Bool {
+        width >= panelFrom
+    }
+
+    /// The new Pulse's list floats as a window over the map (`listWindowFrom`).
+    static func listWindowFits(width: CGFloat) -> Bool {
+        width >= listWindowFrom
+    }
+
+    /// From what screen width the tab's reading column leaves the new Pulse the whole width.
+    static var widensFrom: CGFloat {
+        listWindowFrom
+    }
+}
 
 /// The room the list window moves in: the Pulse view's size and where the top line ends.
 struct ReinventedPulseWindowArea: Equatable {
@@ -156,15 +184,25 @@ struct ReinventedPulseWindowArea: Equatable {
     /// The map's open part beside a window, in a screen of `screen`'s size (PHASE-6 §8 M: "on the map" counts only
     /// what the window leaves uncovered): the largest of the four bands to its left, right, top and bottom.
     static func openPart(of screen: CGSize, besides window: CGRect?) -> CGRect {
+        bands(of: screen, besides: window).max { $0.width * $0.height < $1.width * $1.height } ?? CGRect(origin: .zero, size: screen)
+    }
+
+    /// Everything that shows beside a window with room both at its side and above or under it (the open Duo held upright, a
+    /// list made short): every pin in sight counts, so the list follows both bands, and what lies under the window with them.
+    static func openParts(of screen: CGSize, besides window: CGRect?) -> CGRect {
+        bands(of: screen, besides: window).filter { min($0.width, $0.height) >= 140 }
+            .reduce(openPart(of: screen, besides: window)) { $0.union($1) }
+    }
+
+    private static func bands(of screen: CGSize, besides window: CGRect?) -> [CGRect] {
         let whole = CGRect(origin: .zero, size: screen)
-        guard let window, !window.isEmpty else { return whole }
-        let bands = [
+        guard let window, !window.isEmpty else { return [whole] }
+        return [
             CGRect(x: 0, y: 0, width: window.minX, height: screen.height),
             CGRect(x: window.maxX, y: 0, width: screen.width - window.maxX, height: screen.height),
             CGRect(x: 0, y: 0, width: screen.width, height: window.minY),
             CGRect(x: 0, y: window.maxY, width: screen.width, height: screen.height - window.maxY)
         ].map { $0.intersection(whole) }.filter { !$0.isNull && !$0.isEmpty }
-        return bands.max { $0.width * $0.height < $1.width * $1.height } ?? whole
     }
 
     /// How far a pin's picture reaches from its spot: a pin stands on its spot (its bottom middle), 48 pt tall and 48
@@ -180,8 +218,8 @@ struct ReinventedPulseWindowArea: Equatable {
             .intersection(CGRect(origin: .zero, size: screen))
     }
 
-    /// The part of the map's `region` that shows beside the window (`openPart`), for the list to follow; `pins`: grown
-    /// to every pin whose picture shows there (`reachingPins`).
+    /// The part of the map's `region` that shows beside the window (`openPart`), for a flight to aim at; `pins`: all of it
+    /// (`openParts`), grown to every pin whose picture shows there (`reachingPins`), for the list to follow.
     static func shown(
         _ region: MKCoordinateRegion,
         screen: CGSize,
@@ -189,8 +227,9 @@ struct ReinventedPulseWindowArea: Equatable {
         pins: Bool = false
     ) -> MKCoordinateRegion {
         guard screen.width > 0, screen.height > 0 else { return region }
-        let part = openPart(of: screen, besides: window)
-        let open = pins ? reachingPins(part, screen: screen) : part
+        let open = pins
+            ? reachingPins(openParts(of: screen, besides: window), screen: screen)
+            : openPart(of: screen, besides: window)
         let lonSpan = region.span.longitudeDelta, latSpan = region.span.latitudeDelta
         let west = region.center.longitude - lonSpan / 2, north = region.center.latitude + latSpan / 2
         let x0 = open.minX / screen.width, x1 = open.maxX / screen.width
@@ -217,8 +256,6 @@ struct ReinventedPulseWindowArea: Equatable {
 @Observable
 @MainActor
 final class ReinventedPulseWindowPlace {
-    static let shared = ReinventedPulseWindowPlace()
-
     /// The window's frame at rest in the Pulse view's own space; nil while the phone's sheet shows the list.
     private(set) var frame: CGRect?
 
@@ -253,6 +290,52 @@ final class ReinventedPulseWindowPlace {
     }
 }
 
+/// What one window's Pulse keeps for itself where an iPad shows Pulse in two (`ReinventedMapModel.inWindow`): where its
+/// list window rests, the place searched in its lens, and the box, time and light of its map.
+@Observable
+@MainActor
+final class ReinventedPulseInWindow {
+    let list = ReinventedPulseWindowPlace()
+    var searched = ReinventedSearchedPlace.shared
+    var living = ReinventedLivingMap.shared
+}
+
+extension ReinventedMapModel {
+    var listWindow: ReinventedPulseWindowPlace {
+        inWindow.list
+    }
+
+    var searched: ReinventedSearchedPlace {
+        inWindow.searched
+    }
+
+    /// What this window's map was asked (`ReinventedMapAsk`).
+    var ask: ReinventedMapAsk {
+        inWindow.living.ask
+    }
+}
+
+/// Tells the map which app window it is in, and opens the composer in the window Post was chosen in.
+struct ReinventedPulseOwnWindow: ViewModifier {
+    let map: ReinventedMapModel
+    /// Which opening it is (`ReinventedCreateSwitch.postOpenings`): its place on the stack.
+    let onPost: (Int) -> Void
+    @Environment(\.appSceneID) private var sceneID
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: sceneID, initial: true) { _, id in
+                map.inWindow.searched = .of(window: id)
+                map.inWindow.living = .of(window: id)
+            }
+            .environment(\.reinventedLiving, map.inWindow.living)
+            // Post was chosen (a long press on +, or "Post · stays" in the Studio): today's composer, on the Pulse stack.
+            .onChange(of: ReinventedCreateSwitch.shared.postOpenings) { _, opening in
+                if AppScenes.shared.takesLinks(in: sceneID) { onPost(opening) }
+            }
+    }
+}
+
 /// Filters side by side (PHASE-6 §8 N): a card 360 pt wide at the right, under the top line, with its own scroll (today's
 /// Filters sheet of this build inside it). A swipe on its handle toward the right edge, a tap outside it, Escape or Done
 /// put it away (Done keeps the choice, as the sheet's).
@@ -284,7 +367,7 @@ struct ReinventedPulseFiltersCard: View {
             .shadow(color: .black.opacity(0.16), radius: 12, y: 3)
             .padding(.top, top)
             .padding(.trailing, ReinventedPulseWindowArea.margin)
-            .pulseShortcut("Close Filters", .cancelAction, action: onClose)
+            .closesOnEscape("Close Filters", perform: onClose)
         }
         .transition(.move(edge: .trailing).combined(with: .opacity))
         .accessibilityIdentifier("reinventedPulse.filtersCard")
@@ -320,20 +403,27 @@ extension View {
             }
         }
         .animation(.snappy(duration: 0.25), value: shown.wrappedValue)
-        .pulseShortcut("Show or close Filters", KeyboardShortcut("f")) {
+        .unseenShortcut("Show or close Filters", KeyboardShortcut("f")) {
             if enabled || shown.wrappedValue { shown.wrappedValue.toggle() }
         }
     }
+}
 
-    /// A key on an iPad's keyboard (or Escape) that does `action`: an unseen button, so it does not show or speak (the
-    /// visible controls do the same for touch and VoiceOver).
-    func pulseShortcut(_ title: String, _ shortcut: KeyboardShortcut, action: @escaping () -> Void) -> some View {
-        background {
-            Button(title, action: action)
-                .keyboardShortcut(shortcut)
-                .opacity(0)
-                .accessibilityHidden(true)
-        }
+/// Side by side as soon as the list's window fits, and no longer once it hasn't fitted for a moment: in the middle of a turn
+/// the open Duo lays Pulse out narrow for an instant, and the phone's sheet drawn for it closed Filters and sent the list back
+/// to its top.
+struct ReinventedStaysWide: ViewModifier {
+    let fits: Bool
+    @Binding var wide: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: fits, initial: true) { _, fits in if fits { wide = true } }
+            .task(id: fits) {
+                guard !fits, wide else { return }
+                try? await Task.sleep(for: .milliseconds(350))
+                if !Task.isCancelled { wide = false }
+            }
     }
 }
 

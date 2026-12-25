@@ -6,6 +6,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, MapPin, MessageCircle, Users } from 'lucide-react';
 import { blocks, plans } from '@pantopus/api';
+import SavePlanButton from '@/components/saved/SavePlanButton';
 import { KindGlyph, kindColors } from '@/components/plans/planKind';
 import {
   buttonClass,
@@ -22,12 +23,20 @@ import { toast } from '@/components/ui/toast-store';
 import { ages, labelFor } from '@/components/plans/PlanKindFields';
 import PlanDatePoll, { type ParticipationProps } from '@/components/plans/PlanDatePoll';
 import PlanInvitations, { InviteFriend } from '@/components/plans/PlanInvitations';
+import { askAboutTable } from '@/components/tableRequests/moves';
+import { cancelOf } from '@/components/plans/lostChange';
 import { BringList, ChipInCard, GiftCard, downloadCalendar } from '@/app/(site)/plans/[id]/GuestAnswer';
 import PlanPhotoAlbum from '@/components/plans/PlanPhotoAlbum';
 import { PlanAfterActions, isPlanToday } from '@/components/plans/PlanFollowUp';
 import PayToJoin from '@/app/(site)/plans/[id]/PayToJoin';
 import { PlanChecks, TipLater } from '@/components/plans/PlanChecks';
 import { PlanPaymentReturn } from '@/components/plans/PlanPayment';
+import { buildPlanShareUrl } from '@pantopus/utils';
+import ShareButton from '@/components/chat/send/ShareButton';
+import PlanTableRow from '@/components/tableRequests/PlanTableRow';
+import { isRefusal } from '@/components/tableRequests/moves';
+import { askFirst } from '@/components/takenCareOf/useSettling';
+import RefundNote from '@/components/money/RefundNote';
 
 const reasons: Record<string, string> = {
   too_far: 'You can ask to join when you’re closer to this plan.',
@@ -54,7 +63,9 @@ export default function PlanPage() {
     refetchOnWindowFocus: 'always',
     refetchInterval: 30_000,
   });
-  const plan = detail.isError ? undefined : detail.data;
+  // A read that didn't arrive leaves what they are filling in for the café; a no from the server ends it.
+  const [askingTable, setAskingTable] = useState(false);
+  const plan = detail.isError && !(askingTable && !isRefusal(detail.error)) ? undefined : detail.data;
   const refresh = useCallback(() => {
     void client.invalidateQueries({ queryKey: ['plans'] });
   }, [client]);
@@ -108,10 +119,16 @@ export default function PlanPage() {
       </div>
     );
 
-  const cancel = () => {
+  const cancel = async () => {
     if (
       role === 'guest' &&
-      !window.confirm(['Leave this plan and its chat?', plan.paid?.leave_text].filter(Boolean).join(' '))
+      !(await askFirst({
+        title: 'Leave this plan and its chat?',
+        description: plan.paid?.leave_text || undefined,
+        confirmLabel: 'Leave plan',
+        cancelLabel: 'Not now',
+        variant: 'destructive',
+      }))
     )
       return;
     action.mutate(() =>
@@ -132,7 +149,11 @@ export default function PlanPage() {
           <KindGlyph className="h-4 w-4" kind={plan.kind} />
           {plan.label_text || plans.kindNames[plan.kind]}
         </span>
-        <h2 className="break-words text-2xl font-bold">{plan.title}</h2>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <h2 className="min-w-0 flex-1 break-words text-2xl font-bold">{plan.title}</h2>
+          {/* A private plan goes by its invitations, never by a link. */}
+          <ShareButton kind="plan" id={plan.id} title={plan.title} url={plan.audience === 'invited' ? undefined : buildPlanShareUrl(plan.id)} />
+        </div>
         <p className="font-medium">{planTime(plan, true)}</p>
         <p className="text-sm text-app-secondary">
           {plan.place_kind === 'online' ? 'Online' : plan.area.label} · Hosted by{' '}
@@ -153,6 +174,7 @@ export default function PlanPage() {
           {plan.spots_left} {plan.spots_left === 1 ? 'spot' : 'spots'} left
           {plan.audience === 'invited' ? ' · Private plan' : ''}
         </p>
+        {!isHost && <SavePlanButton key={'save-' + id} planId={id} saved={plan.saved === true} />}
       </header>
       {plan.business && <PlanPaymentReturn key={'PlanPaymentReturn-' + id} id={id} onComplete={refresh} />}
       {plan.deal && (
@@ -245,6 +267,7 @@ export default function PlanPage() {
             {plan.place.note && <p className="whitespace-pre-wrap break-words text-sm">{plan.place.note}</p>}
           </section>
         )}
+      {isHost && <PlanTableRow row={plan.table_row} onAsking={setAskingTable} />}
       {isIn && active && !plan.dates && plan.starts_at && (
         <div className="flex flex-wrap gap-2">
           <button
@@ -334,19 +357,20 @@ export default function PlanPage() {
                   </button>
                 )}
                 {person.deal?.state === 'used' && ' · Deal used'}
-                {isHost && person.reconfirm_needed && ' · Reconfirmation requested'}
+                {isHost && person.reconfirm_needed && ' · Hasn’t answered since the change'}
                 {isHost && active && person.request_id && (
                   <button
                     className="ml-3 text-sm text-primary-700"
                     disabled={busy}
-                    onClick={() => {
+                    onClick={async () => {
                       if (
-                        window.confirm(
-                          'Remove ' +
-                            person.display_name +
-                            ' from this plan and its chat?' +
-                            (person.paid ? ' Their paid spot will be refunded.' : ''),
-                        )
+                        await askFirst({
+                          title: 'Remove ' + person.display_name + ' from this plan and its chat?',
+                          description: person.paid ? 'Their paid spot will be refunded.' : undefined,
+                          confirmLabel: 'Remove',
+                          cancelLabel: 'Not now',
+                          variant: 'destructive',
+                        })
                       )
                         action.mutate(() => plans.decide(id, person.request_id!, 'remove'));
                     }}
@@ -397,6 +421,7 @@ export default function PlanPage() {
       {plan.paid && (
         <div className="space-y-2">
           <p className="font-semibold">{plan.paid.text}</p>
+          <RefundNote note={plan.paid.refund_note} className="text-sm" />
           {plan.paid.receipt?.link && (
             <Link className="text-primary-700" href={plan.paid.receipt.link}>
               View booking receipt
@@ -423,8 +448,9 @@ export default function PlanPage() {
             <button
               className={secondaryClass}
               disabled={busy}
-              onClick={() => {
-                if (window.confirm(plan.group_pay!.give_back!.text))
+              onClick={async () => {
+                const { text, label } = plan.group_pay!.give_back!;
+                if (await askFirst({ title: `${label}?`, description: text, confirmLabel: 'Give back', cancelLabel: 'Not now', variant: 'destructive' }))
                   action.mutate(() => plans.giveBackSpots(id));
               }}
             >
@@ -457,15 +483,22 @@ export default function PlanPage() {
             <button
               className={secondaryClass}
               disabled={busy}
-              onClick={() => {
-                if (window.confirm('Change your answer to Maybe and release your spots?'))
+              onClick={async () => {
+                if (
+                  await askFirst({
+                    title: 'Change your answer to Maybe and release your spots?',
+                    confirmLabel: 'Change to Maybe',
+                    cancelLabel: 'Not now',
+                    givesUp: true,
+                  })
+                )
                   action.mutate(() => plans.answerInvitation(id, 'maybe'));
               }}
             >
               Maybe
             </button>
           )}
-          <button className={secondaryClass} disabled={busy} onClick={cancel}>
+          <button className={secondaryClass} disabled={busy} onClick={() => void cancel()}>
             {plan.my_invite ? 'Can’t make it' : 'Leave plan'}
           </button>
           {plan.paid?.leave_text && <p className="text-sm text-app-muted">{plan.paid.leave_text}</p>}
@@ -483,7 +516,7 @@ export default function PlanPage() {
               : 'Meeting details and chat will appear when you’re in.'}
           </p>
           {active && (
-            <button className={secondaryClass} disabled={busy} onClick={cancel}>
+            <button className={secondaryClass} disabled={busy} onClick={() => void cancel()}>
               Withdraw request
             </button>
           )}
@@ -604,9 +637,15 @@ export default function PlanPage() {
           <button
             disabled={busy}
             className={secondaryClass}
-            onClick={() => {
+            onClick={async () => {
               if (
-                window.confirm('Block ' + plan.host.display_name + '? Their plans will be hidden from you.')
+                await askFirst({
+                  title: 'Block ' + plan.host.display_name + '?',
+                  description: 'Their plans will be hidden from you.',
+                  confirmLabel: 'Block',
+                  cancelLabel: 'Not now',
+                  variant: 'destructive',
+                })
               )
                 action.mutate(async () => {
                   await blocks.blockUser(plan.host.user_id);
@@ -623,6 +662,7 @@ export default function PlanPage() {
 }
 
 function HostTools({ plan, busy, run }: ParticipationProps) {
+  const client = useQueryClient();
   const [cancelling, setCancelling] = useState(false);
   return (
     <section className="space-y-3 border-t border-app pt-4">
@@ -641,18 +681,22 @@ function HostTools({ plan, busy, run }: ParticipationProps) {
       {cancelling && (
         <form
           className="space-y-2 rounded-xl bg-surface-muted p-3"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             const data = new FormData(e.currentTarget);
             const repeat = data.get('repeat') as 'keep' | 'stop' | null;
             if (
-              window.confirm(
-                repeat === 'stop'
-                  ? 'Cancel this plan and stop future dates?'
-                  : 'Cancel this plan and tell the guests?',
-              )
+              await askFirst({
+                title: repeat === 'stop' ? 'Cancel this plan and stop future dates?' : 'Cancel this plan and tell the guests?',
+                confirmLabel: 'Cancel plan',
+                cancelLabel: 'Keep it',
+                variant: 'destructive',
+              })
             )
-              run(() => plans.cancel(plan.id, String(data.get('note') || ''), repeat || undefined));
+              run(async () => {
+                const answer = await cancelOf(plan.id, () => plans.cancel(plan.id, String(data.get('note') || ''), repeat || undefined));
+                void askAboutTable(client, answer?.table_question);
+              });
           }}
         >
           {plan.repeat && (

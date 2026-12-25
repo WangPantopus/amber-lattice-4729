@@ -11,6 +11,7 @@ import type {
 import { buildGigPath, buildPlanPath, buildSupportTrainPath, buildUserProfilePath } from '@pantopus/utils';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { MomentAvatar } from '@/components/moments/MomentLinks';
+import SavedRecordCard from '@/components/saved/SavedRecordCard';
 import { Blocks, HeaderLines, drawable, pieceInks, recordRings, type BlockContext } from './blocks';
 import { InkGlyph, InkLine, howText, type Target } from './ink';
 import { RingMark, yearsText } from './RingArt';
@@ -26,6 +27,8 @@ import { DoorsEditor, LeaveCardSheet } from './Doors';
 import { printOnly } from './print';
 import { HandshakesScreen, MetSheet, findMetWith, type Face } from './Handshakes';
 import AskRecord from './AskRecord';
+import { CoverDoor, CoverPicture, CoverStart } from './CoverTop';
+import { COVER_HEIGHT, useCover } from './useCover';
 import { toast } from '@/components/ui/toast-store';
 
 const SKY_TIMES = new Set(['day', 'dawn', 'evening', 'night']);
@@ -254,8 +257,8 @@ function RecordStrip({ summary, since, onOpenRecord }: { summary: ProfilePageSum
   );
 }
 
-/** The first tab's opening run, as the phones draw it: notices, cards and lines for you, Says, Known for, doors. */
-const LEAD_KINDS = new Set(['notice', 'cards', 'lines_for_you', 'says', 'known_for', 'known_for_write', 'known_for_hidden', 'in_common', 'doors', 'open_doors']);
+/** The first tab's opening run, as the phones draw it: notices, cards and lines for you, the wall, Says, Known for, doors. */
+const LEAD_KINDS = new Set(['notice', 'cards', 'lines_for_you', 'wall', 'says', 'known_for', 'known_for_write', 'known_for_hidden', 'in_common', 'doors', 'open_doors']);
 
 function leadRun(blocks: ProfilePageTab['blocks']): number {
   let at = 0;
@@ -415,6 +418,8 @@ export default function SourcesProfile({
     const firstBlocks = owner ? withOwnDoors(withOwnShelf(split.rest, firstName), firstName) : split.rest;
     const rest = all.map((tab, i) => (i === 0 ? { ...tab, blocks: firstBlocks } : tab)).filter((tab) => tab.blocks.length > 0);
     if (owner && !rest.some((tab) => tab.key === 'work')) rest.splice(Math.min(1, rest.length), 0, { key: 'work', title: 'Work', blocks: [] });
+    // Their Record always has its tab too: what they saved is there (components/saved/SavedRecordCard).
+    if (owner && !rest.some((tab) => tab.key === 'record')) rest.push({ key: 'record', title: 'Record', blocks: [] });
     return { headerLines: split.header, tabs: rest };
   }, [page, owner, firstName]);
   const [editing, setEditing] = useState<PieceEditorStart | null>(null);
@@ -466,6 +471,8 @@ export default function SourcesProfile({
   const place = header.place && header.place.label ? header.place : null;
   const sky = skyPicture(place?.sky);
   const softSky = skyPicture(place?.sky, true);
+  const top = useCover({ page, own: page.view === 'owner' && !previewAs, owner, firstName, name, ready, onChanged });
+  const banded = Boolean(top.shown || sky);
   const clock = useCityClock(place?.time ? place.tz : null, place?.time);
   const placeText = place ? [place.label, clock].filter(Boolean).join(' · ') : null;
   const seenAs = header.seen_as?.trim() || null;
@@ -773,6 +780,8 @@ export default function SourcesProfile({
   const ctx: BlockContext = {
     firstName, personId, viewerId, postsReadable, inert, target, pieces,
     settled: ready,
+    rings: header.rings,
+    onAddPiece: owner ? () => setEditing({ kind: 'new' }) : null,
     onEditRole: owner ? (role: ProfileRoleLine) => setRoleEdit({ role }) : null,
     onEditShelf: owner ? () => setShelfEdit(true) : null,
     onReread: inert ? null : onReread ?? onChanged,
@@ -814,10 +823,10 @@ export default function SourcesProfile({
   // Phones (below `lg`): one hero, edge to edge, from the sky down to the tab bar, with no card around it (spec 1).
   // Desktop: the bordered card in the left column, as it was.
   const headerCard = (
-    <section aria-label={name} className="relative overflow-hidden flex flex-col bg-surface -mx-5 lg:mx-0 lg:rounded-[1.25rem] lg:border lg:border-app lg:shadow-[0_1px_3px_rgba(0,0,0,0.04)] print:mx-0">
-      {sky || placeText || seenAs ? (
-        <div className={`relative ${sky ? 'h-[120px] lg:h-auto lg:min-h-[132px]' : 'hidden lg:block'}`}>
-          {sky ? (
+    <section ref={top.headerRef} aria-label={name} className="relative overflow-hidden flex flex-col bg-surface -mx-5 lg:mx-0 lg:rounded-[1.25rem] lg:border lg:border-app lg:shadow-[0_1px_3px_rgba(0,0,0,0.04)] print:mx-0">
+      {banded || placeText || seenAs ? (
+        <div className={`relative ${top.shown ? COVER_HEIGHT : sky ? 'h-[120px] lg:h-auto lg:min-h-[132px]' : 'hidden lg:block'}`}>
+          {top.shown ? <CoverPicture cover={top.shown} onFail={top.onFail} /> : sky ? (
             <picture>
               {/* Phones: the shorter band with the soft horizon and nothing drawn on it (spec 2). */}
               <source media="(min-width: 1024px)" srcSet={sky} />
@@ -825,18 +834,21 @@ export default function SourcesProfile({
             </picture>
           ) : null}
           {/* Desktop: the two chips share a row and wrap at large text sizes rather than covering each other. */}
-          <div className={`relative p-2.5 hidden lg:flex flex-wrap items-start justify-between gap-2 ${sky ? 'pb-[92px]' : ''}`}>
+          {banded && top.opens ? <CoverDoor add={!top.cover} camera={owner} label={top.label} onOpen={top.open} /> : null}
+          <div className={`pointer-events-none relative p-2.5 hidden lg:flex flex-wrap items-start justify-between gap-2 ${banded ? 'pb-[92px]' : ''}`}>
             {placeText ? <span className={`${chip} bg-gray-900 text-white`}>{placeText}</span> : <span />}
             {seenAs ? (
-              <span className={`${chip} ${sky ? 'bg-white text-gray-900' : 'bg-app-surface-sunken text-app'}`}>
+              <span className={`${chip} ${banded ? 'bg-white text-gray-900' : 'bg-app-surface-sunken text-app'}`}>
                 <Eye aria-hidden="true" className="w-[13px] h-[13px] shrink-0" strokeWidth={2.2} />{seenAs}
               </span>
             ) : null}
           </div>
         </div>
       ) : null}
+      {/* No city and no picture: there is no top to tap, so the way in stands beside the portrait. */}
+      {owner && !banded ? <CoverStart label={top.label} onOpen={top.open} /> : null}
       {/* Phones: the 140 mark around an 88 portrait, half over the sky; its rings open the record (spec 3). */}
-      <div className={`self-center lg:hidden ${sky ? '-mt-[70px]' : 'mt-4'}`}>
+      <div className={`relative self-center lg:hidden ${banded ? '-mt-[70px]' : 'mt-4'}`}>
         <RingMark
           rings={header.rings}
           name={name}
@@ -851,7 +863,7 @@ export default function SourcesProfile({
           wrapPortrait={wrapPortrait}
         />
       </div>
-      <div className={`self-center hidden lg:block ${sky ? '-mt-[88px]' : placeText || seenAs ? 'mt-1' : 'mt-6'}`}>
+      <div className={`relative self-center hidden lg:block ${banded ? '-mt-[88px]' : placeText || seenAs ? 'mt-1' : 'mt-6'}`}>
         <RingMark
           rings={header.rings}
           name={name}
@@ -986,9 +998,15 @@ export default function SourcesProfile({
                 ) : null}
                 {index === 0 ? (
                   <>
-                    <Blocks blocks={blocks.slice(0, lead)} ctx={ctx} keyPrefix={tab.key} />
+                    <Blocks blocks={blocks.slice(0, lead)} ctx={ctx} keyPrefix={tab.key} opens={tabs.length > 1} />
                     {tipsInTab && afterHeader ? <div className="contents [&>ul]:mt-0">{afterHeader}</div> : null}
                     <Blocks blocks={blocks.slice(lead)} ctx={ctx} keyPrefix={tab.key} />
+                  </>
+                ) : owner && tab.key === 'record' ? (
+                  <>
+                    <Blocks blocks={blocks.filter((block) => block.kind === 'record_chart')} ctx={ctx} keyPrefix={`${tab.key}-chart`} />
+                    <SavedRecordCard />
+                    <Blocks blocks={blocks.filter((block) => block.kind !== 'record_chart')} ctx={ctx} keyPrefix={tab.key} />
                   </>
                 ) : <Blocks blocks={blocks} ctx={ctx} keyPrefix={tab.key} />}
               </div>
@@ -1131,6 +1149,7 @@ export default function SourcesProfile({
           window.setTimeout(() => document.querySelector<HTMLElement>('.profile-sources [role="tab"][aria-selected="true"]')?.focus(), 400);
         }}
       />
+      {top.dialogs}
       {owner && shelfEdit ? (
         <ShelfEditor
           onClose={() => setShelfEdit(false)}

@@ -176,6 +176,7 @@ struct ClaimConfirmStep: View {
                         .background(chip.isOn ? Theme.Color.businessBg : Theme.Color.appSurface)
                         .clipShape(Capsule())
                         .overlay(Capsule().strokeBorder(chip.isOn ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1))
+                        .pointerLift(cornerRadius: Radii.pill)
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -279,7 +280,8 @@ struct ClaimConfirmStep: View {
     // MARK: - Shown on your page
 
     private var shownOnYourPage: some View {
-        ClaimSection(title: "Shown on your page") {
+        // The public page gets these lines only once a proof links the record: skipped, they wait for it.
+        ClaimSection(title: model.isVerified ? "Shown on your page" : "Shown once you prove it's yours") {
             BusinessTrustLinesList(lines: model.page.official)
         }
     }
@@ -289,13 +291,8 @@ struct ClaimConfirmStep: View {
 private struct ClaimHoursSection: View {
     @Bindable var model: BusinessClaimModel
 
-    /// Hours belong to a location: the editor shows once the page has one or the owner gives a street.
-    private var hoursCanSave: Bool {
-        model.page.hasLocation || (model.page.servesAtAddress && model.page.street.trimmingCharacters(in: .whitespaces).count >= 3)
-    }
-
     var body: some View {
-        if hoursCanSave {
+        if model.page.hoursCanSave {
             hoursEditor
         } else {
             ClaimSection(title: "Hours") {
@@ -446,6 +443,7 @@ private struct ClaimEditableField: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                             .contentShape(Rectangle())
+                            .pointerRowHover(outset: Spacing.s2)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(useTitle(option))
@@ -513,6 +511,7 @@ private struct ClaimHoursDayRow: View {
                         .foregroundStyle(Theme.Color.businessDark)
                         .frame(maxWidth: .infinity, minHeight: 32, alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
                         .contentShape(Rectangle())
+                        .pointerRowHover(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Add a second time on \(Self.dayName(dayOfWeek))")
@@ -567,10 +566,12 @@ private struct ClaimHoursDayRow: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
             } else {
                 Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
         }
         .buttonStyle(.plain)

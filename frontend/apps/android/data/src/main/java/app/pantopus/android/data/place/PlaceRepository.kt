@@ -39,7 +39,6 @@ import app.pantopus.android.data.api.models.place.ReportNeighborMessageRequest
 import app.pantopus.android.data.api.models.place.ResidencyClaimResponse
 import app.pantopus.android.data.api.models.place.ResidencyClaimsResponse
 import app.pantopus.android.data.api.models.place.ResidencyLetterResponse
-import app.pantopus.android.data.api.models.place.ResidencyLetterVerification
 import app.pantopus.android.data.api.models.place.ResidencyLettersResponse
 import app.pantopus.android.data.api.models.place.SendNeighborMessageRequest
 import app.pantopus.android.data.api.models.place.SentNeighborMessage
@@ -102,8 +101,9 @@ class PlaceRepository
         private val homesApi: HomesApi,
         private val store: ScreenStore,
     ) {
-        /** Address typeahead for the signed-out funnel (keyless). */
-        suspend fun geoAutocomplete(query: String): NetworkResult<GeoAutocompleteResponse> = safeApiCall { geoApi.autocomplete(query) }
+        /** Address typeahead for the signed-out funnel (keyless): street addresses only. */
+        suspend fun geoAutocomplete(query: String): NetworkResult<GeoAutocompleteResponse> =
+            safeApiCall { geoApi.autocomplete(query, kind = "address") }
 
         /** Nearby POIs + locality for the compose place tagger. */
         suspend fun geoNearbyPlaces(
@@ -172,8 +172,11 @@ class PlaceRepository
                 conditionalApiCall { placeApi.intelligenceConditional(homeId, sections = null, etag = etag) }
             }
 
-        /** The stored Place as it is now, without a request. */
-        fun placeCopy(homeId: String): PlaceIntelligence? = store.peek(StoreKeys.place(homeId)).data
+        /** The stored Place as it is now (memory or the phone's saved copy), without a request. */
+        fun placeCopy(homeId: String): Stored<PlaceIntelligence> = store.peek(StoreKeys.place(homeId))
+
+        /** Reads a Home's saved Place off the caller's thread, before a screen opens on it. */
+        suspend fun preparePlace(homeId: String) = store.prepare(StoreKeys.place(homeId))
 
         /** True while the stored Place is fresh and no topic marked it out of date. */
         fun placeIsCurrent(homeId: String): Boolean = store.isCurrent(StoreKeys.place(homeId))
@@ -282,10 +285,6 @@ class PlaceRepository
             homeId: String,
             letterId: String,
         ): NetworkResult<ResidencyLetterResponse> = safeApiCall { residencyLettersApi.revoke(homeId, letterId) }
-
-        /** Anonymous third-party letter check (no auth required). */
-        suspend fun verifyResidencyLetter(code: String): NetworkResult<ResidencyLetterVerification> =
-            safeApiCall { residencyLettersApi.publicVerify(code) }
 
         // ── Residency Pass — scoped live claims (Wave 1) ─────────
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { BadgeCheck, CalendarClock, Clock } from 'lucide-react';
+import { BadgeCheck, CalendarClock, Clock, MapPin } from 'lucide-react';
 import { storefrontOrders } from '@pantopus/api';
 import type { QueueOrder } from '@pantopus/api/endpoints/storefrontOrders';
 import { confirmStore } from '@/components/ui/confirm-store';
@@ -9,6 +9,8 @@ import { toast } from '@/components/ui/toast-store';
 import { plural } from '@/components/business/insights/insightsFormat';
 import { STATUS_TONE } from '@/components/storefront/orderWords';
 import { clockTime, orderProblem } from '@/components/storefront/storeWords';
+import RefundAsk from '@/components/orderHelp/RefundAsk';
+import { refundedOf } from '@/components/money/money';
 
 const PREP = [10, 15, 20, 30];
 const WORDS: Record<string, string> = {
@@ -33,13 +35,18 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
   /** It moved while it was on screen: the lists are read again. */
   onStale: () => void;
   onDecline: (order: QueueOrder) => void;
-  onRefund: (order: QueueOrder) => void;
+  /** `askId`: from the customer's request, not by the shop itself. */
+  onRefund: (order: QueueOrder, askId?: string) => void;
 }) {
   const [prep, setPrep] = useState<number>(order.prep_minutes ?? defaultPrep);
   const [busy, setBusy] = useState(false);
   const may = (action: string) => order.allowed_actions?.includes(action) ?? false;
   const prepaid = order.payment_mode === 'prepaid';
-  const paymentText = `${order.payment_state_text || (prepaid ? 'Paid by card' : 'Pay at pickup')} · ${order.total_text}`;
+  // While the customer asks for it, the refund's own button is in what they ask.
+  const mayRefund = may('refund') && !order.refund_ask?.actions.some(({ kind }) => kind === 'refund');
+  // Who may not refund isn't told how much went back: then no amount stands there at all.
+  const amountText = order.payment_state !== 'partially_refunded' ? order.total_text : order.refunded_cents ? refundedOf(order.refunded_cents, order.total_cents) : null;
+  const paymentText = [order.payment_state_text || (prepaid ? 'Paid by card' : 'Pay at pickup'), amountText].filter(Boolean).join(' · ');
   const settled = ['authorized', 'paid', 'collected_at_pickup'].includes(order.payment_state ?? '') || (prepaid && !order.payment_state);
 
   const deadline = order.accept_deadline_at ? Date.parse(order.accept_deadline_at) : null;
@@ -97,6 +104,10 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
         <span className={`rounded-full px-3 py-1 text-xs font-semibold tabular-nums ${order.payment_state === 'refunded' || order.payment_state === 'partially_refunded' ? 'bg-blue-100 text-blue-700' : settled ? 'bg-green-100 text-green-700' : order.payment_state === 'due_at_pickup' || !prepaid ? 'bg-amber-100 text-amber-700' : 'bg-app-surface-sunken text-app-text-secondary'}`}>{paymentText}</span>
       </header>
 
+      {order.pickup_place && (
+        <p className="mt-2 flex items-start gap-1.5 text-sm font-semibold text-app-text" data-testid="ticket-place"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-violet-700" aria-hidden /> {order.pickup_place}</p>
+      )}
+
       {order.scheduled_pickup_text && (
         <p className="mt-3 flex items-start gap-2 rounded-xl border border-violet-200 bg-violet-50 p-3 text-sm text-app-text" data-testid="ticket-scheduled">
           <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-violet-700" aria-hidden />
@@ -125,12 +136,15 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
         </p>
       )}
       {(order.refunded_cents ?? 0) > 0 && <p className="mt-2 text-sm text-app-text-secondary">Refunded {order.refunded_text}</p>}
+      {order.returned_note && <p className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-app-text" data-testid="returned-note">{order.returned_note}</p>}
       {order.decline_reason && <p className="mt-2 text-sm text-app-text-secondary">Reason: {order.decline_reason}</p>}
       {order.external_sync && (
         <p className={`mt-2 text-xs ${order.external_sync.error ? 'text-amber-700' : 'text-app-text-secondary'}`}>
           {order.external_sync.error ? `Not in ${order.external_sync.provider === 'shopify' ? 'Shopify' : 'Square'} yet: ${order.external_sync.error}` : `Also in ${order.external_sync.provider === 'shopify' ? 'Shopify' : 'Square'}`}
         </p>
       )}
+
+      <RefundAsk businessId={businessId} order={order} onRefund={() => onRefund(order, order.refund_ask?.actions.find(({ kind }) => kind === 'refund')?.ask_id)} onAnswered={(next) => onChanged({ order: next })} onStale={onStale} />
 
       <div className="mt-auto pt-4">
         {may('accept') && (
@@ -169,10 +183,10 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
           </div>
         )}
         {order.status === 'ready' && !prepaid && noShowAt && !may('no_show') && <p className="mt-2 text-xs text-app-text-secondary">If nobody comes, you can close it from {noShowAt}.</p>}
-        {(may('cancel') || may('refund')) && (
+        {(may('cancel') || mayRefund) && (
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold">
             {may('cancel') && <button type="button" disabled={busy} onClick={() => onDecline(order)} className="text-red-600 hover:underline">Cancel this order</button>}
-            {may('refund') && <button type="button" disabled={busy} onClick={() => onRefund(order)} data-testid="refund-order" className="text-app-text hover:underline">Refund</button>}
+            {mayRefund && <button type="button" disabled={busy} onClick={() => onRefund(order)} data-testid="refund-order" className="text-app-text hover:underline">Refund</button>}
           </div>
         )}
       </div>

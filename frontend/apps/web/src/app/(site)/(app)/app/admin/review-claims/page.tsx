@@ -4,6 +4,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import ClaimEvidenceReview from '@/components/home/ClaimEvidenceReview';
 import ClaimReviewApprovalPanel from '@/components/homes/ClaimReviewApprovalPanel';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft, CheckCircle, XCircle, HelpCircle, MapPin, User,
@@ -105,6 +106,8 @@ export default function AdminReviewClaimsPage() {
   // Approval choices for the open claim
   const [approveAs, setApproveAs] = useState<api.admin.ClaimApprovalRole>('owner');
   const [identityConfirmed, setIdentityConfirmed] = useState(false);
+  // The home was sold: approving also ends the current ownership. Off unless the reviewer chooses it for this claim.
+  const [homeSold, setHomeSold] = useState(false);
 
   // Reject modal
   const [showRejectModal, setShowRejectModal] = useState(false);
@@ -157,6 +160,7 @@ export default function AdminReviewClaimsPage() {
       setClaimDetail(detail);
       setApproveAs(claimedRole(detail.claim?.claim_type));
       setIdentityConfirmed(false);
+      setHomeSold(false);
       try {
         const compare = await api.homeOwnership.getOwnershipClaimComparison(claim.home_id);
         if (request === detailGeneration.current) setComparison(compare);
@@ -284,7 +288,7 @@ export default function AdminReviewClaimsPage() {
     claimId: string,
     action: 'approve' | 'reject' | 'request_more_info',
     note?: string,
-    approval?: { approve_as?: api.admin.ClaimApprovalRole; identity_confirmed?: boolean },
+    approval?: { approve_as?: api.admin.ClaimApprovalRole; identity_confirmed?: boolean; home_sold?: boolean },
   ) => {
     if (decisionInFlight.current) return;
     decisionInFlight.current = true;
@@ -297,7 +301,8 @@ export default function AdminReviewClaimsPage() {
       await api.claimEvidence.assertClaimSession(claimDetail.claim_session, true);
       await api.admin.reviewClaim(claimId, { action, note, review_token: claimDetail.claim.review_token, ...approval },
         claimDetail.claim_session.session_scope);
-      await api.claimEvidence.assertClaimSession(claimDetail.claim_session, true);
+      // A decided claim's documents are closed, so this check answers only while the claim stays open.
+      if (action === 'request_more_info') await api.claimEvidence.assertClaimSession(claimDetail.claim_session, true);
       if (request !== detailGeneration.current) return;
       toast.success(
         action === 'approve' ? `Claim approved as ${roleLabel(approval?.approve_as || claimedRole(claimDetail.claim.claim_type))}.`
@@ -334,21 +339,30 @@ export default function AdminReviewClaimsPage() {
       : 'No document yet. Use Request Info to ask for one.')
       : null;
 
+  // Owners already on the home, other than the claimant.
+  const currentOwners = claimDetail?.household?.current_owners ?? [];
+  const ownerNames = currentOwners.map(owner => owner.name || 'the current owner').join(' and ');
+  const otherMembers = claimDetail?.household?.other_members ?? 0;
+
   const handleApprove = async (claimId: string) => {
     const request = detailGeneration.current;
     const role = approveAs;
     const confirmIdentity = !identityVerified && identityConfirmed;
+    const sold = role === 'owner' && homeSold && currentOwners.length > 0;
     const ok = await confirmStore.open({
       title: 'Approve Claim',
       description: `Approve this claim as ${roleLabel(role)} using the evidence currently displayed?`
         + (confirmIdentity ? ' You are confirming that you checked this person\'s identity.' : '')
+        + (sold ? ` This also ends ${ownerNames}'s ownership and removes them from the home. It can't be undone here, and they are told.` : '')
         + ' Access follows the role and current household policy.',
-      confirmLabel: 'Approve',
+      confirmLabel: sold ? 'Approve and end their ownership' : 'Approve',
+      ...(sold ? { variant: 'destructive' as const } : {}),
     });
     if (!ok || request !== detailGeneration.current) return;
     handleReview(claimId, 'approve', undefined, {
       ...(role !== claimedRole(claimDetail?.claim?.claim_type) ? { approve_as: role } : {}),
       ...(confirmIdentity ? { identity_confirmed: true } : {}),
+      ...(sold ? { home_sold: true } : {}),
     });
   };
 
@@ -575,6 +589,26 @@ export default function AdminReviewClaimsPage() {
                   </div>
                 )}
               </div>
+              {approveAs === 'owner' && (currentOwners.length > 0 || otherMembers > 0) ? (
+                <div data-testid="claim-household" className="bg-app-surface border border-app-border rounded-xl p-4 space-y-2">
+                  {currentOwners.length > 0 ? (
+                    <>
+                      <p className="text-sm text-app-text">Owned now by {ownerNames}. Approving adds this person as a co-owner.</p>
+                      <label className="flex items-start gap-2 text-sm text-app-text">
+                        <input type="checkbox" checked={homeSold} disabled={!!reviewingAction}
+                          onChange={e => setHomeSold(e.target.checked)} className="mt-0.5" />
+                        This home was sold: end the current ownership
+                      </label>
+                      <p className="ml-6 text-xs text-app-text-secondary">Tick this only when the document shows the sale. {ownerNames} will stop owning the home and leave it. Other members stay.</p>
+                    </>
+                  ) : null}
+                  {otherMembers > 0 ? (
+                    <p className="text-xs text-app-text-secondary">
+                      {otherMembers === 1 ? '1 other person lives' : `${otherMembers} other people live`} here on Pantopus and will stay. A new owner can see the household&apos;s shared records.
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
               {proofBlocked ? <p data-testid="claim-approve-blocked" className="text-xs text-app-text-secondary">{proofBlocked}</p> : null}
               <button onClick={() => handleApprove(claimDetail.claim.id)}
                 disabled={!!reviewingAction || identityFailed || (!identityVerified && !identityConfirmed) || !!proofBlocked}
@@ -608,6 +642,7 @@ export default function AdminReviewClaimsPage() {
         <button aria-label="Back" onClick={() => (window.history.length > 1 ? router.back() : router.replace('/app'))} className="p-1.5 hover:bg-app-hover rounded-lg transition"><ArrowLeft className="w-5 h-5 text-app-text" /></button>
         <h1 className="text-xl font-bold text-app-text flex-1">Review Claims</h1>
         <span className="bg-violet-600 text-white text-xs font-bold px-2.5 py-1 rounded-full min-w-[24px] text-center">{claims.length}</span>
+        <Link href="/app/admin/address-review" className="text-sm font-medium text-violet-700 dark:text-violet-300 hover:underline">Address review</Link>
         <button aria-label="Refresh" onClick={() => { setLoading(true); fetchClaims().finally(() => setLoading(false)); }} className="p-1.5 hover:bg-app-hover rounded-lg transition">
           <RefreshCw className={`w-4.5 h-4.5 text-app-text-secondary ${loading ? 'animate-spin' : ''}`} />
         </button>

@@ -211,13 +211,16 @@ struct CardGreetingButton: View {
                         .padding(.vertical, 4)
                         .background(MailPaper.greetingPill, in: Capsule())
                 }
-                if player.state == .failed {
-                    Text("This greeting couldn’t be played.")
+                if player.state == .failed || player.state == .recordingElsewhere {
+                    Text(player.state == .failed
+                        ? "This greeting couldn’t be played."
+                        : HolidayCardGreetingWords.recordingElsewhere)
                         .font(.system(size: 12))
                         .foregroundStyle(MailPaper.tableCream)
                 }
             }
             .contentShape(Rectangle())
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(player.playing
@@ -235,7 +238,7 @@ struct CardGreetingButton: View {
         switch player.state {
         case .playing: "❚❚ Playing"
         case .loading: "Loading…"
-        case .idle, .failed: "▶ Press to play"
+        case .idle, .failed, .recordingElsewhere: "▶ Press to play"
         }
     }
 }

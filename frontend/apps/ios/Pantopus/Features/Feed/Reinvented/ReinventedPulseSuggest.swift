@@ -151,11 +151,17 @@ final class ReinventedPulseSuggestModel {
         PulseSuggestStarter(id: "lost-found", label: "Lost and found", query: "Lost and found", icon: "search")
     ]
 
+    /// What is typed in the search.
+    var text = ""
     private(set) var result: PulseSuggestResponse?
     private(set) var loading = false
+    /// Why the words typed last found nothing: the read failed.
+    private(set) var problem: String?
     private(set) var recents: [String] = []
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var activeQuery = ""
+    /// What was asked last, for "Retry".
+    @ObservationIgnored private var asked: PulseSuggestBody?
 
     private static let recentsKeyPrefix = "pantopus.pulse.recentAsks."
     private static let maxRecents = 4
@@ -198,21 +204,32 @@ final class ReinventedPulseSuggestModel {
         let q = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
         activeQuery = q
         task?.cancel()
+        problem = nil
         guard q.count >= 2 else {
             result = nil
             loading = false
             return
         }
-        loading = true
         let box = region.map { ReinventedMapBox($0) }
-        let body = PulseSuggestBody(
+        ask(PulseSuggestBody(
             q: q,
             south: box?.south,
             west: box?.west,
             north: box?.north,
             east: box?.east,
             time: time
-        )
+        ))
+    }
+
+    func searchAgain() {
+        if let asked { ask(asked) }
+    }
+
+    private func ask(_ body: PulseSuggestBody) {
+        let q = body.q
+        asked = body
+        problem = nil
+        loading = true
         task = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(180))
             guard !Task.isCancelled, let self, activeQuery == q else { return }
@@ -221,7 +238,10 @@ final class ReinventedPulseSuggestModel {
                 guard !Task.isCancelled, activeQuery == q else { return }
                 result = res
             } catch {
-                // Keep existing state quietly on transient errors.
+                guard !Task.isCancelled, activeQuery == q else { return }
+                // The last words' finds aren't these words'.
+                result = nil
+                problem = SearchFailure.words(for: error)
             }
             if activeQuery == q { loading = false }
         }
@@ -231,6 +251,7 @@ final class ReinventedPulseSuggestModel {
         task?.cancel()
         activeQuery = ""
         result = nil
+        problem = nil
         loading = false
     }
 }
@@ -245,7 +266,7 @@ extension ReinventedPulseView {
     }
 
     /// A face or a name in the list: the person's profile on the Pulse tab's stack (by its link without one), a
-    /// business's page by its link, as today's Pulse opens them (`RouteStack.open(_:sideBySide:)`).
+    /// business's page by its link, as today's Pulse opens them (`PulseTabRoot.openAuthor`).
     func openAuthor(_ link: PulseAuthorLink) {
         switch link {
         case let .person(userId):
@@ -310,8 +331,8 @@ extension ReinventedPulseView {
 
     /// "Show 3 earlier matches in All time": the map turns to All time and is asked the same words there.
     func switchAskToAllTime() {
-        guard let words = ReinventedMapAsk.shared.lit?.q else { return }
+        guard let words = map.ask.lit?.q else { return }
         map.pick(time: "all")
-        ReinventedMapAsk.shared.ask(words, on: map)
+        map.ask.ask(words, on: map)
     }
 }

@@ -48,14 +48,20 @@ async function submit(input) {
 async function read(input) { const result = await rpc('get_home_postcard_verification', identity(input)); delete result.replayed; return result; }
 async function cancel(input) { const result = await rpc('cancel_home_postcard_verification', identity(input)); delete result.replayed; return result; }
 
-// Home claims PR 4: a probationer the household said no to proved the address, so a dispute waits in the Pantopus
-// review queue (verify_home_postcard_current). The admins are emailed once per new dispute: the queue has no screen.
+// The person's dispute that waits in the Pantopus review queue at this home, or null when there is none.
+async function openDispute(homeId, actorId) {
+  const { data, error } = await db.from('AddressReviewCase').select('id').eq('home_id', homeId).eq('user_id', actorId)
+    .eq('trigger', 'probation_dispute').in('status', ['open', 'in_review']).order('created_at', { ascending: false })
+    .limit(1).maybeSingle();
+  if (error) throw failure();
+  return data?.id ? data : null;
+}
+// Home claims PR 4: someone the household said no to proved the address, so a dispute waits in the Pantopus
+// review queue (verify_home_postcard_current). The admins are emailed once per new dispute.
 function alertDispute(homeId, actorId) {
   (async () => {
-    const { data, error } = await db.from('AddressReviewCase').select('id').eq('home_id', homeId).eq('user_id', actorId)
-      .eq('trigger', 'probation_dispute').in('status', ['open', 'in_review']).order('created_at', { ascending: false })
-      .limit(1).maybeSingle();
-    if (error || !data?.id) return;
+    const data = await openDispute(homeId, actorId);
+    if (!data) return;
     const home = await db.from('Home').select('city, state').eq('id', homeId).maybeSingle();
     await require('./adminAlerts').notifyProbationDisputeToReview({ caseId: data.id, home: home?.data || null });
   })().catch(() => { /* The case is in the queue either way. */ });
@@ -84,20 +90,24 @@ async function resolveDisputeCase({ caseId, reviewerId, outcome, note = null }) 
     try { await require('./notificationService').createNotification(notice); } catch (_) { /* The decision stands. */ }
   };
   if (data.outcome === 'declined') {
+    // A hold on their postcards here closes that way, so the notice doesn't offer it.
+    const held = await require('./addressValidation/addressReviewService').postcardReportOpen(data.home_id, data.user_id).catch(() => true);
     await notify({ userId: data.user_id, type: 'residency_rejected', title: 'Pantopus reviewed your proof', icon: '📬',
-      body: `Pantopus kept the household's answer for ${data.home_label}. If you have new proof, you can verify your address by mail again.`,
+      body: `Pantopus kept the household's answer for ${data.home_label}.${held ? '' : ' If you have new proof, you can verify your address by mail again.'}`,
       link: `/homes/${data.home_id}/residency`, metadata: { home_id: data.home_id } });
   } else if (data.outcome === 'restored') {
-    await notify({ userId: data.user_id, type: 'residency_approved', title: 'Welcome back', icon: '🏡',
-      body: `Pantopus reviewed your proof of address and restored your membership at ${data.home_label}.`,
+    await notify({ userId: data.user_id, type: 'residency_approved', title: data.was_member === false ? 'Welcome home!' : 'Welcome back', icon: '🏡',
+      body: data.was_member === false ? `Pantopus reviewed your proof of address. You're now in the household at ${data.home_label}.`
+        : `Pantopus reviewed your proof of address and restored your membership at ${data.home_label}.`,
       link: `/homes/${data.home_id}/dashboard`, metadata: { home_id: data.home_id } });
     let name = 'Someone';
     try { name = (await require('./chatPeople').loadChatPeople([data.user_id])).get(String(data.user_id))?.displayName || name; }
     catch (_) { /* The notice still goes out. */ }
+    const added = data.was_member === false;
     for (const userId of Array.isArray(data.reviewer_ids) ? data.reviewer_ids : []) {
       if (!UUID.test(String(userId)) || userId === data.user_id) continue;
-      await notify({ userId, type: 'residency_probation_household', title: 'A member was restored',
-        body: `Pantopus reviewed ${name}'s proof of address and restored their membership at ${data.home_label}.`,
+      await notify({ userId, type: 'residency_probation_household', title: added ? 'A member was added' : 'A member was restored',
+        body: `Pantopus reviewed ${name}'s proof of address and ${added ? 'added them to the household' : 'restored their membership'} at ${data.home_label}.`,
         link: `/homes/${data.home_id}/members`, metadata: { home_id: data.home_id, member_id: data.user_id } });
     }
   }
@@ -125,11 +135,16 @@ async function challenge({ homeId, actorId, occupancyId }) {
   if (r.challenged) {
     if (!Array.isArray(r.notify_user_ids) || r.notify_user_ids.some(id => typeof id !== 'string' || !UUID.test(id)
       || id === r.target_id || id === actorId.toLowerCase()) || new Set(r.notify_user_ids).size !== r.notify_user_ids.length) throw failure();
+    // They had proved the address, so Pantopus already has their case (open_home_residency_dispute).
+    const inReview = typeof r.review_case_id === 'string';
+    if (inReview) alertDispute(r.home_id, r.target_id);
     for (const userId of [r.target_id, ...r.notify_user_ids]) {
       try {
         await require('./notificationService').createNotification({ userId,
           type: userId === r.target_id ? 'access_challenged' : 'member_challenged', title: 'Residency review changed',
-          body: userId === r.target_id ? 'Your residency was challenged. Check your Home status for the next step.'
+          body: userId === r.target_id ? inReview
+            ? 'Someone in the household said you don\'t live there. You proved the address by mail, so Pantopus is reviewing it. Your access stays off until then.'
+            : 'Your residency was challenged. Check your Home status for the next step.'
             : 'A residency review was challenged. Open household reviews for details.',
           link: `/homes/${r.home_id}/${userId === r.target_id ? 'residency' : 'members?tab=requests'}`, metadata: { home_id: r.home_id },
         });
@@ -138,4 +153,4 @@ async function challenge({ homeId, actorId, occupancyId }) {
   }
   return { message: 'Member access has been suspended pending review' };
 }
-module.exports = { submit, read, cancel, send, challenge, resolveDisputeCase, sendError: require('./homePostcardRequestService').sendError };
+module.exports = { submit, read, cancel, send, challenge, resolveDisputeCase, alertDispute, openDispute, sendError: require('./homePostcardRequestService').sendError };

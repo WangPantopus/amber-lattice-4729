@@ -32,6 +32,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.screens.business_profile.BusinessServiceBooking
 import app.pantopus.android.ui.screens.business_profile.BusinessServiceRow
+import app.pantopus.android.ui.screens.businesses.catalog.CatalogItemPicture
+import app.pantopus.android.ui.screens.saved.MarkedOnPage
+import app.pantopus.android.ui.screens.saved.SaveProductButton
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
@@ -54,6 +57,8 @@ fun ServicesList(
     onAskForQuote: ((serviceId: String) -> Unit)? = null,
     /** "Book" on each service with times to book (Wave C), instead of asking; null leaves it out. */
     onBook: ((BusinessServiceBooking) -> Unit)? = null,
+    /** The one a link or Saved asked for. */
+    markedId: String? = null,
 ) {
     Column(
         modifier =
@@ -65,11 +70,13 @@ fun ServicesList(
                 .testTag("businessProfile.services"),
     ) {
         services.forEachIndexed { index, service ->
-            ServiceRow(
-                service = service,
-                onAskForQuote = onAskForQuote?.takeIf { service.quotable }?.let { ask -> { ask(service.id) } },
-                onBook = onBook,
-            )
+            MarkedOnPage(marked = service.id == markedId) {
+                ServiceRow(
+                    service = service,
+                    onAskForQuote = onAskForQuote?.takeIf { service.quotable }?.let { ask -> { ask(service.id) } },
+                    onBook = onBook,
+                )
+            }
             if (index != services.lastIndex) {
                 HorizontalDivider(
                     color = PantopusColors.appBorderSubtle,
@@ -87,7 +94,10 @@ private fun ServiceRow(
     onBook: ((BusinessServiceBooking) -> Unit)?,
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
-        ServiceLine(service)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ServiceLine(service, Modifier.weight(1f))
+            SaveProductButton(service.id, service.name, Modifier.padding(start = Spacing.s1))
+        }
         val booking = service.booking
         when {
             booking != null && onBook != null ->
@@ -175,30 +185,36 @@ private fun ServicePill(
 }
 
 @Composable
-private fun ServiceLine(service: BusinessServiceRow) {
+private fun ServiceLine(
+    service: BusinessServiceRow,
+    modifier: Modifier = Modifier,
+) {
     Row(
         modifier =
-            Modifier
-                .fillMaxWidth()
+            modifier
                 .semantics { contentDescription = "${service.name}, ${service.priceLabel}" },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
-        Box(
-            modifier =
-                Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(Radii.md))
-                    .background(PantopusColors.businessBg),
-            contentAlignment = Alignment.Center,
-        ) {
-            PantopusIconImage(
-                icon = service.icon,
-                contentDescription = null,
-                size = 16.dp,
-                strokeWidth = 2f,
-                tint = PantopusColors.business,
-            )
+        if (service.imageUrl != null) {
+            CatalogItemPicture(service.imageUrl, 44.dp)
+        } else {
+            Box(
+                modifier =
+                    Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(Radii.md))
+                        .background(PantopusColors.businessBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                PantopusIconImage(
+                    icon = service.icon,
+                    contentDescription = null,
+                    size = 16.dp,
+                    strokeWidth = 2f,
+                    tint = PantopusColors.business,
+                )
+            }
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(

@@ -3,7 +3,7 @@
 // The price step both task composers share: how long, how to find someone, the price beside a typical range, and the
 // card a Need now task is held on. Words and rules: docs/product/gigs-set-prices/README.md.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CreditCard } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { PRO_CATEGORIES } from '@pantopus/types';
@@ -82,6 +82,13 @@ interface PriceStepProps {
 export default function PriceStep({ value, onChange, category, latitude, longitude, fixedWay = false }: PriceStepProps) {
   const range = useTypicalPrice(value.way === 'quotes' ? null : category, value.hours, latitude, longitude);
   const words = LENGTHS.find((length) => length.hours === range?.duration_hours)?.words;
+  const suggested = range?.suggested || [];
+  const isSuggested = suggested.includes(amountOf(value));
+  const priceInput = useRef<HTMLInputElement>(null);
+  const typeOwnPrice = () => {
+    if (isSuggested) onChange({ ...value, price: '' });
+    priceInput.current?.focus();
+  };
 
   return (
     <div className="space-y-5">
@@ -119,14 +126,29 @@ export default function PriceStep({ value, onChange, category, latitude, longitu
       {value.way !== 'quotes' && (
         <div>
           <label htmlFor="gig-price" className="mb-2 block text-sm font-medium text-app-text-strong">Your price ($)</label>
-          <input id="gig-price" type="number" inputMode="decimal" min="1" step="0.01" value={value.price}
+          <input id="gig-price" ref={priceInput} type="number" inputMode="decimal" min="1" step="0.01" value={value.price}
             onChange={(event) => onChange({ ...value, price: event.target.value })}
             className="w-32 rounded-lg border border-app-border bg-app-surface px-3 py-2 text-app-text" />
+          {suggested.length > 0 && (
+            <div role="group" aria-label="Suggested prices" className="mt-3 flex flex-wrap gap-2">
+              {suggested.map((amount) => (
+                <button key={amount} type="button" aria-pressed={amountOf(value) === amount}
+                  onClick={() => onChange({ ...value, price: String(amount) })} className={chip(amountOf(value) === amount)}>
+                  {money(amount)}
+                </button>
+              ))}
+              <button type="button" aria-pressed={amountOf(value) > 0 && !isSuggested} onClick={typeOwnPrice}
+                className={chip(amountOf(value) > 0 && !isSuggested)}>
+                Custom
+              </button>
+            </div>
+          )}
           {range && (
             <p className="mt-2 text-sm text-app-text-secondary" data-testid="typical-price">
               {range.source === 'local'
                 ? `Neighbors paid ${money(range.low)} to ${money(range.high)} for ${words}.`
                 : `Typical: ${money(range.low)} to ${money(range.high)} for ${words}. Our estimate, not prices from your area.`}
+              {range.source === 'estimate' && <span className="block">For one person. Materials and mileage are extra.</span>}
             </p>
           )}
         </div>

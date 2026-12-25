@@ -47,10 +47,14 @@ final class PlaceRateWatchViewModel {
                 RecordWatchEndpoints.get(homeId: homeId)
             )
             state = response.watch.map(State.loaded) ?? .none
-        } catch let error as APIError {
-            state = .error(message: error.errorDescription ?? "Couldn't load your watch.")
         } catch {
-            state = .error(message: "Couldn't load your watch.")
+            // Left before the answer, or a re-read that failed: what shows stays.
+            if Task.isCancelled { return }
+            switch state {
+            case .none, .loaded: return
+            case .loading, .error:
+                state = .error(message: (error as? APIError)?.errorDescription ?? "Couldn't load your watch.")
+            }
         }
     }
 
@@ -99,8 +103,6 @@ final class PlaceRateWatchViewModel {
 
 struct RateWatchSection: View {
     let vm: PlaceRateWatchViewModel
-    /// Opens the postcard screen for someone verified by a fast check (the watch needs a mailed code).
-    var onMailCode: (() -> Void)?
 
     var body: some View {
         switch vm.state {
@@ -116,7 +118,16 @@ struct RateWatchSection: View {
                     Text(message)
                         .font(.system(size: 13.5))
                         .foregroundStyle(Theme.Color.appTextMuted)
-                    PlaceMailCodeRetry(homeId: vm.homeId, onMailCode: onMailCode) { await vm.load() }
+                    Button {
+                        Task { await vm.load() }
+                    } label: {
+                        Text("Try again")
+                            .font(.system(size: 13, weight: .semibold))
+                            .pointerHighlightsWords()
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .accessibilityIdentifier("place.tryAgain")
                 }
             }
         case .none:
@@ -211,6 +222,7 @@ struct RateWatchCard: View {
                 } label: {
                     Text("Remove watch")
                         .font(.system(size: 13.5, weight: .semibold))
+                        .pointerHighlight(outset: Spacing.s2)
                 }
             }
         }

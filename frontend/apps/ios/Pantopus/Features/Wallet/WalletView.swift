@@ -29,7 +29,7 @@ public struct WalletView: View {
     /// "the whole available balance", which is what the screen did before.
     @State private var withdrawAmount = ""
     @State private var toast: ToastMessage?
-    /// The screen's width, for the iPad's two columns (`WideColumns`).
+    /// The screen's width, for a big screen's two columns (`WideColumns`).
     @State private var screenWidth: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// What the person was asked to pay, above the balance while anything is owed.
@@ -67,8 +67,12 @@ public struct WalletView: View {
         case business
     }
 
-    public init(
+    /// Which of the three buttons a search asked for ("pay someone"): its own sheet opens with the page, once.
+    @State private var asked: PayWalletAsk?
+
+    init(
         viewModel: WalletViewModel = WalletViewModel(),
+        opening: PayWalletAsk? = nil,
         onBack: @escaping () -> Void = {},
         onOpenHistory: @escaping () -> Void = {},
         onOpenTaxDocs: @escaping () -> Void = {},
@@ -80,6 +84,7 @@ public struct WalletView: View {
         onOpenReceipts: (() -> Void)? = nil
     ) {
         _viewModel = State(initialValue: viewModel)
+        _asked = State(initialValue: opening)
         self.onOpenOrderBookShop = onOpenOrderBookShop
         self.onOpenPaymentMethods = onOpenPaymentMethods
         self.onOpenReceipts = onOpenReceipts
@@ -112,6 +117,7 @@ public struct WalletView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
         .task { await toPay.load() }
+        .task { openAsked() }
         .task { await loadBusinessUpgradePrompt() }
         .onReceive(NotificationCenter.default.publisher(for: .moneyCardsChanged)) { _ in
             Task { await toPay.load() }
@@ -121,6 +127,8 @@ public struct WalletView: View {
             PayWalletPersonPicker(
                 mode: mode,
                 onPicked: { model in
+                    // The answer came after Cancel: nothing opens, now or the next time this list closes.
+                    guard picking == mode else { return }
                     afterPicker = .money(model)
                     picking = nil
                 },
@@ -163,6 +171,17 @@ public struct WalletView: View {
         }
         .overlay(alignment: .bottom) { toastOverlay }
         .onChange(of: viewModel.action) { _, newAction in handle(newAction) }
+    }
+
+    /// Behind the passcode, as the buttons are.
+    private func openAsked() {
+        guard let asked else { return }
+        self.asked = nil
+        switch asked {
+        case .pay: picking = .pay
+        case .request: picking = .request
+        case .scan: scanning = true
+        }
     }
 
     /// Pay · Request · Scan QR, then what is owed (spec 2.3).
@@ -230,6 +249,7 @@ public struct WalletView: View {
                     if let key = Self.promptKey { UserDefaults.standard.set(true, forKey: key) }
                 } label: {
                     Icon(.x, size: 16, strokeWidth: 2, color: Theme.Color.appTextSecondary)
+                        .pointerHighlightsIcon()
                         .hitArea(horizontal: 14, vertical: 14)
                 }
                 .buttonStyle(.plain)
@@ -246,6 +266,7 @@ public struct WalletView: View {
                     .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.primarySolid))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
         }
         .padding(Spacing.s4)
         .background(RoundedRectangle(cornerRadius: Radii.lg).fill(Theme.Color.appSurface))
@@ -294,28 +315,35 @@ public struct WalletView: View {
     }
 
     /// While the balance reads or can't be read, paying and asking still work; the page scrolls and pulls to refresh.
+    /// In the loaded page's columns, so nothing moves when it arrives.
     private var unloadedFrame: some View {
         ScrollView {
-            VStack(spacing: Spacing.s4) {
+            PadSectionStack {
                 payActions
+                    // The loaded page's own space under it on a big screen, so nothing moves when that arrives.
+                    .padding(.bottom, WideLayout.isBigScreen ? Spacing.s3 : Spacing.s4)
+                    .walletColumn(.leading, order: -1)
                 if case let .error(message) = viewModel.state {
                     errorShell(message)
                         .padding(.top, Spacing.s8)
+                        .frame(maxWidth: .infinity)
+                        .walletColumn(.leading, order: 0)
                 } else {
                     loadingShell
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .walletMargins()
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s8)
         }
         .refreshable { await Task { await reread() }.value }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
     }
 
-    /// Whether the sections are in two columns now: an iPad window wide enough (`WideColumns`). There the payout
-    /// action sits in the leading column under the balance and the payout account, instead of floating across the
-    /// bottom of the window.
+    /// Whether the sections are in two columns now: an iPad window wide enough, or the open iPhone Duo held sideways
+    /// (`WideColumns`). There the payout action sits in the leading column under the balance and the payout account,
+    /// instead of floating across the bottom of the window.
     private var columnsSplit: Bool {
         WideLayout.splits(width: screenWidth, dynamicTypeSize: dynamicTypeSize)
     }
@@ -394,7 +422,7 @@ public struct WalletView: View {
                 payoutSection(content)
                     .walletColumn(.leading, order: 6)
                 if split {
-                    // Two columns on an iPad: the payout action stays with the balance and the account it pays to.
+                    // Two columns: the payout action stays with the balance and the account it pays to.
                     payoutAction(content)
                         .padding(.top, Spacing.s5)
                         .walletColumn(.leading, order: 7)
@@ -420,11 +448,11 @@ public struct WalletView: View {
         .background(Theme.Color.appBg)
     }
 
-    /// The sections in one lazy column on a phone, as before; on an iPad in `WideColumns`, two columns where the
-    /// window holds them.
+    /// The sections in one lazy column on a phone, as before; on an iPad or an iPhone Duo in `WideColumns`, two columns
+    /// where the window holds them. By the device, so folding the Duo keeps the place on the page.
     @ViewBuilder
     private func sectionsStack(@ViewBuilder _ sections: @escaping () -> some View) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             WideColumns(content: sections)
         } else {
             LazyVStack(alignment: .leading, spacing: Spacing.s0, content: sections)
@@ -505,6 +533,7 @@ public struct WalletView: View {
                             .foregroundStyle(Theme.Color.primaryInk)
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("walletSeeAllActivity")
                 }
             }
@@ -538,8 +567,8 @@ public struct WalletView: View {
         }
     }
 
-    /// Withdraw, its locked states, or Set up payouts, with the line under it: the bottom bar's content, and on a wide
-    /// iPad the end of the leading column.
+    /// Withdraw, its locked states, or Set up payouts, with the line under it: the bottom bar's content, and where the
+    /// sections are in two columns the end of the leading one.
     private func payoutAction(_ content: WalletContent) -> some View {
         VStack(spacing: 6) {
             if content.isOnHold {
@@ -602,14 +631,26 @@ public struct WalletView: View {
         content.canWithdraw ? 96 : 120
     }
 
-    private var loadingShell: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            Shimmer(height: 188, cornerRadius: Radii.xl + 2)
-            Shimmer(height: 220, cornerRadius: Radii.xl)
-            Shimmer(height: 66, cornerRadius: Radii.xl)
-            Shimmer(height: 66, cornerRadius: Radii.xl)
+    /// The balance, the activity and two rows, on their way.
+    @ViewBuilder private var loadingShell: some View {
+        Shimmer(height: 188, cornerRadius: Radii.xl + 2)
+            .accessibilityIdentifier("walletLoading")
+            .walletColumn(.leading, order: 0)
+        // The two rows under the balance, where the columns stand side by side.
+        if WideLayout.isBigScreen, onOpenPaymentMethods != nil || onOpenReceipts != nil {
+            Shimmer(height: onOpenPaymentMethods == nil || onOpenReceipts == nil ? 52 : 105, cornerRadius: Radii.lg)
+                .padding(.top, Spacing.s3)
+                .walletColumn(.leading, order: 0)
         }
-        .accessibilityIdentifier("walletLoading")
+        Shimmer(height: 220, cornerRadius: Radii.xl)
+            .padding(.top, Spacing.s4)
+            .walletColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+        Shimmer(height: 66, cornerRadius: Radii.xl)
+            .padding(.top, Spacing.s4)
+            .walletColumn(.leading, order: 2)
+        Shimmer(height: 66, cornerRadius: Radii.xl)
+            .padding(.top, Spacing.s4)
+            .walletColumn(.trailing, order: 3)
     }
 
     private func errorShell(_ message: String) -> some View {
@@ -693,6 +734,7 @@ public struct WalletView: View {
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Theme.Color.primaryInk)
                     .buttonStyle(.plain)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("wallet.withdrawMaxBtn")
                 }
                 .padding(.horizontal, Spacing.s3)
@@ -729,16 +771,19 @@ public struct WalletView: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.lg)
             .disabled(viewModel.action == .withdrawing || currentRecovery?.canRetry == false)
             .accessibilityIdentifier("wallet.withdrawBtn")
             Button("Cancel") { showWithdrawSheet = false }
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
         }
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity)
-        .presentationDetents([.height(400)])
+        .mailClosesOnEscape("Cancel", dropsWords: !withdrawAmount.isEmpty) { showWithdrawSheet = false }
+        .presentationDetentsFittingContentOnIPad([.height(400)])
         .accessibilityIdentifier("wallet.withdrawSheet")
     }
 
@@ -819,6 +864,7 @@ private struct SetupPayoutsCTA: View {
             .pantopusShadow(.primary)
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.lg + 2)
         .accessibilityLabel("Set up payouts")
         .accessibilityIdentifier("wallet.setupPayoutsBtn")
     }
@@ -838,6 +884,7 @@ private struct WalletTopBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Back")
             .accessibilityIdentifier("walletBackButton")
 
@@ -857,6 +904,7 @@ private struct WalletTopBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("History")
             .accessibilityIdentifier("walletHistoryButton")
         }
@@ -871,24 +919,24 @@ private struct WalletTopBar: View {
     }
 }
 
-// MARK: - iPad columns
+// MARK: - Two columns
 
 private extension View {
-    /// The column this section goes in on an iPad window wide enough for two (`WideColumns`); a phone keeps its one
+    /// The column this section goes in where the screen is wide enough for two (`WideColumns`); a phone keeps its one
     /// column untouched.
     @MainActor @ViewBuilder
     func walletColumn(_ column: PlaceColumn, order: Int, trimsTop: CGFloat = 0) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             placeColumn(column, order: order, trimsTop: trimsTop)
         } else {
             self
         }
     }
 
-    /// The screen's side margins: the phone's 16 pt, and the iPad's two-column margins where it has two columns.
+    /// The screen's side margins: the phone's 16 pt, and the two columns' margins where it has them.
     @MainActor @ViewBuilder
     func walletMargins() -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             wideColumnsMargins(Spacing.s4)
         } else {
             padding(.horizontal, Spacing.s4)
@@ -967,6 +1015,7 @@ private struct WithdrawCTA: View {
             .pantopusShadow(.primary)
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.lg + 2)
         .accessibilityLabel("\(label) $\(amount)")
         .accessibilityIdentifier("walletWithdrawButton")
     }

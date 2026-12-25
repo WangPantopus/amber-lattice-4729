@@ -66,6 +66,7 @@ const val FIND_HOME_SCREEN_TAG: String = "findHome"
 fun FindHomeScreen(
     onBack: () -> Unit,
     onOpenClaimOwnership: (String) -> Unit,
+    onOpenHome: (String) -> Unit,
     onOpenAddHome: () -> Unit,
     onOpenInviteToken: (String) -> Unit,
     viewModel: FindHomeViewModel = hiltViewModel(),
@@ -84,6 +85,10 @@ fun FindHomeScreen(
             is FindHomeOutboundEvent.OpenClaimOwnership -> {
                 viewModel.acknowledgeEvent()
                 onOpenClaimOwnership(event.homeId)
+            }
+            is FindHomeOutboundEvent.OpenHome -> {
+                viewModel.acknowledgeEvent()
+                onOpenHome(event.homeId)
             }
             FindHomeOutboundEvent.OpenAddHome -> {
                 viewModel.acknowledgeEvent()
@@ -117,7 +122,10 @@ fun FindHomeScreen(
                     addressSuggestions?.onTextChanged(it)
                 },
                 onSubmit = viewModel::submitSearch,
-                onClear = viewModel::clearQuery,
+                onClear = {
+                    viewModel.clearQuery()
+                    addressSuggestions?.dismiss()
+                },
             )
             AddressSuggestionList(
                 addressSuggestions,
@@ -240,7 +248,7 @@ private fun FindHomeSearchHeader(
                     singleLine = true,
                     textStyle = PantopusTextStyle.body.copy(color = PantopusColors.appText),
                     cursorBrush = SolidColor(PantopusColors.primary600),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                     keyboardActions =
                         KeyboardActions(
                             onSearch = {

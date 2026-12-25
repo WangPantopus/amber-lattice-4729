@@ -237,7 +237,10 @@ fun HomeClaimAvatar(
     }
 }
 
-/** Amber notice for claims that have moved onto the challenge path. */
+/**
+ * Amber notice on a claim to own a Home that already has an owner: Pantopus decides it, and the people here learn neither
+ * who made it nor what they sent (the web's Review claims words).
+ */
 @Composable
 fun HomeClaimChallengeNotice() {
     Row(
@@ -257,7 +260,9 @@ fun HomeClaimChallengeNotice() {
             tint = PantopusColors.warning,
         )
         Text(
-            text = "This claim is in the challenge path and should go through admin review.",
+            text =
+                "This home already has an owner, so Pantopus reviews this claim. You can’t see who made it or their " +
+                    "documents, and there’s nothing for you to decide.",
             style = PantopusTextStyle.caption,
             fontSize = 12.sp,
             color = PantopusColors.warning,
@@ -350,8 +355,15 @@ fun HomeClaimOwnershipCard(
     onRelationship: (HomeClaimRelationshipAction) -> Unit,
 ) {
     ClaimCardSurface(tag = "homeClaimReview_ownershipCard") {
-        TextButton(onClick = onOpenEvidence, enabled = !isBusy, modifier = Modifier.testTag("homeClaimReview_privateEvidence_${item.id}")) {
-            Text("Private documents")
+        // Pantopus reviews a claim against the people here; its documents never open for them.
+        if (!item.isChallenged) {
+            TextButton(
+                onClick = onOpenEvidence,
+                enabled = !isBusy,
+                modifier = Modifier.testTag("homeClaimReview_privateEvidence_${item.id}"),
+            ) {
+                Text("Private documents")
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
             HomeClaimAvatar(initials = item.initials)
@@ -479,7 +491,7 @@ private fun OwnershipActionRow(
                     tint = PantopusColors.appTextSecondary,
                 )
                 Text(
-                    text = "Admin review required",
+                    text = "Pantopus reviews this",
                     style = PantopusTextStyle.caption,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,

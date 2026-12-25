@@ -19,6 +19,9 @@ public struct WaitingRoomView: View {
     @State private var viewModel: WaitingRoomViewModel
     private let onBack: @MainActor () -> Void
     private let onNav: @MainActor (WaitingRoomNav) -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The room's width, which says whether it has two columns.
+    @State private var width: CGFloat = 0
 
     public init(
         viewModel: WaitingRoomViewModel,
@@ -48,7 +51,7 @@ public struct WaitingRoomView: View {
                 HomeVerificationFrame(
                     content: content,
                     onAction: { viewModel.handleVerificationAction($0) },
-                    onDone: onBack
+                    onDone: leave
                 )
             case let .notice(notice):
                 WaitingRoomNoticeFrame(notice: notice) {
@@ -66,6 +69,8 @@ public struct WaitingRoomView: View {
                     onPrimary: { viewModel.handlePrimary($0) },
                     onSecondary: { viewModel.handleSecondary($0) }
                 )
+                // One column: half folded like a book, the page keeps to one side of the fold.
+                .readableColumnBesideFold()
                 .accessibilityIdentifier("waitingRoomApproved")
             case .loaded:
                 loadedFrame
@@ -73,7 +78,7 @@ public struct WaitingRoomView: View {
         }
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarHiddenUnlessBesideList()
         .accessibilityIdentifier("waitingRoom")
         .refreshesOnStoreChange(
             affects: {
@@ -83,6 +88,7 @@ public struct WaitingRoomView: View {
             recheckOnAttach: true,
             perform: viewModel.refresh
         )
+        .task(id: viewModel.ownerIsChecking) { await viewModel.followOwnerCheck() }
         .onChange(of: viewModel.pendingNav) { _, nav in
             guard let nav else { return }
             onNav(nav)
@@ -112,40 +118,110 @@ public struct WaitingRoomView: View {
     @ViewBuilder
     private var loadedFrame: some View {
         ScrollView {
-            VStack(spacing: Spacing.s5) {
+            // Where the window holds two columns: the claim and where it is (halo, address, timeline) on the left,
+            // what to do about it (approvals, the reviewer's note, manage) on the right. One column (phones, narrow
+            // windows) keeps this order and spacing. Each section fills its column's width and centers in it, as the
+            // stack did.
+            WideColumns {
                 HaloCircle(
                     tone: viewModel.content.halo.tone,
                     icon: viewModel.content.halo.icon,
                     isPulsing: viewModel.content.halo.isPulsing
                 )
                 .padding(.top, Spacing.s2)
-                headlineBlock
-                addressRow
-                if !viewModel.content.approvalSteps.isEmpty {
-                    WaitingRoomApprovalCard(
-                        steps: viewModel.content.approvalSteps,
-                        busyKey: viewModel.approvalBusyKey,
-                        notice: viewModel.approvalNotice
-                    ) { key in
-                        Task { await viewModel.handleApprovalAction(key) }
+                .frame(maxWidth: .infinity)
+                .placeColumn(.leading, order: 0)
+                section(headlineBlock, .leading, order: 1)
+                section(addressRow, .leading, order: 2)
+                if let card = viewModel.content.ownerCard {
+                    if !card.isEmpty {
+                        section(
+                            WaitingRoomOwnerCardView(
+                                card: card,
+                                busyKey: viewModel.approvalBusyKey,
+                                problem: viewModel.approvalNotice
+                            ) { key in
+                                Task { await viewModel.handleApprovalAction(key) }
+                            },
+                            .trailing,
+                            order: 3
+                        )
                     }
+                } else if !viewModel.content.approvalSteps.isEmpty {
+                    section(
+                        WaitingRoomApprovalCard(
+                            steps: viewModel.content.approvalSteps,
+                            busyKey: viewModel.approvalBusyKey,
+                            notice: viewModel.approvalNotice
+                        ) { key in
+                            Task { await viewModel.handleApprovalAction(key) }
+                        },
+                        .trailing,
+                        order: 3
+                    )
                 }
                 if let note = viewModel.content.reviewerNote {
-                    WaitingRoomReviewerNoteCard(note: note)
+                    section(WaitingRoomReviewerNoteCard(note: note), .trailing, order: 4)
                 }
-                timelineCard
-                StatusPillView(pill: viewModel.content.etaPill)
-                manageSection
-                Spacer(minLength: Spacing.s4)
+                if viewModel.content.ownerCard == nil {
+                    section(timelineCard, .leading, order: 5)
+                    section(StatusPillView(pill: viewModel.content.etaPill), .leading, order: 6)
+                }
+                section(manageSection, .trailing, order: 7)
+                // Beside each other the columns end well above a tall window's foot: the buttons stand under the column
+                // they belong to, not alone down there.
+                if hasTwoColumns { section(actions, .trailing, order: 8) }
             }
-            .padding(.horizontal, Spacing.s5)
-            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins(Spacing.s5)
+            .padding(.top, Spacing.s4)
+            // The stack's last spacing and its closing spacer.
+            .padding(.bottom, Spacing.s4 + Spacing.s5 + Spacing.s4)
             .frame(maxWidth: .infinity)
         }
-        stickyDock
+        // On a window that holds both columns the room takes the window's whole width.
+        .wideColumnsScreen()
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        if !hasTwoColumns { actions }
     }
 
+    private var hasTwoColumns: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: dynamicTypeSize)
+    }
+
+    /// A section after the first, `Spacing.s5` below the one before it; the first in the trailing column starts level
+    /// with the halo.
+    private func section(_ view: some View, _ column: PlaceColumn, order: Int) -> some View {
+        view
+            .frame(maxWidth: .infinity)
+            .padding(.top, Spacing.s5)
+            .placeColumn(column, order: order, trimsTop: column == .trailing ? Spacing.s5 : 0)
+    }
+
+    @ViewBuilder
     private var headlineBlock: some View {
+        if viewModel.content.ownerCard == nil { claimHeadline } else { ownerHeadline }
+    }
+
+    /// An owner confirming with their ID (VERIFY2): the same block, growing with the reader's text size.
+    private var ownerHeadline: some View {
+        VStack(spacing: Spacing.s2) {
+            Text(viewModel.content.headline)
+                .scaledFont(23, weight: .bold)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("waitingRoomHeadline")
+            Text(viewModel.content.subcopy)
+                .scaledFont(15)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .frame(maxWidth: 420)
+                .accessibilityIdentifier("waitingRoomSubcopy")
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var claimHeadline: some View {
         VStack(spacing: Spacing.s2) {
             Text(viewModel.content.headline)
                 .font(.system(size: 23, weight: .bold))
@@ -205,24 +281,36 @@ public struct WaitingRoomView: View {
         .accessibilityIdentifier("waitingRoomManage")
     }
 
-    private var stickyDock: some View {
+    /// The two buttons: a bar at the foot of one column, the last section of the right one of two.
+    private var actions: some View {
+        // The owner's card has the main button where it asks for something; "View claim" stands back then.
+        let isQuiet = viewModel.content.ownerCard?.actionLabel != nil
+        return actionStack(isQuiet: isQuiet)
+    }
+
+    private func actionStack(isQuiet: Bool) -> some View {
         VStack(spacing: Spacing.s0) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            if !hasTwoColumns { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
             VStack(spacing: Spacing.s2) {
                 Button { viewModel.handlePrimary(viewModel.content.primaryCta) } label: {
                     HStack(spacing: 7) {
                         if let icon = viewModel.content.primaryCta.icon {
-                            Icon(icon, size: 15, strokeWidth: 2.4, color: Theme.Color.appTextInverse)
+                            Icon(icon, size: 15, strokeWidth: 2.4, color: isQuiet ? Theme.Color.appText : Theme.Color.appTextInverse)
                         }
                         Text(viewModel.content.primaryCta.label)
                             .font(.system(size: 14.5, weight: .bold))
-                            .foregroundStyle(Theme.Color.appTextInverse)
+                            .foregroundStyle(isQuiet ? Theme.Color.appText : Theme.Color.appTextInverse)
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 50)
-                    .background(Theme.Color.primarySolid)
+                    .background(isQuiet ? Theme.Color.appSurface : Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                    .shadow(color: Theme.Color.primary600.opacity(0.3), radius: 9, x: 0, y: 8)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                            .stroke(Theme.Color.appBorder, lineWidth: isQuiet ? 1 : 0)
+                    )
+                    .shadow(color: Theme.Color.primary600.opacity(isQuiet ? 0 : 0.3), radius: 9, x: 0, y: 8)
+                    .pointerLift()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("waitingRoomPrimaryCta")
@@ -233,6 +321,7 @@ public struct WaitingRoomView: View {
                     Text(viewModel.content.secondaryCta.label)
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(Theme.Color.appTextSecondary)
+                        .pointerHighlight(outset: Spacing.s2)
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
                 }
@@ -240,11 +329,12 @@ public struct WaitingRoomView: View {
                 .accessibilityIdentifier("waitingRoomSecondaryCta")
             }
             // Half folded like a book, on one side of the iPhone Duo's fold; the bar itself stays full width.
+            .padBottomActionWidth()
             .besideFold()
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s3)
-            .padding(.bottom, Spacing.s6)
-            .background(Theme.Color.appSurface)
+            .padding(.horizontal, hasTwoColumns ? Spacing.s0 : Spacing.s4)
+            .padding(.top, hasTwoColumns ? Spacing.s0 : Spacing.s3)
+            .padding(.bottom, hasTwoColumns ? Spacing.s0 : Spacing.s6)
+            .background(hasTwoColumns ? Color.clear : Theme.Color.appSurface)
         }
     }
 }

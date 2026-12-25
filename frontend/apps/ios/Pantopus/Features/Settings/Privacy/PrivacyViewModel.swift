@@ -66,6 +66,9 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
     /// `search_visibility` — `everyone` · `mutuals` · `nobody`.
     private var searchVisibility = "everyone"
     private var findableByName = false
+    /// "Share how I use Pantopus". Nil until read, and from an older server:
+    /// the row isn't shown then.
+    private var usageAnalytics: Bool?
     /// `GET /api/privacy/settings` failed on the last load. RN keeps the
     /// screen up and swaps the helper line rather than blanking it.
     private var searchPrivacyLoadFailed = false
@@ -214,6 +217,10 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
     private func apply(_ response: PrivacySettingsResponse) {
         searchVisibility = response.settings.searchVisibility ?? "everyone"
         findableByName = response.settings.findableByName ?? false
+        usageAnalytics = response.settings.usageAnalytics
+        if let usageAnalytics, let userId = signedInUserID {
+            UsageSharing.shared.learned(usageAnalytics, for: userId)
+        }
         searchPrivacyLoadFailed = false
     }
 
@@ -249,6 +256,10 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
     public func toggleRow(_ rowId: String, isOn: Bool) async {
         if rowId == Row.findableByName {
             await setFindableByName(isOn)
+            return
+        }
+        if rowId == Row.usageAnalytics {
+            await setUsageAnalytics(isOn)
             return
         }
         guard rowId == "appLockToggle" else { return }
@@ -334,6 +345,41 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
                 text: Self.message(for: error, fallback: "Failed to update name search privacy."),
                 kind: .error
             )
+        }
+        searchPrivacySaving = false
+        state = .loaded(groups())
+    }
+
+    // MARK: - Usage sharing (optimistic + rollback)
+
+    /// Optimistic `PATCH /api/privacy/settings { usage_analytics }`. Off also
+    /// unlinks, on the server, what was linked while it was on.
+    private func setUsageAnalytics(_ next: Bool) async {
+        guard let previous = usageAnalytics, !searchPrivacySaving else {
+            state = .loaded(groups())
+            return
+        }
+        usageAnalytics = next
+        searchPrivacySaving = true
+        searchPrivacyEdits += 1
+        state = .loaded(groups())
+        do {
+            let response: PrivacySettingsResponse = try await api.request(
+                PrivacyEndpoints.updateSettings(PrivacySettingsUpdate(usageAnalytics: next))
+            )
+            let saved = response.settings.usageAnalytics ?? next
+            usageAnalytics = saved
+            if let userId = signedInUserID { UsageSharing.shared.learned(saved, for: userId) }
+            settingsChanged()
+            toast = ToastMessage(
+                text: saved
+                    ? "Thank you. This helps us see what to make easier."
+                    : "Off. What was linked to your account no longer is.",
+                kind: .success
+            )
+        } catch {
+            usageAnalytics = previous
+            toast = ToastMessage(text: Self.message(for: error, fallback: "Couldn't save that. Try again."), kind: .error)
         }
         searchPrivacySaving = false
         state = .loaded(groups())
@@ -505,9 +551,32 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
         [
             biometricSecurityGroup(),
             searchPrivacyGroup(),
+            usageGroup(),
             dataGroup(),
             deleteGroup()
-        ]
+        ].compactMap(\.self)
+    }
+
+    /// The website's card on Settings → Privacy says the same words
+    /// (`UsageSharingCard.tsx`), and so does Android.
+    private func usageGroup() -> GroupedListGroup? {
+        guard let usageAnalytics else { return nil }
+        return GroupedListGroup(
+            id: Group.usage,
+            overline: "How you use Pantopus",
+            helper: "While it's off we still count how often things are used, without knowing it was you. "
+                + "Error reports are separate.",
+            rows: [
+                GroupedListRow(
+                    id: Row.usageAnalytics,
+                    label: "Share how I use Pantopus",
+                    subtext: "Links the screens and buttons you use to your account, so we can see what to make easier. "
+                        + "Never what you write, your address or where you are.",
+                    control: .toggle(isOn: usageAnalytics),
+                    accessibilityIdentifier: "usage-analytics-switch"
+                )
+            ]
+        )
     }
 
     private func biometricSecurityGroup() -> GroupedListGroup {
@@ -518,7 +587,7 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
                 GroupedListRow(
                     id: "appLockToggle",
                     label: "Lock Pantopus when I leave the app",
-                    subtext: "Confirm it's you every time you come back. Wallet, Mail and access codes always ask.",
+                    subtext: "Confirm it's you every time you come back. Wallet, Mail, access codes and documents always ask.",
                     control: .toggle(isOn: appLock.preferenceEnabled),
                     accessibilityIdentifier: "appLockToggle",
                     toggleEnabled: !isChangingAppLock
@@ -644,6 +713,7 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
     public enum Group {
         public static let biometricSecurity = "biometricSecurity"
         public static let searchPrivacy = "searchPrivacy"
+        public static let usage = "usage"
         public static let data = "data"
         public static let delete = "delete"
     }
@@ -653,6 +723,7 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
         /// `searchVisibility.<everyone|mutuals|nobody>`.
         public static let searchVisibilityPrefix = "searchVisibility"
         public static let findableByName = "findableByName"
+        public static let usageAnalytics = "usageAnalytics"
         public static let searchPrivacyRetry = "searchPrivacyRetry"
         public static let deleteAccount = "deleteAccount"
         public static let knownBusinesses = "knownBusinesses"

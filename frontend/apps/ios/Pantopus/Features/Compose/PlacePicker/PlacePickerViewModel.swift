@@ -70,7 +70,7 @@ public final class PlacePickerViewModel {
     }
 
     public var searchText: String = "" {
-        didSet { scheduleSearch() }
+        didSet { if searchText != oldValue { scheduleSearch() } }
     }
 
     private let api: APIClient
@@ -87,6 +87,8 @@ public final class PlacePickerViewModel {
     /// Monotonic load stamp — an anchor switch starts a NEW load, and a
     /// stale in-flight load must not clobber the newer anchor's state.
     private var loadGeneration = 0
+    /// The nearby list is on its way.
+    private var isLoadingNearby = false
     /// How often, and how many times, a nearby list still loading is asked
     /// for again (the server keeps gathering meanwhile). Internal so tests
     /// can shorten it.
@@ -131,6 +133,8 @@ public final class PlacePickerViewModel {
     public func load() async {
         loadGeneration &+= 1
         let generation = loadGeneration
+        isLoadingNearby = true
+        defer { if generation == loadGeneration { isLoadingNearby = false } }
         findingTask?.cancel()
         findingTask = nil
         isFindingPlaces = false
@@ -271,13 +275,38 @@ public final class PlacePickerViewModel {
             if let nearby = lastNearby {
                 state = .loaded(nearby: nearby.places, locality: nearby.locality)
                 attribution = nearby.attribution
+                return
             }
+            // The nearby list hasn't come: it is asked for again unless it is on its way, and the last search's places go.
+            state = .loading
+            attribution = nil
+            if !isLoadingNearby { Task { [weak self] in await self?.load() } }
             return
         }
         searchTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(220))
             guard !Task.isCancelled, let self else { return }
             await performSearch(query)
+        }
+    }
+
+    /// What the list is around, for the map beside it: the photo's spot or the person's own; nil without either.
+    var anchorPoint: (latitude: Double, longitude: Double)? {
+        guard let latitude = searchProximity.latitude, let longitude = searchProximity.longitude else { return nil }
+        return (latitude, longitude)
+    }
+
+    /// What the listed places are of, for the same map: the words searched, or the chip they are around.
+    var listSubject: String {
+        hasActiveQuery ? "\(activeAnchor.rawValue) \(trimmedQuery)" : activeAnchor.rawValue
+    }
+
+    /// The places listed now, as the map beside the list pins them.
+    var listedPlaces: [GeoPlace] {
+        switch state {
+        case let .loaded(nearby, _): nearby
+        case let .searchResults(places): places
+        case .loading, .empty, .error: []
         }
     }
 

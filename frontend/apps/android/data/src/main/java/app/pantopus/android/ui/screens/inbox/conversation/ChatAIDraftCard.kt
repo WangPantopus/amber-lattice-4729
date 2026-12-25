@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.inbox.conversation
 import androidx.compose.runtime.Immutable
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.ai.AIComposerDraft
+import app.pantopus.android.data.api.models.ideas.IdeaAnswerDto
 import app.pantopus.android.ui.screens.compose.pulse.PulseComposeDraftFields
 
 /** A draft's text for the composer it opens: a post's body (with its type and headline), or a Support Train's story. */
@@ -61,6 +62,8 @@ data class ChatAIDraftCard(
     val opens: AIComposerDraft? = null,
     /** Lines under the summary: how long and for whom, the kind of letter, when the card arrives. */
     val details: List<String> = emptyList(),
+    /** One idea nearby, or the question of where they are (`finding_things`); it goes by itself when it isn't true any more. */
+    val idea: IdeaAnswerDto? = null,
 ) {
     /** Launch cut: a task (#4) or listing (#3) draft opens a composer hidden for the first launch. */
     val isLaunchAvailable: Boolean

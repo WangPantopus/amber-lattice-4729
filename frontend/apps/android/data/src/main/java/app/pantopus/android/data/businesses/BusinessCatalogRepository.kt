@@ -1,17 +1,24 @@
 package app.pantopus.android.data.businesses
 
+import app.pantopus.android.data.api.models.businesses.BusinessCatalogBulkResponse
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogCategoriesResponse
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogCategoryRequest
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogCategoryResponse
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemEnvelope
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemRequest
+import app.pantopus.android.data.api.models.businesses.BusinessCatalogManagedItemDto
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogManagedItemsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogMessageResponse
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogReorderEntry
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogReorderRequest
+import app.pantopus.android.data.api.models.businesses.BusinessCatalogStatusRequest
+import app.pantopus.android.data.api.models.businesses.CatalogItemPhotoDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.BusinessCatalogApi
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -32,9 +39,44 @@ open class BusinessCatalogRepository
         open suspend fun categories(businessId: String): NetworkResult<BusinessCatalogCategoriesResponse> =
             safeApiCall { api.categories(businessId) }
 
-        /** Owner-editable catalog rows (includes drafts + archived). */
-        open suspend fun items(businessId: String): NetworkResult<BusinessCatalogManagedItemsResponse> =
-            safeApiCall { api.items(businessId) }
+        /**
+         * Every item with this status (`active,draft`, or `archived`), however long the catalog is. The list used to be
+         * the first page alone, so a shop's hundred and first item could not be seen or changed here.
+         */
+        open suspend fun items(
+            businessId: String,
+            status: String = LISTED,
+        ): NetworkResult<BusinessCatalogManagedItemsResponse> =
+            safeApiCall {
+                val all = LinkedHashMap<String, BusinessCatalogManagedItemDto>()
+                var offset = 0
+                do {
+                    val page = api.items(businessId, status, PAGE, offset).items
+                    // An item moved between two pages comes twice.
+                    page.forEach { all.putIfAbsent(it.id, it) }
+                    offset += PAGE
+                } while (page.size == PAGE)
+                BusinessCatalogManagedItemsResponse(all.values.toList())
+            }
+
+        /** Shown on the page, hidden as a draft, archived, or put back. */
+        open suspend fun setStatus(
+            businessId: String,
+            itemId: String,
+            status: String,
+        ): NetworkResult<BusinessCatalogBulkResponse> =
+            safeApiCall { api.setStatus(businessId, BusinessCatalogStatusRequest(listOf(itemId), status)) }
+
+        /** Uploads a photo ([bytes], an image) for an item; it goes on the item when the item is saved. */
+        open suspend fun uploadItemPhoto(
+            businessId: String,
+            bytes: ByteArray,
+            mimeType: String,
+        ): NetworkResult<CatalogItemPhotoDto> =
+            safeApiCall {
+                val part = MultipartBody.Part.createFormData("file", "item-photo", bytes.toRequestBody(mimeType.toMediaTypeOrNull()))
+                api.uploadItemPhoto(businessId, part)
+            }
 
         /** Create a category (`name` required). */
         open suspend fun createCategory(
@@ -92,4 +134,10 @@ open class BusinessCatalogRepository
                     ),
                 )
             }
+
+        companion object {
+            /** What the catalog lists: on the page, and drafts. */
+            const val LISTED = "active,draft"
+            private const val PAGE = 500
+        }
     }

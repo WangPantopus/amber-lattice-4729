@@ -69,8 +69,8 @@ struct GigPickerSheetHost: View {
             case .effort: GigEffortSheet(viewModel: viewModel)
             }
         }
-        .presentationDetents(sheet.detents)
-        .presentationDragIndicator(.hidden)
+        // A card sized to the picker in the middle of an iPad window; the tuned detents on phones and the iPhone Duo.
+        .presentationDetentsFittingContentOnIPad(sheet.detents, dragIndicator: .hidden)
         .presentationCornerRadius(Radii.xl2)
         .presentationBackground(Theme.Color.appSurface)
     }
@@ -89,6 +89,8 @@ private struct PickerSheetScaffold<Content: View>: View {
     var applyEnabled: Bool
     var onApply: (() -> Void)?
     let onClose: () -> Void
+    /// False while Esc or ⌘↩ would lose something half typed.
+    var takesKeys: Bool
     let content: Content
 
     init(
@@ -100,6 +102,7 @@ private struct PickerSheetScaffold<Content: View>: View {
         applyEnabled: Bool = true,
         onApply: (() -> Void)? = nil,
         onClose: @escaping () -> Void,
+        takesKeys: Bool = true,
         @ViewBuilder content: () -> Content
     ) {
         self.testID = testID
@@ -110,6 +113,7 @@ private struct PickerSheetScaffold<Content: View>: View {
         self.applyEnabled = applyEnabled
         self.onApply = onApply
         self.onClose = onClose
+        self.takesKeys = takesKeys
         self.content = content()
     }
 
@@ -130,6 +134,8 @@ private struct PickerSheetScaffold<Content: View>: View {
         }
         .background(Theme.Color.appSurface)
         .accessibilityIdentifier(testID)
+        .sendsOnCommandReturn(applyLabel ?? "Done", enabled: takesKeys && applyEnabled && onApply != nil) { onApply?() }
+        .closesOnEscape(enabled: takesKeys, perform: onClose)
     }
 
     private var header: some View {
@@ -162,6 +168,7 @@ private struct PickerSheetScaffold<Content: View>: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .shadow(color: Theme.Color.primary600.opacity(0.3), radius: 9, x: 0, y: 4)
+                .pointerLift()
         }
         .buttonStyle(.plain)
         .disabled(!applyEnabled)
@@ -174,7 +181,14 @@ private struct PickerSheetScaffold<Content: View>: View {
 }
 
 private struct SheetGrabHandle: View {
+    /// A card in the middle of an iPad window isn't dragged from an edge, so it shows no handle.
+    @Environment(\.sheetIsFittedCard) private var fittedCard
+
     var body: some View {
+        if !fittedCard { handle }
+    }
+
+    private var handle: some View {
         Capsule()
             .fill(Theme.Color.appBorderStrong)
             .frame(width: 38, height: 5)
@@ -193,6 +207,7 @@ private struct SheetCloseButton: View {
                 .frame(width: 30, height: 30)
                 .background(Theme.Color.appSurfaceSunken)
                 .clipShape(Circle())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Close")
@@ -262,6 +277,7 @@ private struct GigDeadlineSheet: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("gigPicker.deadline.specific")
@@ -391,6 +407,8 @@ private struct DeadlineCalendar: View {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .stroke(Theme.Color.appBorder, lineWidth: 1)
                 )
+                .pointerClickArea()
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -418,6 +436,8 @@ private struct DeadlineCalendar: View {
                             lineWidth: 1.5
                         )
                     )
+                    .pointerClickArea()
+                    .pointerControl(filled: isSelected, cornerRadius: Radii.pill)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.plain)
@@ -497,7 +517,7 @@ private struct GigPolicySheet: View {
                 }
                 SheetInfoNote(
                     icon: .info,
-                    text: "Most people pick Moderate — it protects you without scaring off bidders.",
+                    text: "Most people pick Moderate — it protects you without scaring off helpers.",
                     tint: Theme.Color.primary700,
                     background: Theme.Color.primary50
                 )
@@ -543,6 +563,7 @@ private struct PolicyOptionCard: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(isSelected ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1.5)
             )
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .padding(.bottom, Spacing.s2 + 2)
@@ -668,7 +689,8 @@ private struct GigTagsSheet: View {
             applyLabel: applyLabel,
             applyIdentifier: "gigPicker.tagsApply",
             onApply: viewModel.dismissPicker,
-            onClose: viewModel.dismissPicker
+            onClose: viewModel.dismissPicker,
+            takesKeys: draft.isEmpty
         ) {
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 inputField
@@ -758,6 +780,7 @@ private struct TagChip: View {
             if removable {
                 Button(action: onRemove) {
                     Icon(.x, size: 13, strokeWidth: 2.6, color: Theme.Color.appTextInverse)
+                        .pointerHighlight(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove \(label)")
@@ -792,6 +815,7 @@ private struct SuggestionChip: View {
             .overlay(
                 Capsule().stroke(isChosen ? Color.clear : Theme.Color.appBorderStrong, lineWidth: 1)
             )
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("gigPicker.tagChip")
@@ -804,11 +828,15 @@ private struct SuggestionChip: View {
 
 private struct GigCategorySheet: View {
     let viewModel: GigComposeViewModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private let columns = [
-        GridItem(.flexible(), spacing: Spacing.s2),
-        GridItem(.flexible(), spacing: Spacing.s2)
-    ]
+    /// The phone's two across; as many as fit on a big screen (WideLayout.gridColumns), and the phone's two again at
+    /// the accessibility text sizes, where the tiles' words need the width.
+    private var columns: [GridItem] {
+        dynamicTypeSize.isAccessibilitySize
+            ? Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 2)
+            : WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s2)
+    }
 
     var body: some View {
         PickerSheetScaffold(
@@ -862,6 +890,7 @@ private struct CategorySheetTile: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(isSelected ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: isSelected ? 2 : 1)
             )
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("gigPicker.category.\(category.rawValue)")
@@ -889,6 +918,7 @@ private struct PickerChip: View {
                 .overlay(
                     Capsule().stroke(isActive ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
                 )
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(label)\(isActive ? ", selected" : "")")
@@ -983,6 +1013,7 @@ private struct GigWhenSheet: View {
                                     lineWidth: 1.5
                                 )
                         )
+                        .pointerCardHover()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("gigPicker.when.\(type.rawValue)")
@@ -1070,6 +1101,7 @@ private struct GigWhereSheet: View {
                                     lineWidth: 1.5
                                 )
                         )
+                        .pointerCardHover()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("gigPicker.where.\(mode.rawValue)")
@@ -1127,63 +1159,28 @@ private struct GigWhereSheet: View {
 
 // MARK: - Sheet 8: Effort (A12.8 step-1 module prompt)
 
-/// Small stepper sheet for the optional effort estimate ("~2 hours").
+/// Small sheet for the optional effort estimate: the price step's question.
 private struct GigEffortSheet: View {
     let viewModel: GigComposeViewModel
 
-    @State private var hours: Double = 2
+    @State private var length: GigTaskLength?
 
     var body: some View {
         PickerSheetScaffold(
             testID: "gigPicker.effortSheet",
             title: "Effort",
-            subtitle: "Roughly how long should this take?",
             applyLabel: "Set estimate",
             applyIdentifier: "gigPicker.effortApply",
             onApply: apply,
             onClose: viewModel.dismissPicker
         ) {
-            HStack(spacing: Spacing.s3) {
-                Icon(.timer, size: 18, strokeWidth: 2.2, color: Theme.Color.primaryInk)
-                    .frame(width: 36, height: 36)
-                    .background(Theme.Color.primary50)
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                Text(hoursLabel)
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(Theme.Color.appText)
-                Spacer(minLength: Spacing.s0)
-                Stepper("", value: $hours, in: 0.5...24, step: 0.5)
-                    .labelsHidden()
-                    .accessibilityIdentifier("gigPicker.effortStepper")
-                    .accessibilityLabel("Estimated hours: \(hoursLabel)")
-            }
-            .padding(Spacing.s3)
-            .background(Theme.Color.appSurface)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                    .stroke(Theme.Color.appBorder, lineWidth: 1)
-            )
+            GigLengthPicker(length: $length)
         }
-        .onAppear {
-            if let existing = Double(viewModel.form.estimatedHours), existing > 0 {
-                hours = existing
-            }
-        }
-    }
-
-    private var hoursLabel: String {
-        let rendered = hours.truncatingRemainder(dividingBy: 1) == 0
-            ? String(Int(hours))
-            : String(format: "%.1f", hours)
-        return "~\(rendered) hour\(hours == 1 ? "" : "s")"
+        .onAppear { length = viewModel.form.pricing.length }
     }
 
     private func apply() {
-        let rendered = hours.truncatingRemainder(dividingBy: 1) == 0
-            ? String(Int(hours))
-            : String(format: "%.1f", hours)
-        viewModel.setEstimatedHours(rendered)
+        viewModel.updateForm { $0.pricing.length = length }
         viewModel.dismissPicker()
     }
 }

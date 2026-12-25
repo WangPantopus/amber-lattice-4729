@@ -354,8 +354,9 @@ export async function deleteListing(listingId: string): Promise<{ message: strin
 
 // ============ SAVE / UNSAVE ============
 
-export async function toggleSave(listingId: string): Promise<{ saved: boolean; saveCount: number }> {
-  return post(`/api/listings/${listingId}/save`);
+/** `saved` asks for that state, so a request sent twice changes nothing; without it the server toggles. */
+export async function toggleSave(listingId: string, saved?: boolean): Promise<{ saved: boolean; saveCount: number }> {
+  return post(`/api/listings/${listingId}/save`, typeof saved === 'boolean' ? { saved } : undefined);
 }
 
 export async function getSavedListings(params?: {
@@ -551,14 +552,28 @@ export interface ListingTrade {
   proposer?: ListingCreator;
 }
 
+/** What a saved search for items is narrowed by; only what is set. */
+export interface ItemSearchFilters {
+  category?: string;
+  layer?: string;
+  is_free?: boolean;
+  is_wanted?: boolean;
+  min_price?: number;
+  max_price?: number;
+}
+
 export interface SavedSearch {
   id: string;
   user_id: string;
-  label?: string;
-  query?: string;
-  filters: Record<string, any>;
+  label?: string | null;
+  query?: string | null;
+  filters: ItemSearchFilters;
   notify_new_matches: boolean;
-  last_matched_at?: string;
+  /** The point it was saved around and how far from it to look. */
+  latitude: number | null;
+  longitude: number | null;
+  radius_miles: number | null;
+  last_matched_at?: string | null;
   created_at: string;
 }
 
@@ -613,9 +628,10 @@ export async function cancelTrade(tradeId: string): Promise<{ trade: ListingTrad
 
 // ============ SAVED SEARCHES ============
 
+/** The same words and filters again change that search's distance and alerts (`updated`). */
 export async function createSavedSearch(
-  params: { query?: string; filters: Record<string, any>; label?: string },
-): Promise<{ search: SavedSearch }> {
+  params: { query?: string; filters: ItemSearchFilters; latitude: number; longitude: number; radius_miles: number; notify?: boolean; label?: string },
+): Promise<{ search: SavedSearch; updated: boolean }> {
   return post('/api/marketplace/saved-searches', params);
 }
 

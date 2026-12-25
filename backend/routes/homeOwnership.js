@@ -254,8 +254,11 @@ router.get('/my-ownership-claims', verifyToken, async (req, res) => {
   try {
     if (!requireExpectedSessionScope(req, res)) return;
     const maskedClaims = await listOwnClaims(req.user.id);
+    // VERIFY2: where each owner claim's check stands, only with home_verify_v2 on for them.
+    const owners = await require('../services/ownerCheck').forClaims({ user: req.user, claimIds: maskedClaims.map((claim) => claim.id) });
     res.set('Cache-Control', 'private, no-store');
-    res.json({ claims: maskedClaims, upload_session: getRequestSessionScope(req) });
+    res.json({ claims: owners.size ? maskedClaims.map((claim) => (owners.has(claim.id) ? { ...claim, owner: owners.get(claim.id) } : claim)) : maskedClaims,
+      upload_session: getRequestSessionScope(req) });
   } catch (err) {
     logger.error('Failed to fetch ownership claims', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch claims' });
@@ -360,6 +363,11 @@ router.post('/:id/ownership-claims', verifyToken, ownershipClaimLimiter, validat
     }
 
     if (riskScore > 60) {
+      initialState = 'pending_review';
+    }
+
+    // A landlord's document for a home their renter added: Pantopus reviews it (policy.evaluateRentalFirewall).
+    if (!isResidencyClaim && method === 'doc_upload' && ['rental', 'managed_property'].includes(home.tenure_mode)) {
       initialState = 'pending_review';
     }
 
@@ -525,7 +533,10 @@ router.get('/:id/ownership-claims', verifyToken, async (req, res) => {
 
     // Mask claimant details by default
     const maskedClaims = (claims || []).filter(c => homeClaimRoutingService.isOpenForReview(c)).map(c => ({
-      ...c,
+      // The owner check (VERIFY2) would say who the county lists and that someone objected: never in a household's list.
+      ...Object.fromEntries(Object.entries(c).filter(([key]) => !key.startsWith('owner_check_'))),
+      // Pantopus reviews a claim against the household; who made it, the documents and what Pantopus asked stay private.
+      ...(homeClaimRoutingService.isAgainstHousehold(c) ? { claimant_user_id: null, evidence: [], review_note: null } : {}),
       claimant: {
         masked: true,
         account_age_days: c.claimant?.created_at
@@ -588,8 +599,11 @@ router.get('/:id/ownership-claims/:claimId', verifyToken, async (req, res) => {
   try {
     res.set('Cache-Control', 'private, no-store');
     const result = await homeClaimReviewService.read({ homeId: req.params.id, claimId: req.params.claimId, actorId: req.user.id });
-    const approval = await homeClaimIdentityService.reviewerApprovalOrNull(result.claimId);
-    res.json({ claim: { ...result.claim, evidence: homeClaimIdentityService.withoutIdentityEvidence(result.claim.evidence) }, approval });
+    // Pantopus reviews a claim against the household, so who made it and what approval needs, the name on their ID
+    // included, stay with Pantopus.
+    const against = homeClaimRoutingService.isAgainstHousehold(result.claim);
+    const approval = against ? null : await homeClaimIdentityService.reviewerApprovalOrNull(result.claimId);
+    res.json({ claim: { ...result.claim, ...(against ? { claimant_user_id: null } : {}), evidence: homeClaimIdentityService.withoutIdentityEvidence(result.claim.evidence) }, approval });
   } catch (error) { homeClaimReviewService.sendError(res, error); }
 });
 
@@ -628,7 +642,9 @@ router.get('/:id/ownership-claims/:claimId/identity-check', verifyToken, identit
   try {
     res.set('Cache-Control', 'private, no-store');
     const approval = await homeClaimIdentityService.refresh({ homeId: req.params.id, claimId: req.params.claimId, userId: req.user.id });
-    res.json({ approval });
+    // VERIFY2: where an owner's check stands, only with home_verify_v2 on for them.
+    const owner = await require('../services/ownerCheck').afterIdentity({ claimId: req.params.claimId, user: req.user });
+    res.json(owner ? { approval, owner } : { approval });
   } catch (error) { homeClaimIdentityService.sendError(res, error); }
 });
 
@@ -1742,6 +1758,38 @@ router.post('/:id/removal-votes/:voteId/contest', removalVoteNoStore, verifyToke
 
 
 // ============================================================
+// "THIS PERSON MOVED OUT"
+// ============================================================
+// Someone who proved the address tells Pantopus that a past tenant moved out (services/homeMovedOutService.js). The
+// person is told and can answer; only Pantopus ends the membership.
+
+const homeMovedOut = require('../services/homeMovedOutService');
+const movedOutReportSchema = Joi.object({ target_user_id: Joi.string().uuid().required(),
+  note: Joi.string().trim().max(500).allow('', null) });
+const movedOutAnswerSchema = Joi.object({ note: Joi.string().trim().max(500).allow('', null) });
+
+router.get('/:id/moved-out-reports', removalVoteNoStore, verifyToken, async (req, res) => {
+  try { res.json(await homeMovedOut.list({ homeId: req.params.id, actorId: req.user.id })); }
+  catch (err) { homeMovedOut.sendError(res, err); }
+});
+
+router.post('/:id/moved-out-reports', removalVoteNoStore, verifyToken, ownershipClaimLimiter, validate(movedOutReportSchema), async (req, res) => {
+  try {
+    const report = await homeMovedOut.report({ homeId: req.params.id, actorId: req.user.id,
+      targetId: req.body.target_user_id, note: req.body.note || null });
+    res.status(report.replayed ? 200 : 201).json({ reported: true });
+  } catch (err) { homeMovedOut.sendError(res, err); }
+});
+
+router.post('/:id/moved-out-reports/:reportId/still-here', removalVoteNoStore, verifyToken, validate(movedOutAnswerSchema), async (req, res) => {
+  try {
+    res.json(await homeMovedOut.stillHere({ homeId: req.params.id, actorId: req.user.id, reportId: req.params.reportId,
+      note: req.body.note || null }));
+  } catch (err) { homeMovedOut.sendError(res, err); }
+});
+
+
+// ============================================================
 // DISPUTE CENTER
 // ============================================================
 
@@ -2554,7 +2602,7 @@ const postcardNoStore = (_req, res, next) => { res.set('Cache-Control', 'private
 const postcardRequests = require('../services/homePostcardRequestService');
 const postalRecheckService = require('../services/addressValidation/postalRecheckService');
 // "This wasn't me" (FASTVERIFY): while Pantopus looks into a card this person asked for here and someone at the
-// address reported, no other card goes to that address for them ("their claim is held until the case is resolved").
+// address reported, and after it says the report was right, no other card goes to that address for them.
 // The words are the reported card's own, so nothing says who reported it. No report, no hold: one small read. If the
 // cases can't be read, the card waits (as homeFastCheckService does for the fast checks).
 async function reportedCardHold(homeId, userId) {

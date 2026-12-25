@@ -1284,6 +1284,8 @@ export interface PriceBenchmark {
   /** With a job length: what neighbors paid nearby, or our own starting estimate. */
   source?: 'local' | 'estimate';
   duration_hours?: number;
+  /** With a job length: up to three whole-dollar amounts to show as buttons. */
+  suggested?: number[];
 }
 
 /** The typical price for a job of this kind and length (30 minutes, 1, 2 or 4 hours), or null when there is none. */

@@ -41,8 +41,8 @@ class PlaceArrivalSnapshotTest {
                         id = "saved",
                         userId = "a",
                         label = draft.label,
-                        latitude = draft.latitude,
-                        longitude = draft.longitude,
+                        latitude = requireNotNull(draft.latitude),
+                        longitude = requireNotNull(draft.longitude),
                     ),
             ),
         )

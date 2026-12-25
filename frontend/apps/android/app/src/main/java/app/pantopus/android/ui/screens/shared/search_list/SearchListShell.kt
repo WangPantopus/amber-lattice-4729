@@ -30,8 +30,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -113,8 +115,11 @@ data class EmptyStateContent(
  * @param query Current query — caller-owned state.
  * @param onQueryChange Invoked when the user types into the field.
  * @param results Search results — drives the [SearchListPhase.Results] phase.
- * @param isLoading Whether the caller has a fetch in flight — drives the
- *     [SearchListPhase.Typing] shimmer when the query is non-empty.
+ * @param isLoading Whether the caller has a fetch in flight (or waiting for
+ *     the typing to pause). With nothing on screen yet it draws the
+ *     [SearchListPhase.Typing] shimmer; [results] the caller keeps from the
+ *     letters before stay up, with a small spinner in the field, so the
+ *     list never blinks at a keystroke.
  * @param recentQueries Persisted recent queries — caller-owned (see
  *     [RecentQueriesStore] for a `DataStore`-backed helper).
  * @param onRecentTap Invoked when the user taps a recent-query row.
@@ -171,6 +176,7 @@ fun <Result : Any> SearchListShell(
             query = query,
             onQueryChange = onQueryChange,
             onCancel = onCancel,
+            isSearching = isLoading && phase == SearchListPhase.Results,
         )
         HorizontalDivider(color = PantopusColors.appBorderSubtle, thickness = 1.dp)
         filters()
@@ -213,8 +219,8 @@ enum class SearchListPhase {
  * can lock the state machine without a Compose dependency.
  *
  * - `query` blank → [Recent]
+ * - `hasResults` → [Results], also while the next answer is on its way
  * - `isLoading` → [Typing]
- * - `hasResults` → [Results]
  * - debounced echo caught up → [Empty]
  * - still in flight → [Typing]
  */
@@ -227,8 +233,8 @@ fun resolvePhase(
     val trimmed = query.trim()
     return when {
         trimmed.isEmpty() -> SearchListPhase.Recent
-        isLoading -> SearchListPhase.Typing
         hasResults -> SearchListPhase.Results
+        isLoading -> SearchListPhase.Typing
         debouncedQuery == query -> SearchListPhase.Empty
         else -> SearchListPhase.Typing
     }
@@ -242,6 +248,8 @@ private fun Header(
     query: String,
     onQueryChange: (String) -> Unit,
     onCancel: () -> Unit,
+    /** The rows below are the last answer; the one for these words is on its way. */
+    isSearching: Boolean,
 ) {
     val focusRequester = remember { FocusRequester() }
     // Saved, so coming back from a result doesn't bring the keyboard back by itself.
@@ -305,7 +313,7 @@ private fun Header(
                     textStyle = PantopusTextStyle.body.copy(color = PantopusColors.appText),
                     singleLine = true,
                     cursorBrush = SolidColor(PantopusColors.primary600),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                     // The keyboard's Search key puts the keyboard away: the results are already showing.
                     keyboardActions = KeyboardActions(onSearch = { defaultKeyboardAction(ImeAction.Done) }),
                     modifier =
@@ -323,6 +331,13 @@ private fun Header(
                         }
                         inner()
                     },
+                )
+            }
+            if (isSearching) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp).semantics { contentDescription = "Searching" },
+                    color = PantopusColors.primary600,
+                    strokeWidth = 2.dp,
                 )
             }
             if (query.isNotEmpty()) {
@@ -454,6 +469,29 @@ private fun <Result : Any> ResultsSection(
     ) {
         items(items = results) { result ->
             row(result)
+        }
+    }
+}
+
+/**
+ * Under the last row while there are more: the next page is read as it comes into view ([isLoading] false and nothing
+ * [failed]), and one that couldn't be read is asked for again with a tap. [key] changes with every page.
+ */
+@Composable
+fun SearchListMore(
+    key: Any,
+    isLoading: Boolean,
+    failed: Boolean,
+    onMore: () -> Unit,
+) {
+    LaunchedEffect(key, isLoading, failed) {
+        if (!isLoading && !failed) onMore()
+    }
+    Box(Modifier.fillMaxWidth().padding(Spacing.s3), contentAlignment = Alignment.Center) {
+        if (failed) {
+            TextButton(onClick = onMore) { Text("Couldn't load more. Try again") }
+        } else {
+            CircularProgressIndicator(Modifier.size(24.dp))
         }
     }
 }

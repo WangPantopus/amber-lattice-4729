@@ -66,6 +66,11 @@ public final class UniversalSearchViewModel {
     /// Active tab chip.
     public private(set) var activeTab: UniversalSearchTab = .all
 
+    /// What is on screen answers the words before; the answer to these is on its way.
+    public private(set) var awaitsAnswer = false
+    /// Some sources have answered the words, and others not yet.
+    public private(set) var awaitsMore = false
+
     /// Sources that failed on the last "All" fan-out while others
     /// succeeded. Rendered as inline notices above the results so a
     /// partial outage is visible without hiding what did load.
@@ -80,8 +85,15 @@ public final class UniversalSearchViewModel {
     /// More items under the "Items" tab, after the pages read so far.
     var itemsHaveMore = false
     @ObservationIgnored var itemPageRead = 0
+    /// The "Tasks" tab's next page (`UniversalSearchViewModel+Sources`); nil after the last one.
+    var moreTasks: UniversalSearchTaskPage?
+
     /// The search `items` answered: another one's items, and its "Items" chip, are never shown for this one.
     @ObservationIgnored var itemsQuery: String?
+
+    /// What this person searched for lately, shown on a big screen before anything is typed.
+    var recentSearches: [String]
+    @ObservationIgnored let recents = UniversalSearchRecents()
 
     let api: APIClient
     private var searchTask: Task<Void, Never>?
@@ -90,6 +102,7 @@ public final class UniversalSearchViewModel {
     init(api: APIClient = .shared, initialTab: UniversalSearchTab = .all, words: String = "") {
         self.api = api
         activeTab = initialTab
+        recentSearches = recents.load()
         query = words
     }
 
@@ -131,7 +144,7 @@ public final class UniversalSearchViewModel {
             resetToIdle()
             return
         }
-        state = .loading
+        awaitAnswer()
         let snapshot = trimmedQuery
         let tab = activeTab
         // "All" and "Items" read the items again themselves; the other tabs never do.
@@ -153,7 +166,9 @@ public final class UniversalSearchViewModel {
             resetToIdle()
             return
         }
+        // Another kind of result: the last ones aren't of it.
         state = .loading
+        answerCame()
         let snapshot = trimmedQuery
         dropItems(unlessFor: snapshot)
         searchTask = Task { [weak self] in
@@ -175,12 +190,35 @@ public final class UniversalSearchViewModel {
             resetToIdle()
             return
         }
-        state = .loading
-        await performSearch(query: trimmedQuery, tab: activeTab)
+        awaitAnswer()
+        let text = trimmedQuery, tab = activeTab
+        // As any other search, so the next letter stops it.
+        let search = Task { [weak self] in
+            guard let self else { return }
+            await performSearch(query: text, tab: tab)
+        }
+        searchTask = search
+        await search.value
+    }
+
+    /// The last results stay up until the answer; grey rows only where there is nothing to keep.
+    private func awaitAnswer() {
+        awaitsMore = false
+        if case .loaded = state {
+            awaitsAnswer = true
+        } else {
+            state = .loading
+        }
+    }
+
+    private func answerCame() {
+        awaitsAnswer = false
+        awaitsMore = false
     }
 
     private func resetToIdle() {
         state = .idle
+        answerCame()
         failedSources = []
         beaconsUnavailable = false
         items = UniversalSearchItems()
@@ -215,6 +253,7 @@ public final class UniversalSearchViewModel {
         guard !Task.isCancelled else { return }
         failedSources = []
         beaconsUnavailable = false
+        answerCame()
         switch outcome {
         case let .results(rows):
             state = rows.isEmpty ? .empty : .loaded([UniversalSearchSection(kind: kind, results: rows)])
@@ -226,54 +265,101 @@ public final class UniversalSearchViewModel {
         }
     }
 
+    /// Each source shows as it answers. They have a moment to come together first, so what is on screen isn't pushed
+    /// about; after it a slow one no longer keeps the others back.
     private func performFanOutSearch(query text: String) async {
         let limit = Self.fanOutLimit
-        async let tasksOutcome = fetch(kind: .task, query: text, limit: limit)
-        async let peopleOutcome = fetch(kind: .person, query: text, limit: limit)
-        async let beaconsOutcome = fetch(kind: .beacon, query: text, limit: limit)
-        async let businessesOutcome = fetch(kind: .business, query: text, limit: limit)
-        async let homesOutcome = fetch(kind: .home, query: text, limit: limit)
-        async let itemsFound = fetchItems(query: text)
-
-        let allOutcomes: [(UniversalSearchKind, SourceOutcome)] = await [
-            (.task, tasksOutcome),
-            (.person, peopleOutcome),
-            (.beacon, beaconsOutcome),
-            (.business, businessesOutcome),
-            (.home, homesOutcome)
-        ]
-        let found = await itemsFound
-        guard !Task.isCancelled else { return }
-        items = found
-        itemsQuery = text
         // First-launch scope: sources hidden for the first launch never count.
-        let outcomes = allOutcomes.filter(\.0.isAvailableAtLaunch)
-
-        var sections: [UniversalSearchSection] = []
-        var failed: [UniversalSearchKind] = []
-        var unavailable: [UniversalSearchKind] = []
-        var lastFailureMessage: String?
-
-        for (kind, outcome) in outcomes {
-            switch outcome {
-            case let .results(rows):
-                if !rows.isEmpty {
-                    sections.append(UniversalSearchSection(kind: kind, results: rows))
+        let kinds = UniversalSearchKind.allCases.filter(\.isAvailableAtLaunch)
+        var landed = Landed()
+        await withTaskGroup(of: Answer.self) { group in
+            for kind in kinds {
+                group.addTask { await .source(kind, self.fetch(kind: kind, query: text, limit: limit)) }
+            }
+            group.addTask { await .items(self.fetchItems(query: text)) }
+            group.addTask {
+                try? await Task.sleep(for: .milliseconds(400))
+                return .momentIsOver
+            }
+            for await answer in group {
+                guard !Task.isCancelled else { return }
+                landed.take(answer)
+                if landed.outcomes.count == kinds.count, landed.items != nil {
+                    group.cancelAll()
+                    return
                 }
-            case let .failed(message):
-                failed.append(kind)
-                lastFailureMessage = message
-            case .unavailable:
-                unavailable.append(kind)
+                if landed.isLate { showSoFar(landed, of: kinds, for: text) }
+            }
+        }
+        guard !Task.isCancelled else { return }
+        showAll(landed, of: kinds, for: text)
+    }
+
+    /// One answer of the "All" tab's.
+    private enum Answer {
+        case source(UniversalSearchKind, SourceOutcome)
+        case items(UniversalSearchItems)
+        case momentIsOver
+    }
+
+    /// What has come of them.
+    private struct Landed {
+        var outcomes: [UniversalSearchKind: SourceOutcome] = [:]
+        var items: UniversalSearchItems?
+        var isLate = false
+
+        mutating func take(_ answer: Answer) {
+            switch answer {
+            case let .source(kind, outcome): outcomes[kind] = outcome
+            case let .items(found): items = found
+            case .momentIsOver: isLate = true
             }
         }
 
+        func sections(of kinds: [UniversalSearchKind]) -> [UniversalSearchSection] {
+            kinds.compactMap { kind in
+                guard case let .results(rows)? = outcomes[kind], !rows.isEmpty else { return nil }
+                return UniversalSearchSection(kind: kind, results: rows)
+            }
+        }
+    }
+
+    /// Some sources haven't answered: what the others found, once there is anything.
+    private func showSoFar(_ landed: Landed, of kinds: [UniversalSearchKind], for text: String) {
+        let sections = landed.sections(of: kinds), found = landed.items ?? UniversalSearchItems()
+        guard !(sections.isEmpty && found.isEmpty) else { return }
+        items = found
+        itemsQuery = text
+        failedSources = []
+        awaitsAnswer = false
+        awaitsMore = true
+        state = .loaded(sections)
+    }
+
+    /// Every source answered or failed.
+    private func showAll(_ landed: Landed, of kinds: [UniversalSearchKind], for text: String) {
+        let sections = landed.sections(of: kinds), found = landed.items ?? UniversalSearchItems()
+        var failed: [UniversalSearchKind] = []
+        var unavailable: [UniversalSearchKind] = []
+        var lastFailureMessage: String?
+        for kind in kinds {
+            switch landed.outcomes[kind] {
+            case let .failed(message)?:
+                failed.append(kind)
+                lastFailureMessage = message
+            case .unavailable?: unavailable.append(kind)
+            case .results?, nil: break
+            }
+        }
+        items = found
+        itemsQuery = text
         beaconsUnavailable = unavailable.contains(.beacon)
+        answerCame()
 
         // Every reachable source failed → the screen is genuinely broken.
-        if sections.isEmpty, found.isEmpty, failed.count == outcomes.count - unavailable.count, !failed.isEmpty {
+        if sections.isEmpty, found.isEmpty, failed.count == kinds.count - unavailable.count, !failed.isEmpty {
             failedSources = []
-            state = .error(message: lastFailureMessage ?? "Couldn't search right now.")
+            state = .error(message: lastFailureMessage ?? SearchFailure.words)
             return
         }
 
@@ -302,130 +388,10 @@ public final class UniversalSearchViewModel {
             // is "unavailable", not "broken" — never surface it as an
             // error banner over the sources that did answer.
             if case .notFound = error { return .unavailable }
-            return .failed(message: error.errorDescription ?? "Couldn't search right now.")
+            return .failed(message: error.errorDescription ?? SearchFailure.words)
         } catch {
-            return .failed(message: "Couldn't search right now.")
+            return .failed(message: SearchFailure.words)
         }
-    }
-
-    // MARK: - Per-source projections
-
-    private func fetchTasks(query text: String, limit: Int) async throws -> [UniversalSearchResult] {
-        let response: UniversalSearchGigsResponse = try await api.request(
-            UniversalSearchEndpoints.gigs(query: text, limit: limit)
-        )
-        return response.gigs.map { gig in
-            UniversalSearchResult(
-                id: gig.id,
-                kind: .task,
-                title: gig.title?.nonEmpty ?? "Untitled Task",
-                subtitle: gig.category?.nonEmpty,
-                meta: Self.priceLabel(gig.price),
-                imageURL: gig.posterProfilePictureURL.flatMap(URL.init(string:)),
-                destination: .task(gigId: gig.id)
-            )
-        }
-    }
-
-    private func fetchPeople(query text: String, limit: Int) async throws -> [UniversalSearchResult] {
-        let response: UniversalSearchPeopleResponse = try await api.request(
-            UniversalSearchEndpoints.people(query: text, limit: limit)
-        )
-        return response.users.map { user in
-            // A made-up username (user_…) is never shown as a name or a handle.
-            let name = user.name?.nonEmpty ?? MadeUpUsername.chosen(user.username) ?? "Someone nearby"
-            return UniversalSearchResult(
-                id: user.id,
-                kind: .person,
-                title: name,
-                subtitle: MadeUpUsername.handle(user.username),
-                meta: Self.locality(city: user.city, state: user.state),
-                imageURL: user.profilePicture.flatMap(URL.init(string:)),
-                destination: .person(userId: user.id)
-            )
-        }
-    }
-
-    private func fetchBeacons(query text: String, limit: Int) async throws -> [UniversalSearchResult] {
-        let response: UniversalSearchProfilesResponse = try await api.request(
-            UniversalSearchEndpoints.profiles(query: text, limit: limit)
-        )
-        return response.results
-            // RN `src/app/discover.tsx:151` drops non-Beacon rows.
-            .filter { $0.type == "public_profile" }
-            .map { profile in
-                UniversalSearchResult(
-                    id: profile.id,
-                    kind: .beacon,
-                    title: profile.title?.nonEmpty ?? "Beacon",
-                    subtitle: profile.subtitle?.nonEmpty,
-                    meta: profile.meta?.nonEmpty,
-                    imageURL: profile.imageUrl.flatMap(URL.init(string:)),
-                    destination: .beacon(handle: Self.beaconHandle(for: profile))
-                )
-            }
-    }
-
-    private func fetchHomes(query text: String, limit: Int) async throws -> [UniversalSearchResult] {
-        let response: UniversalSearchHomesResponse = try await api.request(
-            UniversalSearchEndpoints.homes(query: text, limit: limit)
-        )
-        return response.homes.map { home in
-            let ownerAvatar: String? = home.owner?.profilePictureURL
-            return UniversalSearchResult(
-                id: home.id,
-                kind: .home,
-                title: home.name?.nonEmpty ?? home.address?.nonEmpty ?? "Home",
-                subtitle: home.homeType?.nonEmpty,
-                meta: Self.locality(city: home.city, state: home.state),
-                imageURL: ownerAvatar.flatMap(URL.init(string:)),
-                destination: .home(homeId: home.id)
-            )
-        }
-    }
-
-    // MARK: - Helpers
-
-    /// `"City, ST"` — nil when neither half is present.
-    static func locality(city: String?, state: String?) -> String? {
-        [city?.nonEmpty, state?.nonEmpty]
-            .compactMap { $0 }
-            .joined(separator: ", ")
-            .nonEmpty
-    }
-
-    /// `$80` — RN renders `$${Number(price).toFixed(0)}`.
-    static func priceLabel(_ price: Double?) -> String? {
-        guard let price else { return nil }
-        return "$\(Int(price.rounded()))"
-    }
-
-    /// Pull the Beacon handle out of the profile row's `href`, falling
-    /// back to the `@handle` subtitle then the row id. Mirrors RN
-    /// `beaconRouteFromProfile` (`src/app/discover.tsx:44`).
-    static func beaconHandle(for profile: UniversalSearchProfileDTO) -> String {
-        let href = profile.href ?? ""
-        if href.hasPrefix("/@") {
-            let handle = href.dropFirst(2).prefix { $0 != "/" && $0 != "?" && $0 != "#" }
-            if !handle.isEmpty { return String(handle) }
-        }
-        if href.hasPrefix("/persona/") {
-            let handle = href.dropFirst("/persona/".count).prefix { $0 != "/" && $0 != "?" && $0 != "#" }
-            if !handle.isEmpty { return String(handle) }
-        }
-        let fromSubtitle = (profile.subtitle ?? "").hasPrefix("@")
-            ? String((profile.subtitle ?? "").dropFirst())
-            : (profile.subtitle ?? "")
-        if !fromSubtitle.isEmpty { return fromSubtitle }
-        return profile.id
-    }
-}
-
-private extension String {
-    /// `nil` when the string is empty or whitespace-only.
-    var nonEmpty: String? {
-        let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
     }
 }
 
@@ -446,47 +412,19 @@ extension UniversalSearchViewModel {
         itemsQuery = text
         failedSources = []
         beaconsUnavailable = false
+        answerCame()
         state = found.isEmpty ? .empty : .loaded([])
     }
 
-    func showItemsFailed(_ message: String) {
-        state = .error(message: message)
+    /// The next page of the "Tasks" tab.
+    func showMoreTasks(_ rows: [UniversalSearchResult]) {
+        guard activeTab == .tasks, case let .loaded(sections) = state, let shown = sections.first else { return }
+        let known = Set(shown.results.map(\.id))
+        state = .loaded([UniversalSearchSection(kind: .task, results: shown.results + rows.filter { !known.contains($0.id) })])
     }
 
-    func fetchBusinesses(query text: String, limit: Int) async throws -> [UniversalSearchResult] {
-        let here = Self.here
-        let response: UniversalSearchBusinessesResponse = try await api.request(
-            UniversalSearchEndpoints.businesses(
-                query: text,
-                limit: limit,
-                includeListings: BusinessMapFlags.shared.isOn,
-                latitude: here?.latitude,
-                longitude: here?.longitude
-            )
-        )
-        let accounts = response.businesses.map { business in
-            UniversalSearchResult(
-                id: business.id,
-                kind: .business,
-                title: business.name?.nonEmpty ?? business.username?.nonEmpty ?? "Business",
-                subtitle: business.businessType?.nonEmpty,
-                meta: Self.locality(city: business.city, state: business.state),
-                imageURL: business.profilePictureURL.flatMap(URL.init(string:)),
-                destination: .business(businessId: business.id)
-            )
-        }
-        let around = here.map { UserCoordinate(latitude: $0.latitude, longitude: $0.longitude, accuracyMeters: 0) }
-        let catalogRows = (response.listings ?? []).map { listing in
-            UniversalSearchResult(
-                id: "listing:\(listing.id)",
-                kind: .business,
-                title: listing.name,
-                subtitle: listing.category.map(BusinessMapWords.kindLabel),
-                meta: BusinessMapWords.place(of: listing),
-                imageURL: nil,
-                destination: .businessListing(listing, around: around)
-            )
-        }
-        return Array((accounts + catalogRows).prefix(limit))
+    func showItemsFailed(_ message: String) {
+        answerCame()
+        state = .error(message: message)
     }
 }

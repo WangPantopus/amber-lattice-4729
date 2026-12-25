@@ -21,8 +21,8 @@ struct HolidayCardSealStep: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        if WideLayout.isPad {
-            // On an iPad window wide enough the envelope as it will go in one column, and when it arrives beside it in the
+        if WideLayout.mayBeBigScreen {
+            // On a big screen wide enough the envelope as it will go in one column, and when it arrives beside it in the
             // other; one column, in this order, in a narrower window and at the accessibility sizes.
             WideColumns {
                 VStack(alignment: .leading, spacing: Spacing.s0) { envelope }
@@ -82,7 +82,8 @@ struct HolidayCardSealStep: View {
                 design: design.id,
                 count: recipient.entries?.count ?? 1,
                 media: viewModel.mediaSpendsBoughtStamp,
-                mediaCards: recipient.entries.map { viewModel.mediaBoughtCards($0.count) } ?? 0
+                mediaCards: recipient.entries.map { viewModel.mediaBoughtCards($0.count) } ?? 0,
+                free: viewModel.goesFree
             )
             .padding(.top, Spacing.s3)
         }
@@ -200,6 +201,7 @@ struct HolidayCardSealStep: View {
                     .strokeBorder(checked ? MailPaper.wax : MailPaper.cardRowEdge, lineWidth: checked ? 2 : 1)
             )
             .contentShape(Rectangle())
+            .mailPaperHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -259,9 +261,9 @@ struct HolidayCardSealFooter: View {
     }
 
     /// Postage on and too few stamps left for this card (or each card on the list), or no bought stamp for the card's
-    /// photo or greeting.
+    /// photo or greeting. A card by link needs none (`goesFree`).
     private var needsStamps: Bool {
-        guard cards.postageEnabled else { return false }
+        guard cards.postageEnabled, !viewModel.goesFree else { return false }
         if let entries = recipient.entries { return (viewModel.stamps.balance?.available ?? entries.count) < entries.count }
         return viewModel.stamps.isOut || needsBoughtStamp
     }
@@ -291,12 +293,129 @@ struct HolidayCardSentView: View {
     let onDone: () -> Void
     /// "See it in Sent", just after sending.
     var onSeeInSent: (() -> Void)?
+    /// "Send another card" and "Send this card to someone else", in the second column where there are two (the flow puts
+    /// them under the card in one).
+    var sendAnother: HolidayCardSendAnother?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        // In two columns on an iPad window wide enough (the flow's `twoColumns`): the card, large, and who it went to in
+        // one; what to do next in the other. One column in this order everywhere else, as before.
+        WideColumns {
+            HolidayCardSentFace(card: card, cards: cards, title: title, viewModel: viewModel)
+                .placeColumn(.leading, order: 0)
+            VStack(spacing: Spacing.s0) {
+                if card.byLink, card.canTakeBack {
+                    CardTableLinkActions(
+                        cardId: card.id,
+                        link: viewModel.sentLink,
+                        fromName: viewModel.fromName,
+                        thankYou: viewModel.cardThankYou,
+                        shares: viewModel.shares
+                    )
+                    .padding(.top, Spacing.s4)
+                }
+                if let line = HolidayCardWords.takeBackLine(card) {
+                    muted(line).padding(.top, Spacing.s3)
+                }
+                if let error = viewModel.takeBackError {
+                    Text(error)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(MailPaper.warningInk)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, Spacing.s2)
+                }
+                VStack(spacing: 10) {
+                    if card.canTakeBack {
+                        HolidayCardPaperButton(title: "Take it back", isLoading: viewModel.takingBack, fullWidth: true) {
+                            viewModel.confirmsTakeBack = true
+                        }
+                        .accessibilityIdentifier("sendCardTakeBack")
+                    }
+                    HolidayCardWaxButton(title: "Back to your mail", action: onDone)
+                        .accessibilityIdentifier("sendCardBackToMail")
+                    if let onSeeInSent {
+                        Button(action: onSeeInSent) {
+                            HStack(spacing: 6) {
+                                Icon(.send, size: 16, color: HolidayCardDesk.link(scheme))
+                                Text("See it in Sent")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(HolidayCardDesk.link(scheme))
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
+                            .pointerRowHover(cornerRadius: Radii.md)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityIdentifier("sendCardSeeInSent")
+                    }
+                }
+                .padding(.top, Spacing.s4)
+                muted(card.noStamp ? "Cards by link are always free. So are receiving and replying."
+                    : cards.postageEnabled ? "One digital stamp per card. Receiving and replies are free."
+                    : "One card a day. You can send another tomorrow.")
+                    .padding(.top, Spacing.s3)
+                if let sendAnother {
+                    sendAnother.padding(.top, Spacing.s3)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s2)
+        }
+        .confirmationDialog("Take your card back?", isPresented: $viewModel.confirmsTakeBack, titleVisibility: .visible) {
+            Button("Take it back", role: .destructive) { Task { await viewModel.takeBack() } }
+                .accessibilityIdentifier("sendCardTakeBackConfirm")
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(card.noStamp ? "Your link will say you took it back." : card.byLink
+                ? "Your link will say you took it back. \(afterTakeBack)"
+                : card.emailSendAt != nil
+                ? "\(HolidayCardWords.notEmailedYet) \(afterTakeBack)"
+                : card.byEmail
+                ? "The link in their email will say you took it back. \(afterTakeBack)"
+                : "It won’t go out with the morning mail. \(afterTakeBack)")
+        }
+    }
+
+    /// What taking it back gives back: the card's stamp with digital stamps on, else today's card.
+    private var afterTakeBack: String {
+        cards.postageEnabled ? HolidayCardWords.stampComesBack : "You can send a card again today."
+    }
+
+    private func muted(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 13))
+            .foregroundStyle(HolidayCardDesk.muted(scheme))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// "On its way" and "Today's card": the card and who it went to. In two columns, the card large over the words; in one,
+/// a small card beside them, as before.
+private struct HolidayCardSentFace: View {
+    let card: SentHolidayCard
+    let cards: HolidayCardsResponse
+    let title: String
+    let viewModel: HolidayCardFlowViewModel
+    @Environment(\.wideColumnsSplit) private var split
+
+    var body: some View {
         VStack(spacing: Spacing.s0) {
+            if split, let design = card.design {
+                let known = cards.designs.first { $0.id == design }
+                HolidayCardPictureView(design: design, paper: known?.paper, height: known?.height)
+                    .frame(maxWidth: 360)
+                    .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+                    .shadow(color: MailPaper.cardShadow.opacity(0.3), radius: 14, x: 0, y: 12)
+                    .rotationEffect(.degrees(-2))
+                    .padding(.vertical, Spacing.s5)
+            }
             HStack(alignment: .top, spacing: Spacing.s4) {
-                if let design = card.design {
+                if !split, let design = card.design {
                     let known = cards.designs.first { $0.id == design }
                     HolidayCardPictureView(design: design, paper: known?.paper, height: known?.height, thumb: true)
                         .frame(width: 84)
@@ -334,86 +453,7 @@ struct HolidayCardSentView: View {
             .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).strokeBorder(MailPaper.cardRowEdge, lineWidth: 1))
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("sendCardSent")
-            if card.byLink, card.canTakeBack {
-                CardTableLinkActions(
-                    cardId: card.id,
-                    link: viewModel.sentLink,
-                    fromName: viewModel.fromName,
-                    thankYou: viewModel.cardThankYou
-                )
-                .padding(.top, Spacing.s4)
-            }
-            if let line = HolidayCardWords.takeBackLine(card) {
-                muted(line).padding(.top, Spacing.s3)
-            }
-            if let error = viewModel.takeBackError {
-                Text(error)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(MailPaper.warningInk)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, Spacing.s2)
-            }
-            VStack(spacing: 10) {
-                if card.canTakeBack {
-                    HolidayCardPaperButton(title: "Take it back", isLoading: viewModel.takingBack, fullWidth: true) {
-                        viewModel.confirmsTakeBack = true
-                    }
-                    .accessibilityIdentifier("sendCardTakeBack")
-                }
-                HolidayCardWaxButton(title: "Back to your mail", action: onDone)
-                    .accessibilityIdentifier("sendCardBackToMail")
-                if let onSeeInSent {
-                    Button(action: onSeeInSent) {
-                        HStack(spacing: 6) {
-                            Icon(.send, size: 16, color: HolidayCardDesk.link(scheme))
-                            Text("See it in Sent")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(HolidayCardDesk.link(scheme))
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityIdentifier("sendCardSeeInSent")
-                }
-            }
-            .padding(.top, Spacing.s4)
-            muted(cards
-                .postageEnabled ? "One digital stamp per card. Receiving and replies are free." :
-                "One card a day. You can send another tomorrow.").padding(
-                .top,
-                Spacing.s3
-            )
         }
-        .confirmationDialog("Take your card back?", isPresented: $viewModel.confirmsTakeBack, titleVisibility: .visible) {
-            Button("Take it back", role: .destructive) { Task { await viewModel.takeBack() } }
-                .accessibilityIdentifier("sendCardTakeBackConfirm")
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(card.byLink
-                ? "Your link will say you took it back. \(afterTakeBack)"
-                : card.emailSendAt != nil
-                ? "\(HolidayCardWords.notEmailedYet) \(afterTakeBack)"
-                : card.byEmail
-                ? "The link in their email will say you took it back. \(afterTakeBack)"
-                : "It won’t go out with the morning mail. \(afterTakeBack)")
-        }
-    }
-
-    /// What taking it back gives back: the card's stamp with digital stamps on, else today's card.
-    private var afterTakeBack: String {
-        cards.postageEnabled ? HolidayCardWords.stampComesBack : "You can send a card again today."
-    }
-
-    private func muted(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 13))
-            .foregroundStyle(HolidayCardDesk.muted(scheme))
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

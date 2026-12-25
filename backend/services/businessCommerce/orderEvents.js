@@ -17,6 +17,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { pickupNames } = require('./soldAt');
 const shared = require('../businessMoney/shared');
 const views = require('./orderViews');
 
@@ -146,10 +147,13 @@ async function toBuyer(order, { type, title, body, key = null }) {
  * business accepts card orders without a tap, so the notice says it is accepted, not "tap to accept".
  */
 async function placed(order, { autoAccepted = false } = {}) {
-  const [first, business] = await Promise.all([customerFirstName(order), businessOf(order)]);
+  const [first, business, places] = await Promise.all([customerFirstName(order), businessOf(order), pickupNames(order.business_user_id)]);
   const pickup = pickupText(order, business.timezone);
-  const body = pickup ? (autoAccepted ? `Accepted automatically. Pickup ${pickup}.` : `Pickup ${pickup}. Tap to accept`)
+  // Which shop it is for, when the business has several.
+  const at = places.get(order.location_id);
+  const said = pickup ? (autoAccepted ? `Accepted automatically. Pickup ${pickup}.` : `Pickup ${pickup}. Tap to accept`)
     : autoAccepted ? 'Accepted automatically. Start preparing it.' : 'Tap to accept';
+  const body = at ? `${at}. ${said}` : said;
   await Promise.all([
     toQueue(order, 'business:order:new'),
     toTeam(order, { type: 'business_order_new', key: 'order-new', title: `New order ${order.order_number} (${shared.money(order.total_cents)}) from ${first}`,
@@ -281,6 +285,26 @@ async function moved(order, { quiet = false } = {}) {
   }
 }
 
+/** A refund was asked for on it, or that changed (orderHelp.js): both sides' open screens read the order again. Nobody is notified from here. */
+async function helpChanged(order) {
+  const business = await businessOf(order);
+  await toQueue(order);
+  toBuyerSockets(order, business.name);
+}
+
+/** What was refunded of an order's payment changed, or came back from the bank: the same, for those screens. Never throws. */
+async function refundChanged(payment) {
+  try {
+    const orderId = payment?.sold_type === 'catalog_order' && payment.metadata?.order_id;
+    if (!orderId) return;
+    const { data: order, error } = await supabaseAdmin.from('BusinessOrder').select('*').eq('id', orderId).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (order) await helpChanged(order);
+  } catch (err) {
+    logger.warn('businessCommerce.refund_event_skipped', { paymentId: payment?.id, error: err.message });
+  }
+}
+
 /**
  * The order ended without being picked up. `by`: 'business' (declined, or cancelled after accepting), 'buyer' (they
  * cancelled), 'timeout' (nobody accepted in time), 'checkout' (the buyer never finished paying: nobody is told).
@@ -337,4 +361,4 @@ async function giftRefunded(order, { cents, key }) {
   await emailGuest(order, { subject: title, words: `${business.name} refunded ${shared.money(cents)} of your order ${order.order_number}. It is back ${where}.` });
 }
 
-module.exports = { giftRefunded, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms };
+module.exports = { helpChanged, refundChanged, giftRefunded, init, registerSocketHandlers, roomOf, pendingCount, toQueue, placed, reminder, scheduledPrep, accepted, moved, closed, sendSms };

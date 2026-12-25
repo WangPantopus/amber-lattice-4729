@@ -2,17 +2,19 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import { buildListingShareUrl } from '@pantopus/utils';
 import { toast } from '@/components/ui/toast-store';
+import { shareStore } from '@/components/chat/send/share-store';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { changeListingStatus } from '@/lib/listingStatus';
 import { REFRESH_COOLDOWN_DAYS, STATUS_OPTIONS } from './listing-detail.types';
 import type { ListingDetail, ListingQuestion, ListingStatus, User } from '@pantopus/types';
 import type { ListingOffer } from '@pantopus/api';
 import { fetchMe } from '@/lib/me';
+import { savedChanged, savedToast } from '@/components/saved/saved';
 
 export function useListingDetail() {
   const router = useRouter();
@@ -155,8 +157,9 @@ export function useListingDetail() {
   }, [fetchUser, fetchListing, fetchQuestions, fetchExistingOffer, router]);
 
   // ── Actions ────────────────────────────────────────────────
+  const queryClient = useQueryClient();
   const saveMutation = useMutation({
-    mutationFn: () => api.listings.toggleSave(listingId),
+    mutationFn: (saved: boolean) => api.listings.toggleSave(listingId, saved),
     onMutate: () => {
       const wasSaved = listing?.userHasSaved ?? false;
       setListing((prev) => {
@@ -170,8 +173,10 @@ export function useListingDetail() {
       return { wasSaved };
     },
     onSuccess: (data) => {
-      // The endpoint toggles; settle on the state it reports (as the native apps do).
+      // Settle on the state the server reports (as the native apps do).
       if (typeof data?.saved !== 'boolean') return;
+      savedToast(data.saved, (path) => router.push(path), 'items');
+      savedChanged(queryClient);
       setListing((prev) => {
         if (!prev) return prev;
         return {
@@ -184,6 +189,7 @@ export function useListingDetail() {
     onError: (_err, _vars, context) => {
       if (!context) return;
       const { wasSaved } = context;
+      toast.error(wasSaved ? 'Couldn’t take it off Saved. Try again.' : 'Couldn’t save this item. Try again.');
       setListing((prev) => {
         if (!prev) return prev;
         return {
@@ -200,7 +206,7 @@ export function useListingDetail() {
   const handleSave = () => {
     if (!listing || saveInFlight.current) return;
     saveInFlight.current = true;
-    saveMutation.mutate(undefined, {
+    saveMutation.mutate(!listing.userHasSaved, {
       onSettled: () => {
         saveInFlight.current = false;
       },
@@ -244,18 +250,10 @@ export function useListingDetail() {
     sendMessageMutation.mutate(text);
   };
 
-  const handleShare = async () => {
-    const url = buildListingShareUrl(listingId);
-    const title = listing?.title || 'Listing';
+  const handleShare = () => {
     const price = listing?.is_free ? 'Free' : listing?.price != null ? `$${Number(listing.price).toFixed(0)}` : '';
-    const text = `${title}${price ? ` — ${price}` : ''} on Pantopus`;
-
-    if (navigator.share) {
-      try { await navigator.share({ title, text, url }); } catch {}
-    } else {
-      await navigator.clipboard.writeText(url);
-      toast.success('Link copied to clipboard!');
-    }
+    const title = listing?.title || 'Listing';
+    shareStore.open({ kind: 'listing', id: listingId, title, text: `${title}${price ? ` — ${price}` : ''} on Pantopus`, url: buildListingShareUrl(listingId) });
   };
 
   const handleStatusChange = async (status: string) => {

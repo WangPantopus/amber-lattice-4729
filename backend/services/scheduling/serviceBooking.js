@@ -12,6 +12,7 @@ const { money, payoutAccountReady, readByIds } = require('../businessMoney/share
 const { audit } = require('../businessActing');
 const { businessHosts, schedulesSetBy } = require('./availabilityService');
 const { loadBusinessHours } = require('./businessHours');
+const { bookedAt, listedAt } = require('../businessCommerce/soldAt');
 const { MODE_OF_WHERE, whereChoices, whereOf } = require('./bookingPlace');
 const { findPage, ensurePage, uniqueViolation } = require('./bookingPages');
 const { canManageOwner, ownerColumns, schedulingOn } = require('./schedulingShared');
@@ -92,7 +93,7 @@ const cancelChoices = (link) => [...Object.entries(CANCEL_RULES), ...(link && ca
 
 async function readItem(businessId, itemId) {
   const { data, error } = await supabaseAdmin.from('BusinessCatalogItem')
-    .select('id, business_user_id, name, description, kind, status, price_cents, price_max_cents, price_unit, currency, duration_minutes, available_at_location_ids')
+    .select('id, business_user_id, name, description, kind, status, price_cents, price_max_cents, price_unit, currency, duration_minutes, available_at_location_ids, details')
     .eq('id', itemId).eq('business_user_id', businessId).maybeSingle();
   if (error && error.code !== '22P02') throw error;
   if (!data) throw fail(404, 'ITEM_NOT_FOUND', "That service isn't in this business's catalog.");
@@ -109,7 +110,7 @@ async function readLink(itemId) {
 }
 
 /** The first place the catalog says offers the service. */
-const catalogPlace = (item) => (item.available_at_location_ids || [])[0] || null;
+const catalogPlace = (item) => listedAt(item)[0] || null;
 
 const pickedFor = (link) => (link?.assignees || []).filter((a) => a.is_active).sort((a, b) => a.priority - b.priority).map((a) => a.subject_id);
 
@@ -337,6 +338,8 @@ async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
     const { data, error } = await supabaseAdmin.from('EventType').update({ is_active: false, updated_at: new Date().toISOString() })
       .eq('catalog_item_id', item.id).eq('is_active', true).select('id');
     if (error) throw error;
+    // Switched off on purpose while it was hidden: showing it again leaves it off.
+    await keepPaused(item, []);
     if (data.length) void audit({ businessUserId: businessId, actorUserId, action: 'catalog.booking_off', targetType: 'BusinessCatalogItem', targetId: item.id });
     return { note: null };
   }
@@ -418,15 +421,30 @@ function serviceFields(item, { pay, deposit = 0, duration, link }) {
   };
 }
 
+/** Keeps (or forgets) which bookings a hidden service had on, in the item's own details; its page never carries those. */
+async function keepPaused(item, linkIds) {
+  const { booking_paused: before, ...rest } = item.details || {};
+  if (JSON.stringify(before || []) === JSON.stringify(linkIds)) return;
+  const details = linkIds.length ? { ...rest, booking_paused: linkIds } : rest;
+  const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ details }).eq('id', item.id);
+  if (error) throw error;
+}
+
 /**
  * A service was edited: what customers book follows. A draft or archived service, or one made a kind that isn't booked
- * (a product), stops being bookable, and is switched on again by its owner. Throws, so an edit whose price customers
- * wouldn't see is never answered as saved.
+ * (a product), stops being bookable. One only hidden as a draft is booked again when it is shown again: whoever hides a
+ * service for a week and shows it isn't told its booking stayed off. An archived one put back is switched on again by its
+ * owner. Throws, so an edit whose price customers wouldn't see is never answered as saved.
  */
 async function syncServiceBooking(item) {
   const { data: links, error } = await supabaseAdmin.from('EventType')
-    .select('id, owner_type, price_cents, deposit_cents, pay_when, default_duration, durations').eq('catalog_item_id', item.id);
+    .select('id, owner_type, is_active, location_id, price_cents, deposit_cents, pay_when, default_duration, durations').eq('catalog_item_id', item.id);
   if (error) throw error;
+  const shown = isBookedOnline(item);
+  const waiting = Array.isArray(item.details?.booking_paused) ? item.details.booking_paused : [];
+  const hidden = item.status === 'draft' && KINDS.has(item.kind);
+  // Written before anything is switched off: if the rest fails, showing it again still knows what was on.
+  if (hidden) await keepPaused(item, (links || []).filter((link) => link.is_active || waiting.includes(link.id)).map((link) => link.id).sort());
   for (const link of links || []) {
     // A price that is no longer one amount can't be charged when it is booked; one a deposit no longer fits is charged whole.
     const price = oneAmount(item);
@@ -434,11 +452,21 @@ async function syncServiceBooking(item) {
     const deposit = pay === 'deposit' && price - link.deposit_cents >= MIN_CARD_CENTS ? link.deposit_cents : 0;
     const { error: saveError } = await supabaseAdmin.from('EventType').update({
       ...serviceFields(item, { pay, deposit, duration: bookableMinutes(item.duration_minutes) || link.default_duration, link }),
-      ...(isBookedOnline(item) ? {} : { is_active: false }),
+      ...(!shown ? { is_active: false } : waiting.includes(link.id) ? { is_active: true } : {}),
+      location_id: await bookedAt(item, link.location_id),
       updated_at: new Date().toISOString(),
     }).eq('id', link.id);
     if (saveError) throw saveError;
   }
+  if (!hidden && waiting.length) await keepPaused(item, []);
+}
+
+/** The same for many items at once, as after an import, a bulk change or a register's sync: only those that are booked are written. */
+async function syncServiceBookings(items) {
+  if (!items.length) return;
+  const linked = new Set((await readByIds(items.map((item) => item.id), (ids) => supabaseAdmin.from('EventType')
+    .select('catalog_item_id').in('catalog_item_id', ids))).map((link) => link.catalog_item_id));
+  for (const item of items) if (linked.has(item.id)) await syncServiceBooking(item);
 }
 
 // ── What others see ──────────────────────────────────────────
@@ -561,4 +589,4 @@ async function attachOwnerBooking(items) {
   });
 }
 
-module.exports = { readServiceBooking, setServiceBooking, syncServiceBooking, attachBooking, attachOwnerBooking, bookingSummary, bookingSlugs, isBookedOnline };
+module.exports = { readServiceBooking, setServiceBooking, syncServiceBooking, syncServiceBookings, attachBooking, attachOwnerBooking, bookingSummary, bookingSlugs, isBookedOnline };

@@ -28,6 +28,8 @@ struct PlanPlaceMapPick: View {
 
     @State private var camera: MapCameraPosition
     @State private var selection: MapFeature?
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(
         kind: PlanKind,
@@ -62,34 +64,42 @@ struct PlanPlaceMapPick: View {
         .mapStyle(.standard(pointsOfInterest: .including(Self.categories(for: kind))))
         .mapFeatureSelectionDisabled { $0.kind != .pointOfInterest }
         .safeAreaInset(edge: .top, spacing: 0) { header }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            Group {
-                if let selection { card(selection) } else { hint }
-            }
-            .padding(Spacing.s4)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.Color.appSurface)
-            .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
-        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { bottomCard }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planPlaceMapPick")
     }
 
-    private var header: some View {
-        HStack {
-            Color.clear.frame(width: 44, height: 44)
-            Text("Pick a place").planFont(.h4).foregroundStyle(Theme.Color.appText).frame(maxWidth: .infinity)
-            Button(action: onClose) {
-                Icon(.x, size: 20, color: Theme.Color.appText)
-                    .frame(width: 44, height: 44)
-                    .background(Circle().fill(Theme.Color.appSurfaceSunken))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close")
+    /// The picked place, or how to pick one: a bar along the bottom of a phone's screen; on a wide screen a card in the
+    /// map's corner, so the map shows around it.
+    @ViewBuilder private var bottomCard: some View {
+        let words = Group {
+            if let selection { card(selection) } else { hint }
         }
-        .padding(.horizontal, Spacing.s3)
-        .padding(.vertical, Spacing.s1)
-        .background(Theme.Color.appSurface)
+        .padding(Spacing.s4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        if WideLayout.splits(width: width, dynamicTypeSize: typeSize) {
+            words
+                .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+                .shadow(color: .black.opacity(0.12), radius: 10, x: 0, y: 4)
+                .frame(maxWidth: 420)
+                .padding(Spacing.s4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .besideFold()
+        } else {
+            words
+                .readableWidth()
+                .besideFold()
+                .frame(maxWidth: .infinity)
+                .background(Theme.Color.appSurface)
+                .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
+        }
+    }
+
+    private var header: some View {
+        PlanPlaceHeader(title: "Pick a place", onClose: onClose)
+            .background(Theme.Color.appSurface)
     }
 
     private var hint: some View {
@@ -242,6 +252,7 @@ struct PlanPlaceMapPickRow: View {
                 .padding(.vertical, 11)
             }
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

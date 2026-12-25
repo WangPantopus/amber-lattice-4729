@@ -35,7 +35,7 @@ const {
 const stripeService = require('../stripe/stripeService');
 const blockService = require('../services/blockService');
 const { canActAsBusiness, canReplyAsBusiness, onBusinessSide } = require('../services/chatBusinessAccess');
-const { ilikeContains } = require('../utils/escapeIlike');
+const { typedWords, holdingWords } = require('../utils/typedWords');
 const { publicPayment, payeePayment, publicGigFee } = require('../stripe/gigPaymentProof');
 const paidGigAcceptance = require('../services/gigPaymentAcceptance');
 const gigStop = require('../services/gigStopService');
@@ -2110,12 +2110,13 @@ router.get('/autocomplete', async (req, res) => {
     }
 
     // Query distinct titles (open gigs only; titles only, like the public list)
-    const { data: titleRows } = await supabaseAdmin
+    const { data: titleRows, error: titleError } = await holdingWords(supabaseAdmin
       .from('Gig')
       .select('title')
-      .eq('status', 'open')
-      .ilike('title', `%${q}%`)
-      .limit(limit);
+      .eq('status', 'open'), typedWords(q), ['title'])
+      .order('created_at', { ascending: false })
+      .limit(limit * 4);
+    if (titleError) throw new Error(titleError.message);
 
     // Deduplicate titles (case-insensitive)
     const seenTitles = new Set();
@@ -2169,8 +2170,7 @@ router.get('/autocomplete', async (req, res) => {
 
 /**
  * GET /api/gigs/search
- * Search gigs by keyword with relevance scoring.
- * Searches title, description, and category fields.
+ * Tasks that hold every word typed, in the title, description, category or tags; title matches first, then the newest.
  *
  * Query:
  *   q        (required, min 2 chars) — search query
@@ -2200,203 +2200,41 @@ router.get('/search', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Query must be at least 2 characters' });
     }
 
-    // ── Spatial search path: when location is provided, delegate to find_gigs_nearby_v2 ──
     const lat = parseFloat(latitude);
     const lon = parseFloat(longitude);
-    const hasLocation =
-      Number.isFinite(lat) &&
-      Number.isFinite(lon) &&
-      lat >= -90 &&
-      lat <= 90 &&
-      lon >= -180 &&
-      lon <= 180;
+    const hasLocation = Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+    const rawRadius = parseFloat(radiusMiles);
+    const miles = Number.isFinite(rawRadius) ? Math.max(1, Math.min(100, rawRadius)) : 25;
 
-    if (hasLocation) {
-      const rawRadius = parseFloat(radiusMiles);
-      const miles = Number.isFinite(rawRadius) ? Math.max(1, Math.min(100, rawRadius)) : 25;
-      const radiusMeters = Math.round(miles * 1609.34);
-
-      const { data, error } = await supabaseAdmin.rpc('find_gigs_nearby_v2', {
-        user_lat: lat,
-        user_lon: lon,
-        p_radius_meters: radiusMeters,
-        p_category: category || null,
-        p_min_price: null,
-        p_max_price: null,
-        p_search: queryText,
-        p_sort: 'newest',
-        p_limit: safeLimit,
-        p_offset: safeOffset,
-        p_include_remote: true,
-        gig_status: status || 'open',
-      });
-
-      if (error) {
-        logger.error('Gig spatial search error', { error: error.message });
-        return res.status(500).json({ error: 'Failed to search gigs' });
-      }
-
-      const rows = data || [];
-
-      // Enrich with bid counts
-      const gigIds = rows.map((g) => g.id).filter(Boolean);
-      let bidCountsByGigId = {};
-      if (gigIds.length > 0) {
-        const { data: bidRows, error: bidErr } = await supabaseAdmin
-          .from('GigBid')
-          .select('gig_id')
-          .in('gig_id', gigIds);
-
-        if (!bidErr) {
-          for (const r of bidRows || []) {
-            const k = String(r.gig_id);
-            bidCountsByGigId[k] = (bidCountsByGigId[k] || 0) + 1;
-          }
-        }
-      }
-
-      const posterFields = await loadTaskPosterFields(rows);
-      const result = rows.map((g) => ({
-        id: g.id,
-        title: g.title,
-        description: g.description,
-        price: g.price,
-        category: g.category,
-        deadline: g.deadline,
-        estimated_duration: g.estimated_duration,
-        user_id: g.user_id,
-        status: g.status,
-        accepted_by: g.accepted_by,
-        created_at: g.created_at,
-        ...posterFields(g),
-        bidsCount: bidCountsByGigId[String(g.id)] || 0,
-        distance_meters: g.distance_meters,
-        exact_city: g.exact_city,
-        exact_state: g.exact_state,
-        is_urgent: g.is_urgent,
-        tags: g.tags,
-      }));
-
-      return res.json({ gigs: result, total: result.length });
-    }
-
-    // ── Non-spatial search path: existing ilike-based logic ──
-    const normalizedQuery = queryText.toLowerCase();
-    const tokens = normalizedQuery.split(/\s+/).filter(Boolean).slice(0, 6);
-    const primaryToken = tokens[0] || normalizedQuery;
-
-    const fullSearchTerm = ilikeContains(queryText);
-    const broadSearchTerm = ilikeContains(primaryToken);
-    const candidateLimit = Math.min(Math.max((safeOffset + safeLimit) * 8, 80), 400);
-
-    // Build base query
-    let query = supabaseAdmin.from('Gig').select(
-      `
-        id,
-        title,
-        description,
-        price,
-        category,
-        deadline,
-        estimated_duration,
-        user_id,
-        status,
-        accepted_by,
-        created_at,
-        engagement_mode,
-        schedule_type,
-        pay_type,
-        task_archetype,
-        starts_asap,
-        response_window_minutes,
-        pickup_address,
-        dropoff_address,
-        requires_license,
-        scope_description,
-        care_details,
-        logistics_details,
-        remote_details,
-        urgent_details,
-        event_details,
-        User:user_id ( account_type )
-      `
-    );
-
-    // Status filter
-    if (status) query = query.eq('status', status);
-    if (category) query = query.eq('category', category);
-
-    // Search across title, description, category
-    query = query.or(
-      `title.ilike.${fullSearchTerm},description.ilike.${fullSearchTerm},category.ilike.${fullSearchTerm},title.ilike.${broadSearchTerm},description.ilike.${broadSearchTerm},category.ilike.${broadSearchTerm}`
-    );
-
-    query = query.order('created_at', { ascending: false }).range(0, candidateLimit - 1);
-
-    const { data: gigs, error } = await query;
-
+    // Every word typed, title matches first (holds_words). Without a place: tasks anywhere.
+    const { data, error } = await supabaseAdmin.rpc('find_gigs_nearby_v2', {
+      user_lat: hasLocation ? lat : null,
+      user_lon: hasLocation ? lon : null,
+      p_radius_meters: Math.round(miles * 1609.34),
+      p_category: category || null,
+      p_min_price: null,
+      p_max_price: null,
+      p_search: queryText,
+      p_sort: 'relevance',
+      p_limit: safeLimit + 1,
+      p_offset: safeOffset,
+      p_include_remote: true,
+      gig_status: status || 'open',
+    });
     if (error) {
       logger.error('Gig search error', { error: error.message });
       return res.status(500).json({ error: 'Failed to search gigs' });
     }
 
-    const rows = gigs || [];
-    if (rows.length === 0) {
-      return res.json({ gigs: [], total: 0 });
-    }
+    const page = (data || []).slice(0, safeLimit);
+    const hasMore = (data || []).length > safeLimit;
+    const rows = await excludeBlockedPosters(page, req.user.id);
 
-    // Score and rank results first, then count bids only for the final page (chunked <=100).
-    const ranked = rows
-      .map((g) => {
-        const title = String(g.title || '').toLowerCase();
-        const description = String(g.description || '').toLowerCase();
-        const cat = String(g.category || '').toLowerCase();
-        const searchable = [title, description, cat].join(' ');
-
-        let score = 4;
-        if (title === normalizedQuery) {
-          score = 0; // exact title match
-        } else if (title.startsWith(normalizedQuery)) {
-          score = 1; // title starts with query
-        } else if (title.includes(normalizedQuery) || cat.includes(normalizedQuery)) {
-          score = 2; // title or category contains query
-        } else if (tokens.every((token) => searchable.includes(token))) {
-          score = 3; // all tokens found somewhere
-        }
-
-        return {
-          id: g.id,
-          title: g.title,
-          description: g.description,
-          price: g.price,
-          category: g.category,
-          deadline: g.deadline,
-          estimated_duration: g.estimated_duration,
-          user_id: g.user_id,
-          status: g.status,
-          accepted_by: g.accepted_by,
-          created_at: g.created_at,
-          poster_account_type: g.User?.account_type || null,
-          _score: score,
-          _searchable: searchable,
-        };
-      })
-      .filter((g) => tokens.every((token) => g._searchable.includes(token)))
-      .sort((a, b) => {
-        if (a._score !== b._score) return a._score - b._score;
-        return new Date(b.created_at) - new Date(a.created_at);
-      });
-
-    const total = ranked.length;
-    const page = ranked.slice(safeOffset, safeOffset + safeLimit);
-    const pageGigIds = page.map((g) => g.id).filter(Boolean);
+    // Enrich with bid counts
+    const gigIds = rows.map((g) => g.id).filter(Boolean);
     const bidCountsByGigId = {};
-    for (let i = 0; i < pageGigIds.length; i += 100) {
-      const idChunk = pageGigIds.slice(i, i + 100);
-      const { data: bidRows, error: bidErr } = await supabaseAdmin
-        .from('GigBid')
-        .select('gig_id')
-        .in('gig_id', idChunk);
+    if (gigIds.length > 0) {
+      const { data: bidRows, error: bidErr } = await supabaseAdmin.from('GigBid').select('gig_id').in('gig_id', gigIds);
       if (!bidErr) {
         for (const r of bidRows || []) {
           const k = String(r.gig_id);
@@ -2404,14 +2242,31 @@ router.get('/search', verifyToken, async (req, res) => {
         }
       }
     }
-    const posterFields = await loadTaskPosterFields(page);
-    const result = page.map(({ _score, _searchable, ...rest }) => ({
-      ...rest,
-      bidsCount: bidCountsByGigId[String(rest.id)] || 0,
-      ...posterFields(rest),
+
+    const posterFields = await loadTaskPosterFields(rows);
+    const result = rows.map((g) => ({
+      id: g.id,
+      title: g.title,
+      description: g.description,
+      price: g.price,
+      category: g.category,
+      deadline: g.deadline,
+      estimated_duration: g.estimated_duration,
+      user_id: g.user_id,
+      status: g.status,
+      accepted_by: g.accepted_by,
+      created_at: g.created_at,
+      ...posterFields(g),
+      bidsCount: bidCountsByGigId[String(g.id)] || 0,
+      distance_meters: g.distance_meters,
+      exact_city: g.exact_city,
+      exact_state: g.exact_state,
+      is_urgent: g.is_urgent,
+      tags: g.tags,
     }));
 
-    return res.json({ gigs: result, total });
+    // `total`: what there is up to here, one more when there is another page.
+    return res.json({ gigs: result, total: safeOffset + page.length + (hasMore ? 1 : 0), has_more: hasMore });
   } catch (err) {
     logger.error('Gig search error', { error: err.message });
     if (res.headersSent) return;
@@ -2822,8 +2677,7 @@ router.get('/', optionalAuth, async (req, res) => {
     // Search filter (non-spatial path)
     const searchTerm = (search || '').trim();
     if (searchTerm) {
-      const searchPattern = ilikeContains(searchTerm);
-      query = query.or(`title.ilike.${searchPattern},description.ilike.${searchPattern}`);
+      query = holdingWords(query, typedWords(searchTerm), ['title', 'description', 'category']);
     }
 
     // Deadline filter (non-spatial path)
@@ -3087,7 +2941,8 @@ router.get('/saved', verifyToken, async (req, res) => {
     const { data: savedRows, error: savedErr } = await supabaseAdmin
       .from('GigSave')
       .select('gig_id, created_at')
-      .eq('user_id', userId);
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
 
     if (savedErr) {
       if (isMissingTableError(savedErr, 'GigSave')) {
@@ -3172,16 +3027,29 @@ router.get('/saved', verifyToken, async (req, res) => {
     }
 
     const savedOrder = new Map(savedGigIds.map((gigId, index) => [String(gigId), index]));
+    const savedAt = new Map((savedRows || []).map((row) => [String(row.gig_id), row.created_at]));
     const posterFields = await loadTaskPosterFields(gigs);
     const enriched = (gigs || [])
       .map(({ User: poster, ...gig }) => {
+        // What the task's own page keeps to its poster and worker (the pickup and drop-off addresses, who took it), as
+        // serializeGigForViewer does there: saving a task shows no more of it.
+        const partOfIt = gig.user_id === userId || gig.accepted_by === userId;
+        const shown = redactGigTracking(gig, partOfIt, userId);
+        if (!partOfIt) {
+          for (const key of PRIVATE_TASK_FIELDS) delete shown[key];
+          if (shown.accepted_by) {
+            for (const key of ASSIGNED_TASK_FIELDS) delete shown[key];
+            shown.accepted_by = ASSIGNED_WORKER_HIDDEN;
+          }
+        }
         return {
-          ...redactGigTracking(gig, gig.user_id === userId || gig.accepted_by === userId, userId),
+          ...shown,
           ...posterFields(gig),
           poster_account_type: poster?.account_type || null,
           bid_count: bidCountsByGigId[String(gig.id)] || 0,
           bidsCount: bidCountsByGigId[String(gig.id)] || 0,
           viewer_has_saved: true,
+          saved_at: savedAt.get(String(gig.id)) || null,
           first_image: extractFirstImage(gig.attachments),
         };
       })
@@ -3376,7 +3244,8 @@ router.post('/:gigId/save', verifyToken, async (req, res) => {
         user_id: userId,
       });
 
-      if (insertErr) {
+      // 23505: saved by another tap at the same moment.
+      if (insertErr && insertErr.code !== '23505') {
         if (isMissingTableError(insertErr, 'GigSave')) {
           logMissingGigFeatureTableOnce('GigSave', 'save');
           return res.status(503).json({
@@ -4353,19 +4222,9 @@ router.get('/:gigId/bids', verifyToken, async (req, res) => {
 
     if (bidderIds.length > 0) {
       // Extract gig coordinates (prefer exact, fall back to approx)
-      let gigLat = null;
-      let gigLng = null;
-      const gigLocRaw = gig.exact_location || gig.approx_location;
-      if (gigLocRaw) {
-        // Supabase returns geography as GeoJSON: {"type":"Point","coordinates":[lng,lat]}
-        try {
-          const parsed = typeof gigLocRaw === 'string' ? JSON.parse(gigLocRaw) : gigLocRaw;
-          if (parsed && parsed.coordinates) {
-            gigLng = parsed.coordinates[0];
-            gigLat = parsed.coordinates[1];
-          }
-        } catch { /* not valid JSON — skip distance */ }
-      }
+      const gigPoint = parsePostGISPoint(gig.exact_location || gig.approx_location);
+      const gigLat = gigPoint?.latitude ?? null;
+      const gigLng = gigPoint?.longitude ?? null;
 
       // Run distance + category completion queries in parallel
       const hasGigCoords = gigLat != null && gigLng != null;
@@ -4406,17 +4265,14 @@ router.get('/:gigId/bids', verifyToken, async (req, res) => {
           let homeLat = home.map_center_lat;
           let homeLng = home.map_center_lng;
           if ((homeLat == null || homeLng == null) && home.location) {
-            try {
-              const loc = typeof home.location === 'string' ? JSON.parse(home.location) : home.location;
-              if (loc && loc.coordinates) {
-                homeLng = loc.coordinates[0];
-                homeLat = loc.coordinates[1];
-              }
-            } catch { /* skip */ }
+            const point = parsePostGISPoint(home.location);
+            homeLat = point?.latitude;
+            homeLng = point?.longitude;
           }
 
           if (homeLat != null && homeLng != null) {
-            distanceMap[row.user_id] = Math.round(haversineMiles(gigLat, gigLng, homeLat, homeLng) * 10) / 10;
+            // Whole miles, never under one: finer steps over a few tasks would show a poster where the helper lives.
+            distanceMap[row.user_id] = Math.max(1, Math.round(haversineMiles(gigLat, gigLng, homeLat, homeLng)));
           }
         }
       }
@@ -8328,7 +8184,12 @@ router.get('/:gigId/payment', verifyToken, async (req, res) => {
 
     // Don't expose the payer's instrument, provider ids, risk review or fee receipt to the worker
     const workerView = isWorker && !isPoster;
-    res.json({ payment: (workerView ? payeePayment(payment) : publicPayment(payment)) || null, stateInfo });
+    // Whoever paid, and nobody who manages the task for them, reads when their bank sent a refund back. The amounts and the status stay: the apps check them against the refunds.
+    const returnedRefunds = require('../services/returnedRefunds');
+    const returned = isPoster && payment?.refunded_amount > 0 ? (await returnedRefunds.shownFor([payment.id])).get(payment.id) : null;
+    const note = returned ? returnedRefunds.payerReads(payment.refunded_amount, returned).note : null;
+    res.json({ payment: (workerView ? payeePayment(payment) : { ...publicPayment(payment), ...(note ? { refund_note: `${note}.` } : {}) }) || null,
+      stateInfo: note && stateInfo ? { ...stateInfo, description: `${note}.` } : stateInfo });
   } catch (err) {
     logger.error('Get gig payment error', { error: err.message });
     res.status(err.statusCode === 503 ? 503 : 500).json({ error: 'Failed to get payment details' });

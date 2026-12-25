@@ -4,7 +4,8 @@
 //
 //  "Mail & Offers" (Wave E), a frame of the owner dashboard (A10.7) like its Insights: the business's mail
 //  campaigns, newest first, and "Send local mail". A draft opens in the composer again; anything sent opens its
-//  numbers. Only shown while `business_mail_campaigns` is on for the person.
+//  numbers: beside the list on a big screen, in its place elsewhere. Only shown while `business_mail_campaigns` is on
+//  for the person.
 //
 
 import SwiftUI
@@ -14,6 +15,8 @@ struct MailCampaignsView: View {
     @State private var viewModel: MailCampaignsViewModel
     @State private var composer: MailCampaignComposerViewModel?
     @State private var opened: MailCampaignDTO?
+    /// The campaign whose numbers are beside the list, on a big screen.
+    @State private var openedBeside: String?
 
     private let businessName: String
     private let canManage: Bool
@@ -48,7 +51,7 @@ struct MailCampaignsView: View {
                 }
                 .transition(.opacity)
             } else {
-                list
+                page
                     .transition(.opacity)
             }
         }
@@ -61,7 +64,8 @@ struct MailCampaignsView: View {
         )) {
             if let composer {
                 MailCampaignComposerSheet(viewModel: composer) { closeComposer() }
-                    .presentationDetents([.large])
+                    // A long editor: a page-sized sheet on an iPad; phones keep the full-height sheet (the default).
+                    .presentationSizingPageOnIPad()
             }
         }
         .onChange(of: viewModel.isUnavailable) { _, gone in
@@ -69,25 +73,88 @@ struct MailCampaignsView: View {
         }
     }
 
-    private var list: some View {
+    /// The campaigns, with one's numbers beside them on a big screen wide enough for both.
+    private var page: some View {
         VStack(spacing: Spacing.s0) {
             ContentDetailTopBar(title: "Mail & Offers", onBack: onBack, action: nil)
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    sendCard
-                    stateBody
-                }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s3)
-                .padding(.bottom, Spacing.s10)
+            // With no numbers to open yet the list keeps the middle of the page.
+            if WideLayout.mayBeBigScreen, hasRows {
+                ListBesideDetail(
+                    opened: $openedBeside,
+                    onItemChanged: { Task { await viewModel.refresh() } },
+                    list: { beside in list(beside: beside) },
+                    detail: { id in numbers(of: id) },
+                    placeholder: { placeholder }
+                )
+            } else {
+                list(beside: false)
             }
-            // Its own task: the iOS 18 SDK cancels a refresh task on redraw (PR 4536).
-            .refreshable { await Task { await viewModel.refresh() }.value }
         }
         .refreshFailureToast($viewModel.refreshError)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailOffers.screen")
         .task { await viewModel.load() }
+    }
+
+    /// `beside`: a tap opens a campaign's numbers beside the list.
+    private func list(beside: Bool) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                sendCard
+                stateBody(beside: beside)
+            }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s3)
+            .padding(.bottom, Spacing.s10)
+        }
+        // Its own task: the iOS 18 SDK cancels a refresh task on redraw (PR 4536).
+        .refreshable { await Task { await viewModel.refresh() }.value }
+        .listKeys(campaigns, opened: openedBeside) { open($0, beside: beside) }
+        .offersKeys(create: canManage && isVerified ? AppCommandAction(title: "Send Local Mail") { openComposer(draft: nil) } : nil)
+    }
+
+    private func numbers(of id: String) -> some View {
+        MailCampaignDashboardView(
+            businessId: viewModel.businessId,
+            campaignId: id,
+            campaignName: campaigns.first { $0.id == id }?.name ?? "this campaign",
+            canManage: canManage
+        ) {
+            openedBeside = nil
+            Task { await viewModel.refresh() }
+        }
+    }
+
+    /// Beside the campaigns until one is picked: the newest that went out, and the way to its numbers.
+    @ViewBuilder private var placeholder: some View {
+        if case .loaded = viewModel.state {
+            let newest = campaigns.first { $0.deliveredCount > 0 && !opensInComposer($0) }
+            BesideListNote(
+                icon: .mail,
+                line: newest.map { "Your newest mail: \u{201C}\($0.name)\u{201D}" } ?? "Pick a campaign to see its numbers.",
+                counts: newest.map { [BesideListNote.Count(label: "Delivered", value: $0.deliveredCount)] } ?? [],
+                action: newest.map { mail in
+                    BesideListNote.Action(title: "See its numbers", identifier: "mailOffers.besideNewest") {
+                        openedBeside = mail.id
+                    }
+                },
+                identifier: "mailOffers.besidePlaceholder"
+            )
+        }
+    }
+
+    private var campaigns: [MailCampaignDTO] {
+        if case let .loaded(campaigns) = viewModel.state { return campaigns }
+        return []
+    }
+
+    /// There are numbers to open, or the list is still being read; not with drafts alone, which open in the composer.
+    private var hasRows: Bool {
+        switch viewModel.state {
+        case .loading: true
+        case let .loaded(campaigns): campaigns.contains { !opensInComposer($0) }
+        case .empty, .error: false
+        }
     }
 
     // MARK: - Send
@@ -111,6 +178,7 @@ struct MailCampaignsView: View {
                 PrimaryButton(title: "Send local mail", isEnabled: isVerified) {
                     openComposer(draft: nil)
                 }
+                .padBottomActionWidth()
                 .accessibilityIdentifier("mailOffers.send")
                 if !isVerified {
                     MailOffersNoteLine(
@@ -146,7 +214,8 @@ struct MailCampaignsView: View {
 
     // MARK: - States
 
-    @ViewBuilder private var stateBody: some View {
+    @ViewBuilder
+    private func stateBody(beside: Bool) -> some View {
         switch viewModel.state {
         case .loading:
             VStack(spacing: Spacing.s3) {
@@ -178,21 +247,31 @@ struct MailCampaignsView: View {
             .accessibilityIdentifier("mailOffers.error")
         case let .loaded(campaigns):
             ForEach(campaigns) { campaign in
-                MailCampaignCard(campaign: campaign) { open(campaign) }
+                MailCampaignCard(campaign: campaign, isOpen: beside && openedBeside == campaign.id) {
+                    open(campaign, beside: beside)
+                }
+                .listKeyHighlight(campaign.id)
             }
         }
     }
 
+    /// On a big screen the card right over the note has the button.
     private var emptyCTA: EmptyState.CTA? {
-        guard canManage, isVerified else { return nil }
+        guard canManage, isVerified, !WideLayout.isBigScreen else { return nil }
         return EmptyState.CTA(title: "Send local mail") { openComposer(draft: nil) }
     }
 
-    private func open(_ campaign: MailCampaignDTO) {
-        // A draft opens in the composer again; so does one whose payment was started and never finished. The composer
-        // reads the campaign itself and fills every field from it.
-        if campaign.status == "draft" || campaign.status == "funding_pending", canManage {
+    /// A draft opens in the composer again; so does one whose payment was started and never finished. The composer
+    /// reads the campaign itself and fills every field from it.
+    private func opensInComposer(_ campaign: MailCampaignDTO) -> Bool {
+        canManage && (campaign.status == "draft" || campaign.status == "funding_pending")
+    }
+
+    private func open(_ campaign: MailCampaignDTO, beside: Bool) {
+        if opensInComposer(campaign) {
             openComposer(draft: campaign)
+        } else if beside {
+            openedBeside = campaign.id
         } else {
             opened = campaign
         }
@@ -204,6 +283,8 @@ struct MailCampaignsView: View {
 @MainActor
 private struct MailCampaignCard: View {
     let campaign: MailCampaignDTO
+    /// Its numbers are open beside the list.
+    var isOpen = false
     let onOpen: @MainActor () -> Void
 
     var body: some View {
@@ -247,16 +328,17 @@ private struct MailCampaignCard: View {
             .padding(Spacing.s4)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
+                .stroke(isOpen ? Theme.Color.business : Theme.Color.appBorder, lineWidth: isOpen ? 2 : 1)
         )
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(isOpen ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("mailOffers.campaign.\(campaign.id)")
     }
 

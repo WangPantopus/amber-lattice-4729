@@ -8,7 +8,7 @@ const optionalAuth = require('../middleware/optionalAuth');
 const rateLimit = require('express-rate-limit');
 const { clientIpKey } = require('../utils/clientIpKey');
 const { placeLookupKey, placeLookupLimiter, shareCardRenderLimiter } = require('../middleware/rateLimiter');
-const { bucketForCount } = require('../services/place/densityReader');
+const { getDensityBucket } = require('../services/place/densityReader');
 const {
   geocodeToTractCached,
   fetchCensusACS,
@@ -23,6 +23,7 @@ const { GeoCache } = require('../utils/geoCache');
 const placePreviewService = require('../services/placePreviewService');
 const lookupMoney = require('../services/place/lookupMoney');
 const lookupReading = require('../services/ai/lookupReading');
+const { nextAppealDeadline } = require('../data/appealPrograms');
 const homeRecordService = require('../services/homeRecord');
 const homeRecordAerial = require('../services/homeRecord/aerial');
 const { withinBudget } = require('../services/placeIntelligenceService');
@@ -520,6 +521,7 @@ async function geocodeUsAddress(address, { signedOut = false } = {}) {
 //   L1 in-memory (24 h)  → hot path, per instance
 //   L2 PlaceSectionCache (90 d, DB) → shared across instances/restarts,
 //      with the expired row served if FEMA is down (database-first).
+// Null: no flood map covers the point. FEMA that couldn't be asked throws.
 // The typed ADDRESS and its geocode still never touch the database
 // (§4 anti-leak + Mapbox temporary-result terms).
 async function fetchFloodCached(lat, lng) {
@@ -536,7 +538,7 @@ async function fetchFloodCached(lat, lng) {
       sectionId: '_flood_zone_v2',
       ttlMs: 90 * 24 * 60 * 60 * 1000,
       fetch: async () => {
-        const flood = await fetchFloodZone(lat, lng);
+        const flood = await fetchFloodZone(lat, lng, { throwOnFailure: true });
         return flood && flood.flood_zone ? flood : null;
       },
     });
@@ -544,7 +546,7 @@ async function fetchFloodCached(lat, lng) {
     return payload;
   } catch (err) {
     console.warn('[public/place] flood lookup failed:', err.message);
-    return null;
+    throw err;
   }
 }
 
@@ -738,26 +740,6 @@ async function fetchMoneyLeadCached(lat, lng, resolveTract) {
   return lead;
 }
 
-// Read the verified-homes count for the area and return ONLY its bucket.
-// A read, never a write. Any failure degrades to 'none'.
-async function readDensityBucket(geohash) {
-  try {
-    const { data, error } = await supabaseAdmin
-      .from('NeighborhoodPreview')
-      .select('verified_users_count')
-      .eq('geohash', geohash)
-      .maybeSingle();
-    if (error) {
-      console.warn('[public/place] density read error:', error.message);
-      return 'none';
-    }
-    return bucketForCount(data?.verified_users_count ?? 0);
-  } catch (err) {
-    console.warn('[public/place] density read exception:', err.message);
-    return 'none';
-  }
-}
-
 // The free preview for a located US point: the Band-A sections, the aha card
 // and the wall. GET /place builds it for a geocoded address; a saved place
 // builds it for its stored point (routes/savedPlaces.js), because a saved
@@ -799,10 +781,12 @@ async function buildPlacePreview(place) {
   // The area's price index (the money card's curve): one small state file the
   // index service holds in memory, answering null rather than waiting.
   const trendFileP = lookupMoney.trendFile(place.state);
+  // The money card's county, on the same budget as everything else.
+  const tractInTime = withinBudget(resolveTract(), budgetMs).catch(() => null);
   const [floodSettled, areaSettled, bucketSettled, moneySettled, remoteSettled, foundingSettled, trendSettled] = await Promise.allSettled([
     withinBudget(fetchFloodCached(place.lat, place.lng), budgetMs),
     withinBudget(fetchCensusTeaserCached(place.lat, place.lng, resolveTract), budgetMs),
-    readDensityBucket(geohash),
+    getDensityBucket(geohash),
     withinBudget(fetchMoneyLeadCached(place.lat, place.lng, resolveTract), budgetMs),
     // The rest of Band A (today / seismic / wildfire / health / rent /
     // civic), each on its own time budget — a slow provider degrades
@@ -818,11 +802,11 @@ async function buildPlacePreview(place) {
 
   const flood = floodSettled.status === 'fulfilled' ? floodSettled.value : null;
   const area = areaSettled.status === 'fulfilled' ? areaSettled.value : null;
-  const bucket = bucketSettled.status === 'fulfilled' ? bucketSettled.value : 'none';
+  const bucket = bucketSettled.status === 'fulfilled' ? bucketSettled.value.bucket : 'none';
   const money = moneySettled.status === 'fulfilled' ? moneySettled.value : null;
   const remote = remoteSettled.status === 'fulfilled' ? remoteSettled.value : [];
   const foundingOpen = foundingSettled.status === 'fulfilled' ? Boolean(foundingSettled.value) : true;
-  // The flood and Census lookups never reject: a rejection is the budget.
+  // A rejection is a lookup that failed or ran past its budget: retryable, not "not available here".
   const late = [
     ...(floodSettled.status === 'rejected' ? ['flood'] : []),
     ...(areaSettled.status === 'rejected' ? ['census_context'] : []),
@@ -837,7 +821,7 @@ async function buildPlacePreview(place) {
 
   // The money card: area figures already in hand (the Census teaser, the
   // index file), and the county the radon layer names.
-  const tract = await resolveTract();
+  const tract = await tractInTime;
   const radon = allSections.find((env) => env && env.id === 'lead_radon');
   const moneyCard = lookupMoney.buildMoney({
     area,
@@ -1076,7 +1060,9 @@ router.get('/place', optionalAuth, classifyPlaceLookup, placeLookupLimiter, shar
     const preview = await placePreviewWithBallot(place);
     // The reading's ticket (SPEC 5.1a): issued only by a lookup a visitor made, never for a share-card render.
     const ticket = !req.placeLookup.shareCard && lookupReading.enabled() ? lookupReading.issueTicket(place) : null;
-    return res.json(ticket ? { ...preview, reading_ticket: ticket } : preview);
+    // When a county's value has to be questioned by, where the state prints a date (the property tax check offers a reminder).
+    const taxAppeal = nextAppealDeadline(place.state);
+    return res.json({ ...preview, ...(ticket ? { reading_ticket: ticket } : {}), ...(taxAppeal ? { tax_appeal: taxAppeal } : {}) });
   } catch (err) {
     console.error('[public/place] Error:', err.message);
     res.status(500).json({ error: 'Internal server error' });

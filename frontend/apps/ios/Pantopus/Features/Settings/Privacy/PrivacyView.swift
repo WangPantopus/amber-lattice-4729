@@ -42,7 +42,7 @@ public struct PrivacyView: View {
             })
         )
         .accessibilityIdentifier("privacySettings")
-        .defaultScrollAnchor(startsAtDelete ? .bottom : nil)
+        .modifier(OpensAtItsEnd(isOn: startsAtDelete))
         .task {
             neighbors.onToast = { [weak viewModel] toast in viewModel?.toast = toast }
             await neighbors.load()
@@ -62,8 +62,7 @@ public struct PrivacyView: View {
                 onCancel: { viewModel.dismissDeleteSheet() },
                 onConfirm: { await viewModel.confirmDeleteAccount() }
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
             .interactiveDismissDisabled(viewModel.isDeletingAccount)
         }
         .overlay(alignment: .bottom) {
@@ -84,6 +83,22 @@ public struct PrivacyView: View {
             await viewModel.refreshFromSignal()
             await neighbors.load()
         })
+    }
+}
+
+/// The page opens at its last part. Where all of it fits (two columns on an iPad) it stands at the top as always.
+private struct OpensAtItsEnd: ViewModifier {
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        // Phones: as it is.
+        if #available(iOS 18.0, *), WideLayout.mayBeBigScreen {
+            content
+                .defaultScrollAnchor(isOn ? .bottom : nil)
+                .defaultScrollAnchor(isOn && WideLayout.isBigScreen ? .top : nil, for: .alignment)
+        } else {
+            content.defaultScrollAnchor(isOn && !WideLayout.isBigScreen ? .bottom : nil)
+        }
     }
 }
 

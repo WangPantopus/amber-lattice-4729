@@ -116,7 +116,7 @@ final class BeaconProfileViewModelTests: XCTestCase {
         }
         XCTAssertEqual(content.posts.count, 1)
         XCTAssertTrue(content.posts.first?.isLocked ?? false)
-        XCTAssertEqual(content.posts.first?.visibility, .silver)
+        XCTAssertEqual(content.posts.first?.visibility, .bronze)
     }
 
     func testFollowerCountBumpKeepsCompactedValue() async {
@@ -194,7 +194,7 @@ final class BeaconProfileViewModelTests: XCTestCase {
             XCTFail("Expected .loaded, got \(vm.state)")
             return
         }
-        XCTAssertEqual(content.posts.first?.visibility, .silver)
+        XCTAssertEqual(content.posts.first?.visibility, .bronze)
     }
 
     // MARK: - Media projection

@@ -77,6 +77,8 @@ public struct PantopusButton: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .pantopusShadow(kind == .primary ? .primary : .sm)
             .opacity(isEnabled ? 1 : 0.5)
+            // An iPad's pointer. Every kind has an opaque fill, which would hide the highlight's platter behind it.
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled || isLoading)

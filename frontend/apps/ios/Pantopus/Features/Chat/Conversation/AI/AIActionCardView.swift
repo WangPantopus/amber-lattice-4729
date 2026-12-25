@@ -18,6 +18,8 @@ import SwiftUI
 struct ChatAIActionHandlers {
     let run: @MainActor (_ cardId: String, _ itemId: String?, _ actionId: String) -> Void
     let dismiss: @MainActor (_ cardId: String) -> Void
+    /// Puts words back in the assistant's box, not sent; nil for the person's own last question.
+    var changeAsk: @MainActor (_ words: String?) -> Void = { _ in }
 }
 
 private struct ChatAIActionHandlersKey: EnvironmentKey {
@@ -225,6 +227,7 @@ struct AIActionCardView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .buttonStyle(.plain)
                     .frame(minHeight: 32)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("chatAIActionNotNow")
             }
         }
@@ -395,6 +398,7 @@ private struct AIActionDoneRow: View {
                         .frame(minHeight: 32)
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("chatAIActionOpen")
                 }
             }
@@ -474,5 +478,6 @@ struct AILinkButtons: View {
         .frame(minHeight: 34)
         .background(Theme.Color.primary50)
         .clipShape(Capsule())
+        .pointerLift(cornerRadius: Radii.pill)
     }
 }

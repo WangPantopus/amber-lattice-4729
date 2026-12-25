@@ -30,7 +30,7 @@ function _isFresh(entry) {
   return entry && entry.expiresAt > Date.now();
 }
 
-async function getFlag(flagName) {
+async function getFlag(flagName, { orThrow = false } = {}) {
   const cached = _flagCache.get(flagName);
   if (_isFresh(cached)) return cached.value;
 
@@ -44,6 +44,7 @@ async function getFlag(flagName) {
     logger.warn('feature_flag.fetch_error', { flagName, error: error.message });
     // The value read last, while one is still held: null reads as "off" to every caller, so one failed refresh
     // switched a feature off for whoever asked just then.
+    if (!cached && orThrow) throw new Error(`Feature flag read failed: ${error.message}`);
     return cached ? cached.value : null;
   }
 
@@ -97,9 +98,18 @@ async function isFeatureEnabled(flagName, userOrId) {
   if (flag.enabled_globally) return true;
   let user = userOrId;
   if (typeof userOrId === 'string') {
-    user = await _fetchUserMinimal(userOrId);
+    // Only the internal team goes by the person's role; the list of chosen people goes by their id.
+    user = flag.enabled_for_internal_team ? await _fetchUserMinimal(userOrId) : { id: userOrId };
   }
   return _flagAllowsUser(flag, user);
+}
+
+/**
+ * isFeatureEnabled, for a caller that must tell "off" from "couldn't be read" (Needs you says "You're all set" only
+ * when everything answered). Throws when the switch can't be read and no earlier answer is held.
+ */
+async function isFeatureEnabledOrThrow(flagName, user) {
+  return _flagAllowsUser(await getFlag(flagName, { orThrow: true }), user);
 }
 
 async function setFlag(flagName, updates = {}) {
@@ -131,6 +141,7 @@ async function setFlag(flagName, updates = {}) {
 
 module.exports = {
   isFeatureEnabled,
+  isFeatureEnabledOrThrow,
   getFlag,
   setFlag,
   invalidateFlagCache,

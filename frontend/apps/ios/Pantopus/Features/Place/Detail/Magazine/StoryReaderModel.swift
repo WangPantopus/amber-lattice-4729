@@ -51,6 +51,10 @@ final class StoryReaderModel {
     /// The story's post (reactions, replies, Save, Repost); nil for a story without one.
     private(set) var talk: PulsePostDetailViewModel?
     var timelineOpen = true
+    /// The story's map opened wide, and a link of it in Safari's view: kept here, for the reader is drawn anew when the open
+    /// Duo or an iPad turns from beside the page to over it.
+    var expandedMap: AroundYouHeroDTO.Map?
+    var openedLink: MagazineLink?
     /// The source a citation was tapped for: the reader scrolls to its card and the card flashes.
     private(set) var citedSource: Int?
     private(set) var citeCount = 0
@@ -61,6 +65,10 @@ final class StoryReaderModel {
     @ObservationIgnored var onMuteTopic: (@MainActor (String) -> Void)?
     /// Where the reader was scrolled to (the id of the part at its top), kept for a screen made anew by a fold.
     @ObservationIgnored var scrollPlace: String?
+    /// The same for the sources and the replies, which can stand in a scroll of their own beside the story, and whether
+    /// they were read last: folded to one column, the page goes there.
+    @ObservationIgnored var asidePlace: String?
+    @ObservationIgnored var readAsideLast = false
 
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     /// The story as a link's check already read it (`AroundYouStoryProbe`): the first read uses it instead of asking again.
@@ -158,10 +166,12 @@ final class StoryReaderModel {
         }
     }
 
-    /// The reader was let go (another story opened): a read or a wait still out stops.
+    /// The reader was let go (another story opened): a read or a wait still out stops. A half-typed reply waits for the
+    /// story to be opened again.
     func stop() {
         loadTask?.cancel()
         loadTask = nil
+        if let talk { UnsentReplies.shared.closed(talk) }
     }
 
     /// Reads the story, then waits (`wait=1`) up to `maxWaits` times for a brief still being written. `readsFirst` false
@@ -243,7 +253,7 @@ final class StoryReaderModel {
         if let post = story.post {
             store.seed(post, for: PostsEndpoints.detail(id: post.id))
         }
-        let model = PulsePostDetailViewModel(postId: postId, currentUserId: viewerId, client: api)
+        let model = UnsentReplies.shared.page(postId: postId, viewerId: viewerId, client: api)
         talk = model
         Task { await model.load() }
     }

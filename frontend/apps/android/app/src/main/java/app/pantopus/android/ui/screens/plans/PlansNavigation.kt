@@ -47,6 +47,10 @@ object PlansRoutes {
     const val VIA_KEY = "via"
     const val PRIVATE_KEY = "private"
 
+    /** The change screen filled in: a better time, or its list of places (contract 15, section 4.1). */
+    const val STARTS_KEY = "startsAt"
+    const val PLACE_KEY = "place"
+
     /** Opened from a business's page (B6): a join from there tells the server `via: business_page`. */
     const val VIA_BUSINESS_PAGE = "business_page"
 
@@ -63,7 +67,7 @@ object PlansRoutes {
     const val REQUESTS = "plans/{$PLAN_ID_KEY}/requests"
 
     /** Change the time or place (H11). */
-    const val CHANGE = "plans/{$PLAN_ID_KEY}/change"
+    const val CHANGE = "plans/{$PLAN_ID_KEY}/change?$STARTS_KEY={$STARTS_KEY}&$PLACE_KEY={$PLACE_KEY}"
 
     /** Who's coming (Plans for the holidays, A5): the host's answers. */
     const val GUESTS = "plans/{$PLAN_ID_KEY}/guests"
@@ -99,7 +103,11 @@ object PlansRoutes {
 
     fun requests(id: String): String = "plans/${Uri.encode(id)}/requests"
 
-    fun change(id: String): String = "plans/${Uri.encode(id)}/change"
+    fun change(
+        id: String,
+        startsAt: String? = null,
+        place: Boolean = false,
+    ): String = "plans/${Uri.encode(id)}/change?$PLACE_KEY=$place" + startsAt?.let { "&$STARTS_KEY=${Uri.encode(it)}" }.orEmpty()
 
     fun guests(id: String): String = "plans/${Uri.encode(id)}/guests"
 
@@ -138,6 +146,8 @@ data class PlansExternalRoutes(
     val openBusiness: ((businessUserId: String) -> Unit)? = null,
     /** The shipped conversation with a person or a business (business track B5: "Something's wrong with this payment"). */
     val openMessage: ((userId: String, name: String) -> Unit)? = null,
+    /** A table asked for at a café, by its request (`table_requests`). */
+    val openTable: (requestId: String) -> Unit = {},
 )
 
 /** Opens a person's profile from the Plans pages; null leaves people plain. */
@@ -235,6 +245,7 @@ fun NavGraphBuilder.plansRoutes(
                 onOpenBring = { id -> nav.navigate(PlansRoutes.bring(id)) },
                 onOpenCheck = { id -> nav.navigate(PlansRoutes.check(id)) },
                 onOpenChecks = { id -> nav.navigate(PlansRoutes.checks(id)) },
+                onOpenTable = external.openTable,
                 onChange = { id -> nav.navigate(PlansRoutes.change(id)) },
                 onHost = { kind, again -> nav.navigate(PlansRoutes.host(kind = kind, again = again)) },
                 onOpenChat = external.openChat,
@@ -286,7 +297,19 @@ fun NavGraphBuilder.plansRoutes(
     }
     composable(
         route = PlansRoutes.CHANGE,
-        arguments = listOf(navArgument(PlansRoutes.PLAN_ID_KEY) { type = NavType.StringType }),
+        arguments =
+            listOf(
+                navArgument(PlansRoutes.PLAN_ID_KEY) { type = NavType.StringType },
+                navArgument(PlansRoutes.STARTS_KEY) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument(PlansRoutes.PLACE_KEY) {
+                    type = NavType.BoolType
+                    defaultValue = false
+                },
+            ),
     ) {
         PlanChangeScreen(onDone = { nav.popBackStack() })
     }

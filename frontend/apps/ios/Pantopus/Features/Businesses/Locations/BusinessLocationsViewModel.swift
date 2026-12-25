@@ -31,26 +31,42 @@ public final class BusinessLocationsViewModel: ListOfRowsDataSource {
     public var fab: FABAction? {
         guard canAdd else { return nil }
         return FABAction(icon: .plus, accessibilityLabel: "Add a location", variant: .secondaryCreate, tint: .business) { [weak self] in
-            Task { @MainActor in self?.editing = .new }
+            Task { @MainActor in self?.open(.new(UUID())) }
         }
     }
 
     public private(set) var state: ListOfRowsState = .loading
 
-    /// The location whose editor is open.
+    /// A location to open in the editor. The same one stays the same after it is saved and read again; each new one is
+    /// its own, so another can be added while the last one added is still open beside the list.
     enum Target: Identifiable, Hashable {
-        case new
+        case new(UUID)
         case saved(BusinessLocationDTO)
 
         var id: String {
             switch self {
-            case .new: "new"
+            case let .new(id): id.uuidString
             case let .saved(location): location.id
             }
         }
+
+        static func == (lhs: Target, rhs: Target) -> Bool {
+            lhs.id == rhs.id
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(id)
+        }
     }
 
+    /// The location whose editor is open in a sheet.
     var editing: Target?
+    /// Opens a location beside the list instead, while the screen has room for both (a big screen).
+    @ObservationIgnored var opensBeside: (@MainActor (Target) -> Void)?
+    /// What the list shows, for the map beside it.
+    private(set) var locations: [BusinessLocationDTO] = []
+    /// The location made in the editor that added it last, while that one is still open: its row is the one open.
+    private(set) var added: (target: Target.ID, location: String)?
 
     private let businessId: String
     private let api: APIClient
@@ -68,8 +84,26 @@ public final class BusinessLocationsViewModel: ListOfRowsDataSource {
     func editor(for target: Target) -> BusinessLocationEditorViewModel {
         var location: BusinessLocationDTO?
         if case let .saved(row) = target { location = row }
-        return BusinessLocationEditorViewModel(businessId: businessId, location: location, access: access, api: api) { [weak self] in
+        let editor = BusinessLocationEditorViewModel(businessId: businessId, location: location, access: access, api: api) { [weak self] in
             Task { await self?.refresh() }
+        }
+        editor.onAdded = { [weak self] id in self?.added = (target.id, id) }
+        return editor
+    }
+
+    /// The row of an open location; nil for one that isn't added yet.
+    func row(of target: Target) -> String? {
+        switch target {
+        case .new: added?.target == target.id ? added?.location : nil
+        case let .saved(location): location.id
+        }
+    }
+
+    func open(_ target: Target) {
+        if let opensBeside {
+            opensBeside(target)
+        } else {
+            editing = target
         }
     }
 
@@ -102,11 +136,12 @@ public final class BusinessLocationsViewModel: ListOfRowsDataSource {
 
     private var addOne: @Sendable () -> Void {
         { [weak self] in
-            Task { @MainActor in self?.editing = .new }
+            Task { @MainActor in self?.open(.new(UUID())) }
         }
     }
 
     private func rebuild(locations: [BusinessLocationDTO]) {
+        self.locations = locations
         guard !locations.isEmpty else {
             state = .empty(.init(
                 icon: .mapPin,
@@ -136,7 +171,7 @@ public final class BusinessLocationsViewModel: ListOfRowsDataSource {
                 trailing: isPrimary
                     ? .statusChip(text: "Primary", variant: .business)
                     : .chevron
-            ) { [weak self] in Task { @MainActor in self?.editing = .saved(location) } }
+            ) { [weak self] in Task { @MainActor in self?.open(.saved(location)) } }
         }
         state = .loaded(
             sections: [RowSection(id: "locations", header: "Locations · \(locations.count)", rows: rows, style: .inset)],
@@ -144,7 +179,7 @@ public final class BusinessLocationsViewModel: ListOfRowsDataSource {
         )
     }
 
-    private static func displayTitle(for location: BusinessLocationDTO) -> String {
+    static func displayTitle(for location: BusinessLocationDTO) -> String {
         if let label = location.label?.trimmedNonEmpty { return label }
         if let city = location.city?.trimmedNonEmpty { return city }
         if let address = location.address?.trimmedNonEmpty { return address }
@@ -153,6 +188,8 @@ public final class BusinessLocationsViewModel: ListOfRowsDataSource {
 
     private static func subtitle(for location: BusinessLocationDTO) -> String? {
         var parts: [String] = []
+        // One added while creating the business has no pin until its owner says what it is (it may be a home).
+        if location.location == nil, location.locationType != "mailing_only" { parts.append("Not on the map yet, tap to finish") }
         if let street = location.streetLine { parts.append(street) }
         let locality = [location.city, location.state]
             .compactMap { $0?.trimmedNonEmpty }

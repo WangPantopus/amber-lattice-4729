@@ -13,6 +13,12 @@ extension ChatLocalStore {
         }
     }
 
+    /// Whether a draft has gone out as a message. Its id is the message's then, and no other message may take it: the
+    /// server answers a second one with the first.
+    func isDraftSent(_ id: String) -> Bool {
+        lock.withLock { consumedDraftIds.contains(id) }
+    }
+
     func saveDraft(
         _ draft: ChatComposerDraft, attachments: [ChatQueuedAttachment], reservation: UUID, scope: String, version: Int
     ) async throws {
@@ -55,31 +61,24 @@ extension ChatLocalStore {
             guard let draft = drafts.filter({ $0.threadKey == thread }).max(by: { $0.updatedAt < $1.updatedAt }) else { return nil }
             let folder = self.draftURL(draft.id)
             let attachments = try draft.attachments.map { saved -> ChatQueuedAttachment in
-                var bytes = Data()
-                try Self.openChunks(
-                    from: folder.appendingPathComponent(saved.file),
-                    size: saved.size,
-                    key: key,
-                    context: "\(scope)|\(draft.id)|\(saved.file)"
-                ) { bytes.append($0) }
-                var video: Data?
-                if let size = saved.liveVideoSize {
-                    var restored = Data()
+                func restored(_ file: String, _ size: Int) throws -> Data {
+                    var bytes = Data(capacity: size)
                     try Self.openChunks(
-                        from: folder.appendingPathComponent(saved.liveVideoFile),
-                        size: size,
-                        key: key,
-                        context: "\(scope)|\(draft.id)|\(saved.liveVideoFile)"
-                    ) { restored.append($0) }
-                    video = restored
+                        from: folder.appendingPathComponent(file), size: size, key: key, context: "\(scope)|\(draft.id)|\(file)"
+                    ) { bytes.append($0) }
+                    return bytes
                 }
+                let bytes = try restored(saved.file, saved.size)
+                let video = try saved.liveVideoSize.map { try restored(saved.liveVideoFile, $0) }
+                let poster = try saved.posterSize.map { try restored(saved.posterFile, $0) }
                 return ChatQueuedAttachment(
                     id: saved.id,
                     kind: saved.isImage ? .image : .document,
                     filename: saved.filename,
                     mimeType: saved.mimeType,
                     data: bytes,
-                    liveVideo: video
+                    liveVideo: video,
+                    poster: poster
                 )
             }
             try self.lock.withLock { try self.requireSession(version) }
@@ -189,7 +188,7 @@ extension ChatLocalStore {
             authenticating: Data("\(scope)|draft|\(folder.lastPathComponent)".utf8)
         )
         guard let combined = encrypted.combined else { throw ChatLocalStorageError.unavailable }
-        try combined.write(to: folder.appendingPathComponent("draft.sealed"), options: [.atomic, .completeFileProtection])
+        try combined.write(to: folder.appendingPathComponent("draft.sealed"), options: [.atomic, Self.queueProtection])
         for old in superseded {
             try? FileManager.default.removeItem(at: old)
         }
@@ -209,17 +208,8 @@ extension ChatLocalStore {
         guard outboxBytes() + cost < Self.outboxLimit else { throw ChatLocalStorageError.quota }
         try Self.createProtectedDirectory(folder)
         for attachment in added {
-            guard let bytes = attachment.data else { continue }
-            let saved = ChatOutboxAttachment(attachment)
-            try writeDraftChunk(bytes, name: saved.file, folder: folder, context: "\(scope)|\(draft.id)|\(saved.file)", key: key)
-            if let video = attachment.liveVideo {
-                try writeDraftChunk(
-                    video,
-                    name: saved.liveVideoFile,
-                    folder: folder,
-                    context: "\(scope)|\(draft.id)|\(saved.liveVideoFile)",
-                    key: key
-                )
+            for part in ChatOutboxAttachment(attachment).parts(of: attachment) {
+                try writeDraftChunk(part.bytes, name: part.file, folder: folder, context: "\(scope)|\(draft.id)|\(part.file)", key: key)
             }
         }
     }
@@ -231,10 +221,9 @@ extension ChatLocalStore {
         let added = attachments.filter { !existing.contains(ChatOutboxAttachment($0)) }
         var chunkBytes = 0
         for attachment in added {
-            let payloads: [Data?] = [attachment.data, attachment.liveVideo]
-            for case let bytes? in payloads {
-                let chunkCount = (bytes.count + Self.chunkSize - 1) / Self.chunkSize
-                chunkBytes += bytes.count + chunkCount * 32
+            for part in ChatOutboxAttachment(attachment).parts(of: attachment) {
+                let chunkCount = (part.bytes.count + Self.chunkSize - 1) / Self.chunkSize
+                chunkBytes += part.bytes.count + chunkCount * 32
             }
         }
         // AES nonce/tag and every per-chunk length prefix count against quota.
@@ -259,7 +248,7 @@ extension ChatLocalStore {
     }
 
     private func trimDraftAttachments(_ draft: ChatComposerDraft, folder: URL) {
-        let keep = Set(draft.attachments.flatMap { [$0.file, $0.liveVideoFile] } + ["draft.sealed", "message.sealed"])
+        let keep = Set(draft.attachments.flatMap { [$0.file, $0.liveVideoFile, $0.posterFile] } + ["draft.sealed", "message.sealed"])
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         for file in files where !keep.contains(file.lastPathComponent) {
             try? FileManager.default.removeItem(at: file)

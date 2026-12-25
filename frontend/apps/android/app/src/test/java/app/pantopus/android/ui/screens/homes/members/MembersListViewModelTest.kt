@@ -14,6 +14,7 @@ import app.pantopus.android.data.api.models.homes.HouseholdAccessRequestDto
 import app.pantopus.android.data.api.models.homes.HouseholdAccessRequesterDto
 import app.pantopus.android.data.api.models.homes.HouseholdAccessRequestsResponse
 import app.pantopus.android.data.api.models.homes.InvitationDto
+import app.pantopus.android.data.api.models.homes.MovedOutReportsDto
 import app.pantopus.android.data.api.models.homes.OccupantDto
 import app.pantopus.android.data.api.models.homes.OccupantsResponse
 import app.pantopus.android.data.api.models.homes.PendingInviteDto
@@ -90,6 +91,7 @@ class MembersListViewModelTest {
         stubRequests()
         stubAuditLog()
         coEvery { sender.list("home_1") } coAnswers { senderRows }
+        coEvery { adminRepo.movedOutReports(any()) } returns NetworkResult.Success(MovedOutReportsDto())
         // The screens' store hands back what the endpoints answered (Instant Screens).
         coEvery { adminRepo.myAccessStored(any(), any()) } coAnswers { adminRepo.myAccess(firstArg()).stored() }
         coEvery { repo.listOccupantsStored(any(), any()) } coAnswers { repo.listOccupants(firstArg()).stored() }

@@ -11,6 +11,10 @@ export interface ConfirmOptions {
   confirmLabel?: string;
   cancelLabel?: string;
   variant?: ConfirmVariant;
+  /** Something is given up, also without a red button: it opens on the safe one. A destructive question always does. */
+  givesUp?: boolean;
+  /** The no was pressed itself; not called when the question is only closed. */
+  onNo?: () => void;
 }
 
 export interface ConfirmState {

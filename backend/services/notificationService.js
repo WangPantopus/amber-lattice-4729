@@ -243,14 +243,18 @@ const HOME_TYPES = new Set([
   'member_moved_out', 'access_challenged', 'member_challenged', 'residency_probation_started', 'residency_probation_household',
   'home_access_request', 'home_access_request_rejected', 'home_member_removed',
   'home_removal_vote_opened', 'home_removal_vote_about_you', 'home_removal_vote_ended',
+  // Someone who proved the address said a past tenant moved out; Pantopus decides (services/homeMovedOutService.js).
+  'home_moved_out_report', 'home_moved_out_decided',
+  // An owner confirmed by ID and the county record, and the question after a recorded sale (VERIFY2; home_verify_v2 only).
+  'home_owner_waiting', 'home_owner_check_person', 'home_sale_question',
   // Tasks
-  'task_assigned', 'task_completed',
+  'task_assigned', 'task_completed', 'task_repeat_stopped',
   'bill_reminder', 'home_update',
   // Ownership / residency
   'residency_claim', 'residency_approved', 'residency_rejected',
   'ownership_verification_needed', 'ownership_claim_approved',
   'ownership_claim_rejected', 'ownership_claim_needs_more_info',
-  'new_ownership_claim', 'ownership_dispute',
+  'new_ownership_claim', 'ownership_dispute', 'ownership_ended',
   'challenge_window_opened', 'challenge_window_passed', 'claim_window_expiring', 'ownership_transfer_received',
   'tenant_request',
   // A proof beats a claim (home claims PR 3): someone proved the address, someone should confirm a claim, confirmed.

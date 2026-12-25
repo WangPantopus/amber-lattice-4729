@@ -32,13 +32,15 @@ struct PlaceMoneyDetailContent: View {
         return "Verify your address to watch the market against the month your loan was recorded — only the proven resident can watch a home."
     }
 
-    /// Rate watch, deed alerts and the property-tax check.
-    private var ownerTools: some View {
+    /// Rate watch and deed alerts: the owner's.
+    private var rateWatchSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             PlaceDetailSectionLabel(text: "Rate watch")
-            if intel.tier == .t4 {
-                RateWatchSection(vm: rateWatch, onMailCode: vm.mailCodeAction)
-                    .task { await rateWatch.load() }
+            if intel.tier == .t4, let proof = vm.neededProof {
+                PlaceNeededProofCard(icon: .trendingDown, title: "Rate watch", proof: proof)
+            } else if intel.tier == .t4 {
+                RateWatchSection(vm: rateWatch)
+                    .task(id: vm.refreshes) { await rateWatch.load() }
             } else {
                 PlaceLockedCard(
                     icon: .trendingDown,
@@ -54,7 +56,13 @@ struct PlaceMoneyDetailContent: View {
                 title: "Deed & lien alerts",
                 subtitle: "Know within days if anyone records against your home"
             )
+            .padding(.top, Spacing.s3)
+        }
+    }
 
+    /// The property-tax check: the owner's.
+    private var propertyTaxSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
             PlaceDetailSectionLabel(text: "Property tax")
             if let card = intel.propertyTaxCheck {
                 PlaceMoneyCheckCard(card: card)
@@ -87,49 +95,59 @@ struct PlaceMoneyDetailContent: View {
         }
     }
 
+    /// One column on a phone; on a big screen the money sections side by side (`PlaceColumns(balanced:)`).
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        PlaceColumns(balanced: true) {
             if let bill = vm.section(.billBenchmark, in: intel) {
-                PlaceDetailSectionLabel(text: "Bill benchmark")
-                if let data = bill.billBenchmark, bill.status == .ready || bill.status == .stale {
-                    BillBenchmarkCard(data: data)
-                } else {
-                    vm.fallbackCard(bill)
+                VStack(alignment: .leading, spacing: 0) {
+                    PlaceDetailSectionLabel(text: "Bill benchmark")
+                    if let data = bill.billBenchmark, bill.status == .ready || bill.status == .stale {
+                        BillBenchmarkCard(data: data)
+                    } else {
+                        vm.fallbackCard(bill)
+                    }
+                    if bill.access != .locked {
+                        PlaceSourceNote(name: "Your utility · peer comparison", asOf: nil)
+                    }
                 }
-                if bill.access != .locked {
-                    PlaceSourceNote(name: "Your utility · peer comparison", asOf: nil)
-                }
+                .placeColumn(.leading, order: 0)
             }
 
             if let incentives = vm.section(.incentives, in: intel) {
-                PlaceDetailSectionLabel(text: "Incentives")
-                if let data = incentives.incentives, !data.programs.isEmpty {
-                    VStack(spacing: 8) {
-                        ForEach(data.programs) { p in IncentiveRow(program: p) }
+                VStack(alignment: .leading, spacing: 0) {
+                    PlaceDetailSectionLabel(text: "Incentives")
+                    if let data = incentives.incentives, !data.programs.isEmpty {
+                        VStack(spacing: 8) {
+                            ForEach(data.programs) { p in IncentiveRow(program: p) }
+                        }
+                        Text("Eligibility is an estimate — verify with each provider.")
+                            .pantopusTextStyle(.caption)
+                            .foregroundStyle(Theme.Color.appTextMuted)
+                            .padding(.top, 8)
+                    } else {
+                        vm.fallbackCard(incentives)
                     }
-                    Text("Eligibility is an estimate — verify with each provider.")
-                        .pantopusTextStyle(.caption)
-                        .foregroundStyle(Theme.Color.appTextMuted)
-                        .padding(.top, 8)
-                } else {
-                    vm.fallbackCard(incentives)
+                    PlaceSourceNote(name: "DSIRE database", asOf: nil)
                 }
-                PlaceSourceNote(name: "DSIRE database", asOf: nil)
+                .placeColumn(.leading, order: 1)
             }
 
             if let rent = vm.section(.rentBand, in: intel) {
-                PlaceDetailSectionLabel(text: "Rent band")
-                if let data = rent.rentBand, rent.status == .ready || rent.status == .stale {
-                    RentBandCard(data: data)
-                } else {
-                    vm.fallbackCard(rent)
+                VStack(alignment: .leading, spacing: 0) {
+                    PlaceDetailSectionLabel(text: "Rent band")
+                    if let data = rent.rentBand, rent.status == .ready || rent.status == .stale {
+                        RentBandCard(data: data)
+                    } else {
+                        vm.fallbackCard(rent)
+                    }
+                    // The server owns this label (the serializer's section
+                    // meta emits it); a client-side copy is a second source of
+                    // truth that drifts the moment the provider line changes.
+                    if let source = rent.source {
+                        PlaceSourceNote(name: source, asOf: nil)
+                    }
                 }
-                // The server owns this label (the serializer's section
-                // meta emits it); a client-side copy is a second source of
-                // truth that drifts the moment the provider line changes.
-                if let source = rent.source {
-                    PlaceSourceNote(name: source, asOf: nil)
-                }
+                .placeColumn(.leading, order: 2)
             }
 
             // Deliberately sits right under the HUD band, because the
@@ -137,44 +155,56 @@ struct PlaceMoneyDetailContent: View {
             // government estimate, this one is what verified neighbors
             // on this block actually pay.
             if let realRentSection = vm.section(.realRent, in: intel) {
-                PlaceDetailSectionLabel(text: "Real rent on your block")
-                PlaceRealRentSection(env: realRentSection, detail: vm, vm: realRent)
-                    .task {
-                        if realRentSection.access != .locked { await realRent.load() }
-                    }
-                PlaceSourceNote(
-                    name: realRentSection.source ?? "Pantopus · verified residents on your block",
-                    asOf: nil
-                )
+                VStack(alignment: .leading, spacing: 0) {
+                    PlaceDetailSectionLabel(text: "Real rent on your block")
+                    PlaceRealRentSection(env: realRentSection, detail: vm, vm: realRent)
+                        .task(id: vm.refreshes) {
+                            if realRentSection.access != .locked { await realRent.load() }
+                        }
+                    PlaceSourceNote(
+                        name: realRentSection.source ?? "Pantopus · verified residents on your block",
+                        asOf: nil
+                    )
+                }
+                .placeColumn(.leading, order: 3)
             }
 
             if let exemption = vm.section(.exemptionCheck, in: intel) {
-                PlaceDetailSectionLabel(text: "Property-tax exemption")
-                // A partial section is the not_checked card: the state's program
-                // without a parcel reading.
-                let notChecked = exemption.status == .partial && exemption.exemptionCheck?.filingStatus == .notChecked
-                if let data = exemption.exemptionCheck, exemption.status == .ready || exemption.status == .stale || notChecked {
-                    ExemptionCheckCard(data: data, reason: notChecked ? exemption.unavailableReason : nil)
-                } else {
-                    vm.fallbackCard(exemption)
+                VStack(alignment: .leading, spacing: 0) {
+                    PlaceDetailSectionLabel(text: "Property-tax exemption")
+                    // A partial section is the not_checked card: the state's program
+                    // without a parcel reading.
+                    let notChecked = exemption.status == .partial && exemption.exemptionCheck?.filingStatus == .notChecked
+                    if let data = exemption.exemptionCheck, exemption.status == .ready || exemption.status == .stale || notChecked {
+                        ExemptionCheckCard(data: data, reason: notChecked ? exemption.unavailableReason : nil)
+                    } else {
+                        vm.fallbackCard(exemption)
+                    }
+                    // not_checked links its state's page inside the card instead.
+                    if exemption.access != .locked, !notChecked {
+                        PlaceSourceNote(name: exemption.provenance?.label ?? exemption.source ?? "County records", asOf: nil)
+                    }
                 }
-                // not_checked links its state's page inside the card instead.
-                if exemption.access != .locked, !notChecked {
-                    PlaceSourceNote(name: exemption.provenance?.label ?? exemption.source ?? "County records", asOf: nil)
-                }
+                .placeColumn(.leading, order: 4)
             }
 
             // Rate watch, deed alerts and the property-tax check are the owner's, like the exemption check.
             if intel.ownerTools {
-                ownerTools
+                rateWatchSection
+                    .placeColumn(.leading, order: 5)
+                propertyTaxSection
+                    .placeColumn(.leading, order: 6)
             }
 
             ForEach(intel.otherMoneyCards) { card in
-                PlaceDetailSectionLabel(text: card.title)
-                PlaceMoneyCheckCard(card: card)
-                if let source = card.source {
-                    PlaceSourceNote(name: source, asOf: nil)
+                VStack(alignment: .leading, spacing: 0) {
+                    PlaceDetailSectionLabel(text: card.title)
+                    PlaceMoneyCheckCard(card: card)
+                    if let source = card.source {
+                        PlaceSourceNote(name: source, asOf: nil)
+                    }
                 }
+                .placeColumn(.leading, order: 7 + (intel.otherMoneyCards.firstIndex { $0.id == card.id } ?? 0))
             }
         }
     }
@@ -302,6 +332,7 @@ private struct ExemptionCheckCard: View {
                                 Icon(.externalLink, size: 12, strokeWidth: 2, color: Theme.Color.primaryInk)
                             }
                             .foregroundStyle(Theme.Color.primaryInk)
+                            .pointerHighlight(outset: Spacing.s2)
                         }
                         .padding(.top, 2)
                         .accessibilityIdentifier("place.money.exemption.stateProgramLink")

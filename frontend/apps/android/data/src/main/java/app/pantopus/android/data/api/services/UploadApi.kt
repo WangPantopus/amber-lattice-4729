@@ -40,6 +40,8 @@ interface UploadApi {
         @Path("roomId") roomId: String,
         @Part files: @JvmSuppressWildcards List<MultipartBody.Part>,
         @Part("client_request_id") clientRequestId: RequestBody? = null,
+        // Which file is a video's still (`UploadRepository.uploadChatMedia`).
+        @Part("media") media: RequestBody? = null,
     ): ChatMediaUploadResponse
 
     /** Upload images for AI assistant chat. */

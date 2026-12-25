@@ -13,6 +13,7 @@ const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
 const { ilikeContains } = require('../utils/escapeIlike');
+const { businessesByText } = require('../services/businessDiscovery/textSearch');
 const { computeAddressHash, expandAbbreviations } = require('../utils/normalizeAddress');
 const homeAuthorityService = require('../services/homeAuthorityService');
 const homeListService = require('../services/homeListService');
@@ -1823,25 +1824,35 @@ router.get('/discover', verifyToken, async (req, res) => {
     const fullSearchTerm = ilikeContains(queryText);
     const broadSearchTerm = ilikeContains(primaryToken);
     const candidateLimit = Math.min(Math.max((safeOffset + safeLimit) * 8, 80), 400);
+    const fields = 'id, name, address, city, state, zipcode, home_type, visibility, owner_id, privacy_mask_level';
 
-    const { data: homes, error } = await supabaseAdmin
-      .from('Home')
-      .select('id, name, address, city, state, zipcode, home_type, visibility, owner_id, privacy_mask_level')
-      .eq('visibility', 'public_preview')
-      .eq('home_status', 'active')
-      .in('privacy_mask_level', ['normal'])
-      .or(
-        `name.ilike.${fullSearchTerm},address.ilike.${fullSearchTerm},city.ilike.${fullSearchTerm},state.ilike.${fullSearchTerm},zipcode.ilike.${fullSearchTerm},name.ilike.${broadSearchTerm},address.ilike.${broadSearchTerm},city.ilike.${broadSearchTerm},state.ilike.${broadSearchTerm},zipcode.ilike.${broadSearchTerm}`
-      )
-      .order('created_at', { ascending: false })
-      .range(0, candidateLimit - 1);
+    // The homes this person lives in are found too, private or not: nobody else is shown them.
+    const [publicRes, livedRes] = await Promise.all([
+      supabaseAdmin
+        .from('Home')
+        .select(fields)
+        .eq('visibility', 'public_preview')
+        .eq('home_status', 'active')
+        .in('privacy_mask_level', ['normal'])
+        .or(
+          `name.ilike.${fullSearchTerm},address.ilike.${fullSearchTerm},city.ilike.${fullSearchTerm},state.ilike.${fullSearchTerm},zipcode.ilike.${fullSearchTerm},name.ilike.${broadSearchTerm},address.ilike.${broadSearchTerm},city.ilike.${broadSearchTerm},state.ilike.${broadSearchTerm},zipcode.ilike.${broadSearchTerm}`
+        )
+        .order('created_at', { ascending: false })
+        .range(0, candidateLimit - 1),
+      supabaseAdmin.from('HomeOccupancy').select('home_id').eq('user_id', userId).eq('is_active', true),
+    ]);
+    const livedIds = (livedRes.data || []).map((o) => o.home_id);
+    const ownRes = livedIds.length > 0
+      ? await supabaseAdmin.from('Home').select(fields).eq('home_status', 'active').in('id', livedIds)
+      : { data: [] };
+    const error = publicRes.error || livedRes.error || ownRes.error;
 
     if (error) {
       logger.error('Home discover search error', { error: error.message });
       return res.status(500).json({ error: 'Failed to search homes' });
     }
 
-    const rows = homes || [];
+    const rows = [...new Map([...(ownRes.data || []), ...(publicRes.data || [])].map((h) => [h.id, h])).values()];
     if (rows.length === 0) {
       return res.json({ homes: [] });
     }
@@ -4283,31 +4294,19 @@ router.get('/:id/businesses/search', verifyToken, requireSharedHomeContent, asyn
 
     if (!q || q.length < 2) return res.json({ results: [] });
 
-    const { data: businesses } = await supabaseAdmin
-      .from('User')
-      .select('id, username, name, profile_picture_url, average_rating, review_count')
-      .eq('account_type', 'business')
-      .or(`name.ilike.${ilikeContains(q)},username.ilike.${ilikeContains(q)}`)
-      .limit(10);
-
-    // Also get profile info for results
-    const ids = (businesses || []).map(b => b.id);
-    let profileMap = {};
-    if (ids.length > 0) {
-      const { data: profiles } = await supabaseAdmin
-        .from('BusinessProfile')
-        .select('business_user_id, categories, business_type, is_published')
-        .in('business_user_id', ids)
-        .eq('is_published', true);
-      for (const p of (profiles || [])) profileMap[p.business_user_id] = p;
-    }
-
-    const results = (businesses || [])
-      .filter(b => profileMap[b.id]) // Only show published businesses
-      .map(b => ({
-        ...b,
-        profile: profileMap[b.id],
-      }));
+    // Published businesses, found as every other business search finds them, the ones near this home first.
+    const { resolveHomeLocation } = require('./businessDiscovery').helpers;
+    const at = await resolveHomeLocation(homeId);
+    const businesses = await businessesByText({ q, center: at?.lat != null ? { lat: at.lat, lng: at.lon } : null, typing: true, limit: 10 });
+    const results = businesses.map((b) => ({
+      id: b.business_user_id,
+      username: b.username,
+      name: b.name,
+      profile_picture_url: b.profile_picture_url,
+      average_rating: b.average_rating,
+      review_count: b.review_count,
+      profile: { business_user_id: b.business_user_id, categories: b.categories, business_type: b.business_type, is_published: true },
+    }));
 
     res.json({ results });
   } catch (err) {
@@ -4990,15 +4989,29 @@ router.post('/:id/claim/:claimId/reject', verifyToken, validate(residencyRejecti
     if (!result.replayed) {
       // Home claims PR 4: a no ends probation (the membership is suspended), and asking again is refused. Their way
       // back is proof by mail, which goes to Pantopus review; the residency page offers it.
-      const probationEnded = result.occupancy?.verification_source === 'probation'
-        && result.occupancy.is_active === false && result.occupancy.verification_status === 'suspended_challenged';
+      const suspended = result.occupancy?.is_active === false && result.occupancy.verification_status === 'suspended_challenged';
+      const probationEnded = suspended && result.occupancy.verification_source === 'probation';
+      // Someone who had proved the address: Pantopus reviews the proof they gave (open_home_residency_dispute). No review
+      // opens when that proof isn't for the home's address as it is now, so the notice says so only when there is one.
+      const provedBefore = suspended && result.occupancy.verification_source === 'address';
+      const postcards = require('../services/homePostcardVerificationService');
+      const inReview = provedBefore && await postcards.openDispute(req.params.id, result.target_id).then(Boolean, () => null);
+      if (provedBefore) postcards.alertDispute(req.params.id, result.target_id);
+      // Mail isn't offered while a hold stops their postcards here, or while it isn't known what stands: their residency
+      // status says what they can do, and it doesn't say why.
+      const offerMail = inReview !== null
+        && !(await require('../services/addressValidation/addressReviewService').postcardReportOpen(req.params.id, result.target_id).catch(() => true));
+      const answer = probationEnded ? "Someone in the household said you don't live there, so your probation ended."
+        : suspended ? "Someone in the household said you don't live there, so your access ended." : 'The household declined your request.';
       try {
         await require('../services/notificationService').createNotification({
           userId: result.target_id, type: 'residency_rejected', title: probationEnded ? 'Your probation ended' : 'Verification update',
-          body: probationEnded
-            ? "Someone in the household said you don't live there, so your probation ended. If you do live there, verify your address by mail and Pantopus will review it."
-            : "We couldn't verify you for this home. You can try again or verify by mail.",
-          icon: '📬', link: `/homes/${req.params.id}/${probationEnded ? 'residency' : 'waiting-room'}`,
+          body: inReview
+            ? "Someone in the household said you don't live there. You proved the address by mail, so Pantopus is reviewing it. Your access stays off until then."
+            : !offerMail ? `${answer} Open your residency status to see what you can do next.`
+              : suspended ? `${answer} If you do live there, verify your address by mail and Pantopus will review it.`
+                : `${answer} If you live there, verify your address by mail and Pantopus will review it, or send your request again.`,
+          icon: '📬', link: `/homes/${req.params.id}/residency`,
           metadata: { home_id: req.params.id, claim_id: req.params.claimId },
         });
       } catch (err) { logger.error('Residency rejection notification failed', { errorCode: err.code }); }
@@ -5512,7 +5525,7 @@ router.get('/:id/activity', verifyToken, async (req, res) => {
         .eq('home_id', homeId),
     ]);
 
-    const entries = (dataRes.status === 'fulfilled' ? dataRes.value.data : null) || [];
+    const entries = await homeClaimRoutingService.withoutClaimants(dataRes.status === 'fulfilled' ? dataRes.value.data : null);
     const total = (countRes.status === 'fulfilled' ? countRes.value.count : null) ?? 0;
 
     res.json({
@@ -5768,7 +5781,7 @@ router.get('/:id/timeline', verifyToken, async (req, res) => {
     const [dataRes, countRes] = await Promise.allSettled([
       excludeHiddenHomeActivity(supabaseAdmin
         .from('HomeAuditLog')
-        .select('id, action, actor_user_id, metadata, created_at, actor:actor_user_id(id, username, name, first_name, middle_name, last_name)')
+        .select('id, action, actor_user_id, target_type, target_id, metadata, created_at, actor:actor_user_id(id, username, name, first_name, middle_name, last_name)')
         .eq('home_id', homeId))
         // Rows written in one transaction share created_at; id breaks the tie
         // so offset pages neither repeat nor skip a row.
@@ -5784,7 +5797,7 @@ router.get('/:id/timeline', verifyToken, async (req, res) => {
     if ([dataRes, countRes].some(result => result.status !== 'fulfilled' || !result.value || result.value.error)) {
       return res.status(503).json({ error: 'Current home activity could not be loaded.', code: 'HOME_TIMELINE_UNAVAILABLE' });
     }
-    const rows = (dataRes.status === 'fulfilled' ? dataRes.value.data : null) || [];
+    const rows = await homeClaimRoutingService.withoutClaimants(dataRes.value.data);
     const total = (countRes.status === 'fulfilled' ? countRes.value.count : null) ?? 0;
     // Actors go by the Local Profile name they show neighbors (services/chatPeople.js).
     const people = await loadChatPeople(rows.map(row => row.actor?.id));

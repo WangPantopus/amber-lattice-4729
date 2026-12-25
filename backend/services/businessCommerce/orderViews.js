@@ -7,14 +7,20 @@
  *  - The business's view names the customer by first name only (money invariant 8): never a last name, an email, a
  *    phone or an address, and for a guest only the first word of the name they typed. Staff who run the queue see the
  *    order's totals (they hand it over, or take the money at the counter) and nothing else of the business's money:
- *    what was refunded is for finance.view, and refunding for finance.manage.
+ *    what was refunded is for finance.view, and for finance.manage, which refunds: nobody refunds without seeing what went back.
  *  - An order for a later pickup time (Phase C1) says so on both views, in the pickup location's own time zone.
  *  - What a gift card paid (Phase C1) is on a view only for a reader gift cards are on for (`giftCards`); what is
  *    left for a card to pay (`amount_due_cents`) and whether the discount is a reward are on every view.
+ *  - A refund the customer's bank sent back (services/returnedRefunds.js) never reached the buyer: their view says what did, with
+ *    `refund`, and the business's keeps what it gave back, with `returned_note`.
+ *  - "Something was wrong" (orderHelp.js) adds `help`, `paid_with` and `receipt_line` to the buyer's view while it is on for
+ *    them, and `refund_ask` to the business's for staff who may refund an order somebody asked about.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { pickupNames } = require('./soldAt');
+const returnedRefunds = require('../returnedRefunds');
 const shared = require('../businessMoney/shared');
 
 const OPEN = ['placed', 'accepted', 'preparing', 'ready'];
@@ -238,12 +244,40 @@ function refundedOf(payment, gift = null) {
   return { refunded_cents: cents, refunded_text: cents > 0 ? money(cents) : null };
 }
 
+/** The same for the business: what it gave back stays what it gave back, with words beside it that hold in every app. */
+function givenBack(payment, gift) {
+  const out = refundedOf(payment, gift);
+  const owed = payment?.returned?.owed || 0;
+  return owed > 0 ? { ...out, refunded_text: `${out.refunded_text} (${owed < out.refunded_cents ? `${money(owed)} of it ` : ''}sent back by the bank)` } : out;
+}
+
+/**
+ * What the buyer's own view says of a refund their bank sent back: the order's words in every app, and `refund` for those that draw it.
+ * Nothing when none came back.
+ */
+function returnedKeys(order, payment, refunded) {
+  const { returned } = payment || {};
+  if (!returned) return {};
+  const { words: note, ...refund } = returnedRefunds.customerLines(returned, refunded);
+  const all = refunded === 0;
+  const text = all && returned.owed + returned.again + returned.settled > 0 ? returnedRefunds.stateText(returned) : null;
+  // "Refunded" is the reason of an order that ended with its refund (orders.cancelRefunded); with the money back it isn't true.
+  const said = order.decline_reason === 'Refunded' && all ? null : order.decline_reason;
+  return {
+    refund,
+    ...(text ? { payment_state_text: text } : {}),
+    ...(order.decline_reason && note ? { decline_reason: said ? `${said.replace(/\.$/, '')}. ${note}` : note } : {}),
+  };
+}
+
 /**
  * @param {{ order: object, items: object[], payment: object|null, business: object, review?: object|null }} parts
  *   `business`: businessCard()'s answer; `review`: what the buyer can review now (reviewFor), or null
  */
-function buyerView({ order, items, payment, business, review = null, gift = null, giftCards = false }) {
+function buyerView({ order, items, payment: paid, business, review = null, gift = null, giftCards = false }) {
+  const payment = returnedRefunds.asReached(paid, paid?.returned);
   const shared = core(order, items, payment, { timeZone: business?.timezone, gift, giftCards });
+  const back = refundedOf(payment, gift);
   return {
     ...shared,
     status_text: buyerStatusText(order, business?.name, shared.scheduled_pickup_text),
@@ -257,7 +291,8 @@ function buyerView({ order, items, payment, business, review = null, gift = null
       longitude: business?.longitude ?? null,
       pickup_instructions: business?.pickup_instructions || null,
     },
-    ...refundedOf(payment, gift),
+    ...back,
+    ...returnedKeys(order, payment, back.refunded_cents),
     is_guest: !order.customer_user_id,
     ...(order.customer_user_id ? { card: liveCard(order, business?.timezone) } : {}),
     can_cancel: ['pending_payment', 'placed'].includes(order.status),
@@ -295,12 +330,14 @@ function canRefund(order, payment, perms, gift = null) {
 
 /**
  * @param {{ order: object, items: object[], payment: object|null, customer: object, perms: object, payoutReady?: boolean }} parts
+ *   `pickupPlace`: which location it is picked up at, for a business with several;
  *   `customer`: customerCard()'s answer; `perms`: { manage, refund, finance (finance.view) }; `timeZone`: the pickup location's
  */
-function businessView({ order, items, payment, customer, perms = {}, payoutReady = true, nowMs = Date.now(), timeZone = null, gift = null, giftCards = false }) {
+function businessView({ order, items, payment, customer, perms = {}, payoutReady = true, nowMs = Date.now(), timeZone = null, gift = null, giftCards = false, pickupPlace = null }) {
   const prepStart = pickupSlots().prepStartMs(order);
   const out = {
     ...core(order, items, payment, { timeZone, gift, giftCards }),
+    pickup_place: pickupPlace,
     // When preparing must start, and whether there is nothing to do yet (more than the reminder's 30 minutes before it).
     start_prep_at: prepStart === null ? null : new Date(prepStart).toISOString(),
     scheduled_hold: prepStart !== null && order.status === 'accepted' && nowMs < prepStart - pickupSlots().PREP_ALERT_MINUTES * 60 * 1000,
@@ -321,9 +358,11 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
       ? { provider: order.external_provider, external_order_id: order.external_order_id || null, error: order.external_sync_error || null } : null,
     show_stripe_unlock_prompt: order.payment_mode === 'pay_at_pickup' && order.status === 'completed' && !payoutReady,
   };
-  if (perms.finance) Object.assign(out, refundedOf(payment, gift));
+  const seesRefunds = perms.finance || perms.refund;
+  if (seesRefunds && payment?.returned) out.returned_note = returnedRefunds.shopNote(payment.returned, out.customer.first_name);
+  if (seesRefunds) Object.assign(out, givenBack(payment, gift));
   else if (out.gift_card) {
-    // What went back is for finance.view, to a gift card as to a card.
+    // What went back isn't for everyone who runs the queue, to a gift card as to a card.
     const { refunded_cents: _cents, refunded_text: _text, ...paid } = out.gift_card;
     out.gift_card = paid;
   }
@@ -359,12 +398,14 @@ async function itemsOf(orderIds) {
   return out;
 }
 
+/** The orders' payments by id, each with `returned`: how the refunds a bank sent back stand, or null. */
 async function paymentsOf(orders) {
   const ids = orders.map((o) => o.payment_id).filter(Boolean);
   const rows = await shared.readByIds(ids, (some) => supabaseAdmin.from('Payment')
     .select('id, payer_id, payment_status, amount_total, refunded_amount, tip_cents, captured_at, transfer_completed_at, dispute_id, stripe_payment_intent_id, stripe_customer_id, is_guest, metadata')
     .in('id', some));
-  return new Map(rows.map((row) => [row.id, row]));
+  const returned = await returnedRefunds.ofPayments(rows);
+  return new Map(rows.map((row) => [row.id, { ...row, returned: returned.get(row.id) || null }]));
 }
 
 /**
@@ -502,16 +543,20 @@ async function reviewFor(order, businessName, asked = new Map()) {
   }
 }
 
-/** Buyer views of these orders, in order. `withReview`: also ask what each completed one can review (one read each). */
-async function buyerViews(orders, { withReview = false, giftCards = false } = {}) {
+/**
+ * Buyer views of these orders, in order. `withReview`: also ask what each completed one can review (one read each).
+ * `viewerId`: the signed-in person who is looking; none for a guest's receipt link.
+ */
+async function buyerViews(orders, { withReview = false, giftCards = false, viewerId = null } = {}) {
   if (!orders.length) return [];
   const [items, payments, businesses, gifts] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders), businessCards(orders), giftOf(orders)]);
   const asked = new Map();
-  return Promise.all(orders.map(async (order) => buyerView({
+  const helped = await require('./orderHelp').forBuyer(orders, businesses, viewerId);
+  return Promise.all(orders.map(async (order) => ({ ...buyerView({
     order, items: items.get(order.id) || [], payment: payments.get(order.payment_id) || null, business: businesses.get(order.id),
     gift: gifts.get(order.id) || null, giftCards,
     review: withReview ? await reviewFor(order, businesses.get(order.id)?.name, asked) : null,
-  })));
+  }), ...helped.get(order.id) })));
 }
 
 /** The time zone of each scheduled order's pickup location: location id → zone. Never throws: unread is none. */
@@ -530,13 +575,14 @@ async function pickupZones(orders) {
 /** Business views of these orders (all one business's), in order. */
 async function businessViews(businessUserId, orders, { perms = {}, payoutReady = true, giftCards = false } = {}) {
   if (!orders.length) return [];
-  const [items, payments, customers, zones, gifts] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders),
-    customerCards(businessUserId, orders), pickupZones(orders), giftOf(orders)]);
-  return orders.map((order) => businessView({
+  const [items, payments, customers, zones, gifts, places] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders),
+    customerCards(businessUserId, orders), pickupZones(orders), giftOf(orders), pickupNames(businessUserId)]);
+  const asked = perms.refund ? await require('./orderHelp').forShop(orders, customers) : new Map();
+  return orders.map((order) => ({ ...businessView({
     order, items: items.get(order.id) || [], payment: payments.get(order.payment_id) || null, customer: customers.get(order.id), perms, payoutReady,
-    timeZone: zones.get(order.location_id) || null,
+    timeZone: zones.get(order.location_id) || null, pickupPlace: places.get(order.location_id) || null,
     gift: gifts.get(order.id) || null, giftCards,
-  }));
+  }), ...(asked.has(order.id) ? { refund_ask: asked.get(order.id) } : {}) }));
 }
 
 module.exports = {

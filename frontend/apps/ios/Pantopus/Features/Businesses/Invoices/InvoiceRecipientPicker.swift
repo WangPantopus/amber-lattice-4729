@@ -33,18 +33,20 @@ struct InvoiceRecipientPicker: View {
                         Text(person.name)
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(Theme.Color.appText)
-                            .lineLimit(1)
+                            .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                         if let handle = MadeUpUsername.handle(person.username) {
                             Text(handle)
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(Theme.Color.appTextSecondary)
-                                .lineLimit(1)
+                                .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                         }
                     }
                     Spacer(minLength: Spacing.s0)
                     Button { viewModel.clearRecipient() } label: {
                         Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                             .frame(width: 32, height: 32)
+                            .pointerHighlight(cornerRadius: Radii.pill)
+                            .hitAreaOnBigScreens(horizontal: 6, vertical: 6)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Change recipient")
@@ -81,8 +83,10 @@ struct InvoiceRecipientPicker: View {
             if let error = viewModel.recipientSearchError {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     Text(error).foregroundStyle(Theme.Color.error)
-                    Button("Try again") { viewModel.searchRecipients(immediately: true) }
-                        .accessibilityIdentifier("createInvoice.recipient.retry")
+                    Button { viewModel.searchRecipients(immediately: true) } label: {
+                        Text("Try again").pointerHighlight(outset: Spacing.s2)
+                    }
+                    .accessibilityIdentifier("createInvoice.recipient.retry")
                 }
                 .font(.system(size: 13))
                 .padding(Spacing.s3)
@@ -103,18 +107,19 @@ struct InvoiceRecipientPicker: View {
                                 Text(person.name)
                                     .font(.system(size: 13.5, weight: .semibold))
                                     .foregroundStyle(Theme.Color.appText)
-                                    .lineLimit(1)
+                                    .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                                 Text([MadeUpUsername.handle(person.username), person.relationLabel]
                                     .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(Theme.Color.appTextSecondary)
-                                    .lineLimit(1)
+                                    .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                             }
                             Spacer(minLength: Spacing.s0)
                         }
                         .padding(.horizontal, Spacing.s3)
                         .padding(.vertical, Spacing.s2)
                         .contentShape(Rectangle())
+                        .pointerRowHover()
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)

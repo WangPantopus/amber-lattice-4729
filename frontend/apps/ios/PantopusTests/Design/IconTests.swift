@@ -136,7 +136,9 @@ final class IconTests: XCTestCase {
         // Plans on an iPad: "Show list", bringing the list column back beside the map.
         "panel-left",
         // The Studio's Draw ("Pulse, reinvented"): the highlighter, the eraser and the eyedropper.
-        "highlighter", "eraser", "pipette"
+        "highlighter", "eraser", "pipette",
+        // Voice calls: hang up, the microphone off, and a call that came in, went out or was missed.
+        "phone-off", "mic-off", "phone-incoming", "phone-outgoing", "phone-missed"
     ]
 
     func testInventoryMatches() {

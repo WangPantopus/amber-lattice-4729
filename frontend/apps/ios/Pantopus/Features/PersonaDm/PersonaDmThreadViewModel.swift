@@ -28,6 +28,9 @@ public final class PersonaDmThreadViewModel {
     /// Transient inline error from a failed send (cleared as the fan types).
     public var sendError: String?
 
+    /// Told when a send fails, for the list the thread is open beside: another thread may show there by then.
+    @ObservationIgnored var onSendFailed: (@MainActor () -> Void)?
+
     private let api: APIClient
     private let personaId: String
     private let threadId: String
@@ -88,6 +91,7 @@ public final class PersonaDmThreadViewModel {
             await fetch()
         } catch {
             sendError = Self.sendErrorMessage(error)
+            onSendFailed?()
         }
     }
 

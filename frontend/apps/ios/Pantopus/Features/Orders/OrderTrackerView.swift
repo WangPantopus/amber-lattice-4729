@@ -15,6 +15,11 @@ struct OrderTrackerView: View {
     @State private var asksToCancel = false
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// Kept behind the hub's other segments, where it is open beside My orders.
+    @Environment(\.isHiddenSubTab) private var isHidden
+    @Environment(\.scenePhase) private var scenePhase
+    /// The screen's width, for the pass and the receipt side by side on a wide screen.
+    @State private var width: CGFloat = 0
     private let justPlaced: Bool
     private let onBack: @MainActor () -> Void
     /// What "Order again" does where a checkout is already open; nil opens the business's page with the bag.
@@ -45,7 +50,18 @@ struct OrderTrackerView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .overlay(alignment: .bottom) { toast }
         .task { await model.follow() }
-        .fullScreenCover(item: $model.chat) { BookingChatScreen(chat: $0) }
+        .onChange(of: isHidden, initial: true) { was, isHidden in
+            model.isHidden = isHidden
+            if was, !isHidden { Task { await model.read() } }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, !isHidden { Task { await model.read() } }
+        }
+        // A cover has no tab stack around it, so the chat takes the reading column here (its own bar still spans the window).
+        // Nor is it beside My orders, when the order it covers is.
+        .fullScreenCover(item: $model.chat) {
+            BookingChatScreen(chat: $0).readableColumn().sheetLeavesScreenColumn().environment(\.closesChatSheet) { model.chat = nil }
+        }
         .sheet(item: $model.review) { review in
             BusinessReviewSheet(
                 model: review,
@@ -53,7 +69,10 @@ struct OrderTrackerView: View {
                 onClose: { model.reviewClosed($0, posted: false) }
             )
         }
-        .toolbar(.hidden, for: .navigationBar)
+        .decision(helpDecision, text: helpText) { _, tap in
+            if let order = model.order { model.help.tapped(tap, on: order) }
+        }
+        .navigationBarHiddenUnlessBesideList()
         .accessibilityIdentifier("orderTracker")
     }
 
@@ -61,13 +80,23 @@ struct OrderTrackerView: View {
         switch model.state {
         case .loading:
             ScrollView {
-                VStack(spacing: Spacing.s4) {
-                    Shimmer(height: 150, cornerRadius: Radii.xl)
-                    Shimmer(height: 60, cornerRadius: Radii.lg)
+                // Where the order will be: the pass and its steps, the receipt beside them on a wide screen.
+                WideColumns {
+                    VStack(spacing: Spacing.s4) {
+                        Shimmer(height: 150, cornerRadius: Radii.xl)
+                        Shimmer(height: 60, cornerRadius: Radii.lg)
+                    }
+                    .placeColumn(.leading, order: 0)
                     Shimmer(height: 180, cornerRadius: Radii.lg)
+                        .padding(.top, Spacing.s4)
+                        .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                 }
                 .padding(Spacing.s4)
+                .frame(maxWidth: WideLayout.splits(width: width, dynamicTypeSize: typeSize) ? .infinity : 640)
+                .frame(maxWidth: .infinity)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .wideColumnsScreen()
             .accessibilityIdentifier("orderTracker.loading")
         case let .loaded(order):
             loaded(order)
@@ -105,44 +134,76 @@ struct OrderTrackerView: View {
 
     private func loaded(_ order: StorefrontOrderDTO) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                pass(order)
-                OrderSteps(status: order.status)
-                standing(order)
-                finished(order)
-                buttons(order)
-                OrderReceiptCard(order: order.core)
-                if order.canCancel {
-                    Button { asksToCancel = true } label: {
-                        Text(model.isCancelling ? "Cancelling\u{2026}" : "Cancel order")
-                            .scaledFont(14, weight: .semibold)
-                            .foregroundStyle(Theme.Color.error)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .confirmationDialog("Cancel this order?", isPresented: $asksToCancel, titleVisibility: .visible) {
-                        Button("Cancel order", role: .destructive) { Task { await model.cancel() } }
-                        Button("Keep it", role: .cancel) {}
-                    } message: {
-                        Text(order.paymentMode == .prepaid ? OrderMoneyWords.ifCancelled(order) : "Nothing has been charged.")
-                    }
-                    .disabled(model.isCancelling)
-                    .accessibilityIdentifier("orderTracker.cancel")
+            // On a wide screen: the pass, where it stands and what to do in one column, the receipt beside it.
+            // Elsewhere one column, in this order, as on a phone.
+            WideColumns {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    pass(order)
+                    OrderSteps(status: order.status)
+                    standing(order)
+                    // How a request stands comes before anything else there is to do.
+                    if let help = order.help, !help.isChoosing { OrderHelpSection(order: order, help: help, model: model.help) }
+                    finished(order)
+                    buttons(order)
+                    if let help = order.help, help.isChoosing { OrderHelpSection(order: order, help: help, model: model.help) }
                 }
+                .placeColumn(.leading, order: 0)
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    receipt(order)
+                }
+                // In one column the gap is the stack's own; beside the other column it is left out.
+                .padding(.top, Spacing.s4)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
             }
             .padding(Spacing.s4)
-            .frame(maxWidth: 640)
+            .frame(maxWidth: WideLayout.splits(width: width, dynamicTypeSize: typeSize) ? .infinity : 640)
             .frame(maxWidth: .infinity)
         }
         .refreshable { await model.read() }
         .sensoryFeedback(.success, trigger: order.status) { _, new in new == .ready }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // On a window that holds two columns the order takes the window's whole width (`WideColumns`).
+        .wideColumnsScreen()
         .accessibilityIdentifier("orderTracker.loaded")
+    }
+
+    /// The receipt, and Cancel while the order can be cancelled.
+    @ViewBuilder
+    private func receipt(_ order: StorefrontOrderDTO) -> some View {
+        OrderReceiptCard(order: order.core, refund: order.refund)
+        if let paid = order.paidWith {
+            Text(paid)
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 2)
+                .accessibilityIdentifier("orderTracker.paidWith")
+        }
+        if order.canCancel {
+            Button { asksToCancel = true } label: {
+                Text(model.isCancelling ? "Cancelling\u{2026}" : "Cancel order")
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(Theme.Color.error)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+                    .pointerRowHover(cornerRadius: Radii.md)
+            }
+            .buttonStyle(.plain)
+            .confirmationDialog("Cancel this order?", isPresented: $asksToCancel, titleVisibility: .visible) {
+                Button("Cancel order", role: .destructive) { Task { await model.cancel() } }
+                Button("Keep it", role: .cancel) {}
+            } message: {
+                Text(order.paymentMode == .prepaid ? OrderMoneyWords.ifCancelled(order) : "Nothing has been charged.")
+            }
+            .disabled(model.isCancelling)
+            .accessibilityIdentifier("orderTracker.cancel")
+        }
     }
 
     // MARK: - The pass
 
-    private func pass(_ order: StorefrontOrderDTO) -> some View {
+    /// `chip` nil where it has a row of its own (`pass`).
+    private func passRow(_ order: StorefrontOrderDTO, chip: StorefrontPaymentChip?) -> some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s3))
             : AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s3))
@@ -189,18 +250,11 @@ struct OrderTrackerView: View {
                 Text(order.totalText)
                     .scaledFont(20, weight: .heavy)
                     .monospacedDigit()
+                    .wholePrice()
                     .foregroundStyle(Theme.Color.appText)
-                StorefrontPaymentChip(order: order.core)
+                chip
             }
         }
-        .padding(Spacing.s4)
-        .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
-                .stroke(Theme.Color.business.opacity(0.35), lineWidth: 1)
-        )
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("orderTracker.pass")
     }
 
     // MARK: - After
@@ -270,14 +324,51 @@ struct OrderTrackerView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 46)
             .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - The pass, whole
+
+private extension OrderTrackerView {
+    func pass(_ order: StorefrontOrderDTO) -> some View {
+        let chip = StorefrontPaymentChip(order: order.core, isRefundBack: order.refund != nil)
+        // How much came back is a longer line than fits beside the order's number: it has the row under them.
+        let isLong = order.partlyRefunded != nil && !typeSize.isAccessibilitySize
+        return VStack(alignment: .leading, spacing: Spacing.s3) {
+            passRow(order, chip: isLong ? nil : chip)
+            if isLong { chip }
+        }
+        .padding(Spacing.s4)
+        .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+                .stroke(Theme.Color.business.opacity(0.35), lineWidth: 1)
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("orderTracker.pass")
     }
 }
 
 // MARK: - Where it stands
 
 private extension OrderTrackerView {
+    var helpDecision: Binding<Decision?> {
+        Binding(
+            get: { model.order.flatMap(model.help.decision) },
+            set: { if $0 == nil { model.help.close() } }
+        )
+    }
+
+    /// What is being written: to the shop, or to the team.
+    var helpText: Binding<String> {
+        @Bindable var help = model.help
+        if case .team = help.step { return $help.letter }
+        return help.asksForDetail(on: model.order) ? $help.detail : $help.own
+    }
+
     func standing(_ order: StorefrontOrderDTO) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
             Text(headline(order))
@@ -301,7 +392,8 @@ private extension OrderTrackerView {
         case .placed: justPlaced ? "Order sent! Waiting for \(order.business.name)" : "Waiting for \(order.business.name) to accept"
         case .accepted, .preparing: accepted(order)
         case .ready: "Ready for pickup!"
-        case .completed: "Picked up"
+        // The line under it says whether and when it was picked up.
+        case .completed: order.receiptLine == nil ? "Picked up" : "Completed"
         case .declined, .expired: "\(order.business.name) couldn't take this order"
         case .cancelled: "This order was cancelled"
         case .noShow: "This order wasn't picked up"
@@ -318,6 +410,12 @@ private extension OrderTrackerView {
         StorefrontTime.date(order.readyByAt).map { StorefrontTime.clock($0) }
     }
 
+    /// The bank sent the refund back: only the server knows where the money is, and its reason says it already.
+    private func sentBack(_ order: StorefrontOrderDTO) -> String? {
+        guard let refund = order.refund else { return nil }
+        return order.declineReason.flatMap { $0.isEmpty ? nil : $0 } ?? refund.sentence
+    }
+
     func detail(_ order: StorefrontOrderDTO) -> String? {
         let card = order.paymentMode == .prepaid
         switch order.status {
@@ -332,12 +430,12 @@ private extension OrderTrackerView {
                 .nilIfBlank
         case .declined, .expired:
             let why = order.declineReason.flatMap { $0.isEmpty ? nil : "\($0). " } ?? ""
-            return why + (card ? OrderMoneyWords.letGo(order) : "Nothing was charged.")
+            return sentBack(order) ?? why + (card ? OrderMoneyWords.letGo(order) : "Nothing was charged.")
         case .cancelled:
             let why = order.declineReason.flatMap { $0.isEmpty ? nil : "\($0). " } ?? ""
-            return why + OrderMoneyWords.cancelled(order)
+            return sentBack(order) ?? why + OrderMoneyWords.cancelled(order)
         case .completed, .noShow, .other:
-            return nil
+            return order.receiptLine
         }
     }
 }

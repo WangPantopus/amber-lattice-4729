@@ -104,9 +104,10 @@ extension ReinventedMapModel {
         if !UserDefaults.standard.bool(forKey: globeSeenKey) { UserDefaults.standard.set(true, forKey: globeSeenKey) }
     }
 
-    /// A town-sized region around `coordinate`; on phones, shifted south so the point rests in the open top half above the sheet.
+    /// A town-sized region around `coordinate`; on phones, shifted south so the point rests in the open top half above the
+    /// sheet. On an iPad and the open iPhone Duo the list is a panel beside the town, and it keeps the middle.
     static func townRegion(around coordinate: CLLocationCoordinate2D) -> MKCoordinateRegion {
-        let shift = UIDevice.current.userInterfaceIdiom == .phone ? townSpan.latitudeDelta * 0.18 : 0
+        let shift = WideLayout.isBigScreen ? 0 : townSpan.latitudeDelta * 0.18
         let center = CLLocationCoordinate2D(
             latitude: min(max(coordinate.latitude - shift, -85), 85),
             longitude: coordinate.longitude
@@ -188,7 +189,7 @@ extension ReinventedMapModel {
     /// allowed after it opened and the person has not since moved the map by hand or lit a pin. Never in My Atlas or
     /// over a searched place.
     private func wantsStart(_ location: DeviceLocationProvider) -> Bool {
-        guard !atlas, ReinventedSearchedPlace.shared.place == nil else { return false }
+        guard !atlas, searched.place == nil else { return false }
         if restsOnOpeningGlobe { return !start.flown }
         return start.withoutLocation && location.isAuthorized && !position.positionedByUser && focused == nil
     }
@@ -234,10 +235,10 @@ extension ReinventedMapModel {
     /// A map still on the globe it opened on, with no fix and no Home to go to, is taken once to where its pins are, as
     /// it used to settle by framing them itself. True when it flies.
     private func settlesOnPins(_ answer: ReinventedMapResponse) -> Bool {
-        guard restsOnOpeningGlobe, !start.flown, !atlas, ReinventedSearchedPlace.shared.place == nil,
+        guard restsOnOpeningGlobe, !start.flown, !atlas, searched.place == nil,
               let pins = Self.area(of: answer, least: Self.townSpan) else { return false }
         start.flown = true
-        flyFit(pins, into: ReinventedSearchedPlace.shared.lastOpen, seconds: Self.openingSeconds)
+        flyFit(pins, into: searched.lastOpen, seconds: Self.openingSeconds)
         return true
     }
 
@@ -344,7 +345,7 @@ extension ReinventedMapModel {
         guard let map: ReinventedMapResponse = try? await APIClient.shared.request(endpoint) else { return }
         // Only a map still where it opened is moved. An answer that came after the person had moved it themselves (a pinch
         // toward their town, a place searched, "See what's near me", My Atlas) flew it away from where they had just gone.
-        guard !position.positionedByUser, !moving, !atlas, ReinventedSearchedPlace.shared.place == nil, let shown = shownRegion,
+        guard !position.positionedByUser, !moving, !atlas, searched.place == nil, let shown = shownRegion,
               ReinventedMapBox.near(shown.center, region.center),
               abs(shown.span.latitudeDelta - region.span.latitudeDelta) < 1e-4 else { return }
         let pins = map.rings.filter { !$0.noLocation }.map(Item.ring) + map.marks.map(Item.mark) + map.kept.map(Item.kept)

@@ -26,6 +26,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { verifiedUserIds } = require('./planViewer');
 const { localDisplayNames } = require('../../utils/identityProfiles');
+const { MAX_DISPLAY_OFFSET_DEGREES } = require('../../utils/locationPrivacy');
 const { loadChatPeople } = require('../chatPeople');
 const rules = require('./planRules');
 const planBusiness = require('./planBusiness');
@@ -320,6 +321,8 @@ async function loadCardContext(plans, viewer, { withPeople = false } = {}) {
   ctx.inviteCountsByPlan = inviteCounts;
   ctx.friendLinkPlans = friendLinks;
   ctx.guestRowsByPlan = guestRows;
+  // Whether their host sees who hasn't answered since a change, also of guests without an account (planTell.js).
+  ctx.asksAgain = hostedIds.some((id) => guestRows.has(id)) && await require('./planTell').isOn(viewer.id);
   ctx.guestAnswersByHost = guestFlags;
   ctx.bringByHost = bringFlags;
   ctx.occasionByHost = occasionFlags;
@@ -358,7 +361,11 @@ async function loadCardContext(plans, viewer, { withPeople = false } = {}) {
         .select('id, payment_id, unit_price_cents, paid_cents, refunded_cents, refund_until, hold_expires_at, fee_basis, deal_used_at, payment:Payment(metadata)')
         .in('post_id', onIds).not('unit_price_cents', 'is', null);
       if (moneyError) throw new Error(`Failed to load plan details: ${moneyError.message}`);
-      for (const row of money || []) ctx.moneyByRequest.set(row.id, row);
+      // Their own refund that their bank sent back: how it stands.
+      const own = new Set((myRequests.data || []).map((row) => row.id));
+      const mine = (money || []).filter((row) => row.refunded_cents > 0 && own.has(row.id));
+      const returned = mine.length ? await require('../returnedRefunds').shownFor(mine.map((row) => row.payment_id)) : new Map();
+      for (const row of money || []) ctx.moneyByRequest.set(row.id, { ...row, returned: returned.get(row.payment_id) || null });
     }
     // One person pays for the group (the extras), with `extras=1`: read only when a buyer or a claimer looks.
     if (viewer.extras) {
@@ -449,21 +456,26 @@ async function loadCardContext(plans, viewer, { withPeople = false } = {}) {
 async function typicalAnswerMinutes(hostIds) {
   const result = new Map();
   if (hostIds.length === 0) return result;
+  // Asked from the hosts' own plans: asked from the answers, every answer on every plan was looked up to see whose it was.
   const { data, error } = await supabaseAdmin
-    .from('PlanRequest')
-    .select('created_at, queued_at, decided_at, plan:Plan!inner(host_user_id)')
-    .in('plan.host_user_id', hostIds)
-    .eq('decided_by', 'host')
-    .not('decided_at', 'is', null)
-    .order('decided_at', { ascending: false })
-    .limit(400);
+    .from('Plan')
+    .select('host_user_id, answers:PlanRequest!inner(created_at, queued_at, decided_at)')
+    .in('host_user_id', hostIds)
+    .eq('answers.decided_by', 'host')
+    .not('answers.decided_at', 'is', null)
+    .order('created_at', { ascending: false })
+    .order('decided_at', { ascending: false, referencedTable: 'answers' })
+    .limit(400)
+    .limit(20, { referencedTable: 'answers' });
   if (error) {
     logger.warn('plans.answer_minutes.unavailable', { error: error.message });
     return result;
   }
   const byHost = new Map();
-  for (const row of data || []) {
-    const host = String(row.plan?.host_user_id);
+  const answers = (data || []).flatMap((plan) => (plan.answers || []).map((row) => ({ ...row, host_user_id: plan.host_user_id })))
+    .sort((a, b) => new Date(b.decided_at) - new Date(a.decided_at));
+  for (const row of answers) {
+    const host = String(row.host_user_id);
     const asked = new Date(row.queued_at || row.created_at).getTime();
     const answered = new Date(row.decided_at).getTime();
     if (!Number.isFinite(asked) || !Number.isFinite(answered) || answered < asked) continue;
@@ -942,7 +954,7 @@ function addBusinessFields(card, plan, viewer, ctx) {
     const buyer = money && myRequest.spots_bought ? { ...myRequest, ...money, status: myRequest.status } : null;
     const paid = money ? require('./planPaid').paidView(plan, { ...money, status: myRequest.status,
       reconfirm_requested_at: myRequest.reconfirm_requested_at, reconfirmed: myRequest.reconfirmed }, money.payment?.metadata?.receipt_mail_id || null,
-    { keep: buyer ? groupPay.keptCents(plan, buyer, planRequests) : 0 }) : null;
+    { keep: buyer ? groupPay.keptCents(plan, buyer, planRequests) : 0, returned: money.returned }) : null;
     if (paid && myRequest.status === 'accepted') card.paid = paid;
     // The buyer's leave line names the spots coming back and the people staying in (08-extras section 7).
     const groupLeave = buyer && paid ? groupPay.leaveText(plan, buyer, planRequests, paid.leave_back_cents) : null;
@@ -1124,7 +1136,7 @@ function buildDetail(plan, viewer, ctx) {
     people.push(entry);
   }
   // Guests without an account who are in (H1, `guests=1` only): a name and their numbers, no account.
-  if (card.kids_welcome !== undefined) people.push(...guests().peopleEntries(plan, ctx.guestRowsByPlan?.get(plan.post_id) || [], { viewerIsHost }));
+  if (card.kids_welcome !== undefined) people.push(...guests().peopleEntries(plan, ctx.guestRowsByPlan?.get(plan.post_id) || [], { viewerIsHost, asksAgain: ctx.asksAgain === true }));
   // Chip in: who said they paid, on each row the host sees ("paid", and "Mark paid" with POST …/chip-in/paid).
   if (viewerIsHost && card.chip_in) {
     const extras = require('./planExtras');
@@ -1205,6 +1217,9 @@ function drawableBy(query, viewer, kinds) {
   return query.in('kind', known).neq('place_kind', 'online');
 }
 
+// Twice the most the location rule moves a public point from its place (utils/locationPrivacy.js).
+const PLACE_ROOM_DEG = 2 * MAX_DISPLAY_OFFSET_DEGREES;
+
 /**
  * Open plans whose public area point is inside the box. Businesses' plans are read only with `biz` (a viewer
  * they exist for: `viewer.biz`), and come back with their business attached. Online plans and the newer kinds
@@ -1224,6 +1239,12 @@ async function queryOpenPlansInBox(box, { kinds, scopeAccess, biz = false, more 
     .lte('post.latitude', box.north)
     .gte('post.longitude', box.west)
     .lte('post.longitude', box.east)
+    // The plan's own place first, with room for how far the public point is moved from it: without it every open plan
+    // there is had its post looked up to see whether it was here.
+    .gte('place_latitude', box.south - PLACE_ROOM_DEG)
+    .lte('place_latitude', box.north + PLACE_ROOM_DEG)
+    .gte('place_longitude', box.west - PLACE_ROOM_DEG)
+    .lte('place_longitude', box.east + PLACE_ROOM_DEG)
     .limit(500);
   query = drawableBy(query, { more }, kinds);
   if (more && !online) query = query.neq('place_kind', 'online');

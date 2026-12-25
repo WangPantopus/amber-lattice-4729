@@ -113,6 +113,7 @@ public extension ComposeBroadcastViewModel {
         viewModel.performSend = { [weak viewModel] draft, _ in
             try await viewModel?.publish(draft)
         }
+        viewModel.restoreDraft()
         return viewModel
     }
 

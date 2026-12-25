@@ -49,8 +49,8 @@ let towns = null;
 function loadTowns() {
   if (towns) return towns;
   const raw = JSON.parse(fs.readFileSync(path.join(__dirname, '../data/travelTowns.json'), 'utf8'));
-  const places = raw.places.map(([geoid, name, state, lat, lon, rank, alias]) => ({
-    geoid, name, state, lat, lon, rank, alias: alias || null, key: norm(name), aliasKey: alias ? norm(alias) : null,
+  const places = raw.places.map(([geoid, name, state, lat, lon, rank, alias], i) => ({
+    geoid, name, state, lat, lon, rank, people: raw.people?.[i] ?? null, alias: alias || null, key: norm(name), aliasKey: alias ? norm(alias) : null,
   }));
   const byNameState = new Map();
   for (const p of places) {
@@ -62,8 +62,8 @@ function loadTowns() {
   }
   const byGeoid = new Map(places.map((p) => [p.geoid, p]));
   const zips = new Map(Object.entries(raw.zips).map(([zip, i]) => [zip, places[i]]));
-  // Searched in this order: the bigger town first, then by name.
-  const ranked = [...places].sort((a, b) => b.rank - a.rank || a.name.localeCompare(b.name));
+  // Searched in this order: where more people live first. A town without a number comes last, by its ZIP codes, then by name.
+  const ranked = [...places].sort((a, b) => (b.people ?? -1) - (a.people ?? -1) || b.rank - a.rank || a.name.localeCompare(b.name));
   towns = { places, ranked, byNameState, byGeoid, zips };
   return towns;
 }

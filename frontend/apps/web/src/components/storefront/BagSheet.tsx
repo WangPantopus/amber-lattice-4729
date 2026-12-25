@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, CreditCard, MapPin, Store } from 'lucide-react';
 import type { Appearance } from '@stripe/stripe-js';
-import { getAuthToken, storefrontOrders, type BusinessLocation } from '@pantopus/api';
+import { getAuthToken, storefrontOrders } from '@pantopus/api';
 import type { BuyerOrder, OrderInput, OrderPaymentMode, OrderPreview, OrderWarning } from '@pantopus/api/endpoints/storefrontOrders';
 import GuestDetails, { guestEmailOk, type GuestPerson } from '@/components/money/GuestDetails';
 import PayWithStripe from '@/components/money/PayWithStripe';
@@ -16,23 +16,26 @@ import { MY_CARDS_KEY, MY_GIFT_CARDS_KEY } from '@/components/loyalty/useRewards
 import PhoneSteps from '@/components/phone/PhoneSteps';
 import { usePhoneProof } from '@/components/phone/usePhoneProof';
 import { formatCents, requestId } from '@/components/money/money';
+import { onlyAt, placeName } from '@/components/business/shared/placeNames';
 import { streetLine } from '@/components/business/shared/streetLine';
 import { toast } from '@/components/ui/toast-store';
 import useViewerHome from '@/hooks/useViewerHome';
 import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 import { asMyself, stillSignedIn } from './asMyself';
-import { emptyBag, linesFor, setCoupon, setPickup, setQuantity } from './bag';
+import { emptyBag, linesFor, setCoupon, setLocation, setPickup, setQuantity } from './bag';
 import CouponCard, { type BagCoupon } from './CouponCard';
 import { forgetCheckout, rememberCheckout, settleCheckout, unfinishedCheckout } from './lastCheckout';
 import Drawer from './Drawer';
 import PickupTime, { LOST_FOR_MS, offeredSlot, usePickupSlots, withoutLost, type LostSlot } from './PickupTime';
 import PriceLines from './PriceLines';
 import Stepper from './Stepper';
-import { needsVerifying, orderProblem, pausedNow, pickupText, problemText, storeLine } from './storeWords';
+import { commerceAt, needsVerifying, orderProblem, pausedNow, pickupText, problemText, storeLine } from './storeWords';
 import { useStorefront } from './Storefront';
 import TipChips, { tipCentsOf, type Tip } from './TipChips';
 
+/** Sent, and its answer never came. */
+const MAYBE_ORDERED = 'We don’t know yet if your order went through. Try again: it can’t be ordered twice.';
 // Stripe's own form on a dark page (its usual dress is white).
 const NIGHT: Appearance = { theme: 'night', variables: { colorPrimary: '#8b5cf6', borderRadius: '8px', spacingUnit: '4px', fontFamily: 'system-ui, -apple-system, sans-serif' } };
 
@@ -62,14 +65,18 @@ function useSettled<T>(value: T, ms: number): T {
  * The bag and its checkout. Everything shown as money is the server's preview of this very bag; paying now puts a hold on
  * the card that the business takes when it accepts the order, and paying at pickup sends the order straight away.
  */
-export default function BagSheet({ location, onClose }: { location: BusinessLocation | null; onClose: () => void }) {
+export default function BagSheet({ onClose }: { onClose: () => void }) {
   const store = useStorefront();
   const router = useRouter();
   const businessId = store?.businessId ?? '';
   const businessName = store?.businessName ?? '';
   const lines = useMemo(() => store?.lines ?? [], [store?.lines]);
-  const { offerDeliveryId, wayIn, pickup } = store?.bag ?? { offerDeliveryId: null, wayIn: null, pickup: null };
-  const commerce = store?.commerce;
+  const { offerDeliveryId, wayIn, pickup, seenCents } = store?.bag ?? { offerDeliveryId: null, wayIn: null, pickup: null, seenCents: null };
+  const places = store?.places ?? [];
+  const location = store?.place ?? null;
+  // Only a business with several places to pick up at is asked for one; otherwise it is the business's own.
+  const locationId = places.length > 1 ? location?.id ?? null : null;
+  const commerce = store ? commerceAt(store.commerce, location) : undefined;
   const refreshStore = store?.refresh;
 
   // A sign-in that ran out while the page was open is renewed first, so its owner isn't taken for a guest.
@@ -109,8 +116,10 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   const scheduling = canSchedule && (closedNow || (later ?? pickup !== null));
   // What this bag takes to prepare, as the last preview said (below): the times listed are ones it can have.
   const [bagPrep, setBagPrep] = useState<number | null>(null);
-  const slots = usePickupSlots(businessId, scheduling, bagPrep);
+  const slots = usePickupSlots(businessId, scheduling, bagPrep, locationId);
   const [lost, setLost] = useState<LostSlot[]>([]);
+  // Another location's times are its own.
+  useEffect(() => setLost([]), [locationId]);
   // A refusal is remembered only while the server's list could be older than it: a list read after that knows better.
   const slotsReadAt = slots.dataUpdatedAt;
   useEffect(() => {
@@ -138,7 +147,7 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   }, [slotGone, pickup, loseSlot]);
 
   const input = useMemo<OrderInput>(() => ({
-    location_id: null,
+    location_id: locationId,
     fulfillment_mode: 'pickup',
     payment_mode: mode,
     items: linesFor(ready),
@@ -149,8 +158,10 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
     ...(wantsReward && !coupon && mode === 'prepaid' ? { apply_loyalty_reward: true } : {}),
     ...(giftCard && mode === 'prepaid' ? (giftCard.id ? { gift_card_id: giftCard.id } : { gift_card_code: giftCard.code }) : {}),
     ...(slot ? { scheduled_for_at: slot.start_at, pickup_window_end_at: slot.end_at } : {}),
-  }), [mode, ready, tipCents, coupon, wayIn, slot, wantsReward, giftCard]);
-  const wanted = JSON.stringify(input);
+  }), [locationId, mode, ready, tipCents, coupon, wayIn, slot, wantsReward, giftCard]);
+  // A bag Pantopus suggested (contract 14, section 5): whether its price moved since. Never with only a part of it.
+  const seen = wayIn === 'assistant' && wrong.length === 0 ? seenCents : null;
+  const wanted = JSON.stringify(seen === null ? input : { ...input, seen_total_cents: seen });
   const asked = useSettled(wanted, 250);
   const preview = useQuery({
     queryKey: ['storefront', 'preview', businessId, signedIn, asked],
@@ -303,8 +314,12 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
       if (problem.code === 'LOYALTY_REWARD_UNAVAILABLE') setWantsReward(false);
       if (problem.code === 'GIFT_CARD_INVALID') setGiftCard(null);
       // Refused, the order is over: the next tap makes one of its own. (One that only went unanswered is asked about again.)
-      if (problem.status && problem.status >= 400 && problem.status < 500) dropPurchase(bagScope);
-      setMessage({ tone: problem.code === 'PRICE_CHANGED' ? 'note' : 'error', text: problem.text });
+      const refused = !!problem.status && problem.status >= 400 && problem.status < 500 && problem.status !== 408;
+      if (refused) dropPurchase(bagScope);
+      // No word from our own server (it says what it couldn't do, with a code): the shop may have it already. The next tap brings
+      // that same order, never a second one.
+      const lost = !refused && !(problem.status && (error as { data?: { code?: string } } | null)?.data?.code);
+      setMessage({ tone: problem.code === 'PRICE_CHANGED' ? 'note' : 'error', text: lost ? MAYBE_ORDERED : problem.text });
       // Whatever changed (a price, the stock, the shop's hours), the bag and the page show it as it now is.
       if (problem.status && problem.status < 500) await Promise.allSettled([store.refresh(), preview.refetch()]);
     } finally {
@@ -342,6 +357,10 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
     onClose();
   };
 
+  // Before the button it is about, in the bag and again beside the card.
+  const cancelLine = wayIn === 'assistant' && priced?.cancel_line
+    ? <p className="mb-2 text-center text-sm font-semibold text-app-text" data-testid="bag-cancel-line">{priced.cancel_line}</p> : null;
+
   if (paying) {
     const dark = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
     return (
@@ -354,9 +373,11 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
           <p className="rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text">
             Your card is authorized now and charged only when {businessName} accepts. If it can’t take the order, the hold is released.
           </p>
+          {cancelLine}
           <PayWithStripe
             sheet={{ client_secret: paying.secret, publishable_key: paying.publishableKey, quote: { total_text: paying.totalText } }}
             payLabel={`Authorize ${paying.totalText} and place order`}
+            afterDecline="You weren’t charged."
             appearance={dark ? NIGHT : undefined}
             returnUrl={`${window.location.origin}${orderPage(paying.orderId, guest)}`}
             purchaseScope={`order:${paying.orderId}`}
@@ -418,6 +439,7 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
       ) : (
         <>
           {said}
+          {cancelLine}
           <button type="button" disabled={!canPlace} onClick={() => void place()} data-testid="place-order"
             className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-violet-600 px-4 py-2 text-center text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50">
             {busy ? 'One moment…' : button}
@@ -438,10 +460,25 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
         </div>
       ) : (
         <div className="space-y-5">
+          {seen !== null && priced?.changed ? (
+            <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-app-text" data-testid="bag-price-changed">
+              <p className="font-semibold">{priced.changed.title}</p>
+              {priced.changed.line ? <p className="mt-0.5">{priced.changed.line}</p> : null}
+            </div>
+          ) : null}
           <div className="space-y-1.5 text-sm">
             {/* Said once: below, as why the order can't go, when it is closed or paused. */}
             {!blocking.some((warning) => warning.code === 'STORE_PAUSED' || warning.code === 'STORE_CLOSED') && !(scheduling && open.open) && (
               <p className={`flex items-start gap-2 font-medium ${open.open ? 'text-green-700' : 'text-amber-700'}`}><Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> {open.text}</p>
+            )}
+            {places.length > 1 && location && (
+              <label className="flex items-center gap-2 font-medium text-app-text">
+                <span className="shrink-0">Pick up at</span>
+                <select value={location.id} disabled={busy} data-testid="bag-place" onChange={(e) => { setLocation(businessId, e.target.value); setSlotProblem(null); setMessage(null); }}
+                  className="h-10 min-w-0 flex-1 rounded-lg border border-app-border bg-app-surface px-3 text-sm text-app-text">
+                  {places.map((place) => <option key={place.id} value={place.id}>{placeName(place)}</option>)}
+                </select>
+              </label>
             )}
             {location && (
               <p className="flex items-start gap-2 text-app-text-secondary">
@@ -471,6 +508,7 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
               const left = line.problem ? undefined : shortOf.get(line.itemId);
               const problem = line.problem === 'sold_out' || left === 0 || left === null ? 'Sold out'
                 : line.problem === 'gone' ? 'No longer on the menu'
+                  : line.problem === 'not_here' ? `Not sold here. ${onlyAt(line.item?.sold_at_location_ids, places) ?? 'It’s sold at another location'}.`
                   : line.problem === 'options_changed' ? 'Its options changed: take it out and add it again'
                     : left !== undefined ? `Only ${left} left` : null;
               return (

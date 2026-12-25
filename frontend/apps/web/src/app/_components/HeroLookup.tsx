@@ -26,6 +26,7 @@ import * as api from '@pantopus/api';
 import AddressAutocomplete from '@/components/place/AddressAutocomplete';
 import { lookupLimitMessage } from '@/components/place/lookupLimit';
 import { MAP_PUBLIC_TOKEN } from '@/components/map/constants';
+import { searchFailedText } from '@/lib/searchText';
 import type { HomePageData } from '@/lib/site/homePageData';
 import type { OccasionPillId, SeasonalSpotlight } from './seasonalSpotlight';
 import ScaleGlyph from './ScaleGlyph';
@@ -473,6 +474,7 @@ export default function HeroLookup({ stats, spotlight, cardStamps = [], founding
               <form onSubmit={goBusiness} className={styles.doorForm}>
                 <div className={styles.inputRow}>
                   <input
+                    autoCorrect="off"
                     type="text"
                     className={home.doorInput}
                     value={bizInput}
@@ -511,7 +513,8 @@ export default function HeroLookup({ stats, spotlight, cardStamps = [], founding
                     <span role="status">Phone searches need you signed in. Search by business name or license number instead.</span>
                   ) : bizSearch.isError ? (
                     <span role="alert">
-                      Couldn’t search right now. <Link href="/businesses" className={home.textBtn}>Open Businesses</Link>
+                      {searchFailedText(bizSearch.error, 'Couldn’t search right now.')}{' '}
+                      <button type="button" className={home.textBtn} onClick={() => void bizSearch.refetch()}>Try again</button>
                     </span>
                   ) : bizQuery && bizSearch.data && bizResults.length === 0 ? (
                     <span role="status">

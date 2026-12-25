@@ -5,10 +5,10 @@
 //  "Create or ask" (Navigation & UX Simplification, founder 2026-12-20, spec 2.1): the one sheet behind + on Today and
 //  Pulse, the ➕ Post pill on Today and the side menu's "Post or ask". Its tiles, each shown only while what it opens is
 //  on for the person: Post to Pulse (the composer every other "post" opens), Post a Moment (while Moments is on), Start
-//  a Plan (while `plans` is on), Send a card (founder, 2026-12-23: every occasion there is a card for), and Find help or
-//  quotes ("What do you need?" while `real_world_dispatch` is on, else the business search). For a person with a
-//  business, a last line switches to it. `RootTabView` hosts the sheet above every tab, and opens what was picked once
-//  the sheet has gone.
+//  a Plan (while `plans` is on), Send a card (founder, 2026-12-23: every occasion there is a card for), Post a task (while
+//  Open Gigs is on, launch cut #4), and Find help or quotes ("What do you need?" while `real_world_dispatch` is on, else
+//  the business search). For a person with a business, a last line switches to it. `RootTabView` hosts the sheet above
+//  every tab, and opens what was picked once the sheet has gone.
 //
 
 import SwiftUI
@@ -19,6 +19,7 @@ enum CreateOrAskTile: Hashable {
     case moment
     case plan
     case card
+    case task
     case help
     /// "Posting for <Business>? Switch to Business →".
     case business(id: String, name: String)
@@ -87,6 +88,15 @@ struct CreateOrAskSheet: View {
                 identifier: "createOrAsk.card"
             ))
         }
+        if LaunchFeatures.openGigs {
+            tiles.append(Tile(
+                tile: .task,
+                icon: .briefcase,
+                title: "Post a task",
+                line: "Say what you need and get offers",
+                identifier: "createOrAsk.task"
+            ))
+        }
         tiles.append(Tile(
             tile: .help,
             icon: .sparkles,
@@ -95,6 +105,12 @@ struct CreateOrAskSheet: View {
             identifier: "createOrAsk.help"
         ))
         return tiles
+    }
+
+    /// A tile's least height without its padding, so a row's two are as tall as each other. In a wide sheet (the open
+    /// iPhone Duo's, the card on an iPad) a tile's words take three rows at most, and it needs less.
+    private var tileHeight: CGFloat {
+        WideLayout.isBigScreen && typeSize <= .large ? 84 : 104
     }
 
     /// Two tiles a row, the last of an odd number alone in its own; one a row at the largest text sizes, where half a phone
@@ -112,6 +128,7 @@ struct CreateOrAskSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Theme.Color.appBg)
+        .dismissesOnEscape()
         .presentationDetentsFittingContentOnIPad([.height(height)], dragIndicator: .visible)
         .accessibilityIdentifier("createOrAsk")
     }
@@ -153,6 +170,7 @@ struct CreateOrAskSheet: View {
                     .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
                     .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                     .contentShape(Rectangle())
+                    .pointerRowHover(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("createOrAsk.business")
@@ -178,11 +196,12 @@ struct CreateOrAskSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, minHeight: 104, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: tileHeight, maxHeight: .infinity, alignment: .topLeading)
             .padding(Spacing.s3)
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             .contentShape(Rectangle())
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -251,6 +270,7 @@ struct TopActionButtons: View {
                     Circle().fill(Theme.Color.appSurfaceSunken)
                 }
             }
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(width: floating ? 40 : 38, height: 44)
             .hitArea(horizontal: floating ? 2 : 3)
         }

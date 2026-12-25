@@ -2,11 +2,9 @@
 //  PlanPlacePicker.swift
 //  Pantopus
 //
-//  Public places near the host, with search and a map (board H6).
-//  Pickup games also offer the public place the host is at (board H4).
+//  Public places near the host, with search and a map (board H6); pickup games also offer the one the host is at (H4).
 //  The list comes ordered for the plan (its kind, a pickup game's sport),
-//  each place saying whether it's open for the plan's time; "Suggest
-//  places" (PlanPlaceSuggestions) has Pantopus pick from it.
+//  each place saying whether it's open for the plan's time; "Suggest places" (PlanPlaceSuggestions) has Pantopus pick from it.
 //
 
 import MapKit
@@ -17,13 +15,6 @@ struct PlanPlacePicker: View {
     /// "You're here now" above the places (pickup games in the host flow, as on Android).
     var offersHereNow = false
     let onClose: () -> Void
-
-    /// How long the picker keeps asking while the server gathers a new area's places.
-    static let gatherLimit: TimeInterval = 150
-    static let slowLine = "Places near you are taking longer than usual to load. Try again in a minute."
-    static let unavailableLine = "Places near you aren't loading right now. Try again in a minute."
-    /// No fix, no home and no last map center (as on Android).
-    static let noLocationLine = "Share your location or add your home to find places nearby."
 
     /// What "You're here now" says while it looks, or after it found nothing.
     private enum HereNow {
@@ -52,45 +43,45 @@ struct PlanPlacePicker: View {
     @State private var attribution: String?
     /// "Pick it on the map" is open (PlanPlaceMapPick).
     @State private var pickingOnMap = false
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// On a big screen (a page-sized sheet) the map is beside the list, as tall as the sheet.
+    private var mapBeside: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Color.clear.frame(width: 44, height: 44)
-                Text("Where?").planFont(.h4).foregroundStyle(Theme.Color.appText).frame(maxWidth: .infinity)
-                Button(action: onClose) {
-                    Icon(.x, size: 20, color: Theme.Color.appText)
-                        .frame(width: 44, height: 44)
-                        .background(Circle().fill(Theme.Color.appSurfaceSunken))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close")
-            }
-            .padding(.horizontal, Spacing.s3)
-            .padding(.vertical, Spacing.s1)
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    searchField
-                    if chosen != nil || center != nil { miniMap }
-                    suggestions
-                    list
-                    if let attribution {
-                        Text("Places \(attribution)")
+            PlanPlaceHeader(title: "Where?", escapeCloses: !holdsChoice, onClose: onClose)
+            HStack(alignment: .top, spacing: Spacing.s4) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        searchField
+                        if !mapBeside, chosen != nil || center != nil { miniMap }
+                        suggestions
+                        list
+                        if let attribution {
+                            Text("Places \(attribution)")
+                                .planFont(.caption)
+                                .foregroundStyle(Theme.Color.appTextMuted)
+                        }
+                        Text(PlanPrivateCopy.pickerFoot(isPrivate: model.isPrivate))
                             .planFont(.caption)
-                            .foregroundStyle(Theme.Color.appTextMuted)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
                     }
-                    Text(PlanPrivateCopy.pickerFoot(isPrivate: model.isPrivate))
-                        .planFont(.caption)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.top, Spacing.s1)
+                    .padding(.bottom, Spacing.s6)
                 }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s1)
-                .padding(.bottom, Spacing.s6)
+                .scrollDismissesKeyboard(.interactively)
+                if mapBeside, chosen != nil || center != nil { miniMap.padding([.top, .trailing, .bottom], Spacing.s4) }
             }
-            .scrollDismissesKeyboard(.interactively)
             footer
         }
         .background(Theme.Color.appBg)
+        .keepsTypedWords(holdsChoice)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .presentationSizingPageOnIPad()
         .task(id: nearbyRetry) { await loadNearby() }
         .task(id: [query, String(searchRetry), center.map { "\($0.latitude),\($0.longitude)" } ?? ""]) {
             await search()
@@ -103,6 +94,11 @@ struct PlanPlacePicker: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planPlacePicker")
+    }
+
+    /// A name is typed, or another place chosen than the plan has.
+    private var holdsChoice: Bool {
+        !query.isEmpty || (chosen != nil && chosen != model.place)
     }
 
     private var searchText: String {
@@ -119,6 +115,7 @@ struct PlanPlacePicker: View {
                 .allowsHitTesting(false)
             TextField(model.kind == .studyGroup ? "Search libraries, cafés" : "Search parks, courts, cafés", text: $query)
                 .planFont(.body)
+                .autocorrectionDisabled()
                 .submitLabel(.search)
                 .accessibilityLabel("Search places")
                 .accessibilityIdentifier("planPlaceSearch")
@@ -147,10 +144,16 @@ struct PlanPlacePicker: View {
             }
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
-        .frame(height: 150)
+        .frame(height: mapBeside ? nil : 150)
+        .frame(maxHeight: mapBeside ? .infinity : nil)
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .overlay(alignment: .bottomTrailing) { if center != nil { PlanPlaceMapPickChip() } }
-        .overlay { Color.clear.contentShape(Rectangle()).onTapGesture { if center != nil { pickingOnMap = true } } }
+        .overlay {
+            Color.clear
+                .contentShape(Rectangle())
+                .pointerCardHover(cornerRadius: Radii.xl, when: center != nil)
+                .onTapGesture { if center != nil { pickingOnMap = true } }
+        }
         .accessibilityElement()
         .accessibilityLabel(chosen.map { "Map showing \($0.name)" } ?? "Map near you")
         .accessibilityAddTraits(center != nil ? .isButton : [])
@@ -251,6 +254,7 @@ struct PlanPlacePicker: View {
         }
         .planButton(.primary)
         .disabled(chosen == nil)
+        .padBottomActionWidth()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appSurface)
@@ -430,6 +434,7 @@ private extension PlanPlacePicker {
             }
             .padding(.vertical, 11)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .disabled(hereNow == .locating)

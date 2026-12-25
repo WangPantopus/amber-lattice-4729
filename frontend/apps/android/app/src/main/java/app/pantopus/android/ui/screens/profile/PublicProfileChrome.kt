@@ -430,6 +430,8 @@ fun PublicProfilePostsFeed(
     cardActions: ProfilePostCardActions = ProfilePostCardActions(),
     /** Your own profile: the empty card offers no message. */
     isOwnProfile: Boolean = false,
+    /** A Beacon the viewer follows, or asked to: its empty card doesn't offer Follow again. */
+    followsAlready: Boolean = false,
 ) {
     val cards = pulseCards.takeIf { kind == PublicProfileKind.Local }
     if (cards?.isEmpty() ?: posts.isEmpty()) {
@@ -440,6 +442,7 @@ fun PublicProfilePostsFeed(
             loadFailed = loadFailed,
             hiddenByBlock = hiddenByBlock,
             isOwnProfile = isOwnProfile,
+            followsAlready = followsAlready,
             modifier = Modifier.padding(horizontal = Spacing.s4),
         )
     } else if (cards != null) {
@@ -533,6 +536,7 @@ private fun postsCardCopy(
     localName: String?,
     hiddenByBlock: Boolean = false,
     isOwnProfile: Boolean = false,
+    followsAlready: Boolean = false,
 ): PostsCardCopy {
     // A21.2 names the neighbour when we know them ("No posts yet from
     // Priya. …"); without a name we fall back to the neutral sentence
@@ -551,8 +555,13 @@ private fun postsCardCopy(
             PostsCardCopy(
                 icon = PantopusIcon.RadioTower,
                 headline = "No broadcasts yet",
-                body = "Be the first to follow — you'll get a ping the moment they go live.",
-                ctaLabel = "Follow",
+                body =
+                    if (followsAlready) {
+                        "You'll get a ping the moment they go live."
+                    } else {
+                        "Be the first to follow — you'll get a ping the moment they go live."
+                    },
+                ctaLabel = if (followsAlready) null else "Follow",
                 ctaIcon = PantopusIcon.Plus,
             )
         hiddenByBlock ->
@@ -602,6 +611,7 @@ private fun BeaconPostsEmptyState(
     loadFailed: Boolean = false,
     hiddenByBlock: Boolean = false,
     isOwnProfile: Boolean = false,
+    followsAlready: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val persona = kind == PublicProfileKind.Persona
@@ -609,7 +619,7 @@ private fun BeaconPostsEmptyState(
     val accent = if (persona) PantopusColors.primary600 else PantopusColors.home
     // A Local profile the viewer blocked (a failed load still says so first).
     val hidden = hiddenByBlock && !loadFailed && !persona
-    val copy = postsCardCopy(persona, loadFailed, localName, hidden, isOwnProfile)
+    val copy = postsCardCopy(persona, loadFailed, localName, hidden, isOwnProfile, followsAlready)
 
     Column(
         modifier =
@@ -771,7 +781,8 @@ internal fun LocalProfilePosts(
     isOwnProfile: Boolean,
     loadFailed: Boolean,
     hiddenByBlock: Boolean,
-    onSayHi: () -> Unit,
+    /** "Say hi" on an empty list opens Messages; null for someone the viewer can't message ([mayMessage]). */
+    onSayHi: (() -> Unit)?,
     onRetry: () -> Unit,
     loading: Boolean = false,
     /** False in a preview: the cards show, but nothing on them reacts. */
@@ -786,6 +797,8 @@ internal fun LocalProfilePosts(
         LocalPostsSkeleton()
         return
     }
+    val sayHi = "Say hi".takeIf { onSayHi != null }
+    val hello = if (sayHi != null) " A quick hello goes a long way." else ""
     val empty =
         when {
             loadFailed ->
@@ -815,20 +828,20 @@ internal fun LocalProfilePosts(
                 LocalPostsEmpty(
                     icon = PantopusIcon.Leaf,
                     headline = "$firstName just joined",
-                    body = "No posts yet. A quick hello goes a long way.",
-                    cta = "Say hi",
+                    body = "No posts yet.$hello",
+                    cta = sayHi,
                     tag = "publicProfilePostsEmpty",
                 )
             else ->
                 LocalPostsEmpty(
                     icon = PantopusIcon.Leaf,
                     headline = "No posts yet",
-                    body = "$firstName hasn't posted yet. A quick hello goes a long way.",
-                    cta = "Say hi",
+                    body = "$firstName hasn't posted yet.$hello",
+                    cta = sayHi,
                     tag = "publicProfilePostsEmpty",
                 )
         }
-    LocalPostsEmptyCard(empty = empty, onCta = if (loadFailed) onRetry else onSayHi)
+    LocalPostsEmptyCard(empty = empty, onCta = if (loadFailed) onRetry else onSayHi ?: {})
 }
 
 @Composable

@@ -13,12 +13,13 @@ import SwiftUI
 
 @MainActor
 struct HoursTable: View {
-    let status: BusinessOpenState
+    /// Open or closed now, over the week; nil for a page still being made, which shows only its week.
+    let status: BusinessOpenState?
     let rows: [BusinessHoursRow]
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            statusHeader
+            if let status { statusHeader(status) }
             dayRows
         }
         .background(Theme.Color.appSurface)
@@ -31,7 +32,7 @@ struct HoursTable: View {
         .accessibilityIdentifier("businessProfile.hours")
     }
 
-    private var statusHeader: some View {
+    private func statusHeader(_ status: BusinessOpenState) -> some View {
         HStack(spacing: Spacing.s3) {
             ZStack {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)

@@ -1,6 +1,7 @@
 package app.pantopus.android.data.ai
 
 import app.pantopus.android.data.BuildConfig
+import app.pantopus.android.data.takencare.PausedAsk
 import app.pantopus.android.ui.screens.inbox.conversation.ChatAICardAction
 import app.pantopus.android.ui.screens.inbox.conversation.ChatAICardRequest
 import kotlinx.coroutines.Dispatchers
@@ -169,6 +170,7 @@ class AIActionRunner
     @Inject
     constructor(
         private val client: OkHttpClient,
+        private val pausedAsk: PausedAsk? = null,
     ) {
         sealed interface Outcome {
             /** [link] is filled in (or null); [note] says a follow-up didn't happen. */
@@ -223,6 +225,8 @@ class AIActionRunner
                     action.doneLink?.let { template ->
                         AIPlaceholders.fill(template, first) ?: second?.let { AIPlaceholders.fill(template, it) }
                     }
+                // Turned on while everything is paused (`taken_care_of`): saved, and the app asks whether to resume.
+                pausedAsk?.turnedOn(first.optBoolean("paused") || second?.optBoolean("paused") == true)
                 Outcome.Done(link = link, note = note)
             }
 

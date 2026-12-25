@@ -2,7 +2,10 @@
 
 package app.pantopus.android.ui.screens.businesses.catalog
 
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemRequest
+import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPlace
 import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
 import app.pantopus.android.ui.theme.PantopusIcon
 import java.util.Locale
@@ -90,6 +93,13 @@ data class BusinessCatalogItemRow(
     val stockLeft: Int? = null,
     /** The POS that keeps it in step (`square`, `shopify`, `stripe_products`). */
     val syncedBy: String? = null,
+    val imageUrl: String? = null,
+    val imageFileId: String? = null,
+    val prepMinutes: Int? = null,
+    /** What a customer picks with it: sizes, milks, extras. */
+    val options: List<CatalogModifierGroupDto> = emptyList(),
+    /** The locations it is sold at; empty is every one. */
+    val soldAt: List<String> = emptyList(),
 ) {
     /** Online booking is for services, classes and rentals that are on the page. */
     val canBeBooked: Boolean
@@ -145,7 +155,23 @@ data class BusinessCatalogItemDraft(
     val stockLeft: String = "",
     /** What the form opened with: a count nobody touched isn't sent, so it never undoes what sold meanwhile. */
     val stockWas: String = "",
+    /** Its photo, already uploaded; null for none. [imageWas] is the one the item came with: only a change is sent. */
+    val imageUrl: String? = null,
+    val imageFileId: String? = null,
+    val imageWas: String? = null,
+    /** Minutes to make one, as typed; blank for the business's usual time. */
+    val prepMinutes: String = "",
+    val prepWas: String = "",
+    val options: List<CatalogOptionGroupDraft> = emptyList(),
+    val optionsWas: List<CatalogOptionGroupDraft> = emptyList(),
+    /** The locations it is sold at; null is every one. [soldWas] is what it came with: only a change is sent. */
+    val soldAt: List<String>? = null,
+    val soldWas: List<String>? = null,
 ) {
+    /** Without the locations that were removed since: they are no longer where it is sold. */
+    fun soldAmong(places: List<StorefrontPlace>): BusinessCatalogItemDraft =
+        if (places.isEmpty()) this else copy(soldAt = soldAt?.filter { id -> places.any { it.id == id } })
+
     /** Only a product or a menu item with one price can go in a bag. */
     val canBeOrdered: Boolean
         get() =
@@ -154,6 +180,20 @@ data class BusinessCatalogItemDraft(
 
     val stockError: String?
         get() = if (orderable == true && canBeOrdered) wholeNumberError(stockLeft) else null
+
+    val prepError: String?
+        get() {
+            if (orderable != true || !canBeOrdered || prepMinutes.isBlank()) return null
+            val minutes = prepMinutes.trim().toIntOrNull() ?: 0
+            return "Enter 1 to 240 minutes, or leave it empty.".takeUnless { minutes in 1..MOST_PREP_MINUTES }
+        }
+
+    /** What to fix in the options first; the form says it under them, since no one field is wrong. */
+    val optionsError: String?
+        get() = if (orderable == true && canBeOrdered) CatalogOptionGroupDraft.problem(options) else null
+
+    val soldAtError: String?
+        get() = "Choose the locations that have it, or every location.".takeIf { soldAt?.isEmpty() == true }
 
     val priceError: String?
         get() = if (kind == BusinessCatalogKind.Donation) null else dollarsError(price)
@@ -171,7 +211,12 @@ data class BusinessCatalogItemDraft(
         get() = if (kind == BusinessCatalogKind.Donation) null else wholeNumberError(durationMinutes)
 
     val validationError: String?
-        get() = if (name.isBlank()) "Name is required" else priceError ?: maxPriceError ?: durationError ?: stockError
+        get() =
+            if (name.isBlank()) {
+                "Name is required"
+            } else {
+                priceError ?: maxPriceError ?: durationError ?: stockError ?: prepError ?: optionsError ?: soldAtError
+            }
 
     val isValid: Boolean get() = validationError == null
 
@@ -212,6 +257,13 @@ data class BusinessCatalogItemDraft(
             isOrderable = orderable?.let { it && canBeOrdered },
             stockQuantity = stockLeft.trim().toIntOrNull()?.takeIf { orderable == true && canBeOrdered },
             sendsStock = orderable != null && stockLeft.trim() != stockWas.trim(),
+            imageUrl = imageUrl,
+            imageFileId = imageFileId.takeIf { imageUrl != null },
+            sendsPhoto = imageUrl != imageWas,
+            prepMinutes = prepMinutes.trim().toIntOrNull(),
+            modifiers = options.mapNotNull { it.asGroup() },
+            sendsMaking = orderable == true && canBeOrdered && (options != optionsWas || prepMinutes.trim() != prepWas.trim()),
+            soldAt = if (soldAt == soldWas) null else soldAt.orEmpty(),
         )
     }
 
@@ -232,7 +284,32 @@ data class BusinessCatalogItemDraft(
                 orderable = row.orderable,
                 stockLeft = row.stockLeft?.toString().orEmpty(),
                 stockWas = row.stockLeft?.toString().orEmpty(),
+                imageUrl = row.imageUrl,
+                imageFileId = row.imageFileId,
+                imageWas = row.imageUrl,
+                prepMinutes = row.prepMinutes?.toString().orEmpty(),
+                prepWas = row.prepMinutes?.toString().orEmpty(),
+                options = row.options.map(CatalogOptionGroupDraft::from),
+                optionsWas = row.options.map(CatalogOptionGroupDraft::from),
+                soldAt = row.soldAt.ifEmpty { null },
+                soldWas = row.soldAt.ifEmpty { null },
             )
+
+        /** A new item that starts as [row]: everything but its place, its count and being featured, and all of it is sent. */
+        fun copyOf(row: BusinessCatalogItemRow): BusinessCatalogItemDraft =
+            from(row).copy(
+                name = "${row.name} (copy)".take(MOST_NAME),
+                isFeatured = false,
+                stockLeft = "",
+                stockWas = "",
+                imageWas = null,
+                prepWas = "",
+                optionsWas = emptyList(),
+                soldWas = null,
+            )
+
+        private const val MOST_NAME = 200
+        private const val MOST_PREP_MINUTES = 240
 
         /** The least a card can be charged; the server refuses to sell for less. */
         private const val LEAST_ORDER_CENTS = 50
@@ -299,5 +376,45 @@ val BusinessCatalogUiState.categoryRows: List<BusinessCatalogCategoryRow>
             else -> emptyList()
         }
 
-/** Direction for the move-up / move-down reorder affordance. */
-enum class BusinessCatalogMoveDirection { Up, Down }
+/** Where an item goes when the catalog is put in order: a step, or straight to an end. */
+enum class BusinessCatalogMoveDirection { Up, Down, Top, End }
+
+/** What was archived, read only when someone looks for it. */
+sealed interface BusinessCatalogArchive {
+    data object Loading : BusinessCatalogArchive
+
+    data class Loaded(
+        val items: List<BusinessCatalogItemRow>,
+    ) : BusinessCatalogArchive
+
+    data class Failed(
+        val message: String,
+    ) : BusinessCatalogArchive
+}
+
+/** What of the catalog is listed. */
+data class BusinessCatalogFilter(
+    val words: String = "",
+    val show: Show = Show.All,
+    val categoryId: String? = null,
+) {
+    enum class Show(val label: String) {
+        All("All"),
+        Active("On your page"),
+        Draft("Drafts"),
+        Archived("Archived"),
+    }
+
+    /** The whole list, in its own order: only then can an item be moved among the others. */
+    val isWhole: Boolean get() = words.isBlank() && show == Show.All && categoryId == null
+
+    fun narrowed(rows: List<BusinessCatalogItemRow>): List<BusinessCatalogItemRow> {
+        val typed = TypedWords(words)
+        return rows.filter { row ->
+            (show != Show.Active || row.status == BusinessCatalogStatus.Active) &&
+                (show != Show.Draft || row.status == BusinessCatalogStatus.Draft) &&
+                (categoryId == null || row.categoryId == categoryId) &&
+                typed.foundIn(row.name, row.description, row.categoryName, row.kind.label)
+        }
+    }
+}

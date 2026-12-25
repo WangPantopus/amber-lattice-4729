@@ -253,20 +253,26 @@ private fun WithdrawBidSheetContent(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             Text(
-                text = "Withdraw bid",
+                text = if (target.isOffer) "Take your offer back" else "Withdraw bid",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = PantopusColors.appText,
             )
             Text(
-                text = "Why are you withdrawing your bid on ${target.gigTitle}?",
+                text =
+                    if (target.isOffer) {
+                        "Why are you taking back your offer on ${target.gigTitle}?"
+                    } else {
+                        "Why are you withdrawing your bid on ${target.gigTitle}?"
+                    },
                 fontSize = 14.sp,
                 color = PantopusColors.appTextSecondary,
             )
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            for (reason in WithdrawBidReason.entries) {
+            // "Underpriced my bid" has no place where the price is the poster's.
+            for (reason in WithdrawBidReason.entries.filterNot { target.isOffer && it == WithdrawBidReason.Underpriced }) {
                 ReasonRow(
                     reason = reason,
                     isSelected = selected == reason,
@@ -282,7 +288,7 @@ private fun WithdrawBidSheetContent(
                 onClick = onCancel,
             )
             DestructiveButton(
-                text = "Withdraw bid",
+                text = if (target.isOffer) "Take it back" else "Withdraw bid",
                 modifier = Modifier.weight(1f).testTag("withdraw-confirm"),
                 onClick = { onConfirm(selected) },
             )

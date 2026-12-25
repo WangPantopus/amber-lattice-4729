@@ -13,10 +13,12 @@ const logger = require('../utils/logger');
 const { checkHomePermission } = require('../utils/homePermissions');
 const { createNotification, notifyAddressRevealed } = require('../services/notificationService');
 const blockService = require('../services/blockService');
+const { setListingSaved } = require('../services/saved/listingSaves');
 const savedSearchService = require('../services/marketplace/savedSearchService');
 const { assertListingInteractionAllowed } = require('../services/marketplace/listingBlocks');
 const listingOfferService = require('../services/marketplace/listingOfferService');
 const { LISTING_LIST } = require('../utils/columns');
+const { typedWords, holdingWords } = require('../utils/typedWords');
 const { applyLocationPrecision } = require('../utils/locationPrivacy');
 const { haversineMiles } = require('../utils/geo');
 const { isIsoTime } = require('../utils/pagingValues');
@@ -1127,11 +1129,10 @@ router.get('/search', optionalAuth, async (req, res) => {
     }
 
     // Fallback: no location OR location RPC failed/timed out
-    let query = supabaseAdmin
+    let query = holdingWords(supabaseAdmin
       .from('Listing')
       .select(`*, creator:user_id (${SAFE_CREATOR_SELECT})`)
-      .eq('status', 'active')
-      .textSearch('search_vector', q.trim(), { type: 'websearch' })
+      .eq('status', 'active'), typedWords(q), ['title', 'description'])
       .order('created_at', { ascending: false })
       .range(parseInt(offset), parseInt(offset) + parseInt(limit) - 1);
 
@@ -1850,19 +1851,23 @@ router.delete('/:id', verifyToken, async (req, res) => {
 
 /**
  * POST /api/listings/:id/save
- * Toggle save/bookmark on a listing
+ * { saved: true | false } sets it; with no body it toggles, as older apps send it.
  */
 router.post('/:id/save', verifyToken, async (req, res) => {
   try {
     const { id } = req.params;
     const userId = req.user.id;
 
-    // The function is SECURITY DEFINER and no longer executable by client roles; it takes the
-    // person from the verified token (userId), never from the request body.
-    const { data: saved, error } = await supabaseAdmin.rpc('toggle_listing_save', {
-      p_listing_id: id,
-      p_user_id: userId,
-    });
+    // The save state the client wants (a repeated request changes nothing), or the legacy toggle. The function is
+    // SECURITY DEFINER and no longer executable by client roles; it takes the person from the verified token (userId),
+    // never from the request body.
+    let saved;
+    let error;
+    if (typeof req.body?.saved === 'boolean') {
+      try { saved = await setListingSaved(id, userId, req.body.saved); } catch (err) { error = err; }
+    } else {
+      ({ data: saved, error } = await supabaseAdmin.rpc('toggle_listing_save', { p_listing_id: id, p_user_id: userId }));
+    }
 
     if (error) {
       logger.error('Error toggling listing save', { error: error.message, listingId: id });

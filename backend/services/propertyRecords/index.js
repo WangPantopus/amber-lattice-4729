@@ -21,15 +21,44 @@ const router = require('./router');
 const counts = require('./counts');
 const reader = require('./reader');
 const identity = require('./identity');
+const registry = require('./registry');
 const { suppressionHash, addressSuppressed, parcelSuppressed } = require('./suppressions');
 const { municipalRelease } = require('./format');
-const { parse, otherRoadNames, otherGridRoads, sortKey, zip5, city: cityKey, stateCode } = require('./addressKey');
+const { parse, otherRoadNames, otherGridRoads, sortKey, zip5, city: cityKey, stateCode, stateOfCounty } = require('./addressKey');
 
 const MATCH_RANK = { exact: 0, building_only: 1, parcel_only: 2, ambiguous: 3, restricted: 4, unsupported: 5, stale: 6 };
 
 /** Counties a state's file says this address can be in: by ZIP, else by city. */
 function countiesFor(stateFile, zip, city) {
   return stateFile.zips?.[zip] || stateFile.cities?.[city] || [];
+}
+
+// A source can write a government where the town goes: "CITY OF MADISON" is Madison.
+const townOf = (city) => String(city || '').replace(/^(?:CITY|TOWN|VILLAGE|BOROUGH) OF /, '');
+
+/**
+ * Some counties' files carry no ZIP, so their records answer for every ZIP the county reaches, and where one number and
+ * street stands in two towns the other town's home could answer. When no record here says the person's ZIP or town, the
+ * address registry says which ZIP the line stands in, and the identity contract decides by it as for any other county.
+ * Many homes have a mailing town that isn't their city, so a different town alone changes nothing, and neither does a line
+ * the registry doesn't list. The build does the same from the parcel's point (scripts/property-index/lib/address-places.cjs).
+ * @returns {Promise<object[]|null>} The records, those with no ZIP given the one they stand in; null when it could be either of two places
+ */
+async function withListedZip(query, records, fips, state) {
+  const here = query.zip ? identity.onStreet(query, records) : [];
+  if (!here.length || here.some(({ address }) => address.zip || (query.city && townOf(address.city) === townOf(query.city)))) return records;
+  const listings = await registry.listingsOf(state, query);
+  const listed = listings.get(fips) || [];
+  if (!listed.length) {
+    // The registry has this line under the person's ZIP in the county next door, and not here: that's their home, and this isn't.
+    const nextDoor = [...listings.values()].some((places) => places.some(({ zip }) => zip === query.zip));
+    return nextDoor ? records.filter((record) => !here.includes(record)) : records;
+  }
+  const towns = new Set(here.map(({ address }) => townOf(address.city)).filter(Boolean));
+  const inTown = listed.filter(({ city }) => towns.has(townOf(city)));
+  const zips = [...new Set((inTown.length ? inTown : listed).map(({ zip }) => zip))];
+  if (zips.length > 1 && zips.includes(query.zip)) return null;
+  return records.map((record) => (here.includes(record) ? { ...record, address: { ...record.address, zip: zips[0] } } : record));
 }
 
 // Resolve the full county before this check, so removing a neighboring town cannot manufacture an exact match.
@@ -106,7 +135,9 @@ async function answerAt(query, counties, stateFile) {
     const candidates = suppressions?.parcel_hashes?.[fips]?.length
       ? stored.map(record => parcelSuppressed(suppressions, fips, record.facts?.parcel_number) ? { ...record, restricted: true } : record)
       : stored;
-    const records = router.listedUnitsFor(fips) ? identity.withListedUnits(candidates) : candidates;
+    const placed = await withListedZip(query, candidates, fips, stateOfCounty(fips));
+    if (!placed) return { match: 'ambiguous', reason: 'two_places', ...facts };
+    const records = router.listedUnitsFor(fips) ? identity.withListedUnits(placed) : placed;
     const answer = identity.resolve(query, records, {
       sharedFacts: router.sharedFactsFor(fips), protectUnitSites: identity.protectsUnitSites(fips),
     });

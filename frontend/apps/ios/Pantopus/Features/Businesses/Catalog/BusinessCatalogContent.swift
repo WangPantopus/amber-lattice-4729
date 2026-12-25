@@ -113,6 +113,10 @@ public struct BusinessCatalogItemRow: Sendable, Hashable, Identifiable {
     public let modifiers: [StorefrontModifierGroupDTO]
     /// The till it is kept in step with; its price and stock are changed there.
     public let externalProvider: String?
+    public let imageUrl: String?
+    public let imageFileId: String?
+    /// The locations it is sold at; empty is every one.
+    public let soldAt: [String]
 
     public init(
         id: String,
@@ -134,8 +138,14 @@ public struct BusinessCatalogItemRow: Sendable, Hashable, Identifiable {
         stockQuantity: Int? = nil,
         prepMinutes: Int? = nil,
         modifiers: [StorefrontModifierGroupDTO] = [],
-        externalProvider: String? = nil
+        externalProvider: String? = nil,
+        imageUrl: String? = nil,
+        imageFileId: String? = nil,
+        soldAt: [String] = []
     ) {
+        self.soldAt = soldAt
+        self.imageUrl = imageUrl
+        self.imageFileId = imageFileId
         self.prepMinutes = prepMinutes
         self.modifiers = modifiers
         self.isOrderable = isOrderable
@@ -218,6 +228,14 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
     private var seededPrep = ""
     /// The server takes orders: only then is any of it sent.
     public var offersOrdering = false
+    /// Its photo, already uploaded; nil for none.
+    public var imageUrl: String?
+    public var imageFileId: String?
+    /// The photo the item came with: only a change is sent.
+    private var seededImageUrl: String?
+    /// The locations it is sold at; nil is every one.
+    public var soldAt: [String]?
+    private var seededSoldAt: [String]?
 
     public init(
         name: String = "",
@@ -264,6 +282,36 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
         seededPrep = prepMinutes
         options = row.modifiers.map(CatalogOptionGroupDraft.init)
         seededOptions = options
+        imageUrl = row.imageUrl
+        imageFileId = row.imageFileId
+        seededImageUrl = row.imageUrl
+        soldAt = row.soldAt.isEmpty ? nil : row.soldAt
+        seededSoldAt = soldAt
+    }
+
+    /// A new item that starts as `row`: everything but its place, its count and being featured.
+    public init(copyOf row: BusinessCatalogItemRow) {
+        self.init(row: row)
+        name = String("\(row.name) (copy)".prefix(200))
+        isFeatured = false
+        stock = ""
+        // Nothing of it is on the new item yet, so all of it is sent.
+        seededStock = ""
+        seededPrep = ""
+        seededOptions = []
+        seededImageUrl = nil
+        seededSoldAt = nil
+    }
+
+    /// Without the locations that were removed since: they are no longer where it is sold.
+    mutating func keepSoldAt(among places: [Storefront.Place]) {
+        guard !places.isEmpty, let at = soldAt else { return }
+        soldAt = at.filter { id in places.contains { $0.id == id } }
+    }
+
+    private var photo: BusinessCatalogItemRequest.Photo? {
+        guard imageUrl != seededImageUrl else { return nil }
+        return imageUrl.map { .uploaded(url: $0, fileId: imageFileId) } ?? .removed
     }
 
     /// Only a product or a menu item is picked up.
@@ -318,7 +366,11 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
         if trimmedName.count > 200 { return "Keep the name to 200 characters or fewer." }
         if description.count > 5000 { return "Keep the description to 5,000 characters or fewer." }
         if priceUnit.count > 30 { return "Keep the price unit to 30 characters or fewer." }
-        return priceError ?? priceMaxError ?? durationError ?? orderingError
+        return priceError ?? priceMaxError ?? durationError ?? orderingError ?? soldAtError
+    }
+
+    public var soldAtError: String? {
+        soldAt?.isEmpty == true ? "Choose the locations that have it, or every location." : nil
     }
 
     public var priceError: String? {
@@ -363,7 +415,9 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
             durationMinutes: isDonation ? nil : Int(durationMinutes.trimmingCharacters(in: .whitespacesAndNewlines)),
             isFeatured: isFeatured,
             categoryId: categoryId,
-            ordering: ordering
+            ordering: ordering,
+            photo: photo,
+            soldAt: soldAt == seededSoldAt ? nil : soldAt ?? []
         )
     }
 }

@@ -148,6 +148,8 @@ public enum YouRoute: Hashable {
     case businessMapAt(BusinessMapOpening)
     /// Public business profile reached from My businesses.
     case businessProfile(businessId: String)
+    /// The same page, at one product or service it sells (Saved).
+    case businessItem(businessId: String, itemId: String)
     /// P4.2 — A13.10 Edit Business Page (owner-only). Pushed from the
     /// `BusinessProfileView` overflow when the viewer owns the business
     /// and from the `pantopus://businesses/:id/page-editor` deep link.
@@ -161,6 +163,8 @@ public enum YouRoute: Hashable {
     /// A12.10 — Create Business wizard. Reached from the My Businesses
     /// FAB / empty-state CTA in the You tab (and deep link / waitlist).
     case createBusiness
+    /// The claim wizard opened on one of the business map's listings: "Claim it" on its card.
+    case claimListing(candidateId: String)
     /// T6.3f / P14 — Home dashboard for a specific home, reached from
     /// the My homes row tap inside the You stack.
     case homeDashboard(homeId: String)
@@ -193,6 +197,12 @@ public enum YouRoute: Hashable {
     /// BLOCK 2E — "Saved places": the places the user has bookmarked from
     /// Explore. Reached from the Me profile "Saved places" Activity row.
     case savedPlaces
+    /// Everything the person saved, on one category or all of it (nil): from the Record tab of their profile, and "View"
+    /// on a "Saved." toast.
+    case saved(category: String?)
+    /// A saved search, opened with its words; one for items with its filters and distance too.
+    case searchTasks(words: String)
+    case searchItems(ItemSearch)
     /// Signed-in "Save a place" from Saved places: the address lookup and
     /// preview, then the private save confirmation (as in the Place stack).
     case savePlace
@@ -464,7 +474,18 @@ public struct YouTabRoot: View {
     @Environment(\.openURL) private var openURL
     /// The tab bar under this cover (RootTabView passes it in).
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
-    @State private var path = RouteStack<YouRoute>()
+    /// The stack's routes; everything here reads and changes them through `path`.
+    @State private var stack = RouteStack<YouRoute>()
+    /// On the copy of this root that wires a screen open beside a list (`openBeside(from:)`): where that screen stands.
+    private var besidePlace: BesidePlace<YouRoute>?
+    /// The screens open beside a list now.
+    @State private var besidePlaces = BesidePlaces<YouRoute>()
+    /// The stack as this root's screens see it: a screen open beside a list is on it, as if it were pushed.
+    private var path: RouteStack<YouRoute> {
+        get { stack.seen(from: besidePlace, with: besidePlaces) }
+        nonmutating set { stack.take(newValue, from: besidePlace, with: besidePlaces) }
+    }
+
     @State private var showsSignOutConfirm = false
     @State private var showsEditProfile = false
     /// P6.6 — share system sheet driven by "Share train".
@@ -533,6 +554,7 @@ public struct YouTabRoot: View {
                 .navigationDestination(for: YouRoute.self) { route in
                     launchScopedDestination(for: route)
                         .readableColumn()
+                        .environment(\.openBeside, openBeside(from: route))
                         .modifier(OwnHeaderBar(drawsOwnHeader: route.isAvailableAtLaunch && Self.drawsOwnHeader(route)))
                 }
                 .confirmationDialog(
@@ -553,7 +575,7 @@ public struct YouTabRoot: View {
                         path.append(.myHomes)
                     }
                 }
-                .sheet(item: $systemSheet) { request in request.makeView() }
+                .systemSheet($systemSheet)
                 .findPeopleSheet(isPresented: $showFindPeople)
                 .overlay(alignment: .topLeading) { debugTapTarget }
             #if DEBUG
@@ -685,6 +707,27 @@ public struct YouTabRoot: View {
                 }
             #endif
         }
+        .onChange(of: rootTabs?.savedRequest) { _, request in takeSavedRequest(request) }
+    }
+
+    /// The screens a list on this stack shows beside itself (`\.openBeside`): each wired as when it is pushed, on a copy
+    /// of this root whose `path` has it right after its list.
+    private func openBeside(from list: YouRoute?) -> OpenBeside {
+        OpenBeside { key in
+            guard let route = key.base as? YouRoute, route.opensBesideList else { return nil }
+            return AnyView(
+                OpenedBesideScreen(route: route, from: list, among: besidePlaces) { place in
+                    wired(at: place).launchScopedDestination(for: place.route)
+                }
+                .id(route)
+            )
+        }
+    }
+
+    private func wired(at place: BesidePlace<YouRoute>) -> Self {
+        var root = self
+        root.besidePlace = place
+        return root
     }
 
     /// Pushed screens that draw their own header (a Back or Close of their
@@ -696,8 +739,8 @@ public struct YouTabRoot: View {
         case .homeRecord, .savePlace, .maintenanceDetail, .billDetail, .pollDetail, .calendarEventDetail, .emergencyItem,
              .documentDetail, .packageDetail, .helpCenter, .publicProfile, .pulsePost,
              .legalContent, .privacySettings, .knownBusinesses, .dataExport, .legal, .settings, .paymentsSettings,
-             .mailItemDetail, .gigDetail, .listingDetail, .businessProfile, .editBusinessPage,
-             .gigsFeed, .marketplace, .audienceProfile, .supportTrainDetail, .manageTrain,
+             .mailItemDetail, .gigDetail, .listingDetail, .businessProfile, .businessItem, .editBusinessPage,
+             .gigsFeed, .marketplace, .searchItems, .audienceProfile, .supportTrainDetail, .manageTrain,
              .chatConversation, .explore, .ceremonialMailOpen, .mailboxMap, .vacationHold,
              .stamps, .mailTask, .mailTaskList, .mailTranslation, .packageGig, .earn,
              .businessOwner, .viewAs, .membershipDetail, .identityCenter, .blockedUsers,
@@ -711,7 +754,7 @@ public struct YouTabRoot: View {
              .addEmergencyInfo, .uploadDocument, .addHouseholdTask, .editPersona,
              .composeBroadcast, .composePost, .editPost, .editSignup, .addGuest, .addBill,
              .claimOwnership, .verifyResidency, .verifyLandlord, .businessWaitlist,
-             .createBusiness, .claimBusiness, .composeTask, .composeChecklistHire, .composeListing, .editListing,
+             .createBusiness, .claimBusiness, .claimListing, .composeTask, .composeChecklistHire, .composeListing, .editListing,
              .startSupportTrain, .ceremonialMail, .privacyHandshake:
             true
         case let .scheduling(route):
@@ -743,7 +786,8 @@ public struct YouTabRoot: View {
         case let .beacon(handle): .beaconProfile(handle: handle)
         case let .business(businessId): .businessProfile(businessId: businessId)
         case let .businessListing(listing, around): .businessMapAt(.place(listing, around: around))
-        case let .home(homeId): .homeDashboard(homeId: homeId)
+        case let .home(homeId, isMember):
+            if isMember { .homeDashboard(homeId: homeId) } else { .claimOwnership(homeId: homeId) }
         }
     }
 
@@ -752,7 +796,7 @@ public struct YouTabRoot: View {
         let actions = BusinessMapActions(
             openBusiness: { businessId in path.append(.businessProfile(businessId: businessId)) },
             openChat: { destination in path.append(.chatConversation(destination)) },
-            claim: { _ in path.append(.createBusiness) }
+            claim: { candidateId in path.append(.claimListing(candidateId: candidateId)) }
         )
         return BusinessMapView(actions: actions, opening: opening) { pop() }
             .readableColumnWidens(from: ReinventedPulseColumns.widensFrom)
@@ -771,8 +815,8 @@ public struct YouTabRoot: View {
 
     private var navigationPathBinding: Binding<NavigationPath> {
         Binding(
-            get: { path.navigationPath },
-            set: { path.replaceNavigationPath($0) }
+            get: { stack.navigationPath },
+            set: { stack.replaceNavigationPath($0) }
         )
     }
 
@@ -811,6 +855,7 @@ public struct YouTabRoot: View {
         case .connections: .connections
         case .supportTrains: .supportTrains
         case .savedPlaces: .savedPlaces
+        case let .saved(category): .saved(category: category)
         case .settings: .settings
         case .myHomes: .myHomes
         case .help, .developerTools: .helpCenter
@@ -829,15 +874,77 @@ public struct YouTabRoot: View {
         }
     }
 
+    /// Saved, asked for from a page of this profile or by a link: over that page, or in place of the Saved on top.
+    @MainActor
+    private func takeSavedRequest(_ request: SavedRequest?) {
+        guard let request, request.inCover != isTab else { return }
+        rootTabs?.savedRequest = nil
+        if case .saved = stack.last { stack.removeLast() }
+        stack.append(.saved(category: request.category))
+    }
+
+    /// What a row of Saved opens: its own page on this stack where there is one, and the app's link elsewhere (a plan is
+    /// the Plans tab's, a coupon the Mail tab's).
+    @MainActor
+    private func openSaved(_ item: SavedItemDTO) {
+        switch item.kind {
+        case "post": path.append(.pulsePost(postId: item.itemId))
+        case "task": path.append(.gigDetail(gigId: item.itemId))
+        case "item": path.append(.listingDetail(listingId: item.itemId))
+        case "product":
+            if let business = item.businessId { path.append(.businessItem(businessId: business, itemId: item.itemId)) }
+        case "business": path.append(.businessProfile(businessId: item.itemId))
+        case "plan": DeepLinkRouter.shared.handle(path: "/plans/\(item.itemId)")
+        case "offer":
+            if let delivery = item.deliveryId {
+                DeepLinkRouter.shared.handle(path: "/mailbox/home/offers/\(delivery)")
+            } else if let business = item.businessId {
+                path.append(.businessProfile(businessId: business))
+            }
+        case "place":
+            if let latitude = item.latitude, let longitude = item.longitude {
+                path.append(.explore(focus: ExploreMapFocus(latitude: latitude, longitude: longitude, label: item.title)))
+            }
+        case "steps", "card": NotificationCenter.default.post(name: .savedOpensFieldGuide, object: nil)
+        case "task_search": path.append(.searchTasks(words: item.query ?? ""))
+        case "item_search": path.append(.searchItems(ItemSearch(words: item.query ?? "", filters: item.filters ?? ItemSearchFilters())))
+        default: break
+        }
+    }
+
     private func popAfterListingUpdate(_: String) {
         Task { @MainActor in
             if !path.isEmpty { path.removeLast() }
         }
     }
 
+    /// A pushed page's own Back takes that page, with what is open beside it, as the bar's Back does. The Back of a
+    /// screen open beside its list closes only that screen.
     @MainActor
     private func pop() {
-        if !path.isEmpty { path.removeLast() }
+        if besidePlace != nil {
+            if !path.isEmpty { path.removeLast() }
+        } else if !stack.isEmpty {
+            stack.removeLast()
+        }
+    }
+
+    /// A business's page; `item` is the product or service it opens at.
+    private func businessPage(_ businessId: String, at item: String? = nil) -> some View {
+        BusinessProfileView(
+            businessId: businessId,
+            onBack: { Task { @MainActor in pop() } },
+            onOpenMessages: { destination in
+                Task { @MainActor in path.append(.chatConversation(destination)) }
+            },
+            onShare: { text in systemSheet = .share(items: [text]) },
+            onOpenWebsite: { url in openURL(url) },
+            onEdit: { id in
+                Task { @MainActor in path.append(.editBusinessPage(businessId: id)) }
+            },
+            markedItemId: item
+        )
+        .opensPagesOver()
     }
 
     /// A closed business has no screens left: back to My businesses (which
@@ -852,7 +959,7 @@ public struct YouTabRoot: View {
         }
         path.removeAll { route in
             switch route {
-            case let .editBusinessPage(id), let .businessOwner(id), let .businessProfile(id):
+            case let .editBusinessPage(id), let .businessOwner(id), let .businessProfile(id), let .businessItem(id, _):
                 id == businessId
             default:
                 false
@@ -938,6 +1045,8 @@ public struct YouTabRoot: View {
             path.append(.verifyResidency(homeId: id))
         case let .landlordVerification(id):
             path.append(.verifyLandlord(homeId: id))
+        case let .residencyStatus(id):
+            path.append(.residencyStatus(homeId: id))
         case let .leaveHome(id):
             path.append(.leaveHome(homeId: id))
         case .requestHelp:
@@ -1144,11 +1253,11 @@ public struct YouTabRoot: View {
                         path.append(.ceremonialMailOpen(mailId: ceremonialId))
                     }
                 },
-                onCreateTask: {
+                onCreateTask: { mailSubject, mailSender in
                     // A17.12 — RN's "Create Task" in the detail MORE row
                     // (`src/app/mailbox/detail.tsx:221-227`).
                     Task { @MainActor in
-                        path.append(.mailTaskList(mailId: mailId, mailSubject: nil, mailSender: nil))
+                        path.append(.mailTaskList(mailId: mailId, mailSubject: mailSubject, mailSender: mailSender))
                     }
                 },
                 onOpenUnboxing: {
@@ -1239,7 +1348,10 @@ public struct YouTabRoot: View {
                 onOpenClaimOwnership: { homeId in
                     Task { @MainActor in path.append(.claimOwnership(homeId: homeId)) }
                 },
-                onOpenAddHome: { Task { @MainActor in path.append(.addHome) } }
+                onOpenHome: { homeId in Task { @MainActor in path.append(.homeDashboard(homeId: homeId)) } },
+                onOpenAddHome: { typed in
+                    Task { @MainActor in path.append(typed.isEmpty ? .addHome : .addHomeAt(address: typed)) }
+                }
             )
         case .myClaims:
             MyClaimsListView(
@@ -1273,6 +1385,13 @@ public struct YouTabRoot: View {
                         return false
                     }
                     path.append(.findHome)
+                },
+                onOpenWaitingRoom: {
+                    path.removeAll { route in
+                        if case .claimOwnership = route { return true }
+                        return false
+                    }
+                    if path.last != .waitingRoom(homeId: homeId) { path.append(.waitingRoom(homeId: homeId)) }
                 }
             )
         case let .residencyStatus(homeId):
@@ -1526,7 +1645,7 @@ public struct YouTabRoot: View {
                     // A "Nearby Providers" row (username) or a business author (id) → `/business/:key`.
                     Task { @MainActor in path.append(.businessProfile(businessId: business)) }
                 },
-                onOpenSaved: { path.append(.myPosts(initialTab: MyPostsTab.saved)) },
+                onOpenSaved: { path.append(.saved(category: "posts")) },
                 onOpenPost: { id in path.append(.pulsePost(postId: id)) }
             )
         case .myBids:
@@ -1794,7 +1913,7 @@ public struct YouTabRoot: View {
                 onDeleted: {
                     Task { @MainActor in
                         pop()
-                        if path.last == .supportTrainDetail(supportTrainId: trainId) { pop() }
+                        if path.last == .supportTrainDetail(supportTrainId: trainId) { path.removeLast() }
                     }
                 },
                 // Someone who isn't an organizer gets the train's own page, as on the web.
@@ -1982,6 +2101,26 @@ public struct YouTabRoot: View {
                 onSavedPlaces: { pop() },
                 onSetUpHome: { address in path.append(.addHomeAt(address: address)) }
             )
+        case let .saved(category):
+            SavedView(category: category) { openSaved($0) }
+                .id(category)
+        case let .searchTasks(words):
+            GigSearchView(
+                startsWith: words,
+                onOpenGig: { gigId in
+                    Task { @MainActor in path.append(.gigDetail(gigId: gigId)) }
+                },
+                onBack: { Task { @MainActor in pop() } }
+            )
+        case let .searchItems(search):
+            MarketplaceView(
+                viewModel: MarketplaceViewModel(opensOn: search),
+                onOpenListing: { listingId in
+                    Task { @MainActor in path.append(.listingDetail(listingId: listingId)) }
+                },
+                onCompose: { Task { @MainActor in path.append(.composeListing) } },
+                onBack: { Task { @MainActor in pop() } }
+            )
         case .savedPlaces:
             SavedPlacesView(
                 viewModel: SavedPlacesViewModel(
@@ -2080,6 +2219,7 @@ public struct YouTabRoot: View {
                 },
                 onBack: { Task { @MainActor in pop() } }
             )
+            .environment(\.closesChatSheet, isTab ? nil : onClose)
         case let .homeBills(homeId):
             BillsListView(
                 viewModel: BillsListViewModel(
@@ -2482,6 +2622,25 @@ public struct YouTabRoot: View {
                     }
                 )
             }
+        case let .claimListing(candidateId):
+            CreateBusinessWizardView(
+                claimCandidateId: candidateId,
+                onClose: { Task { @MainActor in pop() } },
+                onOpenBusiness: { businessId in
+                    // The claimed business's dashboard in the wizard's place: Back returns to the map.
+                    Task { @MainActor in
+                        pop()
+                        path.append(.businessOwner(businessId: businessId))
+                    }
+                },
+                onOpenDocumentUpload: { businessId in
+                    Task { @MainActor in
+                        pop()
+                        path.append(.businessOwner(businessId: businessId))
+                        path.append(.businessLegal(businessId: businessId))
+                    }
+                }
+            )
         case .businessWaitlist, .createBusiness:
             // Waitlist is retired — both routes open the create wizard.
             CreateBusinessWizardView(
@@ -2577,7 +2736,8 @@ public struct YouTabRoot: View {
                     Task { @MainActor in path.append(.ceremonialMail) }
                 },
                 onOpenOwnership: { id in path.append(.homeOwners(homeId: id)) },
-                onOpenRecord: { id in path.append(.homeRecord(homeId: id)) }
+                onOpenRecord: { id in path.append(.homeRecord(homeId: id)) },
+                onOpenResidencyStatus: { id in path.append(.residencyStatus(homeId: id)) }
             )
         case let .homeRecord(homeId):
             HomeRecordView(
@@ -2592,7 +2752,8 @@ public struct YouTabRoot: View {
                     onOpenTask: { taskId in path.append(.householdTaskDetail(homeId: homeId, taskId: taskId)) },
                     onAddTask: { path.append(.addHouseholdTask(homeId: homeId)) }
                 ),
-                isActive: path.last == route
+                // Still on top with a task open beside it.
+                isActive: (besidePlace == nil ? stack.last : path.last) == route
             )
         case let .householdTaskDetail(homeId, taskId):
             HouseholdTaskDetailView(homeId: homeId, taskId: taskId) {
@@ -2709,6 +2870,8 @@ public struct YouTabRoot: View {
                 Task { @MainActor in path.append(.publicProfile(userId: userId)) }
             } onAddGuest: {
                 Task { @MainActor in path.append(.guestPasses(homeId: homeId)) }
+            } onLeaveHome: {
+                Task { @MainActor in path.append(.leaveHome(homeId: homeId)) }
             }
         case let .guestPasses(homeId):
             GuestPassesListView(homeId: homeId) {
@@ -2754,27 +2917,22 @@ public struct YouTabRoot: View {
             )
         case let .businessMapAt(opening):
             businessMap(opening: opening)
-        case let .businessProfile(businessId):
-            BusinessProfileView(
-                businessId: businessId,
-                onBack: { Task { @MainActor in pop() } },
-                onOpenMessages: { destination in
-                    Task { @MainActor in path.append(.chatConversation(destination)) }
-                },
-                onShare: { text in systemSheet = .share(items: [text]) },
-                onOpenWebsite: { url in openURL(url) },
-                onEdit: { id in
-                    Task { @MainActor in path.append(.editBusinessPage(businessId: id)) }
-                }
-            )
+        case let .businessProfile(businessId): businessPage(businessId)
+        case let .businessItem(businessId, itemId): businessPage(businessId, at: itemId)
         case let .editBusinessPage(businessId):
             EditBusinessPageView(
                 businessId: businessId,
                 onBack: { Task { @MainActor in pop() } },
                 onPreview: {
-                    // Bounce the owner to the live profile they're editing.
                     Task { @MainActor in
                         if !path.isEmpty { path.removeLast() }
+                        // The button opens the page: in the editor's place,
+                        // unless it was under the editor.
+                        switch path.last {
+                        case .businessProfile?, .businessItem?: break
+                        default:
+                            path.append(.businessProfile(businessId: businessId))
+                        }
                     }
                 },
                 onClosed: { Task { @MainActor in showMyBusinesses(afterClosing: businessId) } }
@@ -3035,6 +3193,7 @@ public struct YouTabRoot: View {
                     path.removeAll { route in
                         switch route {
                         case let .leaveHome(id) where id == homeId: true
+                        case let .homeMembers(id) where id == homeId: true
                         case let .waitingRoom(id) where id == homeId: true
                         case let .homeDashboard(id) where id == homeId: true
                         default: false
@@ -3125,6 +3284,12 @@ extension YouRoute {
 /// First-launch scope (`LaunchFeatures`): the screens of features hidden for
 /// the first launch. A screen serving two cut features needs both switched on.
 extension YouRoute {
+    /// Whether a list may show it beside itself: not a screen that leaves with `dismiss()`, which would take the list.
+    fileprivate var opensBesideList: Bool {
+        if case .scheduling = self { return false }
+        return isAvailableAtLaunch
+    }
+
     var isAvailableAtLaunch: Bool {
         switch self {
         // Launch cut #1 (Beacon): audience, Beacon feeds, broadcasts, memberships.
@@ -3143,7 +3308,7 @@ extension YouRoute {
         case .professionalProfile:
             LaunchFeatures.personas && LaunchFeatures.openGigs
         // Launch cut #3 (Marketplace).
-        case .myListings, .listingOffers, .marketplace, .listingDetail, .composeListing, .editListing:
+        case .myListings, .listingOffers, .marketplace, .searchItems, .listingDetail, .composeListing, .editListing:
             LaunchFeatures.marketplace
         // Launch cut #4 (Open gigs): browse, post, bids and gig offers. A
         // task's own detail (`.gigDetail`) and My tasks stay.

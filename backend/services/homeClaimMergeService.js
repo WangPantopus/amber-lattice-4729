@@ -3,12 +3,14 @@ const db = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const verificationAge = require('../utils/verificationAge');
 const { personName } = require('./homeInvitationService');
+const { isAgainstHousehold } = require('./homeClaimRoutingService');
 
 const MESSAGES = {
   CLAIM_MERGE_INVALID: 'Check the claim invitation details and try again.',
   HOME_NOT_FOUND: 'Home not found.', CLAIM_NOT_FOUND: 'Claim not found.',
   CLAIM_RECIPIENT_MISMATCH: 'This claim belongs to a different account.',
   CLAIM_NOT_ELIGIBLE: 'This claim needs a new review before it can join the household.',
+  CLAIM_CHALLENGE_REVIEW_REQUIRED: 'Only Pantopus can review this claim, because this home already has an owner or the claim is disputed.',
   CLAIM_ACCESS_NOT_STARTED: 'This invitation can be accepted when the existing access window starts.',
   CLAIM_INVITE_NOT_FOUND: 'No eligible household invitation was found for this claim.',
   CLAIM_INVITE_EXPIRED: 'This claim invitation has expired.',
@@ -43,6 +45,12 @@ async function transact(args) {
   return result;
 }
 async function issueClaimInvitation({ homeId, claimId, userId, note = null }) {
+  // Accepting this invitation approves the claim, and Pantopus decides a claim against the household. An owner adds
+  // someone they know from Owners instead.
+  const { data: claim, error } = await db.from('HomeOwnershipClaim')
+    .select('routing_classification, claim_phase_v2, challenge_state').eq('id', claimId).eq('home_id', homeId).maybeSingle();
+  if (error) throw failure();
+  if (isAgainstHousehold(claim)) throw failure('CLAIM_CHALLENGE_REVIEW_REQUIRED', 409);
   const result = await transact({ p_home_id: homeId, p_claim_id: claimId, p_actor_id: userId,
     p_action: 'issue', p_invitation_id: null, p_token: crypto.randomBytes(32).toString('hex'),
     p_note: note, p_validity_days: verificationAge.validityDays() });
@@ -66,6 +74,7 @@ async function acceptClaimMerge({ homeId, claimId, userId, invitationId = null }
     || result.acceptedAsOwner !== (result.acceptedRoleBase === 'owner')
     || result.claimPhaseV2 !== (result.acceptedAsOwner ? 'verified' : 'merged_into_household')
     || result.terminalReason !== (result.acceptedAsOwner ? 'none' : 'merged_via_invite')) throw failure();
+  require('../utils/homeAccessPolicy').withoutVerifyChecks(result.occupancy);
   if (!result.replayed) {
     try {
       await require('./notificationService').notifyHomeInviteAccepted({ inviterUserId: result.inviter_id,

@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.BookingDto
+import app.pantopus.android.data.api.models.scheduling.GetBookingsResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.businesses.BusinessTeamRepository
@@ -24,8 +25,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 /**
  * E1 Bookings inbox. One owner-polymorphic lifecycle inbox: the scope pills
@@ -88,6 +92,12 @@ class BookingsInboxViewModel
         private val _state = MutableStateFlow<BookingsInboxUiState>(BookingsInboxUiState.Loading)
         val state: StateFlow<BookingsInboxUiState> = _state.asStateFlow()
 
+        /** The request being turned down, asked about before it is. */
+        private val _decline = MutableStateFlow<ApproveDeclineSheetState?>(null)
+        val decline: StateFlow<ApproveDeclineSheetState?> = _decline.asStateFlow()
+        private var decliningId: String? = null
+        private var approvedAt: TimeSource.Monotonic.ValueTimeMark? = null
+
         private val _toast = MutableStateFlow<String?>(null)
         val toast: StateFlow<String?> = _toast.asStateFlow()
 
@@ -107,6 +117,9 @@ class BookingsInboxViewModel
         private var currentRows: List<Pair<BookingDto, OwnerContext>> = emptyList()
         private var nameMap: Map<String, String> = emptyMap()
 
+        /** The owners [nameMap] has the event types of. */
+        private var namesReadFor: Set<ScopeId> = emptySet()
+
         fun start() {
             if (started) {
                 refresh()
@@ -122,12 +135,15 @@ class BookingsInboxViewModel
         }
 
         /** Reads the list; an earlier read still on its way can't put what it says over this one's. */
-        fun refresh() {
+        fun refresh() = read(typing = false)
+
+        /** [typing] asks only for the list: the event types and the Pending number were read with the tab. */
+        private fun read(typing: Boolean) {
             readJob?.cancel()
             readJob =
                 viewModelScope.launch {
                     if (owners.isEmpty()) resolveOwners()
-                    fetch()
+                    fetch(typing)
                 }
         }
 
@@ -158,12 +174,14 @@ class BookingsInboxViewModel
         }
 
         fun setQuery(value: String) {
+            val sameWords = value.trim() == _query.value.trim()
             _query.value = value
+            if (sameWords) return
             searchJob?.cancel()
             searchJob =
                 viewModelScope.launch {
                     delay(SEARCH_DEBOUNCE_MS)
-                    refresh()
+                    read(typing = true)
                 }
         }
 
@@ -232,9 +250,12 @@ class BookingsInboxViewModel
         // ─── Fetch ───────────────────────────────────────────────────────────
 
         /** Its requests belong to the read: one that is dropped for a newer one takes them with it. */
-        private suspend fun fetch() = coroutineScope { fetch(reads = this) }
+        private suspend fun fetch(typing: Boolean) = coroutineScope { fetch(reads = this, typing = typing) }
 
-        private suspend fun fetch(reads: CoroutineScope) {
+        private suspend fun fetch(
+            reads: CoroutineScope,
+            typing: Boolean,
+        ) {
             val active = ownersForScope()
             if (active.isEmpty()) {
                 _state.value = BookingsInboxUiState.Empty(emptyFor(_segment.value))
@@ -242,71 +263,86 @@ class BookingsInboxViewModel
             }
             val viewingPending = _segment.value == BookingSegment.Pending
             val q = _query.value.trim().ifBlank { null }
-            // Resolve event-type names + pending-badge count + shown-segment data per owner, in parallel.
+            val onlyList = typing && q != null && namesReadFor.containsAll(active.map { it.id })
             val names = mutableMapOf<String, String>()
             val data = mutableListOf<Pair<BookingDto, OwnerContext>>()
             var pendingCount = 0
-            var anyFailure = false
             var anySuccess = false
+            // Some of the list is missing: an owner's part failed that the person does have (a business they don't, 403 or 404).
+            var missed = false
             // Only what waits for a yes has Approve and Decline on it; one business's list also needs it for its link.
             val access = reads.async { readAccess(active, viewingPending) }
 
-            active.forEach { ctx ->
-                val namesDeferred = reads.async { repo.getEventTypes(ctx.owner) }
-                // Pending-badge count is always query-free so the badge stays accurate.
-                val pendingDeferred =
-                    reads.async {
-                        repo.getBookings(ctx.owner, status = BookingSegment.Pending.query)
-                    }
-                // Reuse the badge fetch as the shown list only when viewing Pending with no active search.
-                val dataDeferred =
-                    if (viewingPending && q == null) {
-                        null
-                    } else {
-                        reads.async {
-                            repo.getBookings(
-                                ctx.owner,
-                                status = _segment.value.query,
-                                query = q,
-                            )
-                        }
-                    }
-
-                (namesDeferred.await() as? NetworkResult.Success)?.data?.eventTypes?.forEach {
-                    names[it.id] = it.name
-                }
-                val pendingResult = pendingDeferred.await()
-                if (pendingResult is NetworkResult.Success) pendingCount += pendingResult.data.bookings.count(::stillWaits)
-
-                when (val shown = dataDeferred?.await() ?: pendingResult) {
+            // Everyone's at once, not one after another.
+            val read = active.map { ctx -> ctx to reads.async { readOwner(ctx.owner, q, viewingPending, onlyList) } }
+            read.forEach { (ctx, deferred) ->
+                val owner = deferred.await()
+                names += owner.names
+                pendingCount += owner.pending.count(::stillWaits)
+                when (val shown = owner.shown) {
                     is NetworkResult.Success -> {
                         anySuccess = true
                         data += shown.data.bookings.filter { !viewingPending || stillWaits(it) }.map { it to ctx }
                     }
-                    is NetworkResult.Failure -> anyFailure = true
+                    is NetworkResult.Failure -> missed = missed || shown.error.code !in NOT_THEIRS
                 }
             }
 
             // Approve and Decline wait for it; the link's button doesn't hold the rows back.
             if (viewingPending) access.await()
-            nameMap = names
             val rows = data
             currentRows = rows
-            showPending(pendingCount)
+            if (!onlyList) {
+                nameMap = names
+                namesReadFor = active.map { it.id }.toSet()
+                showPending(pendingCount)
+            }
 
             if (rows.isEmpty()) {
                 _state.value =
-                    if (anyFailure && !anySuccess) {
+                    // A search that couldn't look everywhere didn't find nobody.
+                    if (!anySuccess || (missed && q != null)) {
                         BookingsInboxUiState.Error(
                             "We couldn't load your bookings. Check your connection and try again.",
                         )
                     } else {
-                        BookingsInboxUiState.Empty(emptyFor(_segment.value))
+                        BookingsInboxUiState.Empty(if (q == null) emptyFor(_segment.value) else noOneFound)
                     }
                 return
             }
             _state.value = BookingsInboxUiState.Content(buildSections(rows))
         }
+
+        /** One owner's part of the list: [names] of its event types and its [pending] requests, unless only the list is read. */
+        private class OwnerRead(
+            val names: Map<String, String>,
+            val pending: List<BookingDto>,
+            val shown: NetworkResult<GetBookingsResponse>,
+        )
+
+        private suspend fun readOwner(
+            owner: SchedulingOwner,
+            q: String?,
+            viewingPending: Boolean,
+            onlyList: Boolean,
+        ): OwnerRead =
+            coroutineScope {
+                val names = if (onlyList) null else async { repo.getEventTypes(owner) }
+                // Pending-badge count is always query-free so the badge stays accurate; with no search it is Pending's list.
+                val pending = if (onlyList) null else async { repo.getBookings(owner, status = BookingSegment.Pending.query) }
+                val list =
+                    if (viewingPending && q == null) {
+                        null
+                    } else {
+                        async { repo.getBookings(owner, status = _segment.value.query, query = q) }
+                    }
+                val waiting = pending?.await()
+                OwnerRead(
+                    names = (names?.await() as? NetworkResult.Success)?.data?.eventTypes.orEmpty().associate { it.id to it.name },
+                    pending = (waiting as? NetworkResult.Success)?.data?.bookings.orEmpty(),
+                    shown = list?.await() ?: checkNotNull(waiting),
+                )
+            }
 
         private fun stillWaits(booking: BookingDto): Boolean = booking.id !in answering
 
@@ -443,13 +479,50 @@ class BookingsInboxViewModel
 
         // ─── Quick approve / decline (optimistic) ────────────────────────────
 
-        fun approve(id: String) = act(id, approve = true)
+        fun approve(id: String) {
+            // The row goes at once and the next one's Approve moves up under the finger: the rest of a double tap,
+            // however long it goes on, would approve that person, and take their payment.
+            val tappedBefore = approvedAt
+            approvedAt = TimeSource.Monotonic.markNow()
+            if (tappedBefore != null && tappedBefore.elapsedNow() < DOUBLE_TAP) return
+            act(id, approve = true, reason = null)
+        }
 
-        fun decline(id: String) = act(id, approve = false)
+        /** Asks first, with the sheet of the booking's own page: a request turned down can't be taken back. */
+        fun openDecline(id: String) {
+            val (booking, context) = currentRows.firstOrNull { it.first.id == id } ?: return
+            val row = booking.toRowUi(context)
+            decliningId = id
+            _decline.value =
+                ApproveDeclineSheetState(
+                    pillar = context.pillar,
+                    requesterName = row.inviteeName,
+                    requesterInitials = row.initials,
+                    requesterSub = row.eventName,
+                    slotLabel = rangeLabel(booking.startAt, booking.endAt),
+                    intakeCount = 0,
+                    declineExpanded = true,
+                )
+        }
+
+        fun selectDeclineReason(reason: String) = _decline.update { it?.copy(selectedReason = reason) }
+
+        fun setDeclineNote(note: String) = _decline.update { it?.copy(note = note) }
+
+        fun dismissDecline() {
+            _decline.value = null
+        }
+
+        fun confirmDecline() {
+            val sheet = _decline.value ?: return
+            _decline.value = null
+            decliningId?.let { act(it, approve = false, reason = sheet.note.ifBlank { sheet.selectedReason }) }
+        }
 
         private fun act(
             id: String,
             approve: Boolean,
+            reason: String?,
         ) {
             val target = currentRows.firstOrNull { it.first.id == id } ?: return
             val owner = target.second.owner
@@ -466,11 +539,13 @@ class BookingsInboxViewModel
                             id,
                         )
                     } else {
-                        repo.declineBooking(owner, id)
+                        repo.declineBooking(owner, id, reason)
                     }
                 answering -= id
                 if (result is NetworkResult.Failure) {
-                    _toast.value = if (approve) "Couldn't approve. Pulling the latest." else "Couldn't decline. Pulling the latest."
+                    // Its row comes back and pushes the others down: a tap on its way would land on someone else's.
+                    approvedAt = TimeSource.Monotonic.markNow()
+                    _toast.value = answerErrorMessage(result.error, approve)
                 }
                 refresh()
             }
@@ -487,5 +562,7 @@ class BookingsInboxViewModel
         private companion object {
             const val SEARCH_DEBOUNCE_MS = 300L
             const val BOOKINGS_MANAGE = "bookings.manage"
+            val DOUBLE_TAP = 600.milliseconds
+            val NOT_THEIRS = setOf(403, 404)
         }
     }

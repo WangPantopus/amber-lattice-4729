@@ -7,6 +7,7 @@ package app.pantopus.android.ui.screens.support_trains.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.support_trains.SupportTrainListItemDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.support_trains.SupportTrainsRepository
@@ -94,13 +95,8 @@ class SupportTrainsSearchViewModel
         }
 
         private fun recompute() {
-            val needle = _query.value.trim().lowercase()
-            _results.value =
-                if (needle.isEmpty()) {
-                    emptyList()
-                } else {
-                    corpus.filter { searchableText(it).contains(needle) }
-                }
+            val typed = TypedWords(_query.value)
+            _results.value = if (typed.isEmpty) emptyList() else corpus.filter { typed.foundIn(searchableText(it)) }
         }
 
         // ─── Filtering ─────────────────────────────────────────────
@@ -110,7 +106,7 @@ class SupportTrainsSearchViewModel
                 train.recipientName,
                 train.title,
                 train.supportTrainType?.let { SupportTrainType.from(it).label },
-            ).joinToString(" ").lowercase()
+            ).joinToString(" ")
 
         // ─── Row mapping ───────────────────────────────────────────
 

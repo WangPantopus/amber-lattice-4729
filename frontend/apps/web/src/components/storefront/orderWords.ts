@@ -1,4 +1,5 @@
 import type { BuyerOrder, OrderStatus } from '@pantopus/api/endpoints/storefrontOrders';
+import { refundedOf } from '@/components/money/money';
 import { clockTime } from './storeWords';
 
 type Known = OrderStatus | (string & {});
@@ -34,7 +35,8 @@ export function headline(order: BuyerOrder): string {
 }
 
 /** How it was, or will be, paid. */
-export function paidLine(order: Pick<BuyerOrder, 'payment_mode' | 'payment_state_text'>): string {
+export function paidLine(order: Pick<BuyerOrder, 'payment_mode' | 'payment_state_text'> & Partial<Pick<BuyerOrder, 'payment_state' | 'refunded_cents' | 'total_cents'>>): string {
+  if (order.payment_state === 'partially_refunded' && order.refunded_cents && order.total_cents) return `${order.payment_state_text || 'Partly refunded'} · ${refundedOf(order.refunded_cents, order.total_cents)}`;
   return order.payment_state_text || (order.payment_mode === 'prepaid' ? 'By card' : 'Pay at pickup');
 }
 
@@ -58,7 +60,8 @@ export function closedNote(order: BuyerOrder): string | null {
     : order.status === 'expired' ? `${order.business.name} didn’t answer in time.`
       : order.status === 'no_show' ? 'This order wasn’t picked up.'
         : `This order was cancelled${order.decline_reason ? `: ${order.decline_reason}` : ''}.`;
-  const money = order.payment_mode !== 'prepaid' ? (order.status === 'no_show' ? '' : ' Nothing was charged.')
+  // Once a bank sent the refund back, the server's own words say all of it.
+  const money = order.refund ? '' : order.payment_mode !== 'prepaid' ? (order.status === 'no_show' ? '' : ' Nothing was charged.')
     : order.payment_state === 'released' ? ` ${held(order, ['your card hold was released', 'your gift card has its money back', 'your reward is back'])}.`
       : order.payment_state === 'refunded' || order.payment_state === 'partially_refunded' ? ` ${order.refunded_text ?? 'Your payment'} was refunded${!order.gift_card ? '' : order.amount_due_cents === 0 ? ' to your gift card' : ', to your gift card first'}${order.gift_card && order.amount_due_cents === 0 ? '.' : '; your bank can take a few days.'}` : '';
   return `${why}${money}`;

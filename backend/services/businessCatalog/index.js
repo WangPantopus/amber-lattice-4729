@@ -36,7 +36,9 @@ const wordSearch = require('./wordSearch');
 const SOURCE_LABEL = 'Business listing';
 const MAX_WORDS = 6;
 const NEARBY_ROWS = 400;
-const WIDER_ROWS = 400;
+// Of up to so many listings with the typed words, those with the nearest names are read.
+const WIDER_ROWS = 4000;
+const WIDER_KEEP = 150;
 // All the word searches of one lookup together; then it answers with what it has.
 const WORDS_MS = 1500;
 // Words on millions of rows. Matched whole, not as the start of a longer word: a start is worked out over every row that
@@ -189,6 +191,16 @@ function ready() {
     logger.info('business_catalog.unavailable');
   }
   return false;
+}
+
+/** Is this server meant to have a search file and has none open (still downloading, or it doesn't open)? Not the same as finding nothing. */
+function missing() {
+  return !live && Boolean((process.env.BUSINESS_CATALOG_PATH || '').trim() || (process.env.BUSINESS_CATALOG_BUCKET || '').trim());
+}
+
+/** Throws while the search file is missing(): the answer is "couldn't look", never "none". */
+function assertLoaded() {
+  if (missing()) throw new Error('the business catalog is not loaded');
 }
 
 function status() {
@@ -599,6 +611,8 @@ const quoted = (words) => words.map((w) => `"${w.replace(/"/g, '')}"`);
 /** A word as the start of longer ones, or, when it is on millions of rows, whole beside the longer ones it is short for. */
 function startOf(word) {
   const [w] = quoted([word]);
+  // One letter as a beginning would be nearly every name.
+  if (word.length < 2) return w;
   if (!COMMON_WORDS.has(word)) return `${w}*`;
   const longer = Object.hasOwn(LONGER_FORMS, word) ? LONGER_FORMS[word] : [];
   return longer.length ? `(${[w, ...quoted(longer)].join(' OR ')})` : w;
@@ -635,10 +649,10 @@ function townAt(lat, lng) {
   return best;
 }
 
-async function widerInHandle(handle, words, { state = null, city = null, placeOnly = false, time } = {}) {
+async function widerInHandle(handle, words, { state = null, city = null, placeOnly = false, time, query } = {}) {
   if (placeOnly && handle.part === 'registries') return [];
   const ids = await wordSearch.rowIds({ file: handle.file, files: handles().map((h) => h.file),
-    match: ftsQuery(words, { state, city }), limit: WIDER_ROWS, until: time.until });
+    match: ftsQuery(words, { state, city }), limit: WIDER_ROWS, keep: WIDER_KEEP, query, state, city, until: time.until });
   // Not answered in time, or a new file went live meanwhile and this one is closed.
   if (!ids || !handles().includes(handle)) { time.missed = true; return []; }
   const byRid = prepared(handle, `SELECT ${columns(handle)} FROM places WHERE rid = ?`);
@@ -682,7 +696,9 @@ async function search({ q, lat = null, lng = null, state = null, city = null, li
   const from = Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && lat !== null && lng !== null
     ? { lat: Number(lat), lng: Number(lng) } : null;
   const wantedState = /^[A-Za-z]{2}$/.test(String(state || '').trim()) ? String(state).trim().toUpperCase() : null;
-  const indexed = words.filter((w) => w.length >= 2);
+  // "A & A Construction" is a name of its own among all the constructions; one letter alone is too little to look for.
+  const indexed = words.some((w) => w.length >= 2) ? words : [];
+  const typed = words.join(' ');
   const out = [];
   const seen = new Set();
   const time = { until: Date.now() + WORDS_MS, missed: false };
@@ -701,10 +717,10 @@ async function search({ q, lat = null, lng = null, state = null, city = null, li
       if (!town) town = townAt(from.lat, from.lng);
     }
     if (indexed.length) {
-      if (out.length < want && town) add(await wider(indexed, { ...town, placeOnly, time }));
+      if (out.length < want && town) add(await wider(indexed, { ...town, placeOnly, time, query: typed }));
       const inState = wantedState || (town && town.state);
-      if (out.length < want && inState) add(await wider(indexed, { state: inState, placeOnly, time }));
-      if (out.length < want) add(await wider(indexed, { placeOnly, time }));
+      if (out.length < want && inState) add(await wider(indexed, { state: inState, placeOnly, time, query: typed }));
+      if (out.length < want) add(await wider(indexed, { placeOnly, time, query: typed }));
     }
   } catch (err) {
     logger.warn('business_catalog.search_failed', { error: err.message });
@@ -750,7 +766,7 @@ async function byPhone(phone, { limit = 5 } = {}) {
     return out;
   } catch (err) {
     logger.warn('business_catalog.phone_failed', { error: err.message });
-    return [];
+    throw err; // couldn't look: not the same as none
   }
 }
 
@@ -779,7 +795,7 @@ async function byNumber(number, { limit = 10 } = {}) {
     return out;
   } catch (err) {
     logger.warn('business_catalog.number_failed', { error: err.message });
-    return [];
+    throw err; // couldn't look: not the same as none
   }
 }
 
@@ -811,7 +827,7 @@ async function byDomain(domain, { limit = 5 } = {}) {
     return out;
   } catch (err) {
     logger.warn('business_catalog.domain_failed', { error: err.message });
-    return [];
+    throw err; // couldn't look: not the same as none
   }
 }
 
@@ -873,7 +889,7 @@ async function byId(id) {
     return null;
   } catch (err) {
     logger.warn('business_catalog.id_failed', { error: err.message });
-    return null;
+    throw err; // couldn't look: not the same as none
   }
 }
 
@@ -1633,7 +1649,7 @@ function rawByIdInHandle(handle, id) {
     return { handle, row, place: placeOf(handle, row), group: groupOfRow(handle, row) };
   } catch (err) {
     logger.warn('business_catalog.raw_id_failed', { error: err.message });
-    return null;
+    throw err; // couldn't look: not the same as none
   }
 }
 
@@ -1670,7 +1686,7 @@ function warmupHandle(handle) {
 }
 
 module.exports = {
-  status, search, byPhone, byNumber, byDomain, byId,
+  status, missing, assertLoaded, search, byPhone, byNumber, byDomain, byId,
   // The business map (services/businessMap).
   mapHandle, withReader, rowsInView, rowsInViewAsync, rowsInCellAsync, listRows, listRowsAsync, listRowsInCellsAsync,
   foldedNames, rowsInCells, everyPlaceIn, textByRid, homeLikeIn, isChain, onMap, storefrontsAt,

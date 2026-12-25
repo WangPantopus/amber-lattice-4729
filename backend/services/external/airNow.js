@@ -236,9 +236,9 @@ async function fetchAQI(lat, lng) {
     };
   } catch (err) {
     if (err.name === 'AbortError') {
-      logger.warn('AirNow fetch timeout', { lat, lng });
+      logger.warn('AirNow fetch timeout');
     } else {
-      logger.error('AirNow fetch error', { lat, lng, error: err.message });
+      logger.error('AirNow fetch error', { error: err.message });
     }
     return failed();
   }

@@ -59,6 +59,28 @@ public enum GigsEndpoints {
         return Endpoint(method: .get, path: "/api/gigs", query: query)
     }
 
+    /// The one search for tasks, in the Tasks search and in the main one: `list` by the words typed. It looks everywhere,
+    /// the nearest first where the phone already knows where it is.
+    static func search(
+        _ words: String,
+        category: String? = nil,
+        near point: UserCoordinate?,
+        limit: Int = 20,
+        offset: Int = 0
+    ) -> Endpoint {
+        list(
+            category: category,
+            sort: point == nil ? nil : "distance",
+            latitude: point?.latitude,
+            longitude: point?.longitude,
+            // Around the world: the server's widest.
+            radiusMiles: point == nil ? nil : 25000,
+            search: words,
+            limit: limit,
+            offset: offset
+        )
+    }
+
     /// `GET /api/gigs/browse` — sectioned browse feed (best matches /
     /// urgent / clusters / high paying / new today / quick jobs) around
     /// `lat`/`lng`. `radius` is **meters** to match the backend
@@ -76,14 +98,17 @@ public enum GigsEndpoints {
     }
 
     /// `GET /api/gigs/price-benchmark` — low/median/high price benchmark
-    /// for a category, optionally geo-scoped. Route
-    /// `backend/routes/gigs.js:2985`.
+    /// for a category, optionally geo-scoped. With `durationHours`: finished
+    /// tasks nearby of about that length, else our starting range. Route
+    /// `backend/routes/gigs.js:3314`.
     public static func priceBenchmark(
         category: String,
         lat: Double? = nil,
-        lng: Double? = nil
+        lng: Double? = nil,
+        durationHours: Double? = nil
     ) -> Endpoint {
         var query: [String: String] = ["category": category]
+        if let durationHours { query["duration_hours"] = String(durationHours) }
         if let lat { query["lat"] = String(lat) }
         if let lng { query["lng"] = String(lng) }
         return Endpoint(method: .get, path: "/api/gigs/price-benchmark", query: query)
@@ -397,11 +422,10 @@ public enum GigsEndpoints {
         Endpoint(method: .post, path: "/api/gigs/\(gigId)/bids/\(bidId)/counter/decline")
     }
 
-    /// `POST /api/gigs/:gigId/instant-accept` — helper claims an
-    /// `instant_accept` open gig (viewer ≠ owner). Atomic open→assigned
-    /// transition; paid gigs may ride PaymentSheet params for the
-    /// *poster* (`requiresPaymentSetup`). Route
-    /// `backend/routes/gigsV2.js:64`.
+    /// `POST /api/gigs/:gigId/instant-accept` — helper with a verified home
+    /// claims an `instant_accept` (Need now) open gig. Atomic open→assigned
+    /// transition; the price is held on the poster's saved card at once
+    /// (`paymentHeld`). Route `backend/routes/gigsV2.js:69`.
     public static func instantAccept(gigId: String) -> Endpoint {
         Endpoint(method: .post, path: "/api/gigs/\(gigId)/instant-accept")
     }
@@ -490,8 +514,9 @@ public enum GigsEndpoints {
     }
 
     /// `POST .../change-orders/:orderId/approve` — the counterparty
-    /// approves; price deltas apply to the gig. Route
-    /// `backend/routes/gigs.js:6828`.
+    /// approves. For a new price the poster agrees to: releases the hold and
+    /// answers `next`, the offer to accept (202 `HOLD_RELEASING`: ask again).
+    /// Route `backend/routes/gigs.js:6549`.
     public static func approveChangeOrder(gigId: String, orderId: String) -> Endpoint {
         Endpoint(method: .post, path: "/api/gigs/\(gigId)/change-orders/\(orderId)/approve")
     }
@@ -742,16 +767,21 @@ public struct PlaceBidBody: Encodable, Sendable {
     public let bidAmount: Double
     public let message: String?
     public let proposedTime: String?
+    /// A yes to the price on the screen: refused if the price has moved since,
+    /// instead of read as another price.
+    public let atPostedPrice: Bool?
 
-    public init(bidAmount: Double, message: String? = nil, proposedTime: String? = nil) {
+    public init(bidAmount: Double, message: String? = nil, proposedTime: String? = nil, atPostedPrice: Bool? = nil) {
         self.bidAmount = bidAmount
         self.message = message
         self.proposedTime = proposedTime
+        self.atPostedPrice = atPostedPrice
     }
 
     enum CodingKeys: String, CodingKey {
         case bidAmount = "bid_amount"
         case message
         case proposedTime = "proposed_time"
+        case atPostedPrice = "at_posted_price"
     }
 }

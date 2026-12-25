@@ -1,3 +1,4 @@
+import { deviceZone, type PlanTableRow } from './tableRequests';
 import { del, get, patch, post, put, uploadFile } from '../client';
 
 export const kindNames = {
@@ -67,6 +68,8 @@ export interface PaidSpot {
   leave_text?: string | null;
   leave_back_cents?: number;
   receipt?: Receipt | null;
+  /** What became of a refund that this person's bank sent back; shown under the amount. */
+  refund_note?: string | null;
 }
 export interface TipChoice {
   label: string;
@@ -122,6 +125,8 @@ export interface Card {
     give_back?: { label: string; text: string };
   };
   spots: number;
+  /** The person saved it; only on a plan's own page. */
+  saved?: boolean;
   spots_left: number;
   details: KindDetails;
   time_text?: string;
@@ -160,7 +165,17 @@ export interface Card {
   } | null;
 }
 
+/** "Let the table go too?" The first action is "table_let_go" or "table_withdraw", the second "keep". Every word is the server's. */
+export interface TableQuestion {
+  title: string;
+  line: string;
+  actions: { kind: string; label: string; style: string; request_id: string; /** With "keep": sent along, so nobody asks about this change again. */ change?: string }[];
+  /** Another café has a table for it too: asked once this one is answered. */
+  next?: TableQuestion | null;
+}
 export interface Detail extends Card {
+  /** The host's alone, with `table_requests` on: how it stands with a table there. */
+  table_row?: PlanTableRow | null;
   place?: {
     name: string;
     latitude: number | null;
@@ -191,6 +206,8 @@ export interface Detail extends Card {
   chat_room_id?: string | null;
   chat_open?: boolean;
   cancel_note?: string | null;
+  /** After its host changed the time or the place: a café still has a table for it (`table_requests`). */
+  table_question?: TableQuestion | null;
 }
 
 export interface JoinRequest {
@@ -451,7 +468,8 @@ function deviceQuery(gps?: GPS) {
   };
 }
 export function detail(id: string, gps?: GPS) {
-  return get<Detail>(path(id), { ...capabilities, ...deviceQuery(gps) });
+  // The zone: for the host's own row about a table (`table_row`).
+  return get<Detail>(path(id), { ...capabilities, ...deviceQuery(gps), ...deviceZone() });
 }
 export function hostAs() {
   return get<{ businesses: BusinessHost[] }>(root + '/host-as', capabilities);
@@ -504,7 +522,7 @@ export function edit(id: string, changes: Partial<Omit<NewPlan, 'kind' | 'audien
   return patch<Detail>(path(id), changes, config);
 }
 export function cancel(id: string, note: string, repeat?: 'keep' | 'stop') {
-  return post(path(id) + '/cancel', { note, repeat }, config);
+  return post<{ table_question?: TableQuestion | null }>(path(id) + '/cancel', { note, repeat }, config);
 }
 export function invitations(id: string) {
   return get<InviteList>(path(id) + '/invites', capabilities);

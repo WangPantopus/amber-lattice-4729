@@ -57,8 +57,10 @@ final class CreateBusinessWizardViewModel: WizardModel {
     var descriptionText: String = ""
     private(set) var usernameStatus: UsernameCheckStatus = .idle
 
-    // Location + hours (step 3)
+    /// Location + hours (step 3)
     var address: String = ""
+    /// Suite or unit: a building with several businesses in it needs one.
+    var suite: String = ""
     var city: String = ""
     var state: String = ""
     var zip: String = ""
@@ -71,6 +73,8 @@ final class CreateBusinessWizardViewModel: WizardModel {
     // Logo (step 3, uploaded after create — the route needs a business id).
     private(set) var logoPick: CreateBusinessLogoPick?
     private(set) var logoSkipped: Bool = false
+    /// A logo dropped in is on its way here: Continue waits for it.
+    var isLoadingLogo = false
     /// Acknowledged before leaving the wizard when creation only partly succeeds.
     private(set) var logoUploadWarning: String?
     private(set) var publishWarning: String?
@@ -273,6 +277,11 @@ final class CreateBusinessWizardViewModel: WizardModel {
         if let zip = picked.zipcode, !zip.isEmpty { setZip(zip) }
     }
 
+    func setSuite(_ value: String) {
+        suite = value
+        submitError = nil
+    }
+
     func setCity(_ value: String) {
         city = value
         submitError = nil
@@ -315,6 +324,16 @@ final class CreateBusinessWizardViewModel: WizardModel {
         logoPick = pick
         logoSkipped = false
         logoUploadWarning = nil
+    }
+
+    /// A logo picked or dropped in, under a made-up name: the library's `IMG_xxxx` never reaches S3 / access logs.
+    func takeLogo(_ data: Data, mimeType: String) {
+        let ext = mimeType == "image/png" ? "png" : "jpg"
+        setLogoPick(CreateBusinessLogoPick(
+            data: data,
+            fileName: "business-logo-\(UUID().uuidString.prefix(8)).\(ext)",
+            mimeType: mimeType
+        ))
     }
 
     func clearLogoPick() {
@@ -441,7 +460,7 @@ final class CreateBusinessWizardViewModel: WizardModel {
         case .legalInfo:
             isBasicInfoValid && !isCreating
         case .profile:
-            !isCreating
+            !isCreating && !isLoadingLogo
         case .confirm:
             isBasicInfoValid && !isCreating
         }
@@ -548,6 +567,7 @@ final class CreateBusinessWizardViewModel: WizardModel {
         let locationPayload: CreateBusinessLocationPayload? = hasLocation
             ? CreateBusinessLocationPayload(
                 address: address.trimmingCharacters(in: .whitespacesAndNewlines),
+                address2: suite.trimmingCharacters(in: .whitespacesAndNewlines),
                 city: city.trimmingCharacters(in: .whitespacesAndNewlines),
                 state: state.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
                 zipcode: zip.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,

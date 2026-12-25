@@ -19,6 +19,13 @@ public final class MarketplaceViewModel {
     public private(set) var activeCategory: MarketplaceCategory = .all
     public private(set) var radiusMiles: Double
     public var searchText: String = ""
+    /// The words the grid answers, on every page of it: what is typed after them waits for the Search key.
+    private var searchedWords = ""
+    /// What a saved search is narrowed by that the chips don't offer: a category, a price, "Wanted".
+    private(set) var extras = ItemSearchFilters()
+    /// Where the grid looks from; nil until that is known.
+    private(set) var area: SearchArea?
+    let savedSearches: SavedItemSearches
 
     /// True until the first fetch resolves — drives the cold-load
     /// skeleton chrome (search bar + chips shimmer alongside the grid,
@@ -42,6 +49,9 @@ public final class MarketplaceViewModel {
     /// response — and is never silently dropped.
     private var fetchGeneration = 0
     private var firstPageInFlight = false
+    /// Goes up with every first page and every next one taken over: the grid's end asks for more anew after each, also
+    /// where it never left the screen (a big screen holds a whole page at once).
+    private(set) var pagesTaken = 0
 
     /// Radius widening steps for the empty-state hint pill.
     private static let radiusSteps: [Double] = [2, 5, 10, 25]
@@ -50,12 +60,39 @@ public final class MarketplaceViewModel {
         api: APIClient = .shared,
         location: any LocationProviding = DeviceLocationProvider.shared,
         radiusMiles: Double = 2,
-        pageSize: Int = 30
+        pageSize: Int = 30,
+        opensOn saved: ItemSearch? = nil
     ) {
         self.api = api
         self.location = location
-        self.radiusMiles = radiusMiles
+        self.radiusMiles = saved?.filters.radiusMiles ?? radiusMiles
         self.pageSize = pageSize
+        savedSearches = SavedItemSearches(api: api)
+        guard let saved else { return }
+        searchText = saved.words
+        searchedWords = saved.words
+        let filters = saved.filters
+        activeCategory = filters.isFree == true
+            ? .free
+            : MarketplaceCategory.allCases.first { $0.layerParam != nil && $0.layerParam == filters.layer } ?? .all
+        extras = ItemSearch.withoutDistance(filters)
+        extras.isFree = nil
+        if filters.layer == activeCategory.layerParam { extras.layer = nil }
+    }
+
+    /// What the grid is looking for, to save it; nil while that is everything.
+    var search: ItemSearch? {
+        var filters = extras
+        filters.layer = activeCategory.layerParam ?? extras.layer
+        filters.isFree = activeCategory == .free ? true : nil
+        guard !searchedWords.isEmpty || filters != ItemSearchFilters() else { return nil }
+        return ItemSearch(words: searchedWords, filters: filters)
+    }
+
+    /// The chip of what only a saved search is narrowed by was taken off.
+    func clearExtras() async {
+        extras = ItemSearchFilters()
+        await submitSearch()
     }
 
     public func load() async {
@@ -80,6 +117,7 @@ public final class MarketplaceViewModel {
     public func selectCategory(_ category: MarketplaceCategory) async {
         guard category != activeCategory else { return }
         activeCategory = category
+        searchedWords = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         // The data set changes entirely — show the skeleton instead of
         // the previous category's stale cards.
         state = .loading
@@ -87,6 +125,7 @@ public final class MarketplaceViewModel {
     }
 
     public func submitSearch() async {
+        searchedWords = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         state = .loading
         await fetch()
     }
@@ -126,14 +165,16 @@ public final class MarketplaceViewModel {
         }
         if case .loaded = state {} else { state = .loading }
         do {
-            let center = try await resolveCenter()
+            let area = try await resolveArea()
             guard generation == fetchGeneration else { return }
-            guard let center else {
+            self.area = area
+            guard let area else {
                 hasMore = false
                 hasLoadedOnce = true
                 state = .error(message: "Choose an area or turn on location to browse nearby listings.")
                 return
             }
+            let center = UserCoordinate(latitude: area.latitude, longitude: area.longitude, accuracyMeters: 0)
             let response: ListingsNearbyResponse = try await api.request(
                 nearbyEndpoint(center: center, offset: 0)
             )
@@ -142,9 +183,10 @@ public final class MarketplaceViewModel {
             // Coordinates and rows belong to the same accepted first page.
             viewingCenter = center
             loadedItems = response.listings
+            pagesTaken += 1
             hasMore = response.pagination?.hasMore ?? false
             if response.listings.isEmpty {
-                state = .empty(MarketplaceEmpty(radiusMiles: radiusMiles))
+                state = .empty(MarketplaceEmpty(radiusMiles: radiusMiles, words: searchedWords.isEmpty ? nil : searchedWords))
             } else {
                 state = .loaded(response.listings.map { Self.project($0, activeCategory: activeCategory) })
             }
@@ -175,7 +217,9 @@ public final class MarketplaceViewModel {
             let knownIds = Set(loadedItems.map(\.id))
             let fresh = response.listings.filter { !knownIds.contains($0.id) }
             loadedItems.append(contentsOf: fresh)
-            hasMore = (response.pagination?.hasMore ?? false) && !response.listings.isEmpty
+            // A page with nothing new ends the list: the next one would start at the same place.
+            if !fresh.isEmpty { pagesTaken += 1 }
+            hasMore = (response.pagination?.hasMore ?? false) && !fresh.isEmpty
             state = .loaded(loadedItems.map { Self.project($0, activeCategory: activeCategory) })
         } catch {
             // Non-blocking: keep the grid, allow a later retrigger.
@@ -184,14 +228,17 @@ public final class MarketplaceViewModel {
         }
     }
 
-    private func resolveCenter() async throws -> UserCoordinate? {
+    private func resolveArea() async throws -> SearchArea? {
         // A failed selected-area read is not evidence that no area was saved.
         let payload: SetViewingLocationResponse = try await api.request(ViewingLocationEndpoints.resolve())
         if let selected = payload.viewingLocation {
-            return UserCoordinate(latitude: selected.latitude, longitude: selected.longitude, accuracyMeters: 0)
+            let town = [selected.city, selected.state].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
+            let name = town.isEmpty ? selected.label : town
+            return SearchArea(latitude: selected.latitude, longitude: selected.longitude, name: name.isEmpty ? nil : name)
         }
-        if let cached = location.cachedCoordinate() { return cached }
-        return await location.requestCurrent(timeoutSeconds: 4)
+        var here = location.cachedCoordinate()
+        if here == nil { here = await location.requestCurrent(timeoutSeconds: 4) }
+        return here.map { SearchArea(latitude: $0.latitude, longitude: $0.longitude, name: nil) }
     }
 
     private func nearbyEndpoint(center: UserCoordinate, offset: Int) -> Endpoint {
@@ -199,9 +246,13 @@ public final class MarketplaceViewModel {
             latitude: center.latitude,
             longitude: center.longitude,
             radiusMiles: radiusMiles,
-            layer: activeCategory.layerParam,
+            category: extras.category,
+            layer: activeCategory.layerParam ?? extras.layer,
             isFree: activeCategory == .free ? true : nil,
-            search: searchText.isEmpty ? nil : searchText,
+            minPrice: extras.minPrice,
+            maxPrice: extras.maxPrice,
+            isWanted: extras.isWanted,
+            search: searchedWords.isEmpty ? nil : searchedWords,
             sort: "newest",
             limit: pageSize,
             offset: offset
@@ -234,7 +285,7 @@ public final class MarketplaceViewModel {
         )
     }
 
-    private static func priceLabel(price: Double?, isFree: Bool, layer: String?, listingType: String?) -> String {
+    static func priceLabel(price: Double?, isFree: Bool, layer: String?, listingType: String?) -> String {
         if isFree { return "Free" }
         guard let price else { return "—" }
         let base = if price.truncatingRemainder(dividingBy: 1) == 0 {
@@ -270,7 +321,7 @@ public final class MarketplaceViewModel {
         return "\(Int(interval / 604_800))w"
     }
 
-    private static func conditionBadge(condition: String?, layer: String?, isFree: Bool) -> String? {
+    static func conditionBadge(condition: String?, layer: String?, isFree: Bool) -> String? {
         if layer == "rentals" || isFree { return nil }
         guard let condition, !condition.isEmpty else { return nil }
         switch condition {
@@ -283,7 +334,7 @@ public final class MarketplaceViewModel {
         }
     }
 
-    private static func placeholderIcon(category: String?, layer: String?) -> PantopusIcon {
+    static func placeholderIcon(category: String?, layer: String?) -> PantopusIcon {
         if layer == "vehicles" { return .car }
         if layer == "rentals" { return .keyRound }
         switch category ?? "" {

@@ -40,8 +40,15 @@ public final class BusinessCatalogViewModel {
     private var pendingItemCreate: (body: BusinessCatalogItemRequest, id: String)?
     private var pendingCategoryCreate: (name: String, id: String)?
 
+    /// What was archived, once someone asks for it.
+    var archived: BusinessCatalogArchive = .unread
+    /// Where the business sells, its main location first; empty until they are read, or for someone who may not see them.
+    private(set) var places: [Storefront.Place] = []
+    /// A photo is being uploaded for the item in the editor.
+    var isUploadingPhoto = false
+
     let businessId: String
-    private let client: APIClient
+    let client: APIClient
     private let logger = Logger(label: "app.pantopus.ios.BusinessCatalog")
 
     /// - Parameters:
@@ -60,8 +67,12 @@ public final class BusinessCatalogViewModel {
         async let templates: CatalogTemplatesResponse? = try? StorefrontAPI.send(
             CatalogImportEndpoints.templates(businessId: businessId), api: client
         )
+        async let locations: BusinessLocationsResponse? = try? client.request(BusinessesEndpoints.locations(businessId: businessId))
         await fetch()
         importTemplates = await templates ?? importTemplates
+        if let read = await locations?.locations.filter({ $0.locationType != "mailing_only" }) {
+            places = (read.filter { $0.isPrimary == true } + read.filter { $0.isPrimary != true }).map(Storefront.Place.init)
+        }
     }
 
     /// Sold out, or back in stock, in one tap (Wave D).
@@ -105,12 +116,8 @@ public final class BusinessCatalogViewModel {
         }
 
         do {
-            let response: BusinessCatalogManagedItemsResponse = try await client.request(
-                BusinessCatalogEndpoints.items(businessId: businessId)
-            )
-            let rows = response.items
-                .filter { $0.status != BusinessCatalogStatus.archived.rawValue }
-                .map(row)
+            let rows = try await readItems(status: "active,draft").map(row)
+            if rows.isEmpty { await loadArchived() }
             state = rows.isEmpty
                 ? .empty(categories: categories)
                 : .loaded(BusinessCatalogContent(items: rows, categories: categories))
@@ -182,11 +189,16 @@ public final class BusinessCatalogViewModel {
     public func move(itemId: String, direction: BusinessCatalogMoveDirection) async {
         guard case let .loaded(content) = state else { return }
         guard let index = content.items.firstIndex(where: { $0.id == itemId }) else { return }
-        let target = direction == .up ? index - 1 : index + 1
-        guard target >= 0, target < content.items.count else { return }
+        let target = switch direction {
+        case .up: index - 1
+        case .down: index + 1
+        case .top: 0
+        case .end: content.items.count - 1
+        }
+        guard target >= 0, target < content.items.count, target != index else { return }
 
         var reordered = content.items
-        reordered.swapAt(index, target)
+        reordered.insert(reordered.remove(at: index), at: target)
         let entries = reordered.enumerated().map {
             BusinessCatalogReorderEntry(id: $1.id, sortOrder: $0)
         }
@@ -273,7 +285,7 @@ public final class BusinessCatalogViewModel {
     /// Run a mutation, surface a toast, then re-fetch. Returns true on
     /// success so callers can keep / dismiss their editor sheet.
     @discardableResult
-    private func mutate(
+    func mutate(
         successText: String?,
         _ body: @escaping () async throws -> Void
     ) async -> Bool {
@@ -306,7 +318,7 @@ public final class BusinessCatalogViewModel {
         mutationError = nil
     }
 
-    private func message(for error: APIError, fallback: String) -> String {
+    func message(for error: APIError, fallback: String) -> String {
         switch error {
         case .forbidden:
             "You don't have permission to manage this catalog."
@@ -317,7 +329,7 @@ public final class BusinessCatalogViewModel {
         }
     }
 
-    private func row(_ dto: BusinessCatalogManagedItemDTO) -> BusinessCatalogItemRow {
+    func row(_ dto: BusinessCatalogManagedItemDTO) -> BusinessCatalogItemRow {
         BusinessCatalogItemRow(
             id: dto.id,
             name: dto.name,
@@ -338,13 +350,18 @@ public final class BusinessCatalogViewModel {
             stockQuantity: dto.trackInventory == true ? dto.stockQuantity : nil,
             prepMinutes: dto.prepMinutes,
             modifiers: dto.modifiers ?? [],
-            externalProvider: dto.externalProvider
+            externalProvider: dto.externalProvider,
+            imageUrl: dto.imageUrl,
+            imageFileId: dto.imageFileId,
+            soldAt: dto.soldAt ?? []
         )
     }
 }
 
-/// Direction for the move-up / move-down reorder affordance.
+/// Where an item goes when the catalog is put in order: a step, or straight to an end.
 public enum BusinessCatalogMoveDirection: Sendable, Hashable {
     case up
     case down
+    case top
+    case end
 }

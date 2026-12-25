@@ -30,6 +30,7 @@ import app.pantopus.android.ui.components.ChipPickerOption
 import app.pantopus.android.ui.components.ChipPickerStyle
 import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPlace
 import app.pantopus.android.ui.screens.shared.form.FormFieldGroup
 import app.pantopus.android.ui.screens.shared.form.FormShell
 import app.pantopus.android.ui.theme.PantopusColors
@@ -40,6 +41,8 @@ import app.pantopus.android.ui.theme.Spacing
 
 /** Sentinel id for the "None" category chip — null can't be a chip id. */
 private const val NO_CATEGORY_ID = "__none__"
+
+private val PICKED_UP = setOf(BusinessCatalogKind.Product, BusinessCatalogKind.MenuItem)
 
 /**
  * Add / edit a catalog item. Reuses the A13 Form archetype ([FormShell] +
@@ -65,16 +68,23 @@ internal fun BusinessCatalogItemEditor(
     onSave: (BusinessCatalogItemDraft) -> Unit,
     canSave: Boolean = true,
     accessNotice: @Composable () -> Unit = {},
+    /** A copy of another item can be saved as it is. */
+    isCopy: Boolean = false,
+    isUploadingPhoto: Boolean = false,
+    onPickPhoto: PickItemPhoto = { _, _, _ -> },
+    /** Where the business sells; with more than one, the item says which have it. */
+    places: List<StorefrontPlace> = emptyList(),
     /** Opens online booking for this service (Wave C, launch cut #5); null leaves it out. */
     onOnlineBooking: (() -> Unit)? = null,
 ) {
     val original = initialDraft
-    var draft by remember(initialDraft) { mutableStateOf(initialDraft) }
+    // A location removed since is a change to save, or to put right when it was the only one.
+    var draft by remember(initialDraft) { mutableStateOf(initialDraft.soldAmong(places)) }
 
     FormShell(
         title = if (isEditing) "Edit item" else "New item",
-        isValid = draft.isValid && canSave,
-        isDirty = draft != original,
+        isValid = draft.isValid && canSave && !isUploadingPhoto,
+        isDirty = isCopy || draft != original,
         onClose = onClose,
         onCommit = { onSave(draft) },
         rightActionLabel = null,
@@ -95,7 +105,14 @@ internal fun BusinessCatalogItemEditor(
                     isRequired = true,
                     fieldTestTag = "businessCatalog.editor.name",
                 )
-                FieldLabel("Type")
+                FieldLabel("Photo")
+                CatalogItemPhotoField(
+                    imageUrl = draft.imageUrl,
+                    isUploading = isUploadingPhoto,
+                    onPick = onPickPhoto,
+                    onChange = { url, fileId -> draft = draft.copy(imageUrl = url, imageFileId = fileId) },
+                )
+                FieldLabel("What it is")
                 ChipPicker(
                     options =
                         BusinessCatalogKind.entries.map {
@@ -136,21 +153,24 @@ internal fun BusinessCatalogItemEditor(
                         fieldTestTag = "businessCatalog.editor.priceMax",
                     )
                     PantopusTextField(
-                        label = "Price unit",
+                        label = "Price is per",
                         value = draft.priceUnit,
                         onValueChange = { draft = draft.copy(priceUnit = it) },
-                        placeholder = "e.g. hour, day, visit",
+                        placeholder = "e.g. hour, person, lb",
                         fieldTestTag = "businessCatalog.editor.priceUnit",
                     )
-                    PantopusTextField(
-                        label = "Duration (minutes)",
-                        value = draft.durationMinutes,
-                        state = draft.durationError?.let { PantopusFieldState.Error(it) } ?: PantopusFieldState.Default,
-                        onValueChange = { draft = draft.copy(durationMinutes = it) },
-                        placeholder = "e.g. 60",
-                        keyboardType = KeyboardType.Number,
-                        fieldTestTag = "businessCatalog.editor.duration",
-                    )
+                    // Nobody times a loaf of bread: asked of what is done for people, or kept where it was filled in.
+                    if (draft.kind !in PICKED_UP || original.durationMinutes.isNotEmpty()) {
+                        PantopusTextField(
+                            label = "Minutes it takes",
+                            value = draft.durationMinutes,
+                            state = draft.durationError?.let { PantopusFieldState.Error(it) } ?: PantopusFieldState.Default,
+                            onValueChange = { draft = draft.copy(durationMinutes = it) },
+                            placeholder = "e.g. 60",
+                            keyboardType = KeyboardType.Number,
+                            fieldTestTag = "businessCatalog.editor.duration",
+                        )
+                    }
                 }
             }
 
@@ -173,8 +193,35 @@ internal fun BusinessCatalogItemEditor(
                             keyboardType = KeyboardType.Number,
                             fieldTestTag = "businessCatalog.editor.stock",
                         )
+                        PantopusTextField(
+                            label = "Minutes to make it (optional)",
+                            value = draft.prepMinutes,
+                            state = draft.prepError?.let { PantopusFieldState.Error(it) } ?: PantopusFieldState.Default,
+                            onValueChange = { draft = draft.copy(prepMinutes = it) },
+                            placeholder = "Your usual time",
+                            keyboardType = KeyboardType.Number,
+                            fieldTestTag = "businessCatalog.editor.prep",
+                        )
+                        CatalogOptionsEditor(draft.options) { draft = draft.copy(options = it) }
+                        draft.optionsError?.let {
+                            Text(
+                                text = it,
+                                style = PantopusTextStyle.caption,
+                                color = PantopusColors.error,
+                                modifier = Modifier.testTag("businessCatalog.editor.options.error"),
+                            )
+                        }
                     }
                 }
+            }
+
+            if (places.isNotEmpty() && (places.size > 1 || draft.soldAt != null)) {
+                CatalogItemPlacesField(
+                    places = places,
+                    isBought = draft.kind in PICKED_UP,
+                    soldAt = draft.soldAt,
+                    onChange = { draft = draft.copy(soldAt = it) },
+                )
             }
 
             if (onOnlineBooking != null) {

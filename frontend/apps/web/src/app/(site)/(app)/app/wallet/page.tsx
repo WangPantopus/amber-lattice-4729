@@ -80,6 +80,15 @@ function WalletContent() {
     if (!getAuthToken()) router.push("/login");
   }, [router]);
 
+  // `?do=pay`, `request` or `scan` (a search for "pay someone"): that button's own sheet opens with the page, once.
+  useEffect(() => {
+    const asked = new URLSearchParams(window.location.search).get("do");
+    if (asked === "pay" || asked === "request") setPicking(asked);
+    else if (asked === "scan") setScanning(true);
+    else return;
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+  }, []);
+
   return (
     <div className="max-w-3xl mx-auto px-4 py-6">
       {/* Header */}

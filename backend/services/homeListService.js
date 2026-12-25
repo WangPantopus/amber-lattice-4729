@@ -249,8 +249,8 @@ function materialize(opening, claims, homeCard) {
 
 // Private setups whose instant claim the address watch held (home claims PR 3): a high watch opens an address-watch
 // case in the admin queue, about this person at the Home or, when the reasons are the address's (a mail drop, a PO
-// box), about the Home itself, and the claim stays held until the address is proven, so the apps offer mail
-// verification instead of "Claim it now". A failed read never fails the list; the offer stays.
+// box), about the Home itself, and the claim stays held until the address is proven or a reviewer ends the hold, so the
+// apps offer mail verification instead of "Claim it now". A failed read never fails the list; the offer stays.
 async function heldClaims(actorId, homeIds) {
   if (!homeIds.length) return new Set();
   try {
@@ -335,7 +335,12 @@ async function read(actorId, { primary = false, legacy = false } = {}) {
   const heldRead = heldClaims(actorId, privateSetups.map(entry => entry.homeId));
   await bounded(entries, async (entry) => {
     // Eligibility can change through records/history without a role change.
-    const [eligibility, current] = await Promise.all([deletable(entry.homeId, actorId),
+    // The flag only decides whether "Delete Home" shows, so a failed read hides that and keeps the list.
+    const [eligibility, current] = await Promise.all([
+      deletable(entry.homeId, actorId).catch((err) => {
+        logger.warn('Home delete eligibility unavailable', causeOf(err));
+        return { allowed: false };
+      }),
       readState(entry.homeId, actorId, { claims: true })]);
     entry.card.can_delete_home = eligibility.allowed;
     if (JSON.stringify(current.claims) !== JSON.stringify(entry.claims)

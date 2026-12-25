@@ -35,6 +35,7 @@ function DiscoverBusinessesPage() {
     homeLoading,
     hasHome,
     noLocation,
+    useMyLocation,
     homeCenter,
     areaLabel,
     gpsCenter,
@@ -72,6 +73,9 @@ function DiscoverBusinessesPage() {
     // Universal results
     uniResults,
     uniLoading,
+    uniStale,
+    uniError,
+    retryUni,
     uniItems,
     uniItemsTotal,
     showUniResults,
@@ -109,8 +113,6 @@ function DiscoverBusinessesPage() {
       {/* ── MAP VIEW (full-page, business scope only) ─────────── */}
       {isMapView && showBusinessUI && (
         <DiscoverMapView
-          query={query}
-          setQuery={setQuery}
           scope={scope}
           setScope={setScope}
           viewMode={viewMode}
@@ -130,6 +132,7 @@ function DiscoverBusinessesPage() {
           hasHome={hasHome}
           homeLoading={homeLoading}
           noLocation={noLocation}
+          useMyLocation={useMyLocation}
           homeCenter={homeCenter}
           areaLabel={areaLabel}
           gpsCenter={gpsCenter}
@@ -170,6 +173,9 @@ function DiscoverBusinessesPage() {
           handleContact={handleContact}
           uniResults={uniResults}
           uniLoading={uniLoading}
+          uniStale={uniStale}
+          uniError={uniError}
+          retryUni={retryUni}
           uniItems={uniItems}
           uniItemsTotal={uniItemsTotal}
           showUniResults={showUniResults}
@@ -179,6 +185,7 @@ function DiscoverBusinessesPage() {
           showBusinessUI={showBusinessUI}
           showUniversalUI={showUniversalUI}
           noLocation={noLocation}
+          useMyLocation={useMyLocation}
           center={homeCenter ? { lat: homeCenter[0], lng: homeCenter[1] } : null}
           homeLoading={homeLoading}
           hasHome={hasHome}

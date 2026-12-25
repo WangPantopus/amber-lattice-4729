@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.business_pages.PublishBusinessPageRe
 import app.pantopus.android.data.api.models.business_pages.RestoreBusinessPageRevisionResponse
 import app.pantopus.android.data.api.models.business_pages.SaveBusinessPageBlocksRequest
 import app.pantopus.android.data.api.models.business_pages.SaveBusinessPageBlocksResponse
+import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemsResponse
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
@@ -95,4 +96,11 @@ interface BusinessPagesApi {
         @Path("slug") slug: String,
         @Query("count_view") countView: Int? = null,
     ): PublicBusinessPageResponse
+
+    /** `GET /api/b/:username/catalog/items?ids=`: things a public page's catalog was too long for. Route `businessPublicPage.js`. */
+    @GET("api/b/{username}/catalog/items")
+    suspend fun publicCatalogItems(
+        @Path("username") username: String,
+        @Query("ids") ids: String,
+    ): BusinessCatalogItemsResponse
 }

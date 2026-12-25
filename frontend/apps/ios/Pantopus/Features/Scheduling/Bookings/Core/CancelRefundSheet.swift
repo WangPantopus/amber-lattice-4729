@@ -320,12 +320,27 @@ struct CancelRefundSheet: View {
                 formView
             }
         }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .background(Theme.Color.appSurface)
         .task { await viewModel.readCancelText() }
         .opensSupportMail()
+        .dismissesOnEscape(enabled: closesOnEsc)
+        // While it is being sent it stays, on a phone too: only it says when the cancelling or the refund failed.
+        .keepsTypedWords(holdsWords && !isDone, isBusy: viewModel.submitting || viewModel.quoteBusyKey != nil)
         .accessibilityIdentifier("scheduling.cancelSheet")
+    }
+
+    /// Esc closes the sheet as a swipe does, while nothing is typed or being sent. Once it is done, Done has the key.
+    private var closesOnEsc: Bool {
+        !isDone && !holdsWords && !viewModel.submitting && viewModel.quoteBusyKey == nil
+    }
+
+    private var isDone: Bool {
+        viewModel.alreadyCancelled || viewModel.succeeded || viewModel.quoteDone != nil
+    }
+
+    private var holdsWords: Bool {
+        !viewModel.note.isEmpty || !viewModel.otherDetail.isEmpty
     }
 
     // MARK: - Form
@@ -350,6 +365,7 @@ struct CancelRefundSheet: View {
                                 .accessibilityIdentifier("scheduling.cancel.refundText")
                         }
                     }
+                    .closesSheetAtCorner(waits: viewModel.submitting)
                     // Refund-failed banner sits directly under the header (E5 frame 7).
                     if viewModel.refundFailed, let error = viewModel.error { inlineError(error) }
                     reasonSection($viewModel.reason, otherDetail: $viewModel.otherDetail)
@@ -446,6 +462,9 @@ struct CancelRefundSheet: View {
                                 .fill(isOn ? Theme.Color.appSurface : Color.clear)
                                 .shadow(color: isOn ? Color.black.opacity(0.08) : .clear, radius: 1, y: 1)
                         )
+                        .clickTakesAll()
+                        .pointerCardHover(cornerRadius: Radii.sm)
+                        .hitAreaOnBigScreens(vertical: 7)
                 }
                 .buttonStyle(.plain)
                 .disabled(disabled)
@@ -625,11 +644,12 @@ private extension CancelRefundSheet {
                     .accessibilityIdentifier("scheduling.cancel.retryRefund")
             }
             // Frame 8 · the terminal "Done" is an outlined/ghost button, not filled.
-            GhostButton(title: "Done") { await onCompleted() }
+            GhostButton(title: "Done", isEnabled: !viewModel.submitting) { await onCompleted() }
                 .padding(.top, Spacing.s2)
         }
         .padding(Spacing.s6)
         .frame(maxWidth: .infinity)
+        .closesOnEscape("Done", enabled: !viewModel.submitting) { Task { await onCompleted() } }
     }
 
     func inlineError(_ message: String) -> some View {

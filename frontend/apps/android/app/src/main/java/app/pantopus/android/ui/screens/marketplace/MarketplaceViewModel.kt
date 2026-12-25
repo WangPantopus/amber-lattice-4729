@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.marketplace
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.listings.ItemSearchFiltersDto
 import app.pantopus.android.data.api.models.listings.ListingDto
 import app.pantopus.android.data.api.models.listings.ListingsNearbyResponse
 import app.pantopus.android.data.api.net.NetworkResult
@@ -51,6 +52,24 @@ class MarketplaceViewModel
         private val _searchText = MutableStateFlow("")
         val searchText: StateFlow<String> = _searchText.asStateFlow()
 
+        /** The words the grid answers, on every page of it: what is typed after them waits for the Search key. */
+        private var searchedWords = ""
+
+        /** What a saved search is narrowed by that the chips don't offer: a category, a price, "Wanted". */
+        private val _extras = MutableStateFlow(ItemSearchFiltersDto())
+        val extras: StateFlow<ItemSearchFiltersDto> = _extras.asStateFlow()
+
+        /** What the grid is looking for, to save it; null while that is everything. */
+        private val _search = MutableStateFlow<ItemSearch?>(null)
+        val search: StateFlow<ItemSearch?> = _search.asStateFlow()
+
+        /** Where it looks from; null until that is known. */
+        private val _area = MutableStateFlow<SearchArea?>(null)
+        val area: StateFlow<SearchArea?> = _area.asStateFlow()
+
+        val savedSearches = SavedItemSearches(repo, viewModelScope)
+        private var opened = false
+
         /** True while a pagination fetch is in flight — two tail skeletons. */
         private val _isLoadingMore = MutableStateFlow(false)
         val isLoadingMore: StateFlow<Boolean> = _isLoadingMore.asStateFlow()
@@ -64,7 +83,8 @@ class MarketplaceViewModel
         var hasLoadedOnce = false
             private set
 
-        private var radiusMiles: Double = 2.0
+        var radiusMiles: Double = 2.0
+            private set
         private var loadedItems: List<ListingDto> = emptyList()
         private var viewingCenter: UserCoordinate? = null
         private var hasMore = false
@@ -88,7 +108,34 @@ class MarketplaceViewModel
          * back from the wizard or a listing detail) re-fetch so a
          * just-posted listing appears, keeping the grid while in flight.
          */
-        fun load() = fetch()
+        fun load() {
+            fetch()
+            if (_search.value != null) savedSearches.read()
+        }
+
+        /** As [load], the first time on a saved search: its words, filters and distance. */
+        fun load(opensOn: ItemSearch?) {
+            if (opened || opensOn == null) return load()
+            opened = true
+            val filters = opensOn.filters
+            val chip =
+                when {
+                    filters.isFree == true -> MarketplaceCategory.Free
+                    filters.layer == null -> MarketplaceCategory.All
+                    else -> MarketplaceCategory.entries.firstOrNull { it.layerParam == filters.layer } ?: MarketplaceCategory.All
+                }
+            _activeCategory.value = chip
+            _extras.value = filters.copy(layer = filters.layer.takeIf { it != chip.layerParam }, isFree = null, radiusMiles = null)
+            filters.radiusMiles?.let { radiusMiles = it }
+            _searchText.value = opensOn.words
+            submitSearch()
+        }
+
+        /** The chip of what only a saved search is narrowed by was taken off. */
+        fun clearExtras() {
+            _extras.value = ItemSearchFiltersDto()
+            submitSearch()
+        }
 
         /** Pull-to-refresh / error retry — keeps the current frame live. */
         fun refresh() {
@@ -99,15 +146,19 @@ class MarketplaceViewModel
         fun selectCategory(category: MarketplaceCategory) {
             if (_activeCategory.value == category) return
             _activeCategory.value = category
+            searchedWords = _searchText.value.trim()
             _state.value = MarketplaceUiState.Loading
             fetch()
         }
 
         fun setSearchText(value: String) {
             _searchText.value = value
+            // Emptied by hand, as with its ✕: everything again.
+            if (value.isBlank() && searchedWords.isNotEmpty()) submitSearch()
         }
 
         fun submitSearch() {
+            searchedWords = _searchText.value.trim()
             _state.value = MarketplaceUiState.Loading
             fetch()
         }
@@ -128,7 +179,20 @@ class MarketplaceViewModel
             fetchNextPage()
         }
 
+        private fun currentSearch(): ItemSearch? {
+            val category = _activeCategory.value
+            val filters =
+                _extras.value.copy(
+                    layer = category.layerParam ?: _extras.value.layer,
+                    isFree = true.takeIf { category == MarketplaceCategory.Free },
+                )
+            return ItemSearch(searchedWords, filters).takeIf { searchedWords.isNotEmpty() || filters != ItemSearchFiltersDto() }
+        }
+
         private fun fetch() {
+            val before = _search.value
+            _search.value = currentSearch()
+            if (before == null && _search.value != null) savedSearches.read()
             fetchGeneration += 1
             val generation = fetchGeneration
             firstPageInFlight = true
@@ -142,13 +206,15 @@ class MarketplaceViewModel
                     _state.value = MarketplaceUiState.Error("Couldn't load your selected area. Please try again.")
                     return@launch
                 }
-                val center = (centerResult as NetworkResult.Success).data
-                if (center == null) {
+                val area = (centerResult as NetworkResult.Success).data
+                _area.value = area
+                if (area == null) {
                     finishFirstPage()
                     hasMore = false
                     _state.value = MarketplaceUiState.Error("Choose an area or turn on location to browse nearby listings.")
                     return@launch
                 }
+                val center = UserCoordinate(area.latitude, area.longitude, 0.0)
                 val result = nearbyPage(center, offset = 0)
                 if (generation != fetchGeneration) return@launch
                 finishFirstPage()
@@ -160,7 +226,7 @@ class MarketplaceViewModel
                         hasMore = result.data.pagination?.hasMore ?: false
                         _state.value =
                             if (loadedItems.isEmpty()) {
-                                MarketplaceUiState.Empty(radiusMiles = radiusMiles)
+                                MarketplaceUiState.Empty(radiusMiles = radiusMiles, words = searchedWords.takeIf { it.isNotEmpty() })
                             } else {
                                 MarketplaceUiState.Loaded(rows = loadedItems.map(::projectCard))
                             }
@@ -206,18 +272,20 @@ class MarketplaceViewModel
             }
         }
 
-        private suspend fun resolveCenter(): NetworkResult<UserCoordinate?> {
+        private suspend fun resolveCenter(): NetworkResult<SearchArea?> {
             return when (val payload = viewingLocation.resolve()) {
                 is NetworkResult.Failure -> payload
                 is NetworkResult.Success -> {
                     val selected = payload.data.viewingLocation
-                    val coordinate =
+                    val area =
                         if (selected != null) {
-                            UserCoordinate(selected.latitude, selected.longitude, 0.0)
+                            val town = listOfNotNull(selected.city, selected.state).filter { it.isNotBlank() }.joinToString(", ")
+                            SearchArea(selected.latitude, selected.longitude, town.ifEmpty { selected.label.takeIf { it.isNotBlank() } })
                         } else {
-                            location.cachedCoordinate() ?: location.requestCurrent(timeoutMillis = 4_000L)
+                            (location.cachedCoordinate() ?: location.requestCurrent(timeoutMillis = 4_000L))
+                                ?.let { SearchArea(it.latitude, it.longitude, name = null) }
                         }
-                    NetworkResult.Success(coordinate)
+                    NetworkResult.Success(area)
                 }
             }
         }
@@ -227,16 +295,21 @@ class MarketplaceViewModel
             offset: Int,
         ): NetworkResult<ListingsNearbyResponse> {
             val category = _activeCategory.value
+            val extras = _extras.value
             return repo.nearby(
                 latitude = center.latitude,
                 longitude = center.longitude,
                 radiusMiles = radiusMiles,
-                layer = category.layerParam,
+                layer = category.layerParam ?: extras.layer,
                 isFree = if (category == MarketplaceCategory.Free) true else null,
-                search = _searchText.value.takeIf { it.isNotEmpty() },
+                search = searchedWords.takeIf { it.isNotEmpty() },
                 sort = "newest",
                 limit = PAGE_SIZE,
                 offset = offset,
+                category = extras.category,
+                isWanted = extras.isWanted,
+                minPrice = extras.minPrice,
+                maxPrice = extras.maxPrice,
             )
         }
 

@@ -10,6 +10,7 @@ import app.pantopus.android.core.security.AppLockManager
 import app.pantopus.android.core.security.StepUpCoordinator
 import app.pantopus.android.data.account.AccountDeletionRepository
 import app.pantopus.android.data.account.AccountRepository
+import app.pantopus.android.data.analytics.UsageSharing
 import app.pantopus.android.data.api.models.settings.PrivacySettingsUpdate
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
@@ -528,6 +529,9 @@ class PrivacySettingsViewModel
         private var searchVisibility: String = "everyone"
         private var findableByName: Boolean = false
 
+        /** "Share how I use Pantopus". Null until read, and from an older server: the row isn't shown then. */
+        private var usageAnalytics: Boolean? = null
+
         /** `GET /api/privacy/settings` failed on the last load. RN keeps the
          *  screen up and swaps the helper line rather than blanking it. */
         private var searchPrivacyLoadFailed: Boolean = false
@@ -584,6 +588,7 @@ class PrivacySettingsViewModel
             privacy.settingsCopy()?.let { copy ->
                 searchVisibility = copy.settings.searchVisibility ?: "everyone"
                 findableByName = copy.settings.findableByName ?: false
+                usageAnalytics = copy.settings.usageAnalytics
                 searchPrivacyLoadFailed = false
                 rebuild()
             }
@@ -597,6 +602,8 @@ class PrivacySettingsViewModel
                             if (!searchPrivacySaving) {
                                 searchVisibility = result.data.settings.searchVisibility ?: "everyone"
                                 findableByName = result.data.settings.findableByName ?: false
+                                usageAnalytics = result.data.settings.usageAnalytics
+                                tellUsageSharing()
                                 searchPrivacyLoadFailed = false
                             }
                         is NetworkResult.Failure -> {
@@ -643,6 +650,10 @@ class PrivacySettingsViewModel
         ) {
             if (rowId == ROW_FINDABLE_BY_NAME) {
                 setFindableByName(isOn)
+                return
+            }
+            if (rowId == ROW_USAGE_ANALYTICS) {
+                setUsageAnalytics(isOn)
                 return
             }
             if (rowId == "appLockToggle") {
@@ -764,6 +775,54 @@ class PrivacySettingsViewModel
                 searchPrivacySaving = false
                 rebuild()
             }
+        }
+
+        // ---- Usage sharing (optimistic + rollback) ----
+
+        /**
+         * Optimistic `PATCH /api/privacy/settings { usage_analytics }`. Off also unlinks, on the server, what was linked
+         * while it was on.
+         */
+        private fun setUsageAnalytics(next: Boolean) {
+            val previous = usageAnalytics
+            if (previous == null || searchPrivacySaving) {
+                rebuild()
+                return
+            }
+            usageAnalytics = next
+            searchPrivacySaving = true
+            rebuild()
+            viewModelScope.launch {
+                when (val result = privacy.updateSettings(PrivacySettingsUpdate(usageAnalytics = next))) {
+                    is NetworkResult.Success -> {
+                        val saved = result.data.settings.usageAnalytics ?: next
+                        usageAnalytics = saved
+                        tellUsageSharing()
+                        _toast.value =
+                            ToastMessage(
+                                if (saved) {
+                                    "Thank you. This helps us see what to make easier."
+                                } else {
+                                    "Off. What was linked to your account no longer is."
+                                },
+                                ToastKind.Success,
+                            )
+                    }
+                    is NetworkResult.Failure -> {
+                        usageAnalytics = previous
+                        _toast.value =
+                            ToastMessage(result.error.message.ifBlank { "Couldn't save that. Try again." }, ToastKind.Error)
+                    }
+                }
+                searchPrivacySaving = false
+                rebuild()
+            }
+        }
+
+        /** What is sent from this phone follows the server's answer at once. */
+        private fun tellUsageSharing() {
+            val userId = (authRepository.state.value as? AuthRepository.State.SignedIn)?.user?.id ?: return
+            usageAnalytics?.let { UsageSharing.learned(it, userId) }
         }
 
         // ---- Account deletion ----
@@ -923,9 +982,10 @@ class PrivacySettingsViewModel
         }
 
         private fun groups(): List<GroupedListGroup> =
-            listOf(
+            listOfNotNull(
                 biometricSecurityGroup(),
                 searchPrivacyGroup(),
+                usageGroup(),
                 dataGroup(),
                 deleteGroup(),
             )
@@ -976,6 +1036,30 @@ class PrivacySettingsViewModel
             )
         }
 
+        /** The website's card on Settings → Privacy says the same words (`UsageSharingCard.tsx`), and so does iOS. */
+        private fun usageGroup(): GroupedListGroup? =
+            usageAnalytics?.let { isOn ->
+                GroupedListGroup(
+                    id = "usage",
+                    overline = "How you use Pantopus",
+                    helper =
+                        "While it's off we still count how often things are used, without knowing it was you. " +
+                            "Error reports are separate.",
+                    rows =
+                        listOf(
+                            GroupedListRow(
+                                id = ROW_USAGE_ANALYTICS,
+                                label = "Share how I use Pantopus",
+                                subtext =
+                                    "Links the screens and buttons you use to your account, so we can see what to make easier. " +
+                                        "Never what you write, your address or where you are.",
+                                control = RowControl.Toggle(isOn),
+                                testTag = "usage-analytics-switch",
+                            ),
+                        ),
+                )
+            }
+
         private fun biometricSecurityGroup(): GroupedListGroup {
             val capability = appLock.capability.value
             return GroupedListGroup(
@@ -986,7 +1070,7 @@ class PrivacySettingsViewModel
                         GroupedListRow(
                             id = "appLockToggle",
                             label = "Lock Pantopus when I leave the app",
-                            subtext = "Confirm it's you every time you come back. Wallet, Mail and access codes always ask.",
+                            subtext = "Confirm it's you every time you come back. Wallet, Mail, access codes and documents always ask.",
                             control = RowControl.Toggle(appLock.preferenceEnabled.value),
                             testTag = "appLockToggle",
                             toggleEnabled = !isChangingAppLock,
@@ -1080,6 +1164,7 @@ private const val SEARCH_VISIBILITY_PREFIX = "searchVisibility."
 internal const val PASSWORDLESS_DELETE_HELP =
     "Biometric verification isn't set up on this device. Sign in again with Google or Apple, then try again."
 private const val ROW_FINDABLE_BY_NAME = "findableByName"
+private const val ROW_USAGE_ANALYTICS = "usageAnalytics"
 private const val ROW_DELETE_ACCOUNT = "deleteAccount"
 
 /** Privacy's last group, Delete account: Settings' own "Delete account" row opens Privacy there. */

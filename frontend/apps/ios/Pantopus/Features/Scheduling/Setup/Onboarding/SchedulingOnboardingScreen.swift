@@ -26,12 +26,11 @@ struct SchedulingOnboardingScreen: View {
         WizardShell(model: model, identity: model.identity) {
             content
         }
+        .livePreview { OnboardingLivePreview(model: model) }
+        .mainButtonShares(item: shareBinding) { [$0.url] }
         .navigationBarBackButtonHidden(true)
         .onChange(of: model.isFinished) { _, finished in
             if finished { dismiss() }
-        }
-        .sheet(item: shareBinding) { item in
-            OnboardingShareSheet(items: [item.url])
         }
     }
 
@@ -394,6 +393,8 @@ private struct OnboardingPeopleError: View {
                 Text("Try again")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(model.accent)
+                    .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 13)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("onboardingPeopleRetry")
@@ -458,6 +459,7 @@ private struct OnboardingModePicker: View {
                 active ? model.accent : Theme.Color.appBorder,
                 lineWidth: 1.5
             ))
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .accessibilityIdentifier("onboardingMode_\(mode)")
     }
@@ -510,6 +512,7 @@ private struct OnboardingRoundRobinRule: View {
             .padding(.horizontal, 13)
             .padding(.vertical, 11)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("onboardingRule_\(rule.0)")
@@ -580,6 +583,7 @@ private struct OnboardingServicePicker: View {
                 active ? model.accent : Theme.Color.appBorder,
                 lineWidth: 1.5
             ))
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .accessibilityIdentifier("onboardingService_\(s.0)")
     }
@@ -602,8 +606,11 @@ private struct OnboardingServicePicker: View {
                 .background(Theme.Color.appSurface)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+                .pointerCardHover(cornerRadius: Radii.md)
+                .menuRoom(vertical: Spacing.s1)
             }
             .accessibilityIdentifier("onboardingDuration")
+            .menuRoomBack(vertical: Spacing.s1)
         }
         .frame(maxWidth: .infinity)
     }
@@ -755,6 +762,8 @@ private struct OnboardingConfirmMode: View {
             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             .overlay(active ? RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(model.accent, lineWidth: 1.5) : nil)
             .pantopusShadow(active ? .sm : .init(color: .clear, opacity: 0, radius: 0, x: 0, y: 0))
+            .pointerClickArea()
+            .pointerHighlight(cornerRadius: 9)
         }
         .accessibilityIdentifier("onboardingConfirm_\(opt.0)")
     }
@@ -797,14 +806,4 @@ private struct ShareItem: Identifiable {
     var id: String {
         url.absoluteString
     }
-}
-
-private struct OnboardingShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context _: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_: UIActivityViewController, context _: Context) {}
 }

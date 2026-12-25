@@ -41,9 +41,12 @@ public struct CustomerTransactionDTO: Decodable, Sendable, Identifiable {
     public let statusText: String
     public let detailText: String?
     public let dateText: String?
+    public let startsAt: String?
     public let whenText: String?
     public let amountText: String?
     public let refundedText: String?
+    /// What became of a refund their bank sent back; `detailText` says the same.
+    public let refundNote: String?
     public let action: Action?
     public let canReview: Bool
     public let review: Review?
@@ -84,9 +87,11 @@ public struct CustomerTransactionDTO: Decodable, Sendable, Identifiable {
         case statusText = "status_text"
         case detailText = "detail_text"
         case dateText = "date_text"
+        case startsAt = "starts_at"
         case whenText = "when_text"
         case amountText = "amount_text"
         case refundedText = "refunded_text"
+        case refundNote = "refund_note"
         case canReview = "can_review"
         case pdfUrl = "pdf_url"
         case deepLink = "deep_link"
@@ -104,9 +109,11 @@ public struct CustomerTransactionDTO: Decodable, Sendable, Identifiable {
         statusText = c.lenient(String.self, forKey: .statusText) ?? ""
         detailText = c.lenient(String.self, forKey: .detailText)
         dateText = c.lenient(String.self, forKey: .dateText)
+        startsAt = c.lenient(String.self, forKey: .startsAt)
         whenText = c.lenient(String.self, forKey: .whenText)
         amountText = c.lenient(String.self, forKey: .amountText)
         refundedText = c.lenient(String.self, forKey: .refundedText)
+        refundNote = c.lenient(String.self, forKey: .refundNote)
         action = c.lenient(Action.self, forKey: .action)
         canReview = c.lenient(Bool.self, forKey: .canReview) ?? false
         review = c.lenient(Review.self, forKey: .review)

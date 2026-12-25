@@ -453,12 +453,17 @@ public final class CapturePrivacyManager {
 
     /// Every screen is private: signed in with the whole-app lock on.
     public var coversWholeApp = false {
-        didSet { syncAppSwitcherCover() }
+        didSet {
+            syncAppSwitcherCover()
+            // Just switched on: at sign-in the app starts locked, and its pictures were taken covered.
+            if coversWholeApp, !oldValue, !AppLockManager.shared.isLocked { coverWindowsAway() }
+        }
     }
 
     /// Screens showing that say they are private (`hiddenInAppSwitcher()`).
     private var privateScreensShowing = 0
     private var observer: NSObjectProtocol?
+    private var windowObservers: [NSObjectProtocol] = []
 
     private init() {
         isCaptured = Self.screenIsCaptured
@@ -469,6 +474,60 @@ public final class CapturePrivacyManager {
         ) { [weak self] _ in
             Task { @MainActor in self?.isCaptured = Self.screenIsCaptured }
         }
+        followWindows()
+    }
+
+    /// With more than one window the app stays active while one of them is put away, and iOS takes that window's
+    /// picture for the app switcher then: it is covered as it leaves (as the app is, `PantopusApp`) and uncovered as
+    /// it comes back. With one window the app's own coming and going does it (`coversAppSwitcher`).
+    private func followWindows() {
+        follow(UIScene.willDeactivateNotification) { scene in
+            // Our own prompt's screen has its cover already, and says what the prompt is for.
+            if !AppLockManager.shared.isPrompting { CapturePrivacyManager.shared.cover(scene) }
+        }
+        follow(UIScene.didEnterBackgroundNotification) { CapturePrivacyManager.shared.cover($0) }
+        follow(UIScene.didActivateNotification) { scene in
+            if Self.hasSeveralWindows { AppSwitcherCoverPresenter.shared.dismiss(in: scene) }
+        }
+        follow(UIScene.willConnectNotification) { scene in
+            // iOS can bring a window back only to take its picture, without showing it (`coverWindowsAway`): that one
+            // never leaves, so it is covered here.
+            Task { if scene.activationState == .background { CapturePrivacyManager.shared.cover(scene) } }
+        }
+    }
+
+    private static var hasSeveralWindows: Bool {
+        AppScenes.windowScenes.count > 1
+    }
+
+    /// The whole-app lock was switched on while other windows are away: their pictures in the app switcher are from
+    /// before, with what was on them. Those windows are covered, and iOS is asked for new pictures.
+    private func coverWindowsAway() {
+        guard UIApplication.shared.supportsMultipleScenes else { return }
+        for session in UIApplication.shared.openSessions where session.role == .windowApplication {
+            if let scene = session.scene as? UIWindowScene {
+                guard scene.activationState == .background else { continue }
+                cover(scene)
+            }
+            UIApplication.shared.requestSceneSessionRefresh(session)
+        }
+    }
+
+    private func follow(_ change: Notification.Name, _ act: @escaping @MainActor (UIWindowScene) -> Void) {
+        windowObservers.append(NotificationCenter.default.addObserver(forName: change, object: nil, queue: .main) { note in
+            MainActor.assumeIsolated {
+                if let scene = note.object as? UIWindowScene { act(scene) }
+            }
+        })
+    }
+
+    private func cover(_ scene: UIWindowScene) {
+        if hidesContent, Self.hasSeveralWindows { AppSwitcherCoverPresenter.shared.present(in: scene) }
+    }
+
+    /// Something private is showing.
+    private var hidesContent: Bool {
+        coversWholeApp || privateScreensShowing > 0
     }
 
     func privateScreenAppeared() {
@@ -482,7 +541,7 @@ public final class CapturePrivacyManager {
     }
 
     private func syncAppSwitcherCover() {
-        if coversAppSwitcher, coversWholeApp || privateScreensShowing > 0 {
+        if coversAppSwitcher, hidesContent {
             AppSwitcherCoverPresenter.shared.present()
         } else {
             AppSwitcherCoverPresenter.shared.dismiss()
@@ -502,6 +561,8 @@ public struct SecureScreenPrivacyModifier: ViewModifier {
 
     public func body(content: Content) -> some View {
         content
+            // The cover stops every tap on the page; an iPad's keys stop with it, so nobody saves a form they can't see.
+            .keysRest(while: active && privacy.isCaptured)
             .overlay {
                 if active && privacy.isCaptured {
                     SecurityPrivacyOverlay()
@@ -594,6 +655,9 @@ struct PrivacyCover: View {
                     .multilineTextAlignment(.center)
             }
             .padding(Spacing.s6)
+            // As the lock's words below: a reading width on a big screen, and off the half-folded Duo's crease.
+            .readableWidth()
+            .centeredClearOfFold()
         }
     }
 }
@@ -626,6 +690,9 @@ public struct AppLockOverlay: View {
                 .accessibilityIdentifier("appLockSignOut")
             }
             .padding(Spacing.s6)
+            // A reading width on a big screen; half folded, the iPhone Duo keeps Retry and Sign out off the crease.
+            .readableWidth()
+            .centeredClearOfFold()
         }
         // Swallow every touch that misses Retry / Sign out so the signed-in UI
         // underneath can never be operated while locked (Android mirrors this
@@ -644,6 +711,11 @@ public struct AppLockOverlay: View {
 /// one level above `.alert` outranks every presentation in the app's own
 /// window. Android mirrors this by hosting the overlay in a `Dialog` window
 /// rather than as a sibling in the Activity's content view.
+///
+/// An iPad can have several of the app's windows open: every one gets a seal
+/// of its own, the ones in the background included, and a window opened while
+/// the app is locked gets one as its root appears (`appLockSeal` is on every
+/// window's root, and asks again).
 @MainActor
 public final class AppLockWindowPresenter {
     public static let shared = AppLockWindowPresenter()
@@ -651,12 +723,22 @@ public final class AppLockWindowPresenter {
     /// One step above `.alert`: above every presented sheet and system alert.
     private static let lockWindowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 1)
 
-    private var window: UIWindow?
+    private let seals = WindowPerScene()
 
     private init() {}
 
     public func present(manager: AppLockManager, onSignOut: @escaping @MainActor () async -> Void) {
-        guard window == nil, let scene = Self.hostScene() else { return }
+        for scene in AppScenes.windowScenes {
+            seals.show(in: scene) { Self.seal(in: scene, manager: manager, onSignOut: onSignOut) }
+        }
+    }
+
+    private static func seal(
+        in scene: UIWindowScene,
+        manager: AppLockManager,
+        onSignOut: @escaping @MainActor () async -> Void
+    ) -> UIWindow {
+        endTyping(in: scene)
         let host = UIHostingController(
             rootView: AppLockOverlay(manager: manager, onSignOut: onSignOut)
         )
@@ -667,58 +749,108 @@ public final class AppLockWindowPresenter {
         // plus the modal dialog window).
         host.view.accessibilityViewIsModal = true
         let lockWindow = UIWindow(windowScene: scene)
-        lockWindow.windowLevel = Self.lockWindowLevel
+        lockWindow.windowLevel = lockWindowLevel
         lockWindow.rootViewController = host
         lockWindow.isHidden = false
-        window = lockWindow
+        return lockWindow
     }
 
     public func dismiss() {
-        window?.isHidden = true
-        window?.rootViewController = nil
-        window = nil
+        seals.hideAll()
     }
 
-    /// A sheet or a full-screen cover is up, over whatever view asks.
+    /// Typing ends under a cover: a window over the page doesn't take the keyboard from the text box under it. What was
+    /// typed stays in the box.
+    static func endTyping(in scene: UIWindowScene?) {
+        scene?.windows.forEach { $0.endEditing(true) }
+    }
+
+    /// A sheet or a full-screen cover is up in the window in use, over whatever view asks.
     static var isSomethingPresented: Bool {
-        hostScene()?.windows.contains { $0.rootViewController?.presentedViewController != nil } ?? false
+        isSomethingPresented(in: nil)
     }
 
-    fileprivate static func hostScene() -> UIWindowScene? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        return scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+    /// The same for the window `sceneID` (`\.appSceneID`): a screen asks about its own, which may not be the one in
+    /// use. Nil, or a window that is gone, asks about the one in use.
+    static func isSomethingPresented(in sceneID: String?) -> Bool {
+        let scene = sceneID.flatMap(AppScenes.scene(withID:)) ?? AppScenes.current
+        return scene?.windows.contains { $0.rootViewController?.presentedViewController != nil } ?? false
     }
 }
 
 /// Hosts `AppSwitcherPrivacyOverlay` in its own window for the same reason as
-/// the lock's seal: a window outranks a sheet a private screen has open.
+/// the lock's seal: a window outranks a sheet a private screen has open. One
+/// per window of the app: each has its own picture in the app switcher.
 @MainActor
 final class AppSwitcherCoverPresenter {
     static let shared = AppSwitcherCoverPresenter()
 
     private static let coverWindowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 2)
 
-    private var window: UIWindow?
+    private let covers = WindowPerScene()
 
     private init() {}
 
     func present() {
-        guard window == nil, let scene = AppLockWindowPresenter.hostScene() else { return }
-        let host = UIHostingController(
-            rootView: AppSwitcherPrivacyOverlay().accessibilityIdentifier("appSwitcherPrivacyOverlay")
-        )
-        host.view.backgroundColor = .clear
-        let coverWindow = UIWindow(windowScene: scene)
-        coverWindow.windowLevel = Self.coverWindowLevel
-        coverWindow.rootViewController = host
-        coverWindow.isHidden = false
-        window = coverWindow
+        AppScenes.windowScenes.forEach(present(in:))
     }
 
+    func present(in scene: UIWindowScene) {
+        covers.show(in: scene) {
+            let host = UIHostingController(
+                rootView: AppSwitcherPrivacyOverlay().accessibilityIdentifier("appSwitcherPrivacyOverlay")
+            )
+            host.view.backgroundColor = .clear
+            let coverWindow = UIWindow(windowScene: scene)
+            coverWindow.windowLevel = Self.coverWindowLevel
+            coverWindow.rootViewController = host
+            coverWindow.isHidden = false
+            return coverWindow
+        }
+    }
+
+    /// Uncovers every window but the ones that are still away, of several: iOS may take their picture again.
     func dismiss() {
+        let scenes = AppScenes.windowScenes
+        guard scenes.count > 1 else {
+            covers.hideAll()
+            return
+        }
+        for scene in scenes where scene.activationState != .background {
+            covers.hide(in: scene)
+        }
+    }
+
+    func dismiss(in scene: UIWindowScene) {
+        covers.hide(in: scene)
+    }
+}
+
+/// An overlay window for each of the app's windows, by scene. With one window, as on every iPhone, it holds one.
+@MainActor
+private final class WindowPerScene {
+    private var windows: [String: UIWindow] = [:]
+
+    func show(in scene: UIWindowScene, make: () -> UIWindow) {
+        let id = scene.session.persistentIdentifier
+        // A window that closed and came back has a new scene under the same id.
+        guard windows[id]?.windowScene !== scene else { return }
+        hide(in: scene)
+        windows[id] = make()
+    }
+
+    func hide(in scene: UIWindowScene) {
+        hide(windows.removeValue(forKey: scene.session.persistentIdentifier))
+    }
+
+    func hideAll() {
+        windows.values.forEach(hide)
+        windows = [:]
+    }
+
+    private func hide(_ window: UIWindow?) {
         window?.isHidden = true
         window?.rootViewController = nil
-        window = nil
     }
 }
 

@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useCallback, useId, useRef } from 'react';
 import type { CatalogCategory } from '@pantopus/api';
 import Field from './Field';
 import PriceField from './PriceField';
@@ -6,6 +6,7 @@ import { CATALOG_KINDS, kindLabel, ORDERED_KINDS, type CatalogItemForm } from '.
 import ItemOptions from './ItemOptions';
 import ItemPhoto from './ItemPhoto';
 import CategoryPicker from './CategoryPicker';
+import SoldAt from './SoldAt';
 
 const CONTROL = 'w-full rounded-lg border border-app-strong bg-surface px-3 py-2 text-sm focus:ring-2 focus:ring-violet-500 focus:border-violet-500';
 
@@ -22,6 +23,9 @@ export default function CatalogItemFields({ businessId, form, onChange, categori
   onCategoryAdded?: () => void;
 }) {
   const id = useId();
+  const change = useRef(onChange);
+  change.current = onChange;
+  const setSoldAt = useCallback((sold_at: string[] | null) => change.current({ sold_at }), []);
   // Nobody times a loaf of bread: how long it takes is asked of what is done for people, or kept where it was filled in.
   const timed = !ORDERED_KINDS.has(form.kind) || Boolean(form.duration);
   // An item keeps a kind this list doesn't offer (a donation) until someone changes it.
@@ -64,6 +68,7 @@ export default function CatalogItemFields({ businessId, form, onChange, categori
           {form.is_orderable && <ItemOptions groups={form.modifiers} onChange={(modifiers) => onChange({ modifiers })} />}
         </fieldset>
       )}
+      <SoldAt businessId={businessId} kind={form.kind} value={form.sold_at} onChange={setSoldAt} />
       <Field label="Tags" value={form.tags} onChange={(v) => onChange({ tags: v })} placeholder="wedding, same day" hint="Words people might search for. Separate them with commas." />
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:items-end">
         <div>

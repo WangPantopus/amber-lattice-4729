@@ -25,11 +25,11 @@ struct HolidayCardLookStep: View {
     let design: HolidayCardDesign
     let recipient: HolidayCardRecipient
     let preview: HolidayCardPreview
-    /// On an iPad, what ends the page (until when it can be taken back, the postage, a list's lines), at the foot of its
-    /// second column when it has two; nil where the page's own stack puts it under the step (phones).
+    /// On a big screen, what ends the page (until when it can be taken back, the postage, a list's lines), at the foot of
+    /// its second column when it has two; nil where the page's own stack puts it under the step (phones).
     var end: AnyView?
-    /// An iPad's desk held sideways (cards on big screens, in the web's shape): the front and the back where Write on
-    /// the back had them, and what they'll see in a column beside. Nil keeps the page as before.
+    /// The desk (cards on big screens, in the web's shape): the front and the back where Write on the back had them, and
+    /// what they'll see beside or under them. Nil keeps the page as before.
     var desk: HolidayCardWriteDesk?
     /// The envelope as their Mailbox draws it, and torn open on the morning
     /// they open it (a sealed card's seal lifted).
@@ -88,9 +88,9 @@ struct HolidayCardLookStep: View {
     var body: some View {
         Group {
             if let desk, !recipient.isEmail {
-                if desk.controlsBeside { deskSections(desk) } else { stackedDeskSections(desk) }
-            } else if WideLayout.isPad {
-                // On an iPad window wide enough, two columns: their Mailbox and the card coming out of it on the left,
+                deskSections(desk)
+            } else if WideLayout.mayBeBigScreen {
+                // On a big screen wide enough, two columns: their Mailbox and the card coming out of it on the left,
                 // the back and the end of the page on the right (an email: the email and its page, then their Mailbox
                 // once they join). One column, in this order, in a narrower window and at the accessibility sizes.
                 WideColumns {
@@ -333,19 +333,21 @@ struct HolidayCardLookStep: View {
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityHint(reduceMotion ? "Shows the picture side again." : "Shows the card sliding out of its envelope again.")
         .accessibilityIdentifier("sendCardLookOpenAgain")
     }
 
-    // MARK: An iPad's desk
+    // MARK: On the desk
 
-    /// Held sideways on an iPad's desk: the card coming out picture side up where Write on the back had its front, the
-    /// back beside it, and in the third column what they'll see, the words about opening it and the page's end (until
-    /// when it can be taken back, the postage). Nothing turns over: both sides show.
+    /// The card coming out picture side up where Write on the back had its front, the back beside it, and with them what
+    /// they'll see, the words about opening it and the page's end (until when it can be taken back, the postage): in a
+    /// third column on an iPad held sideways, under the two on the open Duo held upright and in a narrow iPad window, and
+    /// under each side on the open Duo held sideways. Nothing turns over: both sides show.
     private func deskSections(_ desk: HolidayCardWriteDesk) -> some View {
-        HStack(alignment: .top, spacing: HolidayCardWriteDesk.gap) {
+        HolidayCardDeskLayout(desk: desk, under: Spacing.s6) {
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 sectionLabel(sealed ? "On Christmas morning" : "When \(first) opens it")
                 risingCard
@@ -353,7 +355,6 @@ struct HolidayCardLookStep: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, Spacing.s3)
             }
-            .frame(maxWidth: desk.cardWidth)
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 sectionLabel("On the back")
                 backOnly
@@ -361,48 +362,13 @@ struct HolidayCardLookStep: View {
                     .padding(.top, Spacing.s4)
                 ownMedia
             }
-            .frame(maxWidth: desk.cardWidth)
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 heading
                 deskMailbox
-                if let end { end }
             }
-            .frame(maxWidth: HolidayCardWriteDesk.controlsWidth)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let end { end }
         }
-        .frame(maxWidth: .infinity)
-    }
-
-    /// The open Duo: the card coming out and its back side by side, as on Write on the back, and under them what they'll
-    /// see, how it opens and the page's end.
-    private func stackedDeskSections(_ desk: HolidayCardWriteDesk) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s0) {
-            HStack(alignment: .top, spacing: HolidayCardWriteDesk.gap) {
-                VStack(alignment: .leading, spacing: Spacing.s0) {
-                    sectionLabel(sealed ? "On Christmas morning" : "When \(first) opens it")
-                    risingCard
-                    openTheirWay
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, Spacing.s3)
-                }
-                .frame(maxWidth: desk.cardWidth)
-                VStack(alignment: .leading, spacing: Spacing.s0) {
-                    sectionLabel("On the back")
-                    backOnly
-                        .rotationEffect(.degrees(1))
-                        .padding(.top, Spacing.s4)
-                    ownMedia
-                }
-                .frame(maxWidth: desk.cardWidth)
-            }
-            VStack(alignment: .leading, spacing: Spacing.s0) {
-                heading
-                deskMailbox
-                if let end { end }
-            }
-            .padding(.top, Spacing.s6)
-        }
-        .frame(maxWidth: desk.cardWidth * 2 + HolidayCardWriteDesk.gap)
-        .frame(maxWidth: .infinity)
     }
 
     /// Their Mailbox on the day and, while it's sealed, what a tap before Christmas shows; then how it opens.
@@ -631,6 +597,7 @@ private extension HolidayCardLookStep {
                 .foregroundStyle(HolidayCardDesk.link(scheme))
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerRowHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("sendCardLookOnTable")
@@ -688,7 +655,12 @@ struct HolidayCardLookEnd: View {
                     : rightAway ? HolidayCardWords.rightAwayNote : HolidayCardWords.sealNote(byEmail: byEmail)
             )
             if viewModel.cards?.postageEnabled == true, let design = viewModel.design {
-                StampPostageLine(store: viewModel.stamps, design: design.id, media: viewModel.mediaSpendsBoughtStamp)
+                StampPostageLine(
+                    store: viewModel.stamps,
+                    design: design.id,
+                    media: viewModel.mediaSpendsBoughtStamp,
+                    free: viewModel.goesFree
+                )
             }
         }
         .padding(.top, Spacing.s3)
@@ -722,9 +694,9 @@ struct HolidayCardLookFooter: View {
     @Environment(\.colorScheme) private var scheme
 
     /// Postage on and no stamps left, or no bought stamp for the card's photo or greeting: the button opens the stamp
-    /// books.
+    /// books. A card by link needs none (`goesFree`).
     private var needsStamps: Bool {
-        viewModel.cards?.postageEnabled == true && (viewModel.stamps.isOut || needsBoughtStamp)
+        viewModel.cards?.postageEnabled == true && !viewModel.goesFree && (viewModel.stamps.isOut || needsBoughtStamp)
     }
 
     private var needsBoughtStamp: Bool {
@@ -802,6 +774,7 @@ struct HolidayCardPinnedButton<Content: View>: View {
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s1)
         .frame(maxWidth: .infinity)
+        .besideFold()
         .coordinateSpace(.named(holidayCardPinnedArea))
     }
 }

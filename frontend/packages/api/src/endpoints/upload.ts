@@ -4,6 +4,7 @@
 // ============================================================
 
 import apiClient, { get, del } from '../client';
+import { uploadAdapter } from '../http';
 import type { OwnLocalProfile } from './localProfiles';
 import { assertHomeTaskSession, taskSessionHeaders, rethrowTaskSessionError, type HomeTaskSessionScope } from '../taskSessionScope';
 
@@ -308,12 +309,14 @@ export async function uploadHomeTaskMedia(
 }
 
 /**
- * Upload attachments for a chat room (documents/images).
+ * Upload attachments for a chat room (photos, videos, documents). `posters` holds a still for each video that has one,
+ * by the video's place in `files`: it is drawn before the video plays and isn't an attachment of its own.
  */
 export async function uploadChatMedia(
   roomId: string,
   files: File[],
-  clientRequestId?: string
+  clientRequestId?: string,
+  { posters, signal, onProgress }: { posters?: Array<File | null | undefined>; signal?: AbortSignal; onProgress?: (fraction: number) => void } = {}
 ): Promise<{
   message: string;
   media: Array<{
@@ -323,6 +326,10 @@ export async function uploadChatMedia(
     mime_type: string;
     file_size: number;
     file_type: string;
+    width?: number;
+    height?: number;
+    duration_ms?: number;
+    thumbnail_url?: string;
   }>;
 }> {
   const formData = new FormData();
@@ -342,14 +349,34 @@ export async function uploadChatMedia(
       await appendMultipartFile(formData, 'files', file, 'chat-media');
     }
   }
+  const stills = files.map((_, index) => posters?.[index] ?? null);
+  if (stills.some(Boolean)) {
+    let next = files.length;
+    const slots = files.map((_, fileIndex) => (stills[fileIndex] ? { fileIndex, posterIndex: next++ } : { fileIndex }));
+    for (const [index, still] of stills.entries()) if (still) formData.append('files', still, `poster-${index}.jpg`);
+    formData.append('media', JSON.stringify(slots));
+  }
   if (clientRequestId) formData.append('client_request_id', clientRequestId);
 
   // Must explicitly set multipart/form-data so axios doesn't use the default
   // application/json content-type which causes multer to skip file parsing.
-  const response = await apiClient.post(`/api/upload/chat-media/${roomId}`, formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  });
-  return response.data;
+  try {
+    const response = await apiClient.post(`/api/upload/chat-media/${roomId}`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      adapter: uploadAdapter,
+      signal,
+      onUploadProgress: onProgress,
+    });
+    return response.data;
+  } catch (error) {
+    // A server not updated yet doesn't know a video's still and refuses before it keeps anything: once more without it.
+    // Kept that way and the answer lost, an updated server knows the same send only without its still.
+    const refused = error as { statusCode?: number; data?: { error?: string; code?: string } } | null;
+    const unknown = refused?.statusCode === 400 && refused.data?.error === 'Every file must belong to an attachment';
+    const keptWithout = refused?.statusCode === 409 && refused.data?.code === 'CHAT_UPLOAD_REQUEST_REUSED';
+    if (!stills.some(Boolean) || !(unknown || keptWithout)) throw error;
+    return uploadChatMedia(roomId, files, clientRequestId, { signal, onProgress });
+  }
 }
 
 /**
@@ -383,6 +410,8 @@ export async function uploadOwnershipEvidence(
   evidenceType: string,
   uploadId: string = crypto.randomUUID(),
   sessionScope?: string,
+  /** VERIFY2: `readBy: 'person'` keeps a residency document from being read at once; only a person at Pantopus reads it. */
+  options?: { readBy?: 'person' },
 ): Promise<{
   message: string;
   evidence: {
@@ -404,6 +433,7 @@ export async function uploadOwnershipEvidence(
 
   formData.append('evidence_type', evidenceType);
   formData.append('upload_id', uploadId);
+  if (options?.readBy) formData.append('read_by', options.readBy);
 
   const response = await apiClient.post(
     `/api/upload/ownership-evidence/${homeId}/${claimId}`,

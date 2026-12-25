@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.R
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.plans.HostAsBusinessDto
 import app.pantopus.android.data.api.models.plans.PlanNearbyPlaceDto
 import app.pantopus.android.data.api.models.plans.PlanPlaceSuggestionsResponse
@@ -45,6 +47,7 @@ import app.pantopus.android.data.plans.PlanFormat
 import app.pantopus.android.data.plans.PlanKind
 import app.pantopus.android.data.plans.PlanPlaceQuery
 import app.pantopus.android.data.plans.planMessage
+import app.pantopus.android.ui.components.SearchFailedLine
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.screens.plans.colors
 import app.pantopus.android.ui.screens.plans.components.PlanAreaGlow
@@ -267,14 +270,8 @@ internal fun PublicPlacePicker(
     // By name or kind of place, as the server's search reads `q` (so "cafe" keeps the cafés it found).
     val places =
         remember(state.places, query, kind) {
-            orderedForKind(
-                state.places.filter {
-                    query.isEmpty() ||
-                        it.name.orEmpty().contains(query, ignoreCase = true) ||
-                        it.category.orEmpty().contains(query, ignoreCase = true)
-                },
-                kind,
-            )
+            val typed = TypedWords(query)
+            orderedForKind(state.places.filter { typed.foundIn(it.name, it.category) }, kind)
         }
     var pickingOnMap by rememberSaveable { mutableStateOf(false) }
     val origin = state.origin
@@ -316,6 +313,7 @@ internal fun PublicPlacePicker(
                 placeholder = searchHint(kind),
                 label = "Search places",
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
             )
             PickerMap(origin = state.origin, picked = candidate, kind = kind, onPickOnMap = { pickingOnMap = true })
             if (onSuggest != null) {
@@ -323,7 +321,8 @@ internal fun PublicPlacePicker(
                 // the words name no place ("big screens and food", as on iOS).
                 val ask = query.take(ASK_MAX).takeIf { searching }
                 val listIn = !state.loading && state.placesError == null
-                val namesAPlace = places.any { it.name.orEmpty().contains(query, ignoreCase = true) }
+                val typed = remember(query) { TypedWords(query) }
+                val namesAPlace = places.any { typed.foundIn(it.name) }
                 val shows = if (searching) listIn && !namesAPlace else listIn && places.isNotEmpty()
                 if (shows) {
                     PlaceSuggestionsSection(state = state, ask = ask, onSuggest = { onSuggest(ask) }, onPick = onPick)
@@ -393,6 +392,8 @@ internal fun PublicPlacePicker(
                             first = false
                         }
                 }
+                // The rows are what was read before; the wider search for these words didn't go through.
+                state.placesError?.takeIf { places.isNotEmpty() }?.let { SearchFailedLine(onRetry, message = it) }
                 if (origin != null) PlaceMapPickRow { pickingOnMap = true }
                 state.attribution?.takeIf { places.isNotEmpty() }?.let { credit ->
                     Text(

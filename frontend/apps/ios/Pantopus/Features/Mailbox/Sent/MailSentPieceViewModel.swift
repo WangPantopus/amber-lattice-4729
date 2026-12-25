@@ -48,6 +48,9 @@ final class MailSentPieceViewModel {
     /// The card and its reply, once a reply has come or been written (experience plan Part 3), and the joined card up.
     private(set) var replyPair: CardReplyPair?
     var joined: CardReplyPair?
+    /// The share sheet open on the page, and how far it is read: the Mail tab draws the page anew in each layout.
+    let shares = CardTableShares()
+    let readingPlace = MailReadingPlace()
 
     private let api: APIClient
 
@@ -80,6 +83,8 @@ final class MailSentPieceViewModel {
             if !detail.item.isLetter { await readCanSendAnother() }
             if LaunchFeatures.holidayCardMemories, !detail.item.isLetter || detail.item.cardReply != nil { await readReplyPair() }
         } catch {
+            // Drawn anew by a turn or a fold: the new page reads.
+            if Task.isCancelled { return }
             let sentence = HolidayCardFlowViewModel.refusal(
                 error,
                 fallback: "Pantopus is having trouble just now. Try again in a moment."
@@ -108,7 +113,8 @@ final class MailSentPieceViewModel {
             return
         }
         self.cards = cards
-        canSendAnother = cards.postageEnabled ? (cards.stamps?.available ?? 0) > 0 : HolidayCardWords.today(cards) == nil
+        canSendAnother = cards.postageEnabled ? cards.linkFree || (cards.stamps?.available ?? 0) > 0
+            : HolidayCardWords.today(cards) == nil
     }
 
     /// Whether the send flow would keep this picture (or, for the photo card, open its studio), as it decides once it

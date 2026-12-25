@@ -49,9 +49,11 @@ private struct GuidanceScreenModifier: ViewModifier {
     let active: Bool
     @State private var token = UUID()
     @State private var isOnScreen = false
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
         content
+            .guidanceCardKeys()
             .onAppear {
                 isOnScreen = true
                 register()
@@ -61,6 +63,8 @@ private struct GuidanceScreenModifier: ViewModifier {
                 GuidanceCenter.shared.screenDisappeared(token)
             }
             .onChange(of: active) { _, _ in register() }
+            // A window learns which one it is just after its first screen appears.
+            .onChange(of: sceneID) { _, _ in register() }
             .onChange(of: ready) { _, isReady in
                 GuidanceCenter.shared.screenChanged(token, ready: isReady, variants: variants)
             }
@@ -74,7 +78,8 @@ private struct GuidanceScreenModifier: ViewModifier {
             GuidanceCenter.shared.screenDisappeared(token)
             return
         }
-        GuidanceCenter.shared.screenAppeared(token, screen: screen, ready: ready, variants: variants)
+        let entry = GuidanceScreenEntry(screen: screen, ready: ready, variants: variants, sceneID: sceneID)
+        GuidanceCenter.shared.screenAppeared(token, entry: entry)
     }
 }
 
@@ -141,10 +146,12 @@ final class GuidanceAnchorView: UIView {
         GuidanceCenter.shared.anchorMoved(self)
     }
 
-    /// The control's frame in the screen's points while it is fully on screen in the app's own window, above the
-    /// bar and below the status bar; nil when it is scrolled away, hidden, or in a tab that isn't showing.
+    /// The control's frame in the screen's points while it is fully on screen in the app's own window (the one in use,
+    /// of two), above the bar and below the status bar; nil when it is scrolled away, hidden, or in a tab that isn't
+    /// showing.
     var visibleFrame: CGRect? {
-        guard let window, !window.isHidden, !(window is GuidanceWindow) else { return nil }
+        guard let window, !window.isHidden, !(window is GuidanceWindow),
+              window.windowScene === GuidanceWindowPresenter.hostScene() else { return nil }
         var view: UIView? = self
         while let current = view {
             if current.isHidden || current.alpha < 0.01 { return nil }

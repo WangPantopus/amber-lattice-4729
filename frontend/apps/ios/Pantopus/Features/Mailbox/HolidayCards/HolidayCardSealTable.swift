@@ -283,15 +283,12 @@ struct CardTableSendPage: View {
                 store: viewModel.stamps,
                 short: viewModel.stampShort,
                 forMedia: viewModel.stampsForMedia,
+                mediaLine: viewModel.linkMediaLine ?? HolidayCardMediaRow.needsStampLine,
+                linkFree: viewModel.cards?.linkFree == true,
                 season: StampSeasonWords(viewModel.cards)
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
         }
         // Its own question: the Sent page under the table asks with the flow's.
-        .sheet(isPresented: Binding(get: { model.linkShareText != nil }, set: { if !$0 { model.linkShareText = nil } })) {
-            SystemShareSheet(items: [model.linkShareText ?? ""]) { model.linkSent() }
-        }
         .confirmationDialog(
             "Take your card back?",
             isPresented: Binding(get: { model.asksTakeBack }, set: { model.asksTakeBack = $0 }),
@@ -316,7 +313,9 @@ struct CardTableSendPage: View {
 
     /// As the Sent page says it.
     private var takeBackMessage: String {
+        if viewModel.sent?.noStamp == true { return "Your link will say you took it back." }
         let after = viewModel.cards?.postageEnabled == true ? HolidayCardWords.stampComesBack : "You can send a card again today."
+        if viewModel.sent?.byLink == true { return "Your link will say you took it back. \(after)" }
         if viewModel.sent?.emailSendAt != nil { return "\(HolidayCardWords.notEmailedYet) \(after)" }
         if viewModel.sent?.byEmail == true { return "The link in their email will say you took it back. \(after)" }
         return "It won’t go out with the morning mail. \(after)"

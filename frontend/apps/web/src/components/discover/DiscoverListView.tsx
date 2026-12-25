@@ -1,17 +1,17 @@
 'use client';
 
 import { RefObject, useEffect, useState } from 'react';
-import { Search, Map, MapPin, List, AlertTriangle } from 'lucide-react';
+import { Search, Map, MapPin, List, AlertTriangle, SlidersHorizontal } from 'lucide-react';
 import type { DiscoverySearchResult, ItemSearchResult } from '@pantopus/api';
 import SearchInput from '@/components/SearchInput';
 import PageHeader from '@/components/PageHeader';
 import TrustLensChips from './TrustLensChips';
-import DiscoveryFilterPanel from './DiscoveryFilterPanel';
+import DiscoveryFilterPanel, { filtersOn } from './DiscoveryFilterPanel';
 import type { DiscoveryFilters } from './DiscoveryFilterPanel';
 import BusinessResultCard, { BusinessResultCardSkeleton } from './BusinessResultCard';
 import InquiryChatDrawer from './InquiryChatDrawer';
 import DiscoveryErrorBoundary from './DiscoveryErrorBoundary';
-import type { DiscoverySort } from './constants';
+import { TRUST_LENS_OPTIONS, type DiscoverySort } from './constants';
 import { ScopePills } from './ScopePills';
 import { EmptyState, NoHomeBanner, WorkedNearbyBanner, NoLocationBanner } from './DiscoverBanners';
 import { UnifiedResultCard, UnifiedResultSkeleton } from './UnifiedResultCard';
@@ -24,6 +24,7 @@ import { closestNearLine } from '@/components/businessMap/format';
 import CardAnswer, { useCardAnswer } from '@/components/mailbox/cards/CardAnswer';
 import { DOORWAY_INTENTS, fitsIntent, itemFitsIntent, type DoorwayIntent } from './doorwayIntents';
 import DoorwayShortcuts from './DoorwayShortcuts';
+import { AskPantopusRow, GoToRows, useGoTo } from './GoTo';
 import NearbyPlaces, { onlyBusinessesFit, placesReach, useNearbyPlaces } from './NearbyPlaces';
 
 /** How many things show over the businesses. */
@@ -72,6 +73,11 @@ interface DiscoverListViewProps {
   // Universal results
   uniResults: UnifiedResult[];
   uniLoading: boolean;
+  /** What is shown answers the words before these. */
+  uniStale?: boolean;
+  /** What a failed search says; its retry. */
+  uniError?: string | null;
+  retryUni?: () => void;
   /** Things to buy or book nearby that the words found (Phase C1), and how many in all. */
   uniItems?: ItemSearchResult[];
   uniItemsTotal?: number;
@@ -86,6 +92,8 @@ interface DiscoverListViewProps {
   showBusinessUI: boolean;
   showUniversalUI: boolean;
   noLocation: boolean;
+  /** "Use My Location": the browser asks on this tap, never as the page opens. */
+  useMyLocation: () => void;
   /** Where the businesses are looked for. */
   center?: { lat: number; lng: number } | null;
   homeLoading: boolean;
@@ -95,7 +103,7 @@ interface DiscoverListViewProps {
   sentinelRef: RefObject<HTMLDivElement | null>;
 }
 
-/** Under a card's answer, in place of "No results found": it is a result. */
+/** Under a card's answer or a screen to go to, in place of "No results found": it is a result. */
 const NothingElse = () => <p className="py-6 text-center text-sm text-app-secondary" data-testid="discover-nothing-else">Nothing else found for these words.</p>;
 
 export default function DiscoverListView({
@@ -127,6 +135,9 @@ export default function DiscoverListView({
   handleContact,
   uniResults,
   uniLoading,
+  uniStale = false,
+  uniError = null,
+  retryUni,
   uniItems = [],
   uniItemsTotal = 0,
   showUniResults,
@@ -136,6 +147,7 @@ export default function DiscoverListView({
   showBusinessUI,
   showUniversalUI,
   noLocation,
+  useMyLocation,
   center = null,
   homeLoading,
   hasHome,
@@ -146,11 +158,16 @@ export default function DiscoverListView({
   const [asItems, setAsItems] = useState(false);
   const businessMapOn = useBusinessMapOn();
   const cardAnswer = useCardAnswer(debouncedQuery);
+  // Pantopus's own screens ("my receipts"), among everything and among the businesses alike: 🔍 opens either.
+  const goTo = useGoTo(scope === 'all' || showBusinessUI ? debouncedQuery : '');
+  const answered = !!cardAnswer || goTo.places.length > 0;
   // "Open now" is the filter panel's own (the server filters by it).
   const pickIntent = (next: DoorwayIntent) => {
     if (next === 'open') { setFilters({ ...filters, openNow: !filters.openNow }); return; }
     setIntent(intent === next ? null : next);
   };
+  const filterCount = filtersOn(filters);
+  const orderLabel = TRUST_LENS_OPTIONS.find((option) => option.value === sort)?.label ?? '';
   const intentLabel = DOORWAY_INTENTS.find((option) => option.key === intent)?.label ?? '';
   const nearby = useNearbyPlaces({ on: businessMapOn && showBusinessUI && !homeLoading, center, words: debouncedQuery, intent, filters });
   const { places } = nearby;
@@ -185,7 +202,7 @@ export default function DiscoverListView({
         : scope === 'items'
           ? 'Search items nearby...'
           // Launch cuts #3/#4: only the kinds still searchable.
-          : `Search ${['profiles', launchFeatures.openGigs && 'tasks', launchFeatures.marketplace && 'listings'].filter(Boolean).join(', ')}...`;
+          : `Search ${['profiles', launchFeatures.businessDirectory && 'businesses', launchFeatures.openGigs && 'tasks', launchFeatures.marketplace && 'listings'].filter(Boolean).join(', ')}...`;
   const scopeForGroup = (type: UnifiedResult['type']): SearchScope => {
     if (type === 'local_profile') return 'local_profiles';
     if (type === 'public_profile') return 'public_profiles';
@@ -206,6 +223,11 @@ export default function DiscoverListView({
       </ul>
     </section>
   );
+  // The words typed and the ones answered: while they differ the last results stay, dimmed, and "No results" waits.
+  const uniShown = showUniResults && words.length >= 2;
+  const uniNothing = uniResults.length === 0 && !itemsNearby;
+  const uniWaiting = uniStale || words !== searched;
+  const uniSearching = uniLoading || (uniShown && uniWaiting && uniNothing && scope !== 'items' && !uniError);
   // People and businesses first, then things, then the rest.
   const beforeItems = (groupedUniResults ?? []).filter((group) => ['local_profile', 'public_profile', 'business'].includes(group.type));
   const afterItems = (groupedUniResults ?? []).filter((group) => !beforeItems.includes(group));
@@ -270,6 +292,13 @@ export default function DiscoverListView({
         {/* The four intents (businesses only) */}
         {showBusinessUI && (
           <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label="What you want to do" data-testid="doorway-intents">
+            {/* On a phone the filters and the list's order wait behind this one button, so the first business isn't a screen down. */}
+            <button type="button" onClick={() => setFiltersCollapsed((c) => !c)} aria-expanded={!filtersCollapsed} aria-controls="discovery-filter-content" data-testid="doorway-filters"
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-semibold transition md:hidden ${
+                filterCount > 0 || !filtersCollapsed ? 'border-primary-600 bg-primary-50 text-primary-700' : 'border-app bg-surface text-app-strong hover:bg-surface-raised'
+              }`}>
+              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" /> Filters{filterCount > 0 && ` · ${filterCount}`}
+            </button>
             {DOORWAY_INTENTS.map((option) => {
               const on = option.key === 'open' ? filters.openNow : intent === option.key;
               return (
@@ -294,7 +323,7 @@ export default function DiscoverListView({
 
         {/* Trust Lens row (businesses only) */}
         {showBusinessUI && (
-          <div className="mt-3 flex items-center gap-3 flex-wrap">
+          <div className="mt-3 hidden items-center gap-3 flex-wrap md:flex">
             <TrustLensChips value={sort} onChange={setSort} />
           </div>
         )}
@@ -303,11 +332,14 @@ export default function DiscoverListView({
       {/* Someone looking for a card to send ("birthday card"): that card, over whatever else the words find */}
       {cardAnswer ? <CardAnswer answer={cardAnswer} className="mb-4 max-w-lg" /> : null}
 
+      {/* Someone looking for a screen of ours ("my receipts", "garbage day"): one tap from it */}
+      <GoToRows places={goTo.places} className="mb-5 max-w-lg" />
+
       {/* ── Business scope results ─────────────────────── */}
       {showBusinessUI && (
         <>
           {/* No Location Banner */}
-          {noLocation && <NoLocationBanner />}
+          {noLocation && <NoLocationBanner onUseLocation={useMyLocation} />}
 
           {/* No Home Banner */}
           {!homeLoading && !hasHome && !noLocation && <NoHomeBanner />}
@@ -318,12 +350,19 @@ export default function DiscoverListView({
           <DiscoveryErrorBoundary section="Search Results">
             <div className="flex flex-col gap-4 md:flex-row md:gap-6">
               {/* Filter panel (sidebar on desktop, collapsible on mobile) */}
-              <div className="w-full md:w-64 md:flex-shrink-0">
+              <div className={`${filtersCollapsed ? 'hidden md:block' : ''} w-full md:w-64 md:flex-shrink-0`}>
                 <DiscoveryFilterPanel
                   filters={filters}
                   onChange={setFilters}
                   collapsed={filtersCollapsed}
                   onToggleCollapse={() => setFiltersCollapsed((c) => !c)}
+                  bar={false}
+                  lead={(
+                    <>
+                      <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-app-secondary">Sort by</h3>
+                      <TrustLensChips value={sort} onChange={setSort} />
+                    </>
+                  )}
                 />
               </div>
 
@@ -360,6 +399,7 @@ export default function DiscoverListView({
                     {intent
                       ? `${shownResults.length} of ${results.length} shown fit “${intentLabel}”`
                       : `${totalCount} business${totalCount !== 1 ? 'es' : ''} found`}
+                    <span className="md:hidden"> · {orderLabel}</span>
                   </p>
                 )}
                 {!reading && !error && listed.length > 0 && shownResults.length === 0 && (
@@ -412,7 +452,7 @@ export default function DiscoverListView({
                 )}
 
                 {/* Empty state */}
-                {!reading && !failure && listed.length === 0 && firstItems.length === 0 && !nearby.reading && places.length === 0 && (cardAnswer && !noLocation ? <NothingElse /> : (
+                {!reading && !failure && listed.length === 0 && firstItems.length === 0 && !nearby.reading && places.length === 0 && (answered && !noLocation ? <NothingElse /> : (
                   <EmptyState
                     category={filters.categories.length === 1 ? filters.categories[0] : undefined}
                     scope={scope}
@@ -459,7 +499,7 @@ export default function DiscoverListView({
       {showUniversalUI && (
         <div className="mt-4">
           {/* Loading */}
-          {uniLoading && (
+          {uniSearching && (
             <div className="space-y-3">
               {Array.from({ length: 6 }).map((_, i) => (
                 <UnifiedResultSkeleton key={i} />
@@ -468,38 +508,52 @@ export default function DiscoverListView({
           )}
 
           {/* Things to buy or book, all of them */}
-          {scope === 'items' && showUniResults && (
+          {scope === 'items' && uniShown && (
             <div className="overflow-hidden rounded-2xl border border-app bg-surface"><ItemResults words={debouncedQuery} point={center} source="global_search" /></div>
           )}
 
           {/* No query prompt */}
-          {!uniLoading && !showUniResults && (
+          {!uniSearching && !uniShown && (
             <div className="text-center py-16 px-6">
               <div className="mb-4 flex justify-center"><Search className="w-10 h-10 text-app-muted" /></div>
               <h3 className="text-lg font-semibold text-app-strong mb-1">Search Pantopus</h3>
               <p className="text-sm text-app-muted max-w-sm mx-auto">
                 Type at least 2 characters to search across {scope === 'all' ? searchableKindsLabel() : scope.replace('_', ' ')}
+                {scope === 'all' && <>, or to go somewhere in Pantopus: try “my receipts” or “garbage day”</>}
               </p>
             </div>
           )}
 
+          {/* A search that couldn't be read is not "No results" */}
+          {uniShown && uniError && (
+            <div role="alert" className="bg-amber-50 border border-amber-200 rounded-xl px-5 py-4 mb-4">
+              <p className="text-sm text-amber-800 font-medium">{uniError}</p>
+              <button onClick={retryUni} className="mt-2 px-3 py-1.5 text-xs font-semibold text-amber-700 bg-amber-100 hover:bg-amber-200 rounded-lg transition">
+                Retry Search
+              </button>
+            </div>
+          )}
+
           {/* No results */}
-          {!uniLoading && showUniResults && scope !== 'items' && uniResults.length === 0 && !itemsNearby && (
-            cardAnswer ? <NothingElse /> : <EmptyState scope={scope} />
+          {!uniSearching && uniShown && !uniError && scope !== 'items' && uniNothing && (
+            answered ? <NothingElse /> : <EmptyState scope={scope} />
           )}
 
           {/* "All" scope: grouped sections */}
-          {!uniLoading && scope === 'all' && (itemsNearby || (groupedUniResults && groupedUniResults.length > 0)) && (
-            <div className="space-y-6">
+          {!uniSearching && uniShown && scope === 'all' && (itemsNearby || (groupedUniResults && groupedUniResults.length > 0)) && (
+            <div className="kept-results space-y-6" aria-busy={uniWaiting}>
               {beforeItems.map(resultGroup)}
               {itemsNearby}
               {afterItems.map(resultGroup)}
             </div>
           )}
 
+          {/* Last: the same words, asked of Pantopus AI, when they ask for no screen of ours */}
+          {!uniSearching && uniShown && scope === 'all' && goTo.asked && !answered && <AskPantopusRow words={debouncedQuery} className="mt-6 max-w-lg" />}
+
           {/* Filtered scope: flat list */}
-          {!uniLoading && scope !== 'all' && uniResults.length > 0 && (
-            <div className="space-y-2">
+          {!uniSearching && uniShown && scope !== 'all' && uniResults.length > 0 && (
+            <div className="kept-results space-y-2" aria-busy={uniWaiting}>
               <p className="text-xs text-app-muted mb-3">
                 {uniResults.length} result{uniResults.length !== 1 ? 's' : ''} found
               </p>

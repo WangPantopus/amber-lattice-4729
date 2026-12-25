@@ -31,7 +31,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -50,6 +49,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -66,6 +67,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -216,8 +218,10 @@ fun PulseComposeScreen(
         }
     }
 
+    // The new Pulse's Post opens on the words: who sees it, its kind and the place are choices beside them.
+    val short = rememberPulseShortPost(viewModel, visibility, selectedPlaceTag?.name)
     PlaceCheckEffect(viewModel, selectedPlaceTag, photos, visibility)
-    PenNameChoiceEffect(viewModel, penNameChoice, flowTarget, activeIntent, postAs, penNameNeeded)
+    PenNameChoiceEffect(viewModel, penNameChoice, flowTarget ?: short?.post?.target, activeIntent, postAs, penNameNeeded)
 
     LaunchedEffect(Unit) {
         Analytics.track(AnalyticsEvent.ScreenPulseComposeViewed(intent = activeIntent.key))
@@ -282,7 +286,8 @@ fun PulseComposeScreen(
             onClose = onBack,
             onCommit = viewModel::submit,
             // While "Post as" shows, the button names the one the post will carry ("Post as Night Gardener").
-            stickyBottom = postAsBar(postAs, viewModel, canCommit, penNameRefusal),
+            // The short Post goes out under the person's own name: the made-up one is in the whole form.
+            stickyBottom = postAsBar(postAs.takeUnless { short?.post?.isShort == true }, viewModel, canCommit, penNameRefusal),
         ) {
             when (val prefill = prefillState) {
                 PulseComposePrefillState.Loading -> PulseComposePrefillSkeleton()
@@ -330,6 +335,7 @@ fun PulseComposeScreen(
                                 quoted = quotedPost,
                                 postAs = postAs,
                                 penName = penName,
+                                shortPost = short,
                             ),
                         actions =
                             PulseComposeActions(
@@ -744,6 +750,8 @@ internal data class PulseComposeContentState(
     val postAs: PenNamePostAsUi? = null,
     /** The made-up name the post goes out under (chosen, or an edited made-up-name post's); null: the person's own. */
     val penName: PenNameDto? = null,
+    /** The new Pulse's Post, which opens on the words; null for every other composer. */
+    val shortPost: PulseShortPostUi? = null,
 )
 
 internal data class PulseComposeSelectionActions(
@@ -804,9 +812,98 @@ internal fun PulseComposeBody(
     actions: PulseComposeActions,
 ) {
     CompositionLocalProvider(LocalPulseBodyEditingEnded provides actions.onBodyEditingEnded) {
-        PulseComposeBodySections(state, actions)
+        val short = state.shortPost?.takeIf { it.post.isShort }
+        if (short != null) PulseShortPostSections(short, state, actions) else PulseComposeBodySections(state, actions)
     }
 }
+
+/**
+ * "Pulse, made simple", step 2: the words with the keyboard up, a photo, who sees it, its kind and the place. The rest
+ * of the form is behind "More options", with everything kept.
+ */
+@Composable
+private fun PulseShortPostSections(
+    short: PulseShortPostUi,
+    state: PulseComposeContentState,
+    actions: PulseComposeActions,
+) {
+    PrecheckBanners(
+        cooldown = state.precheckCooldown,
+        isVisitorPost = state.isVisitorPost && !state.isPhotoPlaced,
+        nudge = state.precheckNudge,
+        onDismissNudge = actions.onDismissPrecheckNudge,
+    )
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        PulseShortPostWhere(short)
+        BodyEditor(
+            label = "Your post",
+            placeholder = shortPlaceholder(short.post.purpose),
+            fields = state.fields,
+            onUpdate = actions.onUpdateField,
+            isShort = true,
+        )
+        val onTakePhoto = actions.onTakePhoto.takeIf { state.canTakePhoto }
+        if (state.photos.isNotEmpty()) PhotoStrip(state.photos, actions.onPickPhotos, actions.onRemovePhoto, onTakePhoto)
+        PulseShortPostChoices(short) {
+            if (state.photos.isEmpty()) {
+                AddPhotoMenu(onPick = actions.onPickPhotos, onTakePhoto = onTakePhoto) { open ->
+                    PulseShortPostPill(PantopusIcon.Camera, "Photo", "Add photo, video, or PDF", "composePulseAddPhoto", onClick = open)
+                }
+            }
+        }
+    }
+    BeforeYouAskSection(posts = state.earlierAnswers, onOpenPost = actions.onOpenEarlierPost)
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4)) {
+        val note = placeNoteFor(state, actions)
+        LocationRows(tag = state.selectedPlaceTag, onAdd = actions.onAddLocation, onClear = actions.onClearLocation, note = note)
+        // The whole form says it at its top.
+        if (state.selectedPlaceTag == null) PlaceCheckNoteRow(note.copy(isPhotoPlaced = false))
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClickLabel = "Open the whole form", onClick = short.onMore)
+                    .padding(horizontal = Spacing.s2)
+                    .testTag("shortPostMore"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+        ) {
+            PantopusIconImage(
+                icon = PantopusIcon.SlidersHorizontal,
+                contentDescription = null,
+                size = 18.dp,
+                strokeWidth = 2f,
+                tint = PantopusColors.primary600,
+            )
+            Text(text = "More options", style = PantopusTextStyle.small, color = PantopusColors.primary600)
+        }
+    }
+}
+
+private fun shortPlaceholder(purpose: PulseComposePurpose?): String =
+    when (purpose) {
+        null -> "Share with your connections…"
+        PulseComposePurpose.LocalUpdate -> "What's happening?"
+        else -> purpose.placeholder
+    }
+
+/** What the Place check said about the tagged place, with the refused draft's way forward. */
+private fun placeNoteFor(
+    state: PulseComposeContentState,
+    actions: PulseComposeActions,
+): PlaceCheckNote =
+    PlaceCheckNote(
+        warning = state.eligibilityWarning,
+        isPhotoPlaced = state.isPhotoPlaced,
+        // The Sky: only a venue keeps the exact pin; an address or a bare photo floats.
+        skyFloats = state.skyArea != null && state.skyPinnedAt == null,
+        onShareWithConnections =
+            actions.onShareWithConnections.takeIf { state.isFlowMode && state.visibility != PulseComposeVisibility.Connections },
+    )
 
 @Composable
 private fun PulseComposeBodySections(
@@ -823,10 +920,16 @@ private fun PulseComposeBodySections(
         )
     }
     if (state.isFlowMode) {
+        // A post that opened on its words keeps its two choices here, in place of "Posting to …" and the kind.
+        val short = state.shortPost
+        if (short != null) {
+            PulseShortPostChoices(short, modifier = Modifier.padding(horizontal = Spacing.s4))
+            PulseShortPostWhere(short, modifier = Modifier.padding(horizontal = Spacing.s4))
+        }
         // A tagged place's check shows under the place, in the Location section.
         FlowContextHeader(
-            state.composePurpose,
-            state.postingTargetLabel,
+            state.composePurpose.takeIf { short == null },
+            state.postingTargetLabel.takeIf { short == null },
             state.eligibilityWarning.takeIf { state.selectedPlaceTag == null },
             kindName = state.kindName,
             onChangeTarget = actions.onChangeTarget,
@@ -900,17 +1003,7 @@ private fun PulseComposeBodySections(
             tag = state.selectedPlaceTag,
             onAdd = actions.onAddLocation,
             onClear = actions.onClearLocation,
-            note =
-                PlaceCheckNote(
-                    warning = state.eligibilityWarning,
-                    isPhotoPlaced = state.isPhotoPlaced,
-                    // The Sky: only a venue keeps the exact pin; an address or a bare photo floats.
-                    skyFloats = state.skyArea != null && state.skyPinnedAt == null,
-                    onShareWithConnections =
-                        actions.onShareWithConnections.takeIf {
-                            state.isFlowMode && state.visibility != PulseComposeVisibility.Connections
-                        },
-                ),
+            note = placeNoteFor(state, actions),
         )
     }
     // The audience is fixed after posting (edits don't send it), so edit mode shows no selector, like web.
@@ -1098,7 +1191,7 @@ private fun PrecheckBanners(
     }
 }
 
-private fun purposeIconFor(purpose: PulseComposePurpose): PantopusIcon =
+internal fun purposeIconFor(purpose: PulseComposePurpose): PantopusIcon =
     when (purpose) {
         PulseComposePurpose.Ask -> PantopusIcon.HelpCircle
         PulseComposePurpose.HeadsUp -> PantopusIcon.Megaphone
@@ -1197,7 +1290,8 @@ private fun IdentitySection(
             modifier = Modifier.fillMaxWidth().testTag("composePulseIdentityPicker"),
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
-            PulseComposeIdentity.entries.forEach { identity ->
+            // Not as a business: those never start a post, and the server refuses it.
+            PulseComposeIdentity.entries.filter { it != PulseComposeIdentity.Business }.forEach { identity ->
                 IdentityChip(
                     identity = identity,
                     isActive = identity == active,
@@ -1270,6 +1364,7 @@ private fun IntentSpecificSection(
         PulseComposeIntent.Ask ->
             AskSection(
                 title = state.kindName ?: "Ask",
+                titleLabel = titleLabel(state, "Title"),
                 fields = state.fields,
                 category = state.askCategory,
                 onUpdateField = onUpdateField,
@@ -1284,7 +1379,12 @@ private fun IntentSpecificSection(
                 onSelectRating = onSelectRecommendRating,
             )
         PulseComposeIntent.Event ->
-            EventSection(title = state.kindName ?: "Event", fields = state.fields, onUpdateField = onUpdateField)
+            EventSection(
+                title = state.kindName ?: "Event",
+                fields = state.fields,
+                fromWords = state.shortPost != null,
+                onUpdateField = onUpdateField,
+            )
         PulseComposeIntent.Lost ->
             LostSection(
                 title = state.kindName ?: "Lost & Found",
@@ -1333,6 +1433,7 @@ private fun IntentSpecificSection(
 @Composable
 private fun AskSection(
     title: String,
+    titleLabel: String,
     fields: Map<PulseComposeField, FormFieldState>,
     category: PulseAskCategory?,
     onUpdateField: (PulseComposeField, String) -> Unit,
@@ -1341,7 +1442,7 @@ private fun AskSection(
     FormFieldGroup(title) {
         FieldRow(
             field = PulseComposeField.Title,
-            label = "Title",
+            label = titleLabel,
             placeholder = "What do you need?",
             fields = fields,
             onUpdate = onUpdateField,
@@ -1442,13 +1543,16 @@ private fun RatingPicker(
 private fun EventSection(
     title: String,
     fields: Map<PulseComposeField, FormFieldState>,
+    /** Opened from the short Post: the words written there stay first, and the title asks for something else. */
+    fromWords: Boolean,
     onUpdateField: (PulseComposeField, String) -> Unit,
 ) {
     FormFieldGroup(title) {
+        if (fromWords) EventDetails(fields, onUpdateField)
         FieldRow(
             field = PulseComposeField.Title,
             label = "Title",
-            placeholder = "What's happening?",
+            placeholder = if (fromWords) "Name the event" else "What's happening?",
             fields = fields,
             onUpdate = onUpdateField,
         )
@@ -1472,13 +1576,21 @@ private fun EventSection(
             fields = fields,
             onUpdate = onUpdateField,
         )
-        BodyEditor(
-            label = "Details",
-            placeholder = "Add anything attendees should know…",
-            fields = fields,
-            onUpdate = onUpdateField,
-        )
+        if (!fromWords) EventDetails(fields, onUpdateField)
     }
+}
+
+@Composable
+private fun EventDetails(
+    fields: Map<PulseComposeField, FormFieldState>,
+    onUpdateField: (PulseComposeField, String) -> Unit,
+) {
+    BodyEditor(
+        label = "Details",
+        placeholder = "Add anything attendees should know…",
+        fields = fields,
+        onUpdate = onUpdateField,
+    )
 }
 
 @Composable
@@ -1665,7 +1777,7 @@ private fun AnnounceSection(
         if (wording.showsHeadline) {
             FieldRow(
                 field = PulseComposeField.Title,
-                label = "Headline",
+                label = wording.headlineLabel,
                 placeholder = "What's the news?",
                 fields = fields,
                 onUpdate = onUpdateField,
@@ -1695,6 +1807,7 @@ private data class AnnounceWording(
     val showsHeadline: Boolean,
     val bodyLabel: String,
     val bodyPlaceholder: String,
+    val headlineLabel: String = "Headline",
 )
 
 private fun announceWording(state: PulseComposeContentState): AnnounceWording {
@@ -1709,8 +1822,14 @@ private fun announceWording(state: PulseComposeContentState): AnnounceWording {
         } else {
             state.composePurpose?.placeholder ?: "Share what people near you should know…"
         }
-    return AnnounceWording(title, showsHeadline = true, "Details", hint)
+    return AnnounceWording(title, showsHeadline = true, "Details", hint, titleLabel(state, "Headline"))
 }
+
+/** A post that opened on its words needs no title ([PulseComposeViewModel.opensOnWords]). */
+private fun titleLabel(
+    state: PulseComposeContentState,
+    name: String,
+): String = if (state.shortPost == null) name else "$name (optional)"
 
 private fun announceSectionTitle(purpose: PulseComposePurpose?): String =
     when (purpose) {
@@ -1810,14 +1929,7 @@ private fun PhotosSection(
     FormFieldGroup("Attachments (optional)") {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             if (photos.isNotEmpty() || wordsOnly == null) {
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                    photos.forEach { photo ->
-                        PhotoThumbnail(photo = photo, onRemove = onRemove)
-                    }
-                    if (photos.size < PULSE_COMPOSE_MAX_PHOTOS && wordsOnly == null) {
-                        AddPhotoTile(onPick = onPick, onTakePhoto = onTakePhoto)
-                    }
-                }
+                PhotoStrip(photos, onPick, onRemove, onTakePhoto, showsAdd = wordsOnly == null)
             }
             Text(
                 text = wordsOnly ?: "Up to $PULSE_COMPOSE_MAX_PHOTOS photos, videos, or PDFs. Tap an attachment to remove it.",
@@ -1825,6 +1937,25 @@ private fun PhotosSection(
                 color = if (wordsOnly != null && photos.isNotEmpty()) PantopusColors.error else PantopusColors.appTextSecondary,
                 modifier = if (wordsOnly != null) Modifier.testTag("penNameWordsOnly") else Modifier,
             )
+        }
+    }
+}
+
+/** What is attached, with the tile that adds more. */
+@Composable
+private fun PhotoStrip(
+    photos: List<PulseComposePhoto>,
+    onPick: () -> Unit,
+    onRemove: (String) -> Unit,
+    onTakePhoto: (() -> Unit)?,
+    showsAdd: Boolean = true,
+) {
+    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        photos.forEach { photo ->
+            PhotoThumbnail(photo = photo, onRemove = onRemove)
+        }
+        if (photos.size < PULSE_COMPOSE_MAX_PHOTOS && showsAdd) {
+            AddPhotoMenu(onPick = onPick, onTakePhoto = onTakePhoto) { open -> AddPhotoTileFace(onClick = open) }
         }
     }
 }
@@ -1883,13 +2014,15 @@ private fun decodeImage(bytes: ByteArray): ImageBitmap? =
 
 /** "Add": a photo from the camera, or photos, videos and PDFs from the phone (a menu when there's a camera). */
 @Composable
-private fun AddPhotoTile(
+private fun AddPhotoMenu(
     onPick: () -> Unit,
-    onTakePhoto: (() -> Unit)? = null,
+    onTakePhoto: (() -> Unit)?,
+    /** The form's tile, or the short Post's "Photo"; it calls what it is given when tapped. */
+    face: @Composable (() -> Unit) -> Unit,
 ) {
     var showsMenu by remember { mutableStateOf(false) }
     Box {
-        AddPhotoTileFace(onClick = { if (onTakePhoto != null) showsMenu = true else onPick() })
+        face { if (onTakePhoto != null) showsMenu = true else onPick() }
         DropdownMenu(expanded = showsMenu, onDismissRequest = { showsMenu = false }) {
             DropdownMenuItem(
                 text = { Text("Take photo") },
@@ -1952,97 +2085,106 @@ private fun LocationSection(
     onClear: () -> Unit,
     note: PlaceCheckNote = PlaceCheckNote(),
 ) {
-    FormFieldGroup("Location (optional)") {
-        if (tag == null) {
-            Row(
+    FormFieldGroup("Location (optional)") { LocationRows(tag, onAdd, onClear, note) }
+}
+
+/** "Add location", or the place that was picked with what the Place check said about it. */
+@Composable
+private fun LocationRows(
+    tag: PostPlaceTag?,
+    onAdd: () -> Unit,
+    onClear: () -> Unit,
+    note: PlaceCheckNote,
+) {
+    if (tag == null) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .clickable(onClick = onAdd)
+                    .padding(horizontal = Spacing.s2)
+                    .testTag("composePulseAddLocationRow")
+                    .semantics { contentDescription = "Add location" },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+        ) {
+            PantopusIconImage(
+                icon = PantopusIcon.MapPin,
+                contentDescription = null,
+                size = 18.dp,
+                strokeWidth = 2f,
+                tint = PantopusColors.appTextSecondary,
+            )
+            Text(
+                text = "Add location",
+                style = PantopusTextStyle.small,
+                color = PantopusColors.appText,
+                modifier = Modifier.weight(1f),
+            )
+            PantopusIconImage(
+                icon = PantopusIcon.ChevronRight,
+                contentDescription = null,
+                size = 14.dp,
+                strokeWidth = 2f,
+                tint = PantopusColors.appTextMuted,
+            )
+        }
+    } else {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .clickable(onClick = onAdd)
+                    .padding(horizontal = Spacing.s2)
+                    .testTag("composePulseAddLocationRow"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+        ) {
+            PantopusIconImage(
+                icon = PantopusIcon.MapPin,
+                contentDescription = null,
+                size = 18.dp,
+                strokeWidth = 2f,
+                tint = PantopusColors.primary600,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = tag.name,
+                    style = PantopusTextStyle.small,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PantopusColors.appText,
+                )
+                tag.address?.takeIf { it.isNotBlank() }?.let { address ->
+                    Text(
+                        text = address,
+                        style = PantopusTextStyle.caption,
+                        color = PantopusColors.appTextSecondary,
+                    )
+                }
+            }
+            Box(
                 modifier =
                     Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 44.dp)
-                        .clickable(onClick = onAdd)
-                        .padding(horizontal = Spacing.s2)
-                        .testTag("composePulseAddLocationRow")
-                        .semantics { contentDescription = "Add location" },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(Radii.pill))
+                        .background(PantopusColors.appSurfaceSunken)
+                        .clickable(onClick = onClear)
+                        .testTag("composePulseClearLocationButton")
+                        .semantics { contentDescription = "Remove location" },
+                contentAlignment = Alignment.Center,
             ) {
                 PantopusIconImage(
-                    icon = PantopusIcon.MapPin,
-                    contentDescription = null,
-                    size = 18.dp,
-                    strokeWidth = 2f,
-                    tint = PantopusColors.appTextSecondary,
-                )
-                Text(
-                    text = "Add location",
-                    style = PantopusTextStyle.small,
-                    color = PantopusColors.appText,
-                    modifier = Modifier.weight(1f),
-                )
-                PantopusIconImage(
-                    icon = PantopusIcon.ChevronRight,
+                    icon = PantopusIcon.X,
                     contentDescription = null,
                     size = 14.dp,
                     strokeWidth = 2f,
-                    tint = PantopusColors.appTextMuted,
+                    tint = PantopusColors.appTextSecondary,
                 )
             }
-        } else {
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 44.dp)
-                        .clickable(onClick = onAdd)
-                        .padding(horizontal = Spacing.s2)
-                        .testTag("composePulseAddLocationRow"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-            ) {
-                PantopusIconImage(
-                    icon = PantopusIcon.MapPin,
-                    contentDescription = null,
-                    size = 18.dp,
-                    strokeWidth = 2f,
-                    tint = PantopusColors.primary600,
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = tag.name,
-                        style = PantopusTextStyle.small,
-                        fontWeight = FontWeight.SemiBold,
-                        color = PantopusColors.appText,
-                    )
-                    tag.address?.takeIf { it.isNotBlank() }?.let { address ->
-                        Text(
-                            text = address,
-                            style = PantopusTextStyle.caption,
-                            color = PantopusColors.appTextSecondary,
-                        )
-                    }
-                }
-                Box(
-                    modifier =
-                        Modifier
-                            .size(28.dp)
-                            .clip(RoundedCornerShape(Radii.pill))
-                            .background(PantopusColors.appSurfaceSunken)
-                            .clickable(onClick = onClear)
-                            .testTag("composePulseClearLocationButton")
-                            .semantics { contentDescription = "Remove location" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    PantopusIconImage(
-                        icon = PantopusIcon.X,
-                        contentDescription = null,
-                        size = 14.dp,
-                        strokeWidth = 2f,
-                        tint = PantopusColors.appTextSecondary,
-                    )
-                }
-            }
-            PlaceCheckNoteRow(note)
         }
+        PlaceCheckNoteRow(note)
     }
 }
 
@@ -2241,9 +2383,18 @@ private fun BodyEditor(
     placeholder: String,
     fields: Map<PulseComposeField, FormFieldState>,
     onUpdate: (PulseComposeField, String) -> Unit,
+    /** The short Post's: taller, its name left to the screen reader, and the keyboard up as it opens. */
+    isShort: Boolean = false,
 ) {
-    val focusManager = LocalFocusManager.current
     val onEditingEnded = LocalPulseBodyEditingEnded.current
+    val focus = remember { FocusRequester() }
+    var hasOpened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (isShort && !hasOpened) {
+            hasOpened = true
+            focus.requestFocus()
+        }
+    }
     val snapshot = fields[PulseComposeField.Body] ?: FormFieldState(id = PulseComposeField.Body.key)
     // Named like PantopusTextField, so a screen reader hears what the field is for.
     Column(
@@ -2253,17 +2404,19 @@ private fun BodyEditor(
             },
         verticalArrangement = Arrangement.spacedBy(Spacing.s1),
     ) {
-        Text(
-            text = label,
-            style = PantopusTextStyle.caption,
-            color = PantopusColors.appTextSecondary,
-        )
+        if (!isShort) {
+            Text(
+                text = label,
+                style = PantopusTextStyle.caption,
+                color = PantopusColors.appTextSecondary,
+            )
+        }
         Box(
             modifier =
                 Modifier
                     .keepsKeyboard()
                     .fillMaxWidth()
-                    .heightIn(min = 96.dp)
+                    .heightIn(min = if (isShort) 132.dp else 96.dp)
                     .clip(RoundedCornerShape(Radii.md))
                     .background(PantopusColors.appSurface)
                     .border(
@@ -2282,13 +2435,14 @@ private fun BodyEditor(
                         fontSize = PantopusTextStyle.body.fontSize,
                     ),
                 cursorBrush = SolidColor(PantopusColors.primary600),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                // Enter starts a new line, as on iPhone and the web; Back or a tap beside the box puts the keyboard away.
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
                 // RN runs the pre-post safety precheck on body blur
                 // (`PostComposerModal.tsx:801`).
                 modifier =
                     Modifier
                         .fillMaxWidth()
+                        .focusRequester(focus)
                         .onFocusChanged { if (!it.isFocused) onEditingEnded() },
                 // The placeholder sits inside the field, so it's read with the field.
                 decorationBox = { inner ->

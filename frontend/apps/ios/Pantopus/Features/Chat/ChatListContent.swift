@@ -37,7 +37,8 @@ public enum ChatFilter: String, CaseIterable, Sendable, Hashable {
 /// Variant for the per-row avatar treatment.
 public enum ConversationRowVariant: Sendable, Hashable {
     case dm
-    case group(extraAvatars: [String], extraCount: Int)
+    /// `startedByPeople`: a group chat people started goes by one mark, not by its members' initials.
+    case group(extraAvatars: [String], extraCount: Int, startedByPeople: Bool = false)
     case aiAssistant
 }
 
@@ -89,6 +90,9 @@ public struct ConversationRowContent: Identifiable, Sendable, Hashable {
     /// For `.room` rows backed by a gig: the gig id, so the conversation
     /// screen can render the pinned gig context strip. `nil` otherwise.
     public let gigId: String?
+    /// The room a window of its own opens the conversation by (`AppWindowLink.chat`); nil where the row stands for
+    /// more than one room, or none.
+    public let windowRoomId: String?
     /// Stable key for mute/hide persistence — `person:<id>` or `room:<id>`.
     public let storageKey: String
     /// Whether the user muted notifications for this conversation.
@@ -111,6 +115,7 @@ public struct ConversationRowContent: Identifiable, Sendable, Hashable {
         topicKinds: Set<String>,
         topics: [ConversationRowTopic] = [],
         gigId: String? = nil,
+        windowRoomId: String? = nil,
         storageKey: String,
         isMuted: Bool = false,
         momentReply: ConversationMomentReply? = nil
@@ -129,6 +134,7 @@ public struct ConversationRowContent: Identifiable, Sendable, Hashable {
         self.topicKinds = topicKinds
         self.topics = topics
         self.gigId = gigId
+        self.windowRoomId = windowRoomId
         self.storageKey = storageKey
         self.isMuted = isMuted
         self.momentReply = momentReply

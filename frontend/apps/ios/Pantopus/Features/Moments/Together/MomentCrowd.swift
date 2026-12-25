@@ -95,21 +95,18 @@ final class MomentCrowdStore {
 /// In the viewer's chip row: "Seen from 4 phones" when others caught the same scene.
 struct MomentCrowdChip: View {
     let model: MomentsViewerModel
-    @State private var open: String?
 
     var body: some View {
         Group { chip }
-            // Read when a Moment shows (not from `body`), and the viewer let go when this row leaves the screen with the
-            // scene still open: left set, every Moment after it stayed paused.
+            // Read when a Moment shows (not from `body`).
             .task(id: model.moment?.id) {
                 if let moment = model.moment { await MomentCrowdStore.shared.ask(moment) }
             }
-            .onDisappear { MomentCrowdPrompt.shared.inViewer = false }
     }
 
     @ViewBuilder private var chip: some View {
         if let moment = model.moment, let scene = MomentCrowdStore.shared.scene(for: moment) {
-            Button { open = moment.id } label: {
+            Button { model.over = .crowd(moment.id) } label: {
                 HStack(spacing: 6) {
                     Icon(.users, size: 15, strokeWidth: 2.2, color: .white)
                     Text("Seen from \(scene.moments.count) phones")
@@ -121,16 +118,11 @@ struct MomentCrowdChip: View {
                 .background(Capsule().fill(Color.black.opacity(0.45)))
                 .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 1))
                 .contentShape(Capsule())
+                .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the scene from every phone")
             .accessibilityIdentifier("moments.viewer.crowd")
-            .sheet(item: Binding(get: { open.map(CrowdOpen.init) }, set: { open = $0?.id })) { opened in
-                MomentCrowdView(id: opened.id)
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
-            }
-            .onChange(of: open) { _, now in MomentCrowdPrompt.shared.inViewer = now != nil }
         }
     }
 }
@@ -139,18 +131,20 @@ struct CrowdOpen: Identifiable, Equatable {
     let id: String
 }
 
-/// Whether the scene is open over the viewer (the viewer holds still meanwhile).
-@Observable
-@MainActor
-final class MomentCrowdPrompt {
-    static let shared = MomentCrowdPrompt()
-    var inViewer = false
-}
-
 /// The scene from every phone: one picture at a time, one slider around it.
 struct MomentCrowdView: View {
     /// The picture's box: room for the heading, the picture and the slider on the smallest iPhone.
     static let pictureHeight: CGFloat = 400
+    /// The heading, the slider and the margins around the picture, when the picture takes the rest of the sheet.
+    private static let besidePicture: CGFloat = 180
+
+    /// The picture's box in a sheet `length` tall whose content is `width` wide. On a big screen (an iPad's page
+    /// sheet, the open Duo): the sheet's height less the heading and the slider, no taller than a tall Moment at that
+    /// width (9:16) and never under the phone's box. On phones the phone's box.
+    static func sceneBox(in length: CGFloat, width: CGFloat, bigScreen: Bool) -> CGFloat {
+        guard bigScreen else { return pictureHeight }
+        return max(pictureHeight, min(length - besidePicture, width * 16 / 9).rounded(.down))
+    }
 
     let id: String
     @State private var scene: MomentCrowdStore.Scene?
@@ -159,6 +153,8 @@ struct MomentCrowdView: View {
     /// The name tapped: that person's profile, shown in the scene's place; its back returns to the scene. (A sheet over
     /// this one closed the scene on the simulator.)
     @State private var profile: MomentsViewerProfile?
+    /// The scene's width, for its picture's box on a big screen.
+    @State private var width: CGFloat = 0
 
     var body: some View {
         if let profile {
@@ -189,6 +185,7 @@ struct MomentCrowdView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
@@ -197,6 +194,7 @@ struct MomentCrowdView: View {
             scene = MomentCrowdStore.shared.scenes[id]
             loaded = true
         }
+        .dismissesOnEscape()
         .accessibilityIdentifier("together.crowd")
     }
 
@@ -206,14 +204,17 @@ struct MomentCrowdView: View {
         let start = scene.moments.firstIndex { $0.id == scene.center } ?? 0
         let index = min(last, max(0, Int((at ?? Double(start)).rounded())))
         let moment = scene.moments[index]
+        let bigScreen = WideLayout.isBigScreen
+        let boxWidth = width
         // One box for every phone's picture, so a tall one never pushes "Walk around it" off the screen while scrubbing.
+        // On a big screen the box takes the sheet's height, so the scene is large with the slider under it.
         AsyncImage(url: moment.kind == .video ? moment.poster : moment.media) { image in
             image.resizable().scaledToFit()
         } placeholder: {
             Theme.Color.appSurfaceSunken
         }
         .frame(maxWidth: .infinity)
-        .frame(height: Self.pictureHeight)
+        .containerRelativeFrame(.vertical) { length, _ in Self.sceneBox(in: length, width: boxWidth, bigScreen: bigScreen) }
         .background(Color.black)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
         .accessibilityLabel(moment.caption ?? "\(moment.author.name)’s view")
@@ -248,7 +249,7 @@ extension MomentCrowdView {
             .padding(.vertical, 5)
             .background(Capsule().fill(Color.black.opacity(0.5)))
         if let open = MomentsViewerProfile(moment.author) {
-            Button { profile = open } label: { words }
+            Button { profile = open } label: { words.pointerLift(cornerRadius: Radii.pill) }
                 .buttonStyle(.plain)
                 .padding(Spacing.s2)
                 .accessibilityLabel("\(moment.author.name)'s profile")
@@ -257,12 +258,5 @@ extension MomentCrowdView {
         } else {
             words.padding(Spacing.s2).accessibilityHidden(true)
         }
-    }
-}
-
-extension MomentsViewerModel {
-    /// The viewer holds still while the scene is open over it.
-    var crowdOpen: Bool {
-        MomentCrowdPrompt.shared.inViewer
     }
 }

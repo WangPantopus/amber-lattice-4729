@@ -15,6 +15,7 @@ import SwiftUI
 /// use protected reviewed sender commands; membership actions remain separate.
 public struct MembersListView: View {
     @State private var viewModel: MembersListViewModel
+    @Environment(\.openBeside) private var openBeside
     @State private var invitationTarget: HomeInvitationSenderTarget?
     @State private var invitationResult: String?
     @State private var showingResidencyReview = false
@@ -23,6 +24,7 @@ public struct MembersListView: View {
     @State private var removalResult: String?
     @State private var actionsTarget: MemberActionTarget?
     @State private var roleTarget: MemberActionTarget?
+    @State private var movedOutTarget: MemberActionTarget?
     @State private var approveTarget: RequestTarget?
     @State private var declineTarget: RequestTarget?
 
@@ -32,6 +34,8 @@ public struct MembersListView: View {
     private let onAddGuest: () -> Void
     /// A member's or requester's row: their profile.
     private let onOpenProfile: (String) -> Void
+    /// "I moved out" and "Remove from home" on their own row: the Leave home screen, which also knows where to go afterwards.
+    private let onLeaveHome: () -> Void
 
     /// `initialTab` opens a notification's section (Requests); the model
     /// falls back to Members when the viewer can't review requests.
@@ -40,12 +44,14 @@ public struct MembersListView: View {
         initialTab: String = MembersTab.members,
         opensInvite: Bool = false,
         onOpenProfile: @escaping (String) -> Void = { _ in },
-        onAddGuest: @escaping () -> Void = {}
+        onAddGuest: @escaping () -> Void = {},
+        onLeaveHome: @escaping () -> Void
     ) {
         self.homeId = homeId
         _opensInvite = State(initialValue: opensInvite)
         self.onOpenProfile = onOpenProfile
         self.onAddGuest = onAddGuest
+        self.onLeaveHome = onLeaveHome
         let model = MembersListViewModel(homeId: homeId)
         model.selectedTab = initialTab
         _viewModel = State(initialValue: model)
@@ -75,7 +81,21 @@ public struct MembersListView: View {
                     .padding(Spacing.s3)
                     .accessibilityIdentifier("membersListRemovalResult")
             }
+            if let report = viewModel.movedOutAboutYou {
+                MovedOutNotice(
+                    answered: report.answered,
+                    isBusy: viewModel.isAnsweringMovedOut,
+                    onStillHere: { Task { await viewModel.answerStillHere() } },
+                    onMovedOut: onLeaveHome
+                )
+                .readableWidth()
+            }
             ListOfRowsView(dataSource: viewModel)
+                .opensBeside(openBeside, placeholder: "Pick someone to see their profile here.", icon: .users) { row in
+                    guard let userId = viewModel.profile(ofRow: row.id) else { return [] }
+                    return [HubRoute.publicProfile(userId: userId), YouRoute.publicProfile(userId: userId)]
+                }
+                .rowDialogs { row in AnyView(Color.clear.modifier(memberActions(ofRow: row.id))) }
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityElement(children: .contain)
@@ -114,10 +134,13 @@ public struct MembersListView: View {
                     }
                 }
             }
+            // A card sized to what it says in the middle of an iPad window; the full sheet on phones, as before.
+            .presentationDetentsFittingContentOnIPad([.large])
         })
-        .sheet(isPresented: $showingResidencyReview, onDismiss: { Task { await viewModel.refresh() } }, content: {
+        .homeSheet(isPresented: $showingResidencyReview, onDismiss: { Task { await viewModel.refresh() } }, page: {
             NavigationStack {
-                HomeClaimReviewView(homeId: homeId, initialTab: .residency) { showingResidencyReview = false }
+                HomeClaimReviewView(homeId: homeId, initialTab: .residency, closesOnEscape: true) { showingResidencyReview = false }
+                    .readableColumn()
             }
         })
         .onChange(of: removalPresentation?.id) { _, id in
@@ -133,12 +156,10 @@ public struct MembersListView: View {
                         ? (left ? "You left this Home." : "Member removed.") : "Nothing changed."
                 }
             }
+            // A card sized to what it says in the middle of an iPad window; the full sheet on phones, as before.
+            .presentationDetentsFittingContentOnIPad([.large])
         })
-        .modifier(MemberActionsDialogs(
-            viewModel: viewModel,
-            actionsTarget: $actionsTarget,
-            roleTarget: $roleTarget
-        ))
+        .modifier(MovedOutDialogs(viewModel: viewModel, target: $movedOutTarget))
         .modifier(AccessRequestDialogs(
             viewModel: viewModel,
             approveTarget: $approveTarget,
@@ -157,6 +178,17 @@ public struct MembersListView: View {
         }
     }
 
+    /// A member's ··· menu, at that button on every screen.
+    private func memberActions(ofRow id: String) -> MemberActionsDialogs {
+        MemberActionsDialogs(
+            viewModel: viewModel,
+            rowID: id,
+            actionsTarget: $actionsTarget,
+            roleTarget: $roleTarget,
+            movedOutTarget: $movedOutTarget
+        )
+    }
+
     private func handle(_ event: MembersListEvent?) {
         guard let event else { return }
         switch event {
@@ -167,7 +199,8 @@ public struct MembersListView: View {
         case let .openInvitationSender(target):
             invitationTarget = target
         case let .openMemberRemoval(target):
-            removalPresentation = .init(target: target)
+            // The person's own row: this list can't load once they've left, so they leave on the page that takes them out.
+            if viewModel.isSignedInPerson(target.userId) { onLeaveHome() } else { removalPresentation = .init(target: target) }
         case .openAddGuest:
             onAddGuest()
         case let .openMemberActions(target):
@@ -200,17 +233,17 @@ public struct MembersListView: View {
 /// `ViewModifier` so the screen body stays under SwiftLint's body limit.
 private struct MemberActionsDialogs: ViewModifier {
     let viewModel: MembersListViewModel
+    /// The row whose ··· these are.
+    let rowID: String
     @Binding var actionsTarget: MemberActionTarget?
     @Binding var roleTarget: MemberActionTarget?
+    @Binding var movedOutTarget: MemberActionTarget?
 
     func body(content: Content) -> some View {
         content
             .confirmationDialog(
                 actionsTarget?.name ?? "Member",
-                isPresented: Binding(
-                    get: { actionsTarget != nil },
-                    set: { if !$0 { actionsTarget = nil } }
-                ),
+                isPresented: DialogPlace.button(rowID).isPresented($actionsTarget),
                 titleVisibility: .visible,
                 presenting: actionsTarget
             ) { target in
@@ -228,6 +261,13 @@ private struct MemberActionsDialogs: ViewModifier {
                     }
                     .accessibilityIdentifier("membersList_confirmClaimAction")
                 }
+                if target.canReportMovedOut {
+                    Button("Moved out?") {
+                        actionsTarget = nil
+                        movedOutTarget = target
+                    }
+                    .accessibilityIdentifier("membersList_movedOutAction")
+                }
                 if target.canRemove {
                     Button("Remove from home", role: .destructive) {
                         actionsTarget = nil
@@ -239,10 +279,7 @@ private struct MemberActionsDialogs: ViewModifier {
             }
             .confirmationDialog(
                 roleTarget.map { "Change role: \($0.name)" } ?? "Change role",
-                isPresented: Binding(
-                    get: { roleTarget != nil },
-                    set: { if !$0 { roleTarget = nil } }
-                ),
+                isPresented: DialogPlace.button(rowID).isPresented($roleTarget),
                 titleVisibility: .visible,
                 presenting: roleTarget
             ) { target in
@@ -313,6 +350,6 @@ private struct AccessRequestDialogs: ViewModifier {
 
 #Preview {
     NavigationStack {
-        MembersListView(homeId: "preview-home-id")
+        MembersListView(homeId: "preview-home-id") { _ in } onLeaveHome: {}
     }
 }

@@ -58,7 +58,8 @@ final class WaysICanHelpModel {
                 phase = .unavailable
                 return
             }
-            adopt(preferences)
+            // Read again when its tab comes back, or on a pull: on a big screen what is being changed stays.
+            if WideLayout.isBigScreen, isDirty { saved = preferences } else { adopt(preferences) }
             phase = .loaded
         } catch {
             guard !Task.isCancelled else { return }

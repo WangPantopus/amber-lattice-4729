@@ -67,6 +67,10 @@ packages:
   Sentry:
     url: https://github.com/getsentry/sentry-cocoa
     from: "8.36.0"
+  # WebRTC — the sound of voice calls (Features/Calls). The plain Google build (BSD), one 12.5 MB binary on a phone.
+  WebRTC:
+    url: https://github.com/stasel/WebRTC
+    from: "159.0.0"
   # Product analytics — matches Android's vendor (PostHog). Gated on
   # POSTHOG_API_KEY so dev / CI builds send nothing.
   PostHog:
@@ -153,19 +157,25 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        # More than one window on iPad only. With one key for every device the open Duo would have several too.
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
+        UIApplicationSceneManifest~ipad:
+          UIApplicationSupportsMultipleScenes: true
         ITSAppUsesNonExemptEncryption: false
         NSLocationWhenInUseUsageDescription: "Pantopus uses your location to help find your address and show nearby activity."
         NSCameraUsageDescription: "Pantopus uses the camera for profile photos, photos of your mail and home, photos and videos you post, photos you send in chat, and to read the code on another phone when you shake hands."
         NSPhotoLibraryUsageDescription: "Pantopus uses photos you choose for your profile, posts, Moments, home records and mail."
         NSPhotoLibraryAddUsageDescription: "Pantopus saves images you choose to export, like a QR code or your own Moment, to your photo library."
-        NSMicrophoneUsageDescription: "Pantopus uses the microphone for voice messages in chat, a spoken greeting on a Christmas card, and the sound of videos you post."
+        NSMicrophoneUsageDescription: "Pantopus uses the microphone for voice calls, voice messages in chat, a spoken greeting on a Christmas card, and the sound of videos you post."
         NSSpeechRecognitionUsageDescription: "Pantopus turns your voice into words on your iPhone, so others can read along with a voice you post."
         NSCalendarsWriteOnlyAccessUsageDescription: "Pantopus adds the local events and deadlines you choose to your calendar. It never reads your calendar."
         NSFaceIDUsageDescription: "Pantopus uses Face ID to continue signed in after a reinstall, to unlock the app, and to confirm sensitive actions like payments and removing devices."
+        # Voice calls: a call push may start the app (PushKit), and the sound goes on with the phone locked.
         UIBackgroundModes:
           - remote-notification
+          - voip
+          - audio
         LSApplicationQueriesSchemes:
           - tel
           - mailto
@@ -180,6 +190,8 @@ targets:
         # top row (ShareSuggestions.swift donates them; PantopusShare takes the tap).
         NSUserActivityTypes:
           - INSendMessageIntent
+          # A chat, a post or a plan opened in a window of its own on an iPad (AppWindowLink).
+          - app.pantopus.window
     entitlements:
       path: Pantopus/Resources/Pantopus.entitlements
       properties:
@@ -265,6 +277,7 @@ targets:
         product: Sentry
       - package: PostHog
         product: PostHog
+      - package: WebRTC
       # Phase 6b — Live Activity host, embedded into PlugIns.
       - target: PantopusWidgets
       # Runs before a push is shown, also embedded into PlugIns.
@@ -414,6 +427,8 @@ targets:
         buildPhase: resources
       # Shared contract: the extension writes the share, the app reads it.
       - path: Pantopus/Core/ShareIn/ShareInbox.swift
+      # Off the half-folded iPhone Duo's fold, as the app's own placeholders.
+      - path: Pantopus/Core/Design/Components/CenteredClearOfFold.swift
     entitlements:
       path: PantopusShare/PantopusShare.entitlements
       properties:

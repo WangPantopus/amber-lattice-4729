@@ -74,6 +74,7 @@ struct MomentsGuessSpotsChip: View {
                     .frame(height: 36)
                     .momentsGlass(Capsule())
                     .contentShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("moments.guessSpots")
@@ -82,7 +83,8 @@ struct MomentsGuessSpotsChip: View {
                         showsList = false
                         MomentsNavigator.shared.pending = id
                     }
-                    .presentationDetents([.medium, .large])
+                    .frame(idealHeight: MomentsSheetHeight.list)
+                    .presentationDetentsFittingContentOnIPad([.medium, .large])
                 }
             }
         }
@@ -143,6 +145,7 @@ struct MomentsGuessSpotsList: View {
                     .padding(.vertical, Spacing.s2)
             }
         }
+        .dismissesOnEscape()
     }
 
     private func dailySubtitle(_ daily: MomentDailySpotDTO) -> String {

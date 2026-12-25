@@ -125,6 +125,9 @@ The database, container and app rules (added December 2) read what the shipper s
 | Out-of-memory kill | the host's kernel killed a process for memory in the last 10 minutes | OK |
 | API server errors | over 5% of API requests answered 5xx in the last 10 minutes, with at least 30 requests, for 5 minutes | OK: no requests or no errors |
 | API route slow | one route's p95 request time over 2 seconds in the last 15 minutes, with at least 20 requests, for 15 minutes (one alert per route) | OK |
+| Business listings missing | the API has had no business listings file open for two hours | OK: a server that sends no numbers has its own alert |
+| Business listings out of date | the file in use was built over 40 days ago (a new one comes each month) | OK |
+| No room for the next business listings | under 21 GB free on the listings' volume for two days | OK |
 | App numbers missing | the shipper read the API's or worker's numbers within the last day but not for 15 minutes, while the host reports | OK: an environment whose app never served them stays quiet |
 
 Restart and out-of-memory alerts clear by themselves ten minutes later. The request thresholds

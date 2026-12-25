@@ -76,6 +76,12 @@ export interface ProfilePlace {
   sky?: string | null;
 }
 
+/** A part of a picture, in shares of its width and height. */
+export interface ProfileCoverFrame { x: number; y: number; width: number; height: number }
+
+/** The picture at the top of a profile: the whole of it, and the part the person chose to show there. */
+export interface ProfileCover { url: string; width: number; height: number; frame: ProfileCoverFrame }
+
 export interface ProfilePageHeader {
   user_id: string;
   username: string | null;
@@ -87,6 +93,8 @@ export interface ProfilePageHeader {
   /** Their tagline, said; null when they have none. */
   headline?: string | null;
   portrait_url?: string | null;
+  /** Their own picture for the top of the page, in the place of the sky; null draws the sky. */
+  cover?: ProfileCover | null;
   /** One short phrase for the view; null on a link. */
   seen_as?: string | null;
   /** Null unless the city reaches this viewer. */
@@ -255,6 +263,42 @@ export interface ProfileShelfObject {
 export interface ProfileShelfBlock extends BlockBase {
   kind: 'shelf';
   objects: ProfileShelfObject[];
+}
+
+/**
+ * One thing on the wall: a piece's picture, a line someone wrote, a certificate, or the person's rings. The frame is
+ * drawn from its ink: Said is a pinned print, Signed a brass frame, Seen a solid one.
+ */
+export interface ProfileWallFrame {
+  id: string;
+  kind: 'picture' | 'letter' | 'certificate' | 'rings' | string;
+  ink: ProfileInk;
+  title: string;
+  /** Under the ink's word on the label: "A paid job, signed by Dan Reyes". */
+  how: string | null;
+  /** The year, after the title. */
+  when: string | null;
+  picture_url: string | null;
+  /** A letter's words, "Good through April 2028", "Since 2023". */
+  text: string | null;
+  /** A letter's writer; on a link only `did` ("Someone who hired Maria"). */
+  who?: { name: string | null; user_id: string | null; username?: string | null; portrait_url: string | null; did: string | null } | null;
+  link: ProfileLink | null;
+}
+
+/**
+ * "On Maria's wall": what this viewer may see anyway, hung at the front of the first tab. Sent only to an app that names
+ * `wall` in its parts, and empty only to the owner.
+ */
+export interface ProfileWallBlock extends BlockBase {
+  kind: 'wall';
+  /** The time of day over the person's city, where this viewer sees the city; else day. */
+  light: 'dawn' | 'day' | 'evening' | 'night' | string;
+  frames: ProfileWallFrame[];
+  more?: ProfileMore | null;
+  /** The owner alone: how the wall hangs, and the empty place's words. */
+  note?: string | null;
+  add?: { text: string } | null;
 }
 
 /** Get to know: said lines with the prompt's catalog key (skip a key the app doesn't know). */
@@ -450,6 +494,7 @@ export type ProfileKnownBlock =
   | ProfileInCommonBlock
   | ProfileDoorsBlock
   | ProfileShelfBlock
+  | ProfileWallBlock
   | ProfileNoticeBlock
   | ProfilePromptsBlock
   | ProfilePinnedPostsBlock
@@ -900,6 +945,22 @@ export async function getLinkCircle(username: string, key: string): Promise<Prof
 
 export async function getLinkCirclePieces(username: string, key: string, userId: string): Promise<{ v: number; pieces: ProfilePiece[] }> {
   return get<{ v: number; pieces: ProfilePiece[] }>(`${linkBase(username, key)}/circle/${encodeURIComponent(userId)}`);
+}
+
+// ── The picture at the top of the page ──
+
+/** A new picture for the top of your page, whole, with the part to show there; the one before it is deleted. */
+export async function uploadCover(file: File, frame: ProfileCoverFrame): Promise<{ cover: ProfileCover }> {
+  return uploadFile<{ cover: ProfileCover }>('/api/upload/profile-cover', file, { frame: JSON.stringify(frame) });
+}
+
+/** Another part of the picture that is there. */
+export async function moveCover(frame: ProfileCoverFrame): Promise<{ cover: ProfileCover }> {
+  return put<{ cover: ProfileCover }>('/api/profile-page/me/cover', { frame });
+}
+
+export async function removeCover(): Promise<{ cover: null }> {
+  return del<{ cover: null }>('/api/profile-page/me/cover');
 }
 
 // ── Phase 3: the shelf (board 1, CONTRACT P3.1; under PROFILE_SOURCES, the `shelf` part) ──

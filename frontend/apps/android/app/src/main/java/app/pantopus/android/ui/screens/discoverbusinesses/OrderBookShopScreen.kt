@@ -74,6 +74,7 @@ import app.pantopus.android.data.api.models.rewards.LoyaltyCardDto
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.components.onHardwareEnter
 import app.pantopus.android.ui.screens.businessmap.BusinessMapOpening
 import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardGoing
 import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardSearchAnswerRow
@@ -85,6 +86,9 @@ import app.pantopus.android.ui.screens.rewards.RewardsViewModel
 import app.pantopus.android.ui.screens.root.PullToRefreshUnderHeader
 import app.pantopus.android.ui.screens.root.ScrollAwayHeaderLayout
 import app.pantopus.android.ui.screens.root.ScrollAwayHeaderPage
+import app.pantopus.android.ui.screens.universal_search.GoToRoutes
+import app.pantopus.android.ui.screens.universal_search.GoToRows
+import app.pantopus.android.ui.screens.universal_search.rememberGoTo
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -118,6 +122,8 @@ class OrderBookShopRoutes(
     val onInviteBusiness: () -> Unit,
     /** A card to send ("birthday card"), or with no kind all of them. */
     val onOpenCard: (CardSheetKind?, CardGoing) -> Unit,
+    /** A screen of Pantopus the words ask for ("my receipts"). */
+    val goTo: GoToRoutes? = null,
 )
 
 @Composable
@@ -132,6 +138,8 @@ fun OrderBookShopScreen(
     val sheet by cardSheet.search.collectAsStateWithLifecycle()
     // The card the words ask for ("birthday card for my sister"), matched on this phone, over what the shops have.
     val card = remember(state.text, sheet) { cardAnswer(state.text, sheet) }
+    // The screens of ours they ask for; this one is open already.
+    val goTo = rememberGoTo(state.text, routes.goTo).places.filter { it.key != "shop" }
     val pickups by orders.ui.collectAsStateWithLifecycle()
     val cards by rewards.ui.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
@@ -167,6 +175,15 @@ fun OrderBookShopScreen(
                         onOpen = routes.onOpenCard,
                         onAll = { routes.onOpenCard(null, CardGoing()) },
                         modifier = Modifier.padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s2),
+                    )
+                }
+            }
+            if (goTo.isNotEmpty()) {
+                item(key = "goTo") {
+                    GoToRows(
+                        goTo,
+                        onOpen = { place -> routes.goTo?.onOpen?.invoke(place) },
+                        modifier = Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s2),
                     )
                 }
             }
@@ -314,6 +331,10 @@ private fun SearchRow(
 ) {
     val text = state.text
     val focus = LocalFocusManager.current
+    val search = {
+        viewModel.submit()
+        focus.clearFocus()
+    }
     Row(
         modifier =
             Modifier
@@ -343,13 +364,14 @@ private fun SearchRow(
                 singleLine = true,
                 textStyle = TextStyle(color = PantopusColors.appText, fontSize = 14.sp),
                 cursorBrush = SolidColor(PantopusColors.primary600),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions =
-                    KeyboardActions(onSearch = {
-                        viewModel.submit()
-                        focus.clearFocus()
-                    }),
-                modifier = Modifier.weight(1f).semantics { contentDescription = SEARCH_WORDS }.testTag("orderBookShop.field"),
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { search() }),
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .onHardwareEnter(search)
+                        .semantics { contentDescription = SEARCH_WORDS }
+                        .testTag("orderBookShop.field"),
                 decorationBox = { inner ->
                     Box(contentAlignment = Alignment.CenterStart) {
                         if (text.isEmpty()) {

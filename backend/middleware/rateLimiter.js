@@ -9,7 +9,11 @@ const isRead = (req) => req.method === 'GET' || req.method === 'HEAD' || req.met
 function chatTrafficKind(req) {
   const path = String(req.originalUrl || req.url || '').split('?')[0];
   const id = '[0-9a-fA-F-]{36}';
-  if (req.method === 'POST' && new RegExp(`^/api/chat/(?:rooms|conversations)/${id}/read$`).test(path)) return 'read';
+  // A web tab's pass for its live connection, one at every connect: tabs that keep reconnecting on a bad network must
+  // not use up the person's ordinary writes.
+  if (req.method === 'POST' && path === '/api/auth/live-pass') return 'read';
+  // Reading a topic, and catching up on what changed (a read sent as a POST because its cursors outgrow a URL).
+  if (req.method === 'POST' && new RegExp(`^/api/chat/(?:rooms|conversations)/${id}/(?:topics/${id}/)?(?:read|changes)$`).test(path)) return 'read';
   if ((req.method === 'POST' && (path === '/api/chat/messages'
     || new RegExp(`^/api/chat/messages/${id}/react$`).test(path)))
     || (['PUT', 'DELETE'].includes(req.method) && new RegExp(`^/api/chat/messages/${id}$`).test(path))) return 'message';
@@ -114,9 +118,13 @@ const HOME_CREATION = { name: 'home-creation', limit: 5, windowMs: 60 * 60 * 100
 // A guest's order page reads its order with a POST, so the receipt token travels in the body and never in an address.
 // It is a read, asked again every few seconds while the order is open and capped on its own route
 // (guestCheckout.guestTokenLimiter): it doesn't spend the writes of everyone else on the same network.
-const isGuestOrderRead = (req) => req.method === 'POST'
-  && String(req.originalUrl || req.url || '').split('?')[0] === '/api/orders/guest-receipt';
-const ordinaryIpWriteLimiter = perIpWriteCap({ ...GLOBAL_WRITES, limit: 30, skip: (req) => isRead(req) || isGuestOrderRead(req) });
+const pathOf = (req) => String(req.originalUrl || req.url || '').split('?')[0];
+const isGuestOrderRead = (req) => req.method === 'POST' && pathOf(req) === '/api/orders/guest-receipt';
+// Pulse's searches are POSTs for the same reason: the words typed never go in an address. They only read, one request a
+// pause in typing, and are capped on their own routes (routes/reinvented.js), so typing never spends a person's writes.
+const SEARCHES = new Set(['/api/reinvented/suggest', '/api/reinvented/map/ask', '/api/reinvented/atlas/search']);
+const isSearch = (req) => req.method === 'POST' && SEARCHES.has(pathOf(req));
+const ordinaryIpWriteLimiter = perIpWriteCap({ ...GLOBAL_WRITES, limit: 30, skip: (req) => isRead(req) || isGuestOrderRead(req) || isSearch(req) });
 const chatIpWriteLimiter = perIpWriteCap({ ...CHAT_WRITES, limit: 120 });
 const globalWriteLimiter = (req, res, next) => (chatTrafficKind(req)
   ? chatIpWriteLimiter(req, res, next) : ordinaryIpWriteLimiter(req, res, next));
@@ -175,7 +183,7 @@ const USER_WRITE_LIMITS = [
 ];
 
 function userWriteLimits(req, res, done) {
-  if (isRead(req) || !req.user?.id) return done();
+  if (isRead(req) || isSearch(req) || !req.user?.id) return done();
   const path = String(req.originalUrl || '').split('?')[0];
   const limits = USER_WRITE_LIMITS.filter((entry) => entry.applies(path, req));
   const run = (i) => (i >= limits.length ? done() : limits[i].limiter(req, res, () => run(i + 1)));
@@ -245,6 +253,16 @@ const ownershipClaimLimiter = rateLimit({
 const identityCheckLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id || clientIpKey(req),
+  message: { error: 'Too many identity check requests. Please try again later.' },
+});
+
+// While Stripe looks at a resident's ID (VERIFY2) the app reads the result every 3 seconds for up to 30.
+const homeIdCheckStatusLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 120,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   keyGenerator: (req) => req.user?.id || clientIpKey(req),
@@ -690,6 +708,7 @@ module.exports = {
   homeDocumentFactsLimiter,
   ownershipClaimLimiter,
   identityCheckLimiter,
+  homeIdCheckStatusLimiter,
   homeResidencySubmissionLimiter,
   homePostcardRequestLimiter,
   postcardLimiter,

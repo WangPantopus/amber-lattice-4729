@@ -26,9 +26,12 @@ function clip(value, max = 280) {
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
 
-/** The person's active homes, newest first, with the one Today shows marked as default. */
-async function homesOf(userId) {
-  const [{ data: rows }, location] = await Promise.all([
+/**
+ * The person's active homes, newest first, with the one Today shows marked as default. A failed read looks like no
+ * homes, unless the caller must tell the two apart (`orThrow`).
+ */
+async function homesOf(userId, { orThrow = false } = {}) {
+  const [{ data: rows, error }, location] = await Promise.all([
     supabaseAdmin.from('HomeOccupancy')
       .select('home_id, role, verification_status, home:home_id(id, name, city, state)')
       .eq('user_id', userId)
@@ -36,6 +39,7 @@ async function homesOf(userId) {
       .limit(10),
     resolveLocation(userId).catch(() => null),
   ]);
+  if (error && orThrow) throw new Error(`Homes read failed: ${error.message}`);
   const seen = new Set();
   const homes = [];
   for (const row of rows || []) {

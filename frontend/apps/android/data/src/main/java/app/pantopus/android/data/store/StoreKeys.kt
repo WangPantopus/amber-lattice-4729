@@ -1,6 +1,8 @@
 package app.pantopus.android.data.store
 
+import app.pantopus.android.data.api.models.ai.AINeedsTodayResponse
 import app.pantopus.android.data.api.models.ai.AINeedsYouResponse
+import app.pantopus.android.data.api.models.ai.AITakenCareResponse
 import app.pantopus.android.data.api.models.businesses.MyBusinessesResponse
 import app.pantopus.android.data.api.models.chats.ChatMessagesResponse
 import app.pantopus.android.data.api.models.chats.ConversationTopicsResponse
@@ -39,6 +41,7 @@ import app.pantopus.android.data.api.models.support_trains.SupportTrainsNearbyRe
 import app.pantopus.android.data.api.models.users.InviteCodeDto
 import app.pantopus.android.data.api.models.users.InviteProgressDto
 import app.pantopus.android.data.api.models.users.ProfileResponse
+import app.pantopus.android.data.api.models.week.WeekDto
 import app.pantopus.android.data.posts.FeedQuery
 
 /** Change topics (contract §8) that more than one key or repository names. */
@@ -67,6 +70,18 @@ object StoreTopics {
 
     /** Today: a task, pickup day, calendar or briefing change (contract §8). */
     const val TODAY = "today"
+
+    /**
+     * Client-only, as the server sends no topic for them: an order, a booking or a "What do you need?" request moved on;
+     * a bill, a quote or a payment did; a letter was opened or put away. Marked by the live order events ([StoreSync]) and
+     * by the person's own writes ([app.pantopus.android.data.api.net.OwnChangesInterceptor]).
+     */
+    const val ORDERS = "orders"
+    const val MONEY = "money"
+    const val MAIL = "mail"
+
+    /** Client-only: something Pantopus does for the person was turned on, paused, changed or deleted. */
+    const val TAKEN_CARE = "taken-care"
 }
 
 /** The store's keys, one per endpoint and parameters it caches, with their kind and change topics (contract §4, §8). */
@@ -467,6 +482,49 @@ object StoreKeys {
             "api/ai/needs-you",
             kind = StoreKind.NOTIFICATIONS,
             topics = setOf(StoreTopics.NOTIFICATIONS, StoreTopics.TODAY, StoreTopics.CONNECTIONS, StoreTopics.HOMES),
+        )
+
+    /**
+     * The simpler Today's Needs you (`taken_care_of`) for the home Today shows, limited to what the app can open. In memory
+     * only, as [needsYou]; read again whenever an order, bill, booking, letter, plan or task changes.
+     */
+    fun needsToday(
+        homeId: String?,
+        opens: String,
+    ) = StoreKey<AINeedsTodayResponse>(
+        "api/ai/needs-you",
+        mapOf("view" to "today", "home_id" to homeId, "opens" to opens),
+        kind = StoreKind.NOTIFICATIONS,
+        topics =
+            setOf(
+                StoreTopics.NOTIFICATIONS, StoreTopics.TODAY, StoreTopics.CONNECTIONS, StoreTopics.HOMES, StoreTopics.ORDERS,
+                StoreTopics.MONEY, StoreTopics.MAIL, StoreTopics.TAKEN_CARE, PlanStoreKeys.TOPIC,
+            ),
+    )
+
+    /** The Taken care of page, in memory only: it names other people. */
+    val takenCareOf =
+        StoreKey<AITakenCareResponse>(
+            "api/ai/taken-care-of",
+            kind = StoreKind.NOTIFICATIONS,
+            topics =
+                setOf(
+                    StoreTopics.NOTIFICATIONS,
+                    StoreTopics.TODAY,
+                    StoreTopics.HOMES,
+                    StoreTopics.TAKEN_CARE,
+                    StoreTopics.ORDERS,
+                    PlanStoreKeys.TOPIC,
+                ),
+        )
+
+    /** Your week for one home (null: the server's own choice), in memory only: it names other people. */
+    fun yourWeek(homeId: String?) =
+        StoreKey<WeekDto>(
+            "api/ai/week",
+            mapOf("home_id" to homeId),
+            kind = StoreKind.NOTIFICATIONS,
+            topics = setOf(StoreTopics.TODAY, StoreTopics.HOMES, StoreTopics.TAKEN_CARE, PlanStoreKeys.TOPIC),
         )
 
     /** The viewer's own profile (contract §4 "You": fresh 10 minutes). */

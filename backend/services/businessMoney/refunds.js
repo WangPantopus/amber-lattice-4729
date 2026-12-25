@@ -300,6 +300,8 @@ function amountRefusal(refundable, amountCents = null) {
     : fail(422, 'SESSIONS_USED', 'Some sessions of this package were used, so it can be refunded only for the unused ones.', { field: 'amount_cents' });
 }
 
+const refundedSince = () => fail(409, 'REFUND_STATE_CHANGED', 'This payment changed since you opened it. Check what was refunded and try again.');
+
 /**
  * Refunds a business payment. `amountCents` null (or all that is left) is all of it. Answers { refund, payment,
  * refundable }. Throws errors with statusCode/code/message safe to show.
@@ -317,13 +319,12 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
   // A refund already made with this request id answers again (the same frozen operation), whatever happened since.
   const requestId = requestIdFor(payment.id, clientRequestId);
   const { data: priorRequest } = await supabaseAdmin.from('PaymentRefundRequest')
-    .select('id, status, requested_amount, reason, description').eq('id', requestId).maybeSingle();
+    .select('id, status, requested_amount, reason, description, actor_id').eq('id', requestId).maybeSingle();
   // A new refund asked from a screen that no longer shows what was refunded (one went through, then its answer was
   // lost) is refused, so a retry under a fresh id can't refund twice. A retry of the same request is answered as above.
-  if (!priorRequest && expectedRefundedCents !== null && expectedRefundedCents !== undefined
-    && Number(expectedRefundedCents) !== (payment.refunded_amount || 0)) {
-    throw fail(409, 'REFUND_STATE_CHANGED', 'This payment changed since you opened it. Check what was refunded and try again.');
-  }
+  // It is compared once more while the payment is locked (reserve_business_payment_refund).
+  const refundedBefore = priorRequest || expectedRefundedCents === null || expectedRefundedCents === undefined ? null : Number(expectedRefundedCents);
+  if (refundedBefore !== null && refundedBefore !== (payment.refunded_amount || 0)) throw refundedSince();
   const credit = await packageCreditOf(payment);
   const refundable = refundableOf(payment, credit);
   if (!priorRequest && !refundable.can_refund) throw closedRefund(refundable);
@@ -335,6 +336,12 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
   if (!priorRequest) {
     const refusal = amountRefusal(refundable, amount);
     if (refusal) throw refusal;
+    // More was refunded by hand at Stripe than could be recorded (returnedRefunds.js): so much isn't left there any more, and a
+    // refund of it would wait for ever.
+    const gone = (await require('../returnedRefunds').ofPayments([payment])).get(payment.id)?.gone || 0;
+    if (gone > 0 && (amount ?? left) > left - gone) {
+      throw fail(409, 'REFUND_NEEDS_PANTOPUS', "Pantopus already refunded more of this payment, so it can't be refunded here. Write to Pantopus.");
+    }
     if (amount === left) amount = null;
   }
 
@@ -363,7 +370,8 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
       paymentId: payment.id, amount,
       reason: priorRequest ? priorRequest.reason : (['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer'),
       description: priorRequest ? priorRequest.description : (note ? `${BUSINESS_REFUND}: ${String(note).slice(0, 200)}` : BUSINESS_REFUND),
-      actorId, actorMode: 'policy', requestId, businessPartial: true, beforePayout: true,
+      // The same refund is finished as it was started, also when a colleague sends it again: it stays the first person's.
+      actorId: priorRequest ? priorRequest.actor_id : actorId, actorMode: 'policy', requestId, businessPartial: true, beforePayout: true, refundedBefore,
     });
   } catch (err) {
     // The held sessions follow this request's own row: given back when it failed, kept held while it is still going
@@ -377,7 +385,9 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
         PAID_OUT: [409, 'refund_window_closed', 'This payment has already been paid out. Contact Pantopus support to issue a post-payout refund.'],
         REFUND_ACTIVE: [409, 'refund_in_progress', 'Another refund of this payment is still going through. Try again in a moment.'],
         PROVIDER_REFUND_PENDING: [409, 'refund_in_progress', 'Another refund of this payment is still going through. Try again in a moment.'],
-        REQUEST_CONFLICT: [409, 'request_reused', 'This refund request was already used for a different amount.'],
+        // Two people sent the same one at the same moment: from the next look on it is known, and answered.
+        REQUEST_CONFLICT: [409, 'request_reused', 'Somebody on your team just started this refund. Look again in a moment.'],
+        REFUNDED_SINCE: [409, refundedSince().code, refundedSince().message],
         PAYMENT_CHANGED: [409, 'payment_changed', 'This payment just changed. Open it again.'] };
       const [status, code, message] = map[err.code] || [err.statusCode, err.code, err.message];
       throw fail(status, code, message);
@@ -437,11 +447,12 @@ function tellsPayer(payment, request) {
 /**
  * The customer hears of each refund of their payment that went through, once: a guest by email, anyone else by a notice.
  * The refund's own row says someone is telling them, by one update only one caller can win, and then that they were
- * told. One that couldn't be sent, or whose run was cut off (TELLING_MS), is told by the next run.
+ * told. One that couldn't be sent, or whose run was cut off (TELLING_MS), is told by the next run; one the bank has
+ * sent back since (paymentRefundService) isn't told.
  */
 async function tellPayer(payment) {
   const { data: rows, error } = await supabaseAdmin.from('Refund').select('id, stripe_refund_id, amount, metadata').eq('payment_id', payment.id)
-    .eq('refund_status', 'succeeded').is('metadata->>payer_told_at', null).gte('refund_succeeded_at', new Date(Date.now() - NEWS_MS).toISOString());
+    .eq('refund_status', 'succeeded').is('metadata->>returned', null).is('metadata->>payer_told_at', null).gte('refund_succeeded_at', new Date(Date.now() - NEWS_MS).toISOString());
   if (error) throw new Error(error.message);
   if (!rows?.length) return;
   const ids = rows.map((r) => r.metadata?.refund_request_id).filter(Boolean);
@@ -457,7 +468,7 @@ async function tellPayer(payment) {
     const { payer_telling_at: _cutOff, ...metadata } = refund.metadata || {};
     const { data: mine, error: unmarked } = await supabaseAdmin.from('Refund')
       .update({ metadata: { ...metadata, payer_telling_at: new Date().toISOString() } })
-      .eq('id', refund.id).is('metadata->>payer_told_at', null)
+      .eq('id', refund.id).is('metadata->>returned', null).is('metadata->>payer_told_at', null)
       .or(`metadata->>payer_telling_at.is.null,metadata->>payer_telling_at.lt.${new Date(Date.now() - TELLING_MS).toISOString()}`)
       .select('id');
     if (unmarked) throw new Error(unmarked.message);
@@ -467,7 +478,7 @@ async function tellPayer(payment) {
       : payment.payer_id ? await noticeRefund(payment, refund, { businessId, name })
       : await require('../guestCheckout').tellGuestRefunded(payment, { businessName: name, amount: refund.amount });
     const { error: unsaved } = await supabaseAdmin.from('Refund')
-      .update({ metadata: told ? { ...metadata, payer_told_at: new Date().toISOString() } : metadata }).eq('id', refund.id);
+      .update({ metadata: told ? { ...metadata, payer_told_at: new Date().toISOString() } : metadata }).eq('id', refund.id).is('metadata->>returned', null);
     if (unsaved) logger.warn('businessRefunds.told_not_saved', { paymentId: payment.id, refundId: refund.id, told, error: unsaved.message });
   }
 }

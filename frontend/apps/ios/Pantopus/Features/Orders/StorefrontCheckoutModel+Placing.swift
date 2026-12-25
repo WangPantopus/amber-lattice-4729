@@ -9,6 +9,12 @@
 import Foundation
 
 extension StorefrontCheckoutModel {
+    /// Said for as long as an order from this bag may have gone in without an answer, also after the sheet was closed.
+    var unknownOrder: String? {
+        guard bag?.attempt != nil, !isPlacing, placed == nil else { return nil }
+        return "We don't know yet if your order went through. Try again: it can't be ordered twice."
+    }
+
     func place() async {
         guard canPlace, let preview, var request = body(tipCents: preview.tipCents), let bag else { return }
         isPlacing = true
@@ -18,18 +24,19 @@ extension StorefrontCheckoutModel {
         request.customerNote = note.isEmpty ? nil : note
         request.expectedTotalCents = preview.totalCents
         if preview.giftCard?.applied == true { request.expectedDueCents = preview.amountDueCents }
-        var attempt = attempt(for: request, in: bag)
+        let wasOpen = bag.attempt != nil
+        var attempt = attempt(in: bag)
         var answer: StorefrontOrderPlacedResponse
         do {
             answer = try await send(request, as: attempt)
             // The same request answers the order it made before, even one that came to nothing since: this tap is
             // then an order of its own.
             if Self.cameToNothing(answer.order) {
-                attempt = .init(requestId: UUID().uuidString.lowercased(), terms: attempt.terms, orderId: nil)
+                attempt = .init(requestId: UUID().uuidString.lowercased(), orderId: nil)
                 answer = try await send(request, as: attempt)
             }
         } catch let failure as StorefrontFailure {
-            await notPlaced(failure)
+            await notPlaced(failure, wasOpen: wasOpen)
             return
         } catch {
             return
@@ -64,13 +71,10 @@ extension StorefrontCheckoutModel {
         order.status == .cancelled || (order.paymentMode == .prepaid && (order.status == .expired || order.status == .declined))
     }
 
-    /// The same bag keeps its request id, so asking twice makes one order.
-    private func attempt(for request: StorefrontOrderBody, in bag: StorefrontBag) -> StorefrontBag.Attempt {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        let terms = (try? encoder.encode(request)).flatMap { String(data: $0, encoding: .utf8) } ?? UUID().uuidString
-        if let attempt = bag.attempt, attempt.terms == terms { return attempt }
-        return .init(requestId: UUID().uuidString.lowercased(), terms: terms, orderId: nil)
+    /// An order on file may have gone in: its request id goes along whatever has changed in the bag since. The server answers
+    /// with that order, or says that it was another bag (`requestReused`), and never takes a second one.
+    private func attempt(in bag: StorefrontBag) -> StorefrontBag.Attempt {
+        bag.attempt ?? .init(requestId: UUID().uuidString.lowercased(), orderId: nil)
     }
 
     private func hold(_ payment: StorefrontOrderPlacedResponse.Payment, order: StorefrontOrderDTO) async {
@@ -85,7 +89,11 @@ extension StorefrontCheckoutModel {
             await confirm(order)
         case .canceled:
             await letGo(order.id, saying: nil)
-        case let .declined(text), let .failed(text):
+        case let .declined(text):
+            if await isHeld(order.id) { return }
+            // Said only once the server has let the hold go: a card sheet also ends like this when the connection drops.
+            if await letGo(order.id, saying: text) { notice = "\(text) You weren\u{2019}t charged." }
+        case let .failed(text):
             // The sheet can also end badly when the answer to a hold was lost on the way: the server is asked first.
             if await isHeld(order.id) { return }
             await letGo(order.id, saying: text)
@@ -116,10 +124,18 @@ extension StorefrontCheckoutModel {
     }
 
     /// Nothing was held, or the person backed out: the stock and the coupon are free again and the bag is as it was.
-    private func letGo(_ orderId: String, saying text: String?) async {
-        bags.setAttempt(nil, businessId: businessId)
-        _ = try? await StorefrontAPI.send(StorefrontEndpoints.cancel(orderId: orderId), as: StorefrontOrderResponse.self, api: api)
+    /// True when the server says the order is over, with nothing held. Until it has answered, the order stays on file.
+    @discardableResult
+    private func letGo(_ orderId: String, saying text: String?) async -> Bool {
         notice = text
+        do {
+            let answer: StorefrontOrderResponse = try await StorefrontAPI.send(StorefrontEndpoints.cancel(orderId: orderId), api: api)
+            bags.setAttempt(nil, businessId: businessId)
+            return answer.order.status == .cancelled
+        } catch {
+            if (error as? StorefrontFailure)?.settlesOrder == true { bags.setAttempt(nil, businessId: businessId) }
+            return false
+        }
     }
 
     func finish(_ order: StorefrontOrderDTO) {
@@ -129,13 +145,11 @@ extension StorefrontCheckoutModel {
         placed = order
     }
 
-    private func notPlaced(_ failure: StorefrontFailure) async {
-        guard let refusal = failure.refusal else {
-            // It may have gone through: the same request id asks again, and answers with that order.
-            notice = "\(failure.message(or: "Couldn't reach Pantopus.")) Try again: you won't be charged twice."
-            return
-        }
-        bags.setAttempt(nil, businessId: businessId)
+    /// `wasOpen`: an order from before this try may have gone through.
+    private func notPlaced(_ failure: StorefrontFailure, wasOpen: Bool) async {
+        // Without a plain no it may have gone through, a fault at the server included: it stays on file (`unknownOrder`).
+        guard failure.isPlainNo, let refusal = failure.refusal else { return }
+        if failure.settlesOrder || !wasOpen { bags.setAttempt(nil, businessId: businessId) }
         let read = StorefrontProblem.reading(
             code: refusal.code,
             message: refusal.message,
@@ -170,5 +184,12 @@ extension StorefrontCheckoutModel {
             problem = read
             askForProof()
         }
+    }
+}
+
+extension StorefrontFailure {
+    /// A no that is about the order itself. "Too many tries" is said before it is looked at.
+    var settlesOrder: Bool {
+        isPlainNo && refusal?.status != 429
     }
 }

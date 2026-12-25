@@ -29,6 +29,7 @@ public struct SavedPlacesView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appSurfaceMuted)
         .navigationBarHidden(true)
+        .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("savedPlaces.screen")
         .task { await viewModel.load() }
         // Popping back from "Save a place" doesn't re-run `.task`, so the list
@@ -56,6 +57,8 @@ public struct SavedPlacesView: View {
                 Button { viewModel.back() } label: {
                     Icon(.chevronLeft, size: 25, strokeWidth: 2.2, color: Theme.Color.appText)
                         .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
@@ -101,12 +104,18 @@ public struct SavedPlacesView: View {
         case .loading:
             loadingList
         case let .loaded(rows, filters, _):
-            VStack(spacing: 0) {
-                if filters.count > 2 {
-                    filterChips(filters)
+            SavedPlacesBesideMap(
+                rows: rows,
+                onOpen: { viewModel.openMap($0.actionTarget) },
+                list: {
+                    VStack(spacing: 0) {
+                        if filters.count > 2 {
+                            filterChips(filters)
+                        }
+                        loadedList(rows)
+                    }
                 }
-                loadedList(rows)
-            }
+            )
         case .empty:
             emptyState
         case let .error(message):
@@ -136,6 +145,7 @@ public struct SavedPlacesView: View {
                                     lineWidth: 1
                                 )
                             )
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier(filter.accessibilityID)
@@ -157,16 +167,19 @@ public struct SavedPlacesView: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    if index > 0 {
-                        Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, 70)
+                    VStack(spacing: 0) {
+                        if index > 0 {
+                            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, 70)
+                        }
+                        SavedPlaceRowView(
+                            row: row,
+                            onTap: { viewModel.openMap(row.actionTarget) },
+                            onOverflow: { viewModel.openActions(for: row) },
+                            onSwipeOpen: { viewModel.openMap(row.actionTarget) },
+                            onSwipeRemove: { Task { await viewModel.remove(row.actionTarget) } }
+                        )
+                        .listKeyHighlight(row.id, cornerRadius: 0)
                     }
-                    SavedPlaceRowView(
-                        row: row,
-                        onTap: { viewModel.openMap(row.actionTarget) },
-                        onOverflow: { viewModel.openActions(for: row) },
-                        onSwipeOpen: { viewModel.openMap(row.actionTarget) },
-                        onSwipeRemove: { Task { await viewModel.remove(row.actionTarget) } }
-                    )
                 }
             }
             .background(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).fill(Theme.Color.appSurface))
@@ -179,6 +192,7 @@ public struct SavedPlacesView: View {
             .padding(.bottom, Spacing.s5)
         }
         .refreshable { await viewModel.refresh() }
+        .listKeys(rows) { viewModel.openMap($0.actionTarget) }
     }
 
     // MARK: - Loading
@@ -228,15 +242,17 @@ public struct SavedPlacesView: View {
                 .padding(.horizontal, Spacing.s6)
                 .frame(height: 46)
                 .background(Capsule().fill(Theme.Color.primarySolid))
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .padding(.top, Spacing.s1)
             .accessibilityIdentifier("savedPlaces.savePlaceBtn")
-            Button("Explore nearby") { viewModel.explore() }
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.Color.primaryInk)
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("savedPlaces.exploreNearbyBtn")
+            Button { viewModel.explore() } label: {
+                Text("Explore nearby").frame(minHeight: 44).contentShape(Rectangle()).pointerHighlightsWords()
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Theme.Color.primaryInk)
+            .accessibilityIdentifier("savedPlaces.exploreNearbyBtn")
         }
         .padding(.horizontal, Spacing.s6)
         .centeredClearOfFold()
@@ -264,12 +280,13 @@ public struct SavedPlacesView: View {
                     .padding(.horizontal, Spacing.s5)
                     .frame(height: 44)
                     .background(Capsule().fill(Theme.Color.primarySolid))
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("savedPlaces.error.retry")
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .background(Theme.Color.appSurfaceMuted)
         .accessibilityIdentifier("savedPlaces.error")
     }
@@ -289,6 +306,8 @@ public struct SavedPlacesView: View {
                     Text("Undo")
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundStyle(Theme.Color.primary300)
+                        .pointerHighlight(outset: Spacing.s2)
+                        .hitArea(horizontal: Spacing.s2, vertical: 14)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("savedPlaces.undoSnackbar.undo")
@@ -298,11 +317,14 @@ public struct SavedPlacesView: View {
             .background(Capsule().fill(Theme.Color.appText.opacity(0.95)))
             // Dark under white words in dark mode too (appText is near white there).
             .environment(\.colorScheme, .light)
+            // A snackbar, not a strip across the window, where the list and map take the window's width.
+            .frame(maxWidth: 560)
             .padding(.horizontal, Spacing.s4)
             .padding(.bottom, Spacing.s8)
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .task(id: undo) {
-                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                // Cut short by a newer removal, whose own four seconds have just begun.
+                do { try await Task.sleep(for: .seconds(4)) } catch { return }
                 viewModel.dismissUndo()
             }
             .accessibilityIdentifier("savedPlaces.undoSnackbar")

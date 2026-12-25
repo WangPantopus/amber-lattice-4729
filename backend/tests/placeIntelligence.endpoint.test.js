@@ -11,7 +11,7 @@ jest.mock('../services/context/providerOrchestrator', () => ({
   composeDailyBriefing: jest.fn(),
 }));
 jest.mock('../services/ai/neighborhoodProfileService', () => ({
-  getProfile: jest.fn(),
+  getTractMedians: jest.fn(),
   fetchFloodZone: jest.fn(),
   geocodeToTractCached: jest.fn(),
 }));
@@ -160,18 +160,8 @@ function detailedHubToday() {
   };
 }
 
-function defaultNeighborhoodProfile() {
-  return {
-    profile: {
-      tract_id: '41051001800',
-      flood_zone: 'X',
-      flood_zone_description: 'Zone X — minimal flood risk',
-      median_year_built: 1985,
-      median_home_value: 498000,
-      cached_at: '2026-06-01T00:00:00.000Z',
-    },
-    source: 'live',
-  };
+function defaultTractMedians() {
+  return { tract_id: '41051001800', median_year_built: 1985, median_home_value: 498000 };
 }
 
 // The flood section asks FEMA for the home's own point.
@@ -215,7 +205,7 @@ describe('GET /api/homes/:id/intelligence', () => {
       { role_base: 'lease_resident', permission: 'home.view', allowed: true }]);
     delete process.env.ATTOM_API_KEY; // default: no ATTOM
     providerOrchestrator.getHubToday.mockResolvedValue(defaultHubToday());
-    neighborhoodProfileService.getProfile.mockResolvedValue(defaultNeighborhoodProfile());
+    neighborhoodProfileService.getTractMedians.mockResolvedValue(defaultTractMedians());
     neighborhoodProfileService.fetchFloodZone.mockResolvedValue(defaultFloodZone());
     neighborhoodProfileService.geocodeToTractCached.mockResolvedValue({ tractId: '41051001800', stateCode: '41', countyCode: '051' });
     propertyIntelligenceService.getProfile.mockReset();

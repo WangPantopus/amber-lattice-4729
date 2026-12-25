@@ -7,6 +7,25 @@
 
 import SwiftUI
 
+/// What can stand over the orders.
+enum BusinessOrdersSheet: Identifiable {
+    case decline(BusinessOrderDTO)
+    case refund(BusinessOrderDTO)
+    case declineRefund(BusinessOrderDTO)
+    case stock
+    case settings
+
+    var id: String {
+        switch self {
+        case let .decline(order): "decline-\(order.id)"
+        case let .refund(order): "refund-\(order.id)"
+        case let .declineRefund(order): "declineRefund-\(order.id)"
+        case .stock: "stock"
+        case .settings: "settings"
+        }
+    }
+}
+
 /// Why, what to tell the customer, and which items to stop selling.
 @MainActor
 struct BusinessOrderDeclineSheet: View {
@@ -26,6 +45,16 @@ struct BusinessOrderDeclineSheet: View {
     private var items: [StorefrontOrderLineDTO] {
         var seen: Set<String> = []
         return order.items.filter { $0.catalogItemId.map { seen.insert($0).inserted } ?? false }
+    }
+
+    /// The iPad card's height at the default text size: the reasons, the note and the button, and a row for each item to
+    /// stop selling. The same whichever reason is picked, so the card doesn't move while picking one.
+    @ScaledMetric(relativeTo: .body) private var formHeight: CGFloat = 510
+    @ScaledMetric(relativeTo: .body) private var itemsTitleHeight: CGFloat = 40
+    @ScaledMetric(relativeTo: .body) private var itemHeight: CGFloat = 56
+
+    private var cardHeight: CGFloat {
+        items.isEmpty ? formHeight : formHeight + itemsTitleHeight + itemHeight * CGFloat(items.count)
     }
 
     var body: some View {
@@ -87,10 +116,13 @@ struct BusinessOrderDeclineSheet: View {
             }
         }
         .onAppear { if items.count == 1, let only = items.first?.catalogItemId { soldOut = [only] } }
-        .interactiveDismissDisabled(isSending)
-        .presentationDetents([.large])
+        .keepsTypedWords(!note.isEmpty, isBusy: isSending)
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.large])
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("businessOrders.declineSheet")
+        // No key declines or refunds an order: only the button does.
+        .closesOnEscape("Back", enabled: !isSending && note.isEmpty) { dismiss() }
     }
 
     private var money: String {
@@ -110,108 +142,61 @@ struct BusinessOrderDeclineSheet: View {
     }
 }
 
-/// All of it back, or a part.
+/// "We can't refund this", with a word the customer reads.
 @MainActor
-struct BusinessOrderRefundSheet: View {
+struct BusinessRefundDeclineSheet: View {
     let order: BusinessOrderDTO
     let viewModel: BusinessOrdersViewModel
-    @State private var isPart = false
-    @State private var amount = ""
     @State private var note = ""
     @State private var error: String?
     @State private var isSending = false
-    /// One id for one refund: the same amount asked for again, after an answer that was lost, isn't a second one.
-    @State private var requestId = UUID().uuidString.lowercased()
+    @State private var openedAt = Date()
     @Environment(\.dismiss) private var dismiss
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 330
 
-    private var left: Int {
-        max(0, order.totalCents - order.refundedCents)
-    }
-
-    private var cents: Int? {
-        BusinessMoneyFormat.cents(fromDollars: amount)
-    }
-
-    private var canSend: Bool {
-        !isPart || cents.map { $0 > 0 && $0 <= left } ?? false
-    }
+    private static let most = 200
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
-                    if order.refundedCents > 0, let before = order.refundedText {
-                        Text("\(before) was already refunded.")
-                            .scaledFont(14)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                    }
-                    StorefrontChoiceRow(title: "All of it, \(BusinessMoneyFormat.money(left))", isOn: !isPart) { isPart = false }
-                        .accessibilityIdentifier("businessOrders.refund.all")
-                    StorefrontChoiceRow(title: "A part of it", isOn: isPart) { isPart = true }
-                        .accessibilityIdentifier("businessOrders.refund.part")
-                    if isPart {
-                        PantopusTextField(
-                            "Amount",
-                            text: $amount,
-                            placeholder: "5.00",
-                            keyboardType: .decimalPad,
-                            identifier: "businessOrders.refund.amount",
-                            leadingText: "$"
-                        )
-                    }
                     PantopusTextField(
-                        "Why? (optional)",
+                        "Why not? (optional)",
                         text: $note,
-                        placeholder: "One item was missing",
-                        identifier: "businessOrders.refund.note"
+                        placeholder: "\(order.customer.firstName) reads this",
+                        identifier: "businessOrders.refundAsk.note"
                     )
+                    .onChange(of: note) { _, now in if now.utf16.count > Self.most { note = now.studioCut(Self.most) } }
                     if let error { StorefrontNotice(icon: .alertCircle, text: error, tone: .error) }
-                    Text(whereItGoes)
-                        .scaledFont(13)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(Spacing.s4)
             }
             .background(Theme.Color.appBg)
-            .navigationTitle("Refund \(order.orderNumber)")
+            .navigationTitle("We can\u{2019}t refund this")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(isSending) }
+                ToolbarItem(placement: .cancellationAction) { Button("Back") { dismiss() }.disabled(isSending) }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                DestructiveButton(title: title, isLoading: isSending, isEnabled: canSend) {
+                PrimaryButton(title: "Tell \(order.customer.firstName)", isLoading: isSending) {
+                    // The second of two quick taps on the ticket's button was meant for that one.
+                    guard Date().timeIntervalSince(openedAt) > 0.5 else { return }
                     isSending = true
-                    error = await viewModel.refund(order, cents: isPart ? cents : nil, note: note, requestId: requestId)
+                    error = await viewModel.declineRefund(order, note: note)
                     isSending = false
                     if error == nil { dismiss() }
                 }
                 .padding(Spacing.s4)
                 .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
-                .accessibilityIdentifier("businessOrders.refund.send")
+                .accessibilityIdentifier("businessOrders.refundAsk.sendNo")
             }
         }
-        // Another amount is another refund.
-        .onChange(of: isPart) { _, _ in requestId = UUID().uuidString.lowercased() }
-        .onChange(of: amount) { _, _ in requestId = UUID().uuidString.lowercased() }
-        .interactiveDismissDisabled(isSending)
+        .keepsTypedWords(!note.isEmpty, isBusy: isSending)
         .dismissesKeyboardOnTapOutside()
-        .accessibilityIdentifier("businessOrders.refundSheet")
-    }
-
-    private var whereItGoes: String {
-        let who = order.customer.firstName
-        // Once the gift card has all of its part back, the rest is the card's.
-        guard let gift = order.giftCard, let paid = gift.appliedText, order.needsNoCard || gift.refundedCents < gift.appliedCents else {
-            return "It goes back to \(who)'s card. Their bank can take a few days."
-        }
-        if order.needsNoCard { return "It goes back on \(who)'s gift card, which paid for this." }
-        return "A gift card paid \(paid) of this. That goes back on it first, then to \(who)'s card. Their bank can take a few days."
-    }
-
-    private var title: String {
-        let shown = isPart ? cents : left
-        return shown.map { "Refund \(BusinessMoneyFormat.money($0))" } ?? "Refund"
+        .accessibilityIdentifier("businessOrders.refundDeclineSheet")
+        .closesOnEscape("Back", enabled: !isSending && note.isEmpty) { dismiss() }
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
     }
 }
 
@@ -244,6 +229,7 @@ struct StorefrontChoiceRow: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(isOn ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerCardHover()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

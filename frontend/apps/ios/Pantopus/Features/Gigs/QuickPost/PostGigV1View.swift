@@ -17,6 +17,10 @@ public struct PostGigV1View: View {
     @State private var viewModel: PostGigV1ViewModel
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var showsPhotosPicker = false
+    /// Dropped photos are still being read.
+    @State private var isAddingDropped = false
+    /// How many times photos were chosen from the library that are still coming in.
+    @State private var picksLoading = 0
     private let onClose: @MainActor () -> Void
     private let onPosted: @MainActor (String) -> Void
 
@@ -35,18 +39,35 @@ public struct PostGigV1View: View {
             title: viewModel.screenTitle,
             leading: .back,
             rightActionLabel: viewModel.commitLabel,
-            isValid: viewModel.canAttemptSubmit,
-            isDirty: viewModel.isPostEnabled,
+            isValid: viewModel.canAttemptSubmit && !isAddingPhotos,
+            isDirty: viewModel.hasUnsavedInput || isAddingPhotos,
             isSaving: viewModel.state.isSubmitting,
             onClose: onClose,
             onCommit: commit
         ) {
             content
         }
+        // On a big screen the task as helpers will see it stands beside the form.
+        .livePreview { PostGigV1Preview(viewModel: viewModel) }
+        // Photos dragged in from another app beside it go where the photo button's do.
+        .acceptsDroppedPhotos(limit: photoRoom, enabled: photoRoom > 0, isLoading: $isAddingDropped) { photos in
+            photos.forEach { viewModel.addPhotoData($0.data) }
+        }
         .task { await viewModel.load() }
         .hidesTabBar()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("postGigV1")
+    }
+
+    /// Photos that aren't in the form yet: posting waits for them, or they would miss the task, and closing asks.
+    private var isAddingPhotos: Bool {
+        isAddingDropped || picksLoading > 0
+    }
+
+    /// How many more photos the form takes; none before it has loaded or while it is being posted.
+    private var photoRoom: Int {
+        guard viewModel.state.loadState == .ready, !viewModel.state.isSubmitting else { return 0 }
+        return max(0, PostGigV1SampleData.maxPhotos - viewModel.state.form.photos.count)
     }
 
     @ViewBuilder private var content: some View {
@@ -99,22 +120,7 @@ public struct PostGigV1View: View {
             )
         }
 
-        FormFieldGroup("Pay") {
-            PostGigV1PriceField(
-                value: Binding(
-                    get: { viewModel.state.form.price },
-                    set: { viewModel.updatePrice($0) }
-                ),
-                unit: viewModel.state.form.priceType.unitLabel,
-                isDisabled: viewModel.state.form.priceType == .free,
-                error: viewModel.error(for: .price)
-            )
-
-            PostGigV1RadioRow(
-                selected: viewModel.state.form.priceType,
-                onSelect: viewModel.updatePriceType
-            )
-        }
+        payGroup
 
         FormFieldGroup("When") {
             PostGigV1DateField(
@@ -141,8 +147,9 @@ public struct PostGigV1View: View {
                 maxSelectionCount: max(1, PostGigV1SampleData.maxPhotos - viewModel.state.form.photos.count),
                 matching: .images
             )
-            .onChange(of: pickerItems) { _, newItems in
-                handlePicked(newItems)
+            .onChange(of: pickerItems) { lastItems, newItems in
+                // Opened again while photos come in, the library still has them chosen: they aren't taken twice.
+                handlePicked(newItems.filter { !lastItems.contains($0) })
             }
         }
 
@@ -168,17 +175,20 @@ public struct PostGigV1View: View {
                 deadline: viewModel.state.form.deadline
             ) { viewModel.updateDeadline($0) }
 
-            PantopusTextField(
-                "Estimated duration (hours)",
-                text: Binding(
-                    get: { viewModel.state.form.estimatedDuration },
-                    set: { viewModel.updateEstimatedDuration($0) }
-                ),
-                placeholder: "1.5",
-                state: fieldState(.estimatedDuration),
-                keyboardType: .decimalPad,
-                identifier: "postGigV1_estimatedDuration"
-            )
+            // A new task says how long with its price.
+            if viewModel.isEditMode {
+                PantopusTextField(
+                    "Estimated duration (hours)",
+                    text: Binding(
+                        get: { viewModel.state.form.estimatedDuration },
+                        set: { viewModel.updateEstimatedDuration($0) }
+                    ),
+                    placeholder: "1.5",
+                    state: fieldState(.estimatedDuration),
+                    keyboardType: .decimalPad,
+                    identifier: "postGigV1_estimatedDuration"
+                )
+            }
 
             PantopusTextField(
                 "Tags",
@@ -224,14 +234,56 @@ public struct PostGigV1View: View {
         PostGigV1LegacyStamp()
     }
 
+    /// A new task gets the price step both composers share. An edit keeps the way the task was posted: its price where
+    /// the poster named one, nothing where helpers quote, and the older price types on an older-bidding task.
+    @ViewBuilder private var payGroup: some View {
+        let form = viewModel.state.form
+        if !viewModel.isEditMode {
+            FormFieldGroup("Pay") {
+                GigPriceFields(
+                    model: viewModel.priceStep,
+                    choice: Binding(get: { viewModel.state.form.pricing }, set: { viewModel.updatePricing($0) }),
+                    style: form.newStyle,
+                    job: GigPriceFields.Job(
+                        category: form.category == .all ? nil : form.category.rawValue,
+                        latitude: form.place?.latitude,
+                        longitude: form.place?.longitude
+                    ),
+                    priceError: viewModel.error(for: .price),
+                    cardError: viewModel.error(for: .card)
+                )
+            }
+        } else if form.storedStyle != .quotes {
+            FormFieldGroup("Pay") {
+                PostGigV1PriceField(
+                    value: Binding(
+                        get: { viewModel.state.form.price },
+                        set: { viewModel.updatePrice($0) }
+                    ),
+                    unit: form.priceType.unitLabel,
+                    isDisabled: form.priceType == .free,
+                    error: viewModel.error(for: .price)
+                )
+                if form.storedStyle?.hasPostersPrice != true {
+                    PostGigV1RadioRow(
+                        selected: form.priceType,
+                        onSelect: viewModel.updatePriceType
+                    )
+                }
+            }
+        }
+    }
+
     private func handlePicked(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
+        picksLoading += 1
         Task {
             for item in items {
                 if let data = try? await item.loadTransferable(type: Data.self), !data.isEmpty {
                     viewModel.addPhotoData(data)
                 }
             }
+            picksLoading -= 1
             pickerItems = []
         }
     }
@@ -291,6 +343,7 @@ private struct PostGigV1CategoryField: View {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .stroke(error == nil ? Theme.Color.appBorder : Theme.Color.error, lineWidth: error == nil ? 1 : 1.5)
                 )
+                .pointerHighlight(cornerRadius: Radii.md)
             }
             .accessibilityLabel("Category")
             .accessibilityIdentifier("postGigV1_category")
@@ -427,6 +480,8 @@ private struct PostGigV1RadioRow: View {
                                 .foregroundStyle(Theme.Color.appText)
                         }
                         .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(type.label) price")
@@ -486,7 +541,9 @@ private struct PostGigV1AddressSuggestions: View {
         }
         if let error = viewModel.addressSearchError {
             Text(error).pantopusTextStyle(.small)
-            Button("Try search again", action: viewModel.retryAddressSearch)
+            Button(action: viewModel.retryAddressSearch) {
+                Text("Try search again").pointerHighlight(outset: Spacing.s2).mailTapReach(vertical: Spacing.s3)
+            }
         }
         ForEach(viewModel.addressSuggestions) { suggestion in
             Button { viewModel.selectAddress(suggestion) } label: {
@@ -495,6 +552,7 @@ private struct PostGigV1AddressSuggestions: View {
                     Text(suggestion.secondaryText ?? suggestion.label).pantopusTextStyle(.small)
                 }
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .pointerRowHover(cornerRadius: Radii.md)
             }
             .disabled(viewModel.isFindingAddress)
             .accessibilityIdentifier("postGigV1_addressSuggestion_\(suggestion.suggestionId)")

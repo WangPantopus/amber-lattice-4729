@@ -41,6 +41,7 @@ struct PreviewBar: View {
                         Theme.Color.appTextInverse.opacity(0.16),
                         in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     )
+                    .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("businessOwner.exitPreview")
@@ -52,6 +53,8 @@ struct PreviewBar: View {
         // A dark bar with white words in both appearances. In dark mode `appText` is near white, which left the white
         // words on a white bar; the light appearance's colors are the bar's.
         .environment(\.colorScheme, .light)
+        // On an iPad the bar runs the window's width, so Exit sits in the window's top-right corner.
+        .topBarSpansWindow()
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Previewing as the public. Customers' buttons show here, but don't work.")
         .accessibilityIdentifier("businessOwner.previewBar")

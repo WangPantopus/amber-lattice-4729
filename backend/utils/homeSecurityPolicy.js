@@ -414,12 +414,13 @@ function evaluateRentalFirewall(home, claimMethod) {
 
   if (claimMethod === null) return { blocked: false };
 
-  const softDocMethods = ['doc_upload', 'vouch'];
-  if (softDocMethods.includes(claimMethod)) {
+  // A landlord can send a document for a home their renter added first: Pantopus reviews it (routes/homeOwnership.js files
+  // it for review), and nobody living there decides it. A tenant's word still can't make someone the owner.
+  if (claimMethod === 'vouch') {
     return {
       blocked: true,
-      reason: 'Owner verification for rental/managed properties requires landlord approval or title verification',
-      allowedMethods: ['escrow_agent', 'landlord_portal', 'property_data_match'],
+      reason: 'Owner verification for rental/managed properties requires a document, landlord approval or title verification',
+      allowedMethods: ['doc_upload', 'escrow_agent', 'landlord_portal', 'property_data_match'],
     };
   }
 

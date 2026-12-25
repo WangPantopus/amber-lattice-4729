@@ -2,8 +2,10 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import * as api from '@pantopus/api';
-import type { AIChatMessage, AIChatDraft, AIChatContext, AIHistoryItem } from '@pantopus/types';
+import type { AIChatMessage, AIChatDraft, AIChatContext, AIHistoryItem, IdeaAnswer } from '@pantopus/types';
+import { ideaIsOver } from '@/lib/findingThings';
 import { launchFeatures } from '@/lib/featureFlags';
+import { findingThingsOn, takenCareOfOn } from '@/lib/takenCareOf';
 
 // What this app shows beyond the original draft cards (AIDraftCard, AIMessageBubble); the server offers the matching
 // tools only to apps that list them.
@@ -17,7 +19,10 @@ import { launchFeatures } from '@/lib/featureFlags';
 // "identity": the phones show Mail and the Wallet only after Face ID or the
 // passcode, and tell the assistant when that check has passed. On the web those
 // pages open with the sign-in alone, so the sign-in is the check.
-const AI_CARDS = [
+// "ask_bar" (with `taken_care_of` on): Today has the one Ask bar in place of the four quick buttons, so directions name
+// the right place. "memory", "follow_up", "rules" come with it: the web then has the pages those cards' things live on.
+// "idea" (with `finding_things` on as well): one idea nearby, or the question of where they are (findingThings/IdeaCard).
+const BASE_CARDS = [
   'pickup_schedule',
   'action',
   'state',
@@ -30,6 +35,7 @@ const AI_CARDS = [
   'identity',
   'dispatch',
 ];
+const aiCards = () => (takenCareOfOn() ? [...BASE_CARDS, 'ask_bar', 'memory', 'follow_up', 'rules', ...(findingThingsOn() ? ['idea', 'order'] : [])] : BASE_CARDS);
 
 /** A message of the person's from history: their words, or a line for photos or documents sent alone. */
 function sentText(item: AIHistoryItem): string {
@@ -64,7 +70,9 @@ function messagesFromHistory(items: AIHistoryItem[]): AIChatMessage[] {
     }
     const current: AIChatMessage = reply;
     if (item.text) current.content = current.content ? `${current.content}\n\n${item.text}` : item.text;
-    if (item.draft) current.drafts = [...(current.drafts || []), { type: item.draft.type, draft: item.draft.draft, valid: true, state: item.state ?? null }];
+    // An idea that isn't true any more (the café has closed) doesn't come back.
+    const passed = item.draft?.type === 'idea' && ideaIsOver(item.draft.draft as IdeaAnswer);
+    if (item.draft && !passed) current.drafts = [...(current.drafts || []), { type: item.draft.type, draft: item.draft.draft, valid: true, state: item.state ?? null }];
     if (item.links?.length) current.links = [...(current.links || []), ...item.links];
   });
   return out.filter((message) => message.role === 'user' || message.content || message.drafts?.length || message.links?.length);
@@ -107,7 +115,7 @@ export function useAIChat({ context = null }: { context?: AIChatContext | null }
         const { conversations } = await api.ai.getConversations();
         const latest = conversations?.[0];
         if (!latest || cancelled || touchedRef.current) return;
-        const history = await api.ai.getConversationMessages(latest.id, AI_CARDS);
+        const history = await api.ai.getConversationMessages(latest.id, aiCards());
         if (cancelled || touchedRef.current) return;
         setConversationId(latest.id);
         setMessages(messagesFromHistory(history.messages || []));
@@ -165,7 +173,7 @@ export function useAIChat({ context = null }: { context?: AIChatContext | null }
           message: text,
           conversationId: conversationId || undefined,
           coarseLocation,
-          cards: AI_CARDS,
+          cards: aiCards(),
           ...(contextRef.current ? { context: contextRef.current } : {}),
         },
         {
@@ -316,7 +324,7 @@ export function useAIChat({ context = null }: { context?: AIChatContext | null }
     setIsStreaming(false);
     setError(null);
     streamTextRef.current = '';
-    api.ai.getConversationMessages(id, AI_CARDS)
+    api.ai.getConversationMessages(id, aiCards())
       .then((history) => setMessages((current) => (current.length ? current : messagesFromHistory(history.messages || []))))
       .catch(() => {});
   }, []);

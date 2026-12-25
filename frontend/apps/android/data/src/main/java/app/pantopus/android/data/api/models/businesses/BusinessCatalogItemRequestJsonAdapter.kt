@@ -2,6 +2,7 @@
 
 package app.pantopus.android.data.api.models.businesses
 
+import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
 import com.squareup.moshi.FromJson
 import com.squareup.moshi.JsonReader
 import com.squareup.moshi.JsonWriter
@@ -48,10 +49,50 @@ class BusinessCatalogItemRequestJsonAdapter {
                 writer.name("track_inventory").value(value.stockQuantity != null)
                 writer.name("stock_quantity").value(value.stockQuantity)
             }
+            if (value.sendsPhoto) {
+                writer.name("image_url").value(value.imageUrl)
+                writer.name("image_file_id").value(value.imageFileId)
+            }
+            value.soldAt?.let { places ->
+                writer.name("available_at_location_ids").beginArray()
+                places.forEach { writer.value(it) }
+                writer.endArray()
+            }
+            if (value.sendsMaking) {
+                writer.name("prep_minutes").value(value.prepMinutes)
+                writer.name("modifiers")
+                writeOptions(writer, value.modifiers)
+            }
             writer.endObject()
         } finally {
             writer.serializeNulls = previous
         }
+    }
+
+    /** The choices as `modifiers` takes them; nothing in one is null. */
+    private fun writeOptions(
+        writer: JsonWriter,
+        groups: List<CatalogModifierGroupDto>,
+    ) {
+        writer.beginArray()
+        groups.forEach { group ->
+            writer.beginObject()
+            writer.name("id").value(group.id)
+            writer.name("name").value(group.name)
+            writer.name("required").value(group.required == true)
+            writer.name("max_select").value(group.maxSelect ?: 1)
+            writer.name("options").beginArray()
+            group.options.orEmpty().forEach { option ->
+                writer.beginObject()
+                writer.name("id").value(option.id)
+                writer.name("name").value(option.name)
+                writer.name("price_delta_cents").value(option.priceDeltaCents ?: 0)
+                writer.endObject()
+            }
+            writer.endArray()
+            writer.endObject()
+        }
+        writer.endArray()
     }
 
     /**
