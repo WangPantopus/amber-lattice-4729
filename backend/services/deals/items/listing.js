@@ -14,6 +14,7 @@ const places = require('../places');
 const facts = require('./facts');
 const handoff = require('./handoff');
 const offers = require('./offers');
+const questions = require('./questions');
 const { DealError, itemsOn } = require('../switches');
 
 const notFound = () => new DealError(404, 'LISTING_NOT_FOUND', 'Listing not found');
@@ -43,10 +44,10 @@ const zoneFor = async (userId) => (await homeOf(userId))?.zone || require('../..
 // ─── Saving ────────────────────────────────────────────────────────────────
 
 /** The columns for what a seller said, or {} without the switch. `row`: the listing as it is being saved; `before`: as it was. */
-async function fieldsFor(user, { item, handoff: way }, { row, before = null }) {
+async function fieldsFor(user, { item, handoff: way }, { row, before = null, via = 'listing' }) {
   if (!(await itemsOn(user))) return {};
   const out = {};
-  if (item !== undefined) out.item_facts = item === null ? null : facts.clean(item, { category: row.category, before: before?.item_facts });
+  if (item !== undefined) out.item_facts = item === null ? null : facts.clean(item, { category: row.category, before: before?.item_facts, via });
   // Moved to another category: what was confirmed about a sofa says nothing about a lamp.
   else if (before?.item_facts && before.category !== row.category && !facts.kindFits(before.item_facts.kind, row.category)) out.item_facts = null;
   if (way !== undefined) {
@@ -73,15 +74,22 @@ async function tellAffected(user, before, after) {
   }));
   return affected.length;
 }
-/** tellAffected for a route that has already saved: a failure is logged, never answered. */
-const changed = (user, before, after) => tellAffected(user, before, after).catch((err) => logger.warn('items.affected_not_told', { listingId: after?.id, error: err.message }));
+/** For a route that has already saved: offers that rest on something else, and questions the listing answers now. A failure is logged, never answered. */
+async function changed(user, before, after) {
+  try {
+    await tellAffected(user, before, after);
+    if (after?.item_facts && after.facts_version !== before.facts_version && await itemsOn(user)) await questions.settle(after);
+  } catch (err) {
+    logger.warn('items.affected_not_told', { listingId: after?.id, error: err.message });
+  }
+}
 
 /** PUT /api/listings/:id/item. `facts_version`: as it was read; another one now is refused, so two devices can't undo each other. */
-async function save(user, listingId, { kind, facts: given, handoff: way, facts_version: version }) {
+async function save(user, listingId, { kind, facts: given, handoff: way, facts_version: version }, { via = 'listing' } = {}) {
   const before = await mine(user.id, listingId);
   if (version != null && version !== before.facts_version) throw offers.changedSince(before, version);
   const item = kind === undefined && given === undefined ? undefined : { kind, facts: given };
-  const fields = await fieldsFor(user, { item, handoff: way }, { row: before, before });
+  const fields = await fieldsFor(user, { item, handoff: way }, { row: before, before, via });
   const after = await write(before, fields);
   await changed(user, before, after);
   return block(after, { userId: user.id, home: null });
@@ -96,15 +104,15 @@ async function write(before, fields) {
 
 // ─── Reading ───────────────────────────────────────────────────────────────
 
-/** What a listing says about itself, for one reader. */
-function block(listing, { userId = null, home = null } = {}) {
+/** What a listing says about itself, for one reader. `asked`: Map(key → what this reader asked and heard), only their own. */
+function block(listing, { userId = null, home = null, asked = null } = {}) {
   const kind = facts.kindOf(listing);
   const own = Boolean(userId) && listing.user_id === userId;
   const forSale = listing.status === 'active' && !listing.is_wanted && listing.listing_type !== 'wanted_request';
   return {
     facts_version: listing.facts_version ?? 1, kind, kind_label: kind ? facts.KINDS[kind].label : null, facts: facts.rows(listing), facts_note: facts.rows(listing).length ? 'Confirmed by the seller.' : null,
     // What nobody has said: the seller can add it, anyone else can ask once for everyone (section 6).
-    missing: facts.missing(listing).map((fact) => ({ key: fact.key, label: fact.label, question: fact.question })),
+    missing: facts.missing(listing).map((fact) => ({ key: fact.key, label: fact.label, question: fact.question, asked: asked?.get(fact.key)?.state || null, heard: asked?.get(fact.key)?.line || null })),
     can_ask: !own && forSale && Boolean(userId) && facts.missing(listing).length > 0,
     handoff: handoff.view(listing, { home: own ? null : home }),
     can_offer: !own && forSale && Boolean(userId),
@@ -113,7 +121,12 @@ function block(listing, { userId = null, home = null } = {}) {
 /** The block for a listing's own page, or {} without the switch: today's answer then, to the letter. */
 async function onPage(listing, user) {
   if (!(await itemsOn(user || null))) return {};
-  return { item: block(listing, { userId: user?.id || null, home: listing.handoff?.delivery && user?.id !== listing.user_id ? await homeOf(user?.id) : null }) };
+  return { item: await blockFor(listing, user?.id || null) };
+}
+async function blockFor(listing, userId) {
+  const other = Boolean(userId) && listing.user_id !== userId;
+  const [home, asked] = await Promise.all([other && listing.handoff?.delivery ? homeOf(userId) : null, other && listing.item_facts ? questions.mineFor(userId, [listing.id]) : new Map()]);
+  return block(listing, { userId, home, asked: asked.get(listing.id) });
 }
 
 // ─── A buyer's form ────────────────────────────────────────────────────────
@@ -158,4 +171,4 @@ async function viewsOf(listing, list, { reader, at = new Date(), why = null }) {
   return new Map(list.map((offer, i) => [offer.id, offers.view(listing, offer, { reader, at, money: money[i] || null, why: why?.get(offer.id) || null })]));
 }
 
-module.exports = { read, readFor, mine, homeOf, fieldsFor, write, changed, save, block, onPage, form, built, preview, viewsOf };
+module.exports = { read, readFor, mine, homeOf, fieldsFor, write, changed, save, block, blockFor, onPage, form, built, preview, viewsOf };
