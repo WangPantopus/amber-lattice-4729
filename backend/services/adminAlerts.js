@@ -730,6 +730,18 @@ ${caseLink(caseId)}`;
     label: 'moved-out-to-review', meta: { caseId } });
 }
 
+/** Someone at a home says the person confirmed as its owner of record isn't its owner (VERIFY2): the wait stopped. */
+async function notifyOwnerObjection({ caseId, home }) {
+  const to = await recipients();
+  if (!to.length || !caseId) return false;
+  const where = formatArea(home);
+  const what = 'Someone with access to a home says the person whose ID matched its owner of record doesn\'t own it. The claim stopped and waits for a person.';
+  const text = [what, '', `Case: ${caseId}`, `Area: ${where}`, '', `Read it: ${caseUrl(caseId)}`].join('\n');
+  const html = `<p>${escapeHtml(what)}</p><ul><li>Case: <code>${escapeHtml(caseId)}</code></li><li>Area: ${escapeHtml(where)}</li></ul>
+${caseLink(caseId)}`;
+  return deliver({ to, subject: `[Pantopus] Owner check stopped · ${where}`, text, html, label: 'owner-objection', meta: { caseId } });
+}
+
 /**
  * The address watch opened a case in the address review queue: a request to live at a home, or a home many people
  * are asking to live at, that a person should look at. One email per case addressReviewService.flagAddressWatch
@@ -959,6 +971,7 @@ module.exports = {
   notifyListingToReview,
   notifyRemovalVoteToReview,
   notifyMovedOutToReview,
+  notifyOwnerObjection,
   notifyAddressWatchCase,
   notifyPostcardReported,
   notifyProbationDisputeToReview,

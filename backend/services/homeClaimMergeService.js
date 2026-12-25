@@ -74,6 +74,7 @@ async function acceptClaimMerge({ homeId, claimId, userId, invitationId = null }
     || result.acceptedAsOwner !== (result.acceptedRoleBase === 'owner')
     || result.claimPhaseV2 !== (result.acceptedAsOwner ? 'verified' : 'merged_into_household')
     || result.terminalReason !== (result.acceptedAsOwner ? 'none' : 'merged_via_invite')) throw failure();
+  require('../utils/homeAccessPolicy').withoutVerifyChecks(result.occupancy);
   if (!result.replayed) {
     try {
       await require('./notificationService').notifyHomeInviteAccepted({ inviterUserId: result.inviter_id,
