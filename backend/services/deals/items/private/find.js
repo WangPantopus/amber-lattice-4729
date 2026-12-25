@@ -181,6 +181,15 @@ async function agreement(row) {
   return status === 'pending' ? null : status;
 }
 
+/**
+ * What this person agreed on privately about such a thing in a span of time: [{ cents }]. For the limits of a repeating search (learn/repeats.js),
+ * also while the switch is off: it was bought all the same. What was called off or given back isn't there.
+ */
+async function tookBetween(userId, config, from, to) {
+  const at = ({ item }) => Date.parse(item.confirmed_at || item.updated_at);
+  return (await invitesOf(userId)).filter((one) => one.status !== 'pending' && answersGoal(one.item, config) && at(one) >= from && at(one) < to).map(({ invite }) => ({ cents: Number(invite.quote_cents) || 0 }));
+}
+
 // ─── In words ──────────────────────────────────────────────────────────────
 
 const packetOf = (item) => ({ total_cents: item.total, item_cents: item.total, delivery_cents: 0, handoff: 'pickup', window: item.slot && { start: new Date(item.slot.start).toISOString(), end: new Date(item.slot.end).toISOString(), zone: item.zone }, loading: null });
@@ -239,4 +248,4 @@ async function toldByWatch(userId, ids) {
   return new Set((data || []).map((row) => row.metadata.dispatch_id));
 }
 
-module.exports = { MODES, MOST_MILES, asItem, standing, lineOf, matchesFor, agreedBefore, agreement, fitOf, picturesOf, matchView, proposalView, offerView, toldByWatch, link, ref };
+module.exports = { MODES, MOST_MILES, asItem, standing, lineOf, matchesFor, agreedBefore, agreement, tookBetween, fitOf, picturesOf, matchView, proposalView, offerView, toldByWatch, link, ref };

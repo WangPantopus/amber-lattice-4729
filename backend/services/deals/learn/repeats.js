@@ -188,7 +188,9 @@ async function usedIn(row, from, to) {
     if (error) throw new Error(`Reversed purchases read failed: ${error.message}`);
     const back = new Set((data || []).map((offer) => offer.id));
     const stands = took.filter((offer) => !back.has(offer.id));
-    return { count: stands.length, cents: stands.reduce((sum, offer) => sum + Math.round(Number(offer.amount) * 100), 0) };
+    // Something private counts as much as something public.
+    const hidden = await require('../items/private/find').tookBetween(row.user_id, config, from, to);
+    return { count: stands.length + hidden.length, cents: [...stands.map((offer) => Math.round(Number(offer.amount) * 100)), ...hidden.map((one) => one.cents)].reduce((sum, one) => sum + one, 0) };
   }
   const helper = config.role === 'helper';
   const { data, error } = await supabaseAdmin.from('Gig').select('id, category, price').eq(helper ? 'accepted_by' : 'user_id', row.user_id).in('status', ['assigned', 'in_progress', 'completed']).gte('accepted_at', iso(from)).lt('accepted_at', iso(to)).limit(200);
