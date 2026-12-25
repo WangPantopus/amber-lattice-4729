@@ -24,6 +24,7 @@ import { SellCard } from '@/components/deals/items/SellSheet';
 import { WaitingQuestions } from '@/components/deals/items/WaitingQuestions';
 import { itemOf } from '@/components/deals/items/draft';
 import ItemOffer from '@/components/deals/items/ItemOffer';
+import HaveIt from '@/components/deals/items/HaveIt';
 import MyOffer, { LookAgainCard } from '@/components/deals/items/MyOffer';
 import ItemTalkWay from '@/components/deals/items/ItemTalkWay';
 import { offersPath } from '@/components/deals/items/paths';
@@ -136,6 +137,7 @@ export default function ListingDetailPage() {
           Back to Marketplace
         </button>
 
+        {existingOffer && !isOwner ? <HaveIt listingId={listingId} offer={existingOffer} onChanged={refreshOffer} /> : null}
         {item && existingOffer ? <LookAgainCard offer={existingOffer} onPress={() => setShowOfferModal(true)} /> : null}
 
         <ListingGallery images={images} title={listing.title} />

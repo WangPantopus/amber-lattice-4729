@@ -161,8 +161,6 @@ export interface SeenOffer extends ListingOffer {
   /** An accepted one holds the item until then. */
   accepted_until?: string | null;
   facts_version?: number | null;
-  /** The buyer's own: where paying by card stands. */
-  checkout?: { state: string; can_continue: boolean };
 }
 /** Today's list of offers, each with its `view` while the switch is on. A buyer gets only their own. */
 export async function getSeenOffers(listingId: string): Promise<{ offers: SeenOffer[] }> {
