@@ -234,7 +234,7 @@ public enum AnalyticsEvent: Sendable, Equatable {
              .ctaMailboxItemLogReceived,
              .ctaAddHomeSubmit,
              .ctaComposeGigSubmit,
-             .ctaListingComposeSubmit:
+             .ctaListingComposeSubmit, .screenVacationHoldViewed:
             [:]
         }
     }
