@@ -53,6 +53,8 @@ data class AICareRowDto(
     @Json(name = "deal_id") val dealId: String? = null,
     val revision: Int? = null,
     val link: String? = null,
+    /** In Off: `you`, `review`, or how it came to its end (`ended`, `fulfilled`, `closed`). */
+    val why: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

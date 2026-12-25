@@ -22,7 +22,9 @@ import app.pantopus.android.data.api.models.reviews.CreateReviewBody
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
+import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.gigs.GigsRepository
+import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.offers.OffersRepository
 import app.pantopus.android.data.reviews.ReviewsRepository
 import app.pantopus.android.ui.components.StatusChipVariant
@@ -673,6 +675,11 @@ class MyBidsViewModel
                     is NetworkResult.Failure -> {
                         bids = previous
                         applyState()
+                        if (DealSwitches.isScopeOn && result.error.serverCode == "COUNTER_HAS_MORE") {
+                            // It asks for more than a price: the task's own page shows all of it.
+                            openBidHandler(dto)
+                            return@launch
+                        }
                         _toast.value =
                             MyBidsToast(
                                 text = result.error.message.ifEmpty { "Couldn't accept the counter." },
