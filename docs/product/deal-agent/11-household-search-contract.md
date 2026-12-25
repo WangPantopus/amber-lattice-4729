@@ -1,7 +1,7 @@
 # A search of the whole home: what the server gives, and what the apps say
 
 **For:** the web, iPhone (with iPad and the open Duo) and Android. Build from this page without asking.
-**The founder's rule:** [13-spending-rules.md](./13-spending-rules.md), section 12, approved on December 25, 2026. [13-spending-design.html](./13-spending-design.html) draws the question at home ("A search of the whole home"); the other screens are in section 9. **What came before:** [07-items-contract.md](./07-items-contract.md), section 7, and [08-private-matches-contract.md](./08-private-matches-contract.md), whose rules hold here too.
+**The founder's rule:** [13-spending-rules.md](./13-spending-rules.md), section 12, approved on December 25, 2026. [13-spending-design.html](./13-spending-design.html) draws the question at home ("A search of the whole home"); [14-private-and-home-screens.html](./14-private-and-home-screens.html) draws it and the others, 46 to 51. **What came before:** [07-items-contract.md](./07-items-contract.md), section 7, and [08-private-matches-contract.md](./08-private-matches-contract.md), whose rules hold here too.
 **Server code:** `backend/services/deals/household.js`.
 
 ## 1. In short
@@ -114,7 +114,7 @@
 - Who joined or how many, to anybody but the owner. Who chose "Keep mine separate", to anybody.
 - A limit, a distance, a card, an agreed price, an offer, a discussion, or an order that gives one of them away.
 
-## 9. Screens to draw
+## 9. The screens
 
 1. The sheet of "Find it for me" with "Just mine" and "Our home's", and the gray one.
 2. "Your household already has an active search…" (drawn), and the card for somebody who joined already.

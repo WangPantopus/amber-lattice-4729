@@ -19,6 +19,7 @@ Pantopus AI as each person's own agent for hiring, finding work, buying and sell
 | [10-learning-contract.md](./10-learning-contract.md) | Phase 6: preferences, "Repeat this" and the weekend plan, the server's fields and the apps' words |
 | [11-household-search-contract.md](./11-household-search-contract.md) | A search shared with the people one lives with: "Just mine" or "Our home's" |
 | [12-eight-screens.html](./12-eight-screens.html) | Phase 4A's screens the design describes but doesn't draw (drawings 28 to 36) |
+| [14-private-and-home-screens.html](./14-private-and-home-screens.html) | The screens of private matches and of the home's search (drawings 37 to 51) |
 
 ## How it is built
 
