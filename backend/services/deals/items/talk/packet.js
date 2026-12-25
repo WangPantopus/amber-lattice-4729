@@ -27,8 +27,11 @@ const asOffer = ({ total_cents: total, item_cents: item, delivery_cents: deliver
 const priced = (terms, totalCents) => ({ ...terms, total_cents: totalCents, item_cents: totalCents - terms.delivery_cents, reason_codes: [] });
 
 const sameTime = (a, b) => ms(a.window?.start) === ms(b.window?.start) && ms(a.window?.end) === ms(b.window?.end);
-/** The same terms have the same digest, whoever sent them and why. */
-const digest = (terms) => createHash('sha256').update(JSON.stringify([SCHEMA, terms.total_cents, terms.delivery_cents, terms.handoff, ms(terms.window?.start), ms(terms.window?.end), terms.loading ?? null])).digest('hex');
+/** The same terms about the item as it is now (`version`: facts.movedAt) have the same digest, whoever sent them and why. */
+const digest = (terms, version = 0) => createHash('sha256').update(JSON.stringify([SCHEMA, version, terms.total_cents, terms.delivery_cents, terms.handoff, ms(terms.window?.start), ms(terms.window?.end), terms.loading ?? null])).digest('hex');
+
+/** Whether an offer's terms are these. */
+const isSame = (a, b) => Boolean(a && b) && digest(a) === digest(b);
 
 /** What is different, as codes, worked out from the two offers: a reason is always true and never says more. */
 function reasonsBetween(before, after) {
@@ -66,4 +69,4 @@ function differences(before, after, { reader, now }) {
 
 const inSlot = (listing, terms) => !listing.handoff || handoff.inWindows(listing.handoff[terms.handoff], handoff.zoneOf(listing), terms.window);
 
-module.exports = { TURNS, wrap, asOffer, priced, digest, reasonsBetween, isBetterFor, differences, sameTime, inSlot };
+module.exports = { isSame, TURNS, wrap, asOffer, priced, digest, reasonsBetween, isBetterFor, differences, sameTime, inSlot };

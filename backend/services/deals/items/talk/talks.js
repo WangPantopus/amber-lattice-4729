@@ -15,6 +15,7 @@ const words = require('../../words');
 const dealStore = require('../../store');
 const { DealError, itemsOn, itemDealsOn } = require('../../switches');
 const { NEGOTIATION, OFFER_MS, accountOf } = require('../../talk/talks');
+const facts = require('../facts');
 const handoff = require('../handoff');
 const offers = require('../offers');
 const packet = require('./packet');
@@ -70,7 +71,8 @@ async function whyOf(agent, thread) {
 }
 async function pageOf(ctx) {
   const [agent, on, sends] = await Promise.all([agentOf(ctx), talkOn(ctx.user), itemsOn(ctx.user)]);
-  return view.page({ ...ctx, on, sends, agent, why: await whyOf(agent, ctx.thread) });
+  const home = ctx.role === 'buyer' && ctx.listing.handoff?.delivery ? await items().homeOf(ctx.sender) : null;
+  return view.page({ ...ctx, on, sends, home, agent, why: await whyOf(agent, ctx.thread) });
 }
 /** GET /api/listings/:id/talks/:talkId */
 const read = async (user, listingId, talkId) => pageOf(await open(user, listingId, talkId));
@@ -104,20 +106,27 @@ async function startOf(listing, buyerId, at) {
   if (data?.length) return null;
   const price = Math.round(Number(listing.price) * 100);
   const way = !listing.handoff || listing.handoff.pickup ? 'pickup' : 'delivery';
-  return { label: 'Suggest terms first', line: 'Talk about the price, the time and loading before you make an offer. Nothing is sold.', form: view.formFor(listing, { item_cents: price, handoff: way, window: null, loading: listing.handoff?.loading || null }, { role: 'buyer', at }) };
+  return { label: 'Suggest terms first', line: 'Talk about the price, the time and loading before you make an offer. Nothing is sold.', form: view.formFor(listing, { item_cents: price, handoff: way, window: null, loading: listing.handoff?.loading || null }, { role: 'buyer', at, home: listing.handoff?.delivery ? await items().homeOf(buyerId) : null }) };
 }
 
 // ─── A step ────────────────────────────────────────────────────────────────
 
-/** An offer checked against the item, with its reasons, for either side. Throws what an app shows. `home`: the buyer's, for delivery. */
+/** Whether the seller's delivery comes as far as this buyer. Asked of the buyer's own steps only: a seller never learns it from a refusal. */
+async function deliverable(listing, terms, buyerId) {
+  if (terms.handoff !== 'delivery') return;
+  offers.wayFor(listing, 'delivery', await items().homeOf(buyerId));
+}
+
+/** An offer checked against the item, with its reasons, for either side. Throws what an app shows. */
 async function checked(ctx, given) {
   if (!view.talkable(ctx.listing)) throw store.refusal(ctx.listing.status === 'active' ? 'NO_COUNTER' : 'CLOSED');
   const wanted = offers.read(given);
-  const buyerId = ctx.role === 'buyer' ? ctx.sender : ctx.counterparty;
-  const { terms } = offers.build(ctx.listing, wanted, { home: wanted.handoff === 'delivery' ? await items().homeOf(buyerId) : null });
+  const { terms } = offers.build(ctx.listing, wanted, { reader: ctx.role, home: wanted.handoff === 'delivery' && ctx.role === 'buyer' ? await items().homeOf(ctx.sender) : null });
   const next = packet.wrap(terms);
   const before = view.lastOffer(ctx.steps)?.terms || null;
-  const mine = [...ctx.steps].reverse().find((step) => step.side === ctx.role && step.intent === 'proposal')?.terms;
+  const own = [...ctx.steps].reverse().find((step) => step.side === ctx.role && step.intent === 'proposal');
+  // The item isn't what it was: the same price again is a new offer.
+  const mine = own && !(own.facts_version != null && view.moved(ctx.listing, own)) ? own.terms : null;
   if (mine && !packet.isBetterFor(store.other(ctx.role), mine, next)) throw new DealError(422, 'NO_BETTER', `That’s not better for them than your last offer. ${ctx.role === 'buyer' ? 'Offer more' : 'Ask less'}, or change the time or who loads.`);
   return { ...next, reason_codes: packet.reasonsBetween(before, next) };
 }
@@ -139,7 +148,7 @@ async function withFresh(ctx, write) {
 }
 /** Writes one step and tells whoever has to know, in that order. The one way in for a person's tap and for an instruction. */
 async function write(ctx, { terms, requestId, revision, opening = null, rule = null, at = Date.now() }) {
-  const done = await withFresh(ctx, (listing) => store.propose({ listing, sender: ctx.sender, counterparty: ctx.counterparty, revision, requestId, terms, digest: packet.digest(terms), expiresAt: runsOut(rule, at), rule, opening }));
+  const done = await withFresh(ctx, (listing) => store.propose({ listing, sender: ctx.sender, counterparty: ctx.counterparty, revision, requestId, terms, digest: packet.digest(terms, facts.movedAt(listing)), expiresAt: runsOut(rule, at), rule, opening }));
   return finished(ctx, done, { intent: 'proposal', rule });
 }
 async function say(ctx, { answer, requestId, revision, rule = null }) {
@@ -166,7 +175,7 @@ async function offerToAnswer(listing, offerId) {
   if (!offer || offer.status !== 'pending' || Date.parse(offer.expires_at) <= Date.now()) throw store.refusal(offer?.status === 'countered' ? 'COUNTER_WAITING' : 'NO_BID');
   if (!offer.terms) throw new DealError(409, 'ONLY_A_PRICE', 'This offer only names a price. Counter it, or ask them in a message.');
   const terms = packet.wrap(offer.terms);
-  return { offer, terms, opening: { offer_id: offer.id, offer_updated_at: offer.updated_at, terms, digest: packet.digest(terms) } };
+  return { offer, terms, opening: { offer_id: offer.id, offer_updated_at: offer.updated_at, terms, digest: packet.digest(terms, facts.movedAt(listing)) } };
 }
 
 /** POST /api/listings/:id/talks: a buyer's first offer, or the seller's answer to a waiting one. */
@@ -212,7 +221,11 @@ async function add(user, listingId, talkId, { request_id: requestId, revision, t
 /** POST …/agree and …/pass */
 async function settle(user, listingId, talkId, answer, { request_id: requestId, revision }) {
   const ctx = await open(user, listingId, talkId);
-  if (answer === 'agree' && !(await talkOn(user))) throw off();
+  if (answer === 'agree') {
+    if (!(await talkOn(user))) throw off();
+    const table = view.lastOffer(ctx.steps);
+    if (ctx.role === 'buyer' && ctx.thread.state === 'open' && table && !view.moved(ctx.listing, table)) await deliverable(ctx.listing, table.terms, ctx.sender);
+  }
   return withNewest(ctx, () => say(ctx, { answer, requestId, revision }));
 }
 async function withNewest(ctx, run) {
@@ -264,6 +277,7 @@ async function settledFor(user, listing, talk, now = Date.now()) {
   if (ctx.role !== 'buyer' || ctx.thread.state !== 'agreed' || ctx.thread.agreed_revision !== talk.revision || Date.parse(ctx.thread.expires_at) <= now) throw store.refusal(ctx.thread.state === 'agreed' ? 'EXPIRED' : 'OVER');
   const step = ctx.steps.find((one) => one.revision === ctx.thread.agreed_revision);
   if (view.moved(listing, step)) throw store.refusal('FACTS_CHANGED');
+  await deliverable(listing, step.terms, ctx.sender);
   return { terms: packet.asOffer(step.terms), amount: step.terms.total_cents / 100, facts_version: listing.facts_version, expires_at: new Date(Math.min(now + offers.OPEN_MS, Date.parse(step.terms.window.start))).toISOString() };
 }
 

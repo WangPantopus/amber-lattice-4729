@@ -182,10 +182,16 @@ Run on December 25, 2026 against a real local database (Postgres 17) and the loc
 | A counter-offer on it | The delivery stays $15 | $225 is $210 and $15 |
 | Three people ask the same thing at once | One question | One notice, "Three people want to know", and no name or id in anything the seller reads |
 | Page 31, both by their instructions | $330, $410, $370 and loading, $385, yes | To the dollar in the engine; live with $320 to begin with |
+| A correction, then another change that is none | Still a correction for whoever hasn't looked | Seen; before the review it was hidden |
+| A goal that settled with one seller by the buyer's own tap, and another seller's yes | Refused, without saying why | `409 NOT_NOW` |
+| Sold, then on sale again | Nothing holds it | The claim is let go |
+| An offer the permission covers, beside terms settled with someone else | It waits for the seller | Still waiting |
 | 20,000 made-up negotiations about items | Never over a limit, a fifth offer or a repeat; nothing depends on the limit but the last word | None in 20,000 |
 | Four confirmed sales, or five by four sellers | Not enough | Asking prices or "Not enough local evidence." |
 | The fifth is given back, not confirmed, or 100 days old | Left out | Left out each time |
 | The switch goes off and on while offers come in | Nothing of it is taken automatically | The permission is gone; its owner is told |
 | Every switch off | Today's Marketplace | The same fields, the new addresses `404`, and what an app sends of it is left out |
+
+Two fresh reviews read the whole of it afterwards. They found three serious faults (a later change hid a correction; the buyer's page kept proposing the full price beside settled terms; a seller could find a buyer's home by trying distances) and some thirty smaller ones, among them that a held card could be charged after a correction. They are repaired, and the ones that could go wrong for a person were played again. Two stay as they are: the seller sees on the offer that the buyer's card is held but gets no notice of it, and after going back to an older server a question about a fact would stand among the open ones, without who asked or what was answered.
 
 **Not part of it:** real Stripe, a hosted database, phone notifications, many people at once, and the apps.

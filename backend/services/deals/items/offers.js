@@ -48,14 +48,18 @@ function changedSince(listing, version) {
   return new DealError(409, 'LISTING_CHANGED', 'The listing changed. Look at it before you go on.', { facts_version: listing.facts_version, changes: facts.changesSince(listing, version).map(({ key, line }) => ({ key, line })) });
 }
 
-/** The way this item can change hands for this person, or the refusal. `home`: the buyer's, or null. */
-function wayFor(listing, way, home) {
+/**
+ * The way this item can change hands for this person, or the refusal. `home`: the buyer's, or null. `reader`: a seller who suggests delivery is
+ * never told whether it reaches the buyer: by moving the distance they could find their home. That is asked when the buyer says yes.
+ */
+function wayFor(listing, way, home, reader = 'buyer') {
   const said = listing.handoff;
   if (way === 'pickup') {
     if (said && !said.pickup) throw new DealError(409, 'NO_PICKUP', 'This one is delivery only.');
     return said?.pickup || null;
   }
   if (!said?.delivery) throw new DealError(409, 'NO_DELIVERY', 'This one is pickup only.');
+  if (reader === 'seller') return said.delivery;
   const reach = handoff.reaches(listing, home);
   if (reach === null) throw new DealError(422, 'HOME_NEEDED', 'Add your home, so I can check that they deliver to you.');
   if (!reach) throw new DealError(409, 'OUT_OF_REACH', 'Your home is farther than they deliver.');
@@ -74,18 +78,18 @@ function windowOf(listing, given, now) {
 }
 
 /** Checked against the item as it is now: { terms, amount, facts_version, expires_at }, as an offer stores them. */
-function build(listing, given, { home = null, now = Date.now() } = {}) {
+function build(listing, given, { home = null, reader = 'buyer', now = Date.now() } = {}) {
   if (given.facts_version !== listing.facts_version) throw changedSince(listing, given.facts_version);
-  const way = wayFor(listing, given.handoff, home);
+  const way = wayFor(listing, given.handoff, home, reader);
   if (isFree(listing) ? given.item_cents !== 0 : given.item_cents < 100) throw new DealError(400, isFree(listing) ? 'LISTING_FREE' : 'MONEY_INVALID', isFree(listing) ? 'This one is free. Say you’re interested, without a price.' : 'Name a price of $1 or more.', { field: 'item_cents' });
   const window = windowOf(listing, given, now);
   if (given.handoff === 'delivery' && !window) throw new DealError(400, 'TIME_INVALID', 'Choose when they should bring it.', { field: 'starts_at' });
   // What delivery costs is the seller's to say: an offer changes the price of the item.
-  const delivery = given.handoff === 'delivery' ? way.price_cents : 0;
+  const delivery = given.handoff === 'delivery' && !isFree(listing) ? way.price_cents : 0;
   const total = given.item_cents + delivery;
   const latest = Math.min(now + OPEN_MS, window ? Date.parse(window.start) : Infinity);
   const expires = given.expires_at ? Date.parse(given.expires_at) : latest;
-  if (expires < now + SHORTEST_MS && given.expires_at) throw new DealError(400, 'TIME_INVALID', 'Give them a little longer to answer.', { field: 'expires_at' });
+  if (given.expires_at && !(expires >= now + SHORTEST_MS)) throw new DealError(400, 'TIME_INVALID', 'Give them a little longer to answer.', { field: 'expires_at' });
   return {
     terms: { total_cents: total, item_cents: given.item_cents, delivery_cents: delivery, handoff: given.handoff, window, loading: given.handoff === 'pickup' ? given.loading : null },
     amount: total / 100, facts_version: listing.facts_version, expires_at: new Date(Math.min(expires, latest)).toISOString(),
@@ -150,12 +154,40 @@ function grossFor(netCents, feePct) {
   return dollars * 100;
 }
 
+/** What an offer leaves the seller for the item itself after fees: what the delivery costs the buyer is for bringing it. */
+const netFor = (terms, feePct) => stripeService.calculateFees(terms.total_cents, feePct).amountToPayee - (terms.delivery_cents || 0);
+
+/**
+ * What can be chosen in an offer: the ways it can change hands with the seller's next hours, and who loads. `home`: the buyer's own, which only
+ * they are told about: a seller isn't told whether a delivery would reach them.
+ */
+function choices(listing, { reader, at = new Date(), home = null }) {
+  const zone = handoff.zoneOf(listing);
+  const now = words.at(at, zone);
+  const said = listing.handoff;
+  const hours = (part) => handoff.slots(part, zone, { now: at.getTime(), longest: true }).slice(0, 10).map(({ start, end }) => ({
+    starts_at: new Date(start).toISOString(), ends_at: new Date(end).toISOString(), label: words.nearHours(words.at(start, zone), words.at(end, zone), now),
+  }));
+  const reach = !said?.delivery ? false : reader === 'seller' ? true : handoff.reaches(listing, home);
+  const price = said?.delivery && !isFree(listing) ? said.delivery.price_cents : 0;
+  return {
+    ways: [
+      ...(!said || said.pickup ? [{ handoff: 'pickup', label: 'Pickup', price_cents: 0, hours: said ? hours(said.pickup) : [], enabled: true, why: null }] : []),
+      ...(said?.delivery ? [{ handoff: 'delivery', label: `Delivery · ${price ? words.dollars(price) : 'Free'}`, price_cents: price, hours: hours(said.delivery), enabled: reach === true, why: reach === true ? null : reach === null ? 'Add your home, so I can check that they deliver to you.' : 'Your home is farther than they deliver.' }] : []),
+    ],
+    loading: big(listing) || said?.loading ? { choices: reader === 'seller' ? [{ value: 'buyer', label: 'They load it' }, { value: 'seller', label: 'I help load' }, { value: null, label: 'Leave it open' }]
+      : [{ value: 'buyer', label: 'I load it' }, { value: 'seller', label: 'They help load' }, { value: null, label: 'Leave it open' }], suggested: said?.loading || null } : null,
+    time_zone: zone,
+  };
+}
+
 /** "You'll need help loading" and the like, before a buyer sends. */
 function warningsFor(listing, terms) {
   const out = [];
   const two = facts.valueOf(listing, 'two_people');
   if (terms.handoff === 'pickup' && terms.loading === 'buyer' && (two === 'yes' || (two == null && big(listing)))) out.push({ kind: 'loading', title: 'You’ll need help loading.', line: 'Only send this if you can bring someone with you.' });
-  if (terms.window && listing.handoff && !handoff.inWindows(listing.handoff[terms.handoff], handoff.zoneOf(listing), terms.window)) {
+  // A way they don't offer any more has no hours to compare with.
+  if (terms.window && listing.handoff?.[terms.handoff] && !handoff.inWindows(listing.handoff[terms.handoff], handoff.zoneOf(listing), terms.window)) {
     out.push({ kind: 'hours', title: 'That’s outside the times they gave.', line: `Theirs: ${handoff.windowsText(listing.handoff[terms.handoff])}. You can still ask.` });
   }
   return out;
@@ -173,8 +205,11 @@ function review(listing, built, { at = new Date() } = {}) {
 }
 
 const OPEN = ['pending', 'countered'];
-/** One offer as one of its two people reads it. `money`: the seller's own sums; `why`: why their strategy likes it. Neither reaches the buyer. */
-function view(listing, offer, { reader, at = new Date(), money = null, why = null }) {
+/**
+ * One offer as one of its two people reads it. `money`: the seller's own sums; `why`: why their strategy likes it. Neither reaches the buyer.
+ * `payment`: for the seller of an accepted one, where the buyer's payment stands.
+ */
+function view(listing, offer, { reader, at = new Date(), money = null, why = null, payment = null }) {
   const zone = handoff.zoneOf(listing);
   const now = words.at(at, zone);
   const terms = termsOf(offer);
@@ -185,6 +220,7 @@ function view(listing, offer, { reader, at = new Date(), money = null, why = nul
   const until = offer.expires_at && words.at(offer.expires_at, zone);
   const window = localWindow(terms);
   const price = words.dollars(terms.total_cents);
+  const free = !terms.total_cents;
   const loading = { buyer: 'Buyer handles all loading', seller: 'You help load' }[terms.loading] || (terms.handoff === 'pickup' && big(listing) ? 'Who loads is left open' : null);
   return {
     title: seller ? sellerTitle(terms, now) : buyerTitle(terms, now), total_cents: terms.total_cents, terms: offer.terms || null, facts_version: offer.facts_version ?? null,
@@ -192,13 +228,21 @@ function view(listing, offer, { reader, at = new Date(), money = null, why = nul
     outdated: outdated ? { line: seller ? 'You corrected something after this offer. They have to look at it first.' : 'The seller corrected something after your offer.', changes: changes.map(({ key, line }) => ({ key, line })), facts_version: listing.facts_version } : null,
     ...(seller ? {
       lead: loading, line: !terms.handoff ? 'Nothing is said about pickup or delivery.' : window ? `${WAY[terms.handoff]} ${dayIn(window[0], now)} ${words.fromTo(window[0], window[1])}.${terms.handoff === 'pickup' ? ' No delivery needed.' : ''}` : `${WAY[terms.handoff]}, no time said.`,
-      money: money && { rows: [{ label: 'Buyer offers', value: price }, { label: 'Pantopus fee, if paid by card', value: words.dollars(money.fee_cents) }, { label: 'You receive', value: words.dollars(money.net_cents), strong: true }], net_cents: money.net_cents },
-      why, note: open && offer.status === 'pending' ? `${until ? `Decide by ${words.near(until, now)}. ` : ''}The buyer still needs to arrange payment. Wait for confirmation before handoff.` : null,
-      controls: open && offer.status === 'pending' ? [{ kind: 'offer_accept', label: `Accept ${price} offer`, style: 'filled', enabled: !outdated, why: outdated ? 'They have to look at what you corrected first.' : null }, { kind: 'offer_decline', label: 'Pass', style: 'plain', enabled: true, why: null }] : [],
+      money: money && !free && { rows: [{ label: 'Buyer offers', value: price }, { label: 'Pantopus fee, if paid by card', value: words.dollars(money.fee_cents) }, { label: 'You receive', value: words.dollars(money.net_cents), strong: true }], net_cents: money.net_cents },
+      why, payment, note: open && offer.status === 'pending' ? `${until ? `Decide by ${words.near(until, now)}. ` : ''}${free ? 'It’s held for them once you say yes.' : 'The buyer still needs to arrange payment. Wait for confirmation before handoff.'}` : null,
+      controls: open && offer.status === 'pending' ? [{ kind: 'offer_accept', label: free ? 'Give it to them' : `Accept ${price} offer`, style: 'filled', enabled: !outdated, why: outdated ? 'They have to look at what you corrected first.' : null }, { kind: 'offer_decline', label: 'Pass', style: 'plain', enabled: true, why: null }] : [],
     } : {
       controls: outdated ? [{ kind: 'offer_keep', label: 'Keep my offer', style: 'filled', enabled: true, why: null }, { kind: offer.status === 'accepted' ? 'offer_leave' : 'offer_withdraw', label: 'Take it back', style: 'destructive', enabled: true, why: null }] : [],
     }),
   };
 }
 
-module.exports = { schema, read, build, termsOf, isFree, changedSince, review, view, rowsOf, buyerTitle, sellerTitle, whenText, dayIn, localWindow, warningsFor, sellerMoney, grossFor, big, OPEN, OPEN_MS, MOST_CENTS, instant };
+// Where a payment stands, for the seller: only what they need before handing something over, by the state the buyer's own page has.
+const PAYMENT_WORDS = {
+  ready: 'Not paid yet. Wait for confirmation before handoff.', retry: 'The card didn’t go through. Wait for confirmation before handoff.', pending: 'Not paid yet. Wait for confirmation before handoff.', processing: 'The payment is going through. Wait for confirmation before handoff.',
+  authorized: 'The card is held. It’s charged when you mark it done.', paid: 'Paid.', refund_pending: 'The payment is being given back.', partially_refunded: 'Part of the payment was given back.', refunded: 'The payment was given back.', disputed: 'The payment is disputed.',
+  unavailable: 'The payment can’t be checked right now.',
+};
+const paymentView = (summary) => (PAYMENT_WORDS[summary?.state] ? { state: summary.state, confirmed: ['authorized', 'paid'].includes(summary.state), line: PAYMENT_WORDS[summary.state] } : null);
+
+module.exports = { paymentView, schema, read, build, termsOf, isFree, changedSince, review, view, rowsOf, buyerTitle, sellerTitle, whenText, dayIn, localWindow, wayFor, netFor, choices, warningsFor, sellerMoney, grossFor, big, OPEN, OPEN_MS, MOST_CENTS, instant };

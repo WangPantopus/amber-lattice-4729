@@ -39,6 +39,7 @@ const REFUSED = {
   NO_COUNTER: [409, 'NO_COUNTER', 'There’s no price to discuss here.'],
   FACTS_CHANGED: [409, 'LISTING_CHANGED', 'The listing changed. Look at it before you go on.'],
   TAKEN: [409, 'ALREADY_TAKEN', 'Already taken. This one is settled with someone else.'],
+  GOAL_TAKEN: [409, 'NOT_NOW', 'This can’t be settled right now.'],
   BOOKING_BEGUN: [409, 'SALE_BEGUN', 'You’ve agreed on this one already. It’s paid or called off as a sale.'],
   COUNTER_WAITING: [409, 'COUNTER_WAITING', 'A counter-offer is already waiting. It has to be answered first.'],
   NO_BID: [409, 'OFFER_CHANGED', 'This offer isn’t there any more.'], BID_CHANGED: [409, 'OFFER_CHANGED', 'This offer changed. Look at it again.'],

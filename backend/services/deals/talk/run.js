@@ -397,7 +397,7 @@ async function runTalks({ now = Date.now() } = {}) {
   done.ended = (await store.expire()).length;
   await items().store.settle().catch((err) => logger.warn('deals.item_talks_not_settled', { error: err.message }));
   // Before anyone is answered: what a seller allowed to be accepted (items/auto.js).
-  await require('../items/auto').runAll().catch((err) => logger.warn('deals.auto_yes_failed', { error: err.message }));
+  await require('../items/auto').runAll(now).catch((err) => logger.warn('deals.auto_yes_failed', { error: err.message }));
   await sweep(now).catch((err) => logger.warn('deals.talk_sweep_failed', { error: err.message }));
   const owners = new Map();
   /** { owner, spent } while they may be spoken for, else null. Read once a run. */

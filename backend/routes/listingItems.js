@@ -10,6 +10,7 @@ const router = require('express').Router();
 const Joi = require('joi');
 const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
+const { dealQuestionLimiter } = require('../middleware/rateLimiter');
 const { LISTING_CATEGORIES } = require('../constants/marketplace');
 const { itemsRoute } = require('../services/deals/switches');
 const facts = require('../services/deals/items/facts');
@@ -42,11 +43,12 @@ router.put('/:id/item', verifyToken, validate(Joi.object({ ...given, facts_versi
   res.json(await items.save(req.user, req.params.id, req.body));
 }));
 
+// Tried while somebody chooses a price and an hour: nothing is stored, and the limit is their own (middleware/rateLimiter.js).
 router.get('/:id/offer-form', verifyToken, itemsRoute(async (req, res) => {
   res.json(await items.form(req.user, req.params.id));
 }));
 
-router.post('/:id/offer-preview', verifyToken, validate(Joi.object({ terms: Joi.object().unknown(true).required() }), { hide: HIDE }), itemsRoute(async (req, res) => {
+router.post('/:id/offer-preview', verifyToken, dealQuestionLimiter, validate(Joi.object({ terms: Joi.object().unknown(true).required() }), { hide: HIDE }), itemsRoute(async (req, res) => {
   res.json(await items.preview(req.user, req.params.id, req.body.terms));
 }));
 
@@ -90,7 +92,7 @@ const talkRoute = (handler) => async (req, res, next) => {
 };
 router.get('/:id/talks', verifyToken, talkRoute((req) => talks.list(req.user, req.params.id)));
 router.post('/:id/talks', verifyToken, validate(Joi.object({ ...once, offer_id: Joi.string().uuid().allow(null), terms }), { hide: HIDE }), talkRoute((req) => talks.start(req.user, req.params.id, req.body)));
-router.post('/:id/talks/preview', verifyToken, validate(Joi.object({ talk_id: Joi.string().uuid().allow(null), offer_id: Joi.string().uuid().allow(null), terms }), { hide: HIDE }), talkRoute((req) => talks.preview(req.user, req.params.id, req.body)));
+router.post('/:id/talks/preview', verifyToken, dealQuestionLimiter, validate(Joi.object({ talk_id: Joi.string().uuid().allow(null), offer_id: Joi.string().uuid().allow(null), terms }), { hide: HIDE }), talkRoute((req) => talks.preview(req.user, req.params.id, req.body)));
 router.get('/:id/talks/:talkId', verifyToken, talkRoute(async (req) => ({ talk: await talks.read(req.user, req.params.id, req.params.talkId) })));
 router.post('/:id/talks/:talkId/offer', verifyToken, validate(Joi.object({ ...step, terms }), { hide: HIDE }), talkRoute((req) => talks.add(req.user, req.params.id, req.params.talkId, req.body)));
 for (const say of ['agree', 'pass']) router.post(`/:id/talks/:talkId/${say}`, verifyToken, validate(Joi.object(step)), talkRoute((req) => talks.settle(req.user, req.params.id, req.params.talkId, say, req.body)));

@@ -9,7 +9,7 @@
 const supabaseAdmin = require('../../../config/supabaseAdmin');
 const { typedWords, holdsWord } = require('../../../utils/typedWords');
 const { applyMuteAndBlockFilters } = require('../../marketplace/marketplaceService');
-const { kindFrom } = require('../../../config/itemFacts');
+const { kindMeant } = require('../../../config/itemFacts');
 const words = require('../words');
 const places = require('../places');
 const facts = require('./facts');
@@ -25,7 +25,7 @@ const OPEN = ['pending', 'countered', 'accepted'];
 
 /** Whether an item is the thing they look for, before anything about its price: the kind, or their words. */
 function isIt(listing, terms) {
-  const kind = facts.kindOf(listing) || kindFrom(listing.title, listing.category);
+  const kind = facts.kindOf(listing) || kindMeant(listing.title, listing.category);
   if (terms.kind && kind !== terms.kind) return false;
   if (!terms.kind && terms.category && listing.category !== terms.category) return false;
   const texts = [listing.title, listing.description, facts.KINDS[kind]?.label];
@@ -53,7 +53,7 @@ function waysOf(listing, home, terms, now) {
     // A seller who hasn't said when is asked by an offer: it fits only somebody without a day.
     const [slot] = said?.pickup ? handoff.slots(said.pickup, handoff.zoneOf(listing), { now, by }) : [null];
     if (said?.pickup ? slot : !said && !terms.by) out.push({ way: 'pickup', price: 0, slot: slot || null });
-    else why = said?.pickup ? 'late' : 'hours';
+    else why = said?.pickup ? 'late' : said ? 'delivery_only' : 'hours';
   }
   if (terms.handoff !== 'pickup' && said?.delivery) {
     const [slot] = handoff.slots(said.delivery, handoff.zoneOf(listing), { now, by });
@@ -77,8 +77,11 @@ function judge({ listing, miles }, home, terms, heard, now) {
   const { ways, why } = waysOf(listing, home, terms, now);
   const free = offers.isFree(listing);
   const price = free ? 0 : Math.round(Number(listing.price || 0) * 100);
-  const way = ways.map((one) => ({ ...one, total: price + one.price })).sort((a, b) => a.total - b.total || (a.slot?.end || Infinity) - (b.slot?.end || Infinity))[0] || null;
-  const full = { ...base, price, total: way ? way.total : null, way: way?.way || null, delivery: way?.price || 0, slot: way?.slot || null, said };
+  // Whichever way they asked for most: the soonest hour, or the lowest full price.
+  const [byTotal, bySlot] = [(a, b) => a.total - b.total, (a, b) => (a.slot?.end || Infinity) - (b.slot?.end || Infinity)];
+  const way = ways.map((one) => ({ ...one, total: price + (free ? 0 : one.price) })).sort((a, b) => (terms.priority === 'soonest' ? bySlot(a, b) || byTotal(a, b) : byTotal(a, b) || bySlot(a, b)))[0] || null;
+  // Without a price there is no total to show.
+  const full = { ...base, price, total: way && (price || free) ? way.total : null, way: way?.way || null, delivery: free ? 0 : way?.price || 0, slot: way?.slot || null, said };
   if (!way) return { ...full, fit: why === 'hours' ? 'ask' : 'no', why };
   if (!free && !price) return { ...full, fit: 'ask', why: 'price' };
   const unsaid = said.filter((one) => one.answer === 'unsaid');
@@ -123,7 +126,7 @@ async function offersOf(row, terms) {
 
 // ─── In words ──────────────────────────────────────────────────────────────
 
-const OUTSIDE = { pickup_only: 'is pickup only', far: 'isn’t delivered as far as you', late: 'can’t be there in time', limit: 'is over your limit' };
+const OUTSIDE = { pickup_only: 'is pickup only', delivery_only: 'is delivery only', far: 'isn’t delivered as far as you', late: 'can’t be there in time', limit: 'is over your limit' };
 /** "The $200 desk is pickup only.": why a cheaper one isn't the one, or null. */
 function cheaperLine(best, outside, terms) {
   const [first] = outside.filter((item) => OUTSIDE[item.why] && item.price > 0 && item.price < best.total).sort((a, b) => a.price - b.price);
@@ -140,27 +143,47 @@ function matchView(item, terms, now) {
   const { listing } = item;
   const zone = handoff.zoneOf(listing);
   const at = item.slot && [words.at(item.slot.start, zone), words.at(item.slot.end, zone)];
-  const packet = item.way && { total_cents: item.total, item_cents: item.price, delivery_cents: item.delivery, handoff: item.way, window: item.slot && { start: new Date(item.slot.start).toISOString(), end: new Date(item.slot.end).toISOString(), zone }, loading: null };
-  const has = (item.said || []).filter((one) => one.answer === 'yes').map(({ must, own }) => ({ key: must.key, line: `${facts.mustText(terms.kind, must)}, ${own ? 'the seller told you' : 'confirmed by the seller'}` }));
+  const packet = item.way && item.total != null && { total_cents: item.total, item_cents: item.price, delivery_cents: item.delivery, handoff: item.way, window: item.slot && { start: new Date(item.slot.start).toISOString(), end: new Date(item.slot.end).toISOString(), zone }, loading: null };
+  const has = (item.said || []).filter((one) => one.answer === 'yes').map(({ must, own }) => ({ key: must.key, text: facts.mustText(terms.kind, must), line: `${facts.mustText(terms.kind, must)}, ${own ? 'the seller told you' : 'confirmed by the seller'}` }));
   const open = (item.open || []).map((key) => facts.factOf(terms.kind, key)).filter(Boolean);
+  // Only a listing whose seller chose a kind has a list to ask from.
+  const listed = facts.kindOf(listing) === terms.kind;
   return {
     listing_id: listing.id, title: listing.title, fit: item.fit, headline: packet && item.fit !== 'ask' ? offers.buyerTitle(packet, now) : item.price ? words.dollars(item.price) : null, total_cents: item.total,
     rows: packet ? offers.rowsOf(listing, packet, { reader: 'buyer', now }).filter((row) => row.label !== 'Loading') : [], condition: facts.conditionText(listing),
     when_line: at ? `${item.way === 'delivery' ? 'Delivery' : 'Pickup'} ${offers.dayIn(at[0], now.setZone(zone))} ${words.fromTo(at[0], at[1])}` : null, place_line: `${item.miles} mi`,
-    has, missing: open.map((fact) => ({ key: fact.key, question: fact.question })), asked: Boolean(item.asked),
-    why: item.fit !== 'ask' ? null : ASK_WHY[item.why] || (item.asked ? 'Waiting for the seller to answer.' : `The listing doesn’t say: ${open.map((fact) => words.lower(fact.want.label)).join(', ')}.`),
+    has: has.map(({ key, line }) => ({ key, line })), missing: listed ? open.map((fact) => ({ key: fact.key, question: fact.question })) : [], asked: Boolean(item.asked),
+    why: item.fit !== 'ask' ? null : ASK_WHY[item.why] || (item.asked ? 'Waiting for the seller to answer.' : `The listing doesn’t say: ${open.map((fact) => words.lower(fact.type === 'yes_no' ? fact.want.label : fact.label)).join(', ')}.${listed ? '' : ' Send them a message to ask.'}`),
     terms: item.fit === 'yes' ? termsFor(item) : null, link: `pantopus://listings/${listing.id}`,
   };
 }
 
 /** The one Pantopus would look at first, as a proposal to review (03B): the seller's price, or terms they suggested. */
-function proposalView(best, found, terms, now, { said, evidenceLine }) {
+function proposalView(best, found, terms, now, { evidenceLine }) {
   const view = matchView(best, terms, now);
-  const needs = [view.has.length ? `${words.capital(words.listed(view.has.map((one, i) => (i ? words.lower(one.line.split(',')[0]) : one.line.split(',')[0]))))} confirmed by the seller.` : null, view.when_line ? `${view.when_line}.` : null].filter(Boolean);
+  const met = (best.said || []).filter((one) => one.answer === 'yes').map(({ must }) => words.lower(facts.mustText(terms.kind, must)));
+  const needs = [met.length ? `${words.capital(words.listed(met))}, confirmed by the seller.` : null, view.when_line ? `${view.when_line}.` : null].filter(Boolean);
   return {
-    listing_id: best.listing.id, title: view.headline, name: best.listing.title, needs_title: 'Matches your requirements', needs_line: needs.join(' '), rows: view.rows.filter((row) => !['Pickup', 'Delivered'].includes(row.label)),
-    why_title: 'Why this one', why: [cheaperLine(best, found.outside, terms), said, evidenceLine].filter(Boolean).join(' '), note: 'This is the seller’s own price. Nothing is sent until you send it.', button: 'Review offer', terms: view.terms, link: view.link,
+    kind: 'match', listing_id: best.listing.id, title: view.headline, name: best.listing.title, needs_title: 'Matches your requirements', needs_line: needs.join(' '), rows: view.rows.filter((row) => !['Pickup', 'Delivered'].includes(row.label)),
+    why_title: 'Why this one', why: [cheaperLine(best, found.outside, terms), evidenceLine].filter(Boolean).join(' '), note: 'This is the seller’s own price. Nothing is sent until you send it.', button: 'Review offer', terms: view.terms, talk: null, link: view.link,
+  };
+}
+/**
+ * Terms from a discussion as that proposal: what was settled, or what the seller suggested last and waits for this person (03B, "Seller proposed
+ * these terms"). It goes to the discussion, where the whole of it is read and sent. `step`: whose offer it is, `until`: how long it stands.
+ */
+function talkProposal(listing, thread, step, terms, now, { settled, until, link, evidenceLine }) {
+  const packet = step.terms;
+  const rows = offers.rowsOf(listing, { ...packet, delivery_cents: packet.delivery_cents }, { reader: 'buyer', now });
+  const met = (terms.must || []).filter((must) => facts.meets(listing, must) === 'yes').map((must) => words.lower(facts.mustText(terms.kind, must)));
+  const by = words.longWhen(words.at(until, terms.zone), now);
+  const hours = packet.window && offers.localWindow(packet);
+  return {
+    kind: settled ? 'settled' : 'suggested', listing_id: listing.id, title: offers.buyerTitle(packet, now), name: listing.title, needs_title: 'Matches your requirements',
+    needs_line: [met.length ? `${words.capital(words.listed(met))}, confirmed by the seller.` : null, hours ? `${packet.handoff === 'delivery' ? 'Delivery' : 'Pickup'} ${offers.dayIn(hours[0], now.setZone(packet.window.zone))} ${words.fromTo(hours[0], hours[1])}.` : null].filter(Boolean).join(' '),
+    rows, why_title: 'Why this one', why: [listing.price && packet.item_cents < Math.round(Number(listing.price) * 100) ? `They ask ${words.dollars(Number(listing.price) * 100)} on the listing.` : null, evidenceLine].filter(Boolean).join(' '),
+    note: `${step.side === 'seller' ? 'Seller proposed these terms.' : 'You both like these terms.'} Review by ${by}.`, button: 'Review agreement', terms: null, talk: { id: thread.id, revision: step.revision }, link,
   };
 }
 
-module.exports = { matchesFor, matchView, proposalView, judge, isIt, waysOf, offersOf, termsFor, FIELDS, ORDERS };
+module.exports = { matchesFor, matchView, proposalView, talkProposal, judge, isIt, waysOf, offersOf, termsFor, FIELDS, ORDERS };

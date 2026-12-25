@@ -44,7 +44,7 @@ All off. Read like the others (contract 02, section 1); the server asks again on
 ```
 
 - A **suggestion is not a fact.** Show it as a proposal beside its row ("Suggested: yes"), never as chosen. Only what the seller taps goes into `facts`. An answer nobody gave is left out, not sent as `no`.
-- `kinds: []`: this category has no list. Leave the section out.
+- `kinds: []`: this category has no list. Leave the section out. `kind_suggested` is true while the kind comes from the words, false once `kind` is sent.
 - The drafts `POST /api/ai/draft/listing` and `/draft/listing-vision` answer with the same object in `item` (`note` then says "From your photos…"). "Photos produce a draft": the seller reviews before posting.
 
 ### 3.2 Saving
@@ -55,7 +55,7 @@ All off. Read like the others (contract 02, section 1); the server asks again on
 { "item": { "kind": "sofa", "facts": { "removable_legs": "yes", "seats": 3, "size": { "w": 84, "d": 36, "h": 33.5 }, "pets": null } }, "handoff": { … } }
 ```
 
-`PUT …/item` has the same fields without the outer `item`: `{ kind, facts, handoff, facts_version }`. A key that isn't sent stays as it was; `null` takes a fact back. Send the `facts_version` from the screen: a newer one answers `409 LISTING_CHANGED`.
+`PUT …/item` has the same fields without the outer `item`: `{ kind, facts, handoff, facts_version }`. A key that isn't sent stays as it was; `null` takes a fact back. Send the `facts_version` from the screen: a newer one answers `409 LISTING_CHANGED`. Other refusals, all `400` with the sentence to show and mostly a `field`: `CATEGORY_INVALID`, `ITEM_KIND_UNKNOWN`, `FACT_UNKNOWN`, `FACT_INVALID`, `HANDOFF_INVALID`, `HANDOFF_EMPTY`, `FREE_DELIVERY` (something free can't have a price for delivery).
 
 ### 3.3 On a listing
 
@@ -71,11 +71,12 @@ All off. Read like the others (contract 02, section 1); the server asks again on
 
 ### 3.4 When something changes
 
-Every change of a fact, the handoff, the price or the condition raises `facts_version`. An answer that was **corrected**, a new one that is a drawback, or a worse condition puts open offers **up for review**:
+Every change of a fact, the handoff, the price or the condition raises `facts_version`, once a listing has facts, a handoff or an offer with terms. An answer that was **corrected**, a new one that is a drawback, or a worse condition puts open offers **up for review**:
 
 - The buyer gets a notice, and their offer has `view.outdated`: `{ line, changes: [{ key, line }], facts_version }`. Two buttons: "Keep my offer" (`offer_keep`) and "Take it back" (`offer_withdraw`, or `offer_leave` once it was accepted).
+- A correction stays one until the buyer has looked, whatever changes after it. `changes` names what it is now: "Now: Pickup · Sat · 10–11 AM". Show it beside what the screen had.
 - `POST /api/listings/{id}/offers/{offer}/review` with `{ facts_version, keep: true }` keeps it as it is; with `keep: false` an accepted one is left and the item is on sale again. A waiting one is taken back with today's `withdraw`.
-- Until then the seller's Accept is gray ("They have to look at what you corrected first."), and an accepted offer can't be paid (`409`).
+- Until then the seller's Accept is gray ("They have to look at what you corrected first."), and an accepted offer can't be paid (`409`, `code: "OFFER_OUTDATED"` on `POST /api/payments/intent`), nor can the seller mark it done while a card is held for it. `409 NOTHING_CHANGED`: an accepted offer can only be left after a correction.
 - A new fact that is no drawback, another price and other hours leave offers alone.
 
 ## 4. Pickup, delivery and loading
@@ -92,30 +93,33 @@ Every change of a fact, the handoff, the price or the condition raises `facts_ve
 
 ## 5. An offer
 
-`GET /api/listings/{id}/offer-form` says what can be chosen: `ways` (`pickup`, `delivery`, each with its price, `enabled`, `why` and the seller's next hours), `loading` choices, `asking_line`, and `terms` to start from. Any other hour can be chosen by hand.
+`GET /api/listings/{id}/offer-form` says what can be chosen: `ways[]` (`{ handoff, label, price_cents, hours, enabled, why }`, `hours` being the seller's next ones), `loading` (`{ choices: [{ value, label }], suggested }` or `null`), `asking_line`, `time_zone`, and `terms` to start from. Any other hour can be chosen by hand. `409` when the item takes no offers.
 
 ```json
 "terms": { "facts_version": 3, "item_cents": 21500, "handoff": "delivery", "starts_at": "2027-01-09T18:00:00.000Z", "ends_at": "2027-01-09T19:00:00.000Z", "loading": null, "expires_at": null }
 ```
 
-- `item_cents` is the item alone, $1 or more. **The delivery's price is the seller's and the server adds it.** `loading` only for a pickup. `expires_at` at most two days away and never after the hour itself.
+- `item_cents` is the item alone, $1 or more, and 0 for something free. **The delivery's price is the seller's and the server adds it.** `loading` only for a pickup. `expires_at` at most two days away and never after the hour itself.
 - **Every field is listed here, and any other is refused** (`400 TERMS_UNKNOWN`). A message stays today's `message` on the offer.
-- `POST /api/listings/{id}/offer-preview` with `{ terms }` answers the review (05A): `title` ("$365 with pickup today"), `rows`, `warnings` ("You’ll need help loading." with its line), `note` ("If accepted, you agree to pick up as shown. Payment is a separate step."), `button` ("Send $365 offer").
+- `POST /api/listings/{id}/offer-preview` with `{ terms }` answers the review (05A). It can be asked as often as somebody tries prices: it never uses up the offer. It has `title` ("$365 with pickup today"), `rows`, `warnings` ("You’ll need help loading." with its line), `note` ("If accepted, you agree to pick up as shown. Payment is a separate step."), `button` ("Send $365 offer").
 - `POST /api/listings/{id}/offers` with `{ terms, message? }` sends it: `201`. `amount` in the answer is the whole price. Without `terms` the route is today's.
-- `GET /api/listings/{id}/offers` and the inbox give each offer a `view`: `title`, `rows`, `outdated`, `controls`; for the seller also `lead`, `line`, `money` ("Buyer offers", "Pantopus fee, if paid by card", "You receive"), `note` and `why`. **`money` and `why` are the seller's own** and never leave their device.
-- **A counter-offer** is a whole price, as today: the delivery in it stays what it was. Another time or another way is a discussion (section 9).
-- **The checkout** charges `amount`; `POST /api/payments/intent` answers with `breakdown: { item_cents, delivery_cents, total_cents }` beside it.
+- `GET /api/listings/{id}/offers` and the inbox give each offer a `view`: `title`, `rows`, `outdated`, `controls`; for the seller also `lead`, `line`, `money` ("Buyer offers", "Pantopus fee, if paid by card", "You receive"), `note`, `why` and, once it is accepted, `payment` (`{ state, confirmed, line }`, or `null` for a sale without a card: "Not paid yet. Wait for confirmation before handoff.", "The card is held. It’s charged when you mark it done."). The seller's `controls` are `offer_accept` and `offer_decline`, today's `accept` and `decline`. **`money` and `why` are the seller's own** and never leave their device.
+- **A counter-offer** is a whole price, as today: the delivery in it stays what it was. It ends with the hour it is for, when that comes before two days are over. Another time or another way is a discussion (section 9).
+- **The checkout** charges `amount`; `POST /api/payments/intent` answers with `breakdown: { item_cents, delivery_cents, total_cents }` beside it for an offer with terms.
 - An accepted offer holds the item until `accepted_until`, a week. A day before, both are asked whether it is settled.
 
 | Status | `code` | `error`, shown as it is |
 |---|---|---|
-| 409 | `LISTING_CHANGED` | The listing changed. Look at it before you go on. With `facts_version` and `changes: [{ key, line }]`: show both, then the form again |
+| 409 | `LISTING_CHANGED` | The listing changed. Look at it before you go on. Usually with `facts_version` and `changes: [{ key, line }]`: show both, then the form again. Without them, read the listing again |
 | 409 | `NO_PICKUP`, `NO_DELIVERY` | This one is delivery only. · This one is pickup only. |
 | 409 | `OUT_OF_REACH` | Your home is farther than they deliver. |
 | 422 | `HOME_NEEDED` | Add your home, so I can check that they deliver to you. |
 | 409 | `OFFER_EXISTS` | You already have an active offer on this listing |
 | 409 | `LISTING_UNAVAILABLE`, `LISTING_ENDED`, `LISTING_WANTED` | As written |
-| 409 | `OFFER_OUTDATED` | You corrected something after this offer. They have to look at it first. |
+| 409 | `OFFER_OUTDATED` | You corrected something after this offer. They have to look at it first. (For the buyer: The seller corrected something about this item. Look at it first.) |
+| 409 | `OFFER_OVER`, `OFFER_EXPIRED`, `TIME_PASSED` | As written: accepted, declined or taken back already; its time is up |
+| 403, 404 | `NOT_YOURS_TO_ACCEPT`, `OFFER_NOT_FOUND`, `LISTING_NOT_FOUND` | As written |
+| 400 | `OWN_LISTING`, `TERMS_INVALID` | As written |
 | 400 | `LISTING_FREE` | This one is free. Say you’re interested, without a price. |
 | 400 | `TIME_INVALID`, `MONEY_INVALID`, `COUNTER_TOO_LOW` | As written; the form stays open |
 
@@ -123,10 +127,12 @@ Every change of a fact, the handoff, the price or the condition raises `facts_ve
 
 - **A buyer** taps a question from `missing`: `POST /api/listings/{id}/ask` with `{ keys: [ … ] }` (at most six) answers `answers: [{ key, state, line }]`, `state` being `known`, `asked`, `answered` or `unsure`. After it: "Asked. You’ll hear when the seller answers."
 - **The seller** gets one notice for each question, however many ask. `GET /api/listings/{id}/ask` answers `questions[]` (04B): `question`, `count_line` ("Two people want to know"), `note`, `choices`, and what each button does:
-  - `publish`: "Add to listing facts", **unchecked at first**. Checked, show `sees[answer]` under it and `what_they_see[answer]` as "What they’ll see"; the button is "Save fact and reply".
+  - `publish`: "Add to listing facts", **unchecked at first**. Checked, show `sees[answer]` under it and `what_they_see[answer]` as "What they’ll see"; for a number or a size both are `null` and `line` stands there instead. The button is "Save fact and reply".
   - `once`: "Answer once", "Share only with the people who asked." The button while the box is unchecked.
-  - `unsure`: a third choice. It makes no claim, whatever is checked. `skip`: its own small button.
-- `POST …/ask/{key}/answer` with `{ answer, publish, facts_version? }`; `POST …/ask/{key}/skip`. The answer's `line` says who was told. `409 NOTHING_WAITING`: somebody answered it already.
+  - `unsure`: a third choice, sent as `answer: "unsure"`. It makes no claim, whatever is checked. `skip`: its own small button.
+- `POST …/ask/{key}/answer` with `{ answer, publish, facts_version? }`, `answer` being what a fact's `value` is; `POST …/ask/{key}/skip`. The answer's `line` says who was told. `409 NOTHING_WAITING`: somebody answered it already.
+- A buyer's other answers: `409 NOT_REACHABLE` ("They can’t answer this here yet. Send them a message instead."), `429 TOO_MANY_QUESTIONS`, `409 LISTING_UNAVAILABLE`.
+- An answer that changes later is told again to whoever heard the first ("The seller corrected an answer: …"). One that was skipped is told if the seller ever says it.
 - **Never say or guess who asked**, also not in a notice or a log. The server doesn't tell.
 - A question in a person's own words stays today's questions on a listing.
 
@@ -139,14 +145,16 @@ The same four calls as in contract 02, section 8, with `role: "buyer"`: `POST /a
   "handoff": "delivery", "by": "2027-01-10T01:00:00.000Z", "radius_miles": 10, "limit_cents": 30000, "until": null, "priority": "best_value", "ask": true, "level": "assist" } }
 ```
 
-- Start from a saved search ("Let Pantopus handle it" on its row in Saved) with `saved_search_id`: its words, category, price limit and distance are filled in. Beside it always stands "Save search only": **a saved search is an alert until its owner says more.** While a goal looks for it, its alert is quiet.
+- Start from a saved search ("Let Pantopus handle it" on its row in Saved) with `saved_search_id`: its words, category, price limit and distance are filled in wherever the field is **left out**; `limit_cents: null` means no limit. Beside it always stands "Save search only": **a saved search is an alert until its owner says more.** While a goal looks for it, its alert is quiet.
+- `kind` is worked out from the words when it isn't sent, and only when they end with it ("standing desk", not "TV stand"); the summary's first row says it. A wrong one is changed in the sheet.
 - `must`: rows of the kind's list: `{ key, value }`, `{ key, min }` for a number, `{ key, max: { w, d, h } }` for a size. `priority`: `best_value`, `soonest`, `lowest_cost`. `handoff`: `delivery`, `pickup`, `either`. `condition`: the least that will do.
 - For "Negotiate for me" also `target_cents`, `last_cents`, `same_day_cents` ("More for the same day"), `can_load`, `per_day`.
 - The preview has `summary`, `allowed`, `never`, `others_see`, `ends_line`, `levels` and `problems` as in the pilot. `levels[1].line`: "I can ask about delivery and propose terms. You approve before I buy."
 
-**Its page** has, beside the pilot's fields: `proposal` (03B: `title` "$230 delivered Saturday", `needs_title`, `needs_line`, `rows` with every charge, `why_title`, `why`, `note`, `button`, and `terms` for the offer form), `matches[]`, `ask[]` (would fit, but the listing doesn't say: `why`, `missing`, `asked`), `offers[]` (their own), `talks[]`, `evidence`, and `none` when nothing fits: "Nothing fits yet." and "I’ll keep looking until Friday at 6 PM.", with "Change search" and "Stop".
+**Its page** has, beside the pilot's fields: `proposal` (03B: `kind`, `title` "$230 delivered Saturday", `needs_title`, `needs_line`, `rows` with every charge, `why_title`, `why`, `note`, `button`, `terms`, `talk`), `matches[]`, `ask[]` (would fit, but the listing doesn't say: `why`, `missing`, `asked`), `offers[]` (their own), `talks[]`, `evidence`, and `none` when nothing fits: "Nothing fits yet." and "I’ll keep looking until Friday at 6 PM.", with "Change search" and "Stop".
 
-- "Review offer" opens the offer's review with `proposal.terms`. If the seller changed something meanwhile, the review answers `409 LISTING_CHANGED`: the old button is gone, show what changed.
+- `proposal.kind`: `match`, the best that fits at the seller's own price, whose button "Review offer" opens the offer's review with `terms`; `suggested`, what a seller proposed and waits for this person ("Seller proposed these terms. Review by …"), and `settled`, what both like: their button "Review agreement" opens `link`, the discussion. Settled terms come before anything at a full price, and once an offer is accepted there is no proposal.
+- If the seller changed something meanwhile, the review of a `match` answers `409 LISTING_CHANGED`: the old button is gone, show what changed.
 - "Compare other desks" is `matches`, each with its full price. A pickup-only item isn't in either list when delivery is needed. Never offer to raise the total or the distance; "Change search" is the only way.
 - It stops looking once an offer of theirs is accepted, and ends when the sale is marked done.
 
@@ -154,8 +162,11 @@ The same four calls as in contract 02, section 8, with `role: "buyer"`: `POST /a
 
 `role: "seller"`, `subject: { "type": "listing", "id": "…" }`, terms: `min_net_cents`, `by`, `loading`, `strategy` (`fast`, `balanced`, `top`), `until`, `level`, and for "Negotiate for me" `target_cents` ("Come down to first") and `last_cents`. One for each listing: a second preview changes the first.
 
+- **Before the listing is posted** (04A stands on its form), the same preview takes `subject: { "type": "listing_draft", "title", "category", "kind", "price", "handoff", "location" }`. It answers everything but a card (`card_id: null`, `draft: true`). "Review listing" then posts it, previews the same terms with `type: "listing"`, and turns that card on with the same tap, unless that preview has a problem or says something else: then it is shown first.
+- **Every price a seller names here is for the item alone**, as the asking price is: what a delivery costs the buyer comes on top. So is the minimum after fees.
 - The preview also has `strategies: [{ id, title, line }]`, `gross_cents` (what the minimum means as a price, by the seller's real fee) and `automatic` (section 10). "Your minimum stays private." is always beside the field.
 - **The inbox** (`GET /api/listings/{id}/inbox`, link `pantopus://listings/{id}/offers`) is the one list of offers: `count_line`, `offers[]` (each with `buyer`, `message`, everything in `view`, `talk`, and `note_line`: "Under your $350 minimum after fees.", "Later than you want it gone."), `talks[]` (discussions without an offer), `recommendation` (`{ offer_id, title: "Why I’d accept", line }`), `no_pick`, `evidence`, `deal`, `empty`. Show it in the order it comes.
+- After a yes the offer stands first, with `payment`, also once it is sold. `empty` is set only when nothing at all is listed.
 - Without a goal the inbox has no recommendation: most money first.
 - Accept and Pass are today's `accept` and `decline`. After a yes everyone else is let go and told.
 - **Its page** has `recommendation`, `best` (that offer), `count_line`, `none`, `evidence`, `link` to the inbox.
@@ -171,12 +182,12 @@ Contract 05 with a seller for the poster and a buyer for the helper, and these d
 | Routes | `/api/listings/{id}/talks`, `…/preview`, `…/{t}`, `…/{t}/offer`, `/agree`, `/pass`, `/take-over`. There is no `ask` and no `answer`: questions are section 6 |
 | `terms` | Section 5's, without `expires_at` |
 | To begin | A buyer from `start` in `GET …/talks` ("Suggest terms first"); a seller by answering a waiting offer that has terms: `{ request_id, offer_id, terms }`. `409 ONLY_A_PRICE` for one that only names a price: counter it |
-| The page | `you` is `buyer` or `seller`; `steps[].offer` has `price_line`, `rows` and `changes` ("$40 less", "You load it"); `form` has `ways` and `loading` |
+| The page | `you` is `buyer` or `seller`; `steps[].offer` has `price_line`, `rows` and `changes` ("$40 less", "You load it"); `form` has `terms`, and `ways`, `loading` and `time_zone` as in section 5. `with` has no stars or badges, and there is no `question` and no `can_ask`. To a seller who suggests a delivery nobody says whether it reaches the buyer; the buyer reads it (`OUT_OF_REACH`, `HOME_NEEDED`) when they say yes |
 | `send` | For the buyer once terms are settled: `{ method, path, body, review }`. Show `review` first, then send `body` as it is |
 | Controls | `talk_agree`, `talk_edit`, `talk_send_offer` ("Send $385 offer"), `talk_accept` for the seller (today's accept, with `offer_id`), `talk_take_over`, `talk_pass` |
 | *Switch off, discussion open* | As in contract 05: `controls` has only `talk_pass`, `form` is `null`, `waiting_on` isn't `you`, and `turns.line` says why. What was settled can still be sent, while `deal_items` is on, and accepted |
-| `state: "committed"` | `status.label` is AGREED, then SOLD |
-| Codes | Also `SALE_BEGUN`, `OFFER_STANDS`, `OFFER_CHANGED`, `LISTING_CHANGED`, `UNSAID`, as written |
+| `state: "committed"` | `status.label` is AGREED, then SOLD, or ENDED when the sale didn't stand |
+| Codes | Also `NOT_NOW` ("This can’t be settled right now.": the buyer has settled on another one; to the seller it says no more), `LISTING_UNAVAILABLE`, `SALE_BEGUN`, `OFFER_STANDS`, `OFFER_CHANGED`, `LISTING_CHANGED`, `UNSAID`, as written |
 
 Always show who sent an offer ("Pantopus, for Jamie"). "For discussion. Nothing is sold until…" stands on every page while it is open.
 
@@ -184,8 +195,8 @@ Always show who sent an offer ("Pantopus, for Jamie"). "For discussion. Nothing 
 
 Behind `deal_auto_accept`. In the seller's terms: `auto: { from_cents }`. **Off, and by hand, is what the sheet starts with.** `automatic.offered: false`: leave it out.
 
-- It covers one offer, once: at least that price, a named hour in time and inside the seller's own hours, loaded as they asked. `summary` and `allowed` say it in one sentence; show that sentence before "Turn on".
-- When it happens, the seller gets a notice and a receipt on Taken care of ("Accepted Jamie’s $385 offer: Three-seat sofa", "As you set it up"), and `terms.auto` is `null` again. Another yes needs another permission, also when the sale falls through.
+- It covers one offer, once: at least that price for the item, a named hour in time and inside the seller's own hours, loaded as they asked. It comes at least five minutes after the offer, never at once. An offer of somebody who took an earlier one back, and any offer while terms are settled with someone else, waits for the seller. `summary` and `allowed` say it in one sentence; show that sentence before "Turn on".
+- When it happens, the seller gets a notice and a receipt on Taken care of ("Accepted Jamie’s $385 offer: Three-seat sofa", "As you set it up"), and `terms.auto` is `null` again. Another yes needs another permission, also when the sale falls through, and after the price, the hours or a confirmed fact changed (the seller is told: "I won’t say yes by myself").
 - The buyer reads today's "Offer accepted!" and pays by hand. Never tell the buyer the price from which a yes was allowed.
 - "I accept only what you allowed." stands where "You accept." stood while it is on.
 
@@ -193,7 +204,8 @@ Behind `deal_auto_accept`. In the seller's terms: `auto: { from_cents }`. **Off,
 
 - **Taken care of:** `deal_buy` and `deal_sell` rows, with the pilot's controls. A row you don't know is drawn as any other: title, line, controls.
 - **Needs you:** `listing_ask` ("Can the sofa legs come off?", "Two people want to know"), `deal_offers` ("Two offers: Three-seat sofa"), `offer_outdated`, `listing_talk`, `deal_items` ("Two fit: one standing desk"). Each is one item with one button; send `opens` with the new names once a build can open them: `listing_ask`, `listing_offers`, `listing_talk`, `listing`.
-- **Links:** `pantopus://listings/{id}`, `…/offers`, `…/ask/{key}`, `…/talks/{t}`, `pantopus://deals/{id}`. Notifications have them as paths (`/listings/{id}/talks/{t}`; the older `/listing/{id}` too). An older build opens the listing for all of them.
+- **Links:** `pantopus://listings/{id}`, `…/offers`, `…/ask` (several questions at once), `…/ask/{key}`, `…/talks/{t}`, `pantopus://deals/{id}`, `pantopus://deals/new?role=buyer`. Notifications have them as paths (`/listings/{id}/talks/{t}`; the older `/listing/{id}` too). Today's phone apps open the listing for all of them; today's website has none of these pages, so they have to be there before the switch.
+- **The assistant** can offer "Find it for me" (`pantopus://deals/new?role=buyer`) to a person with the switches, in an app that lists `item_deals` in `cards`.
 - **Notifications:** `listing_question` (one for a question, whoever asks), `listing_question_answered`, `listing_offer_review`, `listing_talk`, and today's for offers. No notice about a discussion names a price. None names a limit, a minimum, an address or another buyer.
 
 ## 12. Screens to draw beside 03A to 05B

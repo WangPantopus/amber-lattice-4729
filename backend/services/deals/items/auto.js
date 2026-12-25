@@ -15,6 +15,7 @@ const { isFeatureEnabledOrThrow, isFeatureEnabled } = require('../../featureFlag
 const dealStore = require('../store');
 const words = require('../words');
 const { itemDealsOn, itemDealsOnOrThrow } = require('../switches');
+const facts = require('./facts');
 const handoff = require('./handoff');
 const inbox = require('./inbox');
 
@@ -23,15 +24,30 @@ const autoOn = async (user) => await itemDealsOn(user) && isFeatureEnabled(AUTO,
 /** For a job: a switch that can't be read stops this run, and says nothing about the switch. */
 const autoOnOrThrow = async (user) => await itemDealsOnOrThrow(user) && isFeatureEnabledOrThrow(AUTO, user);
 
-/** The offers this permission covers, the best first. Pure but for the seller's own order. */
-function covered(listing, all, config) {
+// As with an answer in a discussion: a yes that came at once would tell a buyer who tries one price after another where it begins.
+const WAIT_MS = 5 * 60 * 1000;
+/**
+ * The offers this permission covers, the best first: for the item alone at least the price they named, an hour of the seller's own, in time and
+ * loaded as they asked. Not one that just came, nor one of a buyer who took an earlier offer on it back (`tried`). Pure.
+ */
+function covered(listing, all, config, { now = Date.now(), tried = new Set() } = {}) {
   const zone = handoff.zoneOf(listing);
-  return inbox.rank(all.filter((one) => one.current && one.offer.terms && one.reaches && one.inTime && one.loads && one.said.window && one.said.total_cents >= config.auto.from_cents
-    && !(one.said.loading === 'seller' && config.loading !== 'seller') && (!listing.handoff || handoff.inWindows(listing.handoff[one.said.handoff], zone, one.said.window))), config.strategy);
+  return inbox.rank(all.filter((one) => one.current && one.offer.terms && one.reaches && one.inTime && one.loads && one.said.window && one.said.item_cents >= config.auto.from_cents
+    && Date.parse(one.offer.updated_at) + WAIT_MS <= now && !tried.has(one.offer.buyer_id)
+    && !(one.said.loading === 'seller' && config.loading !== 'seller') && handoff.inWindows(listing.handoff?.[one.said.handoff], zone, one.said.window)), config.strategy);
+}
+/** The buyers who made an offer on this item and took it back. */
+async function triedOn(listingId) {
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('buyer_id').eq('listing_id', listingId).eq('status', 'withdrawn').limit(1000);
+  if (error) throw new Error(`Earlier offers read failed: ${error.message}`);
+  return new Set((data || []).map((row) => row.buyer_id));
 }
 
+/** Whether the item is what the seller read when they allowed this (deal_item_rule_is_current in the database). */
+const isCurrent = (config, listing) => facts.movedAt(listing) <= Number(config.item_key) && config.ask_cents === Math.round(Number(listing.price) * 100);
+
 /** One seller's permission: says yes to the best offer it covers, or does nothing. Answers the offer it took, or null. */
-async function consider(row) {
+async function consider(row, now = Date.now()) {
   const { config } = row;
   if (!row.enabled || !config.auto || dealStore.isOver(row) || await pauses.isPaused(row.user_id)) return null;
   const { data: owner, error } = await supabaseAdmin.from('User').select('id, role').eq('id', row.user_id).maybeSingle();
@@ -39,8 +55,11 @@ async function consider(row) {
   if (!(await autoOnOrThrow(owner))) { await withdraw(row); return null; }
   const listing = await require('./listing').read(config.listing_id);
   if (listing.status !== 'active') return null;
+  // Another price, other hours or a corrected fact: the permission was for the item as they read it.
+  if (!isCurrent(config, listing)) { await withdraw(row, { changed: listing.title }); return null; }
   const listingOfferService = require('../../marketplace/listingOfferService');
-  for (const one of covered(listing, await inbox.measured(listing, config), config)) {
+  const [all, tried] = await Promise.all([inbox.measured(listing, config), triedOn(listing.id)]);
+  for (const one of covered(listing, all, config, { now, tried })) {
     const done = await listingOfferService.acceptByRule({ offer: one.offer, rule: row, factsVersion: listing.facts_version });
     // Taken, changed or stopped in the same moment: whatever came first stands. One that isn't covered after all leaves the next one.
     if (done.error === 'OUTSIDE') continue;
@@ -59,33 +78,23 @@ async function tell(row, listing, one) {
   await standing.notify(row.user_id, { title: `I accepted ${buyerName}’s ${price} offer`, body: `${listing.title}, as you set it up. They still have to pay. Wait for confirmation before handoff.`, link: `pantopus://listings/${listing.id}/offers`, key: `deal:${row.id}:accepted:${one.offer.id}`, ruleId: row.id, kind: 'deal_accepted', expiresAt: Date.now() + dealStore.KEEP_MS });
 }
 
-/** The switch went off: the permission goes with it and has to be given anew, so that nothing that came meanwhile is taken when it is on again. */
-async function withdraw(row) {
+/** The switch went off, or the item changed: the permission goes with it and has to be given anew, so that nothing that came meanwhile is taken. */
+async function withdraw(row, { changed = null } = {}) {
   if (await dealStore.change(row, { config: { ...row.config, auto: null } })) {
-    await standing.notify(row.user_id, { title: 'I won’t say yes by myself', body: 'That isn’t available right now. I go on comparing your offers, and you accept.', link: `pantopus://deals/${row.id}`, key: `deal:${row.id}:auto-off:${row.revision}`, ruleId: row.id, kind: 'deal_auto_off', expiresAt: Date.now() + dealStore.KEEP_MS });
+    await standing.notify(row.user_id, { title: 'I won’t say yes by myself', body: changed ? `${changed} changed. Allow it again if you still want it. I go on comparing your offers, and you accept.` : 'That isn’t available right now. I go on comparing your offers, and you accept.', link: `pantopus://deals/${row.id}`, key: `deal:${row.id}:auto-off:${row.revision}`, ruleId: row.id, kind: 'deal_auto_off', expiresAt: Date.now() + dealStore.KEEP_MS });
   }
 }
 
 const withPermission = () => supabaseAdmin.from('AgentRule').select(dealStore.FIELDS).eq('kind', dealStore.KIND).eq('enabled', true).eq('config->>role', 'seller').not('config->>auto', 'is', null).gt('ends_at', new Date().toISOString());
-/** Right after an offer came in. Never holds it up: whatever fails here is tried again by the job. */
-async function onOffer(listing) {
-  try {
-    const { data, error } = await withPermission().eq('user_id', listing.user_id).eq('config->>listing_id', listing.id).maybeSingle();
-    if (error) throw new Error(error.message);
-    if (data) await consider(data);
-  } catch (err) {
-    logger.warn('deals.auto_yes_failed', { listingId: listing.id, error: err.message });
-  }
-}
 /** Every 2 minutes, with the negotiations (services/deals/talk/run.js). */
-async function runAll() {
+async function runAll(now = Date.now()) {
   const { data, error } = await withPermission().order('updated_at', { ascending: true }).limit(200);
   if (error) throw new Error(`Permissions read failed: ${error.message}`);
   let taken = 0;
   for (const row of data || []) {
-    try { if (await consider(row)) taken += 1; } catch (err) { logger.warn('deals.auto_yes_failed', { ruleId: row.id, error: err.message }); }
+    try { if (await consider(row, now)) taken += 1; } catch (err) { logger.warn('deals.auto_yes_failed', { ruleId: row.id, error: err.message }); }
   }
   return taken;
 }
 
-module.exports = { AUTO, autoOn, covered, consider, onOffer, runAll };
+module.exports = { AUTO, WAIT_MS, autoOn, covered, consider, isCurrent, runAll };

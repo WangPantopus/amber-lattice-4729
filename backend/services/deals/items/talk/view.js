@@ -59,7 +59,7 @@ const isLive = (thread, now) => ['open', 'agreed'].includes(thread.state) && Dat
 const waitingOn = (thread, steps, role) => (thread.state !== 'open' ? null : steps[steps.length - 1].side === role ? 'them' : 'you');
 const turnsLeft = (steps, role) => packet.TURNS / 2 - steps.filter((step) => step.side === role && step.intent === 'proposal').length;
 /** Whether the item isn't what it was when this offer was made (deal_item_moved in the database). */
-const moved = (listing, step) => Object.entries(listing.facts_changed || {}).some(([key, one]) => one.v > step.facts_version && (one.review || key === 'handoff'));
+const moved = (listing, step) => facts.movedAt(listing) > step.facts_version;
 // An end that has no sentence here reads the same whatever it was: an offer sent or changed by hand, a closed listing, a block.
 const ENDED = {
   expired: ({ settled }) => (settled ? 'Time ran out before it was sold.' : 'Time ran out before you settled on terms.'), taken: ({ role }) => (role === 'seller' ? 'You accepted someone else’s offer.' : 'This one went to someone else.'),
@@ -127,23 +127,17 @@ async function moneyFor(listing, terms, { role, deal }) {
   }
   const money = await offers.sellerMoney(listing.user_id, terms.total_cents);
   const least = config?.role === 'seller' ? config.min_net_cents : null;
-  const under = least != null && money.net_cents < least;
+  // The least is for the item: what the delivery brings in is for bringing it.
+  const under = least != null && money.net_cents - terms.delivery_cents < least;
   return { rows: [{ label: 'Offer', value: words.dollars(terms.total_cents) }, { label: 'Pantopus fee, if paid by card', value: words.dollars(money.fee_cents) }, { label: 'You receive', value: words.dollars(money.net_cents), strong: true }],
     line: least == null ? null : under ? `That’s under your ${words.dollars(least)} minimum.` : `Over your ${words.dollars(least)} minimum.`, tone: under ? 'warn' : 'info', warnings: [] };
 }
 
-/** What a new offer starts with, and what can be chosen in it: the seller's hours, the ways and who loads. */
-function formFor(listing, terms, { role, at }) {
-  const zone = handoff.zoneOf(listing);
-  const now = words.at(at, zone);
-  const hours = (part) => handoff.slots(part, zone, { now: at.getTime(), longest: true }).slice(0, 10).map(({ start, end }) => ({ starts_at: new Date(start).toISOString(), ends_at: new Date(end).toISOString(), label: words.nearHours(words.at(start, zone), words.at(end, zone), now) }));
-  const said = listing.handoff;
-  return {
-    terms: { facts_version: listing.facts_version, item_cents: terms.item_cents, handoff: terms.handoff, starts_at: terms.window?.start || null, ends_at: terms.window?.end || null, loading: terms.loading },
-    ways: [...(!said || said.pickup ? [{ handoff: 'pickup', label: 'Pickup', price_cents: 0, hours: said ? hours(said.pickup) : [] }] : []), ...(said?.delivery ? [{ handoff: 'delivery', label: `Delivery · ${said.delivery.price_cents ? words.dollars(said.delivery.price_cents) : 'Free'}`, price_cents: said.delivery.price_cents, hours: hours(said.delivery) }] : [])],
-    loading: offers.big(listing) || said?.loading ? [{ value: 'buyer', label: role === 'buyer' ? 'I load it' : 'They load it' }, { value: 'seller', label: role === 'buyer' ? 'They help load' : 'I help load' }, { value: null, label: 'Leave it open' }] : null, time_zone: zone,
-  };
-}
+/** What a new offer starts with, and what can be chosen in it: the same choices as on the offer form (offers.choices). `home`: the buyer's own, only for them. */
+const formFor = (listing, terms, { role, at, home = null }) => ({
+  terms: { facts_version: listing.facts_version, item_cents: terms.item_cents, handoff: terms.handoff, starts_at: terms.window?.start || null, ends_at: terms.window?.end || null, loading: terms.loading },
+  ...offers.choices(listing, { reader: role, at, home }),
+});
 
 /** The buyers' offers that say exactly what was settled: Map(thread id → offer). */
 async function sentFor(threads, steps) {
@@ -172,7 +166,7 @@ const turnOf = (thread, steps, role, { live, on }) => {
  * GET /api/listings/:id/talks/:talkId, for one of its two sides. `agent`: this person's own instruction here, or null. `on`: this person can
  * still discuss, `sends`: and still make offers with terms (the switches).
  */
-async function page({ listing, thread, steps, role, agent, why = [], on = true, sends = true, at = new Date() }) {
+async function page({ listing, thread, steps, role, agent, why = [], on = true, sends = true, home = null, at = new Date() }) {
   const zone = handoff.zoneOf(listing);
   const now = words.at(at, zone);
   const them = (await peopleOf([personOn(thread, other(role))])).get(personOn(thread, other(role))) || NOBODY;
@@ -188,7 +182,7 @@ async function page({ listing, thread, steps, role, agent, why = [], on = true, 
     turns: { yours_left: left, line: thread.state !== 'open' || !live ? null : !on ? OFF : left === 0 ? 'You’ve made both your offers. You can still say yes or pass.' : left === 1 ? 'You can make one more offer.' : 'Each side can make two offers.' },
     note: live ? `For discussion. Nothing is sold until ${role === 'buyer' ? 'you send an offer and they accept it' : `${name} sends an offer and you accept it`}.` : null,
     // From here on, the reader's own.
-    money: live ? await moneyFor(listing, table.terms, { role, deal: agent?.rule }) : null, form: live && on && thread.state === 'open' && left > 0 ? formFor(listing, lastOffer(steps).terms, { role, at }) : null,
+    money: live ? await moneyFor(listing, table.terms, { role, deal: agent?.rule }) : null, form: live && on && thread.state === 'open' && left > 0 ? formFor(listing, lastOffer(steps).terms, { role, at, home }) : null,
     send: live && sends && role === 'buyer' && agreed && !sent ? { method: 'POST', path: `/api/listings/${listing.id}/offers`, body: { talk: { id: thread.id, revision: thread.agreed_revision } }, review: { title: offers.buyerTitle(agreed.terms, now), rows: offers.rowsOf(listing, agreed.terms, { reader: 'buyer', now }), note: 'If accepted, you agree to these terms. Payment is a separate step.' } } : null,
     agent: agent ? { deal_id: agent.rule.id, on: agent.on && live && thread.state === 'open', line: !live ? null : thread.state === 'agreed' ? 'The rest is yours. Pantopus never buys or accepts.' : agent.on ? 'Pantopus is handling this one inside your instructions.' : store.manualAt(thread, role) ? 'You’re doing this one by hand.' : 'Pantopus isn’t acting here now.', why } : null,
     controls: controls(listing, thread, steps, { role, name, now, sent, agent, on, sends }), link: link(thread), time_zone: zone,

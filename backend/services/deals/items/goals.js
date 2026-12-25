@@ -10,7 +10,7 @@ const Joi = require('joi');
 const stripeService = require('../../../stripe/stripeService');
 const supabaseAdmin = require('../../../config/supabaseAdmin');
 const { LISTING_CATEGORIES, LISTING_CONDITIONS } = require('../../../constants/marketplace');
-const { KINDS, kindFrom } = require('../../../config/itemFacts');
+const { KINDS, kindMeant } = require('../../../config/itemFacts');
 const words = require('../words');
 const places = require('../places');
 const facts = require('./facts');
@@ -29,7 +29,7 @@ const buyerSchema = Joi.object({
   must: Joi.array().max(6).items(Joi.object({ key: Joi.string().max(40).required(), value: Joi.string().valid('yes', 'no'), min: Joi.number().integer(), max: Joi.object({ w: Joi.number(), d: Joi.number(), h: Joi.number() }) })).default([]),
   condition: Joi.string().valid(...LISTING_CONDITIONS).allow(null).default(null),
   handoff: Joi.string().valid('delivery', 'pickup', 'either').default('either'), by: Joi.date().iso().allow(null).default(null),
-  radius_miles: Joi.number().integer().min(1).max(50), limit_cents: MONEY.allow(null), priority: Joi.string().valid(...PRIORITIES).default('best_value'), until: Joi.date().iso().allow(null).default(null),
+  radius_miles: Joi.number().integer().min(1).max(50).allow(null), limit_cents: MONEY.allow(null), priority: Joi.string().valid(...PRIORITIES).default('best_value'), until: Joi.date().iso().allow(null).default(null),
   // Asking sellers what a listing doesn't say: only rows of the list, and never who asks (section 6).
   ask: Joi.boolean().default(true),
   // "Negotiate for me": the first offer, the last one, what the same day is worth, and whether they can load it.
@@ -59,7 +59,7 @@ const OFF_LINE = 'This isn’t available right now.';
 async function fromSavedSearch(userId, id) {
   const { data, error } = await supabaseAdmin.from('SavedSearch').select('id, query, filters, radius_miles').eq('id', id).eq('user_id', userId).maybeSingle();
   if (error) throw new Error(`Saved search read failed: ${error.message}`);
-  if (!data) throw new DealError(404, 'SEARCH_NOT_FOUND', 'This saved search isn’t here any more.');
+  if (!data) return null;
   const { category = null, max_price: most = null } = data.filters || {};
   return { query: data.query, category: LISTING_CATEGORIES.includes(category) ? category : null, radius_miles: Math.min(50, Math.max(1, Math.round(Number(data.radius_miles)))), limit_cents: most ? Math.round(Number(most) * 100) : null };
 }
@@ -74,7 +74,7 @@ function forBuyer(home, given, now, { negotiation = false, saved = null } = {}) 
   const zone = home?.zone || 'America/Los_Angeles';
   const local = words.at(now, zone);
   const query = given.query || saved?.query || null;
-  const kind = given.kind || kindFrom(query, given.category || saved?.category || null);
+  const kind = given.kind || kindMeant(query, given.category || saved?.category || null);
   const category = kind ? KINDS[kind].category : given.category || saved?.category || null;
   const by = given.by ? words.at(given.by, zone) : null;
   // The evening before it is needed, or a week from now, whichever is first.
@@ -118,7 +118,8 @@ function buyerWords(terms, now) {
   const negotiate = terms.level === 'negotiate';
   return {
     summary: [
-      { label: 'Must have', value: must.length ? words.capital(must.map((text, i) => (i ? words.lower(text) : text)).join(' · ')) : 'Nothing in particular' }, ...(terms.condition ? [{ label: 'Condition', value: `${words.capital(facts.CONDITIONS[terms.condition])} or better` }] : []),
+      // What it understood: a wrong kind would leave the right things out.
+      ...(terms.kind ? [{ label: 'Kind', value: KINDS[terms.kind].label }] : []), { label: 'Must have', value: must.length ? words.capital(must.map((text, i) => (i ? words.lower(text) : text)).join(' · ')) : 'Nothing in particular' }, ...(terms.condition ? [{ label: 'Condition', value: `${words.capital(facts.CONDITIONS[terms.condition])} or better` }] : []),
       { label: by ? `${WAYS[terms.handoff]} by` : 'How', value: by ? whenText(by, now) : WAYS[terms.handoff] }, { label: 'Search within', value: `${terms.radius_miles} ${words.plural(terms.radius_miles, 'mile')}` },
       { label: 'Max total', value: terms.limit_cents ? words.dollars(terms.limit_cents) : 'None' }, { label: 'Stop looking', value: whenText(until, now) }, { label: 'What matters most', value: PRIORITY_WORDS[terms.priority] },
       ...(negotiate ? [
@@ -171,7 +172,7 @@ function forSeller(listing, given, now, { negotiation = false, automatic = false
   const terms = {
     role: 'seller', listing_id: listing.id, level, ask_cents: ask, min_net_cents: least, by: by ? by.toUTC().toISO() : null, loading: given.loading ?? listing.handoff?.loading ?? null, strategy: given.strategy, until: until.toUTC().toISO(), zone, target_cents: target, last_cents: last, auto: given.auto,
     // What it was reviewed for: a negotiation about something else needs a new look.
-    ...(level === 'negotiate' ? { item_key: itemKey(listing) } : {}),
+    ...(level === 'negotiate' || given.auto ? { item_key: itemKey(listing) } : {}),
   };
   return { terms, problems, title: listing.title, ends: until, local, levels: sellerLevels(negotiation), automatic: { title: 'Say yes for me', line: 'Accept one offer that is good enough, once. The buyer still pays by hand.', offered: automatic, why: automatic ? null : OFF_LINE }, strategies: Object.entries(STRATEGY).map(([id, one]) => ({ id, ...one })), gross_cents: gross, ...sellerWords(listing, terms, local, { gross }) };
 }
@@ -203,6 +204,14 @@ function sellerWords(listing, terms, now, { gross = null } = {}) {
   };
 }
 
+/**
+ * A listing as the form has it, before it is posted: enough to say what an instruction would mean, never stored. Its place only picks the clock.
+ */
+function draftListing(user, { title, category, price, kind = null, handoff: way = null, location = null }) {
+  const row = { id: null, user_id: user.id, title: title || 'Your item', category, price, is_free: false, is_wanted: false, status: 'active', latitude: location?.latitude, longitude: location?.longitude, facts_version: 1, item_facts: kind ? { kind, facts: {} } : null };
+  return { ...row, handoff: way ? handoff.clean(way, { listing: row, zone: null }) : null };
+}
+
 /** The listing a seller's goal is about, only for its owner. */
 async function listingFor(userId, listingId) {
   const listing = await require('./listing').read(listingId);
@@ -213,10 +222,16 @@ async function listingFor(userId, listingId) {
 /** What instructions.js asks of either: the terms read again for the person, with every default filled in. */
 async function understood(user, { role, subject, given }, now, { negotiation }) {
   if (role === 'seller') {
+    if (subject?.type === 'listing_draft') return forSeller(draftListing(user, subject), given, now, { negotiation, feePct: await stripeService.getEffectiveFeeRate(user.id), automatic: await require('./auto').autoOn(user) });
     const [listing, feePct] = await Promise.all([listingFor(user.id, subject?.id), stripeService.getEffectiveFeeRate(user.id)]);
     return { ...forSeller(listing, given, now, { negotiation, feePct, automatic: await require('./auto').autoOn(user) }), listing };
   }
   const [home, saved] = await Promise.all([places.homeOf(user.id), given.saved_search_id ? fromSavedSearch(user.id, given.saved_search_id) : null]);
+  // Taken off Saved since: a goal that says by itself what it looks for goes on without it.
+  if (given.saved_search_id && !saved) {
+    if (!given.query && !given.kind && !given.category) throw new DealError(404, 'SEARCH_NOT_FOUND', 'This saved search isn’t here any more.');
+    given = { ...given, saved_search_id: null };
+  }
   return { ...forBuyer(home, given, now, { negotiation, saved }), home };
 }
 

@@ -10,7 +10,7 @@ SET LOCAL lock_timeout = '5s';
 -- A step may now also hold an item's terms: these keys and nothing else. No words of a person, no limit, no address.
 CREATE OR REPLACE FUNCTION public.deal_terms_ok(p_intent text, p_terms jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = public, pg_temp AS $$
- SELECT CASE
+ SELECT coalesce(CASE
   WHEN p_terms IS NULL OR jsonb_typeof(p_terms) <> 'object' THEN false
   WHEN p_intent IN ('agree', 'pass') THEN p_terms = '{}'::jsonb
   WHEN p_intent = 'proposal' AND p_terms ? 'handoff' THEN
@@ -38,7 +38,7 @@ LANGUAGE sql IMMUTABLE SET search_path = public, pg_temp AS $$
      OR a->>'answer' IS NULL OR a->>'answer' NOT IN ('included', 'excluded', 'poster', 'unsure'))
    AND NOT EXISTS (SELECT FROM jsonb_array_elements(p_terms->'extras') a WHERE a - ARRAY['key', 'quantity', 'payer', 'amount_cents'] <> '{}'::jsonb)
    AND NOT EXISTS (SELECT FROM jsonb_array_elements(p_terms->'reason_codes') a WHERE coalesce(a #>> '{}' !~ '^[A-Z_]{3,40}$', true))
- END
+ END, false)
 $$;
 
 -- Whether an item isn't what it was at this version, for people who agree on it: something corrected, or other hours, another delivery.
@@ -46,7 +46,7 @@ $$;
 CREATE FUNCTION public.deal_item_moved(l public."Listing", p_version integer) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
  SELECT EXISTS (SELECT FROM jsonb_each(coalesce(l.facts_changed, '{}'::jsonb)) c
-  WHERE (c.value->>'v')::integer > p_version AND (coalesce((c.value->>'review')::boolean, false) OR c.key = 'handoff'))
+  WHERE greatest(public.listing_review_version(c.value), CASE WHEN c.key = 'handoff' THEN (c.value->>'v')::integer END) > p_version)
 $$;
 
 -- What both functions check of an item and its two people before a step. NULL: go ahead.
@@ -164,7 +164,7 @@ END $$;
 -- instruction speaks here, for a day at most. One goal never holds two items. Anyone may pass until a sale stands on it.
 CREATE FUNCTION public.answer_item_deal(p_thread_id uuid, p_expected_revision integer, p_sender uuid, p_request_id uuid, p_answer text, p_facts_version integer, p_rule_id uuid, p_rule_revision integer) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
-DECLARE l public."Listing"; t public."DealThread"; last public."DealProposal"; done public."DealProposal"; made public."DealProposal"; buyer uuid; subject uuid; mine text; refusal text; until timestamptz; goal uuid;
+DECLARE l public."Listing"; t public."DealThread"; last public."DealProposal"; done public."DealProposal"; made public."DealProposal"; buyer uuid; subject uuid; mine text; refusal text; until timestamptz; goal uuid; failed text := 'TAKEN';
 BEGIN
  IF p_answer NOT IN ('agree', 'pass') THEN RETURN jsonb_build_object('error', 'NOT_SUPPORTED'); END IF;
  SELECT subject_id, CASE WHEN owner_side = 'opener' THEN responder_id ELSE opener_id END INTO subject, buyer FROM public."DealThread"
@@ -196,16 +196,17 @@ BEGIN
   IF last.expires_at <= clock_timestamp() OR t.expires_at <= clock_timestamp() THEN RETURN jsonb_build_object('error', 'EXPIRED', 'thread', to_jsonb(t)); END IF;
   IF jsonb_typeof(last.terms->'window') = 'null' THEN RETURN jsonb_build_object('error', 'UNSAID', 'thread', to_jsonb(t)); END IF;
   until := least(l.expires_at, clock_timestamp() + interval '24 hours', (last.terms->'window'->>'start')::timestamptz);
-  -- The buyer's instruction, if one speaks here: by this yes, or by their last step.
-  goal := CASE WHEN p_sender = buyer THEN p_rule_id ELSE last.rule_id END;
+  -- The buyer's instruction, if one spoke here at all: also when this yes is their own tap, it is the one thing that goal was for.
+  goal := coalesce(CASE WHEN p_sender = buyer THEN p_rule_id END, (SELECT p.rule_id FROM public."DealProposal" p WHERE p.thread_id = t.id AND p.side <> t.owner_side AND p.rule_id IS NOT NULL ORDER BY p.revision DESC LIMIT 1));
   PERFORM public.deal_let_go(ARRAY(SELECT id FROM public."DealClaim" WHERE state = 'held' AND expires_at <= clock_timestamp()
     AND ((subject_kind = 'listing' AND subject_id = l.id) OR (goal IS NOT NULL AND rule_id = goal))), 'expired');
   BEGIN
    INSERT INTO public."DealClaim" (kind, claimant_id, subject_kind, subject_id, thread_id, proposal_revision, operation_id, expires_at) VALUES ('item', buyer, 'listing', l.id, t.id, last.revision, p_request_id, until);
+   failed := 'GOAL_TAKEN';
    IF goal IS NOT NULL THEN
     INSERT INTO public."DealClaim" (kind, claimant_id, rule_id, subject_kind, subject_id, thread_id, proposal_revision, operation_id, expires_at) VALUES ('goal', buyer, goal, 'listing', l.id, t.id, last.revision, p_request_id, until);
    END IF;
-  EXCEPTION WHEN unique_violation THEN RETURN jsonb_build_object('error', 'TAKEN', 'thread', to_jsonb(t));
+  EXCEPTION WHEN unique_violation THEN RETURN jsonb_build_object('error', failed, 'thread', to_jsonb(t));
   END;
  END IF;
  INSERT INTO public."DealProposal" (thread_id, revision, replaces, intent, sender_id, side, origin, rule_id, rule_revision, terms, terms_digest, facts_version, request_id, expires_at)
@@ -279,8 +280,15 @@ BEGIN
   PERFORM public.deal_let_go(ARRAY(SELECT id FROM public."DealClaim" WHERE subject_kind = 'listing' AND subject_id = OLD.id AND state <> 'released'), 'deleted');
   RETURN NULL;
  END IF;
+ IF NEW.status IS NOT DISTINCT FROM OLD.status OR NOT public.deal_note_needed('listing', NEW.id, NEW.user_id) THEN RETURN NULL; END IF;
+ -- On sale again, also after a sale that didn't stand: nobody has it any more.
+ IF NEW.status = 'active' THEN
+  PERFORM public.deal_let_go(ARRAY(SELECT c.id FROM public."DealClaim" c WHERE c.kind = 'item' AND c.subject_kind = 'listing' AND c.subject_id = NEW.id AND c.state = 'firm'
+    AND NOT EXISTS (SELECT FROM public."ListingOffer" x WHERE x.id = c.offer_id AND x.status = 'accepted')), 'back_on_sale');
+  RETURN NULL;
+ END IF;
  -- On hold is a yes to an offer, which ends the others with its own words.
- IF NEW.status IS NOT DISTINCT FROM OLD.status OR NEW.status IN ('active', 'pending_pickup') OR NOT public.deal_note_needed('listing', NEW.id, NEW.user_id) THEN RETURN NULL; END IF;
+ IF NEW.status = 'pending_pickup' THEN RETURN NULL; END IF;
  FOR other IN SELECT id FROM public."DealThread" WHERE subject_kind = 'listing' AND subject_id = NEW.id AND state IN ('open', 'agreed') ORDER BY id LOOP
   PERFORM public.deal_end_thread(other.id, 'closed', CASE WHEN NEW.status = 'sold' THEN 'taken' ELSE 'subject_closed' END);
  END LOOP;
@@ -304,7 +312,7 @@ BEGIN
   IF public.deal_end_thread(row.id, 'closed', CASE WHEN row.winner = row.buyer THEN 'booked' WHEN row.winner IS NOT NULL OR row.status = 'sold' THEN 'taken' ELSE 'subject_closed' END) THEN n := n + 1; END IF;
  END LOOP;
  PERFORM public.deal_let_go(ARRAY(SELECT c.id FROM public."DealClaim" c WHERE c.state <> 'released' AND c.offer_id IS NOT NULL
-   AND NOT EXISTS (SELECT FROM public."ListingOffer" x WHERE x.id = c.offer_id AND x.status IN ('accepted', 'completed')) ORDER BY c.id LIMIT 1000 FOR UPDATE SKIP LOCKED), 'settled');
+   AND NOT EXISTS (SELECT FROM public."ListingOffer" x LEFT JOIN public."Listing" i ON i.id = x.listing_id WHERE x.id = c.offer_id AND (x.status = 'accepted' OR (x.status = 'completed' AND i.status IS DISTINCT FROM 'active'))) ORDER BY c.id LIMIT 1000 FOR UPDATE SKIP LOCKED), 'settled');
  RETURN n;
 END $$;
 

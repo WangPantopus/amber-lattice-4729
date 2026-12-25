@@ -21,7 +21,8 @@ const theirsOf = (steps, side) => [...steps].reverse().find((step) => step.side 
 
 /**
  * @param {Array} input.steps  The thread's steps, oldest first: { side: 'buyer' | 'seller', intent, terms }
- * @param {object} input.strategy  { target_cents, last_cents, loading }  `loading`: 'buyer' when they have to load it
+ * @param {object} input.strategy  { target_cents, last_cents, loading }  The prices are the item's alone, as its asking price is: what a delivery
+ *   costs comes on top. `loading`: 'buyer' when they have to load it
  * @param {(terms) => boolean} input.allows
  * @param {(terms) => object|null} input.room  The hours the seller can do for it: the same window when it suits them, another, or null
  * @param {(terms) => boolean} [input.beaten]  Whether another offer the owner has now is better by their own strategy
@@ -39,12 +40,12 @@ function forSeller({ steps, strategy, allows, room, beaten = () => false }) {
   const inTime = Boolean(offer.window && window && packet.sameTime(offer, { window }));
   const loads = !(strategy.loading === 'buyer' && offer.handoff === 'pickup' && offer.loading !== 'buyer');
   const whole = inTime && loads;
-  const good = whole && Boolean(step) && offer.total_cents >= step;
+  const good = whole && Boolean(step) && offer.item_cents >= step;
   // Good, but another they have now is better: theirs to weigh. That says no more than their first price would.
   if (good && beaten(offer)) return { do: 'owner', why: 'beaten' };
   if (good) return allows(offer) ? { do: 'agree', why: 'fits' } : { do: 'pass', why: 'limit' };
   if (left > 0 && step && window) {
-    const next = packet.priced({ ...offer, window, loading: loads ? offer.loading : 'buyer' }, Math.max(step, offer.total_cents));
+    const next = packet.priced({ ...offer, window, loading: loads ? offer.loading : 'buyer' }, Math.max(step, offer.item_cents) + offer.delivery_cents);
     const last = mine[mine.length - 1]?.terms;
     // Never less than was offered, and never the same again.
     if (packet.digest(next) !== packet.digest(offer) && (!last || packet.isBetterFor('buyer', last, next))) return { do: 'offer', terms: next, why: mine.length ? 'last_offer' : !inTime ? 'time' : 'price' };

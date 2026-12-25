@@ -20,6 +20,7 @@ const dealStore = require('../../store');
 const words = require('../../words');
 const handoff = require('../handoff');
 const find = require('../find');
+const offers = require('../offers');
 const inbox = require('../inbox');
 const packet = require('./packet');
 const engine = require('./engine');
@@ -44,14 +45,16 @@ const negotiates = (row) => row.config.level === 'negotiate';
 
 /** The owner's own limit, asked as a yes or no: nobody who asks sees the number. */
 const buyerAllows = (config) => (terms) => terms.total_cents <= (config.limit_cents ?? Math.max(config.last_cents || 0, config.target_cents || 0) + (config.same_day_cents || 0));
-const sellerAllows = (config, feePct) => (terms) => (config.min_net_cents ? stripeService.calculateFees(terms.total_cents, feePct).amountToPayee >= config.min_net_cents : terms.total_cents >= (config.last_cents ?? config.target_cents ?? Infinity));
+const sellerAllows = (config, feePct) => (terms) => (config.min_net_cents ? offers.netFor(terms, feePct) >= config.min_net_cents : terms.item_cents >= (config.last_cents ?? config.target_cents ?? Infinity));
 
 /** The window when it is one of the seller's and in time; else the seller's own nearest hour that is; or null. */
-function roomIn(listing, { by, now }) {
+/** `reaches`: whether the seller's delivery comes as far as this buyer; asked only for the buyer's own side. */
+function roomIn(listing, { by, now, reaches = true }) {
   const zone = handoff.zoneOf(listing);
   const until = by ? Date.parse(by) : Infinity;
   return (terms) => {
     const part = listing.handoff?.[terms.handoff];
+    if (terms.handoff === 'delivery' && !reaches) return null;
     const window = terms.window;
     if (window && Date.parse(window.end) <= until && Date.parse(window.start) >= now + LEAD_MS / 2 && (!listing.handoff || handoff.inWindows(part, zone, window))) return window;
     if (!part) return null;
@@ -96,7 +99,7 @@ function ownLine(role, decision, { name, offer, config }) {
   }
   return {
     no_basis: role === 'buyer' ? `${name} asks ${price}. Tell me what to aim for, or answer yourself.` : `${name} offers ${price}. Tell me what you’d come down to, or answer yourself.`, beaten: `${name}’s ${price} fits, but ${role === 'buyer' ? 'another one that fits' : 'another offer you have'} is better. Compare them.`,
-    item_changed: 'The listing changed, so I stopped here. Answer yourself.', taken: role === 'buyer' ? 'You’ve settled on another one, so I left this one to you.' : 'You’ve settled terms with someone else, so I left this one to you.', busy: `That’s all I do in a day for one instruction. Answer ${name} yourself.`,
+    item_changed: 'The listing changed, so I stopped here. Answer yourself.', taken: role === 'buyer' ? 'You’ve settled on another one, so I left this one to you.' : 'You’ve settled terms with someone else, so I left this one to you.', gone: 'Someone else is settling this one, so I stopped here.', busy: `That’s all I do in a day for one instruction. Answer ${name} yourself.`,
   }[why] || 'This one needs you.';
 }
 const RUNS = { offer: 'deal_offered', agree: 'deal_settled', pass: 'deal_passed', owner: 'deal_left' };
@@ -139,7 +142,7 @@ async function decide(rule, ctx, now) {
   const other = found.fits.find((item) => item.listing.id !== listing.id && item.total);
   const order = find.ORDERS[config.priority] || find.ORDERS.best_value;
   const beaten = (terms) => Boolean(other) && order(other, { listing, total: terms.total_cents, slot: terms.window && { end: Date.parse(terms.window.end) } }) < 0;
-  return engine.forBuyer({ steps, strategy: buyerStrategy(config), allows: buyerAllows(config), room: roomIn(listing, { by: config.by, now }), isToday: isTodayAt(listing, now), beaten });
+  return engine.forBuyer({ steps, strategy: buyerStrategy(config), allows: buyerAllows(config), room: roomIn(listing, { by: config.by, now, reaches: handoff.reaches(listing, found.home) === true }), isToday: isTodayAt(listing, now), beaten });
 }
 
 /** Does it. Answers the kind of refusal when something came first, else the negotiation as it is then. */
@@ -179,7 +182,7 @@ async function stopIfChanged(rule, listing) {
 }
 
 // Refusals that trying again won't change: the owner hears of them. The others mean that something came first, or that it is over.
-const LEAVES = { TAKEN: 'taken', FACTS_CHANGED: 'item_changed', TIME_PASSED: 'unsure', REPEAT: 'unsure', NO_TURNS: 'unsure', UNSAID: 'unsure', NO_BID: 'unsure', BID_CHANGED: 'unsure', COUNTER_WAITING: 'unsure' };
+const LEAVES = { TAKEN: 'gone', GOAL_TAKEN: 'taken', FACTS_CHANGED: 'item_changed', TIME_PASSED: 'unsure', REPEAT: 'unsure', NO_TURNS: 'unsure', UNSAID: 'unsure', NO_BID: 'unsure', BID_CHANGED: 'unsure', COUNTER_WAITING: 'unsure' };
 
 async function turn(rule, owner, thread, now, { spent = false } = {}) {
   const { role } = rule.config;
@@ -199,6 +202,8 @@ async function turn(rule, owner, thread, now, { spent = false } = {}) {
   let made = ctx;
   if (decision.do !== 'owner') {
     const done = await act(rule, ctx, decision, { now });
+    // The buyer has settled on something else for now: nothing for a seller to answer, and it may still come free.
+    if (done.refused === 'GOAL_TAKEN' && role === 'seller') return null;
     if (LEAVES[done.refused]) decision = { do: 'owner', why: LEAVES[done.refused] };
     else if (done.refused) { logger.info('deals.talk_refused', { threadId: thread.id, kind: done.refused }); return null; }
     else { if (done.ctx.reused) return null; made = done.ctx; }

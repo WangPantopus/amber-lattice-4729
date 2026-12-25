@@ -34,11 +34,13 @@ const schema = Joi.object({
 }).allow(null);
 
 /** What a seller offers, checked: { pickup, delivery, loading, zone }, or null for nothing said. */
-function clean(given, { listing, zone }) {
+function clean(given, { listing, zone, free = false }) {
   if (given === null) return null;
   const { value, error } = schema.validate(given, { abortEarly: true, stripUnknown: true });
   if (error) throw new DealError(400, 'HANDOFF_INVALID', 'Check the pickup and delivery times.', { field: error.details[0]?.path?.join('.') || null });
   if (!value.pickup && !value.delivery) throw new DealError(400, 'HANDOFF_EMPTY', 'Choose pickup, delivery or both.');
+  // The checkout never charges for something free, so a price for bringing it could only be a surprise.
+  if (free && value.delivery?.price_cents) throw new DealError(400, 'FREE_DELIVERY', 'Something free can’t have a price for delivery.', { field: 'delivery.price_cents' });
   const tidy = (list) => list.map(({ days, from, to }) => {
     if (from >= to) throw new DealError(400, 'HANDOFF_INVALID', 'A time has to end after it starts.', { field: 'windows' });
     return { days: [...days].sort((a, b) => a - b), from, to };

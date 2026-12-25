@@ -539,7 +539,7 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
 
     if (hasOutsideMedia(mediaUrls)) return res.status(400).json(OUTSIDE_MEDIA);
     // Checked before anything is claimed or written.
-    const itemFields = await dealItems.fieldsFor(req.user, { item: req.body.item, handoff: req.body.handoff }, { row: { category, latitude, longitude } });
+    const itemFields = await dealItems.fieldsFor(req.user, { item: req.body.item, handoff: req.body.handoff }, { row: { category, latitude, longitude, is_free: isFree, listing_type: listingType } });
 
     // Compute expiration from listing type
     const resolvedType = listingType || (isWanted ? 'wanted_request' : (isFree ? 'free_item' : LAYER_TYPE_DEFAULTS[layer || 'goods']));
@@ -2344,6 +2344,7 @@ router.post('/:listingId/questions/:questionId/answer', verifyToken, async (req,
       .select('asked_by')
       .eq('id', questionId)
       .eq('listing_id', listingId)
+      .is('fact_key', null)
       .maybeSingle();
     if (askedErr) {
       logger.error('Error reading listing question', { error: askedErr.message });
@@ -2439,6 +2440,7 @@ router.post('/:listingId/questions/:questionId/pin', verifyToken, async (req, re
       .select('id, is_pinned')
       .eq('id', questionId)
       .eq('listing_id', listingId)
+      .is('fact_key', null)
       .single();
 
     if (!q) return res.status(404).json({ error: 'Question not found' });

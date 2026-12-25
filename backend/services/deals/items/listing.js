@@ -51,7 +51,7 @@ async function fieldsFor(user, { item, handoff: way }, { row, before = null, via
   // Moved to another category: what was confirmed about a sofa says nothing about a lamp.
   else if (before?.item_facts && before.category !== row.category && !facts.kindFits(before.item_facts.kind, row.category)) out.item_facts = null;
   if (way !== undefined) {
-    out.handoff = handoff.clean(way, { listing: row, zone: await zoneFor(user.id) });
+    out.handoff = handoff.clean(way, { listing: row, zone: await zoneFor(user.id), free: offers.isFree(row) });
     // What browse and the older screens show stays true.
     out.delivery_available = Boolean(out.handoff?.delivery);
   }
@@ -78,7 +78,7 @@ async function tellAffected(user, before, after) {
 async function changed(user, before, after) {
   try {
     await tellAffected(user, before, after);
-    if (after?.item_facts && after.facts_version !== before.facts_version && await itemsOn(user)) await questions.settle(after);
+    if (after?.item_facts && after.facts_version !== before.facts_version && await itemsOn(user)) await questions.settle(after, before);
   } catch (err) {
     logger.warn('items.affected_not_told', { listingId: after?.id, error: err.message });
   }
@@ -131,26 +131,24 @@ async function blockFor(listing, userId) {
 
 // ─── A buyer's form ────────────────────────────────────────────────────────
 
+/** The same refusal as an offer's own, before somebody fills in a form for nothing. */
+function takesOffers(listing) {
+  const refused = require('../../marketplace/listingOfferService').offerRefusal(listing, null);
+  if (refused) throw new DealError(refused.status, refused.code, refused.message);
+}
+
 /** GET /api/listings/:id/offer-form: what can be chosen, with the seller's own hours for the next days, and where it starts. */
 async function form(user, listingId, at = new Date()) {
   const [listing, home] = [await readFor(user.id, listingId), await homeOf(user.id)];
   if (listing.user_id === user.id) throw new DealError(400, 'OWN_LISTING', 'This is your own listing.');
-  const now = words.at(at, handoff.zoneOf(listing));
-  const said = listing.handoff;
-  const hours = (part) => handoff.slots(part, handoff.zoneOf(listing), { now: at.getTime(), longest: true }).slice(0, 10).map(({ start, end }) => ({
-    starts_at: new Date(start).toISOString(), ends_at: new Date(end).toISOString(), label: words.nearHours(words.at(start, now.zoneName), words.at(end, now.zoneName), now),
-  }));
-  const reach = said?.delivery ? handoff.reaches(listing, home) : false;
+  takesOffers(listing);
   const price = Math.round(Number(listing.price || 0) * 100);
-  const ways = [
-    ...(!said || said.pickup ? [{ handoff: 'pickup', label: 'Pickup', price_cents: 0, hours: said ? hours(said.pickup) : [], enabled: true, why: null }] : []),
-    ...(said?.delivery ? [{ handoff: 'delivery', label: `Delivery · ${said.delivery.price_cents ? words.dollars(said.delivery.price_cents) : 'Free'}`, price_cents: said.delivery.price_cents, hours: hours(said.delivery), enabled: reach === true, why: reach === true ? null : reach === null ? 'Add your home, so I can check that they deliver to you.' : 'Your home is farther than they deliver.' }] : []),
-  ];
+  const { ways, loading, time_zone: zone } = offers.choices(listing, { reader: 'buyer', at, home });
   return {
     listing_id: listing.id, title: listing.title, facts_version: listing.facts_version, free: offers.isFree(listing), asking_cents: offers.isFree(listing) ? 0 : price || null, asking_line: offers.isFree(listing) ? 'Free' : price ? `They ask ${words.dollars(price)}.` : 'They haven’t named a price.',
-    ways, loading: offers.big(listing) || said?.loading ? { choices: [{ value: 'buyer', label: 'I load it' }, { value: 'seller', label: 'They help load' }, { value: null, label: 'Leave it open' }], suggested: said?.loading || null } : null,
-    expires: { most_hours: offers.OPEN_MS / handoff.HOUR_MS, line: 'An offer is open for two days at most.' }, time_zone: now.zoneName,
-    terms: { facts_version: listing.facts_version, item_cents: price, handoff: ways.find((way) => way.enabled)?.handoff || 'pickup', starts_at: null, ends_at: null, loading: said?.loading || null, expires_at: null },
+    ways, loading,
+    expires: { most_hours: offers.OPEN_MS / handoff.HOUR_MS, line: 'An offer is open for two days at most.' }, time_zone: zone,
+    terms: { facts_version: listing.facts_version, item_cents: price, handoff: ways.find((way) => way.enabled)?.handoff || 'pickup', starts_at: null, ends_at: null, loading: listing.handoff?.loading || null, expires_at: null },
   };
 }
 
@@ -162,13 +160,16 @@ async function built(user, listing, given, now = Date.now()) {
 /** POST /api/listings/:id/offer-preview */
 async function preview(user, listingId, given, at = new Date()) {
   const listing = await readFor(user.id, listingId);
+  takesOffers(listing);
   return offers.review(listing, await built(user, listing, given, at.getTime()), { at });
 }
 
 /** Offers of one listing with what each says, for one of its two people: Map(offer id → view). `why`: Map of the seller's own reasons. */
 async function viewsOf(listing, list, { reader, at = new Date(), why = null }) {
+  const inbox = require('./inbox');
+  const payments = reader === 'seller' ? await Promise.all(list.map((offer) => (['accepted', 'completed'].includes(offer.status) ? inbox.paymentOf(listing, offer) : null))) : [];
   const money = reader === 'seller' ? await Promise.all(list.map((offer) => offers.sellerMoney(listing.user_id, offers.termsOf(offer).total_cents))) : [];
-  return new Map(list.map((offer, i) => [offer.id, offers.view(listing, offer, { reader, at, money: money[i] || null, why: why?.get(offer.id) || null })]));
+  return new Map(list.map((offer, i) => [offer.id, offers.view(listing, offer, { reader, at, money: money[i] || null, why: why?.get(offer.id) || null, payment: payments[i] || null })]));
 }
 
 module.exports = { read, readFor, mine, homeOf, fieldsFor, write, changed, save, block, blockFor, onPage, form, built, preview, viewsOf };

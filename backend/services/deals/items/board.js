@@ -197,12 +197,37 @@ async function buyerPart(row, { now, at, live }) {
   const best = found?.fits[0] || null;
   const prices = found && config.kind ? await evidence.about({ kind: config.kind, condition: config.condition || best?.listing.condition || null, point: found.home, except: { sellerId: row.user_id } }, at.getTime()) : null;
   const keep = `I’ll keep looking until ${words.longWhen(until, now)}.`;
+  // Agreed on one: nothing else is proposed beside it.
+  const agreed = Boolean(found?.mine.some((offer) => ['accepted', 'completed'].includes(offer.status)));
+  if (agreed) found.fits = [];
+  // Said beside a price only when there is something to say.
+  const evidenceLine = prices && prices.basis !== 'none' ? prices.line : null;
+  const talked = found && !agreed ? await talkedAbout(row, now, evidenceLine) : null;
   return {
-    proposal: best ? find.proposalView(best, found, config, now, { evidenceLine: prices?.line || null }) : null, matches: (found?.fits || []).map((item) => find.matchView(item, config, now)), ask: (found?.ask || []).map((item) => find.matchView(item, config, now)),
-    matches_line: found?.fits.length ? `${words.numberWord(found.fits.length)} ${words.plural(found.fits.length, 'fits', 'fit')}` : null, matches_note: best ? keep : null,
-    none: found && !best ? { title: found.noHome ? 'Add your home to search near it.' : 'Nothing fits yet.', line: keep, actions: ['Change search', 'Stop'] } : null,
+    proposal: talked || (best && !agreed ? find.proposalView(best, found, config, now, { evidenceLine }) : null), matches: (found?.fits || []).map((item) => find.matchView(item, config, now)), ask: (found?.ask || []).map((item) => find.matchView(item, config, now)),
+    matches_line: found?.fits.length ? `${words.numberWord(found.fits.length)} ${words.plural(found.fits.length, 'fits', 'fit')}` : null, matches_note: best && !agreed ? keep : null,
+    none: found && !best && !agreed && !talked ? { title: found.noHome ? 'Add your home to search near it.' : 'Nothing fits yet.', line: keep, actions: ['Change search', 'Stop'] } : null,
     offers: (found?.mine || []).map((offer) => ({ id: offer.id, listing_id: offer.listing_id, title: offer.listing.title, status: offer.status, line: offers.buyerTitle(offers.termsOf(offer), now), link: `pantopus://listings/${offer.listing_id}` })), evidence: prices, link: null,
   };
+}
+/** What a discussion of this goal came to, before anything at a full price: settled terms, else what a seller suggested last and waits for this person. */
+async function talkedAbout(row, now, evidenceLine) {
+  if (row.config.level !== 'negotiate') return null;
+  const { run, store: talkStore, view: talkView } = talk();
+  const live = (await run.goalThreads(row)).filter((thread) => ['open', 'agreed'].includes(thread.state) && Date.parse(thread.expires_at) > now.toMillis());
+  if (!live.length) return null;
+  const steps = await talkStore.stepsOf(live);
+  const sent = await talkView.sentFor(live, steps);
+  const settled = live.find((thread) => thread.state === 'agreed' && !sent.has(thread.id));
+  // One that Pantopus is about to answer itself isn't put to its owner.
+  const suggested = live.filter((thread) => { const last = steps.get(thread.id).at(-1); return thread.state === 'open' && last?.side === 'seller' && Date.parse(last.expires_at) > now.toMillis() && (talkStore.manualAt(thread, 'buyer') || talkStore.lookedAt(thread, 'buyer') >= last.revision); })
+    .sort((a, b) => steps.get(a.id).at(-1).terms.total_cents - steps.get(b.id).at(-1).terms.total_cents)[0];
+  const thread = settled || (live.some((one) => one.state === 'agreed') ? null : suggested);
+  if (!thread) return null;
+  const listing = await require('./listing').read(thread.subject_id).catch(() => null);
+  if (!listing || listing.status !== 'active') return null;
+  const step = settled ? steps.get(thread.id).find((one) => one.revision === thread.agreed_revision) : steps.get(thread.id).at(-1);
+  return find.talkProposal(listing, thread, step, row.config, now, { settled: Boolean(settled), until: settled ? thread.expires_at : step.expires_at, link: talkView.link(thread), evidenceLine });
 }
 async function sellerPart(row, listing, { at, live }) {
   const board = live && listing ? await inbox.page(listing, { deal: { id: row.id, state: 'on', revision: row.revision, terms: row.config }, at }) : null;
@@ -292,7 +317,8 @@ async function told(row) {
 async function askFor(row, found, { runRecord, stillOn }) {
   if (!row.config.ask) return;
   let left = ASKS_A_RUN;
-  for (const item of found.ask.filter((one) => one.why === 'facts' && !one.asked)) {
+  // Only a listing whose seller chose this kind has these questions.
+  for (const item of found.ask.filter((one) => one.why === 'facts' && !one.asked && facts.kindOf(one.listing) === row.config.kind)) {
     if (left <= 0 || !(await stillOn(row))) return;
     try {
       if (!(await questions.reachable(item.listing, row.user_id))) continue;
