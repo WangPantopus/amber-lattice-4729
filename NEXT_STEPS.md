@@ -1472,11 +1472,11 @@ You asked whether we hold every US business and what is broken on the server sid
 
 *Finished: [see it](docs/next-steps/done.md#search-checked-everywhere-added-december-24).*
 
-You asked on December 24 that every search work as designed and be simple: an address, a person, a post, a business, a task, a plan, your mail, your home. It is on by itself, with no switch. It needs one database migration, `20261224121500_search_words`.
+You asked on December 24 that every search work as designed and be simple: an address, a person, a post, a business, a task, a plan, your mail, your home. It is on by itself, with no switch. It needs two database migrations, `20261224121500_search_words` and `20261225040000_chat_search_any_order`.
 
 - [ ] **Yours, on real phones:** type an address on the Pulse map, press Search, and see the map go there. Then type a name with an apostrophe (O'Brien, Joe's) in Mail and in Messages.
 - Not checked here: Google's and Apple's real maps on phones, and the address service with a real key on our own server (a stand-in answered with rows like the real ones).
-- Left as they are: words from inside a message are found only in the order they were written ("faucet part", not "part faucet"); people and names in Messages are found either way.
+- Left as it is: a word with an accent inside a message needs its accent typed ("café", not "cafe"). People, tasks and the other searches don't need it.
 - Tasks and the Marketplace match every word but don't forgive typing mistakes, as people and businesses do. A business inbox searches only the conversations it has loaded, and says so.
 - Two more, both in features that are off for now: on the phones the Marketplace searches when you press Search, not as you type; and the Tasks search box offers "areas", which it can't look up.
 

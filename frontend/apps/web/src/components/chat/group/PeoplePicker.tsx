@@ -29,7 +29,7 @@ export function PeopleSearch({ value, onChange, field }: { value: string; onChan
     <label className="relative mx-5 my-2 block shrink-0">
       <span className="sr-only">Search by name</span>
       <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-app-text-muted" aria-hidden />
-      <input ref={field} type="search" value={value} onChange={(event) => onChange(event.target.value.slice(0, 100))} placeholder="Search by name"
+      <input ref={field} type="search" autoCorrect="off" value={value} onChange={(event) => onChange(event.target.value.slice(0, 100))} placeholder="Search by name"
         onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }}
         className="min-h-11 w-full rounded-xl border border-app-border bg-app-surface pl-9 pr-3 text-base text-app-text placeholder:text-app-text-muted focus:border-primary-600 focus:outline-none sm:text-sm" />
     </label>
