@@ -251,9 +251,10 @@ final class TakenCareOfViewModel {
 
     private func rows(with control: AITakenCareRowDTO.Control) -> [String] {
         guard let page else { return [] }
-        return (page.comingUp + page.off).filter { row in
+        let rows = (page.comingUp + page.off).filter { row in
             row.buttons.contains { $0.kind == control.kind && $0.targetId == control.targetId && $0.label == control.label }
-        }.map(\.id)
+        }
+        return rows.map(\.id)
     }
 
     /// "Check again", on "We couldn't tell if that went through."

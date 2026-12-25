@@ -133,7 +133,7 @@ private struct PlanPagesOver: ViewModifier {
     @Environment(\.pageBeneath) private var beneath
 
     func body(content: Content) -> some View {
-        content.modifier(OwnPagesOver(from: .plan(route), beneath: beneath?.page, goBack: beneath?.goBack, onReturn: {}))
+        content.modifier(OwnPagesOver(from: .plan(route), beneath: beneath?.page, goBack: beneath?.goBack))
     }
 }
 
@@ -141,7 +141,7 @@ private struct OwnPagesOver: ViewModifier {
     let from: PageOver?
     let beneath: PageOver?
     let goBack: (() -> Void)?
-    let onReturn: () -> Void
+    var onReturn: () -> Void = {}
     @State private var pages = PagesOver()
 
     func body(content: Content) -> some View {
@@ -193,7 +193,7 @@ private struct PageOverScreen: View {
         screen
             .readableColumn()
             .toolbar(.hidden, for: .navigationBar)
-            .modifier(OwnPagesOver(from: page, beneath: beneath, goBack: onBack, onReturn: {}))
+            .modifier(OwnPagesOver(from: page, beneath: beneath, goBack: onBack))
     }
 }
 
