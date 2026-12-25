@@ -3,7 +3,7 @@
 // What a listing doesn't say (drawing 29A; contract 07, section 6). A buyer ticks what they want to know and asks once: the
 // seller gets one notice for each question, however many ask, and never learns who. Nobody here is told that others asked.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { dealItems } from '@pantopus/api';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { FILLED_BUTTON } from '@/components/takenCareOf/parts';
@@ -22,6 +22,7 @@ export default function AskCard({ listingId, item, onChanged }: { listingId: str
   const [told, setTold] = useState<Record<string, dealItems.Asked>>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
+  const title = useRef<HTMLHeadingElement>(null);
   const version = item.facts_version;
   useEffect(() => { setTicked((now) => now.filter((key) => item.missing.some((one) => one.key === key && !one.asked))); setTold({}); }, [item.missing, version]);
   if (!item.missing.length || !(item.can_ask || item.missing.some((one) => one.asked))) return null;
@@ -45,11 +46,13 @@ export default function AskCard({ listingId, item, onChanged }: { listingId: str
     } finally {
       await onChanged().catch(() => { /* what they were told stands */ });
       setWorking(false);
+      // The button had the keyboard and may be gone.
+      requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) title.current?.focus({ preventScroll: true }); });
     }
   };
   return (
     <section aria-labelledby="item-ask" className="mb-6 rounded-xl border border-app-border bg-app-surface p-6 max-sm:p-4" data-testid="item.ask">
-      <h2 id="item-ask" className="mb-3 text-lg font-semibold text-app-text">What it doesn’t say</h2>
+      <h2 id="item-ask" ref={title} tabIndex={-1} className="mb-3 text-lg font-semibold text-app-text outline-none">What it doesn’t say</h2>
       <ul className="space-y-2">
         {item.missing.map((one) => {
           const now = told[one.key];

@@ -63,7 +63,7 @@ function FindForm({ start, saved, zone, onDone, onReload }: { start: FindDraft; 
   const problems = back.read?.problems ?? [];
   const nothingYet = !draft.query.trim() && !draft.kind && !draft.category && !draft.searchId;
   /** What is missing is said once they tried to go on; what doesn't fit, at once. */
-  const said = (field: string) => { const line = problems.find((problem) => problem.field === field)?.line; return line && (tried || !['query', 'target_cents'].includes(field)) ? line : undefined; };
+  const said = (field: string) => { const line = problems.find((problem) => problem.field === field)?.line; return line && (tried || (field === 'target_cents' ? !!draft.aim.trim() : field !== 'query')) ? line : undefined; };
   const noHome = problems.some((problem) => problem.field === 'radius_miles');
   const shownFields = ['query', 'radius_miles', 'by', 'until', 'must', 'target_cents', 'last_cents', 'same_day_cents'];
   const others = problems.filter((problem) => !shownFields.includes(problem.field ?? ''));
@@ -225,6 +225,9 @@ export default function FindItem({ id = null }: { id?: string | null }) {
       if (current) setRead({ zone: first.terms.zone ?? null, start: findDraft(first.terms, !!now, first.terms.zone ?? null), saved: now ? { id: now.id, revision: now.revision } : null });
     })().catch((error) => {
       if (!current) return;
+      // It runs already: that one is what they mean.
+      const same = codeOf(error) === 'DEAL_EXISTS' ? (error as { data?: { rule_id?: string } }).data?.rule_id : null;
+      if (same) { toast.info('You already have this search.'); router.replace(dealPath(same)); return; }
       if (codeOf(error) === 'DEALS_OFF') void client.invalidateQueries({ queryKey: ['featureFlag', 'deal_agent'] });
       if (['DEAL_LIMIT', 'SEARCH_NOT_FOUND'].includes(codeOf(error) ?? '')) setRefused({ words: reasonOf(error), full: codeOf(error) === 'DEAL_LIMIT' }); else setFailed(true);
     });

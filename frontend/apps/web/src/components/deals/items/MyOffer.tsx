@@ -27,7 +27,7 @@ export function LookAgainCard({ offer, onPress }: { offer: dealItems.SeenOffer; 
   // Accepted: the listing itself is off the shelf now, and this is where the buyer goes on.
   if (!offer.view?.outdated && offer.status === 'accepted') return <div className="mb-6"><InfoCard tone="good" title={offer.view?.total_cents ? `You agreed on ${dollarsOf(offer.view.total_cents)}` : 'The seller said yes'} line="See the day, the hour and what comes next." onPress={onPress} testId="myOffer.agreed" /></div>;
   if (!offer.view?.outdated) return null;
-  return <div className="mb-6"><InfoCard tone="warn" title="Look at your offer again" line={`${offer.view.outdated.line} ${offer.view.outdated.changes.map((one) => one.line).join('. ')}.`} onPress={onPress} testId="myOffer.lookAgain" /></div>;
+  return <div className="mb-6"><InfoCard tone="warn" title="Look at your offer again" line={`${offer.status === 'accepted' ? `The seller said yes${offer.view.total_cents ? ` to ${dollarsOf(offer.view.total_cents)}` : ''}. ` : ''}${offer.view.outdated.line} ${offer.view.outdated.changes.map((one) => one.line).join('. ')}.`} onPress={onPress} testId="myOffer.lookAgain" /></div>;
 }
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -109,6 +109,7 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
           </div>
           {outdated ? (
             <>
+              {accepted ? <InfoCard tone="good" title={price ? `You agreed on ${price}` : 'The seller said yes'} testId="myOffer.agreedBefore" /> : null}
               <InfoCard tone="warn" title={outdated.line} />
               <Caption>What changed</Caption>
               <ul className="space-y-2" data-testid="myOffer.changes">{outdated.changes.map((one) => <li key={one.key} className="break-words rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[15px] font-semibold leading-5 text-app-warning">{one.line}</li>)}</ul>
@@ -125,7 +126,7 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
               {price ? <Note testId="myOffer.pay">{PAID[offer.checkout?.state ?? ''] ?? 'Payment is a separate step. You can pay by card in the Pantopus app, or agree on another way with the seller in Messages.'}</Note> : null}
             </>
           ) : null}
-          {outdated ? <Note>{accepted ? 'You can’t pay until you say so. Take it back, and the item is on sale again.' : 'Keep it, and it stays as it is. Take it back, and it’s gone; you can make a new one.'}</Note> : null}
+          {outdated ? <Note>{accepted ? 'Keep it, and you go on as agreed. Until then your card isn’t charged. Take it back, and the item is on sale again.' : 'Keep it, and it stays as it is. Take it back, and it’s gone; you can make a new one.'}</Note> : null}
           <SheetButtons>
             {problem ? <InfoCard tone="warn" title={problem} status testId="myOffer.problem" /> : null}
             {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
