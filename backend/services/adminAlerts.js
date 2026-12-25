@@ -619,6 +619,30 @@ async function notifyRefundSentBack({ payment, refundId, refundRowId, returnedAt
   return deliver({ to, subject, text, html, label: 'refund-sent-back', meta: { paymentId: payment.id, refundId } });
 }
 
+/**
+ * The bank sent back the refund of a stamp book (services/mailStamps.js). A book is bought from Pantopus itself, outside the
+ * payments that /app/admin/refunds lists, so this email is all there is of it.
+ *
+ * @param {{ refundId: string, cents: number, stamps: number, userId: string }} params  userId: who bought it
+ * @returns {Promise<boolean>} true when an email was handed to the mailer.
+ */
+async function notifyStampRefundSentBack({ refundId, cents, stamps, userId }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const amount = `$${(cents / 100).toFixed(2)}`;
+  const words = [
+    `A refund of ${amount} for a book of ${stamps} stamps was sent back by the buyer's bank. The money is in the Pantopus balance at Stripe.`,
+    'The stamps were taken back when the book was refunded, and they stay gone. So the buyer has neither the money nor the stamps, and their Stamps page says "Book refunded".',
+    `Find the refund at Stripe and see why it failed. If the buyer disputed the charge with their bank as well, answer the dispute there instead, so they are not paid twice. Otherwise repay them ${amount}: at Stripe if it lets you refund it again, or another way.`,
+  ];
+  const ids = [['Refund at Stripe', refundId], ['Buyer in Pantopus', userId]];
+  return deliver({ to, subject: `[Pantopus] A refund of ${amount} for stamps was sent back by the bank`,
+    text: [...words, ids.map(([name, id]) => `${name}: ${id}`).join('\n')].join('\n\n'),
+    html: `${words.map((one) => `<p>${escapeHtml(one)}</p>`).join('\n')}
+<ul>${ids.map(([name, id]) => `<li>${escapeHtml(name)}: <code>${escapeHtml(id)}</code></li>`).join('')}</ul>`,
+    label: 'stamp-refund-sent-back', meta: { refundId } });
+}
+
 const GUEST_CARD_REPORT_EVERY_MS = 60 * 60 * 1000;
 let guestCardReportToldAt = 0;
 /**
@@ -955,6 +979,7 @@ module.exports = {
   notifyClaimsStillWaiting,
   notifyReportToReview,
   notifyRefundSentBack,
+  notifyStampRefundSentBack,
   notifyGuestCardReported,
   notifyListingToReview,
   notifyRemovalVoteToReview,
