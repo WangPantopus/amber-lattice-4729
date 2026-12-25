@@ -59,21 +59,30 @@ class TakenCareGateViewModel
 
         /** Letting it go didn't get through: the question stays and says so. */
         val tableProblem: StateFlow<String?> = _tableProblem.asStateFlow()
-        private var lettingGo = false
+        private val _lettingGo = MutableStateFlow(false)
+
+        /** It is on its way: the question waits for what becomes of it. */
+        val lettingGo: StateFlow<Boolean> = _lettingGo.asStateFlow()
 
         fun keepTable() {
+            if (!_lettingGo.value) nextTable()
+        }
+
+        private fun nextTable() {
             _tableProblem.value = null
             tables.questionAnswered()
         }
 
         fun letTableGo(action: TableActionDto) {
             val id = action.requestId ?: return keepTable()
-            if (lettingGo) return
-            lettingGo = true
+            if (_lettingGo.value) return
+            _lettingGo.value = true
             viewModelScope.launch {
                 val moved = tables.move(id, action.kind)
-                lettingGo = false
-                if (moved.problem == null) keepTable() else _tableProblem.value = moved.problem
+                _lettingGo.value = false
+                // Over already, by the café or by its time: there is nothing left to let go.
+                val over = moved.request?.let { !it.waits && it.state != "taken" } == true
+                if (moved.problem == null || over) nextTable() else _tableProblem.value = moved.problem
             }
         }
 
@@ -129,6 +138,7 @@ internal fun EverythingPausedQuestion(gate: TakenCareGateViewModel) {
 internal fun LetTheTableGoQuestion(gate: TakenCareGateViewModel) {
     val question by gate.tableQuestion.collectAsStateWithLifecycle()
     val problem by gate.tableProblem.collectAsStateWithLifecycle()
+    val working by gate.lettingGo.collectAsStateWithLifecycle()
     val asked = question ?: return
     val go = asked.actions.firstOrNull { TableRequestsRepository.isMove(it.kind) }
     if (go == null) {
@@ -137,7 +147,7 @@ internal fun LetTheTableGoQuestion(gate: TakenCareGateViewModel) {
     }
     val keep = asked.actions.firstOrNull { it.kind == "keep" }?.label ?: "Keep it"
     CareQuestion(
-        AICareConfirmDto(asked.title, problem ?: asked.line, go.label, keep),
+        AICareConfirmDto(asked.title, problem ?: asked.line, if (working) "Saving…" else go.label, keep),
         onYes = { gate.letTableGo(go) },
         onNo = gate::keepTable,
     )

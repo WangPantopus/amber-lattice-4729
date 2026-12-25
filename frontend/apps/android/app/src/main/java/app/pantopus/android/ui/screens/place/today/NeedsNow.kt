@@ -15,6 +15,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.homes.HomeTasksRepository
+import app.pantopus.android.data.plans.PlanTellRepository
 import app.pantopus.android.data.plans.PlansRepository
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.data.tables.TableRequestsRepository
@@ -63,6 +64,8 @@ data class NeedsNowState(
     /** The item and the button that is working. */
     val busy: String? = null,
     val message: String? = null,
+    /** A page that has to follow an answer; whoever shows the list opens it once. */
+    val opens: String? = null,
     /** Needs you asked for the pickup days: Today opens its calendar once. */
     val pickupDaysAsked: Boolean = false,
     /** Items past their `hide_after` are measured against this. */
@@ -107,6 +110,7 @@ class NeedsNow
         private val week: YourWeekRepository,
         private val bookings: SchedulingRepository,
         private val tables: TableRequestsRepository,
+        private val tells: PlanTellRepository,
         private val feature: TakenCareFeature,
         auth: AuthRepository,
     ) {
@@ -156,6 +160,7 @@ class NeedsNow
                     reading?.cancel()
                     overTimer?.cancel()
                     tables.clear()
+                    tells.clear()
                     homeId = null
                     mayMove = true
                     _state.value = NeedsNowState()
@@ -410,7 +415,12 @@ class NeedsNow
             val id = action.requestId ?: return
             var problem: String? = null
             answer(item, action, words = { problem ?: NEEDS_NOT_SAVED }, readsAgain = true) {
-                problem = tables.move(id, action.kind).problem
+                val moved = tables.move(id, action.kind)
+                problem = moved.problem
+                // Another time was taken and the plan still says the old one: the table's own page offers to change it.
+                if (problem == null && moved.request?.actions.orEmpty().any { it.kind == "plan_change" }) {
+                    _state.update { it.copy(opens = "pantopus://tables/$id") }
+                }
                 if (problem == null) NetworkResult.Success(Unit) else NetworkResult.Failure(NetworkError.ClientError(CONFLICT, problem))
             }
         }
@@ -422,6 +432,8 @@ class NeedsNow
         fun askPickupDays() = _state.update { it.copy(pickupDaysAsked = true) }
 
         fun pickupDaysShown() = _state.update { it.copy(pickupDaysAsked = false) }
+
+        fun opened() = _state.update { it.copy(opens = null) }
 
         fun messageShown() = _state.update { it.copy(message = null) }
 

@@ -255,6 +255,13 @@ fun rememberNeedsYouActions(
             },
         )
     }
+    val state by needs.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state.opens) {
+        state.opens?.let {
+            needs.opened()
+            onOpenLink(it)
+        }
+    }
     var letsGo by remember { mutableStateOf<TableQuestion?>(null) }
     letsGo?.let { AskFirst(it, onClose = { letsGo = null }) }
     return remember(needs, undoMillis, onOpenLink, onPickupDays, plan) {

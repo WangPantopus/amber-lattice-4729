@@ -64,7 +64,12 @@ fun AskForTable(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
     LaunchedEffect(businessId) { viewModel.about(businessId) }
-    LaunchedEffect(viewModel) { viewModel.asked.collect(onAsked) }
+    LaunchedEffect(ui.askedId) {
+        ui.askedId?.let {
+            viewModel.askedOpened()
+            onAsked(it)
+        }
+    }
     if (ui.places.isEmpty()) return
     CareButton(
         "Ask for a table",
@@ -103,7 +108,7 @@ private fun whenUi(
             !online -> DecisionFact(PantopusIcon.WifiOff, OFFLINE)
             else -> ui.problem?.let { DecisionFact(PantopusIcon.AlertCircle, it) }
         },
-    primary = DecisionButton(if (ui.busy) "Checking…" else "Next", NEXT, busy = ui.busy, enabled = online),
+    primary = DecisionButton(if (ui.busy) "Checking…" else "Next", NEXT, busy = ui.busy || ui.waits, enabled = online),
     quiet = listOf(DecisionButton("Not now", CLOSE, enabled = !ui.busy)),
     ifNothing = "No one is asked yet.",
 )

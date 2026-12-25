@@ -1,12 +1,11 @@
 package app.pantopus.android.ui.screens.autopilot
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
@@ -268,11 +267,12 @@ private fun pageUi(
     val change = page.change
     // Nobody is in yet: there is nothing to send, and the server says so.
     val reach = page.goesTo?.let { DecisionFact(if (send == null) PantopusIcon.Users else PantopusIcon.MessageCircle, it.line, it.names) }
+    // Not once they have written something: leaving would look like losing their words.
+    val mayChange = change?.takeIf { !ui.writes || ui.words.isNullOrBlank() }
     val others =
         listOfNotNull(
             DecisionButton("Edit the message", EDIT, enabled = !ui.sending).takeIf { send != null && !ui.writes && ui.unsure == null },
-            // Not while they are writing: leaving would look like losing their words.
-            change?.takeIf { !ui.writes }?.let { DecisionButton(it.label, CHANGE, enabled = !ui.sending) },
+            mayChange?.let { DecisionButton(it.label, CHANGE, enabled = !ui.sending) },
         )
     return DecisionUi(
         PantopusIcon.Users,
@@ -285,7 +285,7 @@ private fun pageUi(
                 reach,
                 page.notReached?.let { DecisionFact(PantopusIcon.UserX, it.line) },
                 page.betterTime?.let { better ->
-                    DecisionFact(PantopusIcon.Sun, better.line, change?.takeIf { !ui.writes }?.let { "“${it.label}” fills it in." })
+                    DecisionFact(PantopusIcon.Sun, better.line, mayChange?.let { "“${it.label}” fills it in." })
                 },
             ),
         warning =

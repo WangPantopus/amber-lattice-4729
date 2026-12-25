@@ -44,6 +44,7 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 private const val HOLD = "table_hold"
@@ -56,11 +57,17 @@ private const val BACK = "back"
 
 private val CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 private val DAY_AND_CLOCK = DateTimeFormatter.ofPattern("EEEE 'at' h:mm a", Locale.US)
+private val DATE_AND_CLOCK = DateTimeFormatter.ofPattern("EEEE, MMMM d 'at' h:mm a", Locale.US)
+private const val WEEK_DAYS = 6L
 
 private fun Instant.words(
     zone: ZoneId,
     format: DateTimeFormatter,
 ): String = atZone(zone).format(format)
+
+/** From a week on a weekday alone could be any of several. */
+private fun Instant.dayWords(zone: ZoneId): String =
+    words(zone, if (isAfter(Instant.now().plus(WEEK_DAYS, ChronoUnit.DAYS))) DATE_AND_CLOCK else DAY_AND_CLOCK)
 
 /** The list, or one of its requests ([CafeTablesViewModel.requestId]). */
 @Composable
@@ -102,7 +109,7 @@ fun CafeTablesScreen(
             requests == null -> CareRowsPlaceholder(rows = 3)
             id != null -> if (ui.reading) CareRowsPlaceholder(rows = 2) else GoneWords("This request has ended.")
             requests.isEmpty() -> GoneWords("Nobody has asked for a table right now.")
-            else -> RequestList(requests, onOpen)
+            else -> RequestList(requests, ui.showsPlaces, onOpen)
         }
     }
 }
@@ -110,6 +117,7 @@ fun CafeTablesScreen(
 @Composable
 private fun RequestList(
     requests: List<CafeTableDto>,
+    showsPlaces: Boolean,
     onOpen: (String) -> Unit,
 ) {
     val (waiting, rest) = requests.partition { it.state == "asked" }
@@ -122,7 +130,7 @@ private fun RequestList(
                     PantopusIcon.Store,
                     CareTone.Business,
                     one.title,
-                    "${one.line}\n$stands",
+                    listOfNotNull(one.line, one.place.takeIf { showsPlaces }, stands).joinToString("\n"),
                     { onOpen(one.id) },
                     Modifier.testTag("cafeTables.row.${one.state}"),
                 )
@@ -141,7 +149,7 @@ private fun OneRequest(
     val times = remember(request, ui.draft, ui.problem) { request.times(ui.draft) }
     var asks by remember { mutableStateOf<TableQuestion?>(null) }
     asks?.let { AskFirst(it, onClose = { asks = null }) }
-    val offers = ui.draft.offers
+    val offers = ui.draft.offers && request.state == "asked"
     val holds = offers || request.action(HOLD) != null
     val name = request.firstName
     val press: (String) -> Unit = { key ->
@@ -214,13 +222,13 @@ private fun cafeUi(
         busy = ui.busy == key,
         enabled = fits && online && (ui.busy == null || ui.busy == key),
     )
-    if (ui.draft.offers) {
+    if (ui.draft.offers && request.state == "asked") {
         val offered = times?.offered?.takeIf { times.offerFits }?.words(times.zone, CLOCK)
         return DecisionUi(
             PantopusIcon.Clock,
             CareTone.Business,
             "Offer another time",
-            "${request.from}. They asked for ${request.line}.",
+            "${request.from}. They asked for ${request.line}." + request.place?.takeIf { ui.showsPlaces }?.let { " $it." }.orEmpty(),
             warning = warning,
             primary = button(offered?.let { "Offer $it" } ?: "Offer this time", OFFER, fits = offered != null && times?.untilFits == true),
             quiet = listOf(DecisionButton("Back", BACK, enabled = ui.busy == null)),
@@ -237,6 +245,7 @@ private fun cafeUi(
         facts =
             listOfNotNull(
                 DecisionFact(PantopusIcon.Users, request.from),
+                request.place?.takeIf { ui.showsPlaces }?.let { DecisionFact(PantopusIcon.MapPin, it) },
                 request.note?.let { DecisionFact(PantopusIcon.Info, it) },
                 request.answerLine?.takeIf { asked }?.let { DecisionFact(PantopusIcon.Clock, it) },
             ),
@@ -271,7 +280,7 @@ private fun CafeTimeRows(
             when {
                 times.until == null -> "Choose a time"
                 times.isProposed && request.holdUntilLine != null -> request.holdUntilLine.orEmpty()
-                else -> times.until.words(times.zone, DAY_AND_CLOCK)
+                else -> times.until.dayWords(times.zone)
             }
         TimeLine("Hold it until", until, "Change", "cafeTable.until", locked) { picksUntil = true }
         if (!times.untilFits) {
