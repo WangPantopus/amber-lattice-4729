@@ -108,12 +108,12 @@ async function pageOf(ctx) {
 /** GET /api/gigs/:gigId/talks/:id */
 const read = async (user, gigId, talkId) => pageOf(await open(user, gigId, talkId));
 
-/** GET /api/gigs/:gigId/talks: the poster's list, or the helper's own one, and whether a helper can start one. */
+/** GET /api/gigs/:gigId/talks: the poster's list, or the helper's own one, and whether a helper can start one. With the switch off: what is still under way, or nothing. */
 async function list(user, gigId, at = new Date()) {
   const { gig, role, sender } = await sideOf(user, gigId);
   const threads = role === 'poster' ? await store.ofGig(gig.id) : [await store.ofPair(gig.id, sender)].filter(Boolean);
   const on = await talkOn(user);
-  if (!on && !threads.length) throw off();
+  if (!on && !threads.length) return { gig_id: gig.id, you: role, talks: [], start: null };
   const [steps, people] = await Promise.all([store.stepsOf(threads), view.peopleOf(threads.map((thread) => store.personOn(thread, view.other(role))), { gig: role === 'poster' ? gig : null })]);
   const bids = await view.bidsFor(new Map([[gig.id, gig]]), threads, steps);
   const talks = threads.filter((thread) => steps.get(thread.id).length)
