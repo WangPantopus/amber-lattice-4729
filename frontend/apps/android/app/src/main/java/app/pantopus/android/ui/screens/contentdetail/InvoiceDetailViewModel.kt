@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessInvoiceDto
 import app.pantopus.android.data.api.models.businesses.InvoicePayQuoteDto
+import app.pantopus.android.data.api.models.businesses.REFUND_SENT
 import app.pantopus.android.data.api.models.payments.PaymentIntentSheetParamsDto
 import app.pantopus.android.data.api.models.reviews.ReviewEligibilityDto
 import app.pantopus.android.data.api.net.NetworkError
@@ -703,6 +704,14 @@ class InvoiceDetailViewModel
                     subtitle = shortDate(invoice.paidAt)?.let { "Paid on $it" }.orEmpty().withNote(invoice),
                 )
 
+            private fun refundedButton(invoice: BusinessInvoiceDto) =
+                ContentDetailDockButton(
+                    // Short here: the banner says what became of it.
+                    if (invoice.refundNote == null) invoice.refundLabel.orEmpty() else REFUND_SENT,
+                    PantopusIcon.Undo,
+                    enabled = false,
+                )
+
             /** The bank's part of a refund stands first: it is what the payer has to know. */
             private fun String.withNote(invoice: BusinessInvoiceDto): String? =
                 listOfNotNull(invoice.refundNote, ifEmpty { null }).joinToString("\n").ifEmpty { null }
@@ -945,7 +954,7 @@ class InvoiceDetailViewModel
                     isPaid && invoice.refund != null ->
                         ContentDetailDock(
                             secondary = ContentDetailDockButton(label = "Share", icon = PantopusIcon.Share),
-                            primary = ContentDetailDockButton(invoice.refundLabel.orEmpty(), PantopusIcon.Undo, enabled = false),
+                            primary = refundedButton(invoice),
                         )
                     isPaid ->
                         ContentDetailDock(
@@ -960,7 +969,7 @@ class InvoiceDetailViewModel
                     invoice.isRefunded ->
                         ContentDetailDock(
                             secondary = ContentDetailDockButton(label = "Share", icon = PantopusIcon.Share),
-                            primary = ContentDetailDockButton(invoice.refundLabel.orEmpty(), PantopusIcon.Undo, enabled = false),
+                            primary = refundedButton(invoice),
                         )
                     isVoid ->
                         ContentDetailDock(
