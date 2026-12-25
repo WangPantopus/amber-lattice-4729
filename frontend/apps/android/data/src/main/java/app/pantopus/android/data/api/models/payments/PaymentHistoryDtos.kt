@@ -48,6 +48,8 @@ data class PaymentHistoryEntryDto(
     val direction: String? = null,
     /** `payment_status` for payments, `payout_status` for payouts. */
     val status: String? = null,
+    /** The payer's bank sent a refund back: what became of the money, in a sentence. */
+    @Json(name = "refund_note") val refundNote: String? = null,
     /** `gig_payment | tip | listing_purchase | …` (payments only). */
     @Json(name = "payment_type") val paymentType: String? = null,
     val description: String? = null,

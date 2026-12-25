@@ -1,6 +1,7 @@
 package app.pantopus.android.data.api.models.mailbox.v2
 
 import app.pantopus.android.data.api.models.businesses.InvoiceRefund
+import app.pantopus.android.data.api.models.businesses.REFUND_SENT
 import app.pantopus.android.data.api.models.common.JsonArrayValue
 import app.pantopus.android.data.api.models.common.JsonValue
 import app.pantopus.android.data.api.models.mailbox.CardPhoto
@@ -269,14 +270,17 @@ data class MailInvoice(
     /** `refunded` ([status] is then `void`) or `partly_refunded` (still `paid`); null for anything else and from an older server. */
     val state: String? = null,
     @Json(name = "refunded_cents") val refundedCents: Long? = null,
+    /** The payer's bank sent a refund back: what became of the money, in a sentence. */
+    @Json(name = "refund_note") val refundNote: String? = null,
 ) {
     /** Still to pay: sent, viewed or overdue. */
     val owed: Boolean get() = status in setOf("sent", "viewed", "overdue")
 
     val refund: InvoiceRefund? get() = InvoiceRefund.of(state)
 
-    /** "Paid", "Refunded" or "Partly refunded"; null while nothing was paid. */
-    val settledWords: String? get() = refund?.label ?: "Paid".takeIf { status == "paid" }
+    /** "Paid", "Refunded" or "Partly refunded", "Refund sent" once the bank sent it back; null while nothing was paid. */
+    val settledWords: String?
+        get() = if (refund != null && refundNote != null) REFUND_SENT else refund?.label ?: "Paid".takeIf { status == "paid" }
 }
 
 /** `summary` on a piece (SRV-2): "Pantopus read this for you", a short note and key facts; null when there's none. */

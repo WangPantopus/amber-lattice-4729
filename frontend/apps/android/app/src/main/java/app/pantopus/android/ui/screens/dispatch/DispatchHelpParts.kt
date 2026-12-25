@@ -11,11 +11,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.api.models.businesses.REFUND_SENT
 import app.pantopus.android.data.api.models.dispatch.DispatchDto
 import app.pantopus.android.data.api.models.dispatch.DispatchPaymentDto
 import app.pantopus.android.data.api.models.dispatch.PickupRunViewDto
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
+import app.pantopus.android.ui.components.RefundNote
 import app.pantopus.android.ui.screens.place.components.placeSurface
 import app.pantopus.android.ui.screens.place.detail.TodayHairline
 import app.pantopus.android.ui.theme.PantopusColors
@@ -91,6 +93,7 @@ internal fun PaymentLines(payments: List<DispatchPaymentDto>) {
         shown.forEachIndexed { index, payment ->
             if (index > 0) TodayHairline()
             DetailRow(roleWords(payment.role), listOfNotNull(payment.amountText, stateWords(payment)).joinToString(" · "))
+            payment.refundNote?.let { RefundNote(it, Modifier.padding(bottom = Spacing.s2)) }
             // A deposit is the payer's money unless part of it is kept: no "You get" for it.
             payment.payeeGetsText?.takeIf { it.isNotBlank() && payment.role != ROLE_DEPOSIT }?.let {
                 TodayHairline()
@@ -113,8 +116,8 @@ private fun stateWords(payment: DispatchPaymentDto): String? =
         "authorized" -> "Held on the card"
         "capture_pending", "captured" -> if (payment.paidOut == true) "Paid out" else "Paid"
         "released" -> "Released"
-        "refunded" -> "Refunded"
-        "refunded_part" -> "Partly refunded"
+        "refunded" -> if (payment.refundNote == null) "Refunded" else REFUND_SENT
+        "refunded_part" -> if (payment.refundNote == null) "Partly refunded" else REFUND_SENT
         "frozen" -> "On hold while the team looks"
         "disputed" -> "Disputed"
         else -> null

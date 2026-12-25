@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessInvoiceDto
 import app.pantopus.android.data.api.models.businesses.InvoicePayQuoteDto
+import app.pantopus.android.data.api.models.businesses.REFUND_SENT
 import app.pantopus.android.data.api.models.payments.PaymentIntentSheetParamsDto
 import app.pantopus.android.data.api.models.reviews.ReviewEligibilityDto
 import app.pantopus.android.data.api.net.NetworkError
@@ -206,6 +207,7 @@ class InvoiceDetailViewModel
             val current = invoice ?: return "Invoice $reference via Pantopus"
             val total = Projection.money(current.totalCents)
             return when {
+                current.refundNote != null -> "Invoice $reference · Paid $total via Pantopus"
                 current.isRefunded -> "Invoice $reference · $total refunded in full via Pantopus"
                 current.refund != null ->
                     "Invoice $reference · Paid $total, ${Projection.money(current.refundedCents)} refunded via Pantopus"
@@ -556,6 +558,7 @@ class InvoiceDetailViewModel
         private fun unpayableMessage(invoice: BusinessInvoiceDto?): String =
             when {
                 invoice == null -> "Couldn't load this invoice."
+                invoice.refundNote != null -> "This invoice was paid. ${invoice.refundNote}"
                 invoice.isRefunded -> "This invoice was refunded in full."
                 invoice.status == "paid" -> "This invoice has already been paid."
                 invoice.status == "void" -> "This invoice has been voided."
@@ -667,7 +670,9 @@ class InvoiceDetailViewModel
 
             /** Paid, and how much of it was refunded since, if some was. */
             private fun paidCallout(invoice: BusinessInvoiceDto): ContentDetailModule.Callout {
-                val refunded = invoice.refund?.let { "${money(invoice.refundedCents)} of ${money(invoice.totalCents)} was refunded" }
+                val refunded =
+                    "${money(invoice.refundedCents)} of ${money(invoice.totalCents)} was refunded"
+                        .takeIf { invoice.refund != null && invoice.refundedCents > 0 }
                 val paidOn = shortDate(invoice.paidAt)?.let { "Paid on $it" }
                 return ContentDetailModule.Callout(
                     id = "invoice-paid",
@@ -675,8 +680,8 @@ class InvoiceDetailViewModel
                     tone = ContentDetailModule.Callout.Tone.Success,
                     icon = PantopusIcon.CheckCircle,
                     iconTone = ContentDetailModule.Callout.IconTone.SuccessOutline,
-                    title = invoice.refund?.label ?: if (invoice.isPersonRequest) "Request paid" else "Invoice paid",
-                    subtitle = listOfNotNull(refunded, paidOn).joinToString(" · ").ifEmpty { null },
+                    title = invoice.refundLabel ?: if (invoice.isPersonRequest) "Request paid" else "Invoice paid",
+                    subtitle = listOfNotNull(refunded, paidOn).joinToString(" · ").withNote(invoice),
                 )
             }
 
@@ -690,9 +695,26 @@ class InvoiceDetailViewModel
                     tone = ContentDetailModule.Callout.Tone.Neutral,
                     icon = PantopusIcon.Undo,
                     iconTone = ContentDetailModule.Callout.IconTone.Primary,
-                    title = "${money(invoice.totalCents)} was refunded in full",
-                    subtitle = shortDate(invoice.paidAt)?.let { "Paid on $it" },
+                    title =
+                        if (invoice.refundNote == null) {
+                            "${money(invoice.totalCents)} was refunded in full"
+                        } else {
+                            invoice.refundLabel.orEmpty()
+                        },
+                    subtitle = shortDate(invoice.paidAt)?.let { "Paid on $it" }.orEmpty().withNote(invoice),
                 )
+
+            private fun refundedButton(invoice: BusinessInvoiceDto) =
+                ContentDetailDockButton(
+                    // Short here: the banner says what became of it.
+                    if (invoice.refundNote == null) invoice.refundLabel.orEmpty() else REFUND_SENT,
+                    PantopusIcon.Undo,
+                    enabled = false,
+                )
+
+            /** The bank's part of a refund stands first: it is what the payer has to know. */
+            private fun String.withNote(invoice: BusinessInvoiceDto): String? =
+                listOfNotNull(invoice.refundNote, ifEmpty { null }).joinToString("\n").ifEmpty { null }
 
             /** A closed invoice's banner: voided, or a person's request the payer declined or the asker cancelled. */
             private fun voidTitle(invoice: BusinessInvoiceDto): String =
@@ -769,14 +791,14 @@ class InvoiceDetailViewModel
                     "refunded" ->
                         ContentDetailPill(
                             id = "status",
-                            label = "Refunded",
+                            label = invoice.refundLabel ?: "Refunded",
                             icon = PantopusIcon.Undo,
                             tone = ContentDetailPill.Tone.Neutral,
                         )
                     "partly_refunded" ->
                         ContentDetailPill(
                             id = "status",
-                            label = "Partly refunded",
+                            label = invoice.refundLabel ?: "Partly refunded",
                             icon = PantopusIcon.Undo,
                             tone = ContentDetailPill.Tone.Info,
                         )
@@ -932,7 +954,7 @@ class InvoiceDetailViewModel
                     isPaid && invoice.refund != null ->
                         ContentDetailDock(
                             secondary = ContentDetailDockButton(label = "Share", icon = PantopusIcon.Share),
-                            primary = ContentDetailDockButton(label = "Partly refunded", icon = PantopusIcon.Undo, enabled = false),
+                            primary = refundedButton(invoice),
                         )
                     isPaid ->
                         ContentDetailDock(
@@ -947,7 +969,7 @@ class InvoiceDetailViewModel
                     invoice.isRefunded ->
                         ContentDetailDock(
                             secondary = ContentDetailDockButton(label = "Share", icon = PantopusIcon.Share),
-                            primary = ContentDetailDockButton(label = "Refunded", icon = PantopusIcon.Undo, enabled = false),
+                            primary = refundedButton(invoice),
                         )
                     isVoid ->
                         ContentDetailDock(
