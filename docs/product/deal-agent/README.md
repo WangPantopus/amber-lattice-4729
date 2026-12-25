@@ -90,7 +90,7 @@ Where the design left something open, or the app already does it another way.
 | 51 | A goal finds private things only when it names a thing, within 15 miles, twelve at most, and every word has to be there | It never shows more than the person's own private search would. A category alone would be a board to look through |
 | 52 | Private matches appear only in an app that asks for them (`private=1`) | An app built for phase 4A would draw a row it can't open |
 | 53 | A goal rests on a private agreement also when the private switch goes off | Otherwise it would find them a second desk |
-| 54 | One goal and one heads-up tell once between them, whichever was first. A heads-up nobody gave to a goal goes out as today | "Deduplicate alerts … No automatic conversion of existing alerts" (16) |
+| 54 | One goal and one heads-up tell once between them, whichever was first. A heads-up keeps quiet only about what its goal tells, and one nobody gave to a goal goes out as today | "Deduplicate alerts … No automatic conversion of existing alerts" (16) |
 | 55 | The owner of a private thing reads "Someone wants to know", never how many | "Keep … demand hidden" (16). For a listing the number stays (04B) |
 | 56 | A correction on a private thing ends its offers. On a listing the buyer looks at it and may keep theirs | Dispatch's own rule: a change needs a fresh offer. A new fact that is no drawback ends nothing in either |
 | 57 | "Minimum after fees" becomes the price under which Dispatch turns an offer away | "Derive the listing's gross threshold from required net and actual fees. Keep Dispatch's existing ask-based floor intact" (20) |
@@ -99,6 +99,8 @@ Where the design left something open, or the app already does it another way.
 | 60 | A listing that became private goes to draft, and a draft answers "not found" to everyone but its seller | Archived, its page would stay open to whoever has the link |
 | 61 | What was confirmed privately is only suggested when a thing becomes public | 06.6 |
 | 62 | Nothing private is negotiated, and nobody says yes for its owner | A private offer has no counter, on purpose, and stays as it is (storage page, section 1) |
+| 63 | On a private thing, prices under the asking one are judged one at a time, and after an offer was taken back a lower one waits twelve hours. A higher one doesn't | By going down step by step, or with several at once, anybody could find the lowest price |
+| 64 | An offer that crosses a change of the thing is refused with "The owner just changed something about it" | It was made on terms that don't stand, and nobody could have accepted it |
 
 ## Kept for later phases
 

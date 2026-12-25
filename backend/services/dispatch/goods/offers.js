@@ -173,7 +173,7 @@ async function makeOffer({ user, dispatchId, amountCents = null, window = null, 
 
   if (row.route_mode === 'item_sale') {
     const ask = Number(row.scope_packet.terms?.ask_cents) || 0;
-    const rule = await floor.readFloor(row.id);
+    let rule = await floor.readFloor(row.id);
     if (wanted.amountCents < ask) {
       // After an offer was turned away (by the floor, or by the owner), another under the asking price waits a while:
       // the floor cannot be found by trying.
@@ -185,6 +185,10 @@ async function makeOffer({ user, dispatchId, amountCents = null, window = null, 
         declinedByOwner && earlier.responded_at ? new Date(Date.parse(earlier.responded_at) + LIMITS.owner_decline_wait_hours * HOUR).toISOString() : null]
         .filter((at) => at && Date.parse(at) > Date.now()).sort();
       if (waits.length) throw tooSoon(waits[waits.length - 1], row.id);
+      // One price at a time, noted before it is judged.
+      rule = rule && await floor.takeTurn(rule, user.id);
+      if (!rule) throw fail(409, 'OFFER_TOO_SOON', 'One offer at a time. Try again in a few seconds.', { dispatchId: row.id, details: { retry_at: new Date(Date.now() + 5000).toISOString() } });
+      if (floor.offerAgainAt(rule, user.id)) throw tooSoon(floor.offerAgainAt(rule, user.id), row.id);
     }
     if (wanted.amountCents < floor.floorCents(rule, ask)) {
       await floor.noteTurnedAway(rule, user.id);
