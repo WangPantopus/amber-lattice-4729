@@ -88,7 +88,14 @@ struct AddressTodayTabView: View {
             .task(id: "\(resolveKey)|\(TakenCareOfFlags.shared.isOn)") {
                 if rootTabs.selected == .today { await needsYou.load() }
             }
-            .modifier(TodayNowUpdates(model: now, page: $nowPage, pages: nowPages, account: currentUserID, homeId: shownHomeId, isKnown: resolved))
+            .modifier(TodayNowUpdates(
+                model: now,
+                page: $nowPage,
+                pages: nowPages,
+                account: currentUserID,
+                homeId: shownHomeId,
+                isKnown: resolved
+            ))
             .modifier(FindsThings(
                 model: finder,
                 onAsk: { askTopic = .today(homeId: nil, words: $0) },

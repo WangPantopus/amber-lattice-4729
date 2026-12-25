@@ -131,7 +131,8 @@ final class Checkout {
     fileprivate func stepAside() {
         guard let screen = window?.rootViewController?.presentedViewController else { return }
         // Over a shop's bag only Stripe's sheet is one more.
-        guard (takesItsSheets ? screen.presentedViewController?.presentedViewController : screen.presentedViewController) == nil else { return }
+        let above = takesItsSheets ? screen.presentedViewController?.presentedViewController : screen.presentedViewController
+        guard above == nil else { return }
         leave?()
     }
 

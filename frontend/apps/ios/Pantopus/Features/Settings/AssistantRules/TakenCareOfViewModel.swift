@@ -157,6 +157,8 @@ final class TakenCareOfViewModel {
     private func take(_ fresh: AITakenCareOfResponse) {
         page = fresh
         couldNotRead = false
+        // Whatever nobody could tell: this is how it stands.
+        unsure = nil
         TakenCareOfCount.shared.keep(fresh.count, isPaused: fresh.paused != nil)
     }
 

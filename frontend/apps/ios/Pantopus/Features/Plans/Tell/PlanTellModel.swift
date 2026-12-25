@@ -89,6 +89,8 @@ final class PlanTellModel {
             let fresh: PlanTellDTO = try await StorefrontAPI.send(PlansEndpoints.tell(ask), api: api)
             guard mine == reads else { return }
             page = fresh
+            // The answer that was lost: they were told, and the server has a new id for whatever comes next.
+            if let unsure, fresh.told != nil, fresh.send?.clientMessageId != unsure.id { forget() }
             // With no forecast to speak of the words are the host's from the first letter.
             if words.isEmpty, unsure == nil { isEditing = fresh.text.isEmpty }
         } catch {

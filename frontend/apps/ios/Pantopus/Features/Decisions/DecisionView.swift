@@ -436,8 +436,8 @@ struct DecisionButton: View {
     private var ink: Color {
         switch act.style {
         case .filled: act.isEnabled ? Theme.Color.appTextInverse : Theme.Color.appTextSecondary
-        case .outlined: Theme.Color.appText
-        case .quiet: Theme.Color.appTextSecondary
+        case .outlined: act.isEnabled ? Theme.Color.appText : Theme.Color.appTextMuted
+        case .quiet: act.isEnabled ? Theme.Color.appTextSecondary : Theme.Color.appTextMuted
         }
     }
 

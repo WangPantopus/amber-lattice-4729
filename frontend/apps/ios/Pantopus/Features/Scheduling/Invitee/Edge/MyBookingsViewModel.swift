@@ -260,7 +260,8 @@ final class MyBookingsViewModel {
         newTimes = unique
             .filter { $0.newTime != nil }
             .sorted { one, two in
-                if (one.id.lowercased() == newTimeFirst) != (two.id.lowercased() == newTimeFirst) { return one.id.lowercased() == newTimeFirst }
+                let isOneFirst = one.id.lowercased() == newTimeFirst
+                if isOneFirst != (two.id.lowercased() == newTimeFirst) { return isOneFirst }
                 return (startDate(one) ?? .distantFuture) < (startDate(two) ?? .distantFuture)
             }
         toPay = unique.filter { $0.money?.waitsToBePaid == true }

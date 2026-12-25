@@ -104,7 +104,7 @@ struct TakenCareOfView: View {
         .onChange(of: gonePage) { _, gone in
             guard let gone else { return }
             // Deleted, here or on another device: back to the list, which says so where it wasn't done here.
-            if over != nil { over = nil } else { open(nil) }
+            open(nil)
             viewModel.closedGone(gone)
         }
         .onChange(of: over) { before, after in
@@ -123,9 +123,10 @@ struct TakenCareOfView: View {
         return beside
     }
 
-    /// The thing whose page is open and that the list doesn't have any more. One that opened by itself makes way unseen.
+    /// The thing whose page is open beside the list, which doesn't have it any more. One that opened by itself makes way
+    /// unseen, and one over the list closes by itself.
     private var gonePage: String? {
-        guard viewModel.page != nil, case let .thing(id)? = over ?? (openedItself ? nil : beside), viewModel.row(id) == nil else { return nil }
+        guard viewModel.page != nil, over == nil, !openedItself, case let .thing(id)? = beside, viewModel.row(id) == nil else { return nil }
         return id
     }
 

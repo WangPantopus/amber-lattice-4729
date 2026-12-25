@@ -36,6 +36,12 @@ struct TakenCareThingView: View {
         .background(Theme.Color.appBg)
         // Over the list, the questions are asked here; beside it the list asks them.
         .modifier(AsksOverList(viewModel: viewModel, asks: !isBeside))
+        .onChange(of: row == nil) { _, isGone in
+            // Deleted, here or on another device. A list that is covered isn't drawn, so this page notices it.
+            guard isGone, !isBeside else { return }
+            onBack()
+            viewModel.closedGone(id)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("takenCare.thing")
     }
