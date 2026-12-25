@@ -22,7 +22,7 @@
 
 ## 3. "Find it for me"
 
-`GET /api/ai/deals/{id}?private=1`: send `private=1` **only from an app that draws what is below.** Without it the page has public matches alone, as in contract 07.
+`GET /api/ai/deals/{id}?private=1`: send `private=1` **only from an app that draws what is below.** Without it the page has public matches alone, as in contract 07, and `matches_note` or `none.line` says that there is more ("One more fits as a private match. Update the app to see it.").
 
 | Field | What it is |
 |---|---|
@@ -44,9 +44,9 @@
 On the page of a heads-up ("Pantopus is keeping an eye out"), with the switches on: **"Let Pantopus handle it"** opens the sheet of contract 07, section 7, with `watch_id` in `terms`. Its words, category, price and distance are filled in where the field is left out, as with `saved_search_id`.
 
 - **It stays a heads-up until its owner does this.** Nothing turns one into a goal by itself.
-- The preview has `linked_line` ("Your quiet heads-up for “walnut bookcase” stays silent while I look, and ends when you’ve found one.") and `private_line`. Show both under "What I may do".
-- While the goal looks, only the goal tells. When it ends without a find, or is paused, the heads-up tells again. When it is met, the heads-up ends as "Found", and so does any other of theirs for the same thing.
-- `404 WATCH_NOT_FOUND`: "This heads-up isn’t here any more."
+- The preview has `linked_line` ("Your quiet heads-up for “walnut bookcase” doesn’t repeat what I tell you, and ends when you’ve found one.") and `private_line`. Show both under "What I may do".
+- While the goal looks, it tells what fits, and the heads-up doesn't repeat it. Whatever the goal wouldn't tell, because it asks for more or isn't sure, the heads-up tells as ever. A thing that doesn't say its kind stands under "would fit, but" ("The owner hasn’t said what kind of thing it is. Look at it first."). When the goal is met, the heads-up ends as "Found", and so does any other of theirs for the same thing.
+- `404 WATCH_NOT_FOUND`: "This heads-up isn’t here any more." `409 WATCH_TO_BORROW`: "This heads-up is for borrowing or renting. I can only look for something to keep." Don't offer the button on one of those.
 
 ## 5. One inbox
 
@@ -75,12 +75,12 @@ The list of contract 07, section 3, for a private thing. It is kept with the thi
 | Call | What it does |
 |---|---|
 | `GET /api/listings/private/{id}/item` | For whoever may see the thing: `kind_label`, `facts[]`, `facts_note` ("Confirmed by the owner. Only people it fits can see it."), `missing[]` with this person's own `asked` and `heard`, `can_ask`. Draw it on the thing's page, under its description. The owner's answer also has `ends_line` |
-| `PUT …/item` | `{ kind, facts }`, as in contract 07. **Show `ends_line` before saving a correction:** "If you correct something, the offer on it ends. Each person is told, and can offer again." A new answer that is no drawback ends nothing. `409 ITEM_CHANGED`, `409 PICKUP_BOOKED` |
+| `PUT …/item` | `{ kind, facts }`, as in contract 07. **Show `ends_line` before saving a correction:** "If you correct something or add a drawback, the offer on it ends. That person is told, and can offer again." A new answer that is no drawback ends nothing. `409 ITEM_CHANGED`, `409 PICKUP_BOOKED` |
 | `POST …/ask` | A buyer asks, `{ keys }`, as in contract 07, section 6 |
 | `GET …/ask`, `POST …/ask/{key}/answer`, `POST …/ask/{key}/skip` | The owner's questions (04B). `POST …/answer` takes `{ answer, publish }` |
 
 - **The owner is never told how many want to know.** `count` is `null` and `count_line` always "Someone wants to know". Don't add a number anywhere.
-- The box is "Add to its facts", unchecked, and says what it does: "Only people it fits will see that the legs come off. It stays a private match." Never use a listing's sentence here.
+- The box is "Add to its facts", unchecked, and says what it does: "Only people it fits will see that the legs come off. It stays a private match." Never use a listing's sentence here. `publish.ends.yes` or `.no` is a line to show with that answer while the box is checked: "This ends the offer on it. That person is told, and can offer again."
 - A question waits in Needs you as `listing_ask` with the link `pantopus://dispatch/{id}`. On the owner's page of a thing, show the cards of `GET …/ask` at the top.
 - When a thing is put up, `item: { kind, facts }` goes beside `item_specs` in today's `POST /api/dispatch/goods/items`.
 
@@ -88,11 +88,11 @@ The list of contract 07, section 3, for a private thing. It is kept with the thi
 
 **Choosing.** On the listing form and on 04A, "Who can see it" opens a choice from `GET /api/listings/audiences?category=furniture&free=0`: `audiences[]` (`value`, `label`, `line`, `offered`, `why`, `needs`) and `note`. "Public listing" is what the form starts with. One that isn't `offered` is gray with `why` under it; `needs` says where to send them: `home` (verify it), `payouts` (set them up), `age`, `category`, `free` (only something free, for now).
 
-**Private: the review (04A).** `POST /api/listings/private/preview` with the form: `title`, `description`, `category`, `condition`, `free`, `price_cents`, `min_net_cents` **or** `floor_cents`, `photo_file_ids`, `item`, `pickup_windows` (as in contract 07, section 4), `allow_runner`, `access_kind`.
+**Private: the review (04A).** `POST /api/listings/private/preview` with the form: `title`, `description`, `category`, `condition`, `free`, `price_cents`, `min_net_cents` or `floor_cents` (with both, the higher price holds), `photo_file_ids`, `item`, `pickup_windows` (as in contract 07, section 4), `allow_runner`, `access_kind`.
 
 - Photos for a private match are uploaded with `file_type=dispatch_photo`, as today: their addresses name nobody.
 - It answers `rows` (the first is "Who can see it · Private match"), `facts`, `others_see`, `runner_note`, `ends`, `problems` (`field`, `line`, `needs`), `button` and `steps`. "Turn away offers under $118" is what a minimum of $100 after fees means; without one, offers under the asking price are turned away.
-- **The button does `steps`, in order:** each is `{ method, path, body }`, and `{{response.dispatch.id}}` in a path is the id from the answer before it. Stop at the first refusal and show its `error`. The same steps again do nothing twice.
+- **The button does `steps`, in order:** each is `{ method, path, body }`, and `{{response.dispatch.id}}` in a path is the id from the answer before it. Stop at the first refusal and show its `error`. The same steps again do nothing twice, and finish what stopped. There are two; a third deletes a post that shared the listing with pictures of its own.
 - No delivery and no loading: hide those rows for a private match.
 
 **Changing it later.** "Change who can see it" on the seller's page of either kind.
@@ -103,7 +103,8 @@ The list of contract 07, section 3, for a private thing. It is kept with the thi
 
 - **To public: `form.suggested` holds what was confirmed privately.** Show it as suggestions, as in contract 07, section 3.1. Nothing is sent as a fact that the seller didn't tap again.
 - `409 AUDIENCE_CHANGED`: "Something changed since you looked. Read what ends once more." Go back to 1. `409 AUDIENCE_BLOCKED`, `STILL_PUBLIC`, `AUDIENCE_MOVING`, and `ALREADY_PUBLIC` with `listing_id`: as written.
-- Afterwards the old link opens nothing for anybody else. For its seller, `GET /api/listings/{id}` has `moved_to: { line, link }`: show "This is a private match now." with a button to it. Putting the old listing on sale again answers `409 PRIVATE_NOW`.
+- Afterwards the old link opens nothing for anybody else. For its seller, `GET /api/listings/{id}` has `moved_to: { line, link }`: show "This is a private match now." with a button to it. Any other status for the old listing answers `409 PRIVATE_NOW` while the private match is up.
+- **Making an offer on a private thing** has two answers more, at its own address: `409 TERMS_CHANGED` ("The owner just changed something about it. Look at it again before you offer."), and `409 OFFER_TOO_SOON` also for a lower offer after one was taken back, and for two at once. Show the sentence; `details.retry_at` says when.
 - An older app never sees any of this. It can still take a private thing down, or archive a listing, as today.
 
 ## 8. "Sell with Pantopus" on a private match

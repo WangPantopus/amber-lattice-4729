@@ -97,7 +97,9 @@ async function offersOf(user, row, at) {
 }
 
 // With offers beside it, how many there are is said once.
-const statusLine = (dispatch, list) => (list.some((one) => one.view.status === 'pending') ? 'Only people it fits can see it.' : dispatch.status_text);
+const UP = 'Up. Pantopus tells you when someone wants it.';
+/** `list`: what is shown of its offers. One that isn't there for this reader isn't counted in words either. */
+const statusLine = (row, list, text) => (!WAITING.includes(row.status) || row.scope_packet.deal ? text : list.some((one) => one.view.status === 'pending') ? 'Only people it fits can see it.' : UP);
 /** The offers in the order of this owner's instruction, while it runs, and why it would take one. */
 async function inOrder(user, row, list, now) {
   const deal = await require('../board').dealForPrivate(user, row.id);
@@ -112,7 +114,7 @@ async function page(user, dispatchId, at = new Date()) {
   const { list, deal, recommendation, no_pick: noPick } = await inOrder(user, row, all, now);
   const waiting = list.filter((one) => one.view.status === 'pending').length;
   return {
-    as_of: at.toISOString(), ref: ref(row.id), audience: 'private', audience_line: LABEL.private, listing_id: null, title: dispatch.scope.item_specs.title, status: row.status, status_line: statusLine(dispatch, list), count_line: countLine(waiting),
+    as_of: at.toISOString(), ref: ref(row.id), audience: 'private', audience_line: LABEL.private, listing_id: null, title: dispatch.scope.item_specs.title, status: row.status, status_line: statusLine(row, list, dispatch.status_text), count_line: countLine(waiting),
     asking_line: priceLine(Number(row.scope_packet.terms?.ask_cents), !isPaid(row.route_mode)), offers: list.map((one) => one.view), talks: [], recommendation, no_pick: noPick, deal, evidence: null, link: link(row.id),
     empty: list.length ? null : WAITING.includes(row.status) ? { title: 'No offers yet', line: 'You’ll get a notification when someone it fits makes one.' } : { title: dispatch.status_text, line: 'Nothing waits for you here.' },
   };
@@ -156,11 +158,18 @@ async function publicEntry(user, listing, asked, at) {
   const list = page_.offers.map(withSend(listing)).map((offer) => ({ ...offer, until: Date.parse(offer.expires_at || '') || Infinity }));
   return entry({ ...more, line: listing.status === 'pending_pickup' ? list.find((offer) => offer.status === 'accepted')?.payment?.line || 'On hold for an accepted offer' : 'Listed', list, deal: page_.deal, recommendation: page_.recommendation, no_pick: page_.no_pick });
 }
+/** Whether anything about it is waiting or promised, so that it is worth reading whole. */
+const isBusy = (row) => row.status !== 'routing' || Boolean(row.scope_packet.deal);
+/** One that is only up: nothing of it is read again. */
+const quietEntry = (row, files, at) => {
+  const { title, photo_file_ids: photos = [] } = row.scope_packet.item_specs;
+  return entry({ about: ref(row.id), audience: 'private', title, photo: files.get(people.key(photos[0]))?.url, asking: priceLine(Number(row.scope_packet.terms?.ask_cents), !isPaid(row.route_mode)), line: UP, list: [], to: link(row.id), inboxPath: `/api/listings/private/${row.id}/inbox`, at, came: row.created_at });
+};
 async function privateEntry(user, row, at) {
   const { dispatch, list: all, now } = await offersOf(user, row, at);
   const { list, deal, recommendation, no_pick: noPick } = await inOrder(user, row, all, now);
   return entry({
-    about: ref(row.id), audience: 'private', title: dispatch.scope.item_specs.title, photo: dispatch.scope.item_specs.photos?.[0]?.url, asking: priceLine(Number(row.scope_packet.terms?.ask_cents), !isPaid(row.route_mode)), line: statusLine(dispatch, list),
+    about: ref(row.id), audience: 'private', title: dispatch.scope.item_specs.title, photo: dispatch.scope.item_specs.photos?.[0]?.url, asking: priceLine(Number(row.scope_packet.terms?.ask_cents), !isPaid(row.route_mode)), line: statusLine(row, list, dispatch.status_text),
     list: list.map(({ invite, view }) => ({ ...view, until: Date.parse(invite.expires_at || '') || Infinity })), to: link(row.id), inboxPath: `/api/listings/private/${row.id}/inbox`, at, came: row.created_at, deal, recommendation, no_pick: noPick,
   });
 }
@@ -178,7 +187,9 @@ async function selling(user, at = new Date()) {
   const privates = rows.filter((row) => MODES.includes(row.route_mode));
   // Only what has offers is read whole, the first ones; the rest says that it is listed.
   const whole = new Set(listings.filter((listing) => asked.has(listing.id)).slice(0, OPENED).map((listing) => listing.id));
-  const items = [...await inTurns(listings, (listing) => publicEntry(user, listing, whole.has(listing.id), at)), ...await inTurns(privates, (row) => privateEntry(user, row, at))]
+  const quiet = privates.filter((row) => !isBusy(row));
+  const files = await goodsViews.filesFor(quiet.map((row) => row.scope_packet.item_specs.photo_file_ids?.[0]));
+  const items = [...await inTurns(listings, (listing) => publicEntry(user, listing, whole.has(listing.id), at)), ...await inTurns(privates.filter(isBusy), (row) => privateEntry(user, row, at)), ...quiet.map((row) => quietEntry(row, files, at))]
     .sort((a, b) => a.sort.first - b.sort.first || a.sort.until - b.sort.until || b.sort.came - a.sort.came);
   const waiting = items.filter((one) => one.count);
   const count = waiting.reduce((sum, one) => sum + one.count, 0);

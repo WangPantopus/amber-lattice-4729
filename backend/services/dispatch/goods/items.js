@@ -16,6 +16,7 @@
  * match (wants.js). Every status move is the database's (`transition_dispatch`).
  */
 
+const { isDeepStrictEqual } = require('node:util');
 const supabaseAdmin = require('../../../config/supabaseAdmin');
 const logger = require('../../../utils/logger');
 const coreScope = require('../scope');
@@ -164,8 +165,11 @@ async function createItem({ user, routeMode, homeId = null, itemSpecs, terms = n
 /**
  * PATCH /goods/:id. The facts (`itemSpecs`, the whole object), the photos (`photoFileIds`) and any of the terms may
  * change while it is a draft or on offer. On offer, every offer made on the old terms ends: each person is told, and
- * may offer again on the new ones. `itemFacts`: what the owner confirmed, already checked (services/deals/items/private/facts.js), which asks
- * for this only when a correction or a drawback is in it.
+ * may offer again on the new ones. `itemFacts`: { before, after }, what the owner confirmed, already checked
+ * (services/deals/items/private/facts.js), which asks for this only when a correction or a drawback is in it.
+ *
+ * Written only over what it has just read (offers.rewrite): the server's own notes, another device's change and a
+ * question that came meanwhile stay, and the version is always one more than the one that stands.
  * @returns {Promise<object>} the Dispatch row
  */
 async function editItem({ user, dispatchId, itemSpecs = undefined, terms = undefined, photoFileIds = undefined, itemFacts = undefined }) {
@@ -173,10 +177,12 @@ async function editItem({ user, dispatchId, itemSpecs = undefined, terms = undef
   if (!['drafting', ...OPEN].includes(row.status) || row.accepted_fulfiller_id) {
     throw invalidState(row.id, "This can't be changed once a pickup is booked.");
   }
+  // eslint-disable-next-line global-require
+  const offers = require('./offers');
   const packet = row.scope_packet;
   const home = (await people.placesOf([row.home_id])).get(people.key(row.home_id)) || null;
 
-  let specs = packet.item_specs;
+  let specs = null;
   if (itemSpecs !== undefined || photoFileIds !== undefined) {
     const photoIds = photoFileIds !== undefined
       ? (await coreScope.ownPhotos(photoFileIds, user.id, 'item_specs.photo_file_ids')).map((photo) => photo.id)
@@ -188,38 +194,49 @@ async function editItem({ user, dispatchId, itemSpecs = undefined, terms = undef
     specs = cleaned.item_specs;
   }
   // The version goes up with any change, so every digest made before it is stale.
-  const cleanedTerms = scope.cleanTerms(terms || {}, { mode: row.route_mode, previous: packet.terms });
-  if (!cleanedTerms.ok) throw refusal(cleanedTerms);
-  // The server's own notes that outlive a change: the home's time zone, which offers the owner said no to, what they confirmed and who asked.
-  const next = scope.offerPacket(specs, cleanedTerms.terms, { ...scope.keptNotes(packet), ...(itemFacts !== undefined ? { item_facts: itemFacts } : {}) });
-  // Filed under something else: what was confirmed about a sofa says nothing about a lamp.
-  if (itemFacts === undefined && specs.category !== packet.item_specs.category) delete next.item_facts;
+  const termsOver = (previous) => {
+    const cleaned = scope.cleanTerms(terms || {}, { mode: row.route_mode, previous });
+    if (!cleaned.ok) throw refusal(cleaned);
+    return cleaned.terms;
+  };
+  termsOver(packet.terms);
+  const draft = row.status === 'drafting';
+  /** Writes the change over the row as it stands, or answers null when it can't be changed any more. */
+  const write = async (from) => {
+    let written = false;
+    const saved = await offers.rewrite(from, (now, current) => {
+      // A publish or an approval at the same moment keeps what it did.
+      written = draft ? current.status === 'drafting' : OPEN.includes(current.status) && !current.accepted_fulfiller_id;
+      if (!written) return null;
+      if (itemFacts && !isDeepStrictEqual(now.item_facts || null, itemFacts.before)) throw fail(409, 'ITEM_CHANGED', 'This changed on another device. Look at it again.');
+      const next = scope.offerPacket(specs || now.item_specs, termsOver(now.terms), { ...scope.keptNotes(now), deal: now.deal, ...(itemFacts ? { item_facts: itemFacts.after } : {}) });
+      // Filed under something else: what was confirmed about a sofa says nothing about a lamp.
+      if (!itemFacts && next.item_specs.category !== now.item_specs.category) delete next.item_facts;
+      return next;
+    }, (current) => (draft ? amounts(row.route_mode, termsOver(current.scope_packet.terms)) : {}));
+    return written ? saved : null;
+  };
 
-  if (row.status === 'drafting') {
-    // Guarded by `drafting`: a publish at the same moment keeps what it published.
-    const { data, error } = await supabaseAdmin.from('Dispatch').update({ scope_packet: next, ...amounts(row.route_mode, cleanedTerms.terms) })
-      .eq('id', row.id).eq('status', 'drafting').select('*').maybeSingle();
-    if (error) throw unavailable();
-    if (!data) throw invalidState(row.id);
-    return data;
+  if (draft) {
+    const saved = await write(row);
+    if (!saved) throw invalidState(row.id);
+    return saved;
   }
 
   // On offer. The offers first (each is ended only from the status read, so one approved meanwhile is not touched),
-  // then the packet, written only while nobody has been approved.
-  // eslint-disable-next-line global-require
-  const ended = await require('./offers').endOpenOffers(row, 'changed');
+  // then the packet, then whatever offer came in between: it was made on the old terms too, and nobody could accept it.
+  const ended = await offers.endOpenOffers(row, 'changed');
   // (The change is the row's last move: the sweeper's pass for watchers reads items by it.)
-  const { data, error } = await supabaseAdmin.from('Dispatch').update({ scope_packet: next, updated_at: new Date().toISOString() })
-    .eq('id', row.id).in('status', OPEN).is('accepted_fulfiller_id', null).select('*').maybeSingle();
-  if (error) throw unavailable();
+  const data = await write((await store.readDispatch(row.id)) || row);
   if (!data) throw invalidState(row.id);
-  let saved = data;
+  ended.push(...await offers.endStaleOffers(data, 'changed'));
+  let saved = (await store.readDispatch(row.id)) || data;
   if (saved.status === 'offers_ready') saved = await backToRouting(saved);
   if (row.route_mode === 'item_sale') {
     const rule = await floor.readFloor(row.id);
-    const ask = Number(cleanedTerms.terms.ask_cents);
+    const ask = Number(saved.scope_packet.terms.ask_cents);
     const kept = rule?.config?.floor_cents != null && Number(rule.config.floor_cents) <= ask ? Number(rule.config.floor_cents) : null;
-    await floor.setFloor({ dispatchId: row.id, ownerId: user.id, homeId: row.home_id, title: specs.title, askCents: ask, floorCentsWanted: kept });
+    await floor.setFloor({ dispatchId: row.id, ownerId: user.id, homeId: row.home_id, title: saved.scope_packet.item_specs.title, askCents: ask, floorCentsWanted: kept });
   }
   await Promise.all(ended.map((invite) => notices.offerEnded(saved, invite, 'changed')));
   // On its new terms it may answer a watch it did not before (a lower price): the watchers are told, as at a publish.

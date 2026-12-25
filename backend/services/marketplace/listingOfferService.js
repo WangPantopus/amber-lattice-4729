@@ -754,7 +754,8 @@ async function reviewOffer({ offerId, buyerId, factsVersion, keep }) {
 
 // ─── declineOffer ────────────────────────────────────────────
 
-async function declineOffer({ offerId, sellerId }) {
+/** `gone`: it is let go because the item isn't for sale any more, and its page is closed. */
+async function declineOffer({ offerId, sellerId, gone = false }) {
   const offer = await fetchOffer(offerId);
 
   if (offer.seller_id !== sellerId) {
@@ -806,10 +807,10 @@ async function declineOffer({ offerId, sellerId }) {
   notificationService.createNotification({
     userId: offer.buyer_id,
     type: 'listing_offer_declined',
-    title: 'Offer declined',
-    body: `Your offer on ${listingData?.title || 'a listing'} was declined`,
-    icon: '❌',
-    link: `/listing/${offer.listing_id}`,
+    title: gone ? `${listingData?.title || 'An item'} isn’t for sale any more` : 'Offer declined',
+    body: gone ? 'The seller took it back, so your offer has ended.' : `Your offer on ${listingData?.title || 'a listing'} was declined`,
+    icon: gone ? '↩️' : '❌',
+    ...(gone ? {} : { link: `/listing/${offer.listing_id}` }),
     metadata: { listingId: offer.listing_id, offerId },
   }).catch((err) => {
     logger.warn('Decline notification failed (non-blocking)', { error: err.message });

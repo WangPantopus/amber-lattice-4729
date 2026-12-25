@@ -18,7 +18,8 @@ const handoff = require('./handoff');
 const offers = require('./offers');
 const evidence = require('./evidence');
 const questions = require('./questions');
-const privately = require('./private/find');
+// Lazily: what is private is Dispatch's, and only read where its switch is on.
+const privately = () => require('./private/find');
 
 const SHOWN = 20;
 const READ = 1000;
@@ -66,6 +67,9 @@ function waysOf(listing, home, terms, now) {
   return { ways: out, why };
 }
 
+/** The way they prefer first, or no difference. Only ever asked between two that are otherwise equal (services/deals/learn). */
+const preferred = (prefer) => (a, b) => (prefer ? Number(b.way === prefer) - Number(a.way === prefer) : 0);
+
 /** What they must have against what is confirmed, one by one. `heard`: what the seller told only this person. */
 const mustsOf = (listing, terms, heard) => terms.must.map((must) => {
   const stands = facts.meets(listing, must);
@@ -73,7 +77,7 @@ const mustsOf = (listing, terms, heard) => terms.must.map((must) => {
   return { must, answer: own?.state === 'answered' ? facts.meets({ item_facts: { kind: terms.kind, facts: { [must.key]: { value: own.value } } } }, must) : stands, own: Boolean(own?.state === 'answered'), asked: own?.state || null };
 });
 /** One item against the goal: { fit: 'yes' | 'ask' | 'no', why, … }. */
-function judge({ listing, miles }, home, terms, heard, now) {
+function judge({ listing, miles }, home, terms, heard, now, prefer = null) {
   const base = { listing, miles: places.wholeMiles(miles) };
   if (!facts.conditionReaches(listing, terms.condition)) return { ...base, fit: 'no', why: 'condition' };
   const said = mustsOf(listing, terms, heard);
@@ -86,7 +90,8 @@ function judge({ listing, miles }, home, terms, heard, now) {
   const all = ways.map((one) => ({ ...one, total: price + (free ? 0 : one.price) }));
   // A way inside their total comes before one over it, however soon that is.
   const inside = terms.limit_cents ? all.filter((one) => one.total <= terms.limit_cents) : all;
-  const way = (inside.length ? inside : all).sort((a, b) => (terms.priority === 'soonest' ? bySlot(a, b) || byTotal(a, b) : byTotal(a, b) || bySlot(a, b)))[0] || null;
+  const byWay = preferred(prefer);
+  const way = (inside.length ? inside : all).sort((a, b) => (terms.priority === 'soonest' ? bySlot(a, b) || byTotal(a, b) || byWay(a, b) : terms.priority === 'lowest_cost' ? byTotal(a, b) || bySlot(a, b) || byWay(a, b) : byTotal(a, b) || byWay(a, b) || bySlot(a, b)))[0] || null;
   // Without a price there is no total to show.
   const full = { ...base, price, total: way && (price || free) ? way.total : null, way: way?.way || null, delivery: free ? 0 : way?.price || 0, slot: way?.slot || null, said };
   if (!way) return { ...full, fit: why === 'hours' ? 'ask' : 'no', why };
@@ -106,16 +111,26 @@ const ORDERS = {
   lowest_cost: (a, b) => a.total - b.total || byEnd(a, b) || cameFirst(a, b),
   soonest: (a, b) => byEnd(a, b) || a.total - b.total || cameFirst(a, b),
 };
+/** The same, with a preference where the priority they chose leaves a tie. */
+function orderFor(priority, prefer) {
+  const order = ORDERS[priority] || ORDERS.best_value;
+  if (!prefer) return order;
+  const byWay = preferred(prefer);
+  return {
+    lowest_cost: (a, b) => a.total - b.total || byEnd(a, b) || byWay(a, b) || order(a, b), soonest: (a, b) => byEnd(a, b) || a.total - b.total || byWay(a, b) || order(a, b),
+  }[priority] || ((a, b) => a.total - b.total || byWay(a, b) || order(a, b));
+}
 
 /**
  * Everything about a goal now: { fits, ask, outside, mine, noHome }, best first. `mine`: this person's own open offers on such items.
- * Rules alone: the same items and the same goal always give the same answer. All of it is public; what is private stands beside it in
- * `private` (private/find.js), or null without that switch. `strict`: a job stops when that can't be read; a page does without.
+ * Rules alone: the same items and the same goal always give the same answer. `plain`: without what they let Pantopus remember, for whoever writes
+ * to a seller: a preference never shapes an offer. All of it is public; what is private stands beside it in `private` (private/find.js), or null
+ * without that switch. `strict`: a job stops when that can't be read; a page does without.
  */
-async function matchesFor(row, { now = Date.now(), strict = true } = {}) {
+async function matchesFor(row, { now = Date.now(), plain = false, strict = true } = {}) {
   const terms = row.config;
   const home = await places.homeOf(row.user_id);
-  const beside = await privately.matchesFor(row, { now, home, mustsOf, strict }).catch((err) => {
+  const beside = await privately().matchesFor(row, { now, home, mustsOf, strict }).catch((err) => {
     if (strict) throw err;
     logger.warn('deals.private_matches_unread', { ruleId: row.id, error: err.message });
     return { unread: true, fits: [], ask: [], outside: [], mine: [], line: 'Private matches couldn’t be checked right now.' };
@@ -125,16 +140,22 @@ async function matchesFor(row, { now = Date.now(), strict = true } = {}) {
   const ids = near.map(({ listing }) => listing.id);
   const [heard, own] = await Promise.all([questions.mineFor(row.user_id, ids), offersOf(row, terms)]);
   const offered = new Set(own.map((offer) => offer.listing_id));
-  const judged = near.filter(({ listing }) => !offered.has(listing.id)).map((one) => judge(one, home, terms, heard.get(one.listing.id), now));
-  const order = ORDERS[terms.priority] || ORDERS.best_value;
+  const prefer = plain ? null : await require('../learn/use').tieOf(row, 'item_way');
+  const all = near.filter(({ listing }) => !offered.has(listing.id));
+  const judgeAll = (way) => all.map((one) => judge(one, home, terms, heard.get(one.listing.id), now, way));
+  const judged = judgeAll(prefer);
   const of = (fit) => judged.filter((item) => item.fit === fit);
-  return { fits: of('yes').sort(order).slice(0, SHOWN), ask: of('ask').sort((a, b) => (a.total ?? Infinity) - (b.total ?? Infinity) || cameFirst(a, b)).slice(0, SHOWN), outside: of('no'), mine: own, home, private: beside };
+  const fits = of('yes').sort(orderFor(terms.priority, prefer));
+  // Said only where it made the difference: the first one would have been another, or come another way.
+  const [without] = prefer ? judgeAll(null).filter((item) => item.fit === 'yes').sort(orderFor(terms.priority, null)) : [];
+  const decided = Boolean(prefer && fits[0] && (without.listing.id !== fits[0].listing.id || without.way !== fits[0].way));
+  return { prefer: decided ? prefer : null, fits: fits.slice(0, SHOWN), ask: of('ask').sort((a, b) => (a.total ?? Infinity) - (b.total ?? Infinity) || cameFirst(a, b)).slice(0, SHOWN), outside: of('no'), mine: own, home, tie: prefer, private: beside };
 }
 /** Whether this goal has what it looked for: an offer the seller said yes to, or one that is theirs already, public or private. */
 const AGREED = ['accepted', 'completed'];
 const agreedIn = (found, statuses = AGREED) => [...found.mine, ...(found.private?.mine || [])].some((offer) => statuses.includes(offer.status));
 /** Public and private things in one list, by the goal's own order. Two that look alike stay two: nothing here compares them. */
-const together = (found, terms) => (found.private?.fits.length ? [...found.fits, ...found.private.fits].sort(ORDERS[terms.priority] || ORDERS.best_value) : found.fits);
+const together = (found, terms) => (found.private?.fits.length ? [...found.fits, ...found.private.fits].sort(orderFor(terms.priority, found.tie)) : found.fits);
 /** What this person did by themself about such an item since the goal began: open offers, a yes, a purchase. */
 async function offersOf(row, terms) {
   const { data, error } = await supabaseAdmin.from('ListingOffer').select(`id, listing_id, status, amount, terms, facts_version, expires_at, created_at, updated_at, listing:listing_id!inner(${FIELDS})`).eq('buyer_id', row.user_id).in('status', [...OPEN, 'completed']).gte('updated_at', row.created_at).order('updated_at', { ascending: false }).limit(100);
@@ -183,7 +204,7 @@ function proposalView(best, found, terms, now, { evidenceLine }) {
   const needs = [met.length ? `${words.capital(words.listed(met))}, confirmed by the seller.` : null, view.when_line ? `${view.when_line}.` : null].filter(Boolean);
   return {
     kind: 'match', listing_id: best.listing.id, title: view.headline, name: best.listing.title, needs_title: 'Matches your requirements', needs_line: needs.join(' '), rows: view.rows.filter((row) => !['Pickup', 'Delivered'].includes(row.label)),
-    why_title: 'Why this one', why: [cheaperLine(best, found.outside, terms), evidenceLine].filter(Boolean).join(' '), note: 'This is the seller’s own price. Nothing is sent until you send it.', button: 'Review offer', terms: view.terms, talk: null, link: view.link,
+    why_title: 'Why this one', why: [cheaperLine(best, found.outside, terms), found.prefer ? `Another one costs the same. You prefer ${found.prefer}, so I put this one first.` : null, evidenceLine].filter(Boolean).join(' '), note: 'This is the seller’s own price. Nothing is sent until you send it.', button: 'Review offer', terms: view.terms, talk: null, link: view.link,
   };
 }
 /**

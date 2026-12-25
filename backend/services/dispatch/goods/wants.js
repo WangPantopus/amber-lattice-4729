@@ -363,9 +363,9 @@ async function tellWatchers(item) {
   const wants = await watching(item.origin_user_id, itemPlace?.point);
   if (!wants.length) return 0;
   const places = await people.placesOf([item.home_id, ...wants.map((want) => want.home_id)]);
-  // One that its owner gave to a goal ("Find it for me") is told from there, once.
+  // What a goal ("Find it for me") tells of isn't told again by the watch it was given.
   // eslint-disable-next-line global-require
-  const looked = await require('../../deals/items/private/watches').lookedAfter(wants);
+  const looked = await require('../../deals/items/private/watches').lookedAfter(wants, item, places);
   let told = 0;
   for (const want of wants) {
     if (looked.has(want.id)) continue;
@@ -405,11 +405,11 @@ async function found(userId, item) {
 }
 
 /**
- * What they looked for was bought another way: the watch their goal was linked to (`wantId`) ends, and any other that this thing answers,
- * by the same rule as `found`. `thing`: { title, category } of what was bought, or null.
+ * What they looked for was bought another way: the watch their goal was linked to (`wantId`) ends, if the goal still looked for the same words
+ * (`query`), and any other that this thing answers, by the same rule as `found`. `thing`: { title, category } of what was bought, or null.
  */
-async function met(userId, { wantId = null, thing = null }) {
-  const answered = (await openWants(userId)).filter((want) => same(want.id, wantId)
+async function met(userId, { wantId = null, query = null, thing = null }) {
+  const answered = (await openWants(userId)).filter((want) => (same(want.id, wantId) && String(query || '').toLowerCase() === want.scope_packet.item_want.query.toLowerCase())
     || (thing && matching.modeFits(want.scope_packet.item_want, 'item_sale') && matching.wordsFit(want.scope_packet.item_want, thing)));
   await endAsFound(answered, { elsewhere: true });
 }

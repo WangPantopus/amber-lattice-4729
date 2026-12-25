@@ -12,7 +12,8 @@
 // (14-ordering-contract.md, section 11) is kept a year, and a table asked for
 // (15-friends-and-plans-contract.md, section 8) 90 days after its day. What was
 // done on "Home while you're away" goes 30 days after the trip (services/away,
-// its own hourly job, since the travel dates say when that is). Runs daily.
+// its own hourly job, since the travel dates say when that is). An answer to
+// "Would you choose this again?" is kept a year. Runs daily.
 // ============================================================
 
 const supabaseAdmin = require('../config/supabaseAdmin');
@@ -151,12 +152,13 @@ async function assistantAgentPurge({ now = Date.now() } = {}) {
   const requests = await purgeEmptyChatRequests(cutoff);
   const ruleRuns = await purgeRuleRuns(new Date(now - RULE_RUNS_KEEP_MS).toISOString());
   const weeks = await purgeKinds(['your_week', 'house_job', 'home_ask'], cutoff);
+  const answers = await purgeKinds(['deal_again'], new Date(now - RULE_RUNS_KEEP_MS).toISOString());
   const refunds = await purgeKinds(['refund_ask'], new Date(now - RULE_RUNS_KEEP_MS).toISOString());
   const tables = await purgeKinds(['table_ask'], cutoff, 'outcome->>at');
   const dealPreviews = await purgeDealPreviews(new Date(now - 24 * 60 * 60 * 1000).toISOString());
   const talks = await purgeTalks(now);
-  if (steps || requests || ruleRuns || weeks || refunds || tables || dealPreviews || talks) logger.info('[assistantAgentPurge] Deleted old assistant records', { steps, requests, ruleRuns, weeks, refunds, tables, dealPreviews, talks });
-  return { steps, requests, ruleRuns, weeks, refunds, tables, dealPreviews, talks };
+  if (steps || requests || ruleRuns || weeks || answers || refunds || tables || dealPreviews || talks) logger.info('[assistantAgentPurge] Deleted old assistant records', { steps, requests, ruleRuns, weeks, answers, refunds, tables, dealPreviews, talks });
+  return { steps, requests, ruleRuns, weeks, answers, refunds, tables, dealPreviews, talks };
 }
 
 module.exports = assistantAgentPurge;

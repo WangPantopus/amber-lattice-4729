@@ -23,6 +23,7 @@ const own = require('./facts');
 const { asItem } = require('./find');
 const { MODES } = require('./inbox');
 
+const accountOf = (userId) => require('../../talk/talks').accountOf(userId);
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ASKED_A_DAY = 20;
 // More than this many wanting the same thing are told nothing new by one more.
@@ -85,9 +86,9 @@ async function put(row, userId, fresh) {
   const at = new Date().toISOString();
   let news = [];
   const saved = await goodsOffers.rewrite(row, (packet, current) => {
+    news = [];
     if (!isOpen(current)) return null;
     const asks = { ...(packet.asks || {}) };
-    news = [];
     for (const fact of fresh) {
       const people = { ...(asks[fact.key] || {}) };
       if (people[userId] || Object.keys(people).length >= MOST_ASKERS) continue;
@@ -111,14 +112,16 @@ async function put(row, userId, fresh) {
 // ─── Answering ─────────────────────────────────────────────────────────────
 
 /** One waiting question as its owner answers it (04B). What the box does is said for each answer: it stays among people it fits. */
-function card(row, fact) {
+function card(row, fact, open) {
   const { will_see: _public, ...plain } = facts.plain(fact);
   const choice = fact.type === 'yes_no';
+  // A drawback that becomes a fact ends the offers made without it, as every change there does.
+  const ends = open ? `This ends the ${open === 1 ? 'offer' : `${words.numberWord(open).toLowerCase()} offers`} on it. ${open === 1 ? 'That person is' : 'Each person is'} told, and can offer again.` : null;
   return {
     ref: { type: 'private', id: row.id }, title: notices.titleOf(row), ...plain, count: null, count_line: WAITS, note: 'It doesn’t say.', unsure: { label: 'Unsure', line: 'Unsure makes no claim. Whoever asked reads that you aren’t sure.' },
     publish: {
       label: 'Add to its facts', checked: false, sees: choice ? { yes: `Only people it fits will see that ${fact.sees.yes}. It stays a private match.`, no: `Only people it fits will see that ${fact.sees.no}. It stays a private match.` } : null,
-      what_they_see: choice ? { yes: `The owner confirmed that ${facts.confirmedOf(fact, 'yes')}.`, no: `The owner confirmed that ${facts.confirmedOf(fact, 'no')}.` } : null, line: choice ? null : 'Only people it fits will see your answer. It stays a private match.', button: 'Save fact and reply',
+      what_they_see: choice ? { yes: `The owner confirmed that ${facts.confirmedOf(fact, 'yes')}.`, no: `The owner confirmed that ${facts.confirmedOf(fact, 'no')}.` } : null, line: choice ? null : 'Only people it fits will see your answer. It stays a private match.', ends: choice ? { yes: fact.drawback === 'yes' ? ends : null, no: fact.drawback === 'no' ? ends : null } : null, button: 'Save fact and reply',
     },
     once: { label: 'Answer once', line: 'Share only with whoever asked.' }, skip: { label: 'Skip', line: 'You won’t be asked this again. Nobody is told that you skipped it.' }, link: `pantopus://dispatch/${row.id}`,
   };
@@ -133,7 +136,8 @@ async function ownRow(user, dispatchId) {
 /** GET /api/listings/private/:id/ask, for its owner. */
 async function list(user, dispatchId) {
   const row = await ownRow(user, dispatchId);
-  return { ref: { type: 'private', id: row.id }, title: notices.titleOf(row), questions: isOpen(row) ? waitingIn(row).map((fact) => card(row, fact)) : [] };
+  const open = isOpen(row) ? (await goodsOffers.openOffers(row.id)).length : 0;
+  return { ref: { type: 'private', id: row.id }, title: notices.titleOf(row), questions: isOpen(row) ? waitingIn(row).map((fact) => card(row, fact, open)) : [] };
 }
 
 /** Closes what waits on one fact and tells each person who asked, if they may still see the thing. Written first, so nobody is told twice. */
@@ -150,7 +154,8 @@ async function close(row, fact, { state, value = null, from = ['asked'], correct
   if (state === 'skipped') return { row: saved, told: told.length };
   const answer = value == null ? null : facts.textOf(fact, value);
   await Promise.all(told.map(async (id) => {
-    const view = await goodsViews.otherView(saved, { id }).catch(() => null);
+    const reader = await accountOf(id).catch(() => null);
+    const view = reader && await goodsViews.otherView(saved, reader).catch(() => null);
     if (!view || view.viewer_role === 'released') return;
     await notices.send(id, saved, {
       type: 'dispatch_item_update', title: state === 'unsure' ? UNSURE : corrects ? `The owner corrected an answer: ${words.lower(answer)}` : fact.type === 'yes_no' ? `The owner says ${facts.seesOf(fact, value)}` : `The owner answered: ${answer}`,

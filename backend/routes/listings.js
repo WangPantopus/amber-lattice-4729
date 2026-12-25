@@ -48,7 +48,8 @@ const {
 const { getReputation } = require('../services/marketplace/reputationService');
 const dealItems = require('../services/deals/items/listing');
 const { DealError } = require('../services/deals/switches');
-const audience = require('../services/deals/items/private/audience');
+// Lazily: who can see a thing is asked only where that changes (08-private-matches-contract.md, section 7).
+const audience = () => require('../services/deals/items/private/audience');
 const discoveryCacheService = require('../services/marketplace/discoveryCacheService');
 const {
   SAFE_CREATOR_SELECT,
@@ -542,7 +543,7 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
 
     if (hasOutsideMedia(mediaUrls)) return res.status(400).json(OUTSIDE_MEDIA);
     // Checked before anything is claimed or written.
-    const leaving = req.body.replaces ? await audience.leavingPrivate(req.user, req.body.replaces) : null;
+    const leaving = req.body.replaces ? await audience().leavingPrivate(req.user, req.body.replaces) : null;
     const itemFields = await dealItems.fieldsFor(req.user, { item: req.body.item, handoff: req.body.handoff }, { row: { category, latitude, longitude, is_free: isFree, listing_type: listingType } });
 
     // Compute expiration from listing type
@@ -1652,7 +1653,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
       listing: {
         ...visibleListing,
         ...await dealItems.onPage(listing, req.user),
-        ...await audience.movedOf(listing, req.user),
+        ...(isOwner && listing.status === 'draft' ? await audience().movedOf(listing, req.user) : {}),
         userHasSaved,
         creator: visibleListing.creator ? { ...visibleListing.creator, reputation } : null,
       },
@@ -1799,7 +1800,8 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     if (alreadySold) await listingOfferService.settleListingSale(id, { paidAnotherWay: status === 'sold' && paidAnotherWay });
 
     // It is a private match now: making it public again is a review of its own, with every switch on or off.
-    if (status === 'active' && existing.status !== 'active' && await audience.twinOf(existing)) {
+    // Whatever it is set to but a draft, its old page would open again.
+    if (existing.status === 'draft' && status !== 'draft' && await audience().twinOf(existing)) {
       return res.status(409).json({ error: 'This is a private match now. Change who can see it there.', code: 'PRIVATE_NOW' });
     }
 

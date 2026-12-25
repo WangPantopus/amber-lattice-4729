@@ -54,7 +54,7 @@ function reviews(before, after) {
 }
 
 /** The offers that end when something about the thing is corrected, said before it is saved. */
-const endsLine = (count) => (count ? `If you correct something, the ${count === 1 ? 'offer' : `${words.numberWord(count).toLowerCase()} offers`} on it ${words.plural(count, 'ends', 'end')}. Each person is told, and can offer again.` : null);
+const endsLine = (count) => (count ? `If you correct something or add a drawback, the ${count === 1 ? 'offer' : `${words.numberWord(count).toLowerCase()} offers`} on it ${words.plural(count, 'ends', 'end')}. ${count === 1 ? 'That person is' : 'Each person is'} told, and can offer again.` : null);
 
 /** What a thing says about itself for one reader: the block of a listing (07-items-contract.md, section 3.3). `asked`: Map(key → what they heard). */
 async function block({ row, item, own }, asked = null) {
@@ -79,7 +79,7 @@ async function save(user, dispatchId, { kind, facts: answers }, { via = 'listing
   const after = facts.clean({ kind, facts: answers }, { category: row.scope_packet.item_specs.category, before, via });
   if (!after) throw new DealError(400, 'ITEM_KIND_UNKNOWN', 'Choose what it is from the list.', { field: 'kind' });
   if (same(before, after)) return { row, before };
-  if (reviews(before, after) && row.status !== 'drafting') return { row: await goodsItems.editItem({ user, dispatchId: row.id, itemFacts: after }), before };
+  if (reviews(before, after) && row.status !== 'drafting') return { row: await goodsItems.editItem({ user, dispatchId: row.id, itemFacts: { before, after } }), before };
   // Written only over what was read: a second device's answer isn't undone.
   const saved = await goodsOffers.rewrite(row, (packet) => {
     if (!same(packet.item_facts || null, before)) return null;

@@ -68,7 +68,18 @@ function askedBy(terms) {
   // With words, every one of them; without, the kind alone (below) says what it is.
   return { query: named.join(' '), category: named.length ? null : terms.category, modes: MODES, max_price_cents: terms.limit_cents ?? null, radius_miles: Math.min(terms.radius_miles, MOST_MILES) };
 }
-const isKind = (item, terms) => !terms.kind || (facts.kindOf(item) || kindMeant(item.title, item.category)) === terms.kind;
+/**
+ * Whether it is the kind of thing they look for: 'yes', 'no', or 'unsaid' when every word of theirs is in it, but neither its owner nor its title
+ * says what it is ("IKEA desk, white"). With no words to go by, unsaid is no.
+ */
+function kindFits(item, terms) {
+  if (!terms.kind) return 'yes';
+  const kind = facts.kindOf(item) || kindMeant(item.title, item.category);
+  if (kind) return kind === terms.kind ? 'yes' : 'no';
+  return matching.splitWant(terms.query).named.length ? 'unsaid' : 'no';
+}
+/** Whether a private thing answers the goal at all, before its hours, its condition and what they must have. */
+const answers = (item, miles, asked, terms) => kindFits(asItem(item), terms) !== 'no' && matching.fits(asked, { mode: item.route_mode, specs: item.scope_packet.item_specs, terms: item.scope_packet.terms }, miles);
 
 /** One private thing against the goal, as find.judge does for a listing. `mustsOf`: the same reading of what is confirmed; `heard`: what its owner told only this person. */
 function judge({ item: row, miles, place }, terms, { mustsOf, heard, now }) {
@@ -86,6 +97,8 @@ function judge({ item: row, miles, place }, terms, { mustsOf, heard, now }) {
   const open = unsaid.map((one) => one.must.key);
   const full = { ...base, said, open, slot: slot ? { start: Date.parse(slot.start_at), end: Date.parse(slot.end_at) } : null };
   if (!slot) return { ...full, fit: 'no', why: 'late' };
+  // Nobody can be asked what it is before its owner chose a kind: they look for themselves.
+  if (kindFits(listing, terms) === 'unsaid') return { ...full, fit: 'ask', why: 'kind', asked: false };
   return open.length ? { ...full, fit: 'ask', why: 'facts', asked: unsaid.every((one) => one.asked) } : { ...full, fit: 'yes', why: null };
 }
 
@@ -105,7 +118,7 @@ async function matchesFor(row, { now, home, mustsOf, strict = true }) {
   if (!asked) return none;
   const near = await wants().seenNear(account, {
     home: here.home, modes: MODES, miles: asked.radius_miles,
-    fits: (item, miles) => isKind(asItem(item), terms) && matching.fits(asked, { mode: item.route_mode, specs: item.scope_packet.item_specs, terms: item.scope_packet.terms }, miles),
+    fits: (item, miles) => answers(item, miles, asked, terms),
   });
   // Whatever they have an offer on stands with their offers, also one from before the goal.
   const offered = new Set(invites.map((one) => one.item.id));
@@ -114,6 +127,16 @@ async function matchesFor(row, { now, home, mustsOf, strict = true }) {
   // The nearest first, and no more than a private search shows.
   const fits = of('yes').slice(0, SHOWN);
   return { ...none, fits, ask: of('ask').slice(0, SHOWN - fits.length), outside: of('no') };
+}
+
+/**
+ * What a goal would do with one private thing that was just put up: 'yes' (it tells), 'ask' (it only shows it), or 'no'. For a heads-up that was
+ * given to it, which goes on speaking for what the goal wouldn't tell (watches.js). `miles`: between the two homes' cells.
+ */
+function fitOf(rule, item, { miles, place, now = Date.now() }) {
+  const asked = askedBy(rule.config);
+  if (!asked || !MODES.includes(item.route_mode) || !answers(item, miles, asked, rule.config)) return 'no';
+  return judge({ item, miles, place }, rule.config, { mustsOf: require('../find').mustsOf, heard: asks().heardBy(item, rule.user_id), now }).fit;
 }
 
 // ─── What they agreed on ───────────────────────────────────────────────────
@@ -132,7 +155,7 @@ async function invitesOf(userId) {
 }
 const answersGoal = (item, terms) => {
   const asked = askedBy(terms);
-  return Boolean(asked) && isKind(asItem(item), terms) && matching.wordsFit(asked, item.scope_packet.item_specs);
+  return Boolean(asked) && kindFits(asItem(item), terms) !== 'no' && matching.wordsFit(asked, item.scope_packet.item_specs);
 };
 /** The private offers a goal is about. One they had agreed on before the goal began (`config.before`) isn't what it looks for. */
 function mineAmong(invites, row) {
@@ -142,18 +165,19 @@ function mineAmong(invites, row) {
     && (Date.parse(invite.responded_at || invite.sent_at) >= began || (row.config.before && status !== 'pending')))
     .map(({ item, invite, status }) => ({ id: invite.id, ref: ref(item.id), status, item, invite }));
 }
-/** What stood before a goal begins: the ids of private things this person had agreed on already. Null when there is nothing to note. */
-async function agreedBefore(user, config) {
+/** What stood before a goal begins: the ids of every private thing this person had agreed on, whatever it is: a goal may be changed later. */
+async function agreedBefore(user) {
   if (!(await privateOn(user))) return null;
-  return (await invitesOf(user.id)).filter((one) => one.status !== 'pending' && answersGoal(one.item, config)).map((one) => one.item.id);
+  return (await invitesOf(user.id)).filter((one) => one.status !== 'pending').map((one) => one.item.id);
 }
 /**
  * Where a private agreement a goal rests on stands: 'accepted', 'completed' or null. Also read while the switch is off: what somebody agreed on
- * goes on, and a second one shouldn't be looked for beside it.
+ * goes on, and a second one shouldn't be looked for beside it. A goal that was changed to something else since doesn't rest on it.
  */
-async function agreement(userId, dispatchId) {
-  const [item, invite] = await Promise.all([store.readDispatch(dispatchId), store.inviteFor(dispatchId, userId)]);
-  const status = item && invite ? stateOf(item, invite) : null;
+async function agreement(row) {
+  const id = row.config.agreed_in;
+  const [item, invite] = await Promise.all([store.readDispatch(id), store.inviteFor(id, row.user_id)]);
+  const status = item && invite && answersGoal(item, row.config) ? stateOf(item, invite) : null;
   return status === 'pending' ? null : status;
 }
 
@@ -182,7 +206,7 @@ function matchView(item, terms, now, { photos = [] } = {}) {
     ref: ref(row.id), audience: 'private', audience_line: 'Private match', listing_id: null, title: listing.title, photos, fit: item.fit, headline: offers.buyerTitle(packet, local), total_cents: item.total, rows: rowsOf(packet, local), condition: facts.conditionText(listing),
     when_line: at ? `Pickup ${offers.dayIn(at[0], local)} ${words.fromTo(at[0], at[1])}` : null, place_line: item.distance, owner_line: 'From a verified neighbor',
     has: (item.said || []).filter((one) => one.answer === 'yes').map(({ must, own }) => ({ key: must.key, line: `${facts.mustText(terms.kind, must)}, ${own ? 'the owner told you' : 'confirmed by the owner'}` })), missing: listed ? open.map((fact) => ({ key: fact.key, question: fact.question })) : [], asked: Boolean(item.asked),
-    why: item.fit !== 'ask' ? null : item.asked ? 'Waiting for the owner to answer.' : `It doesn’t say: ${open.map((fact) => words.lower(fact.type === 'yes_no' ? fact.want.label : fact.label)).join(', ')}.`,
+    why: item.fit !== 'ask' ? null : item.why === 'kind' ? 'The owner hasn’t said what kind of thing it is. Look at it first.' : item.asked ? 'Waiting for the owner to answer.' : `It doesn’t say: ${open.map((fact) => words.lower(fact.type === 'yes_no' ? fact.want.label : fact.label)).join(', ')}.`,
     // The offer is made on the thing's own page, at one of its owner's times.
     terms: null, offer: item.fit === 'yes' ? { amount_cents: item.total, window: { start_at: packet.window.start, end_at: packet.window.end } } : null, link: link(row.id),
   };
@@ -215,4 +239,4 @@ async function toldByWatch(userId, ids) {
   return new Set((data || []).map((row) => row.metadata.dispatch_id));
 }
 
-module.exports = { MOST_MILES, asItem, standing, lineOf, matchesFor, agreedBefore, agreement, picturesOf, matchView, proposalView, offerView, toldByWatch, link, ref };
+module.exports = { MODES, MOST_MILES, asItem, standing, lineOf, matchesFor, agreedBefore, agreement, fitOf, picturesOf, matchView, proposalView, offerView, toldByWatch, link, ref };

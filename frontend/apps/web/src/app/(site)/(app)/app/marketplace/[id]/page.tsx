@@ -18,6 +18,8 @@ import MessageSellerModal from './_components/MessageSellerModal';
 import OfferModal from './_components/OfferModal';
 import TradeModal from './_components/TradeModal';
 import ReviewModal from './_components/ReviewModal';
+import { FactsCard, HandoffCard } from '@/components/deals/items/ItemParts';
+import { itemOf } from '@/components/deals/items/draft';
 
 export default function ListingDetailPage() {
   const {
@@ -108,6 +110,8 @@ export default function ListingDetailPage() {
   }
 
   const images: string[] = listing.media_urls || [];
+  // What its seller confirmed, and its hours: null while the server has none of it.
+  const item = itemOf(listing);
 
   return (
     <div className="min-h-[calc(100vh-64px)]">
@@ -126,6 +130,8 @@ export default function ListingDetailPage() {
         <ListingGallery images={images} title={listing.title} />
 
         <ListingInfo listing={listing} />
+
+        {item ? <FactsCard item={item} listingId={listingId} own={isOwner} /> : null}
 
         <PriceContext
           category={listing.category}
@@ -158,11 +164,14 @@ export default function ListingDetailPage() {
 
         <SellerSection listing={listing} />
 
-        <MeetupDeliveryCard
-          meetupPreference={listing.meetup_preference}
-          deliveryAvailable={listing.delivery_available}
-          isAddressAttached={listing.is_address_attached}
-        />
+        {item?.handoff || (item && isOwner && !listing.is_wanted) ? <HandoffCard item={item} listingId={listingId} own={isOwner} meetup={listing.meetup_preference} /> : null}
+        {item?.handoff ? null : (
+          <MeetupDeliveryCard
+            meetupPreference={listing.meetup_preference}
+            deliveryAvailable={listing.delivery_available}
+            isAddressAttached={listing.is_address_attached}
+          />
+        )}
 
         {listing.open_to_trades && !isOwner && (
           <div className="mb-6">
