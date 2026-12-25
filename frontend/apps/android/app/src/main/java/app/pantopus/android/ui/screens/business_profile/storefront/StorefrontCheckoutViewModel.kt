@@ -264,22 +264,27 @@ class StorefrontCheckoutViewModel
                         _ui.update { it.copy(coupons = saved) }
                     }
                     launch { readGiftCards() }
-                    var first = true
-                    bags.bag(businessId).collect { bag ->
-                        val before = _ui.value.bag
-                        val inBag = bag.lines.map { it.itemId }.toSet()
-                        _ui.update { ui ->
-                            // The note is the one on screen: what comes back from the phone may be a letter behind the typing.
-                            val note = if (first) bag.note else ui.bag.note
-                            ui.copy(bag = bag.copy(note = note), soldOut = ui.soldOut.filter { it.itemId in inBag })
-                        }
-                        placeMoved()
-                        if (first || !bag.asksTheSame(before)) {
-                            price(wait = !first)
-                        }
-                        first = false
-                    }
+                    followBag(businessId)
                 }
+        }
+
+        /** Each change of the bag, from here or from the page: what is asked for changes the price. */
+        private suspend fun followBag(businessId: String) {
+            var first = true
+            bags.bag(businessId).collect { bag ->
+                val before = _ui.value.bag
+                val inBag = bag.lines.map { it.itemId }.toSet()
+                _ui.update { ui ->
+                    // The note is the one on screen: what comes back from the phone may be a letter behind the typing.
+                    val note = if (first) bag.note else ui.bag.note
+                    ui.copy(bag = bag.copy(note = note), soldOut = ui.soldOut.filter { it.itemId in inBag })
+                }
+                placeMoved()
+                if (first || !bag.asksTheSame(before)) {
+                    price(wait = !first)
+                }
+                first = false
+            }
         }
 
         fun close() {
