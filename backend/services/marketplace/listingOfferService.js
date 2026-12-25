@@ -379,11 +379,29 @@ async function releaseCheckouts(listingId, found = null) {
 
 // ─── createOffer ─────────────────────────────────────────────
 
+const isFreeItem = (listing) => Boolean(listing.is_free) || listing.listing_type === 'free_item';
+
+/**
+ * Why this item takes no offer of this amount, or null. Something wanted is asked for, not sold. A free one takes "I'm interested",
+ * which in every app is an offer without an amount, and no price. One past its end takes nothing, whether or not the job has put it
+ * away yet.
+ */
+function offerRefusal(listing, amount) {
+  if (listing.status !== 'active') return refusal(409, 'LISTING_UNAVAILABLE', 'Listing is not accepting offers');
+  if (listing.is_wanted || listing.listing_type === 'wanted_request') {
+    return refusal(409, 'LISTING_WANTED', 'They’re looking for this, not selling it. Send them a message instead.');
+  }
+  if (Date.parse(listing.expires_at || '') <= Date.now()) return refusal(409, 'LISTING_ENDED', 'This listing has ended.');
+  if (isFreeItem(listing) && Number(amount) > 0) return refusal(400, 'LISTING_FREE', 'This one is free. Say you’re interested, without a price.');
+  return null;
+}
+const duplicateOffer = () => refusal(409, 'OFFER_EXISTS', 'You already have an active offer on this listing');
+
 async function createOffer({ listingId, buyerId, amount, message }) {
   // 1. Fetch listing and validate
   const { data: listing, error: listingErr } = await supabaseAdmin
     .from('Listing')
-    .select('id, user_id, title, status, active_offer_count')
+    .select('id, user_id, title, status, active_offer_count, is_wanted, is_free, listing_type, expires_at')
     .eq('id', listingId)
     .single();
 
@@ -393,11 +411,9 @@ async function createOffer({ listingId, buyerId, amount, message }) {
     throw err;
   }
 
-  if (listing.status !== 'active') {
-    const err = new Error('Listing is not accepting offers');
-    err.status = 409;
-    throw err;
-  }
+  const refused = offerRefusal(listing, amount);
+  if (refused) throw refused;
+  const price = amount != null && !isFreeItem(listing) ? Number(amount) : null;
 
   if (buyerId === listing.user_id) {
     const err = new Error('You cannot make an offer on your own listing');
@@ -416,11 +432,7 @@ async function createOffer({ listingId, buyerId, amount, message }) {
     .in('status', ['pending', 'accepted', 'countered'])
     .maybeSingle();
 
-  if (existing) {
-    const err = new Error('You already have an active offer on this listing');
-    err.status = 409;
-    throw err;
-  }
+  if (existing) throw duplicateOffer();
 
   // 3. Insert offer
   const { data: offer, error: insertErr } = await supabaseAdmin
@@ -429,7 +441,7 @@ async function createOffer({ listingId, buyerId, amount, message }) {
       listing_id: listingId,
       buyer_id: buyerId,
       seller_id: listing.user_id,
-      amount: amount != null ? Number(amount) : null,
+      amount: price,
       message: message || null,
       status: 'pending',
       expires_at: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
@@ -437,6 +449,8 @@ async function createOffer({ listingId, buyerId, amount, message }) {
     .select('*')
     .single();
 
+  // Two taps at once: the database keeps one open offer for each buyer and item.
+  if (insertErr?.code === '23505') throw duplicateOffer();
   if (insertErr) {
     logger.error('Failed to insert listing offer', { error: insertErr.message, listingId, buyerId });
     throw insertErr;
@@ -450,12 +464,11 @@ async function createOffer({ listingId, buyerId, amount, message }) {
 
   // 5. Notify seller
   const buyerName = await getUserName(buyerId);
-  const amountText = amount != null ? `$${amount}` : 'interest';
   notificationService.createNotification({
     userId: listing.user_id,
     type: 'listing_offer_received',
-    title: `New offer on ${listing.title}`,
-    body: `${buyerName} offered ${amountText}`,
+    title: price != null ? `New offer on ${listing.title}` : `Someone wants ${listing.title}`,
+    body: price != null ? `${buyerName} offered $${price}` : `${buyerName} is interested`,
     icon: '💰',
     link: `/listing/${listingId}`,
     metadata: { listingId, offerId: offer.id },
