@@ -166,7 +166,7 @@ For admins only, a page of its own at `/app/admin/handovers`; `?offer=…` opens
 | `begin` | I’m looking at it | Both hear it. Any other step begins it too |
 | `ask` | Ask the buyer once more | They are asked to confirm. Only they can |
 | `new_time` | Set a new time | For a time that both told you, with a note. It has to end a day before the bank ends the hold. The handover starts anew with it |
-| `let_go` | Let the hold go | Nothing is charged, and the item is on sale again |
+| `let_go` | Let the hold go | With a note. Nothing is charged, and the item is on sale again |
 | `give_back` | Give the money back | After the charge, with a note. All of it. `refund: "pending"` in the answer: it isn't through yet, tap it again later. Send the same `request_id` |
 | `settle` | It’s settled | With a note. Held: it goes on as before. Charged: the sale stands, and the seller's money goes on |
 
