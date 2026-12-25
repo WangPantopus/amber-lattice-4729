@@ -608,19 +608,21 @@ function paymentForModel(payment, { userId, zone, now, names, refunds, credits, 
 }
 
 /** Totals for the period, counted as GET /api/payments/spending and /earnings count them. */
-function totalsOf(rows, userId, direction) {
+function totalsOf(rows, userId, direction, returned) {
   const paid = { payments: 0, spent: 0, refunded: 0, net: 0 };
   const received = { payments: 0, earned: 0, released: 0 };
   for (const row of rows) {
     if (!COUNTED_STATUSES.has(String(row.payment_status || ''))) continue;
     const refunded = Number(row.refunded_amount || 0) || 0;
     if (String(row.payer_id) === String(userId)) {
+      // Without what their bank sent back: that isn't with them.
+      const reached = returnedRefunds.payerReads(refunded, returned.get(row.id)).cents;
       // A charged poster-fault fee spent only the captured fee, not the authorized amount.
       const amount = capturedFeeCents(row) ?? (Number(row.amount_total || 0) || 0);
       paid.payments += 1;
       paid.spent += amount;
-      paid.refunded += refunded;
-      paid.net += Math.max(0, amount - refunded);
+      paid.refunded += reached;
+      paid.net += Math.max(0, amount - reached);
     } else {
       // A charged poster-fault fee earns only the worker share of the fee.
       const toPayee = Number(row.amount_to_payee || 0) || 0;
@@ -771,7 +773,7 @@ async function findPayments(args, ctx) {
   const paidIds = shownPayments.filter((p) => String(p.payer_id) === String(userId)).map((p) => p.id);
   const receivedIds = shownPayments.filter((p) => String(p.payer_id) !== String(userId)).map((p) => p.id);
   const [returned, names, refundRows, creditRows] = await Promise.all([
-    returnedRefunds.byPaymentId(shownPayments.filter((p) => paidIds.includes(p.id) && p.refunded_amount > 0).map((p) => p.id)),
+    returnedRefunds.byPaymentId(rows.filter((p) => String(p.payer_id) === String(userId) && p.refunded_amount > 0).map((p) => p.id)),
     namesOf(shownPayments.map((p) => otherSideId(p, userId))),
     paidIds.length
       ? supabaseAdmin.from('PaymentRefundRequest').select('payment_id, operation, amount_cents, status, created_at')
@@ -811,7 +813,7 @@ async function findPayments(args, ctx) {
     ...(items.some((item) => item.title_text) ? { note: OTHERS_WORDS } : {}),
     period: period.label,
     totals: {
-      ...totalsOf(rows, userId, direction),
+      ...totalsOf(rows, userId, direction, returned),
       ...(direction !== 'received' && boughtCount ? {
         bought_from_pantopus: { purchases: boughtCount, ...cash('total', boughtTotal), note: 'Stamp books at their listed price and review packets; refunded or disputed ones left out.' },
       } : {}),

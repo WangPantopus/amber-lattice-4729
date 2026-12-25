@@ -87,11 +87,13 @@ function describe(booking, payment, invoice, viewer, viewerId = null, returned =
   const back = returnedRefunds.payerReads(payment?.refunded_amount, returned.get(payment?.id));
   const billReached = returnedRefunds.payerReads(billBack, billBack ? returned.get(invoice.payment.id) : null);
   const notes = [back.note, billReached.note].filter(Boolean);
-  const reached = back.cents + billReached.cents;
+  // Somebody else's bank is no news for this customer, and what went back to them reads as before.
+  const forThem = theirs ? notes : [back.note].filter(Boolean);
+  const reached = back.cents + (theirs ? billReached.cents : billBack);
   const owed = (returned.get(payment?.id)?.owed || 0) + (billBack ? returned.get(invoice.payment.id)?.owed || 0 : 0);
   if (mine && refunded > 0) parts.push(`${money(refunded)} refunded${owed > 0 ? ` (${owed < refunded ? `${money(owed)} of it ` : ''}sent back by the bank)` : ''}`);
   if (!mine && reached > 0) parts.push(`${money(reached)} refunded`);
-  if (!mine) parts.push(...notes);
+  if (!mine) parts.push(...forThem);
   if (balanceState === 'not_billed') parts.push(mine ? `${money(balance)} to collect` : `${money(balance)} to pay after`);
   if (balanceState === 'billed') parts.push(mine ? `${money(balance)} bill sent` : `${money(balance)} to pay`);
   if (!parts.length) return null;
@@ -104,7 +106,7 @@ function describe(booking, payment, invoice, viewer, viewerId = null, returned =
     paid_text: money(own.paid),
     refunded_cents: own.refunded,
     refunded_text: own.refunded > 0 ? money(own.refunded) : null,
-    refund_note: mine || !notes.length ? null : `${(theirs ? notes : [back.note]).filter(Boolean).join('. ')}.`.replace(/^\.$/, '') || null,
+    refund_note: mine || !forThem.length ? null : `${forThem.join('. ')}.`,
     balance_cents: balance,
     balance_text: money(balance),
     balance_state: balanceState,

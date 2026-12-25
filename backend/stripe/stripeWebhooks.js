@@ -1410,10 +1410,16 @@ async function refundedAfterLostDispute(payment, dispute) {
 
 /** Kept on the payment, so that a refund that came back, or comes back later, isn't owed a second time. Throws: Stripe sends the message again. */
 async function keepDisputeExcess(paymentId, cents) {
-  const { data: now, error } = await supabaseAdmin.from('Payment').select('metadata').eq('id', paymentId).single();
-  if (error) throw lookupUnavailable('Lost dispute payment lookup failed', { paymentId }, error);
-  if (now.metadata?.dispute_excess_cents === cents) return;
-  assertSupabaseOk(await supabaseAdmin.from('Payment').update({ metadata: { ...now.metadata, dispute_excess_cents: cents } }).eq('id', paymentId), 'Lost dispute note failed', { paymentId });
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const { data: now, error } = await supabaseAdmin.from('Payment').select('metadata, updated_at').eq('id', paymentId).single();
+    if (error) throw lookupUnavailable('Lost dispute payment lookup failed', { paymentId }, error);
+    if (now.metadata?.dispute_excess_cents === cents) return;
+    // Only on the row as it was read: other steps write to its metadata too.
+    const { data: saved } = assertSupabaseOk(await supabaseAdmin.from('Payment').update({ metadata: { ...now.metadata, dispute_excess_cents: cents } })
+      .eq('id', paymentId).eq('updated_at', now.updated_at).select('id'), 'Lost dispute note failed', { paymentId });
+    if (saved?.length) return;
+  }
+  throw new Error('Lost dispute note failed: the payment kept changing');
 }
 
 /** A dispute changes what the admins should do about a refund of the same payment that the bank sent back. Never throws. */

@@ -566,13 +566,14 @@ const RETURNED_DISPUTE = {
  * @param {string[]} [params.failed]   Those made by hand in its place that didn't go through either.
  * @param {{ id: string, cents: number }[]} [params.since]  Other refunds of the same payment made after it.
  * @param {{ id: string, cents: number }[]} [params.extra]  What was refunded at Stripe beyond what was owed.
+ * @param {number} [params.twice]     What the bank gave them in a dispute although they had it already, in cents.
  * @param {'open'|'lost'|null} [params.dispute]  A dispute over the same payment.
  * @param {boolean} [params.stuck]     Something at Stripe can't be recorded.
  * @param {('stuck'|'over'|'dispute')[]} [params.cleared]  What they were told of before, and has come right since.
  * @param {boolean} [params.first]     Whether they hear of this one for the first time.
  * @returns {Promise<boolean>} true when an email was handed to the mailer.
  */
-async function notifyRefundSentBack({ payment, refundId, refundRowId, returnedAt, stand, failed = [], since = [], extra = [], dispute = null, stuck = false, cleared = [], first = true }) {
+async function notifyRefundSentBack({ payment, refundId, refundRowId, returnedAt, stand, failed = [], since = [], extra = [], twice = 0, dispute = null, stuck = false, cleared = [], first = true }) {
   const to = await recipients();
   if (!to.length) return false;
   const usd = (cents) => `$${(cents / 100).toFixed(2)}`;
@@ -580,7 +581,7 @@ async function notifyRefundSentBack({ payment, refundId, refundRowId, returnedAt
   const total = (list) => usd(list.reduce((sum, one) => sum + one.cents, 0));
   const page = `${appBaseUrl()}/app/admin/refunds?refund=${encodeURIComponent(refundRowId)}`;
   const careful = Boolean(dispute) || since.length > 0;
-  const what = careful ? 'Check before you repay: a' : stand.owed > 0 || first ? 'A' : stand.over > 0 ? 'Maybe paid twice: a'
+  const what = careful ? 'Check before you repay: a' : stand.owed > 0 || first ? 'A' : stand.over > 0 || twice > 0 ? 'Maybe paid twice: a'
     : extra.length ? 'More was refunded than was owed: a' : stuck ? "Something at Stripe doesn't add up: a" : 'Come right since: a';
   const subject = `[Pantopus] ${what} refund of ${amount} was sent back by the bank`;
   const again = stand.made + stand.again;
@@ -592,6 +593,7 @@ async function notifyRefundSentBack({ payment, refundId, refundRowId, returnedAt
     ...(dispute ? [RETURNED_DISPUTE[dispute]] : []),
     ...(since.length ? [`After this refund, the same payment was refunded again: ${total(since)}. That counts as a refund of its own, which whoever was paid gives back. If it was meant to make this one good, don't repay: say on the page below that this one was settled another way, and put it right with whoever was paid.`] : []),
     ...(stand.over > 0 ? [`This refund was settled another way, and refunded at Stripe as well: ${usd(stand.over)} may have been paid twice. Look at both.`] : []),
+    ...(twice > 0 ? [`In the dispute the bank took ${usd(twice)} for the customer that they had already, from a refund or another way: that much may have been paid twice. Look at the dispute at Stripe.`] : []),
     ...(extra.length ? [`${total(extra)} more was refunded at Stripe than was owed. Pantopus can't count that part: whoever was paid still gets it. Look at the payment at Stripe.`] : []),
     ...(stuck ? ["Something refunded at Stripe can't be recorded in Pantopus. Compare the payment at Stripe with what Pantopus shows."] : []),
   ];

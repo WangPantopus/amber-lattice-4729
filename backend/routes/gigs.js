@@ -8184,9 +8184,9 @@ router.get('/:gigId/payment', verifyToken, async (req, res) => {
 
     // Don't expose the payer's instrument, provider ids, risk review or fee receipt to the worker
     const workerView = isWorker && !isPoster;
-    // Whoever paid reads when their bank sent a refund back. The amounts and the status stay: the apps check them against the refunds.
+    // Whoever paid, and nobody who manages the task for them, reads when their bank sent a refund back. The amounts and the status stay: the apps check them against the refunds.
     const returnedRefunds = require('../services/returnedRefunds');
-    const returned = !workerView && payment?.refunded_amount > 0 ? (await returnedRefunds.shownFor([payment.id])).get(payment.id) : null;
+    const returned = isPoster && payment?.refunded_amount > 0 ? (await returnedRefunds.shownFor([payment.id])).get(payment.id) : null;
     const note = returned ? returnedRefunds.payerReads(payment.refunded_amount, returned).note : null;
     res.json({ payment: (workerView ? payeePayment(payment) : { ...publicPayment(payment), ...(note ? { refund_note: `${note}.` } : {}) }) || null,
       stateInfo: note && stateInfo ? { ...stateInfo, description: `${note}.` } : stateInfo });
