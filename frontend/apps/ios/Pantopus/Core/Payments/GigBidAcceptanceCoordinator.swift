@@ -80,10 +80,16 @@ final class GigBidAcceptanceCoordinator {
             }
         } catch {
             // Only where the bid was sent along: the older way in keeps its words.
-            if expected != nil, let words = Self.refusal(in: error) { return .failed(words) }
-            if let recovered = await recoverAccepted(gigId: gigId, bidId: bidId, scope: scope) { return recovered }
-            return .failed("Payment progress is unconfirmed. Resume this same offer to check it.")
+            let refused = expected == nil ? nil : Self.refusal(in: error)
+            return await settle(refused, gigId: gigId, bidId: bidId, scope: scope)
         }
+    }
+
+    /// A yes that didn't go through: refused before anything began, booked all the same, or not known.
+    private func settle(_ refused: String?, gigId: String, bidId: String, scope: String) async -> Outcome {
+        if let refused { return .failed(refused) }
+        if let recovered = await recoverAccepted(gigId: gigId, bidId: bidId, scope: scope) { return recovered }
+        return .failed("Payment progress is unconfirmed. Resume this same offer to check it.")
     }
 
     /// The server's sentence for a yes that was refused before anything began.
