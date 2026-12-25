@@ -81,7 +81,9 @@ async function reserve(user, gig, bidId, { amount_cents: amount, cap_cents: cap 
   }
   const until = untilFor(gig, bid, now);
   if (!until && live?.bid_id !== bid.id) throw REFUSED.TOO_LATE();
-  const { data, error } = await supabaseAdmin.rpc('reserve_gig_bid', { p_gig_id: gig.id, p_bid_id: bid.id, p_owner_id: gig.user_id, p_bid_updated_at: bid.updated_at, p_amount_cents: amount, p_cap_cents: cap, p_until: new Date(until || now + LEAST_MS).toISOString(), p_request_id: requestId || crypto.randomUUID() });
+  // Said yes to by the helper's instruction: nobody is kept waiting for hours that have gone to something else since.
+  if (live?.bid_id !== bid.id) await require('./accept').assertStands(bid.id);
+  const { data, error } = await supabaseAdmin.rpc('reserve_gig_bid', { p_gig_id: gig.id, p_bid_id: bid.id, p_owner_id: gig.user_id, p_bid_updated_at: bid.updated_at, p_amount_cents: amount, p_cap_cents: cap, p_until: new Date(until || now + LEAST_MS).toISOString(), p_request_id: requestId || crypto.randomUUID(), p_actor_id: user.id });
   if (error) {
     if (/^(40|55P03|57014)/.test(error.code || '')) throw new DealError(503, 'TRY_AGAIN', 'Something else was happening with this task. Try again.');
     throw new Error(`Reservation failed: ${error.message}`);

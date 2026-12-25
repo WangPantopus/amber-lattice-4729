@@ -217,6 +217,12 @@ Every rule, screen and sentence of [the design, Revision 2](./design-revision-2.
 | # | What it must do | Ph | On |
 |---|---|---|---|
 | 25.1 | 07A "Reserve one standing desk" and 07B "Allow a hold automatically?" with every row, note and button; manual is the default; the owner is verified before activation | 5 | S all |
+| 25.2 | [13](./13-spending-rules.md) 2 and 3: every limit of the trial in one step under one lock; hours a person can narrow; nothing held outside them | 5 | S all |
+| 25.3 | 13.4 and 13.5: the card's brand and kind read before the sheet and before the hold; the hold's real end checked; the words agreed to kept with their number | 5 | S all |
+| 25.4 | 13.6 and 13.7: cancelling until the handover; one winner between two taps; "Checking payment" | 5 | S all |
+| 25.5 | 13.8: "Have you received and looked at the desk?" with what to look at; the code as a fallback; "Don't hand it over until you see Confirmed" | 5 | S all |
+| 25.6 | 13.9 and 13.10: "Something is wrong", a person within 24 hours, never charged because the hold ends; it stops for everyone after one hold nobody allowed | 5 | S all |
+| 25.7 | 13.12: "Join existing search" and "Keep mine separate"; a private search is never hinted at | 5 | S all |
 | 26.1 | 08A "Pause automatic work?": "Two searches will pause", "One agreement needs attention", "$230 desk hold stays active", "Briefings stay on. Review deal permissions before restarting.", "Pause all now", "Keep running" | 1, 5 | S all |
 | 26.2 | 08B "Delivery for large items": "Why I used this", "Used in one search", "If you forget this", "This won't change an existing deal.", "Forget preference", "Edit preference" | 6 | S all |
 | 26.3 | Success only after the server confirms the pause; else "I couldn't confirm the pause. Check your active deals."; refreshed on return; no acceptance retried offline | 1 | all |
