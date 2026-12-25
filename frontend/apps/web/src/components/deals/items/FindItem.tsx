@@ -4,10 +4,10 @@
 // until when to look. What Pantopus may do stands whole above the button, as the server reads the terms on the screen; only
 // that reading can be turned on. A saved search is an alert until its owner says more here, and "Save search only" keeps it one.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { dealItems, deals, listings, location } from '@pantopus/api';
+import { dealItems, deals, listings, location, type homeSearches } from '@pantopus/api';
 import { LISTING_CATEGORIES } from '@pantopus/ui-utils';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { savedChanged, savedHref } from '@/components/saved/saved';
@@ -18,9 +18,11 @@ import { toast } from '@/components/ui/toast-store';
 import { TAKEN_CARE_OF_PATH, useItemDeals } from '@/lib/takenCareOf';
 import { useDealPage } from '../guard';
 import ClockNote from '../ClockNote';
+import AlreadyLooking, { JoinedAlready } from '../home/AlreadyLooking';
+import WhoseSearch from '../home/WhoseSearch';
 import { DEAL_KEY } from '../keys';
 import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OneOf, OpenRow, Segments, centsOf } from '../parts';
-import { dealPath } from '../paths';
+import { dealPath, homeSearchPath } from '../paths';
 import Permission, { Levels, samePermission, useReadBack } from '../Permission';
 import { toField } from '../times';
 import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, PROMISE, codeOf, isRefusal, reasonOf } from '../words';
@@ -47,6 +49,13 @@ function FindForm({ start, saved, zone, onDone, onReload }: { start: FindDraft; 
   /** The kind and the category the server understood last: the musts are that kind's. */
   const [understood, setUnderstood] = useState<{ kind: string | null; category: string | null }>({ kind: start.kind, category: start.category });
   const change = (part: Partial<FindDraft>) => { setFailure(null); setDraft((now) => ({ ...now, ...part })); };
+  /** "Just mine" or "Our home's", once they touched it (11-household-search-contract.md, section 3). */
+  const [whose, setWhose] = useState<homeSearches.Whose>();
+  const shared = whose === undefined ? undefined : whose === 'home';
+  /** Somebody at home looks for the same: asked once, and not while they type. */
+  const [asking, setAsking] = useState<homeSearches.ExistingSearch | null>(null);
+  const [apart, setApart] = useState(false);
+  const heading_ = useRef<HTMLHeadingElement>(null);
 
   const list = useFactList({ category: understood.category ?? 'other', kind: understood.kind, text: '', enabled: !!understood.category }).data ?? null;
   const facts = list && list.kind === understood.kind ? list.facts : null;
@@ -55,7 +64,18 @@ function FindForm({ start, saved, zone, onDone, onReload }: { start: FindDraft; 
   const wrong = findWrong(draft);
   const readable = !Object.keys(wrong).length && !!must;
   const terms = findTerms(draft, must ?? [], zone);
-  const back = useReadBack(readable ? JSON.stringify([terms, saved]) : null, () => dealItems.previewFind(terms, saved));
+  const back = useReadBack(readable ? JSON.stringify([terms, saved, shared]) : null, () => dealItems.previewFind(terms, saved, shared));
+  const household = back.read?.household;
+  const existing = !saved && !apart && household?.existing && !household.existing.joined ? household.existing : null;
+  const existingId = existing?.id;
+  const { settled } = back;
+  const askNow = () => { if (existing && settled) setAsking(existing); };
+  useEffect(() => {
+    const at = document.activeElement;
+    const typing = at instanceof HTMLTextAreaElement || (at instanceof HTMLInputElement && !['radio', 'checkbox'].includes(at.type));
+    if (existingId && settled && !typing) askNow();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when another one is found
+  }, [existingId, settled]);
   const [kind, category] = [back.read?.terms.kind ?? null, back.read?.terms.category ?? null];
   const wordsKnown = !!back.read;
   useEffect(() => { if (wordsKnown) setUnderstood((now) => (now.kind === kind && now.category === category ? now : { kind, category })); }, [wordsKnown, kind, category]);
@@ -77,16 +97,18 @@ function FindForm({ start, saved, zone, onDone, onReload }: { start: FindDraft; 
   const begin = async () => {
     setTried(true);
     if (working || !readable || !back.settled || !back.read) return;
+    if (existing) { askNow(); return; }
     if (!back.read.card_id) { document.querySelector('[data-problem]')?.scrollIntoView({ block: 'center' }); return; }
     setWorking('start'); setFailure(null);
     try {
-      const fresh = Date.parse(back.read.expires_at ?? '') > Date.now() + 60_000 ? back.read : await dealItems.previewFind(terms, saved);
+      const fresh = Date.parse(back.read.expires_at ?? '') > Date.now() + 60_000 ? back.read : await dealItems.previewFind(terms, saved, shared);
       if (!fresh.card_id || !samePermission(back.read, fresh)) { back.again(); setFailure({ words: 'What I may do has changed. Read it once more.' }); return; }
       const rule = await deals.startDeal(fresh.card_id);
       void client.invalidateQueries({ queryKey: DEAL_KEY });
       needsYouChanged(client);
       savedChanged(client);
-      toast.success(saved ? 'Saved. I’m looking with these from now on.' : negotiating ? 'I’m looking. You approve before anything is bought.' : 'I’m looking. You make every offer.');
+      if (whose === 'home' && rule.home_shared === false) toast.info('I’m looking. This is just yours: nobody else lives at this home on Pantopus.');
+      else toast.success(saved ? 'Saved. I’m looking with these from now on.' : negotiating ? 'I’m looking. You approve before anything is bought.' : 'I’m looking. You make every offer.');
       onDone(rule.id);
     } catch (error) {
       const code = codeOf(error);
@@ -118,13 +140,20 @@ function FindForm({ start, saved, zone, onDone, onReload }: { start: FindDraft; 
   };
   const hint = (text: string | undefined) => (text ? <span data-problem>{text}</span> : undefined);
   const heading = back.read && !nothingYet ? back.read.title : 'What are you looking for?';
+  if (asking) {
+    return (
+      <AlreadyLooking found={asking} onJoined={(id) => { void client.invalidateQueries({ queryKey: ['assistant'] }); router.replace(homeSearchPath(id)); }} onClose={() => router.replace(TAKEN_CARE_OF_PATH)}
+        onSeparate={() => { setApart(true); setAsking(null); setTimeout(() => heading_.current?.focus(), 0); }} />
+    );
+  }
   return (
     <form className="space-y-4" data-testid="findItem" onSubmit={(event) => { event.preventDefault(); void begin(); }}>
       {noHome ? <InfoCard tone="warn" title="Add your home to search near it." line="The distance is counted from your home. Nobody sees it." testId="findItem.noHome"><Link href="/app/homes/new" className={TEXT_BUTTON}>Add your home</Link></InfoCard> : null}
-      <h2 className="break-words px-1 text-[21px] font-bold leading-7 text-app-text" data-testid="findItem.title">{heading}</h2>
+      {!saved && household?.existing?.joined ? <JoinedAlready found={household.existing} /> : null}
+      <h2 ref={heading_} tabIndex={-1} className="break-words px-1 text-[21px] font-bold leading-7 text-app-text outline-none" data-testid="findItem.title">{heading}</h2>
       <div className={FIELDS}>
         <FieldRow label="One of these" note={draft.searchId ? 'From your saved search.' : undefined} hint={hint(said('query'))}>
-          {(id) => <input id={id} type="text" autoComplete="off" maxLength={100} placeholder="Standing desk" value={draft.query} onChange={(event) => change({ query: event.target.value })} className={`min-w-0 flex-1 basis-48 ${FIELD}`} data-testid="findItem.query" />}
+          {(id) => <input id={id} type="text" autoComplete="off" maxLength={100} placeholder="Standing desk" value={draft.query} onChange={(event) => change({ query: event.target.value })} onBlur={askNow} className={`min-w-0 flex-1 basis-48 ${FIELD}`} data-testid="findItem.query" />}
         </FieldRow>
         <OpenRow label="Kind" value={kindLabel ?? (understood.category ? LISTING_CATEGORIES.find((one) => one.key === understood.category)?.label ?? 'Any' : 'Any')} testId="findItem.kind">
           <div className={FIELDS}>
@@ -180,7 +209,8 @@ function FindForm({ start, saved, zone, onDone, onReload }: { start: FindDraft; 
         </>
       ) : null}
       <Choice on={draft.ask} title="Ask sellers what their listing doesn’t say" line="A seller reads the question, never who asked it." onChange={(ask) => change({ ask })} testId="findItem.ask" />
-      {back.read ? <div aria-busy={!back.settled} className={back.settled ? '' : 'opacity-60'}><Permission words={back.read} others="What sellers see" /></div>
+      {household ? <WhoseSearch options={household.options} value={whose ?? household.choice} onChange={(next) => { setFailure(null); setWhose(next); }} /> : null}
+      {back.read ? <div aria-busy={!back.settled} className={back.settled ? '' : 'opacity-60'}><Permission words={back.read} others={(whose ?? household?.choice) === 'home' ? 'What sellers and others at home see' : 'What sellers see'} /></div>
         : back.error ? (
           <InfoCard tone="warn" title={isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED} status testId="findItem.unread">
             {codeOf(back.error) === 'DEAL_EXISTS' ? <Link href={dealPath(String((back.error as { data?: { rule_id?: string } }).data?.rule_id))} className={TEXT_BUTTON}>Open it</Link> : codeOf(back.error) === 'DEAL_LIMIT' ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : <button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button>}

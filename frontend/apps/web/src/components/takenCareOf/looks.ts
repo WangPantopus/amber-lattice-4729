@@ -24,6 +24,7 @@ const LOOKS: Record<string, Look> = {
   deal_bids: { icon: Columns2, tile: BLUE },
   // An item they look for, and one they sell.
   deal_buy: { icon: Search, tile: BLUE },
+  deal_home: { icon: Users, tile: BLUE },
   deal_sell: { icon: Tag, tile: BLUE },
   deal: { icon: Check, tile: VIOLET },
 };

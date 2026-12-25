@@ -14,7 +14,7 @@ import { askFirst } from '@/components/takenCareOf/useSettling';
 import { useBeside } from '@/components/takenCareOf/useTwoColumns';
 import { toast } from '@/components/ui/toast-store';
 import { webPathForAppLink } from '@/lib/appLinks';
-import { TAKEN_CARE_OF_PATH } from '@/lib/takenCareOf';
+import { TAKEN_CARE_OF_PATH, useDealPrivate } from '@/lib/takenCareOf';
 import ClockNote from './ClockNote';
 import DealControls, { useDealsChanged } from './DealControls';
 import ItemDealView from './items/ItemDealView';
@@ -26,8 +26,10 @@ import { FIND_WORK_PATH } from './paths';
 import { NOT_LOADED, codeOf, reasonOf, statusOf } from './words';
 
 export function useDeal(id: string | null, enabled = true) {
+  // This page draws private matches; without that switch the server says nothing of them.
+  const drawsPrivate = useDealPrivate(enabled).on;
   return useQuery({
-    queryKey: [...DEAL_KEY, id], queryFn: () => deals.getDeal(String(id)), enabled: enabled && !!id && typeof window !== 'undefined' && !!getAuthToken(), staleTime: 0, refetchOnWindowFocus: true,
+    queryKey: [...DEAL_KEY, id, drawsPrivate], queryFn: () => deals.getDeal(String(id), { drawsPrivate }), placeholderData: (before) => (before?.id === id ? before : undefined), enabled: enabled && !!id && typeof window !== 'undefined' && !!getAuthToken(), staleTime: 0, refetchOnWindowFocus: true,
     retry: (count, error) => count < 1 && (statusOf(error) ?? 500) >= 500,
   });
 }

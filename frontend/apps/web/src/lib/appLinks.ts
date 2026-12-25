@@ -1,8 +1,8 @@
 import { activityHref, isActivityTab } from '@/lib/activityHub';
 import { isLaunchCutPath } from '@/lib/featureFlags';
-import { bidPath, bidsPath, dealPath, FIND_ITEM_PATH, FIND_WORK_PATH, talkPath } from '@/components/deals/paths';
+import { bidPath, bidsPath, dealPath, FIND_ITEM_PATH, FIND_WORK_PATH, homeSearchPath, talkPath } from '@/components/deals/paths';
 import { askPath, itemTalkPath, listingPath, offersPath } from '@/components/deals/items/paths';
-import { AWAY_PATH, MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, WEEK_PATH, cafeTablesPath, dealAgentOn, dealItemsOn, gigScopeOn, itemDealsOn, takenCareOfOn } from '@/lib/takenCareOf';
+import { AWAY_PATH, MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, WEEK_PATH, cafeTablesPath, dealAgentOn, dealItemsOn, gigScopeOn, homeSearchesOn, itemDealsOn, takenCareOfOn } from '@/lib/takenCareOf';
 
 // The assistant's link buttons carry the apps' own addresses (pantopus://…), written by the server from one fixed
 // catalog (backend/services/ai/appGuide.js, SCREENS). The phones open them with their deep-link routers; this is the
@@ -119,6 +119,9 @@ function pageFor(path: string, query: URLSearchParams): string | null {
   if (m) return !m[2] || !dealItemsOn() ? listingPath(m[1]) : m[2] === 'offers' ? offersPath(m[1]) : askPath(m[1], m[3]);
   m = path.match(one(`listings/(${UUID})/talks/(${UUID})`));
   if (m) return itemTalkPath(m[1], m[2]);
+  // A search of the home that this person joined (11-household-search-contract.md, section 5).
+  m = path.match(one(`home-searches/(${UUID})`));
+  if (m) return homeSearchesOn() ? homeSearchPath(m[1]) : null;
   m = path.match(one(`deals/(${UUID})`));
   if (m) return dealAgentOn() || itemDealsOn() ? dealPath(m[1]) : null;
   // One order in a business's own queue.

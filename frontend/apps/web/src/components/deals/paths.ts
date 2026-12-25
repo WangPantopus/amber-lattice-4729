@@ -10,3 +10,5 @@ export const dealPath = (id: string): string => `/app/deals/${encodeURIComponent
 /** "Find it for me": one item to look for. `?search=` starts from a saved search. */
 export const FIND_ITEM_PATH = '/app/deals/find-item';
 export const findFromSearch = (searchId: string): string => `${FIND_ITEM_PATH}?search=${encodeURIComponent(searchId)}`;
+/** A search of the home, for somebody who joined it. */
+export const homeSearchPath = (id: string): string => `/app/home-searches/${encodeURIComponent(id)}`;
