@@ -44,10 +44,13 @@ public struct BookingDTO: Decodable, Sendable, Hashable, Identifiable {
     public var money: BookingMoneyDTO?
     /// In the answer to a cancel: how giving its money back stands.
     public var cancellation: BookingCancellationDTO?
+    /// `GET /my-bookings` only: another time the business suggested (`booking_new_time`).
+    public var newTime: BookingNewTimeDTO?
 
     enum CodingKeys: String, CodingKey {
         case id
         case cancellation = "cancellation_payment"
+        case newTime = "new_time"
         case serviceName = "service_name"
         case withName = "with_name"
         case whereText = "where_text"

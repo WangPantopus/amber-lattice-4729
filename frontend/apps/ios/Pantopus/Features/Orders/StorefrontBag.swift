@@ -79,6 +79,8 @@ struct StorefrontBag: Codable, Hashable {
     /// The place to pick it up, when the business has more than one; nil is its main one.
     var locationId: String?
     var pickup: Pickup?
+    /// What Pantopus said this bag costs when it suggested it, until something in the bag changes.
+    var seenCents: Int?
     /// A reward from the business's punch card comes off; nil is no. Never together with a coupon.
     var usesReward: Bool?
     /// A gift card on the person's account that pays here, by its id; its code is never kept.
@@ -99,6 +101,8 @@ struct StorefrontBag: Codable, Hashable {
 /// How a buyer found the business, as the server takes it.
 enum StorefrontWayIn {
     static let reorder = "reorder"
+    /// Pantopus suggested it.
+    static let suggested = StorefrontLink.suggested
 
     static func from(_ source: BusinessPageSource?) -> String {
         switch source {
@@ -156,6 +160,9 @@ final class StorefrontBags {
     func add(_ line: StorefrontBagLine, businessId: String, businessName: String, wayIn: String) {
         edit(businessId, starting: StorefrontBag(businessId: businessId, businessName: businessName, wayIn: wayIn)) { bag in
             bag.businessName = businessName
+            bag.seenCents = nil
+            // Only a coupon waited here: what is in the bag came from the suggestion.
+            if bag.lines.isEmpty, wayIn == StorefrontWayIn.suggested { bag.wayIn = wayIn }
             if let index = bag.lines.firstIndex(where: { $0.id == line.id }) {
                 bag.lines[index].quantity = min(StorefrontBagLine.mostOfOne, bag.lines[index].quantity + line.quantity)
                 bag.lines[index].priceCents = line.priceCents
@@ -171,9 +178,35 @@ final class StorefrontBags {
         save()
     }
 
+    /// What Pantopus suggested, in place of what was in the bag. A coupon they brought stays theirs, and with the very same
+    /// things the time they chose stays too, unless it is for another place.
+    func suggest(_ suggested: StorefrontBag, movesPlace: Bool) {
+        var bag = suggested
+        if let mine = bags[suggested.businessId] {
+            bag.coupon = mine.coupon
+            if holdsJust(suggested.lines, businessId: suggested.businessId) {
+                bag = mine
+                // An order whose answer was lost is asked for again as it was, or it would become a second one.
+                if mine.attempt == nil { bag.wayIn = suggested.wayIn }
+                bag.seenCents = suggested.seenCents
+                if movesPlace { (bag.locationId, bag.pickup) = (suggested.locationId, nil) }
+            }
+        }
+        bag.changedAt = Date()
+        bags[suggested.businessId] = bag
+        save()
+    }
+
+    /// Whether the bag already holds just these things.
+    func holdsJust(_ lines: [StorefrontBagLine], businessId: String) -> Bool {
+        let mine = bags[businessId]?.lines ?? []
+        return mine.count == lines.count && lines.allSatisfy { line in mine.contains { $0.id == line.id && $0.quantity == line.quantity } }
+    }
+
     func setQuantity(_ quantity: Int, of lineId: String, businessId: String) {
         edit(businessId) { bag in
             guard let index = bag.lines.firstIndex(where: { $0.id == lineId }) else { return }
+            bag.seenCents = nil
             if quantity <= 0 {
                 bag.lines.remove(at: index)
             } else {
@@ -183,7 +216,10 @@ final class StorefrontBags {
     }
 
     func remove(items ids: Set<String>, businessId: String) {
-        edit(businessId) { $0.lines.removeAll { ids.contains($0.itemId) } }
+        edit(businessId) { bag in
+            bag.lines.removeAll { ids.contains($0.itemId) }
+            bag.seenCents = nil
+        }
     }
 
     /// The coupon a mail offer opened the storefront with. A bag may not be there yet: it waits for the first item.
@@ -224,6 +260,7 @@ final class StorefrontBags {
         edit(businessId) { bag in
             bag.locationId = locationId
             bag.pickup = nil
+            bag.seenCents = nil
         }
     }
 

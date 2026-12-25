@@ -42,6 +42,8 @@ public final class BusinessProfileViewModel {
 
     /// Transient toast surface.
     public var toastMessage: String?
+    /// How long it stays at least: longer for what the person has to know before going on.
+    var toastSeconds = 2.0
 
     /// What the viewer can review here now (business Wave C); nil hides "Write a review".
     public private(set) var reviewAsk: EligibleReviewDTO?
@@ -792,6 +794,23 @@ extension BusinessProfileViewModel {
             booking: mayBook ? BusinessServiceBooking(item) : nil,
             imageURL: item.imageURL
         )
+    }
+
+    /// Things on its menu that the page's first 300 don't have, by their ids: without those that are gone,
+    /// and nil when nobody could tell.
+    func menuItems(_ ids: [String], places: [Storefront.Place]) async -> [StorefrontItem]? {
+        guard case let .loaded(content) = state, let handle = content.header.handle,
+              let answer: BusinessCatalogItemsResponse = try? await client.request(
+                  BusinessesEndpoints.menuItems(username: handle, ids: ids)
+              ) else { return nil }
+        return answer.items.map { item in
+            StorefrontItem(
+                item,
+                service: buildService(item, mayAsk: false, mayBook: false),
+                fields: answer.storefrontItems[item.id],
+                places: places
+            )
+        }
     }
 
     /// The page beside the editor (`EditBusinessPagePreview`) words its prices the same.

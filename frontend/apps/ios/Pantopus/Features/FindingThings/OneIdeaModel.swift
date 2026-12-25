@@ -41,6 +41,8 @@ final class OneIdeaModel {
     /// Looking for more than a second: "Looking nearby…" with Stop.
     private(set) var isSlow = false
     private(set) var isLocating = false
+    /// Suggesting an order went off for this person: its line goes too.
+    private(set) var isOff = false
     /// The phone didn't say where it is.
     private(set) var couldNotLocate = false
     /// The field for a town or ZIP code shows in the question.
@@ -56,6 +58,10 @@ final class OneIdeaModel {
     /// The place of the request on its way, or of the last one, for "Try again".
     @ObservationIgnored private var asked: (shown: [String], place: IdeaPlace?) = ([], nil)
     @ObservationIgnored private var shown: [String] = []
+    /// What an order is asked for with: every request after the first says so again.
+    @ObservationIgnored private var order: IdeaOrderAskDTO?
+    /// In Ask Pantopus the first answer came with the reply, and its card stays whatever comes after.
+    private let isInChat: Bool
     @ObservationIgnored private var asking: Task<Void, Never>?
     @ObservationIgnored private var passes: Task<Void, Never>?
     @ObservationIgnored private var number = 0
@@ -71,8 +77,10 @@ final class OneIdeaModel {
         self.isCard = isCard
         self.api = api
         self.locate = locate
+        isInChat = first != nil
         guard let first else { return }
         want = first.want.flatMap(IdeaWant.init(rawValue:))
+        order = first.asked
         if first.isQuestion { question = first } else { put(first) }
     }
 
@@ -95,6 +103,11 @@ final class OneIdeaModel {
         answer?.another == true && shown.count < Self.mostShown
     }
 
+    /// What shows came less than half a second ago: a tap may have been meant for what was there.
+    var hasJustCome: Bool {
+        Date() < settledAt
+    }
+
     var canRetry: Bool {
         IdeaPause.isOver
     }
@@ -103,15 +116,25 @@ final class OneIdeaModel {
 
     /// One of the four choices, or the card's own look around.
     func ask(_ want: IdeaWant) {
+        ask(want, near: nil)
+    }
+
+    /// "Order something to pick up", looked for by `orders` from the same place as the answer here.
+    func orderInstead(in orders: OneIdeaModel) {
+        orders.ask(.order, near: place)
+    }
+
+    private func ask(_ want: IdeaWant, near place: IdeaPlace?) {
         self.want = want
         heading = nil
-        place = nil
+        order = nil
+        self.place = place
         shown = []
         if !isCard { answer = nil }
         question = nil
         hasPassed = false
         forgetQuestion()
-        send(shown: [], place: nil)
+        send(shown: [], place: place)
     }
 
     /// The card on Around you came into sight: asked again once the last answer, or the last try, is half an hour old.
@@ -122,7 +145,7 @@ final class OneIdeaModel {
 
     /// The same question with one more idea left out.
     func another() {
-        guard !isLooking, Date() >= settledAt else { return }
+        guard !isLooking, !hasJustCome else { return }
         send(shown: shown, place: place)
     }
 
@@ -179,15 +202,18 @@ final class OneIdeaModel {
         question = .where(want ?? .eat, heading: heading)
     }
 
-    /// Leaves the question; what showed stays.
+    /// Leaves the question; what showed stays, and its buttons come where the question's were.
     func closeQuestion() {
         stop()
         question = nil
         forgetQuestion()
+        settle()
     }
 
     /// Ends the request, or the reading of the location; what showed stays.
     func stop() {
+        // Another button comes where "Stop" was.
+        if isLooking { settle() }
         number += 1
         asking?.cancel()
         asking = nil
@@ -203,6 +229,7 @@ final class OneIdeaModel {
         place = nil
         asked = ([], nil)
         shown = []
+        order = nil
         readAt = nil
         want = nil
         answer = nil
@@ -238,7 +265,7 @@ final class OneIdeaModel {
             return
         }
         isLooking = true
-        asking = Task { [weak self, api] in
+        asking = Task { [weak self, api, order] in
             let slow = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, !Task.isCancelled, mine == number else { return }
@@ -249,7 +276,7 @@ final class OneIdeaModel {
                 if let self, mine == number { close() }
                 return
             }
-            let request = IdeaRequest(want: want, place: place, shown: shown, opens: Self.opens)
+            let request = IdeaRequest(want: want, place: place, shown: shown, opens: Self.opens, asked: order)
             do {
                 let fresh: IdeaAnswerDTO = try await api.request(IdeasEndpoints.idea(request))
                 guard let self, mine == number else { return }
@@ -306,8 +333,13 @@ extension OneIdeaModel {
         heading = fresh.heading ?? heading
         readAt = Date()
         hasPassed = false
-        settledAt = Date().addingTimeInterval(0.5)
+        settle()
         if let id = fresh.idea?.id, !shown.contains(id) { shown.append(id) }
+    }
+
+    /// The second of two quick taps was meant for what stood there before.
+    private func settle() {
+        settledAt = Date().addingTimeInterval(0.5)
     }
 
     /// Takes the answer away when it stops being true. A card in a conversation starts it when it comes into view.
@@ -332,6 +364,14 @@ extension OneIdeaModel {
 extension OneIdeaModel {
     private func fail(_ error: any Error) {
         switch error {
+        case APIError.notFound where want == .order:
+            // Suggesting an order went off for this person, and only that: what was there before it stays.
+            if isInChat {
+                trouble = .failed
+            } else {
+                close()
+                isOff = true
+            }
         case APIError.notFound:
             // The switch went off for this person: the screens from before it.
             FindingThingsFlags.shared.wentOff()
@@ -365,7 +405,7 @@ extension IdeaAnswerDTO {
     }
 
     var withoutAnother: IdeaAnswerDTO {
-        IdeaAnswerDTO(state: state, want: want, heading: heading, near: near, idea: idea, message: message, actions: actions)
+        IdeaAnswerDTO(state: state, want: want, heading: heading, near: near, idea: idea, message: message, actions: actions, asked: asked)
     }
 
     /// The server's own question, for when the first answer didn't need to ask it.

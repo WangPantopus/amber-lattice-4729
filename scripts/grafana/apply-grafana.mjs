@@ -247,13 +247,22 @@ const groups = {
   ],
 };
 
-async function grafana(method, path, body) {
+// Grafana Cloud answers 503 "Your instance is loading" for a while when nobody has used the stack for some time.
+const startTries = 20;
+const startWaitMs = Number(process.env.GRAFANA_START_WAIT_MS) || 15000;
+
+async function grafana(method, path, body, tries = startTries) {
   const response = await fetch(`${grafanaUrl}${path}`, {
     method,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Disable-Provenance': 'true' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();
+  if (response.status === 503 && /"code":\s*"Loading"/.test(text) && tries > 1) {
+    if (tries === startTries) console.log('Grafana is starting; waiting for it.');
+    await new Promise((resolve) => { setTimeout(resolve, startWaitMs); });
+    return grafana(method, path, body, tries - 1);
+  }
   if (!response.ok && response.status !== 404) throw new Error(`${method} ${path}: HTTP ${response.status} ${text.slice(0, 300)}`);
   return { status: response.status, json: text ? JSON.parse(text) : null };
 }

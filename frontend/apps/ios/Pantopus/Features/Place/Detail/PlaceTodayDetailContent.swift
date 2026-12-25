@@ -1930,12 +1930,8 @@ extension AddressCalendarCard {
         case 0: return "Today"
         case 1: return "Tomorrow"
         default:
-            let f = DateFormatter()
-            f.dateFormat = "yyyy-MM-dd"
-            guard let d = f.date(from: event.date) else { return event.date }
-            let out = DateFormatter()
-            out.dateFormat = "EEE, MMM d"
-            return out.string(from: d)
+            guard let d = PlaceFormatters.date("yyyy-MM-dd", fixed: true).date(from: event.date) else { return event.date }
+            return PlaceFormatters.date("EEE, MMM d").string(from: d)
         }
     }
 
@@ -1957,17 +1953,6 @@ extension AddressCalendarCard {
         guard homeId != nil, saving == nil, !picking else { return }
         loadEditor()
         picking = true
-    }
-
-    private func pickupDateLabel(_ day: String) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "yyyy-MM-dd"
-        guard let date = formatter.date(from: day) else { return day }
-        formatter.locale = .current
-        formatter.setLocalizedDateFormatFromTemplate("EEE MMM d")
-        return formatter.string(from: date)
     }
 
     private func iconFor(_ kind: String) -> PantopusIcon {
@@ -2316,26 +2301,14 @@ enum RadonToday {
 
     static func date(_ value: String?) -> Date? {
         guard let value else { return nil }
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = iso.date(from: value) { return date }
-        iso.formatOptions = [.withInternetDateTime]
-        if let date = iso.date(from: value) { return date }
-        let day = DateFormatter()
-        day.locale = Locale(identifier: "en_US_POSIX")
-        day.calendar = Calendar(identifier: .gregorian)
-        day.timeZone = .autoupdatingCurrent
-        day.dateFormat = "yyyy-MM-dd"
-        day.isLenient = false
+        if let date = PlacePresentation.parseISO(value) { return date }
+        let day = PlaceFormatters.date("yyyy-MM-dd", fixed: true)
         guard let date = day.date(from: value), day.string(from: date) == value else { return nil }
         return date
     }
 
     static func day(_ date: Date) -> String {
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_US_POSIX")
-        format.dateFormat = "yyyy-MM-dd"
-        return format.string(from: date)
+        PlaceFormatters.date("yyyy-MM-dd", fixed: true).string(from: date)
     }
 
     static func dueAt(_ date: Date, calendar: Calendar = .autoupdatingCurrent) -> String {

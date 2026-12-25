@@ -157,6 +157,9 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
         if homes != nil || (!WideLayout.isBigScreen && (page != nil || claimsCopy != nil)) {
             render(revision: revision)
         }
+        // The three are asked together and taken in the list's order.
+        let claimsRead = Task { [store] in try await HomesStoreReads.myClaims(store: store, force: force).value }
+        let requestsRead = Task { [store] in try await Self.firstRequests(store: store, force: force) }
         do {
             try scope.requireCurrent()
             let response = try await HomesStoreReads.myHomes(store: store, force: force).value
@@ -170,18 +173,9 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
             homesError = "Your saved Homes could not be checked. Retry."
         }
         guard current(revision) else { return }
-        await loadClaims(revision: revision, force: force)
+        await loadClaims(claimsRead, revision: revision)
         guard current(revision) else { return }
-        await loadHistory(revision: revision, cursor: nil, force: force)
-    }
-
-    private static func residencyPage(cursor: String?) -> Endpoint {
-        Endpoint(
-            method: .get,
-            path: "/api/homes/my-residency",
-            query: cursor.map { ["after": $0] } ?? [:],
-            cachePolicy: .reloadIgnoringLocalCacheData
-        )
+        await loadHistory(revision: revision, cursor: nil, first: requestsRead)
     }
 
     func loadMoreIfNeeded() async {
@@ -189,21 +183,20 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
         await loadHistory(revision: generation, cursor: cursor)
     }
 
-    private func loadHistory(revision: Int, cursor: String?, force: Bool = false) async {
+    private func loadHistory(
+        revision: Int,
+        cursor: String?,
+        first: Task<PersonalHomeResidencyPage, any Error>? = nil
+    ) async {
         guard current(revision), !loadingHistory else { return }
         loadingHistory = true
         historyError = nil
         render(revision: revision)
         do {
-            // The first page is a store entry; later pages are not.
-            let page: PersonalHomeResidencyPage = if cursor == nil {
-                try await store.load(
-                    Self.residencyPage(cursor: nil),
-                    as: PersonalHomeResidencyPage.self,
-                    kind: .homes,
-                    topics: [ScreenTopic.homes],
-                    force: force
-                ).value
+            let page: PersonalHomeResidencyPage = if let first {
+                try await first.value
+            } else if cursor == nil {
+                try await Self.firstRequests(store: store, force: false)
             } else {
                 try await api.request(Self.residencyPage(cursor: cursor))
             }
@@ -463,6 +456,26 @@ extension MyHomesListViewModel {
 }
 
 private extension MyHomesListViewModel {
+    /// The first page is a store entry; later pages are not.
+    static func firstRequests(store: ScreenStore, force: Bool) async throws -> PersonalHomeResidencyPage {
+        try await store.load(
+            residencyPage(cursor: nil),
+            as: PersonalHomeResidencyPage.self,
+            kind: .homes,
+            topics: [ScreenTopic.homes],
+            force: force
+        ).value
+    }
+
+    static func residencyPage(cursor: String?) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/homes/my-residency",
+            query: cursor.map { ["after": $0] } ?? [:],
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
     static let checkingRequests = "Checking residency requests…"
 
     /// On a big screen the note that the requests are being read is a line under the Homes, not a row: with a second row
@@ -598,10 +611,10 @@ private extension MyHomesListViewModel {
         return claims.filter { $0.isInReview && (!listed.contains($0.homeId) || ($0.claimType == "owner" && shared.contains($0.homeId))) }
     }
 
-    func loadClaims(revision: Int, force: Bool) async {
+    func loadClaims(_ read: Task<MyOwnershipClaimsResponse, any Error>, revision: Int) async {
         do {
             try scope.requireCurrent()
-            let response = try await HomesStoreReads.myClaims(store: store, force: force).value
+            let response = try await read.value
             guard current(revision), !Task.isCancelled else { return }
             claims = response.claims
             claimsError = nil

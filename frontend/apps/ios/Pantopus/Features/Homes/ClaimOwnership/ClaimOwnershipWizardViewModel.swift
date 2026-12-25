@@ -607,7 +607,8 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
             }
             try client.requireCurrent()
             billResult = isBillCheck ? client.lastFastCheck : nil
-            if billResult == "verified" { HomeVerifyOptionsStore.shared.forget(homeId: homeId) }
+            // A document sent or read changes what Place and the verify sheet say of this Home.
+            HomeVerifyOptionsStore.shared.changed(homeId: homeId)
             submissionOutcomeNote = Self.outcomeNote(
                 isBillCheck: isBillCheck,
                 billResult: billResult,

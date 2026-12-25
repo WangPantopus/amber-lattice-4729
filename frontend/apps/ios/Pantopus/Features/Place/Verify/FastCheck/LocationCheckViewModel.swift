@@ -72,7 +72,7 @@ final class LocationCheckViewModel {
             ))
             switch response.result {
             case "verified", "confirmed":
-                HomeVerifyOptionsStore.shared.forget(homeId: homeId)
+                HomeVerifyOptionsStore.shared.changed(homeId: homeId)
                 stage = .verified
             case "too_rough":
                 stage = .missed(Self.tooRough)

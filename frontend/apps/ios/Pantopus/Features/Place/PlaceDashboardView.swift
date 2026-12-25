@@ -20,7 +20,7 @@ struct PlaceDashboardView: View {
     @Environment(\.dismiss) private var dismiss
     /// The tab bar's model, for a step that opens on Today (absent outside the tabs).
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
-    @State private var viewModel: PlaceDashboardViewModel
+    @State private var kept: KeptModel<PlaceDashboardViewModel>
     @State private var showSwitcher = false
     @State private var showVerify = false
     @State private var ballotGovernments: BallotGovernmentsSheet?
@@ -46,7 +46,7 @@ struct PlaceDashboardView: View {
     private let onOpenMenu: () -> Void
 
     init(
-        viewModel: PlaceDashboardViewModel,
+        viewModel: @autoclosure @escaping @MainActor () -> PlaceDashboardViewModel,
         isActive: Bool = true,
         isRoot: Bool = false,
         scrollToTop: UUID? = nil,
@@ -60,7 +60,11 @@ struct PlaceDashboardView: View {
         self.showsBallot = showsBallot
         self.onBallotShown = onBallotShown
         self.onOpenMenu = onOpenMenu
-        _viewModel = State(initialValue: viewModel)
+        _kept = State(initialValue: KeptModel(viewModel))
+    }
+
+    private var viewModel: PlaceDashboardViewModel {
+        kept.model
     }
 
     private var isLoaded: Bool {
@@ -189,11 +193,16 @@ struct PlaceDashboardView: View {
                 await unread
             }.value
         }
-        .refreshable { await viewModel.refresh() }
+        // Outside the pull's own task: clearing a guest's or a claimant's copy takes the pulled page away, which would
+        // cancel the read and leave the placeholder up.
+        .refreshable { await Task { await viewModel.refresh() }.value }
+        .rechecksOldAlerts(checkedAt: viewModel.checkedAt) {
+            if isActive { await viewModel.load() }
+        }
         .refreshesOnStoreChange(affects: PlaceStoreReads.affects(homeId: viewModel.homeId), onBackground: viewModel.discardTemporaryCopy) {
             if isActive { await viewModel.load() }
         }
-        .refreshFailureToast($viewModel.refreshFailureMessage)
+        .refreshFailureToast(Bindable(viewModel).refreshFailureMessage)
         .askPantopus($askTopic)
         .sheet(isPresented: $showSwitcher) {
             PlaceSwitcherSheet(
@@ -610,25 +619,17 @@ struct PlaceDashboardView: View {
            let item = PlaceAttentionItem.systems(data, open: { viewModel.onOpenDetail(.yourHome) }) {
             items.append(item)
         }
-        let openTasks = {
+        let openTasks: @MainActor (HomeTaskDTO?) -> Void = { single in
+            // Finished there, it is gone from here on the way back.
             viewModel.reloadOnReturn()
-            viewModel.onOpenHomeShortcut(.tasks)
+            if let single {
+                DeepLinkRouter.shared.handle(path: "/homes/\(viewModel.homeId)/tasks/\(single.id)")
+            } else {
+                viewModel.onOpenHomeShortcut(.tasks)
+            }
         }
-        let homeId = viewModel.homeId
-        items += PlaceAttentionItem.tasks(
-            viewModel.overdueTasks(calendar: calendar),
-            due: .overdue,
-            homeId: homeId,
-            calendar: calendar,
-            openList: openTasks
-        )
-        items += PlaceAttentionItem.tasks(
-            viewModel.tasksDueToday(calendar: calendar),
-            due: .today,
-            homeId: homeId,
-            calendar: calendar,
-            openList: openTasks
-        )
+        items += PlaceAttentionItem.tasks(viewModel.overdueTasks, due: .overdue, calendar: calendar, open: openTasks)
+        items += PlaceAttentionItem.tasks(viewModel.tasksDueToday, due: .today, calendar: calendar, open: openTasks)
         if let exemption = sections.first(where: { $0.id == .exemptionCheck }), exemption.status == .ready,
            exemption.exemptionCheck?.filingStatus == .noneOnFile {
             items.append(PlaceAttentionItem(
@@ -682,7 +683,8 @@ struct PlaceDashboardView: View {
 
     private func loadOpenGroups() {
         let stored = UserDefaults.standard.stringArray(forKey: openGroupsKey) ?? []
-        openGroups = Set(stored.compactMap(PlaceGlanceGroup.init(rawValue:)))
+        // Beside what is open already: "Open your ballot" may have opened Civic first.
+        openGroups.formUnion(stored.compactMap(PlaceGlanceGroup.init(rawValue:)))
     }
 
     private func saveOpenGroups(_ groups: Set<PlaceGlanceGroup>) {
@@ -775,6 +777,7 @@ struct PlaceDashboardView: View {
                   RadonToday.selected(viewModel.tasks) == nil else { return nil }
             let homeId = viewModel.homeId
             return PlaceNextStep(text: "Add radon test information") {
+                viewModel.reloadOnReturn()
                 rootTabs.todayRadonHomeId = homeId
                 rootTabs.selected = .today
             }

@@ -25,9 +25,6 @@ public enum PlaceVerifyMethod: String, CaseIterable, Hashable, Sendable {
     /// FASTVERIFY: "I'm at home now", the location check (iPhone and Android only).
     case location
 
-    /// Today's doors, in today's order (the faster sheet draws the server's).
-    static let todayDoors: [PlaceVerifyMethod] = [.document, .mail, .landlord]
-
     var icon: PantopusIcon {
         switch self {
         case .document: .upload
@@ -145,13 +142,17 @@ struct PlaceVerifySheet: View {
     @State private var selected: PlaceVerifyMethod = .mail
     /// A landlord request can only be answered by a verified landlord, so that
     /// door joins once the Home has one (or the person already has a request).
-    @State private var doors: [PlaceVerifyMethod] = [.document]
+    /// Nil until the Home's status answers: a way that appeared by itself would
+    /// move the choice under the person's finger.
+    @State private var doors: [PlaceVerifyMethod]?
+    /// The status couldn't be read: a document is still a way, and the others can be asked for again.
+    @State private var doorsUnread = false
     /// A residency document the person sent waits on a reviewer: the document
     /// door says so instead of offering another upload.
     @State private var documentInReview = false
 
     private var availableSelection: PlaceVerifyMethod? {
-        let available = doors.filter { $0 != .document || !documentInReview }
+        let available = (doors ?? []).filter { $0 != .document || !documentInReview }
         return available.contains(selected) ? selected : available.first
     }
 
@@ -191,6 +192,9 @@ struct PlaceVerifySheet: View {
             if let availableSelection {
                 PrimaryButton(title: "Start verification") { onStart(availableSelection) }
                     .padding(.top, 4)
+            } else if doors == nil {
+                PrimaryButton(title: "Start verification", isEnabled: false) {}
+                    .padding(.top, 4)
             }
         }
         .padding(.horizontal, 20)
@@ -201,10 +205,18 @@ struct PlaceVerifySheet: View {
     }
 
     private func loadLandlordDoor() async {
-        guard let homeId else { return }
-        guard let status: TenantHomeStatusResponse = try? await APIClient.shared.request(
-            TenantEndpoints.homeStatus(homeId: homeId)
-        ), status.matches(homeId: homeId), !Task.isCancelled else { return }
+        guard let homeId else {
+            doors = [.document]
+            return
+        }
+        let answer: TenantHomeStatusResponse? = try? await APIClient.shared.request(TenantEndpoints.homeStatus(homeId: homeId))
+        guard !Task.isCancelled else { return }
+        guard let status = answer, status.matches(homeId: homeId) else {
+            doors = [.document]
+            doorsUnread = true
+            return
+        }
+        doorsUnread = false
         doors = (status.mailAvailable == true ? [.mail, .document] : [.document])
             + (status.offersLandlordConfirmation ? [.landlord] : [])
     }
@@ -214,9 +226,7 @@ struct PlaceVerifySheet: View {
     /// yet isn't). An unreadable list keeps the upload door.
     private func loadDocumentReview() async {
         guard let homeId else { return }
-        guard let response: MyOwnershipClaimsResponse = try? await APIClient.shared.request(
-            HomesEndpoints.myOwnershipClaims()
-        ) else { return }
+        guard let response = try? await HomesStoreReads.myClaims().value else { return }
         let inReview = response.claims.contains { claim in
             claim.homeId.caseInsensitiveCompare(homeId) == .orderedSame && claim.claimType == "resident"
                 && claim.status == "under_review" && claim.hasEvidence != false
@@ -251,6 +261,7 @@ struct PlaceVerifySheet: View {
                     .background(Theme.Color.appSurfaceSunken)
                     .clipShape(Circle())
                     .pointerLift(cornerRadius: Radii.pill)
+                    .hitArea(horizontal: 7, vertical: 7)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -276,7 +287,11 @@ struct PlaceVerifySheet: View {
         VStack(alignment: .leading, spacing: 9) {
             overline("Choose how")
             VStack(spacing: 0) {
-                ForEach(Array(doors.enumerated()), id: \.offset) { index, m in
+                if doors == nil {
+                    PlaceSkeleton(widthFraction: 1, height: 124, radius: Radii.xl)
+                }
+                let ways = doors ?? []
+                ForEach(Array(ways.enumerated()), id: \.offset) { index, m in
                     if m == .document, documentInReview {
                         documentReviewRow
                     } else {
@@ -294,10 +309,19 @@ struct PlaceVerifySheet: View {
                         // A radio choice, so VoiceOver says which method is selected.
                         .accessibilityAddTraits(availableSelection == m ? .isSelected : [])
                     }
-                    if index < doors.count - 1 { divider }
+                    if index < ways.count - 1 { divider }
                 }
             }
             .placeCard()
+            if doorsUnread {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Couldn't check the other ways to verify.")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                    PlaceRetryLink { Task { await loadLandlordDoor() } }
+                }
+                .padding(.horizontal, 2)
+            }
         }
     }
 
@@ -342,6 +366,7 @@ struct PlaceVerifySheet: View {
             if let trailing { trailing }
         }
         .padding(14)
+        .contentShape(Rectangle())
     }
 
     private func radio(selected: Bool) -> some View {

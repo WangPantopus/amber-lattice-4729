@@ -13,13 +13,19 @@ import SwiftUI
 extension View {
     /// Shows `decision` beside this screen where both fit, else as a sheet over it. A tap on a button comes back
     /// through `onTap`; the caller changes or clears `decision`.
-    func decision(_ decision: Binding<Decision?>, onTap: @escaping (Decision, DecisionTap) -> Void) -> some View {
-        modifier(DecisionPresenter(decision: decision, onTap: onTap))
+    /// `text`: what the person writes, where the decision has a field.
+    func decision(
+        _ decision: Binding<Decision?>,
+        text: Binding<String> = .constant(""),
+        onTap: @escaping (Decision, DecisionTap) -> Void
+    ) -> some View {
+        modifier(DecisionPresenter(decision: decision, text: text, onTap: onTap))
     }
 }
 
 private struct DecisionPresenter: ViewModifier {
     @Binding var decision: Decision?
+    @Binding var text: String
     let onTap: (Decision, DecisionTap) -> Void
     /// The last one shown, so it stays drawn while the sheet closes.
     @State private var last: Decision?
@@ -35,6 +41,7 @@ private struct DecisionPresenter: ViewModifier {
                     DecisionScreen(
                         decision: shown,
                         choice: $choice,
+                        text: $text,
                         inPanel: inPanel,
                         onTap: { onTap(shown, $0) },
                         onClose: { decision = nil }
@@ -52,6 +59,7 @@ private struct DecisionPresenter: ViewModifier {
 struct DecisionScreen: View {
     let decision: Decision
     @Binding var choice: String?
+    @Binding var text: String
     /// Beside the screen it is about, not over it.
     let inPanel: Bool
     let onTap: (DecisionTap) -> Void
@@ -75,6 +83,8 @@ struct DecisionScreen: View {
     var body: some View {
         GeometryReader { proxy in
             page
+                // Another question starts at its top, however far down the last one was read.
+                .id(decision.id)
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
                 .onChange(of: proxy.size.height, initial: true) { _, now in room = now }
         }
@@ -83,7 +93,10 @@ struct DecisionScreen: View {
         .overlay(alignment: .topTrailing) {
             if showsClose { close }
         }
-        .closesOnEscape { onClose() }
+        .closesOnEscape(enabled: !decision.isBusy) { onClose() }
+        // What is written stays with the page that asked, so only a send on its way holds the sheet.
+        .keepsTypedWords(false, isBusy: decision.isBusy)
+        .dismissesKeyboardOnTapOutside()
         .modifier(DecisionSheetSize(inPanel: inPanel, isLargest: typeSize.isAccessibilitySize, height: height))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("decision.screen")
@@ -110,7 +123,7 @@ struct DecisionScreen: View {
     }
 
     private func content(part: DecisionView.Part) -> some View {
-        DecisionView(decision: decision, choice: $choice, part: part, onTap: onTap)
+        DecisionView(decision: decision, choice: $choice, text: $text, part: part, onTap: onTap)
             .padding(.horizontal, creases == nil ? Spacing.s5 : 56)
     }
 
