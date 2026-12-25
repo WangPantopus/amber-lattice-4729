@@ -229,7 +229,7 @@ private fun TalkSteps(talk: TalkDto) {
             .filterNot { it.kind == TalkStepDto.QUESTION && talk.question != null }
             .forEach { StepCard(it, why(it)) }
         talk.question?.let { question ->
-            DealCard(question.line, "Your answer completes the offer.", Modifier.testTag("talk.question"), tone = DealTone.Info)
+            QuestionCard(talk.with.firstName, question.line)
         }
     }
 }

@@ -2,18 +2,26 @@
 
 package app.pantopus.android.ui.screens.deals.work
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.deals.DealLevelDto
+import app.pantopus.android.ui.components.CareButton
+import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareRowsPlaceholder
+import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.screens.deals.ChoiceKind
 import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealCard
@@ -74,7 +82,7 @@ fun FindWorkScreen(
                 FindWorkForm(ui, viewModel, routes, onCategories = { categories = true }, onAvailability = { availability = true })
                 if (ui.negotiates) {
                     ui.missing?.let { DealCard(it, null, Modifier.testTag("findWork.missing"), tone = DealTone.Warn, live = true) }
-                    FindBar(ui, online, viewModel) { availability = true }
+                    FindButtons(ui, online, viewModel) { availability = true }
                 }
             }
         }
@@ -113,6 +121,26 @@ private fun FindBar(
     quiet = DealAction("Edit availability", onAvailability, enabled = !ui.busy, tag = "findWork.editAvailability"),
     why = DealWords.OFFLINE.takeIf { !online },
 )
+
+/** The same two after the permission, as a part of the page. */
+@Composable
+private fun FindButtons(
+    ui: FindWorkUi,
+    online: Boolean,
+    viewModel: FindWorkViewModel,
+    onAvailability: () -> Unit,
+) = Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+    if (!online) DealCard(DealWords.OFFLINE, null, Modifier.padding(bottom = 9.dp), tone = DealTone.Warn, live = true)
+    CareButton(
+        "Find matching jobs",
+        viewModel::find,
+        Modifier.fillMaxWidth().testTag("findWork.find"),
+        kind = CareButtonKind.Filled,
+        enabled = online && ui.canFind,
+        busy = ui.busy,
+    )
+    CareTextAction("Edit availability", onAvailability, Modifier.testTag("findWork.editAvailability"), enabled = !ui.busy)
+}
 
 private val UNTIL = DateTimeFormatter.ofPattern("MMM d", Locale.US)
 

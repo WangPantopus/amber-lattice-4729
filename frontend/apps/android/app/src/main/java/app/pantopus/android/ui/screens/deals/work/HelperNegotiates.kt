@@ -42,16 +42,6 @@ internal fun HowINegotiate(
     var choosing by rememberSaveable { mutableStateOf(false) }
     val terms = ui.terms
     val options = ui.reading.read?.coversOptions.orEmpty()
-    val starts: @Composable () -> Unit = {
-        DealChoice(
-            "Start discussions for me",
-            "Off, I only answer what others suggest to you.",
-            chosen = terms.startsTalks,
-            onChoose = { onTerms(terms.copy(startsTalks = !terms.startsTalks)) },
-            modifier = Modifier.testTag("findWork.startTalks"),
-            kind = ChoiceKind.Toggle,
-        )
-    }
     DealGroup {
         DealLabel("How I negotiate")
         DealRowsCard(
@@ -92,31 +82,31 @@ internal fun HowINegotiate(
         if (choosing) Covers(options, terms, onTerms)
         DealRowsCard(
             rows =
-                listOfNotNull(
-                    {
-                        DealNumberRow(
-                            "Setup and disposal time",
-                            terms.setup,
-                            { onTerms(terms.copy(setup = it.filter(Char::isDigit).take(MINUTES))) },
-                            after = "min",
-                            placeholder = "0 min",
-                            problem = ui.problem("other_minutes"),
-                            tag = "findWork.setup",
-                        )
-                    },
-                    terms.startsTalks.takeIf { it }?.let {
-                        {
-                            CountRow(
-                                "New discussions a day, at most",
-                                terms.perDay,
-                                PER_DAY,
-                                "findWork.perDay",
-                            ) { onTerms(terms.copy(perDay = it)) }
-                        }
-                    },
-                ),
+                listOf({
+                    DealNumberRow(
+                        "Setup and disposal time",
+                        terms.setup,
+                        { onTerms(terms.copy(setup = it.filter(Char::isDigit).take(MINUTES))) },
+                        after = "min",
+                        placeholder = "0 min",
+                        problem = ui.problem("other_minutes"),
+                        tag = "findWork.setup",
+                    )
+                }),
         )
-        starts()
+        DealChoice(
+            "Start discussions for me",
+            if (terms.startsTalks) "I suggest terms for jobs that fit." else "I only answer what others suggest to you.",
+            chosen = terms.startsTalks,
+            onChoose = { onTerms(terms.copy(startsTalks = !terms.startsTalks)) },
+            modifier = Modifier.testTag("findWork.startTalks"),
+            kind = ChoiceKind.Toggle,
+        )
+        if (terms.startsTalks) {
+            DealRowsCard(
+                rows = listOf({ CountRow("At most a day", terms.perDay, PER_DAY, "findWork.perDay") { onTerms(terms.copy(perDay = it)) } }),
+            )
+        }
     }
 }
 

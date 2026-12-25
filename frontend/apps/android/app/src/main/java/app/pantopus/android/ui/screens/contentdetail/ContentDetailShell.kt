@@ -1681,7 +1681,8 @@ private fun StickyDock(
         modifier =
             modifier
                 .fillMaxWidth()
-                .background(PantopusColors.appSurface.copy(alpha = 0.97f))
+                // With words of its own in it, what lies behind doesn't show through.
+                .background(PantopusColors.appSurface.copy(alpha = if (dock.note == null) 0.97f else 1f))
                 .testTag("contentDetailDock"),
     ) {
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorder))

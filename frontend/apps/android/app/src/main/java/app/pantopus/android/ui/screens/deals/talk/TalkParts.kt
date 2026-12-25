@@ -186,6 +186,35 @@ private fun ColumnScope.WhatIsIn(offer: TalkOfferDto) {
     }
 }
 
+/** A question that waits for this person, large under the offer it is about. */
+@Composable
+internal fun QuestionCard(
+    name: String,
+    question: String,
+) = Column(
+    modifier =
+        Modifier
+            .fillMaxWidth()
+            .clip(CARD)
+            .background(PantopusColors.primary50)
+            .border(2.dp, PantopusColors.primary600, CARD)
+            .padding(horizontal = 16.dp, vertical = 13.dp)
+            .semantics(mergeDescendants = true) {}
+            .testTag("talk.question"),
+    verticalArrangement = Arrangement.spacedBy(3.dp),
+) {
+    DealNote("$name asks")
+    Text(
+        question,
+        fontSize = 20.sp,
+        lineHeight = 27.sp,
+        fontWeight = FontWeight.Bold,
+        color = PantopusColors.appText,
+        modifier = Modifier.padding(horizontal = 2.dp),
+    )
+    DealNote("Your answer completes the offer.")
+}
+
 /** A step that isn't the one a yes would be about, in a few lines. */
 @Composable
 internal fun StepCard(
