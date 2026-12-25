@@ -99,7 +99,7 @@ function view(row, read, { now: at, paused }) {
   else if (over === 'closed') line = 'It isn’t for sale any more.';
   else if (over) line = `${buyer ? 'Search ended' : 'Ended'} ${words.shortWhen(words.at(Date.parse(row.ends_at) <= now.toMillis() ? row.ends_at : row.updated_at, config.zone), now)}.`;
   else if (withAll) line = 'Paused with everything else';
-  else if (!row.enabled) line = row.paused_reason !== 'review' ? 'You paused it.' : 'Paused. Review it to start again.';
+  else if (!row.enabled) line = row.paused_reason !== 'review' ? 'You paused it.' : config.review_why === 'forgot' ? store.FORGOT_LINE : 'Paused. Review it to start again.';
   else if (buyer && held) line = 'You agreed on one, so I’m not looking for others. Tell me when it’s yours.';
   else if (!buyer && held) line = `${config.accepted_offer && read.offersOf(config.listing_id, 'accepted').some((offer) => offer.id === config.accepted_offer) ? 'I accepted an offer, as you set it up.' : 'You accepted an offer.'} If it falls through, I go on comparing.`;
   else if (settled) line = `Terms settled with ${name}. ${sent ? (buyer ? 'They accept next' : 'Their offer is in: you accept') : buyer ? 'Send your offer' : 'They send the offer next'}. Nothing is ${buyer ? 'bought' : 'sold'} yet.`;
@@ -170,7 +170,7 @@ async function page(user, row, { at, history }) {
   const negotiating = config.level === 'negotiate' && state === 'on';
   return {
     id: row.id, role: config.role, level: config.level, state, revision: row.revision, title: shown.title, status_line: negotiating ? 'NEGOTIATING FOR YOU' : STATUS[config.role][state], line: shown.line, sentence: said ? said.sentence : shown.detail.sentence,
-    rows: said ? said.summary : [], promise: over ? null : buyer ? 'You approve before I buy.' : `${config.auto ? 'I accept only what you allowed.' : 'You accept.'} Your minimum stays private.`, terms: { ...config, card_id: undefined, accepted_offer: undefined, agreed: undefined, fresh: undefined, told: undefined, found: undefined }, summary: said ? said.summary : [],
+    rows: said ? said.summary : [], promise: over ? null : buyer ? 'You approve before I buy.' : `${config.auto ? 'I accept only what you allowed.' : 'You accept.'} Your minimum stays private.`, terms: { ...config, card_id: undefined, accepted_offer: undefined, agreed: undefined, fresh: undefined, told: undefined, found: undefined, review_why: undefined }, summary: said ? said.summary : [],
     controls: shown.controls, history, talks, ...rest,
   };
 }

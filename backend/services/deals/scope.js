@@ -27,16 +27,25 @@ function names({ kind, says }, text) {
   return [...text.matchAll(new RegExp(says.source, 'gi'))].some((found) => !NOT_BEFORE.test(text.slice(0, found.index)) && !NOT_AFTER.test(text.slice(found.index + found[0].length)));
 }
 
-/** GET /api/gigs/requirements: the category's rows, those the task's words name already picked. */
-function catalogue(category, text = '') {
+/** Words that name this only to say that it isn't wanted. */
+const declines = (item, text) => Boolean(item.says?.test(text)) && !names(item, text);
+/**
+ * GET /api/gigs/requirements: the category's rows, those the task's words name already picked. `remembered`: rows this person let Pantopus tick for
+ * them (services/deals/learn), Map(key → preference) or null; what the words say comes first.
+ */
+function catalogue(category, text = '', remembered = null) {
   const name = canonicalGigCategory(category) || category;
   const words = String(text || '').slice(0, 5000);
   let picked = 0;
   return {
     category: name,
     max: MAX_REQUIREMENTS,
-    items: requirementsFor(name).map((item) => [item, Boolean(words) && names(item, words)]).map(([{ key, kind, label, short, core, noun, owner }, named]) => ({
-      key, kind, label, short, core: Boolean(core), noun, excluded_line: `The poster sees “No ${bare(noun)}”.`, poster_label: owner || null, picked: named && ++picked <= MAX_REQUIREMENTS,
+    items: requirementsFor(name).map((item) => {
+      const named = Boolean(words) && names(item, words);
+      return [item, named, !named && remembered?.has(item.key) && !declines(item, words)];
+    }).map(([{ key, kind, label, short, core, noun, owner }, named, kept]) => ({
+      key, kind, label, short, core: Boolean(core), noun, excluded_line: `The poster sees “No ${bare(noun)}”.`, poster_label: owner || null, picked: (named || Boolean(kept)) && ++picked <= MAX_REQUIREMENTS,
+      ...(remembered ? { from_memory: kept ? { memory_id: remembered.get(key).memory_id, line: 'Ticked from what you let me remember.', link: `pantopus://settings/memory/${remembered.get(key).memory_id}` } : null } : {}),
     })),
     extras: extrasFor(name),
   };
