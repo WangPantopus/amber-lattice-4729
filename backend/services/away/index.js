@@ -144,7 +144,8 @@ async function page(person, { id = null, now: at = new Date() } = {}) {
     if (!back) throw new AwayError(404, 'AWAY_OFF', 'Not found');
     return { ...blank(at, null), title: 'What you paused', line: 'You paused these for the days you were away.', turn_on: turnOnView(back), actions: [] };
   }
-  const back = part('turn_on', () => turnOn({ records, care }), null);
+  // On the first page alone: it is about an earlier trip, whichever home this one is for.
+  const back = trip && trip !== trips[0] ? null : part('turn_on', () => turnOn({ records, care }), null);
   if (!trip) return { ...blank(at, null), turn_on: turnOnView(await back), problem: late.length ? words("We couldn't check everything", 'Try again in a while.') : null };
   const record = records.find((one) => one.id === trip.id) || null;
   const own = plansOf(user);
@@ -261,9 +262,10 @@ function todayLine({ rows, open, unseen }, trip) {
 
 /**
  * The bins of one pickup day for whoever won't be there that evening: { link, hidden }, else null. `hidden`: they said it can wait.
- * For the person alone.
+ * For the person alone: an error says nothing of a trip, because it goes into a log beside their id.
  */
-async function binsAway(userId, homeId, date, at = new Date()) {
+const binsAway = (...asked) => readBinsAway(...asked).catch(() => { throw new Error('Requests at home could not be checked'); });
+async function readBinsAway(userId, homeId, date, at = new Date()) {
   if (!(await isOn(String(userId)))) return null;
   const trips = await tripsOf(String(userId), at);
   const trip = trips.find(({ home, zone, first, back }) => { const evening = DateTime.fromISO(date, { zone }).minus({ days: 1 }); return home.id === homeId && evening >= first && evening < back; });

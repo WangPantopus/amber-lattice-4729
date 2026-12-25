@@ -1027,7 +1027,8 @@ const JUST_NOW_MS = 10 * 60 * 1000;
 
 /**
  * What was refunded on this order since somebody's page showed `expected` cents: { cents, text, by, line }, or null when nothing more
- * was, or it can't be read. `by`: "You" or a first name, only where all of it is one person's and the reader may see who is on the team.
+ * was, or it can't be read. `by`: "You" or a first name, only where all of it is one person's on the shop's team and the reader may see
+ * who is on it. Never somebody at Pantopus.
  */
 async function refundedSince(order, { expected, readerId }) {
   try {
@@ -1036,12 +1037,12 @@ async function refundedSince(order, { expected, readerId }) {
     if (!(cents > 0)) return null;
     const none = { data: [] };
     const [card, gift] = await Promise.all([
-      payment ? supabaseAdmin.from('PaymentRefundRequest').select('actor_id, amount_cents, created_at').eq('payment_id', payment.id).eq('operation', 'refund').eq('status', 'succeeded') : none,
+      payment ? supabaseAdmin.from('PaymentRefundRequest').select('actor_id, actor_mode, amount_cents, created_at').eq('payment_id', payment.id).eq('operation', 'refund').eq('status', 'succeeded') : none,
       order.gift_card_id ? supabaseAdmin.from('BusinessGiftCardLedger').select('actor_id:actor_user_id, amount_cents, created_at').eq('order_id', order.id).eq('entry_kind', 'refund_credit') : none,
     ]);
     if (card.error || gift.error) throw new Error((card.error || gift.error).message);
     // The newest ones that together make that much. Anything else, like a refund made at Stripe, is nobody's.
-    const newest = [...card.data, ...gift.data].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    const newest = [...card.data.map((row) => (row.actor_mode === 'policy' ? row : { ...row, actor_id: null })), ...gift.data].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
     let sum = 0;
     const since = newest.filter((row) => { const more = sum < cents; if (more) sum += row.amount_cents; return more; });
     const actor = sum === cents && since.every((row) => row.actor_id && row.actor_id === since[0].actor_id) ? String(since[0].actor_id) : null;
@@ -1049,7 +1050,9 @@ async function refundedSince(order, { expected, readerId }) {
     if (actor === String(readerId)) by = 'You';
     else if (actor) {
       const may = await require('../../utils/businessPermissions').checkBusinessPermission(order.business_user_id, readerId, 'team.view').catch(() => null);
-      by = (may?.hasAccess === true && (await shared.personNames([actor])).get(actor)?.first) || null;
+      const first = may?.hasAccess === true ? (await shared.personNames([actor])).get(actor)?.first : null;
+      // Its word for a name it doesn't have.
+      by = first && first !== 'Customer' ? first : null;
     }
     const text = shared.money(cents);
     const when = since.length && Date.now() - Date.parse(since[0].created_at) < JUST_NOW_MS ? 'a moment ago' : 'since you opened this order';
@@ -1195,7 +1198,7 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
       // It was refundable a moment ago (a payout, a dispute or another refund came in between): the business is told
       // what did go back, never only that the refund was refused.
       if (giftPart > 0 && err?.statusCode && err.statusCode < 500) {
-        throw fail(err.statusCode, err.code || 'NOT_REFUNDABLE', `${shared.money(giftPart)} went back to the gift card. The rest, on the card: ${err.message}`, err.field ? { field: err.field } : {});
+        throw fail(err.statusCode, err.code || 'NOT_REFUNDABLE', `${shared.money(giftPart)} went back to the gift card. The rest, on the card: ${err.message}`, { partly: true, ...(err.field ? { field: err.field } : {}) });
       }
       throw err;
     }

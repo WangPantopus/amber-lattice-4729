@@ -764,17 +764,17 @@ async function questionAfter(hostId, planId, before, now = Date.now()) {
 }
 
 function questionOf(row, plan, names, now, reader) {
+  // The same rule as in Needs you, so that "Keep it" here ends it there, and nobody is asked about a table that fits.
+  const unfit = unfitFor(row, { loaded: plan, names, reader, now });
+  if (!unfit) return null;
   const state = stateAt(row, now);
   // One they offered at another time is held for that one.
   const at = state === 'other_time' ? row.outcome.offered : row.outcome.at;
-  if (plan.status === 'open' && Date.parse(plan.post.event_date) === Date.parse(at) && isThere(plan, names)) return null;
   const say = words.clockOf(row.outcome.zone, now, reader);
-  // The same change as in Needs you, so that "Keep it" here ends it there.
-  const change = unfitFor(row, { loaded: plan, names, reader, now })?.change || howOf(plan);
   const what = `for ${row.outcome.people}, ${say.when(at)}`;
   return {
     title: state === 'asked' ? 'Take the request back too?' : 'Let the table go too?', line: state === 'asked' ? `You asked ${names.name} for a table ${what}.` : `${names.name} is holding a table ${what}.`,
-    actions: [{ kind: state === 'asked' ? 'table_withdraw' : 'table_let_go', label: state === 'asked' ? 'Take it back' : 'Let it go', style: 'filled', request_id: row.id }, { kind: 'keep', label: 'Keep it', style: 'plain', request_id: row.id, change }],
+    actions: [{ kind: state === 'asked' ? 'table_withdraw' : 'table_let_go', label: state === 'asked' ? 'Take it back' : 'Let it go', style: 'filled', request_id: row.id }, { kind: 'keep', label: 'Keep it', style: 'plain', request_id: row.id, change: unfit.change }],
   };
 }
 

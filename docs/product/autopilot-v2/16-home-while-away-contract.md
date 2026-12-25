@@ -136,7 +136,7 @@ It is opened from the travel dates ("See what's happening at home while you're a
 | `mail_line` | string | "Your letters wait until the morning of March 12." |
 | `plans` | `{ title, line, link }[]` | "Saturday walk" · "You host it on March 11. Change or cancel it?" |
 | `goes_on` | Row of Taken care of [] | What Pantopus would do by itself in those days (section 6) |
-| `turn_on` | `{ title, rows }` or `null` | What to turn back on after a trip (section 6). At the top of the page, whatever `state` is: the next trip may have begun. |
+| `turn_on` | `{ title, rows }` or `null` | What to turn back on after a trip (section 6). At the top of the page, whatever `state` is: the next trip may have begun. Only on the page without `?id=`, or for the first trip. |
 | `nothing_line` | string or `null` | "Nothing is on the household's list for those days." |
 | `problem` | `{ title, line }` or `null` | "We couldn't check everything" · "Try again in a while." |
 | `actions` | Action[] | "Change the dates" (`open`), "Add something" (`open`, the home's tasks) |

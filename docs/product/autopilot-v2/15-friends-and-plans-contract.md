@@ -383,7 +383,7 @@ The question after a change is asked once, in the answer to that change. When th
 - **`409 REQUEST_MOVED_ON`** when the plan has changed once more since the item was read, with the request as it stands: nobody keeps a table for a change they haven't seen. Read the list again. `400 INVALID_REQUEST` without `change`.
 - **A plan that is simply over, or was canceled twice, is no new change.**
 - It goes by itself when the table fits again, when it is let go, when its time has come, or when a hold ends.
-- **Only what has changed since the table was asked for counts.** A plan that met somewhere else from the start is no such case, until its time changes. A table without a plan never is.
+- **Only what has changed since the table was asked for counts.** A plan that met somewhere else from the start is no such case, until its time changes, or until they take another time than the plan's. A table without a plan never is.
 - **An app from before** shows the item with the buttons it knows, and its link opens the table's page, which says it all.
 - **Taken care of:** the row's line says it too: "Set for Saturday at 10:00 AM. Saturday walk is at noon now." After "Keep it" it is "Set for Saturday at 10:00 AM" again.
 

@@ -518,11 +518,13 @@ async function binsBackItems(read) {
     if (!['declined', 'returned', 'closed'].includes(ask.state) || !ended) return [];
     const evening = inZone(ask.due_at, read.timeZone);
     const until = DateTime.min(inZone(ended, read.timeZone).plus({ days: 1 }), evening.set({ hour: PICKUP_FROM_HOUR, minute: 0 }));
-    if (until <= read.now || asks.some((other) => other !== ask && other.date === ask.date && ['asked', 'accepted', 'done'].includes(other.state))) return [];
+    if (until <= read.now || asks.some((other) => other !== ask && other.home_id === ask.home_id && other.date === ask.date && ['asked', 'accepted', 'done'].includes(other.state))) return [];
+    // Somebody else at home may have found a person for them.
+    if ((await homeAsks.asksFor(ask.home_id, ask.date)).some((other) => ['accepted', 'done'].includes(other.state))) return [];
     const day = dayWords(evening, read.now);
     // They aren't for somebody who won't be there: then nobody has them. Only on their own screen, in an app that has that page.
     const gone = read.names?.has('away') ? await away.binsAway(read.userId, ask.home_id, ask.date, read.now.toJSDate()) : null;
-    if (gone?.hidden) return [];
+    if (gone?.hidden || (gone && (await homeAsks.remindedAt(ask.home_id, read.userId)).length)) return [];
     return [{
       id: `home_ask:${ask.id}`, type: 'home_ask_back', step: STEP.timely, title: silent ? `${ask.name} didn't answer about the bins` : `${ask.name} can't take the bins`,
       subtitle: `${gone ? 'Nobody has them' : "They're yours"} ${/^(today|tomorrow)$/.test(day) ? day : `on ${day}`}`, line: null, deadline: null, hideAfter: until, link: gone?.link || null,

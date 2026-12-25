@@ -198,7 +198,7 @@ async function binRows({ pickups, asks, tasks, trip, me, names, people, there, c
     // Who hasn't been asked yet; without a button, the row says when one comes, or that none does.
     const left = free.filter((one) => !before.some((ask) => ask.user_id === me && ask.asked === one.user_id && ask.state !== 'cancelled'));
     // They were asked, and nobody at home is left to ask. (Somebody who lives alone reads the same once, under the page.)
-    const outside = Boolean(last) && !question && !left.length;
+    const outside = canAsk && Boolean(last) && !question && !left.length;
     row.ask_line = outside ? 'You could ask a neighbor in a chat.' : question || !left.length ? null : askLine({ now: trip.now, firstAsk, lastAsk, name: left.length === 1 ? left[0].name : 'someone at home' });
     return out(ended, 'open', [
       ...(question ? [button('away_ask', `Ask ${question.people[0].name}`, {
