@@ -62,6 +62,14 @@ export default function ConfirmDialog() {
     return () => document.removeEventListener('keydown', handler);
   }, [state]);
 
+  // Back or Forward: the page that asked may be gone, so nothing is answered with a yes any more.
+  useEffect(() => {
+    if (!state) return;
+    const left = () => confirmStore.close(false);
+    window.addEventListener('popstate', left);
+    return () => window.removeEventListener('popstate', left);
+  }, [state]);
+
   // Trap focus inside dialog
   useEffect(() => {
     if (!state || !dialogRef.current) return;

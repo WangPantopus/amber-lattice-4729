@@ -13,7 +13,7 @@ import { InkGlyph } from './ink';
 import CreditsField, { type QueuedCredit } from './CreditsField';
 import { toast } from '@/components/ui/toast-store';
 import { overline } from './blocks';
-import { askFirst } from '@/components/takenCareOf/useSettling';
+import { askBeforeLeaving, askFirst } from '@/components/takenCareOf/useSettling';
 
 /** What the editor opens on: a new piece, one started from a job or plan Pantopus saw, or a piece to change. */
 export type PieceEditorStart = { kind: 'new' } | { kind: 'offer'; offer: ProfilePieceOffer } | { kind: 'edit'; piece: Piece };
@@ -444,7 +444,7 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
     !== JSON.stringify({ ...initial, items: initialItems.map((i) => i.fileId), links: initialLinks.map((l) => l.url) });
   const close = async () => {
     if (saving) return;
-    if ((dirty || queued.length > 0) && !(await askFirst({ title: 'Leave without saving?', description: 'What you added here won’t be kept.', confirmLabel: 'Leave without saving', cancelLabel: 'Keep changing', variant: 'destructive' }))) return;
+    if ((dirty || queued.length > 0) && !(await askBeforeLeaving({ title: 'Leave without saving?', description: 'What you added here won’t be kept.', confirmLabel: 'Leave without saving', cancelLabel: 'Keep changing', variant: 'destructive' }))) return;
     dropUploads(items.map((i) => i.fileId));
     // Credits or a proof already changed on a saved piece: read it again on the way out.
     if (editing && pieceTouched.current) { onSaved({ id: editing.id }); return; }
