@@ -10,7 +10,7 @@
 
 import SwiftUI
 
-/// What the Messages tab is asked for by a key.
+/// What the Messages tab is asked for by a key, or by a search (`HubTabRoot.open(_:tabs:push:)`).
 enum MessagesTabRequest: Equatable {
     case search
     case newMessage
@@ -174,7 +174,8 @@ private struct TakesMessagesKeys: ViewModifier {
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     func body(content: Content) -> some View {
-        content.onChange(of: rootTabs?.messagesRequest) { _, request in
+        // Also as Messages first shows: a search for "new message" asks before it was ever opened.
+        content.onChange(of: rootTabs?.messagesRequest, initial: true) { _, request in
             guard let request else { return }
             rootTabs?.messagesRequest = nil
             switch request {

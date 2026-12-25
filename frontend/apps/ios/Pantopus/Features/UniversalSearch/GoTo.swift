@@ -114,9 +114,11 @@ struct SearchAsksPantopusRow: View {
             )
         }
         .buttonStyle(.plain)
-        .modifier(GoToCard())
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("goTo.ask")
+        .modifier(GoToCard())
+        // A page's own identifier would take the row's place.
+        .accessibilityElement(children: .contain)
     }
 }
 
