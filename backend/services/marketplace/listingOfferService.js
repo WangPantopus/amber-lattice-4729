@@ -587,7 +587,7 @@ async function tellOffered(listing, offer, buyerId, price) {
     userId: listing.user_id,
     type: 'listing_offer_received',
     title: price != null ? `New offer on ${listing.title}` : `Someone wants ${listing.title}`,
-    body: price != null ? `${buyerName} offered $${price}` : `${buyerName} is interested`,
+    body: price != null ? `${buyerName} offered ${dollars(Math.round(Number(price) * 100))}` : `${buyerName} is interested`,
     icon: '💰',
     link: `/listing/${listing.id}`,
     metadata: { listingId: listing.id, offerId: offer.id },
@@ -967,16 +967,14 @@ async function declineOffer({ offerId, sellerId, gone = false }) {
   }
 
   if (offer.status !== 'pending' && offer.status !== 'countered') {
-    const err = new Error('Only pending or countered offers can be declined');
-    err.status = 409;
-    throw err;
+    throw refusal(409, 'OFFER_OVER', 'This offer isn’t open any more.');
   }
 
   const { offer: updated, error: updateErr, refused } = await moveOffer(offerId, offer.status, {
     status: 'declined',
     responded_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
-  }, 'Only pending or countered offers can be declined');
+  }, 'This offer isn’t open any more.');
 
   if (updateErr) {
     if (!refused) logger.error('Failed to decline offer', { error: updateErr.message, offerId });
@@ -1033,15 +1031,13 @@ async function withdrawOffer({ offerId, buyerId }) {
   }
 
   if (offer.status !== 'pending' && offer.status !== 'countered') {
-    const err = new Error('Only pending or countered offers can be withdrawn');
-    err.status = 409;
-    throw err;
+    throw refusal(409, 'OFFER_OVER', 'This offer isn’t open any more.');
   }
 
   const { offer: updated, error: updateErr, refused } = await moveOffer(offerId, offer.status, {
     status: 'withdrawn',
     updated_at: new Date().toISOString(),
-  }, 'Only pending or countered offers can be withdrawn');
+  }, 'This offer isn’t open any more.');
 
   if (updateErr) {
     if (!refused) logger.error('Failed to withdraw offer', { error: updateErr.message, offerId });
