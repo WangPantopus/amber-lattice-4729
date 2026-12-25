@@ -121,6 +121,8 @@ struct HomeDashboardView: View {
     private let onOpenOwnership: ((String) -> Void)?
     /// "Your home's record" near the top — the host's record page for this home.
     private let onOpenRecord: ((String) -> Void)?
+    /// "Residency status", for someone who can't open this home yet: what happens next with their request.
+    private let onOpenResidencyStatus: ((String) -> Void)?
 
     init(
         homeId: String,
@@ -148,7 +150,8 @@ struct HomeDashboardView: View {
         onTrackPackage: ((String) -> Void)? = nil,
         onSendMail: ((String) -> Void)? = nil,
         onOpenOwnership: ((String) -> Void)? = nil,
-        onOpenRecord: ((String) -> Void)? = nil
+        onOpenRecord: ((String) -> Void)? = nil,
+        onOpenResidencyStatus: ((String) -> Void)? = nil
     ) {
         _viewModel = State(initialValue: HomeDashboardViewModel(homeId: homeId))
         self.homeId = homeId
@@ -177,6 +180,7 @@ struct HomeDashboardView: View {
         self.onSendMail = onSendMail
         self.onOpenOwnership = onOpenOwnership
         self.onOpenRecord = onOpenRecord
+        self.onOpenResidencyStatus = onOpenResidencyStatus
     }
 
     /// Current signed-in user's email; used by the Invite Owner form
@@ -302,6 +306,11 @@ struct HomeDashboardView: View {
                 Button("Open your Home tasks") { if viewModel.isCurrent { onOpenTasks?(homeId) } }
                     .shortPageButton(.primary)
                     .accessibilityIdentifier("homeDashboard_limitedTasks")
+            }
+            if content.verificationKind == "residency", let onOpenResidencyStatus {
+                Button("Residency status") { if viewModel.isCurrent { onOpenResidencyStatus(homeId) } }
+                    .shortPageButton(content.canOpenTasks ? .secondary : .primary)
+                    .accessibilityIdentifier("homeDashboard_residencyStatus")
             }
             if content.verificationKind == "ownership" {
                 Button("Continue ownership verification") { if viewModel.isCurrent { onClaimOwnership?() } }

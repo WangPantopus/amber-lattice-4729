@@ -208,6 +208,7 @@ public final class StartSupportTrainWizardViewModel: WizardModel {
     }
 
     public func selectBeneficiary(_ recipient: MailRecipientDTO) {
+        searchTask?.cancel()
         selectedBeneficiary = recipient
         beneficiaryQuery = displayName(recipient)
         beneficiaryResults = []
@@ -463,8 +464,10 @@ public final class StartSupportTrainWizardViewModel: WizardModel {
         defer { isSearchingBeneficiary = false }
         do {
             let response: MailComposeRecipientsResponse = try await api.request(
-                MailComposeEndpoints.recipients(query: query)
+                MailComposeEndpoints.recipients(query: query, homeId: HomesStoreReads.knownHomeId)
             )
+            // A newer search, or a pick, stopped this one.
+            guard !Task.isCancelled else { return }
             beneficiaryResults = response.recipients
             beneficiarySearchFailed = false
         } catch {

@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.root
 
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
@@ -3647,12 +3648,20 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val aroundYouLinks: AroundYouLinkResolverViewModel = hiltViewModel()
     val aroundLinkChecking by aroundYouLinks.checking.collectAsStateWithLifecycle()
     val assistantLinks: AssistantLinkViewModel = hiltViewModel()
+    // A Moment a link named that ended meanwhile: the map says so; from a chat, a line over the chat does.
+    val momentUnavailable: () -> Unit = {
+        if (DeepLinkRouter.pendingFromChat) {
+            Toast.makeText(appContext, MomentsGateViewModel.ENDED, Toast.LENGTH_SHORT).show()
+        } else {
+            momentsGate.ended()
+        }
+    }
     val reinventedLink =
         if (pulseReinvented) {
             app.pantopus.android.ui.screens.feed.reinvented.reinventedMomentLink(
                 reinventedGate,
                 onWatch = { navController.navigate(MomentsRoutes.WATCH) { launchSingleTop = true } },
-                onUnavailable = momentsGate::ended,
+                onUnavailable = momentUnavailable,
                 onOpenAuthor = { link -> navController.navigate(ChildRoutes.pulseAuthor(link)) },
             )
         } else {
@@ -3673,13 +3682,21 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             return@LaunchedEffect
         }
 
+        // What was tapped in a chat opens over the chat, so Back returns to it where the person was (founder,
+        // 2026-12-24). From anywhere else it opens over its own tab.
+        val fromChat = DeepLinkRouter.pendingFromChat
+
+        fun tabFirst(tab: PantopusRoute) {
+            if (!fromChat) navController.navigateToRootTab(tab)
+        }
+
         // A Plans page from a link or push: the Plans tab with [route] on top, so Back lands on Plans; while the `plans`
         // flag is off, Pulse (Nearby with the Pulse redesign off) instead. Right after a first sign-in the flag isn't
         // known yet, so this waits for it rather than dropping the plan someone was sent.
         suspend fun openPlansLink(route: String) {
             if (DeepLinkRouter.plansAnswer()) {
-                navController.navigateToRootTab(PantopusRoute.Plans)
-                navController.navigate(route)
+                tabFirst(PantopusRoute.Plans)
+                navController.navigate(route) { launchSingleTop = fromChat }
             } else {
                 navController.navigateToRootTab(PantopusRoute.plansOffTab)
             }
@@ -3806,13 +3823,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 // Reader over Today. Any other post, or no answer in time: its page, as before.
                 val storyId = aroundYouLinks.storyForPost(pending.id)
                 if (storyId != null) {
-                    aroundYouLinks.showAroundUnderneath()
-                    navController.navigateToRootTab(PantopusRoute.Today)
+                    if (!fromChat) aroundYouLinks.showAroundUnderneath()
+                    tabFirst(PantopusRoute.Today)
                     navController.navigate(ChildRoutes.aroundStory(storyId))
                     DeepLinkRouter.completeArrival(pending)
                 } else {
-                    openPulseTab()
-                    navController.navigate(ChildRoutes.pulsePost(pending.id))
+                    if (!fromChat) openPulseTab()
+                    navController.navigate(ChildRoutes.pulsePost(pending.id)) { launchSingleTop = fromChat }
                 }
                 DeepLinkRouter.consume()
             }
@@ -3910,7 +3927,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             is DeepLinkRouter.Destination.Gig -> {
                 // Launch cut #4 (Open Gigs): the task list is hidden, so a gig
                 // link opens its detail over the current tab instead.
-                if (LaunchFeatures.openGigs) navController.navigateToRootTab(PantopusRoute.Tasks)
+                if (LaunchFeatures.openGigs) tabFirst(PantopusRoute.Tasks)
                 // `/gigs/new` is the web composer's path: open the native composer.
                 if (pending.id == "new") {
                     navController.navigate(ChildRoutes.composeGig(GigsCategory.All.key))
@@ -3920,7 +3937,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.Listing -> {
-                navController.navigateToRootTab(PantopusRoute.Marketplace)
+                tabFirst(PantopusRoute.Marketplace)
                 navController.navigate(ChildRoutes.listingDetail(pending.id))
                 DeepLinkRouter.consume()
             }
@@ -4226,8 +4243,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BusinessOrder -> {
-                // "New order #P-104" (NAV-6): Business Mode → Orders → Orders, on that order.
-                val inMode = bizLinks.business(pending.businessId)
+                // "New order #P-104" (NAV-6): Business Mode → Orders → Orders, on that order. Its card in a chat: over the chat.
+                val inMode = if (fromChat) null else bizLinks.business(pending.businessId)
                 if (inMode != null) {
                     bizLinks.open?.invoke(inMode, BusinessTab.Orders, BusinessSub.Orders, pending.orderId)
                 } else {
@@ -4278,8 +4295,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             // An Around you story (a briefing's "Top local briefs", a notice, a /news page tapped in the app): the Story
             // Reader over Today, so Back lands on Today.
             is DeepLinkRouter.Destination.AroundStory -> {
-                aroundYouLinks.showAroundUnderneath()
-                navController.navigateToRootTab(PantopusRoute.Today)
+                if (!fromChat) aroundYouLinks.showAroundUnderneath()
+                tabFirst(PantopusRoute.Today)
                 navController.navigate(ChildRoutes.aroundStory(pending.key))
                 DeepLinkRouter.consume()
             }
@@ -4363,13 +4380,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             is DeepLinkRouter.Destination.Moment -> {
                 if (DeepLinkRouter.momentsAnswer()) {
                     // "Pulse, reinvented": every Moment is in Pulse while its switch is on, so the link plays it over Pulse.
-                    navController.navigateToRootTab(if (pulseReinvented) PantopusRoute.momentsOffTab else PantopusRoute.Moments)
+                    tabFirst(if (pulseReinvented) PantopusRoute.momentsOffTab else PantopusRoute.Moments)
                     if (reinventedLink != null) {
                         reinventedLink(pending.id)
                     } else if (momentsGate.queue(pending.id)) {
                         navController.navigate(MomentsRoutes.WATCH) { launchSingleTop = true }
                     } else {
-                        momentsGate.ended()
+                        momentUnavailable()
                     }
                 }
                 DeepLinkRouter.consume()
@@ -5756,6 +5773,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             navController.navigate(ChildRoutes.homeOwnershipSecurity(homeId))
                         },
                         onOpenRecord = { homeId -> navController.navigate(ChildRoutes.homeRecord(homeId)) },
+                        onOpenResidencyStatus = { homeId -> navController.navigate(ChildRoutes.homeResidency(homeId)) },
                         onOpenPropertyDetails = { homeId ->
                             navController.navigate(ChildRoutes.propertyDetails(homeId))
                         },
@@ -7684,10 +7702,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 ) { entry ->
                     // Unfolding a foldable (or widening the window) while reading pushed: the same story moves to the right
                     // of Today's 2-pane split. The window decides, by the same rule as Today's own split, and only when Today
-                    // is underneath with an edition to show beside it; otherwise the story stays open here.
+                    // is right underneath with an edition to show beside it; otherwise (from a chat) the story stays open here.
                     var showing by rememberSaveable { mutableStateOf<String?>(null) }
+                    val overToday =
+                        rememberSaveable { navController.previousBackStackEntry?.destination?.route == PantopusRoute.Today.path }
                     val todayEntry =
-                        remember(entry) { runCatching { navController.getBackStackEntry(PantopusRoute.Today.path) }.getOrNull() }
+                        remember(entry) {
+                            if (overToday) runCatching { navController.getBackStackEntry(PantopusRoute.Today.path) }.getOrNull() else null
+                        }
                     val today: TodayTabViewModel? = todayEntry?.let { hiltViewModel(it) }
                     val todayAround = today?.around?.collectAsStateWithLifecycle()?.value
                     val editionBeside = todayAround.showsSwitch && todayAround?.magazine != null
@@ -7705,6 +7727,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onBack = { navController.popBackStack() },
                         onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
                         onShowing = { showing = it },
+                        overEdition = overToday,
                     )
                 }
                 composable(
@@ -10676,6 +10699,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenClaimOwnership = { homeId ->
                             navController.navigate(ChildRoutes.claimOwnership(homeId))
                         },
+                        onOpenHome = { homeId -> navController.navigate(ChildRoutes.homeDashboard(homeId)) },
                         onOpenAddHome = { navController.navigate(ChildRoutes.ADD_HOME) },
                         onOpenInviteToken = { token ->
                             navController.navigate(ChildRoutes.tokenAccept(token))

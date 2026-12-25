@@ -37,6 +37,7 @@ struct PlaceDetailView: View {
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .refreshFailureToast($viewModel.refreshFailureMessage)
             .task { await viewModel.load() }
+            .task { await viewModel.loadNeededProof() }
             // The home or today's conditions changed: the open page re-reads, its copy staying shown.
             .refreshesOnStoreChange(
                 affects: viewModel.isAffected(by:),

@@ -348,7 +348,7 @@ private fun SearchRow(
                 singleLine = true,
                 textStyle = TextStyle(color = PantopusColors.appText, fontSize = 14.sp),
                 cursorBrush = SolidColor(PantopusColors.primary600),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { search() }),
                 modifier =
                     Modifier

@@ -474,6 +474,7 @@ export default function HeroLookup({ stats, spotlight, cardStamps = [], founding
               <form onSubmit={goBusiness} className={styles.doorForm}>
                 <div className={styles.inputRow}>
                   <input
+                    autoCorrect="off"
                     type="text"
                     className={home.doorInput}
                     value={bizInput}

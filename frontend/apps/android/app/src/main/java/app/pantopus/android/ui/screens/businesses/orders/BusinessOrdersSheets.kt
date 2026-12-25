@@ -45,7 +45,7 @@ import app.pantopus.android.data.api.models.orders.BusinessOrderDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Shimmer
-import app.pantopus.android.ui.components.rememberStayingSheet
+import app.pantopus.android.ui.components.rememberWaitingSheet
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.businesses.money.MoneySegmented
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
@@ -102,10 +102,10 @@ internal fun OrdersSheetFrame(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = commercePalette
-    val sheet = rememberStayingSheet(busy, onDismiss)
+    val sheet = rememberWaitingSheet(busy = busy, onDismiss = onDismiss)
     ModalBottomSheet(
         modifier = Modifier.sheetKeyboardRules(),
-        onDismissRequest = sheet.dismiss,
+        onDismissRequest = sheet.onDismissRequest,
         sheetState = sheet.state,
         containerColor = palette.background,
     ) {
@@ -294,9 +294,10 @@ private fun DeclineSheet(
     OrdersSheetFrame(
         title = if (isNew) "Decline ${order.orderNumber}?" else "Cancel ${order.orderNumber}?",
         text = declineWords(order, isNew),
-        onDismiss = { if (!working) viewModel.open(null) },
+        onDismiss = { viewModel.open(null) },
         tag = "businessOrders.declineSheet",
         error = ui.sheetError,
+        busy = working,
     ) {
         DECLINE_REASONS.forEach { (key, label) ->
             CommerceButton(
@@ -374,7 +375,7 @@ private fun OrderRefundSheet(
     OrdersSheetFrame(
         title = "Refund ${order.orderNumber}",
         text = refundWords(order),
-        onDismiss = { if (!working) viewModel.open(null) },
+        onDismiss = { viewModel.open(null) },
         tag = "businessOrders.refundSheet",
         busy = working,
         error = ui.sheetError,

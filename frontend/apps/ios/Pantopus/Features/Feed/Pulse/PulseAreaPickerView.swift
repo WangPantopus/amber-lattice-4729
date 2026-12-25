@@ -14,6 +14,7 @@ struct PulseAreaPickerView: View {
                         TextField("Search towns", text: $viewModel.searchText)
                             .pulseFont(.body)
                             .textInputAutocapitalization(.words)
+                            .autocorrectionDisabled()
                             .submitLabel(.search)
                             .padding(Spacing.s3)
                             .typesInFieldOnTap()

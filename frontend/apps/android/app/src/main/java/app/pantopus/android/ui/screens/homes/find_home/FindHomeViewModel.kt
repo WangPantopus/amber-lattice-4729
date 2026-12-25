@@ -46,6 +46,11 @@ sealed interface FindHomeOutboundEvent {
         val homeId: String,
     ) : FindHomeOutboundEvent
 
+    /** A home the person already lives in opens. */
+    data class OpenHome(
+        val homeId: String,
+    ) : FindHomeOutboundEvent
+
     /** Empty-state / "add missing address" CTA → the Add Home wizard. */
     data object OpenAddHome : FindHomeOutboundEvent
 
@@ -181,7 +186,8 @@ class FindHomeViewModel
         // MARK: - Intents
 
         fun selectHome(home: DiscoveredHomeDto) {
-            pendingEvent.value = FindHomeOutboundEvent.OpenClaimOwnership(home.id)
+            pendingEvent.value =
+                if (home.isMember) FindHomeOutboundEvent.OpenHome(home.id) else FindHomeOutboundEvent.OpenClaimOwnership(home.id)
         }
 
         fun addMissingHome() {

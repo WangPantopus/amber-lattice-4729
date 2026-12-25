@@ -560,11 +560,14 @@ Vercel → the Pantopus project:
 **Check:** `https://staging.pantopus.com` loads, sign-in works, and the browser's
 network panel shows API calls going to `/api/...` on the same origin (Next.js
 forwards them to the staging API). Then send the signed-in account a chat
-message from another account: it must appear without a reload. The web's
-realtime connects to `/socket.io` on its own origin; Vercel doesn't proxy
-WebSockets, so Socket.IO stays on HTTP long-polling through that rewrite (its
-25-second polls fit Vercel's 120-second origin timeout). A failed WebSocket
-upgrade in the network panel is expected; chat that only updates on reload is not.
+message from another account: it must appear without a reload. Since December 24,
+2026 the web's live connection goes straight to the API: the network panel shows
+one `POST /api/auth/live-pass` and one open WebSocket to
+`wss://staging-api.pantopus.com/socket.io`, and no repeated `/socket.io`
+requests. Repeated requests mean it fell back to its own origin, which still
+works but is slower: check that the API's `APP_URL` or `APP_URLS` names this web
+address exactly. (Through its own origin a failed WebSocket upgrade is expected,
+because Vercel doesn't proxy WebSockets.)
 Also run `node scripts/staging/check-hosted.cjs https://staging.pantopus.com https://staging-api.pantopus.com`
 from the repository: every line passes except Android app links, which wait for P10.
 

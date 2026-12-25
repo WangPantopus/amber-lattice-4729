@@ -27,6 +27,8 @@ struct PlanNavBar: View {
     var trailing: String?
     /// False while Close would drop something typed, or while it is being sent: Esc does nothing then; the ✕ still closes.
     var escapeCloses = true
+    /// Something only this page can tell the end of is on its way: Back or Close waits for it.
+    var leadingWaits = false
     var onLeading: () -> Void = {}
     var trailingButton: TrailingButton?
     @Environment(\.planPageNextTo) private var nextTo
@@ -91,6 +93,7 @@ struct PlanNavBar: View {
                 .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
+        .disabled(leadingWaits)
         .accessibilityLabel(label)
         .accessibilityIdentifier("planNav.\(label.lowercased())")
         // Esc is Close; Back has no key.

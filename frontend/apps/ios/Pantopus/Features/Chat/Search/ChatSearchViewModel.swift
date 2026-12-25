@@ -50,7 +50,6 @@ public final class ChatSearchViewModel {
         query = String(value.prefix(200))
         queryTask?.cancel()
         generation += 1
-        results = []
         namesCursor = nil
         messagesCursor = nil
         failureMessage = nil
@@ -58,7 +57,10 @@ public final class ChatSearchViewModel {
         isLoadingMore = false
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         isLoading = !text.isEmpty
-        guard !text.isEmpty else { queryTask = nil
+        // What was found last stays up until the answer to these words.
+        guard !text.isEmpty else {
+            results = []
+            queryTask = nil
             return
         }
         let expected = generation
@@ -128,7 +130,8 @@ public final class ChatSearchViewModel {
             messagesCursor = messagePage?.hasMore == true ? messagePage?.nextCursor : nil
         } catch {
             guard expected == generation, session == AuthManager.shared.requestSessionGeneration, !Task.isCancelled else { return }
-            failureMessage = "Couldn't search messages. Try again."
+            if !append { results = [] }
+            failureMessage = SearchFailure.words(for: error, or: "Couldn't search messages. Try again.")
             searchFailed = true
         }
     }

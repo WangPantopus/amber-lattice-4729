@@ -117,10 +117,22 @@ final class PlaceDetailViewModel {
         return { [weak self] in self?.showVerify = true }
     }
 
-    /// "Mail me a code" for someone verified by a fast check (FASTVERIFY): the postcard screen.
-    var mailCodeAction: (() -> Void)? {
-        guard let onStartVerify else { return nil }
-        return { onStartVerify(.mail) }
+    /// For someone verified by a fast check (FASTVERIFY): the proof the mail-level cards still need, and its screen.
+    /// Nil for everyone else, and while the options are off or not read yet.
+    var neededProof: PlaceNeededProof? {
+        guard let onStartVerify, let options = HomeVerifyOptionsStore.shared.cached(homeId: homeId), options.needsMail else { return nil }
+        if options.offers(.mail) { return .mailedCode { onStartVerify(.mail) } }
+        if options.offers(.document) { return .document { onStartVerify(.document) } }
+        return options.option(.document)?.reason == "IN_REVIEW" ? .inReview(onOpenVerificationStatus) : nil
+    }
+
+    /// Reads the verify options on a page with a mail-level card: a link may open it before Place has read them, and
+    /// they change after a document is sent.
+    func loadNeededProof() async {
+        guard onStartVerify != nil, [.identity, .block, .risk, .money].contains(group) else { return }
+        let store = HomeVerifyOptionsStore.shared
+        guard store.cached(homeId: homeId)?.level != .proven else { return }
+        await store.load(homeId: homeId)
     }
 
     func load() async {

@@ -54,9 +54,9 @@ public final class SupportTrainsSearchViewModel {
     /// results so the shell renders the recent phase rather than the full
     /// corpus.
     public var results: [SupportTrainListItemDTO] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !needle.isEmpty else { return [] }
-        return corpus.filter { Self.searchableText(for: $0).contains(needle) }
+        let words = SearchWords(query)
+        guard !words.isEmpty else { return [] }
+        return corpus.filter { words.match(Self.searchableText(for: $0)) }
     }
 
     /// No word typed yet.

@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.components.rememberWaitingSheet
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
@@ -58,7 +58,6 @@ fun ReportUserSheet(
     userId: String,
     handle: String?,
     displayName: String,
-    sheetState: SheetState,
     onDismiss: () -> Unit,
     onSubmitted: () -> Unit,
     viewModel: ReportUserSheetViewModel = hiltViewModel(),
@@ -77,9 +76,10 @@ fun ReportUserSheet(
         }
     }
 
+    val sheet = rememberWaitingSheet(busy = state is ReportSheetUiState.Submitting, onDismiss = onDismiss)
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
+        onDismissRequest = sheet.onDismissRequest,
+        sheetState = sheet.state,
         containerColor = PantopusColors.appBg,
         modifier = Modifier.sheetKeyboardRules().testTag("reportUserSheet"),
     ) {

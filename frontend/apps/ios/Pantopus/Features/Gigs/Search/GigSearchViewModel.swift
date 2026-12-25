@@ -3,8 +3,8 @@
 //  Pantopus
 //
 //  Backs the Gig Search surface (P4.4). Debounces the query 250ms, then
-//  hits `GET /api/gigs?search=&category=` — the backend does a
-//  case-insensitive substring match on title + body. Category chips
+//  hits `GET /api/gigs?search=&category=` (`GigsEndpoints.search`), page
+//  after page as the list is scrolled. Category chips
 //  narrow the same query. Rows are projected via
 //  `GigsFeedViewModel.project` so search results render identically to
 //  the feed. On a big screen the page opens on the newest tasks near you
@@ -40,6 +40,15 @@ public final class GigSearchViewModel {
 
     /// Active category chip. `all` is the no-filter sentinel.
     public private(set) var activeCategory: GigsCategory = .all
+
+    /// An answer is on its way; the tasks found last stay up until it comes.
+    private var isReading = false
+    /// More tasks after the pages read so far, the next one being read, and that it couldn't be.
+    private(set) var hasMore = false
+    private(set) var isLoadingMore = false
+    private(set) var moreFailed = false
+    private var nextOffset = 0
+    private static let pageSize = 20
 
     /// The last search couldn't be read (not one that was refused), so having no results says nothing about the task
     /// open beside them.
@@ -92,7 +101,13 @@ public final class GigSearchViewModel {
     /// Drives the shell's typing-shimmer.
     public var isLoading: Bool {
         if case .loading = state { return true }
-        return false
+        return isReading
+    }
+
+    /// "Try again" under a search that couldn't be read; nil while there is nothing to try again.
+    var tryAgain: (@MainActor () -> Void)? {
+        guard case .error = state else { return nil }
+        return { [weak self] in Task { await self?.search() } }
     }
 
     /// Rows handed to the shell's results phase.
@@ -127,6 +142,8 @@ public final class GigSearchViewModel {
         latestRead += 1
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
+            isReading = false
+            hasMore = false
             guard listsNewest else {
                 state = .idle
                 return
@@ -138,7 +155,7 @@ public final class GigSearchViewModel {
             }
             return
         }
-        state = .loading
+        startReading()
         searchTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
@@ -174,8 +191,51 @@ public final class GigSearchViewModel {
             state = .idle
             return
         }
-        state = .loading
+        startReading()
         await read(trimmed)
+    }
+
+    /// Grey rows only where no tasks are shown yet.
+    private func startReading() {
+        isReading = true
+        hasMore = false
+        if results.isEmpty { state = .loading }
+    }
+
+    /// The next page of the same search, as the last task found comes into view.
+    func loadMore() async {
+        guard hasMore, !isLoadingMore, !isLoading, !isBlank else { return }
+        let read = latestRead, offset = nextOffset
+        isLoadingMore = true
+        moreFailed = false
+        defer { isLoadingMore = false }
+        do {
+            let page: GigsListResponse = try await api.request(wordsEndpoint(offset: offset))
+            guard read == latestRead else { return }
+            let known = Set(results.map(\.id))
+            state = .loaded(results + page.gigs.map(GigsFeedViewModel.project).filter { !known.contains($0.id) })
+            hasMore = page.hasMorePages(offset: offset, limit: Self.pageSize) && !page.gigs.isEmpty
+            nextOffset = offset + page.gigs.count
+        } catch {
+            guard read == latestRead else { return }
+            moreFailed = true
+        }
+    }
+
+    private func wordsEndpoint(offset: Int) -> Endpoint {
+        GigsEndpoints.search(
+            query.trimmingCharacters(in: .whitespacesAndNewlines),
+            category: activeCategory.rawValue,
+            near: point,
+            limit: Self.pageSize,
+            offset: offset
+        )
+    }
+
+    /// Where the feed looks from: what the phone already knows, never asked for.
+    private var point: UserCoordinate? {
+        if let latitude, let longitude { return UserCoordinate(latitude: latitude, longitude: longitude, accuracyMeters: 0) }
+        return location.cachedCoordinate()
     }
 
     /// One of the recent searches, made again at once.
@@ -215,31 +275,35 @@ public final class GigSearchViewModel {
         latestRead += 1
         let read = latestRead
         let category = activeCategory
-        // A word is looked for everywhere, as it always was; the newest are the ones near you.
-        let near = words.isEmpty && latitude == nil ? location.cachedCoordinate() : nil
+        moreFailed = false
         do {
+            // Words are looked for everywhere; the newest are the ones near you.
             let response: GigsListResponse = try await api.request(
-                GigsEndpoints.list(
+                words.isEmpty ? GigsEndpoints.list(
                     category: category.rawValue,
-                    latitude: near?.latitude ?? latitude,
-                    longitude: near?.longitude ?? longitude,
-                    radiusMiles: near == nil ? radiusMiles : Self.nearMiles,
-                    search: words,
-                    limit: 20
-                )
+                    latitude: point?.latitude,
+                    longitude: point?.longitude,
+                    radiusMiles: latitude == nil && point != nil ? Self.nearMiles : radiusMiles,
+                    limit: Self.pageSize
+                ) : wordsEndpoint(offset: 0)
             )
             guard read == latestRead else { return }
             searchFailed = false
+            isReading = false
             let rows = response.gigs.map(GigsFeedViewModel.project)
             if words.isEmpty {
                 newest[category] = rows
-                newestAreNear = near != nil || latitude != nil
+                newestAreNear = point != nil
+            } else {
+                hasMore = response.hasMorePages(offset: 0, limit: Self.pageSize)
+                nextOffset = response.gigs.count
             }
             state = rows.isEmpty ? .empty : .loaded(rows)
         } catch {
             guard read == latestRead, isLoading else { return }
             let message = (error as? APIError)?.errorDescription ?? "Couldn't search gigs."
             searchFailed = !ScreenStore.isRefusal(error)
+            isReading = false
             state = .error(message: message)
         }
     }

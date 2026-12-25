@@ -614,10 +614,14 @@ async function emitNewMessage(io, { room, message, actorUserId, identityUserId, 
   const base = { ...message };
   const preview = getVisibleMessagePreview(message);
   if (typeof preview === 'string') base.preview = preview;
+  const writer = new Map([[identity, message.sender]]);
   const emitTo = (userId, payload) => {
     const personalized = { ...payload, reactions: (payload.reactions || []).map((reaction) => ({
       ...reaction, reacted_by_me: reaction.users.some((user) => String(user.id) === userId),
     })) };
+    if (room.type === 'group') {
+      personalized.preview = groupChats.listLine({ text: payload.preview, type: message.type, writerId: identity, viewerId: userId, people: writer });
+    }
     for (const socketId of connectedUsers.get(userId) || []) io.to(socketId).emit('message:new', personalized);
   };
   for (const row of others) {
@@ -3204,7 +3208,9 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
     const visibleRooms = page.entries.map((entry) => entry.room).filter(Boolean);
     const trainIds = visibleRooms.map((room) => room.support_train_id).filter(Boolean);
     // All of this hangs only on the page above, so it is read together: the list opens two round trips sooner.
-    const [identities, planStates, trains, lastMoments] = await Promise.all([
+    // Who wrote each group's last line.
+    const groupWriters = page.entries.filter((entry) => entry.room?.type === 'group').map((entry) => entry.last_message?.user_id).filter(Boolean);
+    const [identities, planStates, trains, lastMoments, writers] = await Promise.all([
       loadLocalIdentityMapForIds(peopleIds, peopleIds.length ? supabaseAdmin.from('User')
         .select('id, username, name, first_name, middle_name, last_name, profile_picture_url').in('id', peopleIds) : { data: [] }),
       loadPlanChatStates(visibleRooms),
@@ -3215,6 +3221,7 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
         roomIds: entry.room_ids || (entry.room ? [entry.room.id] : []),
         lastAt: entry.last_message ? entry.last_message_at : null,
       })), userId, req.user),
+      groupWriters.length ? loadChatPeople(groupWriters) : new Map(),
     ]);
     if (trains.error) throw trains.error;
     const trainTitles = new Map((trains.data || []).map((train) => [train.id, train.Activity?.title]));
@@ -3247,7 +3254,9 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
         _type: 'room',
         ...(room.type === 'plan' ? { plan_id: planStates.get(room.id)?.post_id || null,
           is_active: roomIsActive(room, planStates) } : {}),
-        ...(room.type === 'group' ? { is_active: room.is_active !== false } : {}),
+        ...(room.type === 'group' ? { is_active: room.is_active !== false,
+          last_message_preview: groupChats.listLine({ text: common.last_message_preview, type: entry.last_message?.type,
+            writerId: entry.last_message?.user_id, viewerId: userId, people: writers }) } : {}),
       };
     });
     const last = page.entries.at(-1);

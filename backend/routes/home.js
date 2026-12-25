@@ -1824,25 +1824,35 @@ router.get('/discover', verifyToken, async (req, res) => {
     const fullSearchTerm = ilikeContains(queryText);
     const broadSearchTerm = ilikeContains(primaryToken);
     const candidateLimit = Math.min(Math.max((safeOffset + safeLimit) * 8, 80), 400);
+    const fields = 'id, name, address, city, state, zipcode, home_type, visibility, owner_id, privacy_mask_level';
 
-    const { data: homes, error } = await supabaseAdmin
-      .from('Home')
-      .select('id, name, address, city, state, zipcode, home_type, visibility, owner_id, privacy_mask_level')
-      .eq('visibility', 'public_preview')
-      .eq('home_status', 'active')
-      .in('privacy_mask_level', ['normal'])
-      .or(
-        `name.ilike.${fullSearchTerm},address.ilike.${fullSearchTerm},city.ilike.${fullSearchTerm},state.ilike.${fullSearchTerm},zipcode.ilike.${fullSearchTerm},name.ilike.${broadSearchTerm},address.ilike.${broadSearchTerm},city.ilike.${broadSearchTerm},state.ilike.${broadSearchTerm},zipcode.ilike.${broadSearchTerm}`
-      )
-      .order('created_at', { ascending: false })
-      .range(0, candidateLimit - 1);
+    // The homes this person lives in are found too, private or not: nobody else is shown them.
+    const [publicRes, livedRes] = await Promise.all([
+      supabaseAdmin
+        .from('Home')
+        .select(fields)
+        .eq('visibility', 'public_preview')
+        .eq('home_status', 'active')
+        .in('privacy_mask_level', ['normal'])
+        .or(
+          `name.ilike.${fullSearchTerm},address.ilike.${fullSearchTerm},city.ilike.${fullSearchTerm},state.ilike.${fullSearchTerm},zipcode.ilike.${fullSearchTerm},name.ilike.${broadSearchTerm},address.ilike.${broadSearchTerm},city.ilike.${broadSearchTerm},state.ilike.${broadSearchTerm},zipcode.ilike.${broadSearchTerm}`
+        )
+        .order('created_at', { ascending: false })
+        .range(0, candidateLimit - 1),
+      supabaseAdmin.from('HomeOccupancy').select('home_id').eq('user_id', userId).eq('is_active', true),
+    ]);
+    const livedIds = (livedRes.data || []).map((o) => o.home_id);
+    const ownRes = livedIds.length > 0
+      ? await supabaseAdmin.from('Home').select(fields).eq('home_status', 'active').in('id', livedIds)
+      : { data: [] };
+    const error = publicRes.error || livedRes.error || ownRes.error;
 
     if (error) {
       logger.error('Home discover search error', { error: error.message });
       return res.status(500).json({ error: 'Failed to search homes' });
     }
 
-    const rows = homes || [];
+    const rows = [...new Map([...(ownRes.data || []), ...(publicRes.data || [])].map((h) => [h.id, h])).values()];
     if (rows.length === 0) {
       return res.json({ homes: [] });
     }

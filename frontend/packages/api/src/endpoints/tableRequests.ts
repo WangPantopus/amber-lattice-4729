@@ -93,6 +93,8 @@ export interface CafeTableRequest {
   line: string;
   /** "Maya, group of 7". */
   from: string;
+  /** Which of the café's places it is for; the café's own name where there is only one. */
+  place?: string | null;
   /** Where it stands ("Held for Maya until Friday at noon"). */
   note?: string | null;
   answer_line?: string | null;

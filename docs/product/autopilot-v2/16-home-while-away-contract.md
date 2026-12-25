@@ -20,7 +20,7 @@ Anything that changes after this page is agreed is listed here with its date and
   - **"Sam has this"** for a task, "Sam has them" for the bins. A row that comes back names the days that are open: "Nobody's yet on March 10 and 11".
   - **A standing pickup reminder for somebody at home** covers the bins: "Sam gets a reminder". Not when everything is paused for whoever set it, when Sam turned home reminders off, or when it is for other kinds of pickup only.
   - **Bins this person said yes to for somebody else** are "Yours", with "Open the chat": only the two of them can change that.
-  - **Before the bins can be asked for,** `who` says so: "Nobody's yet. You can ask from March 4."
+  - **Before the bins can be asked for,** the row says so (`ask_line` since the last change below).
   - **Only tasks that everyone at home sees** can be given from here. For the others there is "Open the task".
   - **In `goes_on`** every row has one control: `pause`, `turn_on` for what was paused from here, or `open`.
   - **In Needs you,** "Sam can't take the bins" says "Nobody has them on Wednesday" to somebody who is away then, instead of "They're yours". It is `private: true` then, and only for apps that send `away`.
@@ -33,6 +33,18 @@ Anything that changes after this page is agreed is listed here with its date and
   - **"Turn these back on?"** asks only about what is still off from that trip. Turning something on ends it for every trip, and pausing it again for the next one doesn't bring the last one's question back.
   - **Two trips in a row:** the letters wait until the end of the second, and `mail_line` says so.
   - **The log** says neither who opened or used this page nor from where.
+- **December 24, after holding this page against the server.** What was missing is built:
+  - **What "Pause" says first** comes from the server, in the control's own `confirm`: `{ "title", "body", "yes", "no" }`, as on Taken care of.
+  - **Pickup days somebody may not look up** are said to be missing, as the tasks are, and "Everything on the list has someone" doesn't show then.
+- **December 24, what the server does that this page didn't say:**
+  - **Where a request was asked from is kept nowhere.** That is safer than keeping it. So `asked_line` counts requests from Your week too.
+  - **`device_time_zone` isn't needed:** all times are those of the home. `time_zone` is `null` without a trip.
+  - **While somebody else at home is asking** for the same bins, the row says "Nobody's yet", without "Ask".
+  - **With everything paused,** `goes_on` lists only what was paused from here.
+  - **Every tap answers with the whole page.** `away` and `home_clock` are missing without the switch, and `asked_line` and `nothing_line` are `null` when the list can't be read.
+- **December 24, decided by the lead: the bins can be asked for under the same rule from both places** (section 5). Whatever the person asked can notice is the same: the days, the pickups, a reminder at home, and that nobody is asked who is out with the asker that evening.
+  - **`ask_line`**, new on every row about the bins, a sentence or `null`: "You can ask Sam from Sunday at 5:00 PM", or "These can't be asked for here any more. You can write to Sam in a chat." **Show it where the button would be.** `who` no longer says from when.
+  - **"Nobody has the bins"** is the notice for somebody who is away when a yes falls through, instead of "The bins are yours again"
 
 ---
 
@@ -92,7 +104,7 @@ Read from the code in `dev` on December 24, 2026. How many people give their tra
 
 ## 4. The page
 
-`GET /api/ai/away?device_time_zone={zone}`, signed in. It never changes anything. It is about the one home the travel dates name, also for someone with two.
+`GET /api/ai/away`, signed in. It never changes anything. It is about the one home the travel dates name, also for someone with two.
 
 It is opened from the travel dates ("See what's happening at home while you're away"), from the item in Needs you, and from the line on Today.
 
@@ -133,7 +145,7 @@ With `none`, only `title` ("Going away?"), `line` ("Give the days, and see what 
 
 | Button | On | What it does |
 |---|---|---|
-| "Ask Sam" (`away_ask`, with `people`) | the bins, `open`, from six days before that evening. Until then the row says "You can ask from March 4". | Section 5 |
+| "Ask Sam" (`away_ask`, with `people`) | the bins, `open`, on the days Your week is open (section 5). Otherwise `ask_line` says when, or that it can't be. | Section 5 |
 | "Give it to Sam" (`task_give`, with `home_id`, `task_id` and `people`) | a task, `open`, that doesn't come back, and only when this person may change it | First says "Sam gets a notice: you gave them ‘Water the plants’, due Wednesday." Then the request the apps have: `PUT /api/homes/{home}/tasks/{task}` with `assigned_to`. |
 | "Open the task" (`open`) | a task that comes back, or that this person may not change | For one that comes back the page says first: "If you give this one to Sam, the ones after it stop. Better: add a task for each day." That is what happens today when such a task changes hands. |
 | "It can wait" (`away_hide`) | any `open` row | `POST /api/ai/away/hide`. The row moves to the end, as "You said it can wait". The task stays as it is. |
@@ -155,9 +167,11 @@ So both get the same changes. The code of Your week and contract 12 change toget
 | **The time to answer** | 6 PM on the evening of the bins | 6 PM two days after asking, or 6 PM on the evening of the bins if that is sooner |
 | **The card once it has closed** | "This request has closed. Maya will do it." | "This request has closed. It's back with Maya." |
 
-- **From six days before that evening,** from both places. The words name only a weekday, so an earlier request could mean the wrong week, and would stand out.
+- **On the days Your week is open,** from both places: from Sunday at 5 PM until Wednesday, for the pickups of that Monday to Sunday. The page works while somebody is away, so they can ask on Sunday from where they are. A request on any other day could come only from this page, and whoever gets it would know why. The server holds to it when somebody taps too: `409 CANT_ASK_NOW`.
+- **A Monday's pickup** can't be asked for from either: its evening is the Sunday itself.
+- **A pickup reminder at home:** when somebody else who is there that evening gets one for these bins, they are covered, and nobody is asked from either place. Any other (paused, for other bins, or the asker's own) is no reason not to ask, in both. Before, Your week didn't ask as soon as the home had any reminder.
 - As today, it can't be asked after 4 PM on that evening, nor when Sam wouldn't have two waking hours to answer. Then the row has no "Ask".
-- **Where it was asked from is kept only in the server's own row.** Never in the message or its data, which Sam's app can read.
+- **Where it was asked from is kept nowhere.** Not in the message or its data, which Sam's app can read, and not on the server.
 - **`POST /api/ai/away/ask`** with `{ "id", "row_id", "user_id" }`. It looks at everything again before it sends, as `POST /api/ai/week/ask` does.
 - **No answer:** the row is `open` again, "Sam didn't answer", and she can ask someone else. In Your week, the notice "The bins are yours tonight" goes out on the evening itself, as today, and not when the time to answer ends. So the server's row stays `waiting` until that evening, and sends nothing if somebody else has said yes by then. Someone who is away gets none.
 - **"I can't after all"** and a deleted task open the row again, and Needs you says so, also while she is away.

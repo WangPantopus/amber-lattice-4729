@@ -26,7 +26,7 @@ function useRecipients(enabled: boolean) {
       return user?.id ? [{ id: String(user.id), avatar: user.profile_picture_url,
         name: user.name || [user.first_name, user.last_name].filter(Boolean).join(' ') || chosenUsername(user.username) || 'Pantopus member' }] : [];
     }).sort((a, b) => (order.get(a.id) ?? 1e6) - (order.get(b.id) ?? 1e6));
-    const groups = rows.filter((row) => row._type === 'room' && row.room_type === 'group').map((row) => ({ id: String(row.id), name: String(row.room_name || 'Group chat'), group: true }));
+    const groups = rows.filter((row) => row._type === 'room' && row.room_type === 'group' && row.is_active !== false).map((row) => ({ id: String(row.id), name: String(row.room_name || 'Group chat'), group: true }));
     return [...people, ...groups];
   }, [connections.data, chats.data]);
   return { list, loading: connections.isPending || chats.isPending, failed: connections.isError, retry: () => { void connections.refetch(); } };
@@ -110,7 +110,7 @@ function ShareDialog({ thing }: { thing: SharedThing }) {
           <div className="px-5 pb-1 pt-4">
             <label className="relative block">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-app-text-muted" aria-hidden />
-              <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search people and groups" aria-label="Search people and groups"
+              <input autoCorrect="off" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search people and groups" aria-label="Search people and groups"
                 className="w-full rounded-xl bg-app-surface-sunken py-2.5 pl-10 pr-4 text-base text-app-text focus:outline-none focus:ring-2 focus:ring-primary-500 sm:text-sm" />
             </label>
           </div>

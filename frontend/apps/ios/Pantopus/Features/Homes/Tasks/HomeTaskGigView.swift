@@ -161,6 +161,7 @@ struct HomeTaskGigView: View {
             }.disabled(!model.canEdit)
             Section("Work location") {
                 TextField("Search an address", text: $model.addressText).focused($fieldFocused)
+                    .autocorrectionDisabled()
                     .accessibilityIdentifier("homeTaskGig.address")
                     .typesInFieldOnTap(reach: Spacing.s2)
                 Button(model.findingAddress ? "Finding locations…" : "Find location") {

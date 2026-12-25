@@ -76,7 +76,9 @@ final class PenNameCardViewModel {
     }
 
     func report(reason: String) async {
-        guard let postId = target.reportPostId else { return }
+        guard let postId = target.reportPostId, !busy else { return }
+        busy = true
+        defer { busy = false }
         do {
             _ = try await api.request(PostsEndpoints.report(id: postId, reason: reason), as: PostActionAckResponse.self)
             toast = ToastMessage(text: "Report submitted. Thanks for flagging.", kind: .success)
@@ -134,6 +136,8 @@ struct PenNameCardSheet: View {
             }
         }
         .dialogsOpenFromScreen { reportDialog($0, at: .screen) }
+        // A mute, a block or a report on its way keeps the card: only it says when that failed.
+        .interactiveDismissDisabled(viewModel.busy)
         .accessibilityIdentifier("penNameCard")
     }
 
