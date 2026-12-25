@@ -263,10 +263,13 @@ router.post('/', async (req, res) => {
       case 'refund.updated':
       case 'refund.failed':
       case 'charge.refund.updated':
-        if (await require('../services/campaignMoney/settlement').stripeRefundChanged(event.data.object)) break;
+        if (await require('../services/campaignMoney/settlement').stripeRefundChanged(event.data.object, event.type)) break;
         await handleRefundUpdated(event.data.object);
-        // One of the messages about the same refund, so that it is told of once.
-        if (event.type === 'refund.failed') await require('../services/mailStamps').stripeRefundFailed(event.data.object, event.account);
+        // What has no row in "Refund". One of the messages about the same refund, so that it is told of once.
+        if (event.type !== 'refund.failed') break;
+        if (await require('../services/mailStamps').stripeRefundFailed(event.data.object, event.account)) break;
+        if (await require('../services/appealPacket').stripeRefundFailed(event.data.object, event.account)) break;
+        await handlePersonaRefundFailed(event.data.object, event.account);
         break;
 
       // ============ PAYMENT METHOD EVENTS ============
@@ -2836,6 +2839,39 @@ async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
   logger.info('persona.charge_refunded', {
     chargeId: charge.id, subscriptionId: subscription.id,
   });
+}
+
+// refund.failed — the member's bank sent back the refund of a membership.
+// The charge and its refund are the creator's own at Stripe, so the money
+// is with them; nothing here can repay it. The admins hear of it. Same
+// chase as above.
+async function handlePersonaRefundFailed(refund, stripeAccountId = null) {
+  const chargeId = typeof refund?.charge === 'object' ? refund.charge?.id : refund?.charge;
+  if (!stripeAccountId || !chargeId) return;
+  const opts = stripeAccountOpts(stripeAccountId);
+  let subscription = null;
+  try {
+    const charge = await stripe.charges.retrieve(chargeId, opts);
+    if (!charge?.invoice) return;
+    const invoice = await stripe.invoices.retrieve(charge.invoice, opts);
+    if (!invoice?.subscription) return;
+    subscription = await stripe.subscriptions.retrieve(invoice.subscription, opts);
+  } catch (err) {
+    logger.error('persona.refund_failed.lookup_failed', { refundId: refund.id, chargeId, error: err.message });
+    return;
+  }
+  if (!subscription?.metadata?.persona_id) return;
+
+  const told = await require('../services/adminAlerts').notifyOwnRefundSentBack({
+    refundId: refund.id,
+    cents: refund.amount,
+    forWhat: 'a membership with a creator',
+    who: 'member',
+    stands: "Pantopus hasn't told the member that it failed. If they asked for the refund themselves, they can't ask for it a second time there.",
+    creatorAccount: stripeAccountId,
+    ids: [['Subscription at Stripe', subscription.id], ['Persona in Pantopus', subscription.metadata.persona_id]],
+  });
+  if (!told) logger.error('persona.refund_failed.admins_not_told', { refundId: refund.id });
 }
 
 // charge.dispute.created — chargeback handling. Audience-profile

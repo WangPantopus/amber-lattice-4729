@@ -414,29 +414,32 @@ async function stripeChargeChanged(object, connectedAccount) {
 }
 /**
  * Stripe's refund.failed: the buyer's bank sent back the refund of a book. The stamps went when it was refunded and don't
- * come back by themselves (mail_stamp_purchase), so the buyer has neither: the admins hear of it. Any other refund is left
- * alone.
+ * come back by themselves (mail_stamp_purchase), so the buyer has neither: the admins hear of it. True when it was a book's; any
+ * other refund is left alone.
  */
 async function stripeRefundFailed(refund, connectedAccount) {
   const paymentIntent =
     typeof refund.payment_intent === "string"
       ? refund.payment_intent
       : refund.payment_intent?.id;
-  if (connectedAccount || !paymentIntent) return;
+  if (connectedAccount || !paymentIntent) return false;
   const pi = await stripe().paymentIntents.retrieve(paymentIntent);
   const b = book(pi.metadata?.stamp_product);
-  if (!b) return;
-  const told = await require("./adminAlerts").notifyStampRefundSentBack({
+  if (!b) return false;
+  const told = await require("./adminAlerts").notifyOwnRefundSentBack({
     refundId: refund.id,
     cents: refund.amount,
-    stamps: b.credits,
-    userId: pi.metadata.stamp_user,
+    forWhat: `a book of ${b.credits} stamps`,
+    stands:
+      'The stamps were taken back when the book was refunded, and they stay gone. So the buyer has neither the money nor the stamps, and their Stamps page says "Book refunded".',
+    ids: [["Buyer in Pantopus", pi.metadata.stamp_user]],
   });
   if (!told)
     require("../utils/logger").error(
       "The admins were not told of a returned refund of stamps",
       { refundId: refund.id },
     );
+  return true;
 }
 module.exports = {
   BOOKS,
