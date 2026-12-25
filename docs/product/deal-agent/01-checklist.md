@@ -290,3 +290,12 @@ Asked for by the founder on December 25, 2026 ([13-spending-rules.md](./13-spend
 
 - **Done, on the server:** "Just mine" and "Our home's", the question for whoever starts the same thing, the page for whoever joined, "Reserved", and every way it ends.
 - **Open:** the screens (the contract, section 9) and the apps.
+
+## Phase 6, the server: what is done
+
+Built and tried against a real local database on December 25, 2026; the fields, what is stored and what was seen are in [the contract](./10-learning-contract.md). The apps' halves of these lines are open.
+
+- **Done:** 02.5, 02.9, 15.2, 15.3, 15.6, 22.1 to 22.5, 26.2, 28.1, and 23.1 for learning.
+- **Partly:**
+  - 15.7: the privacy page has the words for this phase. The founder reads them before the switch goes on.
+  - 23.5: counted for each role with what each is a part of. Taps aren't: the server doesn't see them, and an app that sent them would need a consent of its own.

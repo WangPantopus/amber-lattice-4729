@@ -185,6 +185,8 @@ export interface InboxOffer extends OfferView {
   note_line: string | null;
   /** The seller's first offer for discussion about it, with what its sheet starts from. null: it can't be discussed. */
   propose?: { label: string; form: ItemTalkForm } | null;
+  /** Who said yes, once it is accepted: by themselves, or Pantopus as they set it up. */
+  accepted_by?: 'you' | 'pantopus' | null;
   /** An accepted one holds the item: "It’s held for them until Friday, January 1 at 11 AM." */
   accepted_until?: string | null;
   held_line?: string | null;
