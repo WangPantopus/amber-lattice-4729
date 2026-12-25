@@ -40,6 +40,7 @@ const completeSchema = Joi.object({
   paid_another_way: Joi.boolean(),
   // The buyer's yes to being charged: the total their page showed (`checkout.confirm.total_cents`).
   total_cents: Joi.number().integer().min(0),
+  terms_key: Joi.string().pattern(/^[a-f0-9]{16}$/),
 });
 
 // ============ MIDDLEWARE ============
@@ -281,6 +282,7 @@ router.post('/:listingId/offers/:offerId/complete', verifyToken, verifyOfferBelo
       completedBy: req.user.id,
       paidAnotherWay: req.body?.paid_another_way === true,
       totalCents: req.body?.total_cents ?? null,
+      termsKey: req.body?.terms_key ?? null,
     });
     return res.json({ offer, payment });
   } catch (err) {

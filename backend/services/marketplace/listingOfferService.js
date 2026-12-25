@@ -7,6 +7,7 @@
  * via notificationService.
  */
 
+const { createHash } = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const notificationService = require('../notificationService');
@@ -72,8 +73,10 @@ function getUserName(userId) {
 }
 
 const dollars = (cents) => `$${cents % 100 ? (cents / 100).toFixed(2) : cents / 100}`;
-/** What the buyer is asked while their card is held: the only thing that charges it (`total_cents` goes back with their yes). */
-const confirmCard = (cents) => ({ total_cents: cents, title: 'Do you have it?', body: `Look it over first. Your card is charged ${dollars(cents)} when you confirm.`, yes: `I have it. Pay ${dollars(cents)}`, no: 'Not yet' });
+/** What a yes is given for: this offer, its total, its terms and the facts they were read with. Another of any of these is another yes. */
+const termsKey = (offer) => createHash('sha256').update(JSON.stringify([offer.id, Math.round(Number(offer.amount) * 100), offer.terms || null, offer.facts_version ?? null])).digest('hex').slice(0, 16);
+/** What the buyer is asked while their card is held: the only thing that charges it (`total_cents` and `terms_key` go back with their yes). */
+const confirmCard = (cents, offer) => ({ total_cents: cents, terms_key: termsKey(offer), title: 'Do you have it?', body: `Look it over first. Your card is charged ${dollars(cents)} when you confirm.`, yes: `I have it. Pay ${dollars(cents)}`, no: 'Not yet' });
 
 // Safe display state for the buyer's existing checkout. Intent creation still
 // revalidates identity, amount, listing and payment terms in routes/pays.js.
@@ -121,7 +124,7 @@ async function buyerCheckoutSummary({ offer, listing, buyerId }) {
       if (['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(intent.status)) {
         return summary('pending', true);
       }
-      if (intent.status === 'requires_capture') return { ...summary('authorized'), confirm: confirmCard(amount) };
+      if (intent.status === 'requires_capture') return { ...summary('authorized'), confirm: confirmCard(amount, offer) };
       // A provider result cannot establish recorded settlement. Wait for the
       // existing webhook before projecting a durable paid state.
       if (['processing', 'succeeded'].includes(intent.status)) return summary('processing');
@@ -130,7 +133,7 @@ async function buyerCheckoutSummary({ offer, listing, buyerId }) {
     }
     return unavailable;
   }
-  if (status === PAYMENT_STATES.AUTHORIZED) return { ...summary('authorized'), confirm: confirmCard(amount) };
+  if (status === PAYMENT_STATES.AUTHORIZED) return { ...summary('authorized'), confirm: confirmCard(amount, offer) };
   if ([PAYMENT_STATES.CAPTURE_PENDING, 'processing'].includes(status)) return summary('processing');
   if ([PAYMENT_STATES.CAPTURED_HOLD, PAYMENT_STATES.TRANSFER_SCHEDULED, PAYMENT_STATES.TRANSFER_PENDING,
     PAYMENT_STATES.TRANSFERRED, 'succeeded'].includes(status)) return summary('paid');
@@ -283,8 +286,9 @@ async function reopenOffer(offerId, at) {
 const chargeable = (offer, payments) => payments.filter((p) => UNTAKEN.has(p.payment_status) && p.payer_id === offer.buyer_id
   && p.payee_id === offer.seller_id && p.amount_total === Math.round(Number(offer.amount) * 100));
 
-/** Its owner said yes to being charged this much, or the charge has begun already. */
-const isConfirmed = (payment) => payment.payment_status === PAYMENT_STATES.CAPTURE_PENDING || payment.metadata?.buyer_confirmed_cents === payment.amount_total;
+/** Its owner said yes to being charged this much for this offer as it is now, or the charge has begun already. */
+const isConfirmed = (payment, offer) => payment.payment_status === PAYMENT_STATES.CAPTURE_PENDING
+  || (payment.metadata?.buyer_confirmed_cents === payment.amount_total && payment.metadata?.buyer_confirmed_key === termsKey(offer));
 
 /** Whether the buyer's bank holds the money. One approved a moment ago, only Stripe may know. */
 async function isHeld(payment) {
@@ -306,9 +310,10 @@ async function askBuyer(offer, cents) {
  * the captured one, or null when they never started paying in Pantopus (they settled it between them). Throws, with
  * nothing sold and nothing charged, when the listing is gone or the payment hasn't gone through; PAYMENT_PENDING, with the
  * listing sold and the offer completed, while Stripe may still be taking the money (settleSale finishes it).
- * @param {{ paidAnotherWay?: boolean, bySeller?: boolean, byBuyer?: { total_cents?: number } }} [opts]  paidAnotherWay: the seller was paid
+ * @param {{ paidAnotherWay?: boolean, bySeller?: boolean, byBuyer?: { total_cents?: number, terms_key?: string, via: 'tap' } }} [opts]  paidAnotherWay: the seller was paid
  *   outside Pantopus, so a hold is let go, never captured. bySeller: it is the seller who marks it done, so the buyer's own yes to a
- *   correction is still needed. byBuyer: the buyer says they have it, with the total they said yes to. A held card is charged for nobody else
+ *   correction is still needed. byBuyer: the buyer says they have it, with the total and the terms they said yes to, and how they said it (`via`: only
+ *   their own tap today). A held card is charged for nobody else
  */
 async function sellTo(offer, { paidAnotherWay = false, bySeller = false, byBuyer = null } = {}) {
   const payments = await checkoutPayments(offer);
@@ -318,14 +323,14 @@ async function sellTo(offer, { paidAnotherWay = false, bySeller = false, byBuyer
   if (bySeller && toCharge.length && await isUnread(offer)) throw ACCEPT_REFUSED.OUTDATED(null, { byBuyer: false });
   if (payments.length && !payment && !paidAnotherWay && !toCharge.length) throw PAYMENT_NOT_READY();
   // Its owner says yes to the charge first, to this total. Kept on the payment before anything is claimed: a stop later on knows it by that.
-  if (toCharge.length && !toCharge.some(isConfirmed)) {
+  if (toCharge.length && !toCharge.some((one) => isConfirmed(one, offer))) {
     let held = false;
     for (const one of toCharge) held = held || await isHeld(one);
     if (!held) throw PAYMENT_NOT_READY();
     const cents = toCharge[0].amount_total;
     if (!byBuyer) await askBuyer(offer, cents);
-    if (byBuyer.total_cents !== cents) throw CONFIRM_TOTAL(cents);
-    for (const one of toCharge) if (!(await noteOnPayment(one.id, { buyer_confirmed_at: new Date().toISOString(), buyer_confirmed_cents: cents }))) throw PAYMENT_UNCHECKED();
+    if (byBuyer.total_cents !== cents || (byBuyer.terms_key && byBuyer.terms_key !== termsKey(offer))) throw CONFIRM_TOTAL(cents);
+    for (const one of toCharge) if (!(await noteOnPayment(one.id, { buyer_confirmed_at: new Date().toISOString(), buyer_confirmed_cents: cents, buyer_confirmed_key: termsKey(offer), buyer_confirmed_via: byBuyer.via }))) throw PAYMENT_UNCHECKED();
   }
 
   const holds = () => payments.filter((p) => UNTAKEN.has(p.payment_status));
@@ -385,7 +390,7 @@ async function sellToPayingBuyer(listingId, { paidAnotherWay } = {}) {
     if (paidAnotherWay === undefined && !isTaken(held)) {
       const buyerName = await getUserName(offer.buyer_id);
       throw Object.assign(refusal(409, 'BUYER_CARD_HELD', `${buyerName}’s card is held for ${dollars(held.amount_total)}. It’s charged when they confirm they have it. If they paid you another way, say so.`),
-        { details: { buyer_name: buyerName, amount_cents: held.amount_total, confirmed: isConfirmed(held) } });
+        { details: { buyer_name: buyerName, amount_cents: held.amount_total, confirmed: isConfirmed(held, offer) } });
     }
     await sellTo(offer, { bySeller: true });
     return true;
@@ -919,7 +924,7 @@ async function withdrawOffer({ offerId, buyerId }) {
 
 // ─── completeTransaction ─────────────────────────────────────
 
-async function completeTransaction({ offerId, completedBy, paidAnotherWay = false, totalCents = null }) {
+async function completeTransaction({ offerId, completedBy, paidAnotherWay = false, totalCents = null, termsKey: key = null }) {
   const offer = await fetchOffer(offerId);
 
   if (offer.buyer_id !== completedBy && offer.seller_id !== completedBy) {
@@ -945,7 +950,7 @@ async function completeTransaction({ offerId, completedBy, paidAnotherWay = fals
   await assertListingInteractionAllowed(offer.buyer_id, offer.seller_id);
 
   const bySeller = offer.seller_id === completedBy;
-  const { offer: completed, payment } = await sellTo(offer, { paidAnotherWay, bySeller, byBuyer: bySeller ? null : { total_cents: totalCents } });
+  const { offer: completed, payment } = await sellTo(offer, { paidAnotherWay, bySeller, byBuyer: bySeller ? null : { total_cents: totalCents, terms_key: key, via: 'tap' } });
   return answer(completed, payment);
 }
 
@@ -1036,7 +1041,7 @@ async function settleSale(offer) {
   let payment = payments.find(isTaken) || null;
   const takenBefore = Boolean(payment);
   // Never one its owner didn't say yes to: such a hold isn't for this sale, and is let go below.
-  const held = payment ? [] : chargeable(offer, payments).filter((p) => isConfirmed(p) || isClaimedFor(p, offer));
+  const held = payment ? [] : chargeable(offer, payments).filter((p) => isConfirmed(p, offer) || isClaimedFor(p, offer));
   const claimedForMs = Date.now() - Date.parse(offer.completed_at);
   const toCharge = claimedForMs < BEING_CHARGED_MS ? held.filter((p) => p.payment_status === PAYMENT_STATES.CAPTURE_PENDING) : held;
   try {
