@@ -95,8 +95,8 @@ function PostTaskPageContent() {
   const [terms, setTerms] = useState<DraftTerms | null>(null);
   const [sheet, setSheet] = useState<'instructions' | 'review' | null>(null);
   const [offered, setOffered] = useState<{ savedAt: number; data: FullDraft } | null>(null);
-  /** The edited task: whether it says what it includes, and how many bids wait on it. */
-  const [saved, setSaved] = useState<{ said: boolean; bids: number; taps: string; when: string }>({ said: false, bids: 0, taps: '', when: '' });
+  /** The edited task as it is saved, and how many bids wait on it. */
+  const [saved, setSaved] = useState<{ bids: number; taps: string; when: string }>({ bids: 0, taps: '', when: '' });
   const { starting, start } = useStartAfterPosting();
   /** Where to go once the instructions are on, or the poster has seen that they aren't. */
   const [posted, setPosted] = useState<string | null>(null);
@@ -163,13 +163,12 @@ function PostTaskPageContent() {
           }
         }
         setCancellationPolicy(g.cancellation_policy || 'standard');
-        const said = Array.isArray(g.requirements);
         const start = g.time_window_start || g.scheduled_start || null;
-        const kept = tapsOf(said ? g.requirements : []);
+        const kept = tapsOf(Array.isArray(g.requirements) ? g.requirements : []);
         setTaps(kept);
         setFrom(toField(start));
         setUntil(g.time_window_end ? timeField(g.time_window_end) : '');
-        setSaved({ said, bids: Number(g.bid_count ?? g.bids_count ?? 0) || 0, taps: JSON.stringify(kept), when: `${toField(start)}|${g.time_window_end ? timeField(g.time_window_end) : ''}` });
+        setSaved({ bids: Number(g.bid_count ?? g.bids_count ?? 0) || 0, taps: JSON.stringify(kept), when: `${toField(start)}|${g.time_window_end ? timeField(g.time_window_end) : ''}` });
         if (Array.isArray(g.items)) {
           const mapped = g.items.map((it: unknown) => {
             const item = (it || {}) as Record<string, any>;
