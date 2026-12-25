@@ -202,7 +202,8 @@ struct OrderTrackerView: View {
 
     // MARK: - The pass
 
-    private func pass(_ order: StorefrontOrderDTO) -> some View {
+    /// `chip` nil where it has a row of its own (`pass`).
+    private func passRow(_ order: StorefrontOrderDTO, chip: StorefrontPaymentChip?) -> some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s3))
             : AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s3))
@@ -251,17 +252,9 @@ struct OrderTrackerView: View {
                     .monospacedDigit()
                     .wholePrice()
                     .foregroundStyle(Theme.Color.appText)
-                StorefrontPaymentChip(order: order.core, isRefundBack: order.refund != nil)
+                chip
             }
         }
-        .padding(Spacing.s4)
-        .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
-                .stroke(Theme.Color.business.opacity(0.35), lineWidth: 1)
-        )
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("orderTracker.pass")
     }
 
     // MARK: - After
@@ -334,6 +327,28 @@ struct OrderTrackerView: View {
             .pointerLift()
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - The pass, whole
+
+private extension OrderTrackerView {
+    func pass(_ order: StorefrontOrderDTO) -> some View {
+        let chip = StorefrontPaymentChip(order: order.core, isRefundBack: order.refund != nil)
+        // How much came back is a longer line than fits beside the order's number: it has the row under them.
+        let isLong = order.partlyRefunded != nil && !typeSize.isAccessibilitySize
+        return VStack(alignment: .leading, spacing: Spacing.s3) {
+            passRow(order, chip: isLong ? nil : chip)
+            if isLong { chip }
+        }
+        .padding(Spacing.s4)
+        .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+                .stroke(Theme.Color.business.opacity(0.35), lineWidth: 1)
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("orderTracker.pass")
     }
 }
 

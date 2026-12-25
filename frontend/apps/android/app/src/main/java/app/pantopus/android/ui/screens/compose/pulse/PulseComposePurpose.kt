@@ -36,6 +36,14 @@ enum class PulseComposePurpose(
                 Deal -> "Describe the deal and where to find it…"
             }
 
+    /** It asks for more than words (a date, a business, what happened): the short Post opens the whole form for it. */
+    val hasOwnFields: Boolean
+        get() =
+            when (this) {
+                HeadsUp, Recommend, LostFound, Event, Deal -> true
+                Ask, LocalUpdate, NeighborhoodWin, VisitorGuide -> false
+            }
+
     val legacyIntent: PulseComposeIntent
         get() =
             when (this) {

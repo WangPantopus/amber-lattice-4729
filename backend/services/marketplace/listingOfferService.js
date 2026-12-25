@@ -587,7 +587,7 @@ async function tellOffered(listing, offer, buyerId, price) {
     userId: listing.user_id,
     type: 'listing_offer_received',
     title: price != null ? `New offer on ${listing.title}` : `Someone wants ${listing.title}`,
-    body: price != null ? `${buyerName} offered $${price}` : `${buyerName} is interested`,
+    body: price != null ? `${buyerName} offered ${dollars(Math.round(Number(price) * 100))}` : `${buyerName} is interested`,
     icon: '💰',
     link: `/listing/${listing.id}`,
     metadata: { listingId: listing.id, offerId: offer.id },
@@ -916,6 +916,8 @@ async function tellProblem(offer, item, { again = false } = {}) {
   await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '⚠️', key: `listing-problem:${offer.id}:${at}:buyer`, title: silent ? `Do you have ${title}?` : `We’re looking at it: ${title}`, body: checking ? 'You said that you don’t have it. We’re still checking whether your card was charged, and somebody looks at it.' : silent ? 'The seller says you do, and you haven’t answered. If you have it, confirm. If not, or if something is wrong, tell us. Your card isn’t charged meanwhile.' : after ? 'The seller’s money waits until somebody has looked at it.' : 'Your card stays held and isn’t charged meanwhile. If it’s solved, you can still confirm.' });
   await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '⚠️', key: `listing-problem:${offer.id}:${at}:seller`, title: silent ? `${await getUserName(offer.buyer_id)} hasn’t answered: ${title}` : by === 'block' ? `We’re looking at it: ${title}` : `The buyer says something is wrong: ${title}`, body: checking ? 'They say that they don’t have it. We’re still checking the payment, and somebody looks at it.' : after ? 'Your money for it waits until somebody has looked at it.' : 'You haven’t been paid. Their card stays held while we look at it. If you still have it, don’t hand it over.' });
   await require('../alertingService').sendAlert({ severity: 'critical', title: 'A Marketplace handover needs a person', message: silent ? 'A seller says that an item was handed over, and its buyer hasn’t answered for a day. Their card is held.' : 'A buyer said that something is wrong while their card is held.', metadata: { offerId: offer.id, listingId: offer.listing_id, what }, dedup_key: `listing-problem:${offer.id}:${at}` }).catch((err) => logger.error('Nobody was told of a handover problem', { offerId: offer.id, error: err.message }));
+  // And whoever looks at it, with the page where they do (handoverProblems.js).
+  await require('../adminAlerts').notifyHandoverProblem({ offerId: offer.id, stage: 'new' }).catch((err) => logger.error('No admin was told of a handover problem', { offerId: offer.id, error: err.message }));
 }
 
 const isBlockedPair = (a, b) => require('../blockService').isBlocked(a, b);
@@ -972,16 +974,14 @@ async function declineOffer({ offerId, sellerId, gone = false }) {
   }
 
   if (offer.status !== 'pending' && offer.status !== 'countered') {
-    const err = new Error('Only pending or countered offers can be declined');
-    err.status = 409;
-    throw err;
+    throw refusal(409, 'OFFER_OVER', 'This offer isn’t open any more.');
   }
 
   const { offer: updated, error: updateErr, refused } = await moveOffer(offerId, offer.status, {
     status: 'declined',
     responded_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
-  }, 'Only pending or countered offers can be declined');
+  }, 'This offer isn’t open any more.');
 
   if (updateErr) {
     if (!refused) logger.error('Failed to decline offer', { error: updateErr.message, offerId });
@@ -1038,15 +1038,13 @@ async function withdrawOffer({ offerId, buyerId }) {
   }
 
   if (offer.status !== 'pending' && offer.status !== 'countered') {
-    const err = new Error('Only pending or countered offers can be withdrawn');
-    err.status = 409;
-    throw err;
+    throw refusal(409, 'OFFER_OVER', 'This offer isn’t open any more.');
   }
 
   const { offer: updated, error: updateErr, refused } = await moveOffer(offerId, offer.status, {
     status: 'withdrawn',
     updated_at: new Date().toISOString(),
-  }, 'Only pending or countered offers can be withdrawn');
+  }, 'This offer isn’t open any more.');
 
   if (updateErr) {
     if (!refused) logger.error('Failed to withdraw offer', { error: updateErr.message, offerId });
@@ -1700,13 +1698,17 @@ async function askAfterTime(offer, now = Date.now()) {
 /**
  * A held card whose handover never came: a day after the agreed time, or, when no time was agreed, right before the bank's own end, it is let go, and both are told in the same words. The database says when that is (end_item_offer), and nothing is ever charged because time passed.
  */
+const HELD_PAGE = 200;
 async function endHeld() {
   let ended = 0;
-  for (let from = 0; ; from += 200) {
-    const { data, error } = await supabaseAdmin.from('Payment').select('id, metadata').eq('payment_type', 'gig_payment').is('gig_id', null).eq('payment_status', PAYMENT_STATES.AUTHORIZED).contains('metadata', { type: 'listing_offer_checkout' })
-      .order('id').range(from, from + 199);
+  // By id: what is let go on the way leaves the list, and a page counted by position would skip as many.
+  for (let after = null; ;) {
+    let query = supabaseAdmin.from('Payment').select('id, metadata').eq('payment_type', 'gig_payment').is('gig_id', null).eq('payment_status', PAYMENT_STATES.AUTHORIZED).contains('metadata', { type: 'listing_offer_checkout' })
+      .order('id').limit(HELD_PAGE);
+    if (after) query = query.gt('id', after);
+    const { data, error } = await query;
     if (error) throw new Error(`Held cards read failed: ${error.message}`);
-    for (const payment of data || []) {
+    for (const payment of data) {
       try {
         const offer = await offerById(payment.metadata.offer_id);
         if (offer?.status !== 'accepted' || offer.ending) continue;
@@ -1726,7 +1728,8 @@ async function endHeld() {
         logger.warn('A held card was not looked at', { paymentId: payment.id, error: err.message });
       }
     }
-    if ((data || []).length < 200) return ended;
+    if (data.length < HELD_PAGE) return ended;
+    after = data[data.length - 1].id;
   }
 }
 
@@ -1819,7 +1822,7 @@ module.exports = {
   withdrawOffer,
   completeTransaction,
   // For the handover (handover.js), which stands on the same row.
-  fetchOffer, checkoutPayments, chargeable, sellTo, isUnread, end, termsKey, tellToConfirm, tellProblem, tellCanceled, askSeller, tellLetGo, giveBack,
+  fetchOffer, checkoutPayments, chargeable, sellTo, isUnread, end, termsKey, tellToConfirm, tellAbout, tellProblem, tellCanceled, askSeller, tellLetGo, giveBack,
   sellToPayingBuyer,
   settleListingSale,
   soldByBuyer,

@@ -1,8 +1,8 @@
 # Promising by itself: what the server gives, and what the apps say
 
 **For:** the web, iPhone (with iPad and the open Duo) and Android builds of phase 5, as far as it goes without money: parts 5A and 5B of the design's page 21. Build from this page.
-**The design:** [Revision 2](./design-revision-2.html), pages 12, 13, 21, 25 and 26. **Why something is as it is:** [README.md](./README.md), decisions 58, 72 to 80 and 107 to 116.
-**Server code:** `backend/services/deals/accept.js`, `reserve.js`, `stays.js` and `items/reserve.js`; `backend/services/marketplace/handover.js` and `listingOfferService.js`; `supabase/migrations/20261226231500_helper_accepts_work.sql` and `20261226233000_reserve_by_hand.sql`, `20261226234000_reserve_and_yes_repairs.sql`, `20261226235500_a_task_that_moves.sql`, `20261227001000_item_one_ending.sql`.
+**The design:** [Revision 2](./design-revision-2.html), pages 12, 13, 21, 25 and 26. **Why something is as it is:** [README.md](./README.md), decisions 58, 72 to 80 and 107 to 118.
+**Server code:** `backend/services/deals/accept.js`, `reserve.js`, `stays.js` and `items/reserve.js`; `backend/services/marketplace/handover.js` and `listingOfferService.js`; `supabase/migrations/20261226231500_helper_accepts_work.sql` and `20261226233000_reserve_by_hand.sql`, `20261226234000_reserve_and_yes_repairs.sql`, `20261226235500_a_task_that_moves.sql`, `20261227001000_item_one_ending.sql`, `20261227003000_item_problems.sql`.
 
 ## Changes
 
@@ -151,7 +151,30 @@ Being second is no failure: show the sentence in the page's own place, not as an
 
 **Nobody confirms for the buyer:** no app has a button, a setting or a message that does, neither for the seller nor for the AI.
 
-**Not there yet:** a list for the person who looks, with its deadlines (13, section 9), and agreeing on a new time (13, section 8). Until the first is there, a problem only reaches the operations alert, and money that waits after a charge waits until somebody refunds or releases it by hand. **So `deal_reserve` stays off for items until then.**
+**Not there yet:** the two agreeing on a new time by themselves (13, section 8). The person who looks can set one that both told them.
+
+### 5.2 The person who looks
+
+For admins only, a page of its own at `/app/admin/handovers`; `?offer=…` opens one (the email links there). The pattern is `/app/admin/refunds`.
+
+- **The list:** `GET /api/admin/payment-ops/item-problems` answers `{ problems }`, those nobody has begun first, by their deadline. `?offer={id}` answers that one, also when it is settled.
+- **One row:** `title`, `amount_text`, `buyer` and `seller` (`{ id, name }`), `said` (`{ by, text, has_it, at }`), `seller_says_they_have_it_at`, `agreed_text`, `state` (`held`, `charged`, `checking`, `over`), `hold_ends_at`, `begin_by`, `begun_at`, `begun_by`, `overdue`, `solved`, `can`, and `log`: `[{ text, for, note, at, by }]`. What the two wrote to each other isn't there.
+- **What can be done:** `POST …/item-problems/{offer}` with `{ what, note?, starts_at?, ends_at?, request_id? }` answers `{ problem }`, the row as it is then. Draw only what `can` has:
+
+| `what` | Button | What it does |
+|---|---|---|
+| `begin` | I’m looking at it | Both hear it. Any other step begins it too |
+| `ask` | Ask the buyer once more | They are asked to confirm. Only they can |
+| `new_time` | Set a new time | For a time that both told you, with a note. It has to end a day before the bank ends the hold. The handover starts anew with it |
+| `let_go` | Let the hold go | With a note. Nothing is charged, and the item is on sale again |
+| `give_back` | Give the money back | After the charge, with a note. All of it. `refund: "pending"` in the answer: it isn't through yet, tap it again later. Send the same `request_id` |
+| `settle` | It’s settled | With a note. Held: it goes on as before. Charged: the sale stands, and the seller's money goes on |
+
+- **There is no button that charges a card**, and no address for one.
+- **Deadlines:** somebody has to begin within 24 hours, at the latest 12 hours before the bank ends the hold, and never in less than two. The admins get an email at once, another when half of the time is over and nobody has begun, and a last one when it is overdue, with an operations alert.
+- **Refusals**, shown as they are: `NO_PROBLEM`, `SALE_OVER`, `PAYMENT_PENDING`, `NO_CARD`, `NOTE_NEEDED`, `TIME_INVALID` (with `until`).
+
+**Before `deal_reserve` goes on for items,** this page has to be on the website, and somebody has to have agreed to look every day.
 
 ## 6. "Pause all"
 
@@ -167,6 +190,8 @@ Being second is no failure: show the sentence in the page's own place, not as an
 
 ## 8. Screens to draw
 
+Drawn in [15-promise-screens.html](./15-promise-screens.html): 1 is 52, 2 is 53, 3 is 54, 4 is 54 to 56, 5 is 57, 6 is 58, 7 is 63, and around 8 are 59 to 62. Where each lives on the website and what a wide window shows is on 64.
+
 1. The sheet with "Handle everything" on: how many jobs, and the two lists before the button.
 2. The search's page with yeses that wait, one that is booked, and the matches under them.
 3. "Pantopus, for Alex" on a bid in the list and in Compare bids.
@@ -174,7 +199,8 @@ Being second is no failure: show the sentence in the page's own place, not as an
 5. The helper's own offer while they are reserved: until when, and "Wait for confirmation".
 6. The buyer's listing page while the item is held for them: 06B's place, with "Cancel for free" and "I have it. Pay $230".
 7. "Pause automatic work?" with what stays.
-8. The handover, for each side: the buyer's confirmation with what to look at, "Something is wrong", the code; the seller's "Do you still have it?" with its two answers, "They have it and haven’t confirmed", the code's field, and the bold line. "Checking payment" with its way out, "Paid" and "This was canceled" for both. The drawings of [13-spending-design.html](./13-spending-design.html) show them.
+8. The handover, for each side: the buyer's confirmation with what to look at, "Something is wrong", the code; the seller's "Do you still have it?" with its two answers, "They have it and haven’t confirmed", the code's field, and the bold line. "Checking payment" with its way out, "Paid" and "This was canceled" for both.
+9. For admins on the website: the list of problems, one of them with its log, and what can be done (section 5.2). The drawings of [13-spending-design.html](./13-spending-design.html) show them.
 
 **07A as far as this goes:** its first card is the sheet of "Find it for me" with a total, what it must have, the way and the end, as contract 07 has it. "Reserve one match for me" and "Review payment choice" aren't built: they lead to a hold without a tap, which waits for the founder's spending design. Don't draw them as working.
 
