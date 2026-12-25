@@ -103,7 +103,7 @@ function controls(listing, thread, steps, { role, name, now, sent, agent, on = t
   if (settled) {
     const price = words.dollars(steps.find((step) => step.revision === thread.agreed_revision).terms.total_cents);
     if (role === 'buyer' && !sent && sends) out.push(control('talk_send_offer', `Send ${price} offer`, { style: 'filled', enabled: current, why: current ? null : 'The listing changed after this. Make a new offer instead.' }));
-    if (role === 'seller' && sent) out.push(control('talk_accept', `Accept ${price} offer`, { style: 'filled', offer_id: sent.id }));
+    if (role === 'seller' && sent) out.push(control('talk_accept', `Accept ${price} offer`, { style: 'filled', offer_id: sent.id, terms_key: require('../../../marketplace/listingOfferService').termsKey(sent) }));
     return [...out, pass];
   }
   // With the switch off nothing new can be said here; ending it always can.
@@ -147,7 +147,7 @@ async function sentFor(threads, steps) {
   const settled = threads.filter((thread) => thread.agreed_revision && ['agreed', 'committed'].includes(thread.state) && personOn(thread, 'buyer'));
   const out = new Map();
   if (!settled.length) return out;
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, listing_id, buyer_id, amount, terms, status, expires_at').in('listing_id', [...new Set(settled.map((thread) => thread.subject_id))]).in('buyer_id', [...new Set(settled.map((thread) => personOn(thread, 'buyer')))])
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, listing_id, buyer_id, amount, terms, facts_version, status, expires_at').in('listing_id', [...new Set(settled.map((thread) => thread.subject_id))]).in('buyer_id', [...new Set(settled.map((thread) => personOn(thread, 'buyer')))])
     .in('status', ['pending', 'accepted', 'completed']).not('terms', 'is', null).limit(500);
   if (error) throw new Error(`Offers read failed: ${error.message}`);
   for (const thread of settled) {

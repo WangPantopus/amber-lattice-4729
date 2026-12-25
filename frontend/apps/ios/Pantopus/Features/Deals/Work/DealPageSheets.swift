@@ -127,8 +127,9 @@ struct DealReviewSheet: View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             DealHeading(text: model.title)
             DealNote(
-                text: model.page?.isHelpers == true
-                    ? "I\u{2019}ll find matches. You choose which bids to send." : "You\u{2019}ll pick and pay."
+                text: model.page?.isHelpers != true ? "You\u{2019}ll pick and pay."
+                    : model.page?.level == .negotiate ? "You send every bid yourself."
+                    : "I\u{2019}ll find matches. You choose which bids to send."
             )
             .accessibilityIdentifier("dealReview.level")
             if let words = model.refusal ?? model.problem {
@@ -137,34 +138,15 @@ struct DealReviewSheet: View {
             DealRowGroup(rows: model.summary, identifier: "dealReview.summary")
             if !model.allowed.isEmpty {
                 DealOverline(text: "Pantopus may")
-                list(model.allowed, icon: .check, tint: Theme.Color.success)
+                DealMarkedList(lines: model.allowed, isNo: false)
             }
             if !model.never.isEmpty {
                 DealOverline(text: "Pantopus never")
-                list(model.never, icon: .x, tint: Theme.Color.appTextSecondary)
+                DealMarkedList(lines: model.never, isNo: true)
             }
             if let words = model.othersSee { DealNote(text: words) }
             if let words = model.endsLine { DealNote(text: words) }
             if model.page?.isEditable == false { DealNote(text: DealWords.elsewhere).accessibilityIdentifier("dealReview.elsewhere") }
         }
-    }
-
-    private func list(_ lines: [String], icon: PantopusIcon, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            ForEach(lines, id: \.self) { line in
-                HStack(alignment: .firstTextBaseline, spacing: Spacing.s3) {
-                    Icon(icon, size: 15, strokeWidth: 2.6, color: tint)
-                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
-                        .accessibilityHidden(true)
-                    Text(line)
-                        .scaledFont(15)
-                        .foregroundStyle(Theme.Color.appText)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .dealBox()
     }
 }

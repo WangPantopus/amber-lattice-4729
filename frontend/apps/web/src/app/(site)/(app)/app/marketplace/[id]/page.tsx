@@ -26,6 +26,7 @@ import { WaitingQuestions } from '@/components/deals/items/WaitingQuestions';
 import { itemOf } from '@/components/deals/items/draft';
 import ItemOffer from '@/components/deals/items/ItemOffer';
 import HaveIt from '@/components/deals/items/HaveIt';
+import { HandoverCard } from '@/components/deals/items/HandoverPage';
 import { useItemTalkChanged } from '@/components/deals/items/useItemTalk';
 import MyOffer, { EndedOffer, LookAgainCard, endedWords } from '@/components/deals/items/MyOffer';
 import ItemTalkWay from '@/components/deals/items/ItemTalkWay';
@@ -63,6 +64,7 @@ export default function ListingDetailPage() {
     setShowOfferModal,
     existingOffer,
     lastOffer,
+    handover,
     openOfferCount,
     handleOfferSent,
     refreshOffer,
@@ -155,9 +157,10 @@ export default function ListingDetailPage() {
           Back to Marketplace
         </button>
 
-        {existingOffer && !isOwner && !existingOffer.view?.outdated ? <HaveIt listingId={listingId} offer={existingOffer} onChanged={refreshOffer} /> : null}
-        {item && existingOffer ? <LookAgainCard offer={existingOffer} onPress={() => setShowOfferModal(true)} /> : null}
-        {item && !isOwner && !existingOffer && lastOffer ? <EndedOffer offer={lastOffer} forSale={item.can_offer} sellerId={listing.user_id || listing.creator?.id || null} /> : null}
+        {item && handover ? <HandoverCard listingId={listingId} offer={handover} seller={isOwner} className="mb-6" /> : null}
+        {existingOffer && !isOwner && !existingOffer.view?.outdated && !handover ? <HaveIt listingId={listingId} offer={existingOffer} onChanged={refreshOffer} /> : null}
+        {item && existingOffer && (existingOffer.view?.outdated || !handover) ? <LookAgainCard offer={existingOffer} onPress={() => setShowOfferModal(true)} /> : null}
+        {item && !isOwner && !existingOffer && !handover && lastOffer ? <EndedOffer offer={lastOffer} forSale={item.can_offer} sellerId={listing.user_id || listing.creator?.id || null} /> : null}
         {item && isOwner && listing.status === 'sold' ? <div className="mb-6"><InfoCard tone="plain" title="Sold" line="See the offer you accepted." href={offersPath(listingId)} testId="item.soldTo" /></div> : null}
 
         <ListingGallery images={images} title={listing.title} />

@@ -13,15 +13,18 @@ import SwiftUI
 @Observable
 @MainActor
 final class FindWorkModel: Identifiable {
+    typealias Seen = DealPreviewResponse<HelperTerms>
+
     enum Stage: Equatable {
-        case reading, ready, unread(String)
+        /// `full`: something has to be stopped before anything can be set up.
+        case reading, ready, unread(String), full(String)
     }
 
     enum Row: Hashable {
-        case categories, radius, trip, buffer
+        case categories, radius, trip, buffer, covers, setup, perDay
     }
 
-    private(set) var stage = Stage.reading
+    var stage = Stage.reading
     var terms = HelperTerms() {
         didSet {
             guard terms != oldValue else { return }
@@ -30,6 +33,7 @@ final class FindWorkModel: Identifiable {
             if terms.categories != oldValue.categories { problems["categories"] = nil }
             if terms.windows != oldValue.windows { problems["windows"] = nil }
             if terms.until != oldValue.until { problems["until"] = nil }
+            if terms.covers != oldValue.covers { problems["covers"] = nil }
         }
     }
 
@@ -37,6 +41,32 @@ final class FindWorkModel: Identifiable {
     var rate = "" {
         didSet { if rate != oldValue { terms.minNetCentsPerHour = DealMoney.cents(typed: rate) } }
     }
+
+    /// "Negotiate for me": the first offer and the last one by the hour, as typed.
+    var target = "" {
+        didSet {
+            guard target != oldValue else { return }
+            terms.targetCentsPerHour = DealMoney.cents(typed: target)
+            problems["target_cents_per_hour"] = nil
+        }
+    }
+
+    var last = "" {
+        didSet {
+            guard last != oldValue else { return }
+            terms.lastCentsPerHour = DealMoney.cents(typed: last)
+            problems["last_cents_per_hour"] = nil
+        }
+    }
+
+    /// The ways to be helped that there are, what can be ticked for the chosen kinds of work, and what Pantopus may do with
+    /// the terms that were read last.
+    var levels: [DealLevelChoice] = []
+    var coversOptions: [DealCoversDTO] = []
+    var permission: DealPermission?
+    var readTerms: HelperTerms?
+    @ObservationIgnored var found: [Seen.Problem] = []
+    @ObservationIgnored var cardId: String?
 
     var perMile = "" {
         didSet { if perMile != oldValue { terms.centsPerMile = min(DealMoney.cents(typed: perMile) ?? 0, 1000) } }
@@ -53,11 +83,15 @@ final class FindWorkModel: Identifiable {
     }
 
     var open: Row?
-    private(set) var problems: [String: String] = [:]
-    private(set) var refusal: String?
+    var problems: [String: String] = [:]
+    /// The first row that keeps the search from starting, once it was tried.
+    var stoppedAt: DealProblemPlace?
+    var refusal: String?
+    /// This search was changed or paused elsewhere, and what stands here now was read after that.
+    var changedElsewhere: String?
     /// The search they have already with the same terms.
     private(set) var existing: String?
-    private(set) var isSaving = false
+    var isSaving = false
     let ruleId: String?
     @ObservationIgnored private var revision: Int?
     @ObservationIgnored private var opened: HelperTerms?
@@ -93,18 +127,22 @@ final class FindWorkModel: Identifiable {
     }
 
     /// The terms as they are sent.
-    private var chosen: HelperTerms {
+    var chosen: HelperTerms {
         var chosen = terms
         if !usesEstimates {
             chosen.tripMinutes = 0
             chosen.centsPerMile = 0
         }
+        // Only what the chosen kinds of work can include.
+        if !coversOptions.isEmpty { chosen.covers = covering }
         return chosen
     }
 
     private func fill(_ given: HelperTerms) {
         terms = given
         rate = DealMoney.typed(cents: given.minNetCentsPerHour)
+        target = DealMoney.typed(cents: given.targetCentsPerHour)
+        last = DealMoney.typed(cents: given.lastCentsPerHour)
         perMile = given.centsPerMile == 0 ? "" : DealMoney.typed(cents: given.centsPerMile)
         usesEstimates = !isChange || given.tripMinutes > 0 || given.centsPerMile > 0
         problems = [:]
@@ -123,6 +161,7 @@ final class FindWorkModel: Identifiable {
             } else {
                 let seen = try await preview(HelperTerms())
                 fill(seen.terms)
+                choices(in: seen)
                 // No home to search from is worth saying at once; nothing chosen yet isn't.
                 problems["radius_miles"] = seen.problems?.first { $0.field == "radius_miles" }?.line
             }
@@ -130,7 +169,7 @@ final class FindWorkModel: Identifiable {
         } catch {
             guard !Task.isCancelled else { return }
             if case APIError.notFound = error { await DealAgentFlags.shared.recheck() }
-            stage = .unread(DealWords.reading(error))
+            stage = DealWords.isFull(error) ? .full(DealWords.reading(error)) : .unread(DealWords.reading(error))
         }
     }
 
@@ -219,16 +258,27 @@ final class FindWorkModel: Identifiable {
         }
         isSaving = true
         refusal = nil
+        changedElsewhere = nil
         problems = [:]
         defer { isSaving = false }
         do {
+            // What was read under "What I may do" is what is turned on.
+            if level == .negotiate, isReadBack, !found.isEmpty, !found.contains(where: { $0.code == "ADULT_CONFIRM_NEEDED" }) {
+                stop(at: found)
+                return nil
+            }
+            if level == .negotiate, isReadBack, let cardId {
+                let saved: DealRuleResponse = try await api.request(DealEndpoints.confirm(cardId: cardId))
+                opened = chosen
+                return saved.rule.id
+            }
             var seen = try await preview(chosen)
             if seen.needsAdultAnswer {
                 let line = seen.problems?.first { $0.code != nil }?.line
                 if try await GigAdultAsk.confirm(line, api: api) { seen = try await preview(chosen) }
             }
             guard let card = seen.cardId else {
-                show(seen.problems ?? [])
+                stop(at: seen.problems ?? [])
                 return nil
             }
             let saved: DealRuleResponse = try await api.request(DealEndpoints.confirm(cardId: card))
@@ -236,21 +286,26 @@ final class FindWorkModel: Identifiable {
             return saved.rule.id
         } catch {
             refusal = DealWords.words(for: error)
+            // Too old, or changed since: it is read back once more, and the reason stays.
+            if ["CARD_EXPIRED", "TERMS_CHANGED"].contains(DealWords.code(of: error)) {
+                let words = refusal
+                forgetReading()
+                isSaving = false
+                await readBack()
+                refusal = words
+            }
             if case let APIError.clientError(_, body) = error, DealWords.code(of: error) == "DEAL_EXISTS" {
                 existing = Self.ruleId(in: body)
             }
-            // Another device changed it meanwhile: what it says now is read before anything is saved over it.
             if DealWords.code(of: error) == "DEAL_CHANGED" {
-                let words = refusal
-                stage = .reading
-                await read()
-                refusal = words
+                refusal = nil
+                await readChanged(DealWords.words(for: error))
             }
             return nil
         }
     }
 
-    private func preview(_ terms: HelperTerms) async throws -> DealPreviewResponse<HelperTerms> {
+    func preview(_ terms: HelperTerms) async throws -> DealPreviewResponse<HelperTerms> {
         try await api.request(DealEndpoints.preview(DealPreviewBody(
             role: "helper",
             subject: nil,
@@ -261,11 +316,24 @@ final class FindWorkModel: Identifiable {
         )))
     }
 
-    private func show(_ found: [DealPreviewResponse<HelperTerms>.Problem]) {
+    /// What has a row to say it at, from the top down. Anything else is said over the buttons.
+    private static let rows = [
+        "categories", "radius_miles", "windows", "until", "min_net_cents_per_hour", "target_cents_per_hour", "last_cents_per_hour",
+        "covers"
+    ]
+
+    /// It can't start like this: the rows say why, and the first of them comes into sight.
+    private func stop(at found: [Seen.Problem]) {
+        show(found)
+        guard let row = Self.rows.first(where: { problems[$0] != nil }), let words = problems[row] else { return }
+        stoppedAt = DealProblemPlace(id: "findWork.at.\(row)", words: words, tries: (stoppedAt?.tries ?? 0) + 1)
+    }
+
+    func show(_ found: [DealPreviewResponse<HelperTerms>.Problem]) {
         for problem in found {
-            if let field = problem.field { problems[field] = problem.line } else { refusal = problem.line }
+            if let field = problem.field, Self.rows.contains(field) { problems[field] = problem.line } else { refusal = problem.line }
         }
-        if problems["categories"] != nil { open = .categories }
+        if problems["categories"] != nil { open = .categories } else if problems["covers"] != nil { open = .covers }
     }
 
     private static func ruleId(in body: String?) -> String? {
