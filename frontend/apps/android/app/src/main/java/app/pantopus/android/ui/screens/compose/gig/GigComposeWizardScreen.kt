@@ -206,6 +206,8 @@ fun GigComposeWizardScreen(
     WizardShell(
         model = viewModel,
         modifier = Modifier.testTag(GIG_COMPOSE_SCREEN_TAG),
+        // The review starts at what everyone sees, not where the step before was left.
+        scrollResetKey = state.form.currentStep.takeIf { state.includes != null },
     ) {
         when (state.form.currentStep) {
             GigComposeStep.Describe ->
