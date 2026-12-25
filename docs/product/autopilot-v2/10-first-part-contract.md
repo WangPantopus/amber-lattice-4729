@@ -437,7 +437,7 @@ A repeating plan is changed or stopped on the plan's own page, as today.
 | `next_at` | the earlier one: when the plan starts, or when the next is posted | as before |
 | `detail.sentence` | the forecast first, then the plan's own: "70% chance of rain tomorrow at 9:00 AM. Post “Saturday walk” every Saturday, …" | the plan's own |
 | `detail.next` | Posts again Saturday at 10:30 AM | Next: Saturday at 10:30 AM |
-| `detail.note` | the plan's own, then "Pantopus also checks the forecast in the last two days before it. Only you see that." | the same |
+| `detail.note` | the plan's own, then "Pantopus also checks the forecast in the last two days before each one. Only you see that." | the same |
 
 So there is no `plan_weather` row beside it, and `count` has it once. A table for the plan stays a row of its own: that is about the café.
 

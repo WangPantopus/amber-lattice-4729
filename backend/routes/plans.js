@@ -506,7 +506,9 @@ router.get('/:id/tell', planTellLimiter, async (req, res) => {
   try {
     const about = ['weather', 'table'].includes(req.query.about) ? req.query.about : null;
     if (!about) return fail(res, 400, 'INVALID_REQUEST', 'Say what it is about.');
-    return res.json(await planTell.sheet(req.user, req.params.id, about, { requestId: typeof req.query.request_id === 'string' ? req.query.request_id.toLowerCase() : null }));
+    return res.json(await planTell.sheet(req.user, req.params.id, about, {
+      requestId: typeof req.query.request_id === 'string' ? req.query.request_id.toLowerCase() : null, deviceZone: req.query.device_time_zone,
+    }));
   } catch (err) {
     return err.statusCode ? fail(res, err.statusCode, err.code, err.message) : serverError(res, err, 'tell', req);
   }

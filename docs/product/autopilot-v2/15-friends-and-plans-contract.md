@@ -11,7 +11,7 @@ Anything that changes after this page is agreed is listed here with its date and
 - **December 24, after the fresh check of the phones. One field is new, `told`:**
   - **The message names the day** (4.1): "for Saturday at 9:00 AM", never "today" or "tomorrow". Friends read it the next morning. The same holds for a table that fell through, and for the message Ask Pantopus prepares. What only the host reads may go on saying "tomorrow".
   - **Once the host has told them,** the sheet and the row say so: **`told`** (4.1, 4.3). A forecast that is new and worse starts afresh: another kind of weather, or rain from 70%, or wind from 35 mph.
-  - **`client_message_id` stays the same** until that message has arrived (4.1). Somebody who couldn't tell whether it was sent, and opens the sheet again, sends it once.
+  - **`client_message_id` stays the same** until that message has arrived (4.1). Somebody who couldn't tell whether it was sent, and opens the sheet again, sends it once. The message on the card that comes with the suggestion has the same number, so what was sent from there counts too.
   - **One row for one plan** on Taken care of ([contract 10](./10-first-part-contract.md), 4.2), and `weather` for its picture.
   - **For the café:** "Dana already answered: we can't." It said "you can't".
 - **December 24, before building it, with the session that builds the website:**

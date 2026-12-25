@@ -290,7 +290,7 @@ function ideaOf({ item, shop, place, choice, mode, answer, slot, answerBy }, { w
   // An order for a later time may give the shop longer: past midnight it is the next day's.
   const deadline = slot && inZone(answerBy, now.zoneName);
   const minutes = slot ? Math.round((deadline.toMillis() - now.toMillis()) / MINUTE_MS) : settings.accept_timeout_minutes;
-  const answers = minutes > 60 ? `They answer by ${daysFrom(deadline, now) === 0 ? fullClock(deadline) : dayAndTime(deadline, now)}.` : `They answer within ${minutes} minutes.`;
+  const answers = minutes > 60 ? `They have until ${daysFrom(deadline, now) === 0 ? fullClock(deadline) : dayAndTime(deadline, now)} to answer.` : `They have ${minutes} minutes to answer.`;
   // Until when the checkout still takes that pickup time.
   const slotGoes = slot && slotTimes[0].minus({ minutes: Math.max(settings.min_schedule_lead_minutes, settings.accept_timeout_minutes + answer.estimated_prep_minutes) });
   const at = `location=${place.id}`;
@@ -298,7 +298,7 @@ function ideaOf({ item, shop, place, choice, mode, answer, slot, answerBy }, { w
   const pickup = slot ? `&pickup_at=${encodeURIComponent(slot.start_at)}` : '';
   const prefill = choice.asks ? null : encodePrefill([{ itemId: item.id, quantity: 1, optionIds: answer.items[0].selected_modifiers.map((option) => option.option_id) }]);
   const action = choice.asks
-    ? { kind: 'choose', label: 'Choose and check out', style: 'filled', link: `${page}&item=${item.id}&${at}&source=${WAY_IN}` }
+    ? { kind: 'choose', label: `Choose · from ${answer.total_text}`, style: 'filled', link: `${page}&item=${item.id}&${at}&source=${WAY_IN}` }
     : { kind: 'checkout', label: `Check out · ${answer.total_text}`, style: 'filled', link: `${page}&bag=1&prefill=${prefill}&${at}${pickup}&seen=${answer.total_cents}&source=${WAY_IN}` };
   return {
     id: `order:${item.id}`, kind: 'order', look: item.kind === 'menu_item' || shop.looksFood ? 'food' : 'shop', title: item.name, line: `${shop.name}${whereWords(place, where)}`,
@@ -309,12 +309,13 @@ function ideaOf({ item, shop, place, choice, mode, answer, slot, answerBy }, { w
       location: { id: place.id, name: place.several ? place.name : shop.name, address: place.several && !place.hidden ? place.address : null },
       items: [{ name: item.name, quantity: 1 }],
       total_cents: answer.total_cents, total_text: total,
-      total_note: [withTax && 'With tax.', card && 'You can add a tip.'].filter(Boolean).join(' ') || null,
+      // Small, under everything else: the price itself is on the button.
+      total_note: [withTax && 'With tax.', card && `You can add a tip ${choice.asks ? 'before you pay' : 'on the next page'}.`].filter(Boolean).join(' ') || null,
       ready_line: ready, by_line: by ? "We can't tell how long the way takes." : null,
-      // The button's own amount reads as if it paid.
-      pay_line: !card ? 'You pay at pickup' : choice.asks ? 'You choose first, and pay after that' : 'You pay on the next page',
-      answer_line: atOnce ? `${shop.name} accepts card orders right away.` : card ? `${answers} You pay only if they say yes.` : answers,
-      cancel_line: atOnce ? "You can't cancel after you pay." : 'You can cancel until they accept.',
+      // One line about paying. What can be canceled, and when, is on the checkout.
+      answer_line: atOnce ? `You're charged when you order. ${shop.name} accepts card orders right away.` : `${card ? "You're charged only if they say yes." : 'You pay at pickup.'} ${answers}`,
+      // Apps from before read these two as lines of their own.
+      pay_line: null, cancel_line: null,
       // Also where somebody named something they avoid, whatever the shop calls itself. It says what was done, never that it is safe.
       care_line: avoided ? `We left out dishes whose menu mentions ${avoided.named}. We can't check ingredients. Ask ${shop.name}.`
         : food ? `We can't check ingredients. Ask ${shop.name} about allergies.` : null,

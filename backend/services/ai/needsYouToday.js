@@ -195,25 +195,28 @@ const NUDGE_TYPES = {
   follow_up: { type: 'check_back', step: STEP.timely },
 };
 
-/** The plans that weather notices are about: Map id → { starts, at, room }. A plan that is off has none. */
+/** The plans that weather notices are about: Map id → { starts, at, room, title }. A plan that is off has none. */
 async function plansUnderWeather(nudges, read) {
   const ids = [...new Set(nudges.filter(({ request }) => request?.kind === 'plan_weather' && request.subject?.type === 'plan').map(({ request }) => request.subject.id))].filter(isUuid);
   if (!ids.length) return new Map();
-  const { data, error } = await supabaseAdmin.from('Plan').select('post_id, status, chat_room_id, post:Post!inner(event_date)').in('post_id', ids);
+  const { data, error } = await supabaseAdmin.from('Plan').select('post_id, status, chat_room_id, post:Post!inner(event_date, title)').in('post_id', ids);
   if (error) throw new Error(`Plans of weather notices read failed: ${error.message}`);
-  return new Map((data || []).filter((plan) => plan.status === 'open').map((plan) => [plan.post_id, { starts: inZone(plan.post.event_date, read.timeZone), at: plan.post.event_date, room: plan.chat_room_id || null }]));
+  return new Map((data || []).filter((plan) => plan.status === 'open').map((plan) => [plan.post_id, { starts: inZone(plan.post.event_date, read.timeZone), at: plan.post.event_date, room: plan.chat_room_id || null, title: clip(plan.post.title, 60) }]));
 }
 
 async function nudgeItems(read) {
   const found = await old.openNudges(read);
   const planOf = await plansUnderWeather(found, read);
   // A forecast for Saturday says nothing about a plan that is on Sunday now. The new time is checked afresh.
-  const { isForStart } = require('./nudges/plans');
+  const { isForStart, kindsNamed } = require('./nudges/plans');
   const nudges = found.filter(({ row, request }) => request?.kind !== 'plan_weather' || !planOf.has(request.subject?.id) || isForStart(row.idempotency_key, planOf.get(request.subject.id).at));
   // Once the host has written to the group since the forecast came, it is dealt with. A new and worse one comes as a notice of its own.
   const told = new Set((await Promise.all(nudges.map(async ({ row, request }) => {
     const plan = request?.kind === 'plan_weather' ? planOf.get(request.subject?.id) : null;
-    return plan && await tables.toldSince(read.userId, plan, row.created_at) ? row.id : null;
+    if (!plan) return null;
+    // Also when they had told the group of it before the notice came.
+    const before = () => planTell.toldOfKinds({ post_id: request.subject.id, host_user_id: read.userId, chat_room_id: plan.room, post: { event_date: plan.at } }, kindsNamed(row.idempotency_key));
+    return await tables.toldSince(read.userId, plan, row.created_at) || await before() ? row.id : null;
   }))).filter(Boolean));
   // The message for the group opens in the app itself, where it can (plans/planTell.js); else the assistant has it.
   const tells = planOf.size > 0 && Boolean(read.names?.has('plan_tell')) && await planTell.isOn(read.userId);
@@ -227,7 +230,8 @@ async function nudgeItems(read) {
     const link = plan ? `pantopus://plans/${plan}` : `pantopus://assistant?nudge=${row.id}`;
     return {
       id: `nudge:${row.id}`, type, step, title: clip(row.title, 80) || 'A suggestion from Pantopus',
-      subtitle: capital(dayWords(inZone(row.created_at, read.timeZone), read.now)),
+      // Which plan it is. The day a notice came says something only of the others.
+      subtitle: weather ? planOf.get(request.subject.id).title : capital(dayWords(inZone(row.created_at, read.timeZone), read.now)),
       line: weather ? startsLine(starts, read.now) : null, deadline: starts, hideAfter: starts,
       link, subject: request?.subject || null, about: request?.subject || null,
       actions: plan ? [{ kind: 'plan_tell_open', label: 'Tell the group', style: 'filled', plan_id: plan, about: 'weather' }, open('Open the plan', link)] : [open('Take a look', link)],
