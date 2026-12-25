@@ -38,9 +38,9 @@ struct CafeTablesView: View {
                             bar.scrolling
                             content(isBeside: isBeside)
                         }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, Spacing.s4)
-                            .padding(.bottom, Spacing.s10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, Spacing.s4)
+                        .padding(.bottom, Spacing.s10)
                     }
                     .refreshable { await model.load() }
                     .onChange(of: isBeside, initial: true) { _, isBeside in fillSide(isBeside) }

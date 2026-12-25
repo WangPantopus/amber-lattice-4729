@@ -28,16 +28,16 @@ struct YourWeekPage: View {
             onTakenCareOf: { care = OpenedPage() },
             onOpen: { PagesOver.open($0, over: pages, tabs: tabs) }
         )
-            .readableColumn()
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(item: $care) { _ in
-                TakenCareOfView { care = nil }
-                    .readableColumn()
-                    .toolbar(.hidden, for: .navigationBar)
-            }
-            // Something may have been taken back there, or everything resumed.
-            .onChange(of: care) { _, page in if page == nil { Task { await model.cameBack() } } }
-            .onChange(of: YourWeekFlags.shared.isOn) { _, on in if !on { onBack() } }
-            .opens(pages) { Task { await model.cameBack() } }
+        .readableColumn()
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(item: $care) { _ in
+            TakenCareOfView { care = nil }
+                .readableColumn()
+                .toolbar(.hidden, for: .navigationBar)
+        }
+        // Something may have been taken back there, or everything resumed.
+        .onChange(of: care) { _, page in if page == nil { Task { await model.cameBack() } } }
+        .onChange(of: YourWeekFlags.shared.isOn) { _, on in if !on { onBack() } }
+        .opens(pages) { Task { await model.cameBack() } }
     }
 }
