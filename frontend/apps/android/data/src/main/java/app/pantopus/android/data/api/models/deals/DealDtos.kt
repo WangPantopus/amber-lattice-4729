@@ -131,26 +131,25 @@ data class DealPreviewBody(
 
 @JsonClass(generateAdapter = true)
 data class DealPreviewResponse(
-    /** Null while there is a problem. */
-    @Json(name = "card_id") val cardId: String? = null,
+    @Json(name = "card_id") override val cardId: String? = null,
     @Json(name = "expires_at") val expiresAt: String? = null,
     @Json(name = "rule_id") val ruleId: String? = null,
     val revision: Int? = null,
     val title: String = "",
     val terms: DealTermsDto = DealTermsDto(),
     val summary: List<LabeledValueDto> = emptyList(),
-    val allowed: List<String> = emptyList(),
-    val never: List<String> = emptyList(),
-    @Json(name = "others_see") val othersSee: String? = null,
+    override val allowed: List<String> = emptyList(),
+    override val never: List<String> = emptyList(),
+    @Json(name = "others_see") override val othersSee: String? = null,
     @Json(name = "ends_line") val endsLine: String? = null,
-    val problems: List<DealProblemDto> = emptyList(),
+    override val problems: List<DealProblemDto> = emptyList(),
     /** The ways to be helped. One that isn't offered is shown only with its reason. */
     val levels: List<DealLevelDto> = emptyList(),
     /** A poster's: a labeled price to aim from. */
     val typical: DealTypicalDto? = null,
     /** A helper's: what they can say they do and bring, by category. */
     @Json(name = "covers_options") val coversOptions: List<DealCoversDto> = emptyList(),
-) {
+) : ReadPermission {
     override fun toString(): String = "DealPreviewAnswer"
 }
 

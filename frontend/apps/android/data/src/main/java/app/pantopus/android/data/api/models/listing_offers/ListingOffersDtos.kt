@@ -2,6 +2,9 @@
 
 package app.pantopus.android.data.api.models.listing_offers
 
+import app.pantopus.android.data.api.models.deals.LabeledValueDto
+import app.pantopus.android.data.api.models.deals.OfferOutdatedDto
+import app.pantopus.android.data.api.models.deals.OfferTermsSeenDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -50,13 +53,22 @@ data class ListingOfferDto(
     val checkout: ListingCheckoutSummaryDto? = null,
     /** How the offer reads and what a yes to it is about, from a server that knows (`deal_items`). */
     val view: ListingOfferViewDto? = null,
+    /** An accepted one holds the item until then. */
+    @Json(name = "accepted_until") val acceptedUntil: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
 data class ListingOfferViewDto(
     /** Goes back with a yes: it counts for the offer that was read, and no other. */
     @Json(name = "terms_key") val termsKey: String? = null,
-)
+    @Json(name = "total_cents") val totalCents: Int = 0,
+    /** Null: it only names a price. */
+    val terms: OfferTermsSeenDto? = null,
+    val rows: List<LabeledValueDto> = emptyList(),
+    val outdated: OfferOutdatedDto? = null,
+) {
+    override fun toString(): String = "ListingOfferView"
+}
 
 /** Body for `POST /api/listings/:listingId/offers/:offerId/accept`. */
 @JsonClass(generateAdapter = true)
@@ -118,9 +130,13 @@ data class ListingConfirmDto(
     val no: String = "",
 )
 
-/** Body for `POST /api/listings/:listingId/offers/:offerId/complete` from the buyer: exactly what was read. */
+/**
+ * Body for `POST /api/listings/:listingId/offers/:offerId/complete`. From a buyer whose card is held: exactly what was read.
+ * From the seller, [paidAnotherWay] lets such a hold go; without it the buyer is asked to confirm.
+ */
 @JsonClass(generateAdapter = true)
 data class CompleteListingOfferBody(
-    @Json(name = "total_cents") val totalCents: Int,
+    @Json(name = "total_cents") val totalCents: Int? = null,
     @Json(name = "terms_key") val termsKey: String? = null,
+    @Json(name = "paid_another_way") val paidAnotherWay: Boolean? = null,
 )

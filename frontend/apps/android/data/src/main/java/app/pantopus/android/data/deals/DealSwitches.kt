@@ -27,12 +27,15 @@ import javax.inject.Singleton
 /**
  * The deal agent's switches (docs/product/deal-agent/02-pilot-contract.md, section 1), read the way `taken_care_of` is: at
  * launch, when the app comes back and on a change of account, with the last answer kept per account. No answer, an error or
- * a server that doesn't know the name mean off. All also need this build's `open_gigs`, and without it none is asked for.
+ * a server that doesn't know the name mean off. The tasks' own also need this build's `open_gigs` and the items' its
+ * `marketplace`; without either none is asked for.
  *
  * - [scopeOn] (`gig_scope`): what a job must include, the answers in a bid, the take-home estimate and Compare bids.
  * - [dealsOn] (`deal_agent`): the instructions, the searches and the recommendation, beside `gig_scope` and `taken_care_of`.
  * - [talksOn] (`deal_negotiation`, 05-negotiation-contract.md): offers for discussion, beside `gig_scope`. "Negotiate for me"
  *   needs [dealsOn] as well.
+ * - [itemsOn] (`deal_items`, 07-items-contract.md): what a seller confirms about an item, when it changes hands, offers with a
+ *   day and an hour. [itemDealsOn] and [itemTalksOn] are the two switches above for items: `gig_scope` isn't asked for them.
  */
 @Singleton
 class DealSwitches
@@ -47,6 +50,7 @@ class DealSwitches
             val scope: Boolean = false,
             val deals: Boolean = false,
             val talks: Boolean = false,
+            val items: Boolean = false,
         )
 
         private val prefs: SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -67,12 +71,26 @@ class DealSwitches
         val talksOn: StateFlow<Boolean> =
             said.map { it.scope && it.talks }.stateIn(jobs, SharingStarted.Eagerly, false)
 
+        val itemsOn: StateFlow<Boolean> =
+            said.map { it.items }.stateIn(jobs, SharingStarted.Eagerly, false)
+
+        val itemDealsOn: StateFlow<Boolean> =
+            combine(said, takenCare.on) { now, simpler -> now.items && now.deals && simpler }
+                .stateIn(jobs, SharingStarted.Eagerly, false)
+
+        val itemTalksOn: StateFlow<Boolean> =
+            said.map { it.items && it.talks }.stateIn(jobs, SharingStarted.Eagerly, false)
+
+        /** A goal's own page: a task's, a search's, a buyer's or a seller's. */
+        val anyDealOn: StateFlow<Boolean> =
+            combine(dealsOn, itemDealsOn) { tasks, items -> tasks || items }.stateIn(jobs, SharingStarted.Eagerly, false)
+
         /** The signed-in account: an unsent bid is kept for it alone. */
         val account: String? get() = userId
 
         init {
             jobs.launch { said.collect { isScopeOn = it.scope } }
-            if (LaunchFeatures.openGigs) {
+            if (LaunchFeatures.openGigs || LaunchFeatures.marketplace) {
                 jobs.launch {
                     auth.state.collect { state ->
                         val id = (state as? AuthRepository.State.SignedIn)?.user?.id
@@ -83,8 +101,13 @@ class DealSwitches
                             if (id == null) {
                                 Said()
                             } else {
-                                val (scope, deals, talks) = listOf(SCOPE, DEALS, TALKS).map { prefs.getBoolean(id + it, false) }
-                                Said(scope, deals, talks)
+                                val kept = { name: String -> prefs.getBoolean(id + name, false) }
+                                Said(
+                                    scope = kept(SCOPE) && LaunchFeatures.openGigs,
+                                    deals = kept(DEALS),
+                                    talks = kept(TALKS),
+                                    items = kept(ITEMS) && LaunchFeatures.marketplace,
+                                )
                             }
                         refresh()
                     }
@@ -98,32 +121,76 @@ class DealSwitches
             if (reading?.isActive == true) return
             reading =
                 jobs.launch {
-                    val scope = read(GIG_SCOPE) ?: return@launch
-                    // The others count only beside the first.
-                    val deals = if (scope) read(DEAL_AGENT) else false
-                    val talks = if (scope) read(DEAL_NEGOTIATION) else false
+                    val scope = if (LaunchFeatures.openGigs) read(GIG_SCOPE) else false
+                    val items = if (LaunchFeatures.marketplace) read(DEAL_ITEMS) else false
+                    if (scope == null && items == null) return@launch
+                    // The others count only beside one of these two.
+                    val either = (scope ?: said.value.scope) || (items ?: said.value.items)
+                    val deals = if (either) read(DEAL_AGENT) else false
+                    val talks = if (either) read(DEAL_NEGOTIATION) else false
                     if (userId != id) return@launch
-                    said.update { Said(scope, deals ?: it.deals, talks ?: it.talks) }
+                    said.update { Said(scope ?: it.scope, deals ?: it.deals, talks ?: it.talks, items ?: it.items) }
                     prefs
                         .edit()
-                        .putBoolean(id + SCOPE, scope)
+                        .putBoolean(id + SCOPE, said.value.scope)
                         .putBoolean(id + DEALS, said.value.deals)
                         .putBoolean(id + TALKS, said.value.talks)
+                        .putBoolean(id + ITEMS, said.value.items)
                         .apply()
                 }
         }
 
         private suspend fun read(flag: String): Boolean? = (safeApiCall { api.flag(flag) } as? NetworkResult.Success)?.data?.enabled
 
+        /** What a page of the deal agent's stands on. */
+        enum class Need {
+            /** A task's own part. */
+            Scope,
+
+            /** The instructions and the searches about tasks. */
+            Deals,
+
+            /** An item's facts, hours and offers. */
+            Items,
+
+            /** The goals about items. */
+            ItemDeals,
+
+            /** The page of a goal, whatever it is about. */
+            AnyDeal,
+        }
+
+        /** The switches as they are now, for [need]. */
+        fun isOn(need: Need): Boolean {
+            val now = said.value
+            val deals = now.deals && takenCare.on.value
+            return when (need) {
+                Need.Scope -> now.scope
+                Need.Deals -> now.scope && deals
+                Need.Items -> now.items
+                Need.ItemDeals -> now.items && deals
+                Need.AnyDeal -> (now.scope || now.items) && deals
+            }
+        }
+
+        fun on(need: Need): StateFlow<Boolean> =
+            when (need) {
+                Need.Scope -> scopeOn
+                Need.Deals -> dealsOn
+                Need.Items -> itemsOn
+                Need.ItemDeals -> itemDealsOn
+                Need.AnyDeal -> anyDealOn
+            }
+
         /**
          * Something from the server leads to one of these pages, or a page was refused: read once more before it is drawn or
          * left. The newest answer, or what the phone remembers when it can't be read.
          */
-        suspend fun checkAgain(deals: Boolean): Boolean {
+        suspend fun checkAgain(need: Need): Boolean {
             refresh()
             reading?.join()
-            if (deals) takenCare.saidOn()
-            return if (deals) said.value.let { it.scope && it.deals } && takenCare.on.value else said.value.scope
+            if (need != Need.Scope && need != Need.Items) takenCare.saidOn()
+            return isOn(need)
         }
 
         companion object {
@@ -131,9 +198,11 @@ class DealSwitches
             private const val GIG_SCOPE = "gig_scope"
             private const val DEAL_AGENT = "deal_agent"
             private const val DEAL_NEGOTIATION = "deal_negotiation"
+            private const val DEAL_ITEMS = "deal_items"
             private const val SCOPE = ".scope"
             private const val DEALS = ".deals"
             private const val TALKS = ".talks"
+            private const val ITEMS = ".items"
 
             /** [scopeOn] as it is now, for the words of a list's rows ("2 bids" or "2 quotes"). */
             @Volatile var isScopeOn: Boolean = false

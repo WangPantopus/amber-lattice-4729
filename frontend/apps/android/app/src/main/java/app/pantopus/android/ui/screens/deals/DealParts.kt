@@ -170,11 +170,15 @@ fun DealNoteAction(
     modifier: Modifier = Modifier,
     /** What a screen reader says in place of it all. */
     saidAs: String? = null,
+    /** It opens something; without it the tap does what it says right here. */
+    arrow: Boolean = true,
 ) {
     val words =
         buildAnnotatedString {
             text?.let { append("$it ") }
-            withStyle(SpanStyle(color = PantopusColors.primary600, fontWeight = FontWeight.SemiBold)) { append("$action ›") }
+            withStyle(
+                SpanStyle(color = PantopusColors.primary600, fontWeight = FontWeight.SemiBold),
+            ) { append(if (arrow) "$action ›" else action) }
         }
     val said = saidAs ?: listOfNotNull(text, action).joinToString(" ")
     Text(
@@ -582,12 +586,17 @@ data class DealAction(
 
 /** The bar under a page: one filled button, one quiet one, and why the first can't be pressed just now. */
 @Composable
+@Suppress("LongMethod")
 fun DealFooter(
     primary: DealAction?,
     quiet: DealAction? = null,
     why: String? = null,
+    /** Another way on, outlined under the first. */
+    second: DealAction? = null,
+    /** [second] ends something, and is red. */
+    secondEnds: Boolean = false,
 ) {
-    if (primary == null && quiet == null) return
+    if (primary == null && quiet == null && second == null) return
     Column(modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface)) {
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorder))
         Column(
@@ -619,6 +628,16 @@ fun DealFooter(
                     color = PantopusColors.warning,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+            second?.let { action ->
+                CareButton(
+                    action.label,
+                    action.onClick,
+                    Modifier.fillMaxWidth().padding(top = 6.dp).testTag(action.tag),
+                    kind = if (secondEnds) CareButtonKind.Destructive else CareButtonKind.Outlined,
+                    enabled = action.enabled,
+                    busy = action.busy,
                 )
             }
             quiet?.let { action ->

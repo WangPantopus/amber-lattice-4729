@@ -1,6 +1,8 @@
 package app.pantopus.android.data.api.models.deals
 
 import app.pantopus.android.data.api.models.common.TolerantJsonAdapterFactory
+import app.pantopus.android.data.api.models.listing_offers.ListingConfirmDto
+import app.pantopus.android.data.api.models.listing_offers.ListingOfferViewDto
 
 /**
  * A newer server may send `null` where this app has a default, or a line it can't read. A page of the deal agent's shows the
@@ -40,6 +42,30 @@ internal val TolerantDeals =
                 TalkReasonDto::class.java,
                 TalkListResponse::class.java,
                 TalkPreviewResponse::class.java,
+                FactListDto::class.java,
+                FactRowDto::class.java,
+                ItemBlockDto::class.java,
+                MissingFactDto::class.java,
+                OfferFormDto::class.java,
+                ItemTermsDto::class.java,
+                ItemWayDto::class.java,
+                OfferReviewDto::class.java,
+                OfferWarningDto::class.java,
+                ItemChangeDto::class.java,
+                OfferControlDto::class.java,
+                OfferInboxDto::class.java,
+                AskSellerResponse::class.java,
+                AskedDto::class.java,
+                ItemQuestionsDto::class.java,
+                ItemQuestionDto::class.java,
+                QuestionWayDto::class.java,
+                QuestionPublishDto::class.java,
+                QuestionDoneDto::class.java,
+                ItemPreviewResponse::class.java,
+                ItemGoalDto::class.java,
+                ItemMatchDto::class.java,
+                MatchMissingDto::class.java,
+                GoalOfferDto::class.java,
             ),
         // Without them the page still stands: no pick, no instruction known yet, no discussion.
         optionalTypes =
@@ -50,5 +76,14 @@ internal val TolerantDeals =
                 TalkProposeDto::class.java,
                 BidTalkDto::class.java,
                 TalkStartDto::class.java,
+                // A listing whose facts can't be read is drawn without them.
+                ItemBlockDto::class.java,
+                OfferPickDto::class.java,
+                OfferEvidenceDto::class.java,
+                ItemProposalDto::class.java,
+                ItemTalkRefDto::class.java,
+                // Today's offers stand without what `deal_items` says about them.
+                ListingOfferViewDto::class.java,
+                ListingConfirmDto::class.java,
             ),
     )

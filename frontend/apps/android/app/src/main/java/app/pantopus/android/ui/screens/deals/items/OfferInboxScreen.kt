@@ -1,0 +1,234 @@
+@file:Suppress("PackageNaming", "MatchingDeclarationName")
+
+package app.pantopus.android.ui.screens.deals.items
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.deals.InboxOfferDto
+import app.pantopus.android.data.api.models.deals.OfferInboxDto
+import app.pantopus.android.ui.components.CareRowsPlaceholder
+import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.components.ToastHost
+import app.pantopus.android.ui.screens.deals.DealAction
+import app.pantopus.android.ui.screens.deals.DealCard
+import app.pantopus.android.ui.screens.deals.DealCouldntLoad
+import app.pantopus.android.ui.screens.deals.DealFace
+import app.pantopus.android.ui.screens.deals.DealFooter
+import app.pantopus.android.ui.screens.deals.DealGroup
+import app.pantopus.android.ui.screens.deals.DealHeading
+import app.pantopus.android.ui.screens.deals.DealNote
+import app.pantopus.android.ui.screens.deals.DealNoteAction
+import app.pantopus.android.ui.screens.deals.DealTone
+import app.pantopus.android.ui.screens.settings.rules.CarePage
+import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
+import app.pantopus.android.ui.theme.PantopusColors
+
+/** The ways from a seller's offers. */
+class OfferInboxRoutes(
+    val onBack: () -> Unit,
+    val onOffer: (offerId: String) -> Unit,
+    val onListing: () -> Unit,
+    /** The chat with a buyer. */
+    val onMessage: (userId: String, name: String) -> Unit,
+    val onProfile: (handle: String) -> Unit,
+)
+
+/** Over the page's buttons. */
+private const val OVER_THE_BUTTONS = 132
+
+/** A seller's offers on one item, in the server's order (31A). No list has a yes in it. */
+@Composable
+fun OfferInboxScreen(
+    routes: OfferInboxRoutes,
+    viewModel: OfferInboxViewModel = hiltViewModel(),
+) {
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val inbox = ui.inbox
+    val pick = inbox?.offers?.firstOrNull { it.id == inbox.recommendation?.offerId }
+    InboxFrame(viewModel) {
+        CarePage(
+            title = "Offers",
+            onBack = routes.onBack,
+            modifier = Modifier.testTag("inbox.page"),
+            pull = rememberCarePull(ui.loading, viewModel::retry),
+            footer =
+                pick?.let { offer ->
+                    { DealFooter(DealAction("Review ${offer.price} offer", { routes.onOffer(offer.id) }, tag = "inbox.review")) }
+                },
+        ) {
+            if (inbox == null) InboxWaiting(ui, viewModel::retry) else InboxList(inbox, pick, routes)
+        }
+    }
+}
+
+/** Reading while it is looked at, and what a step said. */
+@Composable
+internal fun InboxFrame(
+    viewModel: OfferInboxViewModel,
+    content: @Composable () -> Unit,
+) {
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.unfollow()
+        viewModel.follow()
+    }
+    DisposableEffect(Unit) { onDispose { viewModel.unfollow() } }
+    val toast by viewModel.toast.collectAsStateWithLifecycle()
+    val controller = remember { ToastController() }
+    LaunchedEffect(toast) {
+        toast?.let {
+            controller.show(it)
+            viewModel.toastShown()
+        }
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        content()
+        ToastHost(controller = controller, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = OVER_THE_BUTTONS.dp))
+    }
+}
+
+@Composable
+internal fun InboxWaiting(
+    ui: OfferInboxUi,
+    onRetry: () -> Unit,
+) = when {
+    ui.hidden ->
+        DealCard("This isn’t here.", "It may be someone else’s listing, or it’s gone.", Modifier.testTag("inbox.hidden"))
+    ui.failed -> DealCouldntLoad(onRetry, busy = ui.loading)
+    else -> CareRowsPlaceholder(rows = 4)
+}
+
+/** "You accepted $365", "Three offers" */
+internal val OfferInboxDto.heading: String
+    get() {
+        val taken = offers.firstOrNull { it.isTaken } ?: return countLine ?: "Offers"
+        val who = if (taken.byPantopus) "I" else "You"
+        return if (taken.totalCents > 0) "$who accepted ${taken.price}" else "You gave it to ${taken.name}"
+    }
+
+@Composable
+private fun InboxList(
+    inbox: OfferInboxDto,
+    pick: InboxOfferDto?,
+    routes: OfferInboxRoutes,
+) {
+    DealGroup {
+        DealHeading(inbox.heading, Modifier.testTag("inbox.count"))
+        DealNoteAction(inbox.askingLine, inbox.title, routes.onListing, Modifier.testTag("inbox.listing"))
+    }
+    inbox.empty?.let { DealCard(it.title, it.line, Modifier.testTag("inbox.empty")) }
+    inbox.noPick?.let { DealCard(it, null, Modifier.testTag("inbox.noPick"), tone = DealTone.Warn) }
+    inbox.offers.forEach { offer ->
+        DealGroup {
+            OfferRow(offer, isPick = offer.id == pick?.id) { routes.onOffer(offer.id) }
+            if (offer.id == pick?.id) {
+                inbox.recommendation?.line?.let {
+                    DealCard(inbox.recommendation.title, it, Modifier.testTag("inbox.pick"), tone = DealTone.Info)
+                }
+            }
+        }
+    }
+    inbox.evidence?.line?.takeIf { inbox.askingLine != null }?.let { DealNote(it, Modifier.testTag("inbox.evidence")) }
+}
+
+/** Where one stands that isn't waiting for the seller. */
+internal val InboxOfferDto.standing: String?
+    get() =
+        when (status) {
+            InboxOfferDto.COUNTERED -> "You asked for ${inDollars(counterCents ?: 0)}. Waiting for $name."
+            InboxOfferDto.ACCEPTED -> if (byPantopus) "I accepted this one, as you set it up." else "You accepted this one."
+            InboxOfferDto.COMPLETED -> "Sold to them."
+            else -> null
+        }
+
+/** One offer in the list: the one Pantopus would accept has a frame, and nothing is chosen for anyone. */
+@Composable
+private fun OfferRow(
+    offer: InboxOfferDto,
+    isPick: Boolean,
+    onOpen: () -> Unit,
+) = Column(
+    modifier =
+        Modifier
+            .fillMaxWidth()
+            .clip(CARD)
+            .background(PantopusColors.appSurface)
+            .border(if (isPick) 2.dp else 1.dp, if (isPick) PantopusColors.primary600 else PantopusColors.appBorder, CARD)
+            .clickable(role = Role.Button, onClick = onOpen)
+            .semantics(mergeDescendants = true) {}
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag("inbox.offer.${offer.id}"),
+    verticalArrangement = Arrangement.spacedBy(5.dp),
+) {
+    OfferPerson(offer, size = 36)
+    Text(offer.title, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
+    listOfNotNull(offer.line, offer.lead).filter { it.isNotBlank() }.forEach { Quiet(it) }
+    offer.message?.takeIf { it.isNotBlank() }?.let { Quiet("“$it”", maxLines = 1) }
+    offer.noteLine?.let { Said(it, PantopusColors.warning) }
+    if (offer.outdated != null) Said("They have to look at what you corrected first.", PantopusColors.warning)
+    offer.standing?.let { Said(it, if (offer.isTaken) PantopusColors.success else PantopusColors.appTextStrong) }
+}
+
+@Composable
+internal fun OfferPerson(
+    offer: InboxOfferDto,
+    size: Int,
+) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    DealFace(offer.buyer?.initials.orEmpty(), offer.buyer?.avatarUrl, size = size)
+    Text(
+        offer.buyer?.name ?: "Someone",
+        fontSize = 16.sp,
+        lineHeight = 21.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = PantopusColors.appText,
+    )
+}
+
+@Composable
+private fun Quiet(
+    text: String,
+    maxLines: Int = Int.MAX_VALUE,
+) = Text(
+    text,
+    fontSize = 14.sp,
+    lineHeight = 20.sp,
+    color = PantopusColors.appTextSecondary,
+    maxLines = maxLines,
+    overflow = TextOverflow.Ellipsis,
+)
+
+@Composable
+private fun Said(
+    text: String,
+    color: androidx.compose.ui.graphics.Color,
+) = Text(text, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = color)
+
+private val CARD = RoundedCornerShape(14.dp)

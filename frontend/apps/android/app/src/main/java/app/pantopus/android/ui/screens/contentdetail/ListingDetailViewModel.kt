@@ -31,6 +31,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
+@Suppress("TooManyFunctions")
 class ListingDetailViewModel
     @Inject
     constructor(
@@ -57,6 +58,9 @@ class ListingDetailViewModel
 
         /** The viewer's own open (pending or countered) offer; the dock then shows it in place of "Make offer". */
         private var myOffer: ListingOfferDto? = null
+
+        /** The viewer's newest offer, whatever became of it. */
+        private var newestOffer: ListingOfferDto? = null
         private var checkoutReadFailed = false
         private var isCheckingOut = false
         private var isConfirming = false
@@ -75,6 +79,12 @@ class ListingDetailViewModel
 
         /** The viewer's open offer on this listing, shown with Withdraw when they tap "Your offer". */
         fun myOfferSnapshot(): ListingOfferDto? = myOffer
+
+        /** How the viewer's own offer stands, also once it is over. */
+        fun newestOfferSnapshot(): ListingOfferDto? = acceptedOffer ?: myOffer ?: newestOffer
+
+        /** The seller corrected something under the viewer's offer: that comes before paying for it. */
+        fun mustLookAgain(): Boolean = (acceptedOffer ?: myOffer)?.view?.outdated != null && !isSold()
 
         /**
          * True when the loaded listing is owned by the currently signed-in
@@ -140,11 +150,17 @@ class ListingDetailViewModel
         private suspend fun refreshCheckout() {
             acceptedOffer = null
             myOffer = null
+            newestOffer = null
             checkoutReadFailed = false
             val viewerId = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id ?: return
-            if (isOwnedByMe() || isSold()) return
+            // A sold listing still tells its buyer that it is theirs, where the server says more than a price.
+            if (isOwnedByMe() || (isSold() && rawListing?.item == null)) return
             when (val offers = offersRepo.listOffers(listingId)) {
                 is NetworkResult.Success -> {
+                    newestOffer =
+                        offers.data.offers
+                            .filter { (it.buyerId ?: it.buyer?.id) == viewerId }
+                            .maxByOrNull { it.updatedAt.orEmpty() }
                     acceptedOffer =
                         offers.data.offers.firstOrNull {
                             it.status == "accepted" && (it.buyerId ?: it.buyer?.id) == viewerId
@@ -181,6 +197,7 @@ class ListingDetailViewModel
             val summary = acceptedOffer?.checkout
             return when {
                 isConfirming -> ContentDetailDockButton("Saving…", PantopusIcon.Clock, enabled = false)
+                mustLookAgain() -> ContentDetailDockButton("Look at it again")
                 isCheckingOut -> ContentDetailDockButton("Checking payment…", PantopusIcon.Clock, enabled = false)
                 isAwaitingConfirmation -> ContentDetailDockButton("Check payment status", PantopusIcon.Clock)
                 checkoutReadFailed -> ContentDetailDockButton("Check payment", PantopusIcon.Clock)

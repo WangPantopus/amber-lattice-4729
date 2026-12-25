@@ -48,7 +48,8 @@ import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.components.toastDurationMillis
-import app.pantopus.android.ui.screens.deals.bid.typedDollars
+import app.pantopus.android.ui.screens.deals.items.inDollars
+import app.pantopus.android.ui.screens.deals.items.stands
 import app.pantopus.android.ui.screens.inbox.items.SendInChat
 import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
@@ -60,6 +61,7 @@ import app.pantopus.android.ui.theme.Spacing
 import com.stripe.android.paymentsheet.rememberPaymentSheet
 
 @Composable
+@Suppress("LongParameterList")
 fun ListingDetailScreen(
     onBack: () -> Unit = {},
     onOpenMessages: (app.pantopus.android.data.api.models.listings.ListingDto) -> Unit = {},
@@ -69,6 +71,8 @@ fun ListingDetailScreen(
     onEditListing: ((app.pantopus.android.data.api.models.listings.ListingDto) -> Unit)? = null,
     /** A sold listing's "Find similar": the host opens the marketplace. */
     onFindSimilar: (() -> Unit)? = null,
+    /** Where what an item's facts add leads to; null in a preview. */
+    items: ListingItemRoutes? = null,
     viewModel: ListingDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -117,6 +121,10 @@ fun ListingDetailScreen(
     }
 
     LaunchedEffect(Unit) { viewModel.load() }
+    SaidByTheOffer(items) {
+        toastKind = ToastKind.Success
+        toastText = it
+    }
     LaunchedEffect(toastText) {
         if (toastText != null) {
             // "Saved." has a button, so it stays long enough to reach it.
@@ -154,6 +162,7 @@ fun ListingDetailScreen(
         onPrimaryAction = {
             onListingPrimaryAction(
                 viewModel = viewModel,
+                items = items,
                 continueCheckout = continueCheckout,
                 askHaveIt = { confirmVisible = true },
                 onFindSimilar = onFindSimilar,
@@ -176,6 +185,8 @@ fun ListingDetailScreen(
             }
         },
         activeGlassActions = setOfNotNull(PantopusIcon.Bookmark.takeIf { saved }),
+        notice = { items?.let { ListingItemNotice(viewModel, it) } },
+        scrollFooter = { items?.let { ListingItemParts(viewModel, it) } },
     )
 
     if (sheetVisible) {
@@ -208,22 +219,15 @@ fun ListingDetailScreen(
         }
     }
 
-    val confirm = viewModel.confirmSnapshot()
-    if (confirmVisible && confirm != null && state is ContentDetailUiState.Loaded) {
-        HaveItDialog(
-            confirm = confirm,
-            onYes = {
-                confirmVisible = false
-                viewModel.confirmReceived(
-                    confirm,
-                    onPaid = {
-                        toastKind = ToastKind.Success
-                        toastText = "Paid $${typedDollars(confirm.totalCents / 100.0)}. It’s yours."
-                    },
-                    onError = showCheckoutError,
-                )
+    if (confirmVisible && state is ContentDetailUiState.Loaded) {
+        HaveIt(
+            viewModel,
+            onPaid = {
+                toastKind = ToastKind.Success
+                toastText = it
             },
-            onNo = { confirmVisible = false },
+            onError = showCheckoutError,
+            onClose = { confirmVisible = false },
         )
     }
 
@@ -263,6 +267,60 @@ fun ListingDetailScreen(
     }
 }
 
+/** What the offer's form left to say once it closed. */
+@Composable
+private fun SaidByTheOffer(
+    items: ListingItemRoutes?,
+    onSay: (String) -> Unit,
+) {
+    val said = items?.said?.collectAsStateWithLifecycle()?.value
+    LaunchedEffect(said) {
+        if (said != null) {
+            onSay(said)
+            items.onSaid()
+        }
+    }
+}
+
+/**
+ * Where the listing has its hours, the dock leads to an offer with a day and an hour, or to the buyer's own: not to a payment,
+ * nor to the seller's list. False: it leads where it always did.
+ */
+private fun openedItemOffer(
+    viewModel: ListingDetailViewModel,
+    items: ListingItemRoutes?,
+): Boolean {
+    val listing = viewModel.listingSnapshot()
+    if (items == null || listing?.item == null) return false
+    val pays = viewModel.hasCheckoutAction() && !viewModel.mustLookAgain()
+    if (viewModel.isOwnedByMe() || viewModel.isSold() || pays) return false
+    if (viewModel.newestOfferSnapshot()?.stands == true) items.onMyOffer(listing.id) else items.onOffer(listing.id)
+    return true
+}
+
+/** "Do you have it?", while the server asks: a yes goes for exactly what the question said. */
+@Composable
+private fun HaveIt(
+    viewModel: ListingDetailViewModel,
+    onPaid: (String) -> Unit,
+    onError: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val confirm = viewModel.confirmSnapshot() ?: return
+    HaveItDialog(
+        confirm = confirm,
+        onYes = {
+            onClose()
+            viewModel.confirmReceived(
+                confirm,
+                onPaid = { onPaid("Paid ${inDollars(confirm.totalCents)}. It’s yours.") },
+                onError = onError,
+            )
+        },
+        onNo = onClose,
+    )
+}
+
 /** The server's own question before the buyer's held card is charged. */
 @Composable
 private fun HaveItDialog(
@@ -281,8 +339,10 @@ private fun HaveItDialog(
  * The dock's primary button: checkout once an offer is accepted, "Find similar" on a sold listing, the seller's
  * offers, the buyer's open offer, or a new offer.
  */
+@Suppress("LongParameterList")
 private fun onListingPrimaryAction(
     viewModel: ListingDetailViewModel,
+    items: ListingItemRoutes?,
     continueCheckout: () -> Unit,
     askHaveIt: () -> Unit,
     onFindSimilar: (() -> Unit)?,
@@ -290,6 +350,7 @@ private fun onListingPrimaryAction(
     showMyOffer: () -> Unit,
     showOfferSheet: () -> Unit,
 ) {
+    if (openedItemOffer(viewModel, items)) return
     val listing = viewModel.listingSnapshot()
     if (viewModel.hasCheckoutAction() && viewModel.confirmSnapshot() != null) {
         askHaveIt()

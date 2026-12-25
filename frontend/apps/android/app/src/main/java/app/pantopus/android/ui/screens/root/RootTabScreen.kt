@@ -762,6 +762,34 @@ internal fun settingsPaymentsRoute(): String = ChildRoutes.SETTINGS_PAYMENTS
 
 internal fun addHomeRoute(): String = ChildRoutes.ADD_HOME
 
+internal fun listingDetailPattern(): String = ChildRoutes.LISTING_DETAIL
+
+internal fun listingDetailRoute(listingId: String): String = ChildRoutes.listingDetail(listingId)
+
+/** A listing's own form, on one of its steps. */
+internal fun editListingRoute(
+    listingId: String,
+    step: String,
+): String = ChildRoutes.editListing(listingId, step)
+
+/** The chat with a buyer or a seller; the listing is its topic. */
+internal fun listingChatRoute(
+    userId: String,
+    name: String,
+    listingId: String,
+    title: String,
+): String =
+    ChildRoutes.chatConversationFromPicker(
+        userId = userId,
+        displayName = name,
+        initials = initialsFromName(name),
+        verified = false,
+        locality = null,
+        topicType = "listing",
+        topicRefId = listingId,
+        topicTitle = title,
+    )
+
 /** A home's list of tasks. */
 internal fun homeTasksRoute(homeId: String): String = ChildRoutes.homeTasks(homeId)
 
@@ -8418,6 +8446,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onEditListing = { dto ->
                             navController.navigate(ChildRoutes.editListing(dto.id))
                         },
+                        items = rememberListingItemRoutes(navController),
                         onFindSimilar = {
                             // Back to the marketplace this listing was opened from, else open it.
                             if (!navController.popBackStack(ChildRoutes.MARKETPLACE, inclusive = false)) {
@@ -8441,42 +8470,46 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     if (!LaunchFeatures.marketplace) return@composable LaunchCutPlaceholder("Listing offers", navController)
                     val listingId = entry.arguments?.getString(ChildRoutes.LISTING_OFFERS_ID_KEY).orEmpty()
                     val listingTitle = entry.arguments?.getString(ChildRoutes.LISTING_OFFERS_TITLE_KEY).orEmpty()
-                    ListingOffersScreen(
-                        onBack = { navController.popBackStack() },
-                        onShareListing = {
-                            appContext.shareText(
-                                "Check out this listing on Pantopus — ${InviteLinks.publicPageUrl("/listing/${Uri.encode(listingId)}")}",
-                                "Share listing",
-                            )
-                        },
-                        onOpenBuyer = { buyer -> navController.navigate(ChildRoutes.publicProfile(buyer.id)) },
-                        onMessageBuyer = { offer ->
-                            offer.buyer?.let { buyer ->
-                                // The chat is with the buyer; the listing is its topic.
-                                val name = ListingOffersViewModel.displayName(buyer)
+                    OfferInboxOr(navController, listingId, listingTitle) {
+                        ListingOffersScreen(
+                            onBack = { navController.popBackStack() },
+                            onShareListing = {
+                                appContext.shareText(
+                                    "Check out this listing on Pantopus — ${InviteLinks.publicPageUrl(
+                                        "/listing/${Uri.encode(listingId)}",
+                                    )}",
+                                    "Share listing",
+                                )
+                            },
+                            onOpenBuyer = { buyer -> navController.navigate(ChildRoutes.publicProfile(buyer.id)) },
+                            onMessageBuyer = { offer ->
+                                offer.buyer?.let { buyer ->
+                                    // The chat is with the buyer; the listing is its topic.
+                                    val name = ListingOffersViewModel.displayName(buyer)
+                                    navController.navigate(
+                                        ChildRoutes.chatConversationFromPicker(
+                                            userId = buyer.id,
+                                            displayName = name,
+                                            initials = initialsFromName(name),
+                                            verified = false,
+                                            locality = null,
+                                            topicType = "listing",
+                                            topicRefId = listingId,
+                                            topicTitle = listingTitle.ifEmpty { "Listing" },
+                                        ),
+                                    )
+                                }
+                            },
+                            onEditPrice = {
                                 navController.navigate(
-                                    ChildRoutes.chatConversationFromPicker(
-                                        userId = buyer.id,
-                                        displayName = name,
-                                        initials = initialsFromName(name),
-                                        verified = false,
-                                        locality = null,
-                                        topicType = "listing",
-                                        topicRefId = listingId,
-                                        topicTitle = listingTitle.ifEmpty { "Listing" },
+                                    ChildRoutes.editListing(
+                                        listingId = listingId,
+                                        jumpToStep = ListingComposeStep.Price.name,
                                     ),
                                 )
-                            }
-                        },
-                        onEditPrice = {
-                            navController.navigate(
-                                ChildRoutes.editListing(
-                                    listingId = listingId,
-                                    jumpToStep = ListingComposeStep.Price.name,
-                                ),
-                            )
-                        },
-                    )
+                            },
+                        )
+                    }
                 }
                 composable(
                     route = ChildRoutes.INVOICE_DETAIL,

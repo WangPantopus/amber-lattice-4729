@@ -13,6 +13,7 @@ import app.pantopus.android.data.api.models.listings.ListingMediaUploadResponse
 import app.pantopus.android.data.api.models.listings.UpdateListingResponse
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.listings.ListingsRepository
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.upload.UploadRepository
@@ -34,6 +35,7 @@ abstract class ListingComposeWizardViewModelTestCase {
     protected val aiRepo: AIDraftRepository = mockk()
     protected val uploadRepo: UploadRepository = mockk()
     protected val isOnlineFlow = MutableStateFlow(true)
+    private val dealSwitches: DealSwitches = mockk { every { itemsOn } returns MutableStateFlow(false) }
     protected val networkMonitor: NetworkMonitor =
         mockk<NetworkMonitor>(relaxed = true).also {
             every { it.isOnline } returns isOnlineFlow
@@ -57,7 +59,7 @@ abstract class ListingComposeWizardViewModelTestCase {
     }
 
     protected fun makeVm(savedStateHandle: SavedStateHandle = SavedStateHandle()) =
-        ListingComposeWizardViewModel(repo, savedStateHandle, networkMonitor, aiRepo, uploadRepo)
+        ListingComposeWizardViewModel(repo, savedStateHandle, networkMonitor, aiRepo, uploadRepo, mockk(), dealSwitches)
 
     protected fun makeEditVm(
         listingId: String = "listing_42",
@@ -70,7 +72,7 @@ abstract class ListingComposeWizardViewModelTestCase {
         if (jumpToStep != null) {
             map[ListingComposeWizardViewModel.EDIT_JUMP_TO_STEP_KEY] = jumpToStep.name
         }
-        return ListingComposeWizardViewModel(repo, SavedStateHandle(map), networkMonitor, aiRepo, uploadRepo)
+        return ListingComposeWizardViewModel(repo, SavedStateHandle(map), networkMonitor, aiRepo, uploadRepo, mockk(), dealSwitches)
     }
 
     /** Mirrors the iOS fixture: full draft + comp band from the vision route. */

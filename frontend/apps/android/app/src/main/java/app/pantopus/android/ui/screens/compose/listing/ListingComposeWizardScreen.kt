@@ -92,6 +92,9 @@ import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.screens.deals.items.FactFields
+import app.pantopus.android.ui.screens.deals.items.HandoffFields
+import app.pantopus.android.ui.screens.deals.items.lines
 import app.pantopus.android.ui.screens.shared.wizard.WizardShell
 import app.pantopus.android.ui.screens.shared.wizard.blocks.HeadlineBlock
 import app.pantopus.android.ui.screens.shared.wizard.blocks.ReviewSummaryBlock
@@ -1033,8 +1036,27 @@ private fun SnapReviewStep(
     )
     SuggestedPriceField(state = state, vm = vm)
     SuggestedConditionControl(state = state, vm = vm)
-    PickupDeliveryPanel(state = state, vm = vm)
+    if (state.asksItem) {
+        ItemFacts(state, vm)
+        ItemHandoff(state, vm)
+    } else {
+        PickupDeliveryPanel(state = state, vm = vm)
+    }
 }
+
+/** What buyers can check about it (drawing 28A), where `deal_items` is on. */
+@Composable
+private fun ItemFacts(
+    state: ListingComposeUiState,
+    vm: ListingComposeWizardViewModel,
+) = FactFields(state.factList, state.form.item, vm::setItem, state.factListFailed, vm::readFactList)
+
+/** When it can be picked up or brought (28B), in place of "Fulfillment". */
+@Composable
+private fun ItemHandoff(
+    state: ListingComposeUiState,
+    vm: ListingComposeWizardViewModel,
+) = HandoffFields(state.form.item, vm::setItem, loads = state.factList?.needsLoading == true, free = state.form.isFree)
 
 /**
  * Shimmer surface shown while the vision draft is in flight — mirrors
@@ -1918,6 +1940,7 @@ private fun ConditionDescriptionStep(
             color = PantopusColors.appTextSecondary,
         )
     }
+    if (state.asksItem) ItemFacts(state, vm)
 }
 
 // MARK: - Step 4: Price
@@ -1961,6 +1984,10 @@ private fun PriceStep(
             keyboardType = KeyboardType.Decimal,
             fieldTestTag = "listingCompose_priceAmount",
         )
+    }
+    if (state.asksItem) {
+        ItemHandoff(state, vm)
+        return
     }
     SectionLabel("Fulfillment")
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -2034,7 +2061,11 @@ private fun buildReviewRows(state: ListingComposeUiState): List<ReviewSummaryRow
     }
     rows += ReviewSummaryRow("Description", state.form.bodyText.trim())
     rows += ReviewSummaryRow("Price", priceSummary(state.form))
-    rows += ReviewSummaryRow("Fulfillment", state.form.fulfillment.label)
+    if (state.asksItem) {
+        rows += state.form.item.lines(state.factList, state.form.isFree).map { (label, said) -> ReviewSummaryRow(label, said) }
+    } else {
+        rows += ReviewSummaryRow("Fulfillment", state.form.fulfillment.label)
+    }
     rows += ReviewSummaryRow("Location", locationSummary(state.form))
     return rows
 }

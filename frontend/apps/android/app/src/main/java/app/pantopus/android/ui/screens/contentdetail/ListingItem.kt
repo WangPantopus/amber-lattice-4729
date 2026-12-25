@@ -1,0 +1,156 @@
+@file:Suppress("PackageNaming", "MatchingDeclarationName")
+
+package app.pantopus.android.ui.screens.contentdetail
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import app.pantopus.android.data.api.models.deals.OfferOutdatedDto
+import app.pantopus.android.data.api.models.listing_offers.ListingOfferDto
+import app.pantopus.android.ui.screens.compose.listing.ListingComposeStep
+import app.pantopus.android.ui.screens.deals.DealCard
+import app.pantopus.android.ui.screens.deals.DealTone
+import app.pantopus.android.ui.screens.deals.items.ItemAskPart
+import app.pantopus.android.ui.screens.deals.items.ItemFactsPart
+import app.pantopus.android.ui.screens.deals.items.ItemHandoffPart
+import app.pantopus.android.ui.screens.deals.items.WaitingQuestions
+import app.pantopus.android.ui.screens.deals.items.isAccepted
+import app.pantopus.android.ui.screens.deals.items.price
+import app.pantopus.android.ui.screens.deals.items.stands
+import app.pantopus.android.ui.screens.gigs.gigInstant
+import app.pantopus.android.ui.theme.Spacing
+import kotlinx.coroutines.flow.StateFlow
+import java.time.Duration
+import java.time.Instant
+
+/*
+ * What an item's facts, hours and offers add to its listing's page (docs/product/deal-agent/07-items-contract.md). All of it
+ * hangs on the listing's `item`, which only a server with `deal_items` on sends: without it the page is what it was.
+ */
+
+/** The ways from a listing to what the deal agent adds to it. */
+class ListingItemRoutes(
+    /** The listing's form, on one of its steps. */
+    val onEditAt: (listingId: String, step: ListingComposeStep) -> Unit,
+    /** The form for an offer. */
+    val onOffer: (listingId: String) -> Unit,
+    /** The buyer's own offer. */
+    val onMyOffer: (listingId: String) -> Unit,
+    /** What people want to know, on the seller's own listing. */
+    val onQuestion: (listingId: String, key: String) -> Unit,
+    /** What the offer's form left to say once it closed: "Sent. Your $365 offer is with the seller." */
+    val said: StateFlow<String?>,
+    val onSaid: () -> Unit,
+)
+
+/** Over the listing: what waits for its seller, or how the buyer's own offer stands. */
+@Composable
+internal fun ListingItemNotice(
+    viewModel: ListingDetailViewModel,
+    routes: ListingItemRoutes,
+) {
+    val listing = viewModel.listingSnapshot() ?: return
+    val item = listing.item ?: return
+    val mine = viewModel.newestOfferSnapshot()
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s5).padding(top = Spacing.s4),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        if (viewModel.isOwnedByMe()) {
+            if (listing.status == "active") WaitingQuestions({ routes.onQuestion(listing.id, it) })
+        } else if (mine != null) {
+            OwnOfferCard(mine, forSale = item.canOffer) { routes.onMyOffer(listing.id) }
+        }
+    }
+}
+
+private val A_WEEK: Duration = Duration.ofDays(7)
+
+/** How the buyer's offer stands: it changed under them, the seller said yes, or it is over. A waiting one is in the dock. */
+@Composable
+private fun OwnOfferCard(
+    offer: ListingOfferDto,
+    forSale: Boolean,
+    onOpen: () -> Unit,
+) {
+    val outdated = offer.view?.outdated
+    val price = offer.price
+    when {
+        outdated != null && offer.stands ->
+            DealCard(
+                "Look at your offer again",
+                offer.correctedLine(outdated),
+                Modifier.testTag("listingDetail.lookAgain"),
+                tone = DealTone.Warn,
+                onClick = onOpen,
+            )
+        offer.isAccepted ->
+            DealCard(
+                price?.let { "You agreed on $it" } ?: "The seller said yes",
+                "See the day, the hour and what comes next.",
+                Modifier.testTag("listingDetail.agreed"),
+                tone = DealTone.Good,
+                onClick = onOpen,
+            )
+        offer.status == "completed" ->
+            DealCard(
+                "It’s yours",
+                price?.let { "You agreed on $it. This sale is done." } ?: "This one is done.",
+                Modifier.testTag("listingDetail.bought"),
+                tone = DealTone.Good,
+            )
+        !offer.stands && offer.status != "withdrawn" && offer.isRecent -> EndedOfferCard(offer, forSale)
+    }
+}
+
+/** What became of an offer that is over. Who else there was is never said. */
+@Composable
+private fun EndedOfferCard(
+    offer: ListingOfferDto,
+    forSale: Boolean,
+) {
+    val which = offer.price?.let { "$it " }.orEmpty()
+    val words =
+        when {
+            offer.status != "declined" -> "Your ${which}offer ran out."
+            forSale -> "The seller passed on your ${which}offer."
+            else -> "This one went to someone else."
+        }
+    DealCard(words, "You can make a new one.".takeIf { forSale }, Modifier.testTag("listingDetail.offerEnded"))
+}
+
+private fun ListingOfferDto.correctedLine(outdated: OfferOutdatedDto): String =
+    listOfNotNull(
+        "The seller said yes${price?.let { " to $it" }.orEmpty()}.".takeIf { isAccepted },
+        outdated.line,
+        outdated.changes.joinToString(". ") { it.line }.ifEmpty { null }?.let { "$it." },
+    ).joinToString(" ")
+
+private val ListingOfferDto.isRecent: Boolean
+    get() = gigInstant(updatedAt)?.let { Duration.between(it, Instant.now()) < A_WEEK } == true
+
+/** Under the listing's own details. */
+@Composable
+internal fun ListingItemParts(
+    viewModel: ListingDetailViewModel,
+    routes: ListingItemRoutes,
+) {
+    val listing = viewModel.listingSnapshot() ?: return
+    val item = listing.item ?: return
+    val own = viewModel.isOwnedByMe()
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s5).padding(top = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
+    ) {
+        ItemFactsPart(item, own) { routes.onEditAt(listing.id, ListingComposeStep.ConditionDescription) }
+        if (!own) ItemAskPart(item)
+        ItemHandoffPart(item, own, listing.listingType == WANTED) { routes.onEditAt(listing.id, ListingComposeStep.Price) }
+    }
+}
+
+private const val WANTED = "wanted_request"

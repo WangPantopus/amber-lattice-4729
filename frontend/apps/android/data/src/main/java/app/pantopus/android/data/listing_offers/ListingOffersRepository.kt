@@ -40,8 +40,22 @@ class ListingOffersRepository
         suspend fun accept(
             listingId: String,
             offer: ListingOfferDto,
+        ): NetworkResult<ListingOfferResponseEnvelope> = accept(listingId, offer.id, offer.view?.termsKey)
+
+        suspend fun accept(
+            listingId: String,
+            offerId: String,
+            termsKey: String?,
         ): NetworkResult<ListingOfferResponseEnvelope> =
-            safeApiCall { api.acceptOffer(listingId, offer.id, AcceptListingOfferBody(offer.view?.termsKey)) }
+            safeApiCall { api.acceptOffer(listingId, offerId, AcceptListingOfferBody(termsKey)) }
+
+        /** Marks a sale done. [paidAnotherWay]: a card that is held is let go, and nobody is charged. */
+        suspend fun finishSale(
+            listingId: String,
+            offerId: String,
+            paidAnotherWay: Boolean = false,
+        ): NetworkResult<ListingOfferResponseEnvelope> =
+            safeApiCall { api.completeOffer(listingId, offerId, CompleteListingOfferBody(paidAnotherWay = true.takeIf { paidAnotherWay })) }
 
         /** The buyer has it: their held card is charged for exactly what [confirm] said. */
         suspend fun confirmReceived(

@@ -1,6 +1,7 @@
 package app.pantopus.android.di
 
 import app.pantopus.android.data.api.services.DealsApi
+import app.pantopus.android.data.api.services.ItemsApi
 import app.pantopus.android.data.api.services.TalksApi
 import dagger.Module
 import dagger.Provides
@@ -20,4 +21,8 @@ object DealsNetworkModule {
     /** Offers for discussion between two people. */
     @Provides @Singleton
     fun provideTalksApi(retrofit: Retrofit): TalksApi = retrofit.create(TalksApi::class.java)
+
+    /** An item's facts and hours, offers with a time, and what both read about them. */
+    @Provides @Singleton
+    fun provideItemsApi(retrofit: Retrofit): ItemsApi = retrofit.create(ItemsApi::class.java)
 }
