@@ -73,13 +73,18 @@ struct TodaySkyHero: View {
     @Environment(\.todayScreenSpace) private var screenSpace
 
     private var isLow: Bool {
-        guard growsWithWidth, !twoColumns, let height = screenSpace?.height, height > 0 else { return false }
-        return height < Self.lowScreen
+        growsWithWidth && Self.isLow(on: screenSpace, twoColumns: twoColumns)
     }
 
-    /// The house's things, where the taller card shows them.
+    /// The simpler Today's sky is low here: one column, on a screen as low as an iPhone SE's.
+    static func isLow(on space: TodayScreenSpace?, twoColumns: Bool) -> Bool {
+        guard !twoColumns, let height = space?.height, height > 0 else { return false }
+        return height < lowScreen
+    }
+
+    /// The house's things, where the taller card shows them: a low screen has no room for it above what needs the person.
     private var shownHouse: SkyHouseButtons? {
-        twoColumns ? nil : house
+        twoColumns || isLow ? nil : house
     }
 
     private var baseHeight: CGFloat {
@@ -154,7 +159,7 @@ struct TodaySkyHero: View {
                     hours: hours.count,
                     scrub: $scrub,
                     chipsWidth: chipsWidth,
-                    isLow: isLow && shownHouse == nil
+                    isLow: isLow
                 )
                 if picked == nil, let note, !note.bins.isEmpty, let onBins { binsButton(note, action: onBins) }
                 if picked == nil, let house = shownHouse, let spots { SkyHouseTargets(house: house, spots: spots) }
@@ -333,16 +338,21 @@ struct TodaySkyReading: View {
     /// On a low screen the words stand beside the number.
     var isLow = false
 
+    /// Kept free for the home on the right, but for a low card's first line.
+    private static let besideHome: CGFloat = 96
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Group {
                 if isLow {
-                    HStack(alignment: .center, spacing: Spacing.s2) {
+                    HStack(alignment: .top, spacing: Spacing.s3) {
                         temperature(size: 46)
+                        // A long note ("Golden hour 4:12 PM") runs on above the home's roof; the rest stays left of it.
                         VStack(alignment: .leading, spacing: 0) {
                             kicker
-                            condition
+                            condition.padding(.trailing, Self.besideHome)
                         }
+                        .padding(.top, 5)
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 0) {
@@ -360,6 +370,7 @@ struct TodaySkyReading: View {
                 // Onto a second row rather than truncated: the wind chip, a narrow phone.
                 FilterSheetFlowLayout(spacing: 6) { chipViews }
                     .frame(maxWidth: chipsWidth, alignment: .leading)
+                    .padding(.trailing, isLow ? Self.besideHome : 0)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(reading.spokenChips)
             }
@@ -369,7 +380,7 @@ struct TodaySkyReading: View {
         .foregroundStyle(SkyPalette.white.color)
         .padding(.leading, 18)
         .padding(.top, isLow ? 8 : 14)
-        .padding(.trailing, 110)
+        .padding(.trailing, isLow ? 110 - Self.besideHome : 110)
         .padding(.bottom, isLow ? 12 : 36)
     }
 

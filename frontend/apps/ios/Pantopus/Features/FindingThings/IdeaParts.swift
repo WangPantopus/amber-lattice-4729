@@ -215,7 +215,12 @@ struct IdeaButtons: View {
     var body: some View {
         let actions = IdeaActs.shown(idea.actions)
         VStack(spacing: Spacing.s1) {
-            NeedsYouActs(acts: main(actions.first))
+            if onAnother == nil, let first = actions.first {
+                // As the server says: "See where it is" is plain on a place we aren't sure of.
+                DecisionButton(act: IdeaActs.act(first)) { onRun(first) }
+            } else {
+                NeedsYouActs(acts: main(actions.first))
+            }
             ForEach(actions.dropFirst(), id: \.self) { action in
                 DecisionButton(act: IdeaActs.act(action, isQuiet: true)) { onRun(action) }
             }
