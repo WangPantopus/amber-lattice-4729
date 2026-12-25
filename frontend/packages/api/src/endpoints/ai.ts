@@ -593,6 +593,8 @@ export interface TakenCareRow {
   next_at: string | null;
   /** "on", "paused" (with everything else) or "off". */
   state: string;
+  /** Only on a plan's row: "dry", "likely" (rain or snow) or null. */
+  weather?: string | null;
   why: string | null;
   detail: { sentence: string; next: string | null; note: string | null };
   lately: { at: string; day: string; line: string; link: string | null }[];

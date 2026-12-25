@@ -472,7 +472,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const rewards = useRewardsRow(Boolean(user?.id));
   const activityCount = myOrders.active + rewards.ready;
   // "Taken care of" (founder, 2026-12-24): first in Activity, while `taken_care_of` is on for the person.
-  const takenCareOf = useTakenCareOf(Boolean(user?.id)).on;
+  const { on: takenCareOf, known: takenCareOfKnown } = useTakenCareOf(Boolean(user?.id));
   const takingCare = useTakingCare(takenCareOf && shellReadsReleased, 5 * 60_000).data;
   const takingCareCount = takingCare && !takingCare.paused ? takingCare.count : 0;
   const isPersonalContext = !isBusinessContext && !isHomeContext;
@@ -866,7 +866,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
       {/* Neither covers a Christmas card someone just came to (Wave 4.1, cardNoticeHold): they wait for the next visit. */}
       <GuidanceHost user={me ?? null} computer={!isMobile} blocked={namePromptOpen || feedComposerOpen || composerOpen || placePreviewOpen || mobileOpen || cardHold} />
       {/* Asked once of an account with no name (sign-up didn't ask before October 2026). */}
-      {user?.id && !namePromptOpen && !feedComposerOpen && !composerOpen && !placePreviewOpen && !cardHold && <BriefingNotice key={user.id} accountId={user.id} />}
+      {/* With the simpler Today on it waits for the second visit, so it is asked first whether it is. */}
+      {user?.id && takenCareOfKnown && !namePromptOpen && !feedComposerOpen && !composerOpen && !placePreviewOpen && !cardHold && <BriefingNotice key={user.id} accountId={user.id} gentle={takenCareOf} />}
       <NamePrompt
         user={user}
         onOpenChange={setNamePromptOpen}

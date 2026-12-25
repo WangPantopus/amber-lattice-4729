@@ -5,7 +5,7 @@
 // Today's own tab and a reload all do what they say; the place never is.
 
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import type { IdeaWant } from '@pantopus/types';
 import { FirstVisit, OneAnswer, type Choice } from '@/components/dayHelp/FirstVisit';
@@ -16,14 +16,19 @@ import { askAboutToday } from '@/components/hub/TodayAskBar';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import AgeLine from '@/components/takenCareOf/AgeLine';
 import { PageFrame, Row, RowList } from '@/components/takenCareOf/parts';
-import { webPathForAppLink } from '@/lib/appLinks';
-import { choiceIn, choiceInAddress, eatLabel, WORDS } from '@/lib/findingThings';
+import { ASSISTANT_PATH, webPathForAppLink } from '@/lib/appLinks';
+import { choiceIn, choiceInAddress, eatLabel, leadAskWith, WORDS } from '@/lib/findingThings';
 import { Looking, MessageCard, TroubleCard, TroubleLine, useAnother, useIdeaButtons, useKeyboardKept, useNameInSight, type IdeaButton, OrderInstead } from './parts';
+import { forgetAnswer } from './keptAnswers';
 import OrderAnswer from './OrderAnswer';
 import PlaceQuestion from './PlaceQuestion';
 import { useIdeas } from './useIdeas';
 
 const ANSWER = 'find-answer';
+/** Its answer, and the order looked at over it, while a page opened from them is on the screen. */
+const keptAs = (want: IdeaWant | null) => (want ? `today:${want}` : null);
+const ORDER_KEPT = 'today:order';
+const forgetKept = () => { for (const name of [...choicesNow().map(({ id }) => `today:${id}`), ORDER_KEPT]) forgetAnswer(name); };
 
 const choicesNow = (): (Choice & { id: IdeaWant })[] => [
   { id: 'eat', look: LOOKS.food, label: eatLabel(new Date()) },
@@ -44,6 +49,8 @@ export function useOpenChoice(base: string): { want: IdeaWant | null; choose: (w
   const [want, setWant] = useState<IdeaWant | null>(null);
   const choose = useCallback((next: IdeaWant) => {
     const open = choiceInAddress();
+    // Chosen now: a new question, not the way back to an old answer.
+    forgetKept();
     // One already open is replaced, so Close and Back always leave to Today itself.
     if (open) window.history.replaceState(window.history.state, '', `${base}?find=${next}`);
     else window.history.pushState({ pantopusFind: true }, '', `${base}?find=${next}`);
@@ -84,8 +91,17 @@ export function ChoiceRows({ opening, onChoose }: { opening: IdeaWant | null; on
 /** `children`: Today, with what is needed to draw the choices on it. */
 export default function FindSomething({ base, want, onLeave, children }: { base: string; want: IdeaWant | null; onLeave: () => void; children: (opening: IdeaWant | null) => ReactNode }) {
   const { isOnline } = useOnlineStatus();
-  const ideas = useIdeas({ onOff: onLeave });
-  const { ask, close, answer, question, trouble, over, busy, slow } = ideas;
+  const router = useRouter();
+  const ideas = useIdeas({ onOff: onLeave, keepAs: keptAs(want) });
+  const { ask, restore, close, question, trouble, over, busy, slow } = ideas;
+  // Nothing to choose from: Ask Pantopus itself, in place of a page with one button to it.
+  const atOnce = !!want && ideas.answer?.state === 'ask' && ideas.answer.at_once === true;
+  const answer = atOnce ? null : ideas.answer;
+  // An order looked at over "Lunch nearby", from the same place. Closing it leaves that answer as it was.
+  const [ordering, setOrdering] = useState(false);
+  const orders = useIdeas({ onOff: () => setOrdering(false), keepAs: ordering ? ORDER_KEPT : null });
+  const { ask: askOrder, close: forgetOrder, restore: restoreOrder } = orders;
+  const closeOrder = useCallback(() => { setOrdering(false); forgetOrder(); forgetAnswer(ORDER_KEPT); }, [forgetOrder]);
 
   // A choice opens (a tap, a reload, Forward) and closes (Back) with the address.
   const last = useRef<IdeaWant | null>(null);
@@ -94,8 +110,21 @@ export default function FindSomething({ base, want, onLeave, children }: { base:
   useEffect(() => {
     if (want === last.current) return;
     last.current = want;
-    if (want) ask(want); else close();
-  }, [want, ask, close]);
+    setOrdering(false);
+    forgetOrder();
+    if (!want) { close(); if (!choiceInAddress()) forgetKept(); return; }
+    // Back from the shop or a plan: what was there, and nothing is asked again.
+    if (!restore(`today:${want}`)) { ask(want); return; }
+    if (restoreOrder(ORDER_KEPT)) setOrdering(true);
+  }, [want, ask, close, restore, forgetOrder, restoreOrder]);
+  const asksFor = atOnce ? ideas.answer?.message ?? null : null;
+  useEffect(() => {
+    if (!atOnce) return;
+    leadAskWith(asksFor);
+    // In the place of `?find=done`, so Back leads to Today.
+    router.replace(ASSISTANT_PATH);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the answer says so
+  }, [atOnce]);
 
   // What is being typed lives as long as the question, whatever shape the window takes.
   const [typed, setTyped] = useState<string | null>(null);
@@ -119,13 +148,6 @@ export default function FindSomething({ base, want, onLeave, children }: { base:
   useKeyboardKept(box, question ? 'find-question' : ANSWER);
   useNameInSight(ANSWER, answer?.idea?.id ?? null);
 
-  // An order looked at over "Lunch nearby", from the same place. Closing it leaves that answer as it was.
-  const [ordering, setOrdering] = useState(false);
-  const closeOrder = useCallback(() => setOrdering(false), []);
-  const orders = useIdeas({ onOff: closeOrder });
-  const { ask: askOrder, close: forgetOrder } = orders;
-  useEffect(() => { if (!ordering) forgetOrder(); }, [ordering, forgetOrder]);
-  useEffect(() => { setOrdering(false); }, [want]);
   const onOrder = () => { setOrdering(true); askOrder('order', ideas.placeNow()); };
 
   const buttonsOf = useIdeaButtons({ onChange: onLeave, onAgain: ideas.again, onLocate: ideas.locate, onType: ideas.askWhere, busy });
@@ -160,7 +182,7 @@ export default function FindSomething({ base, want, onLeave, children }: { base:
   return (
     <div ref={box}>
       <WithDecision opened={opened} onClose={ordering && !question ? closeOrder : shown ? ideas.closeQuestion : onLeave}>
-        {shown ? answerPage() : children(want && busy && !question ? want : null)}
+        {shown ? answerPage() : children(want && (atOnce || (busy && !question)) ? want : null)}
       </WithDecision>
     </div>
   );

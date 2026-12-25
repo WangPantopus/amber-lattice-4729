@@ -421,6 +421,8 @@ export interface IdeaAnswer {
   /** With "which". */
   places: { id: string; label: string }[];
   actions: IdeaAction[];
+  /** With "ask": there is nothing to choose from, so Ask Pantopus opens at once, with `message` above its empty box. */
+  at_once?: boolean;
   /** With `want` "order": what it was asked for with. */
   asked?: OrderAsk | null;
 }
