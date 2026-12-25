@@ -149,7 +149,8 @@ public enum ChatSearchText {
         let letters = Array(text)
         var markdown = ""
         var done = 0
-        for mark in marks {
+        // Marks alone ("?") aren't bold: Markdown leaves its asterisks beside them.
+        for mark in marks where letters[mark].contains(where: { $0.isLetter || $0.isNumber }) {
             markdown += escapedMarkdown(String(letters[done..<mark.lowerBound]))
             markdown += "**\(escapedMarkdown(String(letters[mark])))**"
             done = mark.upperBound
