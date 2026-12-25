@@ -211,7 +211,7 @@ struct PlaceGlanceRow<Content: View>: View {
     @Binding var isOpen: Bool
     /// The guidance pointer "See more" rings this row's + (the first row).
     var guidanceAnchor: GuidanceCardID?
-    @ViewBuilder var content: Content
+    @ViewBuilder var content: () -> Content
 
     var body: some View {
         PlaceFoldRow(
@@ -225,7 +225,7 @@ struct PlaceGlanceRow<Content: View>: View {
                 .frame(width: 24)
                 .accessibilityHidden(true)
         } content: {
-            VStack(alignment: .leading, spacing: 0) { content }
+            VStack(alignment: .leading, spacing: 0) { content() }
                 .padding(.leading, 35)
         }
     }

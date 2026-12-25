@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.screens.calls.ChatCallButton
 import app.pantopus.android.ui.screens.inbox.conversation.ai.ChatAiAvatar
+import app.pantopus.android.ui.screens.inbox.group.GroupMark
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -62,6 +64,9 @@ internal fun ChatHeader(
     isDeletingAiChat: Boolean = false,
     // A plan room's people (Nearby Plans, board A4): the second line reads "7 people" instead.
     planPeople: Int? = null,
+    // A group chat people started: its second line ("12 people"), and its page, opened from the mark and the name.
+    groupLine: String? = null,
+    onOpenGroup: (() -> Unit)? = null,
 ) {
     val isAi = conversationMode == ChatConversationMode.AiAssistant || counterparty is ChatCounterparty.Ai
     val isFanThread = conversationMode == ChatConversationMode.FanThread
@@ -70,7 +75,8 @@ internal fun ChatHeader(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .height(if (isCreator) 64.dp else 56.dp)
+                // A group's second line is the only sign that its page opens: large text may not cut it off.
+                .then(if (groupLine != null) Modifier.heightIn(min = 56.dp) else Modifier.height(if (isCreator) 64.dp else 56.dp))
                 .background(PantopusColors.appSurface)
                 .padding(horizontal = 10.dp, vertical = 6.dp)
                 .testTag("chatConversationHeader"),
@@ -96,17 +102,28 @@ internal fun ChatHeader(
             modifier =
                 Modifier
                     .weight(1f)
-                    .then(onOpenProfile?.let { Modifier.clickable(onClickLabel = "View profile", onClick = it) } ?: Modifier),
+                    .then(
+                        when {
+                            onOpenProfile != null -> Modifier.clickable(onClickLabel = "View profile", onClick = onOpenProfile)
+                            onOpenGroup != null ->
+                                Modifier.clickable(onClickLabel = "Open the group's page", onClick = onOpenGroup).testTag("chatGroupOpen")
+                            else -> Modifier
+                        },
+                    ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            HeaderAvatar(
-                isAi = isAi,
-                isFanThread = isFanThread,
-                counterparty = counterparty,
-                tierRank = if (isCreator) creatorContext.fanTierRank else null,
-                momentsUserId = momentsUserId,
-            )
+            if (groupLine != null) {
+                GroupMark(size = 36.dp)
+            } else {
+                HeaderAvatar(
+                    isAi = isAi,
+                    isFanThread = isFanThread,
+                    counterparty = counterparty,
+                    tierRank = if (isCreator) creatorContext.fanTierRank else null,
+                    momentsUserId = momentsUserId,
+                )
+            }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -125,6 +142,7 @@ internal fun ChatHeader(
                 }
                 val presence =
                     when {
+                        groupLine != null -> false to groupLine
                         planPeople != null -> false to (if (planPeople == 1) "1 person" else "$planPeople people")
                         isFanThread -> presenceFor(counterparty, isFanThread = true)
                         // Drops the sub-line entirely when the membership
@@ -150,6 +168,14 @@ internal fun ChatHeader(
                             color = PantopusColors.appTextSecondary,
                             maxLines = 1,
                         )
+                        if (onOpenGroup != null) {
+                            PantopusIconImage(
+                                icon = PantopusIcon.ChevronRight,
+                                contentDescription = null,
+                                size = 12.dp,
+                                tint = PantopusColors.appTextSecondary,
+                            )
+                        }
                     }
                 }
             }

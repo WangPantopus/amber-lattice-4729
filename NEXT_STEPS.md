@@ -36,7 +36,7 @@ Checked on December 21 against GitHub, the code and the live servers. The sectio
 **Dates to keep:**
 
 - December 23, if you can: promote `dev` to `master` so cards without an account are live for December 24 and 25, when searches for online Christmas cards peak ("Cards without an account").
-- December 24, 7:17 AM Pacific: the address registry's monthly run, from `master`. With the promotion in before it, the business catalog gets its checked addresses without a run by hand ("Business catalog, second version").
+- The address registry's monthly run of December 24 failed, on `master` and for a reason `dev` had too; the repair is [#7081](https://github.com/WangPantopus/amber-lattice-4729/pull/7081). Once you have promoted it, run the registry by hand ("Business catalog, second version"). Its next run by itself is January 24, 7:17 AM Pacific.
 - December 26, 1:17 AM Pacific: the monthly business catalog build runs from `master` (same section).
 - December 26: thank-you cards open by themselves. Christmas cards stop sending when December 31 ends, and the year-round photo card opens January 1.
 - December 30: the last useful day to promote for New Year cards ("Cards for every occasion").
@@ -175,6 +175,8 @@ Checked on December 21 against GitHub, the code and the live servers. The sectio
 - [ ] Yours: a Twilio account with Verify and Lookup, and its keys on staging and production.
 - [ ] Yours: Apple's App Attest turned on for `com.pantopus.app` and Google's Play Integrity linked for the Play app, before the location check goes live.
 - [ ] Yours: switching each part on in production after you have tried it on staging. Homes can be verified without postcards, so no Lob key is needed (founder, December 24): while no printer is set up, the apps offer nothing by mail, and a document a person at Pantopus has checked gives the same full proof.
+
+**Made by the founder on December 24 (confirm a home without documents).** You asked for a way to know whether people tell the truth about their address, faster than documents and no less reliable. After the research you said "all yes to your 3 decision questions and yes let's build", behind a switch that goes on only when you say so, staging included. The three: Pantopus may ask who the owner of record is for one home when that person asks, and keeps only yes or no; for owners, a matching ID and record plus 7 days with no objection count as full proof; you open the Twilio account. Progress is in "Confirm a home without documents" at the end.
 
 **Made by the founder on November 21 (two journeys and the house on Today).** You asked how to make Pantopus "the easiest to use app ever for how sophisticated it is". The design went in three rounds on [the design page](https://claude.ai/artifact/BDi4Xkh7aweWqpn2TxdtXJ): three doors in place of the tabs, then two first-visit journeys, then the house on Today. You said "Yes, two journeys", accepted the six choices on the build board, said "yes, with the house", and later "Yes, open the plan" and "Yes, show Yours".
 
@@ -632,6 +634,16 @@ Decided November 1 (section 0). Four sessions built it in parallel on November 1
   - At 200% text on a phone, the web app's top bar runs about 35 px past the screen edge; the profile itself wraps.
   - At Android's font scale 2.0, the two-letter initials on Pulse cards overflow their circle in every feed.
 - [ ] Not checked: physical phones, production with real accounts, store builds, and screen readers speaking aloud (their reading order and labels were checked instead).
+
+## Saved (added December 24)
+
+You asked on December 24 that everything a person saves has a place to find it again, in the right category and newest first, and that it opens from Record on their own profile.
+
+- [x] One list on the web, iPhone and Android ([#6995](https://github.com/WangPantopus/amber-lattice-4729/pull/6995), [#7003](https://github.com/WangPantopus/amber-lattice-4729/pull/7003), [#7019](https://github.com/WangPantopus/amber-lattice-4729/pull/7019), [#7017](https://github.com/WangPantopus/amber-lattice-4729/pull/7017)): posts, plans, tasks, items, businesses, offers, places, the field guide and searches. It has a count for each kind, "Find in Saved", and Undo when something is taken off. Only the person sees it.
+- [x] Save was missing on a plan's page and is there now. Saving a task or an item says "Saved." with View. "Offer saved" in Earn, which kept nothing before, now keeps the offer.
+- [ ] **Yours to decide: saving one product or service of a business.** People can follow the business, but can't save a single thing it sells. That needs a new database table, so it needs your yes.
+- [ ] "Save this search" for items has no button. The server can keep such a search and send alerts, but it ignores distance, so alerts would come from the whole country. Distance comes first, then the button.
+- [ ] Not checked: physical phones, the hosted staging app, and a household coupon from a real mail campaign.
 
 ## Home Money Check (added November 9)
 
@@ -1437,8 +1449,8 @@ The county records on a home's page come from builds that run by themselves on s
 Better addresses and pins, businesses the catalog misses, and ways for people to correct a listing. Every step is built and on `dev`, with admin pages for reports, suggestions and corrections ([#6473](https://github.com/WangPantopus/amber-lattice-4729/pull/6473)). You gave the legal sign-off for pins from public permits (Step 5) and for reading businesses' own websites (Step 7b) on December 21, and both are in. What was built, what was checked and what is left is in [the handoff](docs/product/business-catalog-v2/06-handoff-and-status.md).
 
 - [ ] **Yours: promote,** at the latest before December 26, 1:17 AM Pacific, best before December 24, 7:17 AM. The monthly build runs from `master` on the 26th. AllThePlaces, which lists the chains' stores, changed its file format on December 19, and only the build on `dev` reads it ([#6633](https://github.com/WangPantopus/amber-lattice-4729/pull/6633)). Without the promotion the build finds half of the stores and refuses its own file, and the live one stays as it is. The repair for the SEC's list of about 46,000 advisers, which was skipped on December 8 and 9, has been on `dev` since December 22 ([#5924](https://github.com/WangPantopus/amber-lattice-4729/pull/5924)).
-- [ ] **Yours, only if you promote after December 24, 7:17 AM Pacific:** GitHub → Actions → **Address Registry** → Run workflow, branch `master`, as it stands (about 1 h 40 min). Checked addresses and permit pins come from it. Before that hour it runs by itself. Its settings are all there; nothing to add.
-- [ ] **Yours, after those two:** one catalog build by hand (three to four hours, free): Actions → **Business Catalog** → Run workflow, branch `master`, states empty, both boxes on. On the 24th, start it after about 9:30 AM, when the address registry's own run is done; started earlier it works too, only without checked addresses until the 26th. A session can check the settings first in 12 minutes (the same run with states `WA,OR` and both boxes off). The biggest source took in 2.3 million more US entries in December, which puts the total about 5% above the December 9 file, and 5% is the most the build publishes by itself. A rehearsal on December 22 was read for it: every state grew, and nothing is missing. The December 26 build then passes on its own. If you skip this and that build stops with "Total rows moved", nothing breaks: the map keeps the file it has.
+- [ ] **Yours, after the promotion:** GitHub → Actions → **Address Registry** → Run workflow, branch `master`, as it stands (about 1 h 40 min). Checked addresses and permit pins come from it. The run of December 24 failed because it asked for a release its source had deleted ([#7081](https://github.com/WangPantopus/amber-lattice-4729/pull/7081) repairs it), so on a `master` without that repair it fails again. Its settings are all there; nothing to add.
+- [ ] **Yours, after those two:** one catalog build by hand (three to four hours, free): Actions → **Business Catalog** → Run workflow, branch `master`, states empty, both boxes on. Start it when the address registry's run is done; started earlier it works too, only without checked addresses until the next build. A session can check the settings first in 12 minutes (the same run with states `WA,OR` and both boxes off). The biggest source took in 2.3 million more US entries in December, which puts the total about 5% above the December 9 file, and 5% is the most the build publishes by itself. A rehearsal on December 22 was read for it: every state grew, and nothing is missing. The December 26 build then passes on its own. If you skip this and that build stops with "Total rows moved", nothing breaks: the map keeps the file it has.
 - [ ] **Yours, after the promotion:** Actions → **Places Index** → Run workflow, branch `master`, "Publish" on, once (about an hour, free). Its December run was cut off on a slow day, so the map still shows November's OpenStreetMap places. The servers then read them from S3.
 - [ ] **Yours, to decide: shops hidden by a guess.** About 24,500 listings in the two states show no street or pin because some official record at the same address looks run from home. Many are ordinary shops, but showing them would also show some people's homes, so nothing changes without your clear yes (same section).
 - [ ] **Yours, when you want Foursquare's own data:** the Foursquare token (its line is under "Fast business onboarding"). Its file holds many more old entries like those above, and by that decision they will show too. The API server's 80 GB of disk are enough for one change at a time then too; 100 GB ($1.60 more a month) would leave room for a second build within a day. The first build with it grows the total by more than the build allows by itself: read its report, then run it by hand with "accept changes" on.
@@ -1455,6 +1467,16 @@ You asked for every business Pantopus knows to be found from every search. It is
 - A listing's link opens the iPhone app only with the next app version after a promotion. Until then it opens the website.
 - Not seen here: an iPad with the list beside the map. The big screens' build changes that very part and looks at it.
 - Left as they are: a shop only OpenStreetMap knows isn't found more than about 10 miles from the middle of a county-wide view, until the map is closer. A business on Pantopus and its old listing can both stand on the map. On the iPhone, "Not you?" on the sign-in page forgets a link that was waiting to open, and Back from a listing opened in Pulse leads to Place.
+
+## Business data check (added December 24)
+
+You asked whether we hold every US business and what is broken on the server side. We hold about 73% of the businesses the Census counts, when no state counts above 100%; the build's own headline of 84% is too high. Most of what was found wrong is repaired in `dev`: [#7081](https://github.com/WangPantopus/amber-lattice-4729/pull/7081), [#7084](https://github.com/WangPantopus/amber-lattice-4729/pull/7084), [#7089](https://github.com/WangPantopus/amber-lattice-4729/pull/7089), [#7090](https://github.com/WangPantopus/amber-lattice-4729/pull/7090), [#7091](https://github.com/WangPantopus/amber-lattice-4729/pull/7091) and [#7092](https://github.com/WangPantopus/amber-lattice-4729/pull/7092).
+
+- [ ] **Yours: the legal check of New York's and Florida's company lists.** They are the two largest missing ones, about 7 million records together, and the code for both is written. Oregon's list (about 571,000) and Washington's childcare list wait for the same check.
+- [ ] **Yours, to decide: Puerto Rico, Guam and the other territories.** The listings leave them out. Puerto Rico alone has about 112,000 places in the source we already read.
+- [ ] **Before Square or Shopify is switched on:** something sold on Pantopus isn't taken off the register's own count, so the next sync can put it back on sale. The repair needs a Square and a Shopify test account, which are yours to make.
+- **Not built, for you to choose:** SKU and barcode, a count per size or color, a count per location, tax per item or per location. Most need a new table.
+- **Left as they are:** "Open now" finds only listings whose hours we have (about 3%). A search for a plumber or another trade that works from home finds it only when the middle of its ZIP is in view. Item search knows a business's main location only. A register connected again doubles two items that have the same name.
 
 ## Search, checked everywhere (added December 24)
 
@@ -1502,4 +1524,29 @@ Two connected people call each other from their chat, on the web, iPhone and And
 - [ ] **Yours, App Store Connect,** with that build: in the review notes, say that voice calls need two connected accounts and give the reviewer two. The app now asks for the background modes Voice over IP and Audio, both for calls. The push key you have covers call pushes; Apple needs nothing new for it.
 - Nothing changes in either store's privacy answers: live sound that is passed on and never kept isn't "collected", and the line a call leaves is a message. The website's privacy page has a new line about calls; it goes live with your promotion.
 - The microphone question on iPhone now also names voice calls.
+
+## Confirm a home without documents (added December 24)
+
+One switch, `home_verify_v2`, off everywhere until you say so. With it off, every screen and answer is what it was. The rules, the words and the server's answers are in [the build contract](docs/product/home-verify-v2/README.md).
+
+- What it adds, once on: a phone check that reads either spelling of Twilio's answer; an ID and selfie for people who live at a home; a second reading at home that has to be on another night; owners confirmed by an ID that matches the county's owner of record, with 7 days in which the people at the home can object; and a question after a recorded sale.
+- Stricter than what you were first told: an owner's name alone isn't enough, because two people can share one. The ID also has to show that home, or a middle name has to agree. A landlord or a recent buyer whose ID shows another address usually needs a document.
+- Not full proof yet: two automatic checks for people who aren't owners. You agreed to wait for the test with real people.
+- **Where it stands (December 24):** the server, the web and Android are in `dev`, switched off ([#7097](https://github.com/WangPantopus/amber-lattice-4729/pull/7097), [#7109](https://github.com/WangPantopus/amber-lattice-4729/pull/7109), [#7123](https://github.com/WangPantopus/amber-lattice-4729/pull/7123), [#7128](https://github.com/WangPantopus/amber-lattice-4729/pull/7128)). A fresh review of the server found 12 faults before it merged, all fixed.
+- [ ] iPhone, iPad and Duo: the code is in [#7100](https://github.com/WangPantopus/amber-lattice-4729/pull/7100) and not used in the app yet. It waits for your yes in the simulator panel.
+- Left for later: on phones, someone who allowed location "Only this time" isn't asked again, so the night reading is skipped and their mark comes off after 14 days (they are told then). A line on Place would say it sooner.
+
+Yours, before the switch goes on. Nothing in the build waits for them:
+
+- [ ] **Twilio:** the account, a Verify service, and its keys on staging and production (the same step as under November 17 above).
+- [ ] **`FAST_CHECK_PHONE_HASH_KEY` last,** right after `home_verify_v2` goes on, and not before. November's phone check is switched on in production and only lacks its keys: with the Twilio keys and this one set it would start by itself, and it tells people the wrong thing ("the phone company's records") and may turn everyone away (it reads one of Twilio's two spellings). Checking a phone for a business claim or for paying at pickup doesn't need this key; those use `PHONE_HASH_KEY`.
+- [ ] **RentCast or Realie:** an account, their written yes to checking a person's own claim, then `HOME_TITLE_PROVIDER` and the key on the servers. Until then every owner goes to a person with a document, as today.
+- [ ] **Stripe Identity:** the live key and webhook on production, if they aren't there yet.
+- [ ] **Apple's App Attest and Google's Play Integrity,** for the check at home only (the same step as under November 17).
+- [ ] **A lawyer's look** at the consent lines, the word "Verified", and Washington's rule on lists of names.
+- [ ] **New store builds first.** The notice that lets someone at the home object opens a page only the new apps have, so switch on after they are out.
+- [ ] **The test:** about 50 people whose homes we know each try their own address and one wrong one, about $16. `node backend/scripts/eval/fast-check-rates.js` prints passes and misses by kind.
+- [ ] Then say "switch it on", for staging first.
+
+Not checked: real Twilio, Stripe, RentCast or Realie answers, real IDs and phones, and production.
 

@@ -119,7 +119,7 @@ struct BusinessOrdersLoading: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     /// Scheduled too, as the server answers today; without it there is a column less.
-    private static let statuses: [BusinessOrdersTab] = BusinessOrdersTab.allCases.filter { $0 != .completed }
+    private static let statuses: [BusinessOrdersTab] = BusinessOrdersTab.allCases.filter { !$0.isApart }
 
     var body: some View {
         let allowsBoard = WideLayout.isBigScreen && !typeSize.isAccessibilitySize
@@ -175,6 +175,8 @@ extension BusinessOrdersTab {
             EmptyBlock(icon: .checkCircle, title: "Nothing to hand over", message: "Orders you mark ready wait here for their customer.")
         case .completed:
             EmptyBlock(icon: .history, title: "No finished orders yet", message: "Picked up, declined and cancelled orders are kept here.")
+        case .refundAsks:
+            EmptyBlock(icon: .receiptText, title: "No refunds asked for", message: "When a customer asks for one, their order waits here.")
         }
     }
 }

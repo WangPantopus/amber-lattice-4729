@@ -745,9 +745,24 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
     public let commerceSettings: CommerceSettingsDTO?
     /// Orders waiting to be accepted, for a member with `orders.manage`; nil for anyone else.
     public let pendingOrders: Int?
+    /// Refunds customers asked for and nobody answered yet (`order_help`); nil while there are none.
+    public let refundAsks: RefundAsks?
+
+    public struct RefundAsks: Decodable, Sendable, Hashable {
+        /// "1 refund asked for".
+        public let line: String
+        /// Where only one waits; for several the line opens them all.
+        public let orderId: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case line
+            case orderId = "order_id"
+        }
+    }
 
     private enum CodingKeys: String, CodingKey {
         case profile, onboarding, access, features
+        case refundAsks = "refund_asks"
         case commerceSettings = "commerce_settings"
         case pendingOrders = "pending_orders_count"
     }
@@ -760,6 +775,7 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
         features = container.lenient(BusinessDashboardFeaturesDTO.self, forKey: .features)
         commerceSettings = container.lenient(CommerceSettingsDTO.self, forKey: .commerceSettings)
         pendingOrders = container.lenientCount(forKey: .pendingOrders)
+        refundAsks = container.lenient(RefundAsks.self, forKey: .refundAsks)
     }
 }
 

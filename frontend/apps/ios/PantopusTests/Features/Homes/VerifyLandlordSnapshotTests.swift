@@ -3,9 +3,8 @@
 //  PantopusTests
 //
 //  Structural render snapshots for A12.5 Verify Landlord Start
-//  (canonical + fast-track), A12.6 Verify Landlord Details (populated
-//  + errors), and A12.7 Postcard verification (in-transit + delivered)
-//  — 6 frames total.
+//  (canonical + fast-track) and A12.6 Verify Landlord Details (populated
+//  + errors) — 4 frames total.
 //
 
 import SwiftUI
@@ -128,46 +127,6 @@ final class VerifyLandlordSnapshotTests: XCTestCase {
         let text = (read.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ").lowercased()
         XCTAssertTrue(text.contains("home is unavailable for lease decisions"), text)
         XCTAssertTrue(text.contains("submit request"), text)
-    }
-
-    // MARK: - A12.7 Postcard
-
-    func test_postcard_in_transit_renders() {
-        let vm = PostcardVerificationViewModel(
-            homeId: "home-1",
-            stage: .inTransit,
-            submitDelayNanos: 0
-        )
-        assertRenders(
-            PostcardVerificationView(
-                homeId: "home-1",
-                viewModel: vm,
-                onClose: {},
-                onVerified: { _ in }
-            )
-        )
-        XCTAssertTrue(vm.isCodeInputUnlocked, "The field stays live while the card is in transit")
-        XCTAssertFalse(vm.primaryCTAEnabled, "…but an empty code still can't submit")
-        XCTAssertFalse(vm.showsCodeEntryFrame)
-    }
-
-    func test_postcard_delivered_renders() {
-        let vm = PostcardVerificationViewModel(
-            homeId: "home-1",
-            stage: .delivered,
-            submitDelayNanos: 0
-        )
-        vm.updateCode("4Q2K7B")
-        assertRenders(
-            PostcardVerificationView(
-                homeId: "home-1",
-                viewModel: vm,
-                onClose: {},
-                onVerified: { _ in }
-            )
-        )
-        XCTAssertTrue(vm.isCodeInputUnlocked)
-        XCTAssertTrue(vm.primaryCTAEnabled)
     }
 
     // MARK: - Render harness

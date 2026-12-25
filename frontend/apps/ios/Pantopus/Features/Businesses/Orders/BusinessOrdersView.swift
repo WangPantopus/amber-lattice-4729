@@ -11,24 +11,8 @@ import SwiftUI
 
 @MainActor
 struct BusinessOrdersView: View {
-    private enum Sheet: Identifiable {
-        case decline(BusinessOrderDTO)
-        case refund(BusinessOrderDTO)
-        case stock
-        case settings
-
-        var id: String {
-            switch self {
-            case let .decline(order): "decline-\(order.id)"
-            case let .refund(order): "refund-\(order.id)"
-            case .stock: "stock"
-            case .settings: "settings"
-            }
-        }
-    }
-
     @State private var viewModel: BusinessOrdersViewModel
-    @State private var sheet: Sheet?
+    @State private var sheet: BusinessOrdersSheet?
     @State private var asksPause = false
     @State private var missed: BusinessOrderDTO?
     /// The room the tickets have, and the Duo's fold down through it: for the board on a big screen.
@@ -77,6 +61,7 @@ struct BusinessOrdersView: View {
                 viewModel.tab = .placed
             }
         }
+        .onChange(of: BusinessRefundAsksWanted.shared.businessId) { _, _ in viewModel.showWantedAsks() }
         .sensoryFeedback(.warning, trigger: viewModel.arrivals)
         .sheet(item: $sheet) { sheetBody($0) }
         .modifier(missedQuestion(.screen))
@@ -110,12 +95,14 @@ struct BusinessOrdersView: View {
     }
 
     @ViewBuilder
-    private func sheetBody(_ sheet: Sheet) -> some View {
+    private func sheetBody(_ sheet: BusinessOrdersSheet) -> some View {
         switch sheet {
         case let .decline(order):
             BusinessOrderDeclineSheet(order: order, viewModel: viewModel)
         case let .refund(order):
-            BusinessOrderRefundSheet(order: order, viewModel: viewModel)
+            BusinessOrderRefundSheet(opened: order, viewModel: viewModel)
+        case let .declineRefund(order):
+            BusinessRefundDeclineSheet(order: order, viewModel: viewModel)
         case .stock:
             StorefrontStockSheet(businessId: viewModel.businessId)
         case .settings:
@@ -169,8 +156,8 @@ struct BusinessOrdersView: View {
                         banners
                             .frame(maxWidth: min(560, hinge?.minX ?? 560), alignment: .leading)
                         boardBar
-                        if viewModel.tab == .completed {
-                            tickets(.completed)
+                        if viewModel.tab.isApart {
+                            tickets(viewModel.tab)
                         } else {
                             BusinessOrdersBoard(
                                 groups: BusinessOrdersBoardLayout.groups(liveTabs, columns: boardColumns),
@@ -209,12 +196,12 @@ struct BusinessOrdersView: View {
 
     /// The statuses an order moves through before it is finished.
     private var liveTabs: [BusinessOrdersTab] {
-        viewModel.tabs.filter { $0 != .completed }
+        viewModel.tabs.filter { !$0.isApart }
     }
 
     /// Before the first order can come, with none to finish: the board would be a notice over empty columns.
     private var isNotOpenYet: Bool {
-        viewModel.settings?.orderingEnabled == false && viewModel.unlock == nil && viewModel.tab != .completed
+        viewModel.settings?.orderingEnabled == false && viewModel.unlock == nil && !viewModel.tab.isApart
             && liveTabs.allSatisfy { viewModel.orders($0).isEmpty }
     }
 
@@ -369,6 +356,7 @@ private extension BusinessOrdersView {
         case .inProgress: "In progress"
         case .ready: "Ready"
         case .completed: "Completed"
+        case .refundAsks: "Refunds asked for"
         }
     }
 
@@ -392,23 +380,25 @@ private extension BusinessOrdersView {
         }
     }
 
-    /// On the board: what's going on now, or the finished orders.
+    /// On the board: what's going on now, the finished orders, or the refunds asked for.
     var boardTabs: some View {
         HStack(spacing: Spacing.s2) {
             BusinessOrdersChip(
                 title: "Now",
                 number: liveTabs.reduce(0) { $0 + orders($1).count },
-                isOn: viewModel.tab != .completed,
+                isOn: !viewModel.tab.isApart,
                 identifier: "businessOrders.board.now"
             ) {
-                if viewModel.tab == .completed, let first = liveTabs.first { viewModel.tab = first }
+                if viewModel.tab.isApart, let first = liveTabs.first { viewModel.tab = first }
             }
-            BusinessOrdersChip(
-                title: Self.title(.completed),
-                number: 0,
-                isOn: viewModel.tab == .completed,
-                identifier: "businessOrders.tab.completed"
-            ) { viewModel.tab = .completed }
+            ForEach(viewModel.tabs.filter(\.isApart), id: \.self) { tab in
+                BusinessOrdersChip(
+                    title: Self.title(tab),
+                    number: viewModel.count(tab) ?? 0,
+                    isOn: viewModel.tab == tab,
+                    identifier: "businessOrders.tab.\(tab.rawValue)"
+                ) { viewModel.tab = tab }
+            }
         }
     }
 
@@ -442,10 +432,16 @@ private extension BusinessOrdersView {
             } else {
                 ForEach(0..<3, id: \.self) { _ in Shimmer(height: 110, cornerRadius: Radii.lg) }
             }
+        } else if tab == .refundAsks, viewModel.refundAsks == nil {
+            if viewModel.refundAsksFailed {
+                GhostButton(title: "Couldn't load them. Try again") { await viewModel.loadRefundAsks() }
+            } else {
+                Shimmer(height: 160, cornerRadius: Radii.lg)
+            }
         } else if orders.isEmpty {
             tab.emptyBlock
                 .accessibilityIdentifier("businessOrders.empty")
-        } else if tab == .completed, showsBoard {
+        } else if tab.isApart, showsBoard {
             FoldClearGrid(phone: 1, minimum: BusinessOrdersBoardLayout.minimumOfTwo, spacing: Spacing.s3) {
                 ticketRows(orders, tab: tab)
             }
@@ -483,6 +479,7 @@ private extension BusinessOrdersView {
             onMove: { status in Task { await viewModel.move(order, to: status) } },
             onMissed: { missed = order },
             onRefund: { sheet = .refund(order) },
+            onDeclineRefund: { sheet = .declineRefund(order) },
             missedQuestion: missedQuestion
         )
     }

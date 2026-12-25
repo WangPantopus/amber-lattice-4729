@@ -158,6 +158,8 @@ data class WaitingRoomContent(
     val secondaryCta: StatusCta,
     /** Why the claim isn't approved yet and what to do; empty when the server didn't say. */
     val approvalSteps: List<WaitingRoomApprovalStep> = emptyList(),
+    /** The owner's check by ID and the county record (VERIFY2): in place of the checklist, the timeline and the pill. */
+    val owner: WaitingRoomOwnerFrame? = null,
 ) {
     companion object {
         const val ROOM_TITLE = "Waiting for approval"

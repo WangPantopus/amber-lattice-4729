@@ -5,6 +5,7 @@ import app.pantopus.android.data.api.services.BusinessInboxApi
 import app.pantopus.android.data.api.services.CallsApi
 import app.pantopus.android.data.api.services.ChatApi
 import app.pantopus.android.data.api.services.ChatItemApi
+import app.pantopus.android.data.api.services.GroupChatApi
 import app.pantopus.android.data.api.services.LinkPreviewApi
 import app.pantopus.android.data.api.services.NeighborMessagesApi
 import app.pantopus.android.data.api.services.PersonaDmApi
@@ -21,6 +22,10 @@ import javax.inject.Singleton
 object ChatNetworkModule {
     @Provides @Singleton
     fun provideChatApi(retrofit: Retrofit): ChatApi = retrofit.create(ChatApi::class.java)
+
+    /** Group chats people start themselves. */
+    @Provides @Singleton
+    fun provideGroupChatApi(retrofit: Retrofit): GroupChatApi = retrofit.create(GroupChatApi::class.java)
 
     @Provides @Singleton
     fun provideChatItemApi(retrofit: Retrofit): ChatItemApi = retrofit.create(ChatItemApi::class.java)

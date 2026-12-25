@@ -62,7 +62,9 @@ private val AI_CARDS =
 private fun aiCards(
     askBar: Boolean,
     ideas: Boolean,
-): List<String> = AI_CARDS + AIComposerDraft.cardNames() + listOf(ASK_BAR_CARD).filter { askBar } + listOf(IDEA_CARD).filter { ideas }
+): List<String> =
+    AI_CARDS + AIComposerDraft.cardNames() + listOf(ASK_BAR_CARD).filter { askBar } +
+        listOf(IDEA_CARD, ORDER_CARD).filter { ideas }
 
 /**
  * Added to `cards` while `taken_care_of` is on: Today has the one Ask bar and the Taken care of page, so the assistant
@@ -75,6 +77,9 @@ private const val ASK_BAR_CARD = "ask_bar"
  * (docs/product/autopilot-v2/11-finding-things-contract.md, section 8).
  */
 private const val IDEA_CARD = "idea"
+
+/** One order to look at, drawn and asked for as an idea is (contract 14, section 4.1). */
+private const val ORDER_CARD = "order"
 
 /** An idea card's answer, as `POST /api/ideas` gives it; null when it can't be read. */
 private fun ideaOf(draft: JSONObject): IdeaAnswerDto? = runCatching { IDEA_ANSWER.fromJson(draft.toString()) }.getOrNull()
@@ -412,7 +417,7 @@ class AIChatRepository
             val valid = json.optBoolean("valid", true)
             val draft = json.optJSONObject("draft") ?: JSONObject()
             if (type == "action") return actionCard(type, valid, draft)
-            if (type == IDEA_CARD) return ideaCard(type, draft)
+            if (type == IDEA_CARD || type == ORDER_CARD) return ideaCard(type, draft)
             // A Moment, a letter or a Christmas card: the app's own composer opens it (AI everywhere contract, section 4).
             if (type in COMPOSER_TYPES) return AIComposerDraft.of(type, draft)?.let { composerCard(type, valid, it) }
             val story = draft.text("story")

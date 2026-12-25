@@ -97,6 +97,8 @@ data class DecisionUi(
     val outlined: DecisionButton? = null,
     /** One quiet second choice; two for a business, which can offer another time or say it can't. */
     val quiet: List<DecisionButton> = emptyList(),
+    /** Under one another whatever they say just now: a label that changes while it works moves nothing. */
+    val stacksQuiet: Boolean = false,
     /** What happens if the person does nothing. */
     val ifNothing: String? = null,
     /** A business decides in violet. */
@@ -180,14 +182,31 @@ private fun DecisionBottomSheet(
     }
 }
 
+/** [ui] in a card of its own, among other things: in a conversation. */
+@Composable
+fun DecisionCard(
+    ui: DecisionUi,
+    onButton: (DecisionButton) -> Unit,
+    modifier: Modifier = Modifier,
+    /** What they choose first, over the button: a time, and until when. */
+    extra: (@Composable () -> Unit)? = null,
+) = CompositionLocalProvider(LocalHostedInTab provides (ui.business || LocalHostedInTab.current)) {
+    CareCard(modifier.testTag("decision.card")) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            DecisionContent(ui, onButton, picture = null, extra = extra)
+        }
+    }
+}
+
 @Composable
 private fun ColumnScope.DecisionContent(
     ui: DecisionUi,
     onButton: (DecisionButton) -> Unit,
     picture: (@Composable () -> Unit)?,
+    extra: (@Composable () -> Unit)? = null,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.semantics(mergeDescendants = true) {}) {
-        CareTile(ui.icon, ui.tone, size = 52.dp)
+        if (!largestText) CareTile(ui.icon, ui.tone, size = 52.dp)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             DecisionTitle(ui)
             ui.subtitle?.let { Text(it, fontSize = 16.sp, lineHeight = 21.sp, color = PantopusColors.appTextSecondary) }
@@ -197,6 +216,7 @@ private fun ColumnScope.DecisionContent(
     ui.message?.let { SentWords(it) }
     DecisionQuestion(ui, onButton)
     DecisionFacts(ui)
+    extra?.invoke()
     DecisionNotes(ui)
     Column(
         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
@@ -428,7 +448,8 @@ private fun DecisionButtons(
             enabled = button.enabled,
         )
     }
-    if (ui.quiet.size > 1 && !largestText) {
+    val besides = !ui.stacksQuiet && ui.quiet.none { it.label.length > HALF_WIDTH_LABEL }
+    if (ui.quiet.size > 1 && !largestText && besides) {
         Row(modifier = Modifier.fillMaxWidth()) {
             ui.quiet.forEach { button -> QuietChoice(button, onButton, Modifier.weight(1f)) }
         }
@@ -436,6 +457,9 @@ private fun DecisionButtons(
         ui.quiet.forEach { button -> QuietChoice(button, onButton, Modifier.fillMaxWidth()) }
     }
 }
+
+/** Longer than this, a label breaks in half a phone's width. */
+private const val HALF_WIDTH_LABEL = 20
 
 /** The second choice: words alone, never as loud as the first. */
 @Composable

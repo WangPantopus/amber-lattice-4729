@@ -2,18 +2,11 @@
 
 package app.pantopus.android.ui.screens.orders
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,17 +15,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,13 +29,13 @@ import app.pantopus.android.data.api.models.orders.OrderHelpDto
 import app.pantopus.android.data.api.models.orders.OrderHelpReasonDto
 import app.pantopus.android.ui.components.CareTile
 import app.pantopus.android.ui.components.CareTone
-import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.largestText
 import app.pantopus.android.ui.screens.autopilot.DecisionButton
 import app.pantopus.android.ui.screens.autopilot.DecisionFact
 import app.pantopus.android.ui.screens.autopilot.DecisionSheet
 import app.pantopus.android.ui.screens.autopilot.DecisionUi
 import app.pantopus.android.ui.screens.autopilot.FactRow
+import app.pantopus.android.ui.screens.autopilot.MessageField
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.Spacing
@@ -290,50 +278,20 @@ private fun WordsSheet(
         },
         onClose = viewModel::close,
         // "Something else": what the shop reads is what is typed here.
-        picture = if (reason.words == null) ({ OwnWords(ui.own, viewModel::type, enabled = ui.busy == null) }) else null,
+        picture = if (reason.words == null) ({ OwnWords(ui, viewModel::type) }) else null,
         takesKeyboard = reason.words == null,
     )
 }
 
 @Composable
 private fun OwnWords(
-    value: String,
+    ui: OrderHelpUi,
     onChange: (String) -> Unit,
-    enabled: Boolean,
-) {
-    val shape = RoundedCornerShape(16.dp)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            "What was wrong?",
-            fontSize = 15.sp,
-            lineHeight = 20.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = PantopusColors.appTextSecondary,
-        )
-        BasicTextField(
-            value = value,
-            onValueChange = onChange,
-            enabled = enabled,
-            textStyle = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, color = PantopusColors.appText),
-            cursorBrush = SolidColor(PantopusColors.primary600),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            minLines = 3,
-            maxLines = 8,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .keepsKeyboard()
-                    .clip(shape)
-                    .background(PantopusColors.appSurface)
-                    .border(1.dp, PantopusColors.appBorderStrong, shape)
-                    .padding(16.dp)
-                    .semantics { contentDescription = "What was wrong?" }
-                    .testTag("orderHelp.own"),
-        )
-        Text(
-            "${value.length}/${OrderHelpViewModel.MOST_WORDS}",
-            fontSize = 12.5.sp,
-            color = PantopusColors.appTextSecondary,
-        )
-    }
-}
+) = MessageField(
+    "What was wrong?",
+    ui.own,
+    onChange,
+    enabled = ui.busy == null,
+    most = OrderHelpViewModel.MOST_WORDS,
+    tag = "orderHelp.own",
+)

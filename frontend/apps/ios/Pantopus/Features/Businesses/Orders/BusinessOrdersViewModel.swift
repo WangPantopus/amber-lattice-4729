@@ -34,6 +34,10 @@ final class BusinessOrdersViewModel {
     private(set) var finished: [BusinessOrderDTO] = []
     private(set) var finishedLoaded = false
     private(set) var finishedFailed = false
+    /// The orders whose request for a refund waits, the first to end first; nil until they are asked for.
+    var refundAsks: [BusinessOrderDTO]?
+    var refundAsksFailed = false
+    private var refundAsksCount = 0
     private(set) var settings: CommerceSettingsDTO? {
         didSet {
             // The side menu says "Open for orders" beside the very button that pauses them.
@@ -45,7 +49,10 @@ final class BusinessOrdersViewModel {
     /// The server takes orders for later: they have a tab of their own.
     private(set) var takesSchedule = false
     var tab: BusinessOrdersTab = .placed {
-        didSet { if tab == .completed, !finishedLoaded { Task { await loadFinished() } } }
+        didSet {
+            if tab == .completed, !finishedLoaded { Task { await loadFinished() } }
+            if tab == .refundAsks, oldValue != tab { Task { await loadRefundAsks() } }
+        }
     }
 
     /// The order a notice opened the queue at.
@@ -61,7 +68,7 @@ final class BusinessOrdersViewModel {
     private(set) var arrivals = 0
 
     private var finishedCursor: String?
-    private let api: APIClient
+    let api: APIClient
     /// Pages of open orders one read asks for, a hundred each.
     private static let mostPages = 10
 
@@ -74,7 +81,13 @@ final class BusinessOrdersViewModel {
     // MARK: - The tabs
 
     var tabs: [BusinessOrdersTab] {
-        BusinessOrdersTab.allCases.filter { $0 != .scheduled || takesSchedule }
+        BusinessOrdersTab.allCases.filter {
+            switch $0 {
+            case .scheduled: takesSchedule
+            case .refundAsks: refundAsksCount > 0 || tab == .refundAsks
+            default: true
+            }
+        }
     }
 
     /// A new order for later is under New, where it waits for an answer, and under Scheduled, with the day's others.
@@ -86,6 +99,7 @@ final class BusinessOrdersViewModel {
         case .inProgress: open.filter { ($0.status == .accepted || $0.status == .preparing) && !isApart($0) }
         case .ready: open.filter { $0.status == .ready }
         case .completed: finished
+        case .refundAsks: refundAsks ?? []
         }
     }
 
@@ -95,7 +109,11 @@ final class BusinessOrdersViewModel {
     }
 
     func count(_ tab: BusinessOrdersTab) -> Int? {
-        tab == .completed ? nil : orders(tab).count
+        switch tab {
+        case .completed: nil
+        case .refundAsks: refundAsksCount
+        default: orders(tab).count
+        }
     }
 
     var pausedUntil: Date? {
@@ -113,6 +131,7 @@ final class BusinessOrdersViewModel {
         await load()
         let waiting = orders(.placed).count
         await showFocused()
+        showWantedAsks()
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await self.listen("business:order:new", isNew: true) }
             group.addTask { await self.listen("business:order:updated", isNew: false) }
@@ -151,8 +170,10 @@ final class BusinessOrdersViewModel {
             if state == .loaded, found.contains(where: { $0.status == .placed && !known.contains($0.id) }) { arrivals += 1 }
             open = found
             takesSchedule = answer.counts?.scheduled != nil
+            refundAsksCount = answer.counts?.refundAsks ?? 0
             if let settings = answer.settings { self.settings = settings }
             state = .loaded
+            if tab == .refundAsks { await loadRefundAsks() }
         } catch let failure as StorefrontFailure {
             guard !Task.isCancelled, state != .loaded else { return }
             state = .failed(message: Self.words(for: failure, or: "Couldn't load your orders."))
@@ -218,7 +239,7 @@ final class BusinessOrdersViewModel {
         await showFocused()
     }
 
-    private func read(_ orderId: String) async -> BusinessOrderDTO? {
+    func read(_ orderId: String) async -> BusinessOrderDTO? {
         let answer: BusinessOrderResponse? = try? await StorefrontAPI.send(
             StorefrontEndpoints.businessOrder(businessId: businessId, orderId: orderId), api: api
         )
@@ -270,7 +291,22 @@ final class BusinessOrdersViewModel {
         }
     }
 
-    private func put(_ order: BusinessOrderDTO) {
+    /// One change of an order at a time; false while another is on its way.
+    func begins(_ orderId: String) -> Bool {
+        busy.insert(orderId).inserted
+    }
+
+    func ends(_ orderId: String) {
+        busy.remove(orderId)
+    }
+
+    /// The order as it stands now, for a sheet that was opened about it.
+    func shown(_ order: BusinessOrderDTO) -> BusinessOrderDTO {
+        open.first { $0.id == order.id } ?? finished.first { $0.id == order.id } ?? order
+    }
+
+    func put(_ order: BusinessOrderDTO) {
+        if let at = refundAsks?.firstIndex(where: { $0.id == order.id }) { refundAsks?[at] = order }
         open.removeAll { $0.id == order.id }
         let wasFinished = finished.firstIndex { $0.id == order.id }
         if order.status.isOpen {
@@ -353,28 +389,38 @@ extension BusinessOrdersViewModel {
             return false
         }
     }
+}
 
-    /// `requestId` is this refund's own, kept for its retries. The sentence of a refusal, or nil when it went through.
-    func refund(_ order: BusinessOrderDTO, cents: Int?, note: String, requestId: String) async -> String? {
+// MARK: - A refund asked for
+
+extension BusinessOrdersViewModel {
+    /// "We can't refund this". The sentence of a refusal to show in the sheet, or nil once the order says how it stands.
+    func declineRefund(_ order: BusinessOrderDTO, note: String) async -> String? {
         guard !busy.contains(order.id) else { return nil }
         busy.insert(order.id)
         defer { busy.remove(order.id) }
         let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        let body = BusinessOrderRefundBody(amountCents: cents, note: words.isEmpty ? nil : words, clientRequestId: requestId)
         do {
             let answer: BusinessOrderResponse = try await StorefrontAPI.send(
-                StorefrontEndpoints.refund(businessId: businessId, orderId: order.id, body: body), api: api
+                OrderHelpEndpoints.decline(businessId: businessId, orderId: order.id, note: words.isEmpty ? nil : words), api: api
             )
             put(answer.order)
-            // A refund that all went back onto the gift card reaches no bank, also on an order a card paid part of.
-            let toBank = !answer.order.needsNoCard && answer.refund?.isAllOnGiftCard != true
-            toast = ToastMessage(text: toBank ? "Refund sent. The customer's bank can take a few days." : "Refund sent.", kind: .success)
+            toast = ToastMessage(text: "\(order.customer.firstName) knows you can\u{2019}t.", kind: .success)
             return nil
-        } catch let failure as StorefrontFailure {
-            if let now = await read(order.id) { put(now) }
-            return Self.words(for: failure, or: "Couldn't refund this order. Try again.")
         } catch {
-            return "Couldn't refund this order. Try again."
+            let failure = error as? StorefrontFailure
+            // Someone on the team was faster, it ended, or only the answer was lost: what it is now says it.
+            let now = await read(order.id)
+            if let now { put(now) }
+            if let now, now.refundAsk?.decline == nil {
+                // Only a no that the order has is told as one: a colleague may have given the money back meanwhile.
+                let isNo = now.refundAsk?.state == "said_no"
+                let words = isNo ? "\(order.customer.firstName) knows you can\u{2019}t." : "This is how it stands now."
+                toast = ToastMessage(text: failure?.refusal?.message ?? words, kind: .neutral)
+                return nil
+            }
+            if let refusal = failure?.refusal { return refusal.message ?? OrderHelpWords.didNotSend }
+            return now == nil ? OrderHelpWords.unsure : OrderHelpWords.didNotSend
         }
     }
 }

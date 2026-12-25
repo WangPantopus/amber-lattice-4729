@@ -411,7 +411,8 @@ extension BusinessOwnerViewModel {
             ),
             liveInsights: insights,
             insightsV2: dashboard.features?.insightsV2,
-            pendingOrders: dashboard.pendingOrders
+            pendingOrders: dashboard.pendingOrders,
+            refundAsks: dashboard.refundAsks
         )
     }
 

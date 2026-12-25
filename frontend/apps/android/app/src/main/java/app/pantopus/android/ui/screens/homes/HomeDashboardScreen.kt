@@ -124,6 +124,8 @@ fun HomeDashboardScreen(
     onOpenRecord: ((String) -> Unit)? = null,
     /** "Residency status", for someone who can't open this home yet: what happens next with their request. */
     onOpenResidencyStatus: ((String) -> Unit)? = null,
+    /** The question after a recorded sale (its notification opens this page); draws nothing for other homes. */
+    saleQuestion: @Composable (homeId: String, address: String) -> Unit = { _, _ -> },
     viewModel: HomeDashboardViewModel = hiltViewModel(),
 ) {
     RefreshOnStoreChange(viewModel::recheck)
@@ -385,6 +387,7 @@ fun HomeDashboardScreen(
         )
     }
 
+    val saleSlot: @Composable (String) -> Unit = { address -> viewModel.currentHomeId()?.let { saleQuestion(it, address) } }
     val openRecord: (() -> Unit)? =
         onOpenRecord?.let { handler -> { viewModel.currentHomeId()?.let { homeId -> handler(homeId) } } }
 
@@ -415,6 +418,7 @@ fun HomeDashboardScreen(
                             },
                         onSecurityAction = ::handleSecurityAction,
                         onOpenRecord = openRecord,
+                        saleQuestion = saleSlot,
                         canPerform = viewModel::canPerform,
                         can = viewModel::can,
                     )
@@ -435,6 +439,7 @@ fun HomeDashboardScreen(
                             },
                         onSecurityAction = ::handleSecurityAction,
                         onOpenRecord = openRecord,
+                        saleQuestion = saleSlot,
                         canPerform = viewModel::canPerform,
                         can = viewModel::can,
                     )
@@ -457,6 +462,7 @@ fun HomeDashboardScreen(
                             },
                         onSecurityAction = ::handleSecurityAction,
                         onOpenRecord = openRecord,
+                        saleQuestion = saleSlot,
                         canPerform = viewModel::canPerform,
                         can = viewModel::can,
                     )
@@ -549,6 +555,8 @@ private fun DashboardLayout(
     can: (String) -> Boolean = { true },
     /** Instant Screens contract §3: the copy stays; one quiet line says a refresh failed. */
     refreshNotice: RefreshNotice? = null,
+    /** The question after a recorded sale, given the home's address. Empty in preview/snapshot hosts. */
+    saleQuestion: @Composable (address: String) -> Unit = {},
 ) {
     val actions =
         listOf(
@@ -579,6 +587,7 @@ private fun DashboardLayout(
         body = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s4)) {
                 refreshNotice?.let { RefreshFailedLine(it) }
+                saleQuestion(content.address)
                 content.securityBanner?.let { banner ->
                     HomeSecurityStatusBanner(
                         content = banner,

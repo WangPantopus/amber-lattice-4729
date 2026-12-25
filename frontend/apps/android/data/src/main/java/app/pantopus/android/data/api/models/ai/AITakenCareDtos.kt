@@ -72,6 +72,9 @@ data class AICareControlDto(
     @Json(name = "on_row") val onRow: Boolean = false,
     /** The question to ask first; null: do it at once. */
     val confirm: AICareConfirmDto? = null,
+    /** With `plan_tell_open`. */
+    @Json(name = "plan_id") val planId: String? = null,
+    val about: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

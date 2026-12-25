@@ -80,8 +80,9 @@ public struct BusinessProfileView: View {
                 ToastView(message: ToastMessage(text: toast, kind: .neutral))
                     .padding(.bottom, Spacing.s16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .dismissToast(after: toast, minimum: 2) {
+                    .dismissToast(after: toast, minimum: viewModel.toastSeconds) {
                         viewModel.toastMessage = nil
+                        viewModel.toastSeconds = 2
                     }
             }
             savedAffordanceOverlay
@@ -95,6 +96,10 @@ public struct BusinessProfileView: View {
         .task { await savedStore.loadIfNeeded() }
         .task(id: shownBusinessId) {
             if let shownBusinessId { await following.read(businessId: shownBusinessId) }
+        }
+        // Taken off Saved, or put back, in the list beside this page.
+        .hearsSaved { change in
+            Task { if await following.heard(change, businessId: shownBusinessId) { await savedStore.reload() } }
         }
         .task(id: followableBusinessId) {
             if let followableBusinessId { await endorsing.read(businessId: followableBusinessId) }

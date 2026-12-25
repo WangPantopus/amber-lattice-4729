@@ -95,6 +95,7 @@ public struct MembersListView: View {
                     guard let userId = viewModel.profile(ofRow: row.id) else { return [] }
                     return [HubRoute.publicProfile(userId: userId), YouRoute.publicProfile(userId: userId)]
                 }
+                .rowMenuDialogs { row in AnyView(Color.clear.modifier(memberActions(.button(row.id)))) }
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityElement(children: .contain)
@@ -158,12 +159,7 @@ public struct MembersListView: View {
             // A card sized to what it says in the middle of an iPad window; the full sheet on phones, as before.
             .presentationDetentsFittingContentOnIPad([.large])
         })
-        .modifier(MemberActionsDialogs(
-            viewModel: viewModel,
-            actionsTarget: $actionsTarget,
-            roleTarget: $roleTarget,
-            movedOutTarget: $movedOutTarget
-        ))
+        .modifier(memberActions(.screen))
         .modifier(MovedOutDialogs(viewModel: viewModel, target: $movedOutTarget))
         .modifier(AccessRequestDialogs(
             viewModel: viewModel,
@@ -181,6 +177,17 @@ public struct MembersListView: View {
         } message: {
             Text(viewModel.actionError ?? "")
         }
+    }
+
+    /// A member's ···: on the screen on a phone, at the button on a big screen.
+    private func memberActions(_ place: DialogPlace) -> MemberActionsDialogs {
+        MemberActionsDialogs(
+            viewModel: viewModel,
+            place: place,
+            actionsTarget: $actionsTarget,
+            roleTarget: $roleTarget,
+            movedOutTarget: $movedOutTarget
+        )
     }
 
     private func handle(_ event: MembersListEvent?) {
@@ -227,6 +234,7 @@ public struct MembersListView: View {
 /// `ViewModifier` so the screen body stays under SwiftLint's body limit.
 private struct MemberActionsDialogs: ViewModifier {
     let viewModel: MembersListViewModel
+    let place: DialogPlace
     @Binding var actionsTarget: MemberActionTarget?
     @Binding var roleTarget: MemberActionTarget?
     @Binding var movedOutTarget: MemberActionTarget?
@@ -235,10 +243,7 @@ private struct MemberActionsDialogs: ViewModifier {
         content
             .confirmationDialog(
                 actionsTarget?.name ?? "Member",
-                isPresented: Binding(
-                    get: { actionsTarget != nil },
-                    set: { if !$0 { actionsTarget = nil } }
-                ),
+                isPresented: place.isPresented($actionsTarget),
                 titleVisibility: .visible,
                 presenting: actionsTarget
             ) { target in
@@ -274,10 +279,7 @@ private struct MemberActionsDialogs: ViewModifier {
             }
             .confirmationDialog(
                 roleTarget.map { "Change role: \($0.name)" } ?? "Change role",
-                isPresented: Binding(
-                    get: { roleTarget != nil },
-                    set: { if !$0 { roleTarget = nil } }
-                ),
+                isPresented: place.isPresented($roleTarget),
                 titleVisibility: .visible,
                 presenting: roleTarget
             ) { target in

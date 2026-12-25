@@ -110,7 +110,6 @@ function stateOf(row) {
 
 const isGuest = (row) => Boolean(row && row.guest_name && !row.invitee_user_id);
 const isGuestIn = (row) => isGuest(row) && row.status === 'accepted' && !row.needs_host_ok;
-const firstOf = (name) => actions().firstOf(name);
 
 /** The web's origin, from the plan share link's shape. */
 const siteBase = () => planService.shareUrl('x').replace(/\/plans\/x$/, '');
@@ -227,32 +226,18 @@ async function rowsByEmail(postId, email) {
 
 // ── What the page reads (GET /api/public/plans/:id) ──────────
 
-/** Where the plan is, for a guest who is in: never a business's (no guests there), never before they're in. */
+/**
+ * Where the plan is, for a guest who is in: never a business's (no guests there), never before they're in. Its name and address are what
+ * their page shows and what "Directions" opens with; the exact point isn't sent.
+ */
 async function placeFor(plan, hostFirst) {
   if (rules.isOnline(plan)) {
-    return { name: plan.place_name || 'Online', address: null, latitude: null, longitude: null, link: plan.online_link || null };
+    return { name: plan.place_name || 'Online', address: null, link: plan.online_link || null };
   }
   return {
     name: atHome(plan) ? `${hostFirst}'s place` : (plan.place_name || plan.area_label),
     address: plan.place_address || null,
-    latitude: Number(plan.place_latitude),
-    longitude: Number(plan.place_longitude),
   };
-}
-
-/** First names of the people going, besides the host and this guest: accounts in, then guests in. */
-async function goingNames(plan, exceptInviteId) {
-  const requests = (await actions().activeRequests(plan.post_id))
-    .filter((r) => r.status === 'accepted')
-    .sort((a, b) => new Date(a.decided_at || a.created_at) - new Date(b.decided_at || b.created_at));
-  const names = await actions().userNames(requests.map((r) => r.user_id));
-  const rows = ((await guestRows([plan.post_id])).get(plan.post_id) || [])
-    .filter((r) => r.status === 'accepted' && !r.needs_host_ok && r.id !== exceptInviteId)
-    .sort((a, b) => new Date(a.answered_at || 0) - new Date(b.answered_at || 0));
-  return [
-    ...requests.map((r) => firstOf(r.user_id ? names.get(String(r.user_id)) : r.guest_name)),
-    ...rows.map((r) => firstOf(r.guest_name)),
-  ];
 }
 
 /**
@@ -324,7 +309,6 @@ async function forPage(plan, { inviteToken = null, openToken = null, guestKey = 
     forGuest = {
       place: await placeFor(plan, hostFirst),
       guest_note: plan.guest_note || null,
-      going: await goingNames(plan, mine.id),
       // The bring list (H2), while the host has its switch.
       bring: await bringFor(plan, mine),
       // Chip in (the extras), while the host has its switch: the payment link reaches only people who are in.
@@ -341,8 +325,19 @@ async function forPage(plan, { inviteToken = null, openToken = null, guestKey = 
 }
 
 /**
- * "Meet at Mill Café at 9:00 AM on Saturday?", from a change until the guest answers it. The yes and the no are the answers the
- * page sends today. It names no reason. The key is there only while the host has the switch.
+ * What changed, and the question about it, each thing said once: "Maya changed the time: Sunday at 9:00 AM" and "Meet at Mill Café
+ * then?". What it was before isn't kept, so it isn't said.
+ */
+function changeWords(reason, { hostFirst, place, online, day, at }) {
+  const when = `${day} at ${at}`;
+  if (reason === 'time') return { title: `${hostFirst} changed the time: ${when}`, line: online ? 'Join online then?' : `Meet at ${place.name} then?` };
+  if (reason === 'place') return { title: online ? `${hostFirst} changed how you join` : `${hostFirst} changed the place: ${place.name}`, line: `${online ? 'Join online' : 'Meet there'} on ${when}?` };
+  return { title: `${hostFirst} changed the time and ${online ? 'how you join' : 'the place'}`, line: online ? `Join online on ${when}?` : `Meet at ${place.name} on ${when}?` };
+}
+
+/**
+ * The question on a friend's page, from a change until the guest answers it. The yes and the no are the answers the page sends today. It
+ * names no reason. The key is there only while the host has the switch.
  */
 async function stillComingFor(plan, row, hostFirst) {
   const planTell = require('./planTell');
@@ -354,13 +349,12 @@ async function stillComingFor(plan, row, hostFirst) {
   ]);
   const { adults, kids } = headcountOf(plan, requests, rows.get(plan.post_id) || []);
   const noun = planNotify.noun(plan);
-  const { day, far } = planTell.dayOf(plan);
+  const { day } = planTell.dayOf(plan);
   const at = planTell.dateOf(plan).toFormat('h:mm a');
   const online = rules.isOnline(plan);
   return {
     still_coming: {
-      title: far ? `${hostFirst} changed the ${noun} on ${day}` : `${hostFirst} changed ${day}'s ${noun}`,
-      line: online ? `Join online at ${at} on ${day}?` : `Meet at ${place.name} at ${at} on ${day}?`,
+      ...changeWords(changedReason(row), { hostFirst, place, online, day, at }),
       place: online ? null : { name: place.name, address: place.address },
       // The host too.
       group_line: `${adults + kids + 1} of you`, table_line: table,
@@ -1566,6 +1560,7 @@ module.exports = {
   remind,
   sayMaybe,
   addCardFields,
+  headcountOf,
   peopleEntries,
   hostRowParts,
   planChanged,

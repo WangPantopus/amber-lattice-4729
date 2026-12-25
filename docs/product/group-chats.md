@@ -35,7 +35,7 @@ as it is.
 
 | Request | Body | Answer |
 |---|---|---|
-| `GET /api/chat/group/people?roomId=` | | `{ limit, people: [{ id, name, username, avatar_url, in_group }] }`, by name |
+| `GET /api/chat/group/people?roomId=` | | `{ limit, people: [{ id, name, username, avatar_url, in_group }] }`, by name, those already in the group last |
 | `POST /api/chat/group` | `{ id, roomName, participantIds }` | `{ room, participantCount }` |
 | `PUT /api/chat/rooms/:roomId` | `{ roomName }` | `{ room }` |
 | `POST /api/chat/rooms/:roomId/participants` | `{ userIds }` | `{ participants, added, memberCount }` |
@@ -55,10 +55,11 @@ as it is.
 - A group's `last_message_preview`, and `preview` on a live `message:new`, say who wrote it: "Maria: See you at six", "You: On
   my way", "Maria started the group". Show them as they are.
 - A line about the group ends a run of one person's messages, so the next one shows its sender's name.
-- Someone who left or was removed sees "You're no longer in it" and what was said before, not who is in the group now.
-- Android reads a conversation again on every `sync:changed` that names its room. In a busy group that is one read per message
-  per open phone; the web and the iPhone skip a signal they have just heard as a message. Android should too before 200 is on. The web reads
-  a group's details again only when a system line arrives, not with every message.
+- Someone who left or was removed sees "You're no longer in it" and what was said before, not who is in the group now: the
+  server sends them only their own entry in `participants`, a `member_count` of 0 and `role: null`.
+- A message in a group reaches a phone twice: as the message, and as a `sync:changed` that names its room. No app reads the
+  group again for the second: it reads its details when a system line arrives, or once the group has been quiet for ten
+  seconds (someone removed right after a message gets no line of their own).
 
 ## What 200 people cost
 

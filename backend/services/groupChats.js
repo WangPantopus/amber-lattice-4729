@@ -119,7 +119,7 @@ async function rename({ user, roomId, name, description }) {
 
 const close = ({ userId, roomId }) => change('close_group_chat', { p_room: roomId, p_actor: userId });
 
-/** The people this person may add, by name; with a group of theirs, who is in it already. */
+/** The people this person may add, by name; with a group of theirs, those already in it come last, marked. */
 async function people({ user, roomId = null }) {
   await requireSwitch(user);
   const { data: ids, error } = await supabaseAdmin.rpc('group_chat_people', { p_user: user.id });
@@ -132,7 +132,7 @@ async function people({ user, roomId = null }) {
     people: [...named.values()].map((person) => ({
       id: person.id, name: person.displayName, username: person.handle || null, avatar_url: person.avatarUrl || null,
       in_group: inGroup.has(String(person.id)),
-    })).sort((a, b) => String(a.name).localeCompare(String(b.name), 'en', { sensitivity: 'base' })),
+    })).sort((a, b) => a.in_group - b.in_group || String(a.name).localeCompare(String(b.name), 'en', { sensitivity: 'base' })),
   };
 }
 

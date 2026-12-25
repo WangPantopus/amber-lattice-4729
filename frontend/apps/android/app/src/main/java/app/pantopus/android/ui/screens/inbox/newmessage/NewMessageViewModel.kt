@@ -13,6 +13,7 @@ import app.pantopus.android.data.api.models.users.UserSearchResultDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.chats.ChatRepository
+import app.pantopus.android.data.chats.GroupChatRepository
 import app.pantopus.android.data.profile.ProfileRepository
 import app.pantopus.android.data.relationships.RelationshipsRepository
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -54,6 +55,7 @@ class NewMessageViewModel
         private val relationshipsRepo: RelationshipsRepository,
         private val chatRepo: ChatRepository,
         private val profileRepo: ProfileRepository,
+        private val groupChats: GroupChatRepository,
     ) : ViewModel() {
         private val _state = MutableStateFlow<NewMessageUiState>(NewMessageUiState.Loading)
         val state: StateFlow<NewMessageUiState> = _state.asStateFlow()
@@ -92,6 +94,15 @@ class NewMessageViewModel
         private var searchFailed: Boolean = false
         private val _isSearching = MutableStateFlow(false)
         val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
+
+        private val _mayStartGroup = MutableStateFlow(false)
+
+        /** Whether this person may start a group chat (`group_chats`). */
+        val mayStartGroup: StateFlow<Boolean> = _mayStartGroup.asStateFlow()
+
+        fun checkGroups() {
+            viewModelScope.launch { _mayStartGroup.value = groupChats.mayStart() }
+        }
 
         fun load() = read(force = false)
 
@@ -325,7 +336,7 @@ class NewMessageViewModel
         /** The chats with several people: a group's and a household's (not a plan's or a Support Train's). */
         private fun groupChats(conversations: List<UnifiedConversationDto>): List<UnifiedConversationDto> =
             if (includesGroups) {
-                conversations.filter { it.type == "room" && it.roomType in setOf("group", "home") }.take(10)
+                conversations.filter { it.type == "room" && it.roomType in setOf("group", "home") && it.isActive != false }.take(10)
             } else {
                 emptyList()
             }
