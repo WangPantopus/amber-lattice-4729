@@ -172,7 +172,7 @@ A state you don't know: show `message` if there is one, else the words of `unava
 | `directions` | `name`, `address`, `latitude`, `longitude` | Opens the phone's own maps at **the destination only**. Never add where the person is. |
 | `open` | `link` | Opens it with the app's router: `pantopus://plans/{id}`, `pantopus://posts/{id}`, `pantopus://homes/{home}/tasks/{id}` as in the first part, and `pantopus://business/{username}` (`/b/{username}` on the web). |
 | `web` | `url` | Opens the event's own page, or for someone signed out a business's public page. |
-| `order_from` | `link` | "Order from them", only on a business's card and only for an app that knows it. Opens the shop's own order page: `/b/{username}?order=1&location={id}&source=assistant`, the kind of address `choose` has in [contract 14](./14-ordering-contract.md) (4.2), without a thing chosen. Pass `source` on. |
+| `order_from` | `link` | "Order from them", only on a business's card and only for an app that knows it. Opens the shop's own order page: `/b/{username}?order=1&location={id}&source=assistant`, the kind of address `choose` has in [contract 14](./14-ordering-contract.md) (4.2), without a thing chosen. **Keep `location`:** the order is for the very place the card is about, also at a shop with several. Pass `source` on. |
 | `use_location` | | Asks for the location once, then sends the same request with `where`. |
 | `type_place` | | Shows a field for a town or ZIP code. |
 | `ask` | `text` or `null` | Opens Ask Pantopus with `text` in the box, not sent. |

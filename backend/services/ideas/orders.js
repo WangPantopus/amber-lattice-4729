@@ -71,7 +71,7 @@ function placesOf(locations, profile, told) {
   const main = shown.find(({ row }) => row.id === profile.primary_location_id) || shown.find(({ row }) => row.is_primary) || shown[0];
   const places = offered.length ? offered : main ? [main] : [];
   return places.filter(({ open }) => open.location && (open.address || told)).map(({ row, open }) => ({
-    id: row.id, name: placeName(open), address: [open.address, open.city].filter(Boolean).join(', '), hidden: !open.address,
+    id: row.id, main: row.is_primary === true, name: placeName(open), address: [open.address, open.city].filter(Boolean).join(', '), hidden: !open.address,
     timezone: locationZone(row), latitude: open.location.latitude, longitude: open.location.longitude, several: offered.length > 1,
   }));
 }
@@ -388,13 +388,15 @@ async function toOrder({ user, where, now, until, shown = [], order: asked, shop
   return { ...none, seen };
 }
 
+const mainPlaceOf = (shops, id) => shops.filter((shop) => shop.id === id).map((shop) => ({ ...shop, near: shop.near.filter((place) => place.main) })).filter((shop) => shop.near.length);
+
 /**
- * The order page of the first of these shops (or of `only` that one) where this person would really be suggested something, else null: the
- * ways in from "Something to eat" (contract, 4.4; 11-finding-things-contract.md, 4.3).
+ * The order page of the first of these shops where this person would really be suggested something, else null. `only`: of that shop alone,
+ * and at its main place, the one its card is about (places.js). The ways in from "Something to eat" (contract, 4.4; 11-finding-things-contract.md, 4.3).
  */
 async function orderPage(ask, shops, only = null) {
   const found = await shops;
-  const [idea] = (await toOrder({ ...ask, shown: [], order: {}, shops: only ? found.filter((shop) => shop.id === only) : found })).ideas;
+  const [idea] = (await toOrder({ ...ask, shown: [], order: {}, shops: only ? mainPlaceOf(found, only) : found })).ideas;
   return idea ? pageOf(idea.order.business.username, idea.order.location.id) : null;
 }
 

@@ -72,6 +72,7 @@ const PLAN_NOUNS = {
 };
 const PICKUP_WORDS = { garbage: 'garbage', recycling: 'recycling', yard_waste: 'yard waste', bulk_pickup: 'bulk items' };
 const PLAN_WARNING = 'Pantopus posts it each week without asking. People nearby see it on the map, and its entry rules let people in as they do now.';
+const PRIVATE_NOW = 'That plan is only for the people you invited, so it is never posted for everyone nearby.';
 const NOT_NEAR = "This plan's place is more than about 3 miles from their home. Pantopus posts a weekly plan without a location fix, so it can repeat one only at their home or within 3 miles of it. Say so in a sentence; no rule card.";
 
 class RuleError extends Error {
@@ -170,6 +171,8 @@ async function repostInput(latest, start, end, user) {
     auto_rules: Array.isArray(latest.auto_rules) ? latest.auto_rules : [],
     join_requirement: latest.join_requirement,
     details,
+    // Kept while the host has the switch: createPlan reads it only then (as planSeries.js).
+    ...(latest.kids_welcome ? { kids_welcome: true } : {}),
   };
 }
 
@@ -470,6 +473,7 @@ async function whyItCantRun(row, user) {
     const plan = validSlot(row.config) ? await planService.loadPlanRow(row.config.latest_plan_id) : null;
     if (!plan || String(plan.host_user_id) !== String(row.user_id)) return "The plan it copies isn't available anymore. Ask Pantopus again from a plan you host.";
     // As the run says it (runPlanRepeat).
+    if (planRules.isPrivate(plan)) return PRIVATE_NOW;
     if (planRules.isOnline(plan)) return 'This plan is online now. Set it to repeat in the plan itself (Repeats).';
     return (await checkRepost(user, plan, row.config)).reason || null;
   }
@@ -818,11 +822,11 @@ async function pausedMeanwhile(rule) {
   return true;
 }
 
-/** A plan this host already posted at that start (a run that stopped after posting), or null. */
+/** A plan for people nearby that this host already posted at that start (a run that stopped after posting), or null. Never a private one. */
 async function postedAt(hostId, kind, start) {
   const { data, error } = await supabaseAdmin.from('Plan')
     .select('post_id, post:Post!inner(event_date)')
-    .eq('host_user_id', hostId).eq('kind', kind).eq('status', 'open')
+    .eq('host_user_id', hostId).eq('kind', kind).eq('status', 'open').eq('audience', 'nearby')
     .eq('post.event_date', start.toUTC().toISO())
     .limit(1);
   if (error) throw new Error(`Posted plan read failed: ${error.message}`);
@@ -851,6 +855,10 @@ async function runPlanRepeat(rule, now) {
   }
   // The plan repeats by itself now (planSeries.js): one of the two posts it, not both. A plan moved online is
   // reposted only by its own Repeats, which keeps its link (repostInput copies a place).
+  // One that is private now is never copied for everybody nearby.
+  if (planRules.isPrivate(latest)) {
+    return pause(rule, 'cannot_post', { title: `Paused: your weekly ${noun}`, body: `${PRIVATE_NOW} Pantopus paused this rule.` });
+  }
   if (latest.repeat || planRules.isOnline(latest)) {
     return pause(rule, 'cannot_post', {
       title: `Paused: your weekly ${noun}`,
