@@ -15,6 +15,8 @@ struct CompareBidPage: View {
     let onOpenProfile: @MainActor (String) -> Void
     let onBack: @MainActor () -> Void
     let onAsk: (GigCompareBid) -> Void
+    let onBegin: (GigTalkBeginning?) -> Void
+    let onOpenTalk: (String) -> Void
     @Environment(\.isOpenedBesideList) private var isBeside
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -27,6 +29,8 @@ struct CompareBidPage: View {
                         .padding(.horizontal, Spacing.s4)
                         .padding(.top, isBeside ? Spacing.s5 : Spacing.s1)
                         .padding(.bottom, Spacing.s8)
+                } else if model.hired == nil {
+                    DealSkeleton().padding(.horizontal, Spacing.s4)
                 }
             }
             .refreshable { await model.read() }
@@ -67,6 +71,15 @@ struct CompareBidPage: View {
                 }
             }
             if let line = bid.counterLine { DealNote(text: line).accessibilityIdentifier("compareBid.counterLine") }
+            if let talk = bid.talk {
+                GigTalkCard(isLive: talk.isLive, line: talk.line, identifier: "compareBid.talk") { onOpenTalk(talk.id) }
+            } else if let points = bid.propose?.canAsk, !points.isEmpty {
+                TakenCareWideButton(
+                    title: "Ask what\u{2019}s missing",
+                    isEnabled: NetworkMonitor.shared.isOnline && model.busy == nil,
+                    identifier: "compareBid.question"
+                ) { onBegin(.question(bid, gigId: model.gigId)) }
+            }
             if let message = bid.message, !message.isEmpty {
                 DealOverline(text: "In their words")
                 Text("\u{201C}\(message)\u{201D}")
@@ -93,7 +106,10 @@ struct CompareBidPage: View {
                 VStack(alignment: .leading, spacing: 1) {
                     if isBeside { DealHeading(text: bid.person.name) }
                     if let rating = bid.person.ratingLine {
-                        Text(rating).scaledFont(14).foregroundStyle(Theme.Color.appTextSecondary)
+                        Text(rating)
+                            .scaledFont(14)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .accessibilityLabel(DealWords.spoken(rating: rating))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -126,7 +142,12 @@ struct CompareBidPage: View {
             quiet = DealAct(title: takeBack.label, isEnabled: mayTap, identifier: "compareBid.takeBack") {
                 Task { await model.takeBack(bid) }
             }
-        } else if let counter = bid.counter {
+        } else if let propose = bid.propose, propose.form != nil {
+            // An offer for discussion takes the place of a change by message.
+            quiet = DealAct(title: propose.label, isEnabled: mayTap, identifier: "compareBid.propose") {
+                onBegin(.change(bid, gigId: model.gigId))
+            }
+        } else if let counter = bid.counter, bid.talk?.isLive != true {
             quiet = DealAct(title: counter.label, isEnabled: mayTap, identifier: "compareBid.ask") { onAsk(bid) }
         }
         return DealBottomBar(
@@ -143,8 +164,10 @@ struct CompareBidPage: View {
 }
 
 /// "✓ Haul away all bags", "✕ Haul away all bags: not included", "? …: not said".
-private struct CompareBidRow: View {
+struct CompareBidRow: View {
     let row: GigCompareBid.Row
+    /// Closer together, inside an offer's card.
+    var isTight = false
     /// The mark grows with the words beside it.
     @ScaledMetric(relativeTo: .body) private var mark: CGFloat = 16
 
@@ -159,7 +182,7 @@ private struct CompareBidRow: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, 13)
+        .padding(.vertical, isTight ? 7 : 13)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.known == .yes ? "\(row.text): included" : row.text)
         .accessibilityIdentifier("compareBid.row.\(row.key)")

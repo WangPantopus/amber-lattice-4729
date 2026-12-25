@@ -301,7 +301,7 @@ struct TakenCareOfView: View {
                 if row.id != rows.first?.id { TakenCareDivider() }
                 // A deal's own page, open beside it, has the same button.
                 let isBesideIt = isBeside && row.dealId != nil && openPage == page(of: row)
-                let onRow = isOff && !isBesideIt ? row.ownButton : nil
+                let onRow = isBesideIt ? nil : isOff ? row.ownButton : row.settledButton
                 TakenCareRow(
                     look: isOff ? (isOver(row) ? .over : .off) : .of(row),
                     title: row.title,
@@ -329,7 +329,7 @@ struct TakenCareOfView: View {
     /// A row's own button: one that only opens something ("Open notification settings") opens it, and a deal's terms are read
     /// once more before it starts again.
     private func press(_ control: AITakenCareRowDTO.Control) {
-        if control.known == .open, let link = control.link {
+        if [.open, .dealTalk].contains(control.known), let link = control.link {
             PagesOver.open(link, over: pages, tabs: tabs)
         } else if control.known == .dealResume, let id = control.targetId {
             if !viewModel.hasJustClosed { reviewing = DealReviewModel(dealId: id) }

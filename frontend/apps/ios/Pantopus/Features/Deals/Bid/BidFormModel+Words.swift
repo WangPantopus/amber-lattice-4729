@@ -182,14 +182,13 @@ extension BidFormModel {
     /// The first time to offer when the row is opened: the start of the task's window, for as long as the poster says.
     func proposeTime() {
         guard starts == nil else { return }
-        let opens = DealTimes.date(gig?.timeWindowStart ?? gig?.scheduledStart)
-        // A window that is open already starts with the next quarter hour that leaves time to send this.
-        let quarters = (Date().timeIntervalSinceReferenceDate / 900 + 1).rounded(.up)
-        let soon = Date(timeIntervalSinceReferenceDate: quarters * 900)
-        let from = opens.map { $0 > Date() ? $0 : soon } ?? Self.nextHour
-        let length = max(gig?.estimatedDuration ?? 1, 0.25) * 3600
-        starts = from
-        ends = min(from.addingTimeInterval(length), window?.upperBound ?? .distantFuture)
+        let time = DealTimes.proposed(
+            opens: DealTimes.date(gig?.timeWindowStart ?? gig?.scheduledStart),
+            closes: window?.upperBound,
+            length: max(gig?.estimatedDuration ?? 1, 0.25) * 3600
+        )
+        starts = time.starts
+        ends = time.ends
     }
 
     /// Another start keeps how long it takes.
@@ -203,9 +202,5 @@ extension BidFormModel {
         starts = nil
         ends = nil
         opensTime = false
-    }
-
-    private static var nextHour: Date {
-        Calendar.current.nextDate(after: Date(), matching: DateComponents(minute: 0), matchingPolicy: .nextTime) ?? Date()
     }
 }

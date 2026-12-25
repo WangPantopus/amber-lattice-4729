@@ -277,7 +277,7 @@ public struct TransactionalDetailShell: View {
                     }
                     contentBody(content)
                     scrollFooter
-                    Spacer(minLength: content.dock.quiet == nil ? 110 : 154)
+                    Spacer(minLength: content.dock.quiet == nil ? 110 : content.dock.quietNote == nil ? 154 : 194)
                 }
             }
             .scrollIndicators(.hidden)
@@ -1505,6 +1505,15 @@ public struct TransactionalDetailShell: View {
                 .buttonStyle(.plain)
                 .disabled(!quiet.enabled)
                 .accessibilityIdentifier("contentDetailDockQuiet")
+            }
+            if let note = dock.quietNote {
+                Text(note)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("contentDetailDockQuietNote")
             }
         }
         // On a big screen the buttons keep a button row's width, centered under the page; half folded like a book,
