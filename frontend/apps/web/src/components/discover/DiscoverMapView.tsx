@@ -42,6 +42,7 @@ interface DiscoverMapViewProps {
   hasHome: boolean;
   homeLoading: boolean;
   noLocation: boolean;
+  useMyLocation: () => void;
   homeCenter: [number, number] | null;
   gpsCenter: [number, number] | null;
   viewerHome: { city?: string } | null;
@@ -70,6 +71,7 @@ export default function DiscoverMapView({
   hasHome,
   homeLoading,
   noLocation,
+  useMyLocation,
   homeCenter,
   gpsCenter,
   viewerHome,
@@ -114,7 +116,6 @@ export default function DiscoverMapView({
               value={measureFrom}
               onChange={setMeasureFrom}
               hasHome={homeCenter != null}
-              hasGps={gpsCenter != null}
               homeCity={areaLabel || 'Selected area'}
             />
           </div>
@@ -129,7 +130,7 @@ export default function DiscoverMapView({
           {/* No Location Banner */}
           {noLocation && (
             <div className="px-3 pt-2">
-              <NoLocationBanner />
+              <NoLocationBanner onUseLocation={useMyLocation} />
             </div>
           )}
 
@@ -176,7 +177,6 @@ export default function DiscoverMapView({
                     value={measureFrom}
                     onChange={setMeasureFrom}
                     hasHome={homeCenter != null}
-                    hasGps={gpsCenter != null}
                     homeCity={areaLabel || 'Selected area'}
                   />
                 </div>
@@ -209,7 +209,7 @@ export default function DiscoverMapView({
           {/* No Location Banner — mobile only */}
           {noLocation && (
             <div className="md:hidden absolute top-[5.5rem] left-4 right-4 z-10">
-              <NoLocationBanner />
+              <NoLocationBanner onUseLocation={useMyLocation} />
             </div>
           )}
 
