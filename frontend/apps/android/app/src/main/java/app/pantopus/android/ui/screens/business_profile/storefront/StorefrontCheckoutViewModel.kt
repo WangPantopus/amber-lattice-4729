@@ -246,7 +246,10 @@ class StorefrontCheckoutViewModel
                     tip = kept?.tip ?: TipChoice.None,
                     // The page's word that the store takes no orders for later now (switched off, or paused) wins over
                     // what was read before.
-                    pickup = kept?.pickup?.takeIf { time -> time.offered && (commerce == null || fresh.offered) } ?: fresh,
+                    pickup =
+                        (kept?.pickup?.takeIf { time -> time.offered && (commerce == null || fresh.offered) } ?: fresh)
+                            // Until its window is read, a link that asked for one isn't an order for now.
+                            .let { time -> if (askedPickupAt != null && time.offered) time.copy(later = true) else time },
                     giftCode = kept?.giftCode,
                 )
             }
@@ -261,22 +264,27 @@ class StorefrontCheckoutViewModel
                         _ui.update { it.copy(coupons = saved) }
                     }
                     launch { readGiftCards() }
-                    var first = true
-                    bags.bag(businessId).collect { bag ->
-                        val before = _ui.value.bag
-                        val inBag = bag.lines.map { it.itemId }.toSet()
-                        _ui.update { ui ->
-                            // The note is the one on screen: what comes back from the phone may be a letter behind the typing.
-                            val note = if (first) bag.note else ui.bag.note
-                            ui.copy(bag = bag.copy(note = note), soldOut = ui.soldOut.filter { it.itemId in inBag })
-                        }
-                        placeMoved()
-                        if (first || !bag.asksTheSame(before)) {
-                            price(wait = !first)
-                        }
-                        first = false
-                    }
+                    followBag(businessId)
                 }
+        }
+
+        /** Each change of the bag, from here or from the page: what is asked for changes the price. */
+        private suspend fun followBag(businessId: String) {
+            var first = true
+            bags.bag(businessId).collect { bag ->
+                val before = _ui.value.bag
+                val inBag = bag.lines.map { it.itemId }.toSet()
+                _ui.update { ui ->
+                    // The note is the one on screen: what comes back from the phone may be a letter behind the typing.
+                    val note = if (first) bag.note else ui.bag.note
+                    ui.copy(bag = bag.copy(note = note), soldOut = ui.soldOut.filter { it.itemId in inBag })
+                }
+                placeMoved()
+                if (first || !bag.asksTheSame(before)) {
+                    price(wait = !first)
+                }
+                first = false
+            }
         }
 
         fun close() {
@@ -297,7 +305,7 @@ class StorefrontCheckoutViewModel
         fun pickUpAt(place: StorefrontPlace) {
             if (place.id == _ui.value.place?.id) return
             _ui.update { it.copy(notice = null) }
-            change { it.copy(locationId = place.id) }
+            change { it.copy(locationId = place.id, seenCents = null) }
         }
 
         /** Another location has its own hours, so its windows are read and one is chosen again. */
@@ -520,6 +528,8 @@ class StorefrontCheckoutViewModel
             applyLoyaltyReward = true.takeIf { ui.bag.useReward },
             giftCardId = ui.bag.giftCardId,
             giftCardCode = ui.giftCode.takeIf { ui.bag.giftCardId == null },
+            // Never with only a part of it: the price was for all of it.
+            seenTotalCents = ui.bag.seenCents?.takeIf { ui.bag.wayIn == StorefrontBag.SUGGESTED && ui.notHere.isEmpty() },
         )
 
         private fun linesOf(lines: List<BagLine>): List<OrderLineRequest> =
@@ -622,6 +632,10 @@ class StorefrontCheckoutViewModel
 
         // ---- placing it ----
 
+        /** The one thing somebody wants to know at that moment. */
+        private fun notCharged(words: String): String =
+            if (words.contains("charged", ignoreCase = true)) words else "${words.trimEnd('.', ' ')}. You weren't charged."
+
         /** One order at a time: the button is off from the first tap until the server has answered. */
         fun place() {
             val ui = _ui.value
@@ -691,7 +705,9 @@ class StorefrontCheckoutViewModel
             ui: StorefrontCheckoutUi,
             totalCents: Int,
         ): PendingCheckout {
-            val cart = previewOf(ui, ui.preview?.tipCents ?: 0).hashCode().toString() + ui.bag.note.trim().hashCode()
+            // What the bag was suggested with, or found by, doesn't make it another order.
+            val asked = previewOf(ui, ui.preview?.tipCents ?: 0).copy(seenTotalCents = null, wayIn = null)
+            val cart = asked.hashCode().toString() + ui.bag.note.trim().hashCode()
             val before = pending.read(accountId, subject)
             if (before != null && before.memo == cart && before.amountCents == totalCents) return before
             before?.invoiceId?.let { orders.cancel(it) }
@@ -787,8 +803,9 @@ class StorefrontCheckoutViewModel
                     (orders.confirmAuth(orderId) as? NetworkResult.Success)?.let { return@launch finish(it.data) }
                 }
                 withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
-                orderId?.let { orders.cancel(it) }
-                refusedWith(message, repriced = true)
+                // Only an order the server called off is sure to hold nothing: then that is said too.
+                val released = orderId == null || orders.cancel(orderId) is NetworkResult.Success
+                refusedWith(if (askFirst && released) notCharged(message) else message, repriced = true)
             }
         }
 

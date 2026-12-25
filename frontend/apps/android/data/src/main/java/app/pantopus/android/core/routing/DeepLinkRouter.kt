@@ -79,6 +79,10 @@ object DeepLinkRouter {
     /** An assistant's bag (base64url, at most 1,200 characters), and the name of where a link was found. */
     private val PREFILL = Regex("^[A-Za-z0-9_-]{1,1200}$")
     private val SOURCE = Regex("^[a-z_]{1,40}$")
+    private val CENTS = Regex("^[0-9]{1,7}$")
+
+    /** `source=assistant`: a link of Pantopus's own suggestion to order something. */
+    const val SUGGESTED = "assistant"
 
     /** A payment link's token, as the server makes them. */
     private val PAY_LINK_TOKEN = Regex("^[A-Za-z0-9_-]{32,128}$")
@@ -410,7 +414,12 @@ object DeepLinkRouter {
             val pickupAt: String? = null,
             /** `?source=`: where the link was found, for the business's own counts and the order's way in. */
             val source: String? = null,
-        ) : Destination
+            /** Pantopus suggested ordering here (`source=assistant`): the shop's place it was for, and the price it said. */
+            val placeId: String? = null,
+            val seenCents: Int? = null,
+        ) : Destination {
+            val isSuggested: Boolean get() = source == SUGGESTED
+        }
 
         /**
          * `/app/discover?view=map&place=<id>&at=<lat>,<lng>` — a listing's card on the business map
@@ -1195,8 +1204,14 @@ object DeepLinkRouter {
     }
 
     /** `business(es)/:id/orders/:orderId`; null for any other page of a business. */
-    private fun businessOrder(segments: List<String>): Destination? {
+    private fun businessOrder(
+        segments: List<String>,
+        query: String,
+    ): Destination? {
         val businessId = segments.getOrNull(1)?.takeIf(MAIL_UUID::matches)
+        // `…/orders?status=refund_asks`: the orders whose refund was asked for, in an order's place.
+        val asks = Paths.queryParam(query, "status")?.takeIf { it == "refund_asks" && segments.size == BUSINESS_ORDER_ID_AT }
+        if (asks != null && businessId != null && segments[2] == "orders") return Destination.BusinessOrder(businessId.lowercase(), asks)
         val orderId = segments.getOrNull(BUSINESS_ORDER_ID_AT)?.takeIf(MAIL_UUID::matches)
         val isOrder = segments.size == BUSINESS_ORDER_ID_AT + 1 && segments[2] == "orders"
         return if (isOrder && businessId != null && orderId != null) {
@@ -1605,7 +1620,7 @@ object DeepLinkRouter {
                         Destination.EditBusinessPage(id)
                     trailing == "chat" && segments.size == BUSINESS_CONVERSATION_SEGMENTS && roomId != null && MAIL_UUID.matches(roomId) ->
                         Destination.BusinessConversation(id, roomId.lowercase())
-                    else -> businessOrder(segments) ?: businessDispatch(segments) ?: businessSection(id, trailing, queryPart)
+                    else -> businessOrder(segments, queryPart) ?: businessDispatch(segments) ?: businessSection(id, trailing, queryPart)
                 }
             }
             "business" -> {
@@ -1618,7 +1633,7 @@ object DeepLinkRouter {
                     !pageSlug.isNullOrBlank() -> Destination.BusinessPage(id, pageSlug)
                     // The web's owner pages are `/app/business/<id>/insights` and the like, by the business's id.
                     segments.size > 2 && MAIL_UUID.matches(id) ->
-                        businessOrder(segments) ?: businessDispatch(segments) ?: businessSection(id, segments[2], queryPart)
+                        businessOrder(segments, queryPart) ?: businessDispatch(segments) ?: businessSection(id, segments[2], queryPart)
                     else -> Destination.BusinessProfile(id)
                 }
             }
@@ -1648,7 +1663,10 @@ object DeepLinkRouter {
                 when {
                     id.isNullOrBlank() -> Destination.Unknown(raw)
                     !pageSlug.isNullOrBlank() -> Destination.BusinessPage(id, pageSlug)
-                    else ->
+                    else -> {
+                        val source = Paths.queryParam(queryPart, "source")?.takeIf(SOURCE::matches)
+                        // Only Pantopus's own suggestion says where and for how much.
+                        val suggested = queryPart.takeIf { source == SUGGESTED }.orEmpty()
                         Destination.BusinessProfile(
                             id,
                             review = Paths.queryParam(queryPart, "review") == "1",
@@ -1658,8 +1676,11 @@ object DeepLinkRouter {
                                 Paths.queryParam(queryPart, "offer_delivery_id")?.takeIf(MAIL_UUID::matches)?.lowercase(),
                             prefill = Paths.queryParam(queryPart, "prefill")?.takeIf(PREFILL::matches),
                             pickupAt = Paths.queryParam(queryPart, "pickup_at")?.let(::instantText),
-                            source = Paths.queryParam(queryPart, "source")?.takeIf(SOURCE::matches),
+                            source = source,
+                            placeId = Paths.queryParam(suggested, "location")?.takeIf(MAIL_UUID::matches)?.lowercase(),
+                            seenCents = Paths.queryParam(suggested, "seen")?.takeIf(CENTS::matches)?.toInt(),
                         )
+                    }
                 }
             }
             "persona" -> {

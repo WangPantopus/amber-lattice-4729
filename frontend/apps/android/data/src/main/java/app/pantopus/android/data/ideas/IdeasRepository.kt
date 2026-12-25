@@ -2,6 +2,7 @@ package app.pantopus.android.data.ideas
 
 import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.api.models.ideas.IdeaAnswerDto
+import app.pantopus.android.data.api.models.ideas.IdeaAskedDto
 import app.pantopus.android.data.api.models.ideas.IdeaRequest
 import app.pantopus.android.data.api.models.ideas.IdeaWhereDto
 import app.pantopus.android.data.api.services.IdeasApi
@@ -60,6 +61,8 @@ class IdeasRepository
             want: String,
             where: IdeaWhereDto?,
             shown: List<String>,
+            /** With [ORDER]: what the last answer looked for. */
+            asked: IdeaAskedDto? = null,
         ): IdeaResult {
             // Offline the server isn't asked, and nothing waits to be sent later (section 9).
             if (!network.isOnline.value) return IdeaResult.Offline
@@ -69,14 +72,26 @@ class IdeasRepository
                 null -> return IdeaResult.Unavailable
                 true -> Unit
             }
-            val request = IdeaRequest(want, where, shown.takeLast(MOST_SHOWN), OPENS, ZoneId.systemDefault().id)
+            val request =
+                IdeaRequest(
+                    want,
+                    where,
+                    shown.takeLast(MOST_SHOWN),
+                    OPENS,
+                    ZoneId.systemDefault().id,
+                    words = asked?.words,
+                    by = asked?.by,
+                    mostCents = asked?.mostCents,
+                    avoid = asked?.avoid,
+                )
             return try {
                 val response = api.find(request)
                 val answer = response.body()
                 when {
                     response.isSuccessful && answer != null -> IdeaResult.Answer(answer)
                     response.code() == NOT_FOUND -> {
-                        feature.serverSaysOff()
+                        // Ordering has a switch of its own: without it, the ideas are still there.
+                        if (want != ORDER) feature.serverSaysOff()
                         IdeaResult.Off
                     }
                     response.code() == TOO_MANY -> {
@@ -96,6 +111,9 @@ class IdeasRepository
 
         companion object {
             const val MOST_SHOWN = 20
+
+            /** One order to look at (`suggest_orders`). */
+            const val ORDER = "order"
             private const val NOT_FOUND = 404
             private const val TOO_MANY = 429
             private const val MS = 1_000L

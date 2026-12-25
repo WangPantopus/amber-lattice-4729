@@ -135,11 +135,14 @@ import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_ITEM_KE
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_OFFER_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_PAGE_SLUG_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_PICKUP_KEY
+import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_PLACE_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_PREFILL_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_REVIEW_KEY
+import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_SEEN_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_SOURCE_KEY
 import app.pantopus.android.ui.screens.business_profile.BusinessProfileScreen
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontOpening
+import app.pantopus.android.ui.screens.business_profile.storefront.SuggestedOrder
 import app.pantopus.android.ui.screens.businesses.BusinessAccessGate
 import app.pantopus.android.ui.screens.businesses.BusinessActionRoutes
 import app.pantopus.android.ui.screens.businesses.MyBusinessesScreen
@@ -1283,7 +1286,8 @@ private object ChildRoutes {
         "business/{$BUSINESS_PROFILE_BUSINESS_ID_KEY}?$BUSINESS_PROFILE_REVIEW_KEY={$BUSINESS_PROFILE_REVIEW_KEY}" +
             "&$BUSINESS_PROFILE_SOURCE_KEY={$BUSINESS_PROFILE_SOURCE_KEY}&$BUSINESS_PROFILE_ITEM_KEY={$BUSINESS_PROFILE_ITEM_KEY}" +
             "&$BUSINESS_PROFILE_BAG_KEY={$BUSINESS_PROFILE_BAG_KEY}&$BUSINESS_PROFILE_OFFER_KEY={$BUSINESS_PROFILE_OFFER_KEY}" +
-            "&$BUSINESS_PROFILE_PREFILL_KEY={$BUSINESS_PROFILE_PREFILL_KEY}&$BUSINESS_PROFILE_PICKUP_KEY={$BUSINESS_PROFILE_PICKUP_KEY}"
+            "&$BUSINESS_PROFILE_PREFILL_KEY={$BUSINESS_PROFILE_PREFILL_KEY}&$BUSINESS_PROFILE_PICKUP_KEY={$BUSINESS_PROFILE_PICKUP_KEY}" +
+            "&$BUSINESS_PROFILE_PLACE_KEY={$BUSINESS_PROFILE_PLACE_KEY}&$BUSINESS_PROFILE_SEEN_KEY={$BUSINESS_PROFILE_SEEN_KEY}"
 
     /**
      * Build the concrete path for a Business Profile. [source] (Wave F §4.1) says where it was opened from, so its
@@ -1305,6 +1309,8 @@ private object ChildRoutes {
                 opening.offerDeliveryId?.let { "$BUSINESS_PROFILE_OFFER_KEY=${Uri.encode(it)}" },
                 opening.prefill?.let { "$BUSINESS_PROFILE_PREFILL_KEY=${Uri.encode(it)}" },
                 opening.pickupAt?.let { "$BUSINESS_PROFILE_PICKUP_KEY=${Uri.encode(it)}" },
+                opening.suggested?.placeId?.let { "$BUSINESS_PROFILE_PLACE_KEY=${Uri.encode(it)}" },
+                opening.suggested?.seenCents?.let { "$BUSINESS_PROFILE_SEEN_KEY=$it" },
             )
         return "business/$businessId" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
     }
@@ -4173,6 +4179,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 offerDeliveryId = pending.offerDeliveryId,
                                 prefill = pending.prefill,
                                 pickupAt = pending.pickupAt,
+                                suggested = SuggestedOrder(pending.placeId, pending.seenCents).takeIf { pending.isSuggested },
                             ),
                     ),
                 )
@@ -7554,6 +7561,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             optionalStringNavArg(BUSINESS_PROFILE_OFFER_KEY),
                             optionalStringNavArg(BUSINESS_PROFILE_PREFILL_KEY),
                             optionalStringNavArg(BUSINESS_PROFILE_PICKUP_KEY),
+                            optionalStringNavArg(BUSINESS_PROFILE_PLACE_KEY),
+                            optionalStringNavArg(BUSINESS_PROFILE_SEEN_KEY),
                         ),
                 ) { backStackEntry ->
                     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
@@ -7575,6 +7584,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 offerDeliveryId = backStackEntry.arguments?.getString(BUSINESS_PROFILE_OFFER_KEY),
                                 prefill = backStackEntry.arguments?.getString(BUSINESS_PROFILE_PREFILL_KEY),
                                 pickupAt = backStackEntry.arguments?.getString(BUSINESS_PROFILE_PICKUP_KEY),
+                                suggested =
+                                    SuggestedOrder(
+                                        placeId = backStackEntry.arguments?.getString(BUSINESS_PROFILE_PLACE_KEY),
+                                        seenCents = backStackEntry.arguments?.getString(BUSINESS_PROFILE_SEEN_KEY)?.toIntOrNull(),
+                                    ).takeIf {
+                                        backStackEntry.arguments?.getString(BUSINESS_PROFILE_SOURCE_KEY) == DeepLinkRouter.SUGGESTED
+                                    },
                             ),
                         onOpenOrder = { navController.navigate(ChildRoutes.orderTracker(it)) },
                         onVerifyHome = { navController.navigate(ChildRoutes.MY_HOMES) },
