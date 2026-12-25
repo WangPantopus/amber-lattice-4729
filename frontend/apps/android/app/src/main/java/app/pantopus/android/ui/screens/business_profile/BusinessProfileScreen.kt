@@ -192,6 +192,8 @@ fun BusinessProfileScreen(
     // Pantopus suggested ordering here: a bag started on this visit says so.
     val orderWayIn = if (opening.suggested == null) viewModel.wayIn else StorefrontBag.SUGGESTED
     var asksToReplace by rememberSaveable { mutableStateOf(false) }
+    // The page's own: the question's would end with it, and "Replace" with nothing done.
+    val scope = rememberCoroutineScope()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toast by viewModel.toastMessage.collectAsStateWithLifecycle()
     val showOverflow by viewModel.showOverflow.collectAsStateWithLifecycle()
@@ -510,7 +512,6 @@ fun BusinessProfileScreen(
                 )
             }
             if (asksToReplace) {
-                val scope = rememberCoroutineScope()
                 ReplaceBagDialog(
                     bag = bag,
                     businessName = loaded.header.displayName,
