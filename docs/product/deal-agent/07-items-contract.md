@@ -6,6 +6,15 @@
 
 ## Changes
 
+- **December 25, 2026, eleven more from playing it. Two fields are added:** `words_missing` on a match, and `accepted_by` on an offer in the inbox.
+  - **"Find it for me":** once the kind is known, the words somebody typed no longer leave anything out. They only decide between two that are otherwise equal, and a match has `words_missing`: `["standing"]` for a "height-adjustable desk". Say it quietly beside the match ("Not in the listing: standing"), or not at all when it is empty. By itself Pantopus makes no offer for discussion on such a one.
+  - The buyer's page reads a yes, and a finished sale, at once: `status_line` "YOU AGREED ON ONE" or "BOUGHT", and no "Nothing fits yet".
+  - A seller's "Unsure" reads "The seller isn’t sure." instead of "Waiting for the seller to answer."
+  - "Negotiate for me" names the same day: "starting at $330, or up to $350 for the same day", and in what it did "what you aim for and $20 more for the same day".
+  - In a discussion, once the offer is sent: "Nothing is sold until Maya accepts your offer." In a list an ended one reads "$425 was the last offer".
+  - The inbox's `count_line`: "One offer, one you answered". `accepted_by`: `"you"`, `"pantopus"` or `null`.
+  - An offer without a time reads "$352.50 · Pickup, any time". Money in notices always has two decimals or none.
+  - "Settle terms inside your minimum with one of them. That sells nothing: you accept the offer" · "This offer isn’t open any more." (`409 OFFER_OVER`, also for `withdraw` and `decline`) · "Use dollars and cents, like $40.50."
 - **December 25, 2026, seven points from playing it on the website:**
   - **Live, without a switch:** `location_name` of a listing never has a street or a house number for anybody who isn't shown the exact place: "100 Test St, Camas WA 98607" reads "Camas WA", also in rows that older apps saved. It can be `null`. A post that shares the listing says the same.
   - Signed out, `item.handoff` is `null`, and `item.handoff_note` says "Sign in to see when it can be picked up or delivered." when there are hours. `handoff_note` is `null` for everybody else.

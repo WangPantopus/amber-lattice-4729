@@ -30,9 +30,18 @@ const OPEN = ['pending', 'countered', 'accepted'];
 function isIt(listing, terms) {
   const kind = facts.kindOf(listing) || kindMeant(listing.title, listing.category);
   if (terms.kind && kind !== terms.kind) return false;
-  if (!terms.kind && terms.category && listing.category !== terms.category) return false;
+  if (terms.kind) return true;
+  if (terms.category && listing.category !== terms.category) return false;
+  return !unsaidWords(listing, terms).length;
+}
+/**
+ * What they typed that the listing doesn't say. Once it is clear what kind of thing they look for this only puts one before another and is said beside it:
+ * a "height-adjustable desk" is a standing desk, and whether it is electric is on the list of what they need.
+ */
+function unsaidWords(listing, terms) {
+  const kind = facts.kindOf(listing) || kindMeant(listing.title, listing.category);
   const texts = [listing.title, listing.description, facts.KINDS[kind]?.label];
-  return typedWords(terms.query).every((word) => holdsWord(texts, word));
+  return typedWords(terms.query).filter((word) => !holdsWord(texts, word));
 }
 
 async function nearby(userId, home, terms, now) {
@@ -78,7 +87,7 @@ const mustsOf = (listing, terms, heard) => terms.must.map((must) => {
 });
 /** One item against the goal: { fit: 'yes' | 'ask' | 'no', why, … }. */
 function judge({ listing, miles }, home, terms, heard, now, prefer = null) {
-  const base = { listing, miles: places.wholeMiles(miles) };
+  const base = { listing, miles: places.wholeMiles(miles), unsaid: unsaidWords(listing, terms) };
   if (!facts.conditionReaches(listing, terms.condition)) return { ...base, fit: 'no', why: 'condition' };
   const said = mustsOf(listing, terms, heard);
   if (said.some((one) => one.answer === 'no')) return { ...base, fit: 'no', why: 'fact' };
@@ -101,10 +110,11 @@ function judge({ listing, miles }, home, terms, heard, now, prefer = null) {
   const unsaid = said.filter((one) => one.answer === 'unsaid');
   const open = unsaid.map((one) => one.must.key);
   if (terms.limit_cents && way.total > terms.limit_cents) return { ...full, fit: 'no', why: 'limit', open };
-  return open.length ? { ...full, fit: 'ask', why: 'facts', open, asked: unsaid.every((one) => one.asked) } : { ...full, fit: 'yes', why: null, open };
+  return open.length ? { ...full, fit: 'ask', why: 'facts', open, asked: unsaid.every((one) => one.asked), unsure: unsaid.length > 0 && unsaid.every((one) => one.asked === 'unsure') } : { ...full, fit: 'yes', why: null, open };
 }
 
-const cameFirst = (a, b) => Date.parse(a.listing.created_at) - Date.parse(b.listing.created_at) || (a.listing.id < b.listing.id ? -1 : 1);
+// Between two that are otherwise equal: the one that says more of what they typed, then the older one.
+const cameFirst = (a, b) => (a.unsaid?.length || 0) - (b.unsaid?.length || 0) || Date.parse(a.listing.created_at) - Date.parse(b.listing.created_at) || (a.listing.id < b.listing.id ? -1 : 1);
 const endOf = (item) => item.slot?.end ?? Infinity;
 const byEnd = (a, b) => (endOf(a) === endOf(b) ? 0 : endOf(a) < endOf(b) ? -1 : 1);
 const conditionRank = (item) => ['new', 'like_new', 'good', 'fair', 'for_parts'].indexOf(item.listing.condition || 'for_parts');
@@ -204,8 +214,8 @@ function matchView(item, terms, now) {
     listing_id: listing.id, title: listing.title, fit: item.fit, headline: packet && item.fit !== 'ask' ? offers.buyerTitle(packet, now) : item.price ? words.dollars(item.price) : null, total_cents: item.total,
     rows: packet ? offers.rowsOf(listing, packet, { reader: 'buyer', now }).filter((row) => row.label !== 'Loading') : [], condition: facts.conditionText(listing),
     when_line: at ? `${item.way === 'delivery' ? 'Delivery' : 'Pickup'} ${offers.dayIn(at[0], now.setZone(zone))} ${words.fromTo(at[0], at[1])}` : null, place_line: `${item.miles} mi`,
-    has: has.map(({ key, line }) => ({ key, line })), missing: listed ? open.map((fact) => ({ key: fact.key, question: fact.question })) : [], asked: Boolean(item.asked),
-    why: item.fit !== 'ask' ? null : ASK_WHY[item.why] || (item.asked ? 'Waiting for the seller to answer.' : `The listing doesn’t say: ${open.map((fact) => words.lower(fact.type === 'yes_no' ? fact.want.label : fact.label)).join(', ')}.${listed ? '' : ' Send them a message to ask.'}`),
+    has: has.map(({ key, line }) => ({ key, line })), missing: listed ? open.map((fact) => ({ key: fact.key, question: fact.question })) : [], asked: Boolean(item.asked), words_missing: item.unsaid || [],
+    why: item.fit !== 'ask' ? null : ASK_WHY[item.why] || (item.unsure ? 'The seller isn’t sure.' : item.asked ? 'Waiting for the seller to answer.' : `The listing doesn’t say: ${open.map((fact) => words.lower(fact.type === 'yes_no' ? fact.want.label : fact.label)).join(', ')}.${listed ? '' : ' Send them a message to ask.'}`),
     terms: item.fit === 'yes' ? termsFor(item) : null, link: `pantopus://listings/${listing.id}`,
   };
 }
