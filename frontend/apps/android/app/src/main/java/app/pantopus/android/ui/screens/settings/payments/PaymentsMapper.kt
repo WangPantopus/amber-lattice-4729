@@ -190,6 +190,7 @@ object PaymentsMapper {
             meta = transactionMeta(entry, isPayout, isOutgoing),
             amount = (if (isOutgoing) "-" else "+") + centsToCurrency(entry.amountCents),
             isOutgoing = isOutgoing,
+            refundNote = entry.refundNote,
         )
     }
 
@@ -223,7 +224,7 @@ object PaymentsMapper {
                 parts += if (isOutgoing) "to $counterparty" else "from $counterparty"
             }
         }
-        return listOfNotNull(parts.joinToString(" · "), entry.refundNote).joinToString("\n")
+        return parts.joinToString(" · ")
     }
 
     /** `gig_payment` → `Gig payment`, `authorize_pending` → `Authorize pending`. */

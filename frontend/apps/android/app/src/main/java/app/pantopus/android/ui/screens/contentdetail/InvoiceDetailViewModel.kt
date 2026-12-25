@@ -206,7 +206,7 @@ class InvoiceDetailViewModel
             val current = invoice ?: return "Invoice $reference via Pantopus"
             val total = Projection.money(current.totalCents)
             return when {
-                current.refundNote != null -> "Invoice $reference · Paid $total via Pantopus. ${current.refundNote}"
+                current.refundNote != null -> "Invoice $reference · Paid $total via Pantopus"
                 current.isRefunded -> "Invoice $reference · $total refunded in full via Pantopus"
                 current.refund != null ->
                     "Invoice $reference · Paid $total, ${Projection.money(current.refundedCents)} refunded via Pantopus"

@@ -3,6 +3,7 @@ package app.pantopus.android.ui.screens.wallet
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessInvoiceDto
+import app.pantopus.android.data.api.models.businesses.REFUND_SENT
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.businesses.BusinessInvoicesRepository
@@ -203,6 +204,7 @@ class ReceivedInvoicesViewModel
                 id = invoice.id,
                 title = invoice.askerName,
                 subtitle = whatFor?.let { "$it · ${projection.subtitle}" } ?: projection.subtitle,
+                note = invoice.refundNote,
                 template = RowTemplate.StatusChip,
                 leading =
                     if (invoice.isPersonRequest) {
@@ -252,7 +254,7 @@ class ReceivedInvoicesViewModel
                 val due = InvoiceDetailViewModel.Projection.shortDate(invoice.dueDate, preservingDay = true)
                 if (invoice.state == "refunded" || invoice.state == "partly_refunded") {
                     val label = invoice.label?.takeIf { it.isNotBlank() } ?: "Refunded"
-                    return RowProjection(invoice.refundNote ?: label, label, StatusChipVariant.Info, PantopusIcon.Undo2)
+                    return RowProjection(label, if (invoice.refundNote == null) label else REFUND_SENT, StatusChipVariant.Info, PantopusIcon.Undo2)
                 }
                 if (!isUnpaid(invoice)) {
                     val paid = InvoiceDetailViewModel.Projection.shortDate(invoice.paidAt)
