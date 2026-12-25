@@ -2,6 +2,7 @@ package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.listings.CreateListingRequest
 import app.pantopus.android.data.api.models.listings.CreateListingResponse
+import app.pantopus.android.data.api.models.listings.DeleteItemSearchResponse
 import app.pantopus.android.data.api.models.listings.ListingDetailResponse
 import app.pantopus.android.data.api.models.listings.ListingSaveResponse
 import app.pantopus.android.data.api.models.listings.ListingsBrowseResponse
@@ -11,10 +12,14 @@ import app.pantopus.android.data.api.models.listings.ListingsNearbyResponse
 import app.pantopus.android.data.api.models.listings.MessageListingBody
 import app.pantopus.android.data.api.models.listings.MessageListingResponse
 import app.pantopus.android.data.api.models.listings.MyListingsResponse
+import app.pantopus.android.data.api.models.listings.SaveItemSearchBody
+import app.pantopus.android.data.api.models.listings.SaveItemSearchResponse
+import app.pantopus.android.data.api.models.listings.SavedItemSearchesResponse
 import app.pantopus.android.data.api.models.listings.UpdateListingRequest
 import app.pantopus.android.data.api.models.listings.UpdateListingResponse
 import app.pantopus.android.data.api.models.posts.PostSaveStateRequest
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.PATCH
 import retrofit2.http.POST
@@ -62,6 +67,7 @@ interface ListingsReadApi {
         @Query("condition") condition: String? = null,
         @Query("minPrice") minPrice: Double? = null,
         @Query("maxPrice") maxPrice: Double? = null,
+        @Query("isWanted") isWanted: Boolean? = null,
         @Query("search") search: String? = null,
         @Query("sort") sort: String = "newest",
         @Query("limit") limit: Int = 30,
@@ -92,6 +98,10 @@ interface ListingsReadApi {
         @Query("limit") limit: Int = 50,
         @Query("offset") offset: Int = 0,
     ): MyListingsResponse
+
+    /** `GET /api/marketplace/saved-searches` — the caller's saved searches for items. Route `backend/routes/marketplace.js`. */
+    @GET("api/marketplace/saved-searches")
+    suspend fun savedItemSearches(): SavedItemSearchesResponse
 
     /** `GET /api/listings/categories` — backend's canonical enums. */
     @GET("api/listings/categories")
@@ -124,6 +134,18 @@ interface ListingsMutationApi {
         @Path("id") id: String,
         @Body body: PostSaveStateRequest,
     ): ListingSaveResponse
+
+    /** `POST /api/marketplace/saved-searches` — the same words and filters again change that search. */
+    @POST("api/marketplace/saved-searches")
+    suspend fun saveItemSearch(
+        @Body body: SaveItemSearchBody,
+    ): SaveItemSearchResponse
+
+    /** `DELETE /api/marketplace/saved-searches/:id` — the search and its alerts. */
+    @DELETE("api/marketplace/saved-searches/{id}")
+    suspend fun deleteItemSearch(
+        @Path("id") id: String,
+    ): DeleteItemSearchResponse
 
     /** `POST /api/listings/:id/message` — buyer → seller message / offer. */
     @POST("api/listings/{id}/message")
