@@ -28,8 +28,11 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
   const cents = part ? parseDollars(amount) : null;
   const ok = !part || (cents !== null && cents >= 50 && cents <= order.total_cents);
   const before = (order.refunded_cents ?? 0) > 0;
-  /** Somebody else has refunded all there was. */
+  /** Refunded meanwhile by somebody else, so that nothing more can go back here. */
   const nothingLeft = order !== opened && !order.can_refund;
+  const allBack = (order.refunded_cents ?? 0) >= order.total_cents;
+  /** A part of this refund may have reached the gift card before it was refused: the server's sentence says it. */
+  const onGiftCard = (order.gift_card?.refunded_cents ?? 0) > (opened.gift_card?.refunded_cents ?? 0);
 
   // The question comes where the button was, and the sheet itself under the finger that opened it: a double click answers neither.
   const shown = unsettled ? 'unsettled' : gone ? 'gone' : 'form';
@@ -101,10 +104,17 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
       </BottomSheet>
     );
   }
+  if (nothingLeft) {
+    return (
+      <BottomSheet open overTable onClose={onClose} title={`Refund ${order.order_number}`} footer={<button {...settling} type="button" onClick={onClose} className={`${plain} w-full`}>Close</button>}>
+        <p role="alert" className="text-[15px] font-semibold leading-6 text-app-text" data-testid="refund-all-back">{allBack ? 'All of it is refunded now.' : 'Nothing more can be refunded here now.'}<span className="mt-1 block font-normal">{onGiftCard ? problem : 'Somebody refunded it meanwhile, so nothing went back this time.'}</span></p>
+      </BottomSheet>
+    );
+  }
   return (
     <BottomSheet open overTable onClose={() => { if (!busy) onClose(); }} title={`Refund ${order.order_number}`} subhead={`${order.customer.first_name || 'Your customer'} paid ${order.total_text}${before && order.refunded_text ? ` · ${order.refunded_text} refunded already` : ''}.`}
       footer={(
-        <button {...settling} type="button" disabled={busy || !ok || nothingLeft} onClick={() => void send()} data-testid="refund-send" className="h-11 w-full rounded-xl bg-red-600 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">
+        <button {...settling} type="button" disabled={busy || !ok} onClick={() => void send()} data-testid="refund-send" className="h-11 w-full rounded-xl bg-red-600 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">
           {busy ? 'Refunding…' : part ? 'Refund this amount' : before ? 'Refund the rest' : `Refund ${order.total_text}`}
         </button>
       )}>
