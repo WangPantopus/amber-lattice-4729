@@ -384,6 +384,7 @@ const TOOL_TIMEOUTS_MS = {
   // The deal agent's preview: the home, the prices around it and what already runs.
   draft_item_search: 12000,
   draft_bid_help: 12000,
+  draft_help_wanted: 12000,
   draft_work_search: 12000,
   draft_offer_help: 12000,
   show_item_offers: 8000,
