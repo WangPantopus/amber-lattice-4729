@@ -216,7 +216,10 @@ async function runSync(row, { mode = 'full' } = {}) {
     // The row as it is now: a token refreshed during the run is already on it.
     const fresh = await connections.read(row.business_user_id, row.provider);
     if (fresh && connections.isLive(fresh)) {
-      await connections.patch(fresh, { last_synced_at: syncedAt, last_sync_status: 'ok', last_sync_error: null, state: { ...connections.stateOf(fresh), cursor: got.cursor } });
+      // The owner is told when the register holds more than one sync brings over.
+      const cut = counts.cut_off || (got.snapshot.full === false && !(mode === 'delta' && state.cursor));
+      await connections.patch(fresh, { last_synced_at: syncedAt, last_sync_status: cut ? 'error' : 'ok',
+        last_sync_error: cut ? `${LABELS[row.provider]} has more items than one sync brings over, so some are missing here.` : null, state: { ...connections.stateOf(fresh), cursor: got.cursor, ...(mode === 'full' ? { full_at: syncedAt } : {}) } });
     }
     return { created_count: counts.created_count, updated_count: counts.updated_count, archived_count: counts.archived_count, synced_items_count: counts.synced_items_count, synced_at: syncedAt };
   } catch (err) {
@@ -244,6 +247,45 @@ function syncInBackground(row, options) {
 /** "Sync now". */
 async function syncNow(businessUserId, provider) {
   return runSync(await connections.read(businessUserId, providerOf(provider)), { mode: 'full' });
+}
+
+const SWEEP_AFTER_MS = 20 * 60 * 60 * 1000;
+const SWEEP_AT_ONCE = 200;
+
+/**
+ * Reads every register that wasn't read whole for most of a day (backend/jobs/posSyncSweep.js): a notice that was missed, or
+ * came while something was down, is put right within a day. Stripe Products has no notices and syncs only when asked.
+ */
+async function sweep() {
+  const providers = Object.keys(OAUTH).filter((key) => OAUTH[key].configured());
+  if (!providers.length) return { skipped: 'no register is set up' };
+  const due = [];
+  // `last_synced_at` moves with every notice, so when it was read whole is kept beside the cursor.
+  const wholeAt = (row) => Date.parse(connections.stateOf(row).full_at) || 0;
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabaseAdmin.from(connections.TABLE).select('*').eq('status', 'active')
+      .in('provider', providers).order('id').range(from, from + 999);
+    if (error) throw new Error(error.message);
+    due.push(...data.filter((row) => Date.now() - wholeAt(row) > SWEEP_AFTER_MS));
+    if (data.length < 1000) break;
+  }
+  due.sort((a, b) => wholeAt(a) - wholeAt(b));
+  let synced = 0;
+  let failed = 0;
+  for (const { business_user_id: businessUserId, provider } of due.slice(0, SWEEP_AT_ONCE)) {
+    // As it is now: the ones before it may have taken a while.
+    const row = await connections.read(businessUserId, provider).catch(() => null);
+    if (row?.status !== 'active') continue;
+    try {
+      await runSync(row, { mode: 'full' });
+      synced += 1;
+    } catch (err) {
+      // Said on the connection itself; one shop's trouble doesn't stop the others.
+      failed += 1;
+      logger.info('posSync.sweep_sync_stopped', { connectionId: row.id, provider: row.provider, code: err.code || null });
+    }
+  }
+  return { synced, failed };
 }
 
 // ── Connecting ───────────────────────────────────────────────
@@ -537,6 +579,6 @@ async function handleWebhook(providerKey, event, headers) {
 }
 
 module.exports = {
-  OAUTH, providerOf, listFor, viewOf, summaryFor, runSync, syncNow, startConnect, handleCallback, finishConnect, updateSettings, disconnect,
+  OAUTH, providerOf, listFor, viewOf, summaryFor, runSync, syncNow, sweep, startConnect, handleCallback, finishConnect, updateSettings, disconnect,
   handleWebhook, readState, tokenFor,
 };

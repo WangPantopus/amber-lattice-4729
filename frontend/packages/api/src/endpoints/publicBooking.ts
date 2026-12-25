@@ -174,6 +174,14 @@ export function unsubscribeByToken(token: string) {
   );
 }
 
+/** Takes, or doesn't, the new time that was on the page. 409 NEW_TIME_CHANGED (it was changed or withdrawn) | TIME_TAKEN. */
+export function answerNewTimeByToken(token: string, startAt: string, accept: boolean) {
+  return post<{ booking: PublicBookingSummary & Pick<Booking, "new_time"> }>(
+    `${PUBLIC}/booking/${encodeURIComponent(token)}/new-time`,
+    { start_at: startAt, accept },
+  );
+}
+
 /** Returns the trimmed {id, status, start_at, end_at} — never the full row. */
 export function acceptReschedule(token: string) {
   return post<{ booking: PublicBookingSummary }>(

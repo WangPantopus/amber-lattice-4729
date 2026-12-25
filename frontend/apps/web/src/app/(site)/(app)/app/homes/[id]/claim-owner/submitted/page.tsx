@@ -4,6 +4,8 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { ChevronLeft, Hourglass, ShieldCheck, Upload, Users } from 'lucide-react';
 import { useHomeAccess } from '@/hooks/useHomeAccess';
+import { useVerifyOptions } from '@/components/place/fastVerify/useVerifyOptions';
+import { isVersion2 } from '@/components/place/fastVerify/version2';
 
 export default function ClaimSubmittedPage() {
   const params = useParams();
@@ -15,6 +17,8 @@ export default function ClaimSubmittedPage() {
   // A claim on a Home someone else added gives no way in until it's approved, so its dashboard
   // can't open; My Homes lists the claim ("Check current status").
   const { denied: noHomeAccess } = useHomeAccess(homeId);
+  // VERIFY2: the claim's page opens on where the claim stands; this button is for its documents.
+  const newer = isVersion2(useVerifyOptions(homeId).data);
 
   return (
     <div className="min-h-screen bg-app-surface-raised">
@@ -62,7 +66,7 @@ export default function ClaimSubmittedPage() {
             </Link>
             <button
               type="button"
-              onClick={() => router.push(`/app/homes/${homeId}/claim-owner/evidence`)}
+              onClick={() => router.push(`/app/homes/${homeId}/claim-owner/evidence${newer ? '?upload=1' : ''}`)}
               className="flex items-center justify-center gap-2 py-3 px-4 rounded-xl border border-app-border text-app-text font-medium hover:bg-app-surface-sunken"
             >
               <Upload className="w-4 h-4" />

@@ -280,10 +280,12 @@ businessRouter.post('/:businessId/orders/:orderId/refund', privateAnswer, verify
     let done;
     try {
       done = await orders.refund(order, { amountCents: amount === undefined || amount === null ? null : Number(amount), reason: req.body?.reason || null,
-        note: req.body?.note || null, clientRequestId: req.body?.client_request_id, actorId: req.user.id, askId: req.body?.ask_id || null, ...(await giftView(req)) });
+        note: req.body?.note || null, clientRequestId: req.body?.client_request_id, actorId: req.user.id, askId: req.body?.ask_id || null,
+        expectedRefundedCents: req.body?.expected_refunded_cents ?? null, ...(await giftView(req)) });
     } catch (err) {
-      // The request it started from is gone, or was answered: the order as it stands goes along.
-      if (!req.body?.ask_id || !['ASK_GONE', 'ALREADY_ANSWERED', 'REFUND_IN_PROGRESS', 'CANT_REFUND'].includes(err.code)) throw err;
+      // The request it started from is gone, or was answered, or more was refunded since: the order as it stands goes along.
+      const asked = req.body?.ask_id && ['ASK_GONE', 'ALREADY_ANSWERED', 'REFUND_IN_PROGRESS', 'CANT_REFUND'].includes(err.code);
+      if (!asked && err.code !== 'REFUND_STATE_CHANGED') throw err;
       return await refusedHelp(res, err, async () => orders.viewForBusiness(order, await permsOf(req), await giftView(req)));
     }
     res.json({ order: await orders.viewForBusiness(done.order, await permsOf(req), await giftView(req)), refund: done.refund });

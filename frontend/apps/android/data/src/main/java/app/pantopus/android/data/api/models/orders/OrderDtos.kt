@@ -246,6 +246,8 @@ data class BusinessOrderCountsDto(
     val ready: Int = 0,
     /** Orders for later still to come; null from a server without them. */
     val scheduled: Int? = null,
+    /** Orders whose customer asks for the money back; null for someone who may not refund, and from an older server. */
+    @Json(name = "refund_asks") val refundAsks: Int? = null,
 )
 
 /** One page of the business's queue, with the whole queue's counts and the store's settings. */

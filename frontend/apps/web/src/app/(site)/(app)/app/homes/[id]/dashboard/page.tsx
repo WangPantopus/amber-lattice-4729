@@ -31,6 +31,7 @@ import { QuickCreateIcons } from '@/lib/icons';
 import { launchFeatures } from '@/lib/featureFlags';
 import VerificationCenter from '@/components/home/VerificationCenter';
 import HomeRecordEntry from '@/components/homeRecord/HomeRecordEntry';
+import { HomeSaleQuestion } from '@/components/place/fastVerify/SaleQuestionCard';
 import VendorsTab from '@/components/home/VendorsTab';
 import { HomePermissionsProvider, useHomePermissions } from '@/components/home/useHomePermissions';
 
@@ -514,6 +515,9 @@ function HomeDashboardReady({ homeId, data, issueDraft, settingsDraft, guestPass
         activeTab={tab}
         onTabChange={setHighLevelTab}
       />
+
+      {/* After the county records a sale (VERIFY2): its notification opens this page. */}
+      {tab === 'dashboard' && <HomeSaleQuestion homeId={homeId} address={home?.address || home?.address_line1 || home?.name || ''} className="mb-4" />}
 
       {/* The home's record (its own page): the server decides what each person here sees. */}
       {tab === 'dashboard' && <HomeRecordEntry homeId={homeId} className="mb-4" />}

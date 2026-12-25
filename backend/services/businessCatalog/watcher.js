@@ -40,6 +40,8 @@ const KEEP_OLD_MS = 24 * HOUR_MS;
 const DOWNLOAD_TIMEOUT_MS = 60 * 60 * 1000;
 // Room to leave on the disk beyond the two new files.
 const DISK_MARGIN_BYTES = 512 * 1024 * 1024;
+// SQLite's own words for a file that isn't whole: SQLITE_CORRUPT, SQLITE_NOTADB.
+const DAMAGED = new Set([11, 26]);
 const stateFile = () => `state-${(env('APP_ENV') || 'local').replace(/[^\w-]/g, '')}.json`;
 
 const env = (key) => (process.env[key] || '').trim();
@@ -301,6 +303,25 @@ async function checkVenuesOnce(store, dir, state) {
 
 // ---------------------------------------------------------------- one check
 
+/** Writes a finished file out to the disk itself, so its final name never stands for a part of it. */
+async function onDisk(file) {
+  const handle = await fsp.open(file, 'r+');
+  try { await handle.sync(); } finally { await handle.close(); }
+}
+
+/** Opens a downloaded file. One that SQLite finds damaged is deleted, so the next check downloads it again. */
+function openDownloaded(file, sha256) {
+  try {
+    return catalog.openFile(file, { sha256 });
+  } catch (err) {
+    if (DAMAGED.has(err.errcode)) {
+      logger.warn('business_catalog.damaged_file_deleted', { file: path.basename(file), error: err.message });
+      fs.rmSync(file, { force: true });
+    }
+    throw err;
+  }
+}
+
 async function ensureDownloaded(store, dir, release, spec, prefix) {
   const sha = String(spec.sha256 || '').toLowerCase();
   const key = String(spec.key || '');
@@ -310,6 +331,12 @@ async function ensureDownloaded(store, dir, release, spec, prefix) {
   }
   const finalName = `${prefix}-${release}-${sha.slice(0, 12)}.sqlite`;
   const finalFile = path.join(dir, finalName);
+  // Cut short by a crash of the host, say: it would fail to open every hour.
+  const there = await fsp.stat(finalFile).catch(() => null);
+  if (there && there.size !== Number(spec.bytes)) {
+    logger.warn('business_catalog.damaged_file_deleted', { file: finalName, bytes: there.size });
+    await fsp.rm(finalFile, { force: true });
+  }
   if (!fs.existsSync(finalFile)) {
     const sqlitePart = path.join(dir, `${finalName}.part-${process.pid}`);
     try {
@@ -318,6 +345,7 @@ async function ensureDownloaded(store, dir, release, spec, prefix) {
       if (got !== sha) throw new Error(`the downloaded ${prefix} file does not match current.json's SHA-256`);
       const size = (await fsp.stat(sqlitePart)).size;
       if (size !== Number(spec.bytes)) throw new Error(`${prefix} decompressed to ${size} bytes, current.json says ${spec.bytes}`);
+      await onDisk(sqlitePart);
       await fsp.rename(sqlitePart, finalFile);
       logger.info('business_catalog.downloaded', { part: prefix, release, seconds: Math.round((Date.now() - started) / 1000), bytes: size });
     } finally {
@@ -351,14 +379,14 @@ async function installRelease(store, dir, current) {
   const primary = await ensureDownloaded(store, dir, release, current, 'catalog');
   const reg = regSpec ? await ensureDownloaded(store, dir, release, regSpec, 'registries') : null;
   // Open and check both files before swapping; any failure leaves the live files untouched.
-  const nextPrimary = catalog.openFile(primary.finalFile, { sha256: primary.sha });
+  const nextPrimary = openDownloaded(primary.finalFile, primary.sha);
   let nextReg = null;
   try {
     if (nextPrimary.release !== release) {
       throw new Error(`the file says release ${nextPrimary.release}, current.json ${release}`);
     }
     if (reg) {
-      nextReg = catalog.openFile(reg.finalFile, { sha256: reg.sha });
+      nextReg = openDownloaded(reg.finalFile, reg.sha);
       if (nextReg.release !== release) {
         throw new Error(`registries file says release ${nextReg.release}, current.json ${release}`);
       }
