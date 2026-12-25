@@ -145,8 +145,8 @@ struct IdeaSource: View {
             }
             if let credit = source.credit {
                 if let url = source.url.flatMap(URL.init(string:)), url.scheme == "https" {
-                    Link(credit, destination: url)
-                        .multilineTextAlignment(.leading)
+                    // Aligned inside the link: one with a title centers its second line.
+                    Link(destination: url) { Text(credit).multilineTextAlignment(.leading) }
                         .foregroundStyle(Theme.Color.primaryInk)
                 } else {
                     Text(credit)
