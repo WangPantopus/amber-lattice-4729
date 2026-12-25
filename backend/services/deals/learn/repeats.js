@@ -188,7 +188,9 @@ async function usedIn(row, from, to) {
     if (error) throw new Error(`Reversed purchases read failed: ${error.message}`);
     const back = new Set((data || []).map((offer) => offer.id));
     const stands = took.filter((offer) => !back.has(offer.id));
-    return { count: stands.length, cents: stands.reduce((sum, offer) => sum + Math.round(Number(offer.amount) * 100), 0) };
+    // Something private counts as much as something public.
+    const hidden = await require('../items/private/find').tookBetween(row.user_id, config, from, to);
+    return { count: stands.length + hidden.length, cents: [...stands.map((offer) => Math.round(Number(offer.amount) * 100)), ...hidden.map((one) => one.cents)].reduce((sum, one) => sum + one, 0) };
   }
   const helper = config.role === 'helper';
   const { data, error } = await supabaseAdmin.from('Gig').select('id, category, price').eq(helper ? 'accepted_by' : 'user_id', row.user_id).in('status', ['assigned', 'in_progress', 'completed']).gte('accepted_at', iso(from)).lt('accepted_at', iso(to)).limit(200);
@@ -232,7 +234,7 @@ async function renew(row, user, child, now) {
   const limit = repeat.cap_cents ? Math.min(template.limit_cents ?? repeat.cap_cents, Math.max(0, repeat.cap_cents - cents)) : template.limit_cents;
   const read = await instructions().readAgain(user, { role: template.role, subject: gigId ? { id: gigId } : null, given: { ...template, ...(template.role === 'helper' ? {} : { limit_cents: limit || null }), ...(gigId ? {} : { until: iso(Math.min(Date.parse(child.config.period.to), Date.parse(repeat.until))) }) } }, new Date(now));
   if (read.problems.length || (repeat.cap_cents && !limit)) { await dealStore.finish(child, 'ended'); return; }
-  await dealStore.change(child, { config: { ...read.terms, repeat_id: row.id, period: child.config.period, quiet: repeat.quiet, found: child.config.found, ...(child.config.agreed ? { agreed: true } : {}) }, enabled: true, paused_reason: null, ends_at: read.ends.toUTC().toISO(), next_run_at: iso(now + 60 * 1000) });
+  await dealStore.change(child, { config: { ...read.terms, repeat_id: row.id, period: child.config.period, quiet: repeat.quiet, found: child.config.found, ...(child.config.agreed ? { agreed: true } : {}), ...(child.config.agreed_in ? { agreed_in: child.config.agreed_in } : {}), ...(child.config.before ? { before: child.config.before } : {}) }, enabled: true, paused_reason: null, ends_at: read.ends.toUTC().toISO(), next_run_at: iso(now + 60 * 1000) });
 }
 
 /** The poster's own new tasks of these kinds that have no instruction yet, oldest first. Only those posted since it was last read. */

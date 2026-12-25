@@ -48,6 +48,8 @@ const {
 const { getReputation } = require('../services/marketplace/reputationService');
 const dealItems = require('../services/deals/items/listing');
 const { DealError } = require('../services/deals/switches');
+// Lazily: who can see a thing is asked only where that changes (08-private-matches-contract.md, section 7).
+const audience = () => require('../services/deals/items/private/audience');
 const discoveryCacheService = require('../services/marketplace/discoveryCacheService');
 const {
   SAFE_CREATOR_SELECT,
@@ -140,6 +142,8 @@ const dealItemFields = {
 };
 
 const createListingSchema = Joi.object({
+  // The private match this takes the place of, as its owner reviewed what ends (docs/product/deal-agent/08-private-matches-contract.md, section 7).
+  replaces: Joi.object({ id: Joi.string().uuid().required(), review_key: Joi.string().max(64).required() }),
   title: Joi.string().min(3).max(255).required(),
   description: Joi.string().max(5000).optional(),
   price: Joi.number().min(0).allow(null).optional(),
@@ -539,6 +543,7 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
 
     if (hasOutsideMedia(mediaUrls)) return res.status(400).json(OUTSIDE_MEDIA);
     // Checked before anything is claimed or written.
+    const leaving = req.body.replaces ? await audience().leavingPrivate(req.user, req.body.replaces) : null;
     const itemFields = await dealItems.fieldsFor(req.user, { item: req.body.item, handoff: req.body.handoff }, { row: { category, latitude, longitude, is_free: isFree, listing_type: listingType } });
 
     // Compute expiration from listing type
@@ -648,6 +653,8 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
 
     let listing;
     try {
+      // The private match comes down first: the two never stand side by side.
+      if (leaving) await leaving.end();
       const { data, error } = await supabaseAdmin
         .from('Listing')
         .insert(listingData)
@@ -657,7 +664,7 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
       if (error) throw error;
       listing = data;
     } catch (insertErr) {
-      logger.error('marketplace.create.error', { error: insertErr.message, userId });
+      if (!(insertErr instanceof DealError)) logger.error('marketplace.create.error', { error: insertErr.message, userId });
       // Release the inventory slot if we claimed one before the failed insert
       if (slotClaimed) {
         // Query builders are thenables without .catch: wrap the call so it is
@@ -668,8 +675,12 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
         })).catch(err => ({ error: err }));
         if (relErr) logger.warn('marketplace.create.slot_release_error', { error: relErr.message });
       }
+      if (insertErr instanceof DealError) throw insertErr;
+      if (leaving) await leaving.undo();
       return res.status(500).json({ error: 'Failed to create listing' });
     }
+
+    if (leaving) await leaving.into(listing.id);
 
     // Optionally create a feed reference post
     if (shareToFeed) {
@@ -1254,7 +1265,7 @@ router.get('/saved', verifyToken, async (req, res) => {
     }
 
     // Filter out saves where listing was deleted
-    const validSaves = (saves || []).filter(s => s.listing);
+    const validSaves = (saves || []).filter(s => s.listing && s.listing.status !== 'draft');
 
     await hydrateListingCreatorIdentities(validSaves.map(s => s.listing));
     const savedListings = validSaves.map(s => ({ ...normalizeListing(s.listing), savedAt: s.created_at }));
@@ -1557,6 +1568,9 @@ router.get('/:id', optionalAuth, async (req, res) => {
 
     const isOwner = viewerUserId && listing.user_id === viewerUserId;
 
+    // A draft is its seller's alone, also one that was public before and is a private match now.
+    if (listing.status === 'draft' && !isOwner) return res.status(404).json({ error: 'Listing not found' });
+
     // Profile blocks (UserBlock) hide a listing in both directions, as browse does and as posts are hidden.
     if (viewerUserId && !isOwner && await blockService.isBlocked(listing.user_id, viewerUserId)) {
       return res.status(404).json({ error: 'Listing not found' });
@@ -1639,6 +1653,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
       listing: {
         ...visibleListing,
         ...await dealItems.onPage(listing, req.user),
+        ...(isOwner && listing.status === 'draft' ? await audience().movedOf(listing, req.user) : {}),
         userHasSaved,
         creator: visibleListing.creator ? { ...visibleListing.creator, reputation } : null,
       },
@@ -1784,6 +1799,12 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     // (409 PAYMENT_PENDING while it can't be). Marked sold again, the answer is how that sale stands.
     const alreadySold = existing.status === 'sold';
     if (alreadySold) await listingOfferService.settleListingSale(id, { paidAnotherWay: status === 'sold' && paidAnotherWay });
+
+    // It is a private match now: making it public again is a review of its own, with every switch on or off.
+    // Whatever it is set to but a draft, its old page would open again.
+    if (existing.status === 'draft' && status !== 'draft' && await audience().twinOf(existing)) {
+      return res.status(409).json({ error: 'This is a private match now. Change who can see it there.', code: 'PRIVATE_NOW' });
+    }
 
     // An address-attached listing holds one of its Home's inventory slots while
     // it is active: going back to active claims one (within the cap), and
@@ -2157,7 +2178,7 @@ router.post('/:id/share-to-feed', verifyToken, async (req, res) => {
  * List all questions for a listing (public).
  * Pinned first, then by upvote_count desc, then newest.
  */
-router.get('/:listingId/questions', async (req, res) => {
+router.get('/:listingId/questions', optionalAuth, async (req, res) => {
   try {
     const { listingId } = req.params;
     const { data: listing } = await supabaseAdmin
@@ -2165,6 +2186,7 @@ router.get('/:listingId/questions', async (req, res) => {
       .select(`
         id,
         user_id,
+        status,
         owner:user_id (
           id,
           username,
@@ -2176,6 +2198,8 @@ router.get('/:listingId/questions', async (req, res) => {
       `)
       .eq('id', listingId)
       .maybeSingle();
+    // As the listing's own page: a draft is its seller's alone.
+    if (listing?.status === 'draft' && listing.user_id !== req.user?.id) return res.status(404).json({ error: 'Listing not found' });
 
     const { data: questions, error } = await supabaseAdmin
       .from('ListingQuestion')
