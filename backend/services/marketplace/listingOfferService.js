@@ -154,7 +154,7 @@ const UNTAKEN = new Set([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHOR
 /** The buyer's payments for this offer, newest first. Throws (503) when they can't be read. */
 async function checkoutPayments(offer) {
   const { data, error } = await supabaseAdmin.from('Payment')
-    .select('id, payer_id, payee_id, amount_total, amount_platform_fee, payment_status, stripe_payment_intent_id, metadata')
+    .select('id, payer_id, payee_id, amount_total, amount_platform_fee, payment_status, stripe_payment_intent_id, metadata, created_at')
     .eq('payment_type', 'gig_payment').is('gig_id', null)
     .contains('metadata', { type: 'listing_offer_checkout', listing_id: offer.listing_id, offer_id: offer.id })
     .order('created_at', { ascending: false }).limit(20);
@@ -592,11 +592,13 @@ async function acceptOffer({ offerId, userId }) {
   await letOthersGo(offer.listing_id, title, done.declined);
   const byBuyer = done.by === 'buyer';
   const buyerName = byBuyer ? await getUserName(offer.buyer_id) : null;
+  // To the buyer, whose move it is now, also how long it is theirs.
+  const held = byBuyer || !done.offer.accepted_until ? '' : ` It’s held for you until ${await untilWords(offer.buyer_id, done.offer.accepted_until)}.`;
   notificationService.createNotification({
     userId: byBuyer ? offer.seller_id : offer.buyer_id,
     type: 'listing_offer_accepted',
     title: byBuyer ? 'Counter offer accepted!' : 'Offer accepted!',
-    body: byBuyer ? `${buyerName} accepted your counter offer${offer.counter_amount != null ? ` ($${offer.counter_amount})` : ''} on ${title}` : `Your offer on ${title} was accepted`,
+    body: byBuyer ? `${buyerName} accepted your counter offer${offer.counter_amount != null ? ` ($${offer.counter_amount})` : ''} on ${title}` : `Your offer on ${title} was accepted.${held}`,
     icon: '✅',
     link: `/listing/${offer.listing_id}`,
     metadata: { listingId: offer.listing_id, offerId },
@@ -1067,9 +1069,9 @@ async function afterSale(offer, payment, at, { late = false } = {}) {
   });
 }
 
-// ─── expireStaleOffers ───────────────────────────────────────
+// ─── expireOpenOffers ────────────────────────────────────────
 
-async function expireStaleOffers() {
+async function expireOpenOffers() {
   const now = new Date().toISOString();
 
   // 1. Find all expired pending/countered offers
@@ -1146,6 +1148,115 @@ async function expireStaleOffers() {
 
   logger.info(`Expired ${expired.length} stale listing offers`);
   return { expiredCount: expired.length };
+}
+
+// ─── An accepted offer that nobody follows up ────────────────
+//
+// A yes holds the item for a week (accepted_until, set by the database). A day before its end both are asked whether it is settled: most
+// sales are paid in cash and end only when somebody says so. Then the offer ends and the item is back on sale, unless a payment is open.
+
+const ASK_BEFORE_MS = 24 * 60 * 60 * 1000;
+const HOLD_MS = 7 * 24 * 60 * 60 * 1000;
+// A payment page that was opened this recently may still be paid on.
+const PAGE_OPEN_MS = 60 * 60 * 1000;
+
+/** The accepted offers that hold an item right now, filtered further by `narrow`. */
+async function holdingOffers(narrow) {
+  const { data, error } = await narrow(supabaseAdmin.from('ListingOffer').select('id, listing_id, buyer_id, seller_id, amount, accepted_until, listing:listing_id!inner(title, status, is_free, listing_type)')
+    .eq('status', 'accepted').eq('listing.status', 'pending_pickup')).order('accepted_until', { ascending: true, nullsFirst: true }).limit(200);
+  if (error) throw new Error(`Accepted offers read failed: ${error.message}`);
+  return data || [];
+}
+
+/**
+ * Whether a payment for this offer is open, by our record and, for one that was only begun, by Stripe's. A page that was opened and left is
+ * closed here, so that it can't be paid on afterwards. Throws when nobody can say.
+ */
+async function isBeingPaid(offer) {
+  for (const payment of await checkoutPayments(offer)) {
+    if ([PAYMENT_STATES.CANCELED, 'failed'].includes(payment.payment_status)) continue;
+    if (![PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED].includes(payment.payment_status)) return true;
+    const intent = await stripeService.retrievePaymentIntent(payment.stripe_payment_intent_id);
+    if (!['requires_payment_method', 'requires_confirmation', 'requires_action', 'canceled'].includes(intent.status)) return true;
+    const begun = Number(intent.created) * 1000 || Date.parse(payment.created_at);
+    if (intent.status !== 'canceled' && !(Date.now() - begun >= PAGE_OPEN_MS)) return true;
+    await letGo(payment);
+  }
+  return false;
+}
+
+const tellAbout = (offer, userId, { type, title, body, icon }) => notificationService.createNotification({
+  userId, type, title, body, icon, link: `/listing/${offer.listing_id}`, metadata: { listingId: offer.listing_id, offerId: offer.id },
+}).catch((err) => logger.warn('Accepted-offer notification failed (non-blocking)', { error: err.message }));
+
+/** "Saturday at 3 PM", by this person's own clock. */
+async function untilWords(userId, until) {
+  const at = new Date(until);
+  const timeZone = await require('../ai/chatContext').userTimeZone(userId);
+  const time = at.toLocaleTimeString('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).replace(':00', '');
+  return `${at.toLocaleDateString('en-US', { timeZone, weekday: 'long' })} at ${time}`;
+}
+
+/** A day before the end: both are asked, once. */
+async function askIfSettled(now) {
+  const due = await holdingOffers((query) => query.is('accepted_reminded_at', null).gt('accepted_until', new Date(now).toISOString()).lte('accepted_until', new Date(now + ASK_BEFORE_MS).toISOString()));
+  let asked = 0;
+  for (const offer of due) {
+    try {
+      // Marked first, and only by one: a stop in between costs a notice, never a second one.
+      const { data: mine, error } = await supabaseAdmin.from('ListingOffer').update({ accepted_reminded_at: new Date(now).toISOString() }).eq('id', offer.id).eq('status', 'accepted').is('accepted_reminded_at', null).select('id');
+      if (error) throw new Error(error.message);
+      if (!mine?.length || await isBeingPaid(offer)) continue;
+      const title = offer.listing.title || 'your item';
+      const buyerName = await getUserName(offer.buyer_id);
+      const free = isFreeItem(offer.listing);
+      await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_accepted', icon: '⏳', title: `Did you get ${title}?`,
+        body: `It’s held for you until ${await untilWords(offer.buyer_id, offer.accepted_until)}. If you have it, mark it done. If not, ${free ? 'pick it up' : 'pay or pick it up'} before then.` });
+      await tellAbout(offer, offer.seller_id, { type: 'listing_offer_accepted', icon: '⏳', title: `Did ${buyerName} get ${title}?`,
+        body: `If so, mark it done. If not, it goes back on sale ${await untilWords(offer.seller_id, offer.accepted_until)}.` });
+      asked += 1;
+    } catch (err) {
+      logger.warn('An accepted offer was not asked about', { offerId: offer.id, error: err.message });
+    }
+  }
+  return asked;
+}
+
+/** Past the end: the offer ends and its item is on sale again, and both are told. Left for the next run while a payment is open. */
+async function endUnsettled(now) {
+  let ended = 0;
+  for (const offer of await holdingOffers((query) => query.lte('accepted_until', new Date(now).toISOString()))) {
+    try {
+      if (await isBeingPaid(offer)) continue;
+      const { data: done, error } = await supabaseAdmin.rpc('end_accepted_offer', { p_offer_id: offer.id });
+      if (error) throw new Error(error.message);
+      if (done.error) continue;
+      ended += 1;
+      const title = done.title || 'your item';
+      await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_expired', icon: '⏰', title: `Your hold on ${title} has ended`, body: 'It wasn’t settled within a week, so the seller can sell it to someone else. Nothing was charged.' });
+      await tellAbout(offer, offer.seller_id, { type: 'listing_offer_expired', icon: '⏰', title: `${title} ${done.back ? 'is back on sale' : 'isn’t held any more'}`, body: `It wasn’t settled with ${await getUserName(offer.buyer_id)} within a week. If they have it after all, mark it sold.` });
+    } catch (err) {
+      logger.warn('An accepted offer was not ended', { offerId: offer.id, error: err.message });
+    }
+  }
+  return ended;
+}
+
+async function followUpAccepted(now = Date.now()) {
+  // Accepted before a yes had an end: their week begins now.
+  for (const offer of await holdingOffers((query) => query.is('accepted_until', null))) {
+    const { error } = await supabaseAdmin.from('ListingOffer').update({ accepted_until: new Date(now + HOLD_MS).toISOString() }).eq('id', offer.id).eq('status', 'accepted').is('accepted_until', null);
+    if (error) logger.warn('An accepted offer got no end', { offerId: offer.id, error: error.message });
+  }
+  return { asked: await askIfSettled(now), ended: await endUnsettled(now) };
+}
+
+/** Every 15 minutes (jobs/expireOffers.js): open offers past their time, then accepted ones. */
+async function expireStaleOffers() {
+  const { expiredCount } = await expireOpenOffers();
+  const followed = await followUpAccepted();
+  if (followed.asked || followed.ended) logger.info('Accepted listing offers followed up', followed);
+  return { expiredCount, ...followed };
 }
 
 // ─── Exports ─────────────────────────────────────────────────
