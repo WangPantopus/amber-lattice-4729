@@ -19,6 +19,8 @@ struct HomeAwayView: View {
     @State private var pages = PagesOver()
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
     @Environment(\.scenePhase) private var scenePhase
+    /// The other trip's page, where this one was opened from there.
+    @Environment(\.pageBeneath) private var beneath
 
     init(model: HomeAwayModel = HomeAwayModel(), onDates: (() -> Void)? = nil, onBack: @escaping () -> Void) {
         _model = State(initialValue: model)
@@ -62,7 +64,7 @@ struct HomeAwayView: View {
         .navigationDestination(item: $task) { TodayTaskPage(homeId: $0.homeId, taskId: $0.taskId) }
         .onChange(of: task) { _, task in if task == nil { Task { await model.load() } } }
         .toolbar(.hidden, for: .navigationBar)
-        .opens(pages) { Task { await model.load() } }
+        .opens(pages, from: .away(id: model.page?.id)) { Task { await model.load() } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("away.screen")
     }
@@ -78,10 +80,7 @@ struct HomeAwayView: View {
 
     /// "14 Alder Lane, Camas", then that only they can see this page.
     private var subtitle: String? {
-        let home = model.page?.home.map { home in
-            HomesStoreReads.peekMyHomes()?.value.homes.first { $0.id == home.id }?.streetAndCity ?? home.name
-        }
-        let words = [home, model.page?.line].compactMap(\.self)
+        let words = [model.page?.home.map { $0.line ?? $0.name }, model.page?.line].compactMap(\.self)
         return words.isEmpty ? nil : words.joined(separator: "\n")
     }
 
@@ -133,6 +132,7 @@ struct HomeAwayView: View {
             atHome(page).placeColumn(.leading, order: 2)
             if !page.plans.isEmpty { plans(page.plans).placeColumn(.trailing, order: 3) }
             if !page.goesOn.isEmpty { goesOn(page.goesOn).placeColumn(.trailing, order: 4) }
+            if !page.others.isEmpty { others(page.others).placeColumn(.trailing, order: 6) }
             if !links(page).isEmpty {
                 VStack(spacing: Spacing.s3) {
                     ForEach(links(page), id: \.self) { action in
@@ -233,6 +233,23 @@ struct HomeAwayView: View {
         }
     }
 
+    /// The dates for another home.
+    private func others(_ others: [HomeAwayDTO.Other]) -> some View {
+        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+            ForEach(others) { other in
+                if other.id != others.first?.id { TakenCareDivider() }
+                TakenCareRow(look: .of("home_invite"), title: other.title, line: other.line, identifier: "away.other") {
+                    if case let .away(id)? = PageOver(link: other.link), let beneath, beneath.page == .away(id: id) {
+                        beneath.goBack()
+                    } else {
+                        open(other.link)
+                    }
+                }
+            }
+        }
+        .padding(.top, Spacing.s5)
+    }
+
     /// "Turn these back on?", after a trip.
     private func again(_ turnOn: HomeAwayDTO.TurnOn) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
@@ -313,11 +330,13 @@ extension NeedsYouThing.TaskRef {
 
 /// The page as Today opens it, and as the travel dates do.
 struct HomeAwayPage: View {
+    /// Which of two trips; nil: the one they are on, or the next.
+    var tripId: String?
     var onDates: (() -> Void)?
     let onBack: () -> Void
 
     var body: some View {
-        HomeAwayView(onDates: onDates, onBack: onBack)
+        HomeAwayView(model: HomeAwayModel(tripId: tripId), onDates: onDates, onBack: onBack)
             .readableColumn()
             .toolbar(.hidden, for: .navigationBar)
             // As the travel dates are.

@@ -137,12 +137,14 @@ extension StorefrontCheckoutModel {
     }
 
     private func notPlaced(_ failure: StorefrontFailure) async {
-        guard let refusal = failure.refusal else {
-            // It may have gone through: the same request id asks again, and answers with that order.
-            notice = "\(failure.message(or: "Couldn't reach Pantopus.")) Try again: you won't be charged twice."
+        guard failure.isPlainNo, let refusal = failure.refusal else {
+            // It may have gone through, a fault at the server included: the same request id asks again, and answers with that
+            // order.
+            notice = "We don't know yet if your order went through. Try again: it can't be ordered twice."
             return
         }
-        bags.setAttempt(nil, businessId: businessId)
+        // "Too many tries" is said before the order is looked at: one that went through before is still asked for by its id.
+        if refusal.status != 429 { bags.setAttempt(nil, businessId: businessId) }
         let read = StorefrontProblem.reading(
             code: refusal.code,
             message: refusal.message,

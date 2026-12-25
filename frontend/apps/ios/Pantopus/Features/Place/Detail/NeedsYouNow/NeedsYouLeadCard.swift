@@ -157,9 +157,9 @@ struct NeedsYouRow: View {
         thing.hasButtons ? unfolding : nil
     }
 
-    /// Open, with no button that opens it ("Still coming?"): then its words do.
+    /// Open, with no button that opens what it is about ("Still coming?"): then its words do.
     private var wordsOpenIt: Bool {
-        buttons?.isOpen == true && !thing.acts.contains(where: \.opens) && (thing.link != nil || thing.task != nil)
+        buttons?.isOpen == true && !thing.hasOpener && (thing.link != nil || thing.task != nil)
     }
 
     var body: some View {

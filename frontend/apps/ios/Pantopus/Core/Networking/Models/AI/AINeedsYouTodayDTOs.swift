@@ -37,6 +37,8 @@ public struct AINeedsYouTodayResponse: Decodable, Sendable, Hashable {
     public struct Away: Decodable, Sendable, Hashable {
         public let title: String
         public let line: String?
+        /// The trip it is about, for somebody away from two homes.
+        public let link: String?
     }
 
     /// The time at home, where the phone tells another one.

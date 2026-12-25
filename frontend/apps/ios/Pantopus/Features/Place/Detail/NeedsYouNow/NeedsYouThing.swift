@@ -46,6 +46,13 @@ struct NeedsYouThing: Identifiable, Equatable {
         return acts.count > 1 || !first.opens
     }
 
+    /// One of its buttons opens what the row is about ("See the task"). "Change the plan" on a table doesn't.
+    var hasOpener: Bool {
+        acts.contains { act in
+            if case let .open(link) = act.kind { link == self.link } else { false }
+        }
+    }
+
     /// It can't wait: closes, or is due, within three hours.
     var isSoon = false
     /// A picture of its own, where its kind doesn't say enough.
@@ -137,6 +144,7 @@ struct NeedsYouAnswer: Equatable {
     struct Words: Equatable {
         let title: String
         let line: String?
+        var link: String?
     }
 
     var standing: Standing
@@ -261,7 +269,7 @@ extension NeedsYouAnswer {
         takingCare = response.takingCare?.line
         takingCareCount = response.takingCare?.count ?? 0
         isPaused = response.takingCare?.paused ?? false
-        away = response.away.map { Words(title: $0.title, line: $0.line) }
+        away = response.away.map { Words(title: $0.title, line: $0.line, link: $0.link) }
         homeClock = response.homeClock
     }
 }

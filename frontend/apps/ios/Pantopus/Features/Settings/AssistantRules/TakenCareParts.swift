@@ -93,7 +93,7 @@ struct TakenCareRow: View {
         } else {
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 row
-                if let button { small(button) }
+                if let button { small(button).padding(.bottom, Spacing.s2) }
             }
         }
     }

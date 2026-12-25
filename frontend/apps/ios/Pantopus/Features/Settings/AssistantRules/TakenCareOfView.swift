@@ -39,6 +39,8 @@ struct TakenCareOfView: View {
     @State private var beside: Page?
     /// Opened by itself, so the side isn't empty: a narrower screen goes back to the list.
     @State private var openedItself = false
+    /// Goes up when the thing beside the list is gone: the next one takes its place.
+    @State private var gone = 0
     /// Over the list, on an iPhone. An iPad and a Duo, folded or open, keep it in the list's own place for it: unfolded, it
     /// stands beside the list by itself.
     @State private var over: Page?
@@ -101,11 +103,12 @@ struct TakenCareOfView: View {
         }
         .askPantopus($askTopic)
         .opens(pages) { Task { await viewModel.load() } }
-        .onChange(of: gonePage) { _, gone in
-            guard let gone else { return }
+        .onChange(of: gonePage) { _, id in
+            guard let id else { return }
             // Deleted, here or on another device: back to the list, which says so where it wasn't done here.
             open(nil)
-            viewModel.closedGone(gone)
+            viewModel.closedGone(id)
+            gone += 1
         }
         .onChange(of: over) { before, after in
             // A table may have been answered on its page.
@@ -206,6 +209,7 @@ struct TakenCareOfView: View {
         .refreshable { await viewModel.load() }
         .onChange(of: isBeside, initial: true) { _, isBeside in fillSide(isBeside) }
         .onChange(of: viewModel.page) { _, _ in fillSide(isBeside) }
+        .onChange(of: gone) { _, _ in fillSide(isBeside) }
     }
 
     /// The first thing opens beside the list by itself; the one a row on Today was about, on any screen.

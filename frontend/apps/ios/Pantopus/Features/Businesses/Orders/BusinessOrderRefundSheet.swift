@@ -28,6 +28,10 @@ struct BusinessOrderRefundSheet: View {
     /// then goes along: a colleague's refund in between is never topped with the same one, nor does a button change its amount
     /// under a finger.
     @State private var order: BusinessOrderDTO
+    /// The newest copy that says what was refunded. A live message's says nothing about it, and takes no stop away again.
+    @State private var newest: BusinessOrderDTO
+    /// Why a try from here stopped halfway: said in place of a refund by somebody else.
+    @State private var reason: String?
     /// The request that was on the ticket when its button was pressed; after "Start again" the one that is there now.
     @State private var ask: OrderRefundAskDTO?
     /// The same button would only be refused again: these words, and nothing to press but "Close".
@@ -41,15 +45,16 @@ struct BusinessOrderRefundSheet: View {
         self.opened = opened
         self.viewModel = viewModel
         // A live message's copy doesn't say what was refunded; the list's does, once it is read.
-        _order = State(initialValue: opened.refundedCentsSaid == nil ? viewModel.shown(opened) : opened)
+        let start = opened.refundedCentsSaid == nil ? viewModel.shown(opened) : opened
+        _order = State(initialValue: start)
+        _newest = State(initialValue: start)
         _ask = State(initialValue: opened.refundAsk)
     }
 
     /// What has been refunded since, by somebody else or by the bank: what was picked or typed here counts no more.
     private var since: Int? {
-        let now = viewModel.shown(opened)
-        guard !isSending, waiting == nil, let after = now.refundedCentsSaid, after != order.refundedCents else { return nil }
-        return after - order.refundedCents
+        guard !isSending, waiting == nil, newest.refundedCents != order.refundedCents else { return nil }
+        return newest.refundedCents - order.refundedCents
     }
 
     /// Nothing can be sent from here as it is.
@@ -128,13 +133,14 @@ struct BusinessOrderRefundSheet: View {
             }
         }
         .onAppear { waiting = BusinessRefundAttempts.waiting(order.id) }
+        .onChange(of: viewModel.shown(opened), initial: true) { _, now in note(now) }
         .onChange(of: since) { _, since in
             // What was typed goes with the form. A tap meant for the refund button doesn't start again.
             guard let since else { return }
             openedAt = Date()
             (amount, note, isPart, error) = ("", "", false, nil)
             confirming = nil
-            UIAccessibility.post(notification: .announcement, argument: Self.changedWords(since))
+            UIAccessibility.post(notification: .announcement, argument: reason ?? Self.changedWords(since))
         }
         .alert(
             confirming?.title ?? "",
@@ -158,12 +164,12 @@ struct BusinessOrderRefundSheet: View {
     /// "Start again" with the order as it is now, where something is left, and "Close".
     private var stopped: some View {
         VStack(spacing: Spacing.s2) {
-            if since != nil, viewModel.shown(opened).leftToRefund > 0 {
+            if since != nil, newest.leftToRefund > 0 {
                 PrimaryButton(title: "Start again") {
                     guard Date().timeIntervalSince(openedAt) > 0.5 else { return }
-                    order = viewModel.shown(opened)
-                    ask = order.refundAsk
-                    over = nil
+                    order = newest
+                    ask = newest.refundAsk
+                    (over, reason) = (nil, nil)
                     openedAt = Date()
                 }
                 .accessibilityIdentifier("businessOrders.refund.startAgain")
@@ -174,9 +180,9 @@ struct BusinessOrderRefundSheet: View {
     }
 
     private func changed(_ since: Int) -> some View {
-        let left = viewModel.shown(opened).leftToRefund
+        let left = newest.leftToRefund
         return VStack(alignment: .leading, spacing: Spacing.s3) {
-            StorefrontNotice(icon: .alertCircle, text: Self.changedWords(since), tone: .warning)
+            StorefrontNotice(icon: .alertCircle, text: reason ?? Self.changedWords(since), tone: .warning)
             Text(left > 0 ? "\(BusinessMoneyFormat.money(left)) is left" : "Nothing is left to refund")
                 .scaledFont(17, weight: .semibold)
                 .foregroundStyle(Theme.Color.appText)
@@ -197,7 +203,7 @@ struct BusinessOrderRefundSheet: View {
             note: words.isEmpty ? nil : words,
             askId: ask?.refund?.askId,
             amount: BusinessMoneyFormat.money(isPart ? cents ?? 0 : left),
-            refundedBefore: order.refundedCentsSaid ?? viewModel.shown(opened).refundedCentsSaid
+            refundedBefore: order.refundedCentsSaid ?? newest.refundedCentsSaid
         )
     }
 
@@ -208,17 +214,23 @@ struct BusinessOrderRefundSheet: View {
         let outcome = await viewModel.refund(order, attempt)
         // Done, it closes as it is: its own refund isn't somebody else's.
         if outcome == .done { return dismiss() }
+        note(viewModel.shown(opened))
         isSending = false
         waiting = BusinessRefundAttempts.waiting(order.id)
+        // A part of it may have gone back all the same, onto a gift card: the server's words say so.
         switch outcome {
         case .done: break
-        case let .refused(words): error = words
-        case let .over(words): over = words
+        case let .refused(words): (error, reason) = (words, since == nil ? nil : words)
+        case let .over(words): (over, reason) = (words, since == nil ? nil : words)
         case let .gone(confirm):
             refused = attempt
             confirming = confirm
         case .unsure: UIAccessibility.post(notification: .announcement, argument: Self.unknown(attempt.amount))
         }
+    }
+
+    private func note(_ now: BusinessOrderDTO) {
+        if now.refundedCentsSaid != nil { newest = now }
     }
 
     private static func unknown(_ amount: String) -> String {

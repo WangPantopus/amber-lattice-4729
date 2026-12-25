@@ -123,9 +123,10 @@ final class TakenCareOfViewModel {
 
     // MARK: Reading
 
-    /// The saved page at once, then the server's. False when the server's couldn't be read.
+    /// The saved page at once, then the server's. False when the server's couldn't be read. `anew`: after a tap, never with a
+    /// read that began before it.
     @discardableResult
-    func load() async -> Bool {
+    func load(anew: Bool = false) async -> Bool {
         guard !isShown else { return true }
         let store = ScreenStore.store(for: api)
         let endpoint = AIEndpoints.takenCareOf()
@@ -136,10 +137,12 @@ final class TakenCareOfViewModel {
         isReading = true
         defer { if read == readNumber { isReading = false } }
         do {
-            let fresh = try await store.load(endpoint, as: AITakenCareOfResponse.self, kind: .notifications, force: true)
-            if turnsBefore != turns { Self.forgetKept(api) }
+            let fresh: AITakenCareOfResponse = anew
+                ? try await api.request(endpoint)
+                : try await store.load(endpoint, as: AITakenCareOfResponse.self, kind: .notifications, force: true).value
+            if anew || turnsBefore != turns { Self.forgetKept(api) }
             guard read == readNumber else { return false }
-            take(fresh.value)
+            take(fresh)
             return true
         } catch is CancellationError {
             return false
@@ -221,8 +224,8 @@ final class TakenCareOfViewModel {
         var refusal: String?
         if case let APIError.clientError(_, body)? = error { refusal = APIError.friendlyClientMessage(body) }
         // Read while another read was on its way, it may give way to that one: once more.
-        var isRead = await load()
-        if !isRead { isRead = await load() }
+        var isRead = await load(anew: true)
+        if !isRead { isRead = await load(anew: true) }
         guard isRead || refusal != nil else {
             unsure = change
             UIAccessibility.post(notification: .announcement, argument: TakenCareSentences.unsure)
@@ -296,7 +299,7 @@ final class TakenCareOfViewModel {
         if let move = other ?? kind.tableMove {
             let outcome = await TableMoves.run(move, id: id, api: api)
             if let problem = outcome.problem, outcome.confirm == nil { toast = ToastMessage(text: problem, kind: .error) }
-            await load()
+            await load(anew: true)
             if let confirm = outcome.confirm {
                 // A question of its own may still be closing. Asked last: a yes finds nothing else on its way.
                 try? await Task.sleep(for: .milliseconds(650))
@@ -313,7 +316,7 @@ final class TakenCareOfViewModel {
         } catch {
             return await settle(.control(control), after: error)
         }
-        await load()
+        await load(anew: true)
     }
 
     /// Each button is sent to the route it already has.

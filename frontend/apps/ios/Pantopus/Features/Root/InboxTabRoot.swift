@@ -67,12 +67,10 @@ public struct InboxTabRoot: View {
         .systemSheet($systemSheet)
         .alert("Couldn't open profile. Please try again.", isPresented: $profileUnavailable) {}
         .onChange(of: path.routes) { before, routes in
-            rootTabs?.messagesStackChanged(from: before.count, to: routes.count)
+            rootTabs?.messagesChatsChanged(from: before.compactMap(\.chat), to: routes.compactMap(\.chat))
             conversationModels.retain(routes: routes, userId: currentUserId)
         }
-        .onChange(of: currentUserId) { _, userId in
-            conversationModels.retain(routes: [], userId: userId)
-        }
+        .onChange(of: currentUserId) { _, userId in conversationModels.retain(routes: [], userId: userId) }
         .takesMessagesKeys($path, sideBySide: isSideBySide)
     }
 
@@ -88,13 +86,11 @@ public struct InboxTabRoot: View {
             router.completeConversationArrival(id: roomId)
             return
         }
-        guard case let .room(id) = destination.mode else { return }
-        router.completeConversationArrival(id: id)
+        if case let .room(id) = destination.mode { router.completeConversationArrival(id: id) }
     }
 
     private var currentUserId: String {
-        if case let .signedIn(user) = auth.state { return user.id }
-        return ""
+        if case let .signedIn(user) = auth.state { user.id } else { "" }
     }
 
     private func destination(from row: ConversationRowContent) -> InboxConversationDestination {
@@ -140,7 +136,10 @@ public struct InboxTabRoot: View {
             let viewerId = currentUserId
             Task { @MainActor in
                 let destination = await Self.linkedConversation(roomId: id, viewerId: viewerId)
-                if path.openLinked(destination, sideBySide: isSideBySide, conversationModels) { completeConversationArrival(destination) }
+                if path.openLinked(destination, sideBySide: isSideBySide, conversationModels) {
+                    completeConversationArrival(destination)
+                    rootTabs?.linkedChatIsOpen(depth: path.routes.compactMap(\.chat).count)
+                }
             }
         case let .assistant(nudgeId, conversationId, launch):
             _ = router.consume()

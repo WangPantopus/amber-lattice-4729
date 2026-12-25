@@ -15,8 +15,8 @@ enum PageOver: Hashable {
     case table(id: String, known: TableRequestDTO? = nil)
     case order(id: String)
     case plan(PlansRoute)
-    /// "Home while you're away".
-    case away
+    /// "Home while you're away"; `id` for one of two trips.
+    case away(id: String?)
 
     /// Nil for a link to anything else.
     @MainActor
@@ -27,7 +27,7 @@ enum PageOver: Hashable {
         switch destination {
         case let .table(id): self = .table(id: id)
         case let .order(id): self = .order(id: id)
-        case .homeAway: self = .away
+        case let .homeAway(id): self = .away(id: id)
         case let .plan(id, invite, open, spot):
             guard PlansFlags.shared.plans else { return nil }
             self = .plan(.plan(id: id, intent: PlanOpenIntent(invite: invite, open: open, spot: spot)))
@@ -183,7 +183,9 @@ private struct PageOverScreen: View {
         case let .plan(route):
             PlanOver(route: route, onBack: onBack)
                 .environment(\.pageBeneath, PageBeneath(page: beneath, goBack: onBack))
-        case .away: HomeAwayPage(onBack: onBack)
+        case let .away(id):
+            HomeAwayPage(tripId: id, onBack: onBack)
+                .environment(\.pageBeneath, PageBeneath(page: beneath, goBack: onBack))
         }
     }
 

@@ -349,7 +349,7 @@ extension CustomerHubViewModel {
         let buttons = buttons(item)
         // Their bank sent a refund back: the sentence about it has the card's width to itself.
         let isBack = item.refundNote != nil
-        let refunded = item.refundedText.map { isBack ? "\($0) refunded" : $0 }
+        let refunded = item.refundedText.map { "\($0) refunded" }
         let when = [item.whenText ?? item.dateText, isBack ? nil : item.detailText, refunded].compactMap { $0 }.filter { !$0.isEmpty }
         return RowModel(
             id: Self.rowID(item),

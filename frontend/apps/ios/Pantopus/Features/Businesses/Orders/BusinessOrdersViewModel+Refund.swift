@@ -39,6 +39,8 @@ extension BusinessOrdersViewModel {
             if let now = await read(order.id) { put(now) }
             guard let refusal, isSettled else { return .unsure }
             if let confirm = refusal.confirm { return .gone(confirm) }
+            // Who was faster, and how much of it.
+            if let line = refusal.refundedSince { return .over("\(line) Nothing went back this time.") }
             let words = refusal.message ?? "Couldn't refund this order. Try again."
             return Self.isOver(refusal) ? .over(words) : .refused(words)
         }
@@ -48,7 +50,7 @@ extension BusinessOrdersViewModel {
     private static func isOver(_ refusal: StorefrontFailure.Refusal) -> Bool {
         [
             "refund_state_changed", "ask_gone", "already_answered", "cant_refund", "refund_window_closed", "refund_needs_pantopus",
-            "not_refundable"
+            "not_refundable", "disputed", "refunded"
         ].contains(refusal.code?.lowercased())
     }
 

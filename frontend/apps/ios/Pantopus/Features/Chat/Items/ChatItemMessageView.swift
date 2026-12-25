@@ -148,7 +148,7 @@ struct ChatItemMessageView: View {
             // answer is in and only its receipt got lost.
             let isRead = await store.readAgain(item)
             let isNo = (error as? APIError)?.isPlainNo == true
-            if !isNo, isRead, store.card(for: item)?.actions.contains(where: { $0.id == action.id }) != true {
+            if isRead, store.card(for: item)?.actions.contains(where: { $0.id == action.id }) != true {
                 asking = nil
                 return
             }

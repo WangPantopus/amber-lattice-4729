@@ -72,7 +72,9 @@ struct StorefrontPaymentChip: View {
 
     private var withTotal: String {
         // The whole amount never stands alone beside "refunded".
-        if order.paymentState == .partiallyRefunded, order.refundedCents > 0 {
+        if order.paymentState == .partiallyRefunded {
+            // Staff who don't see refunds aren't told how much.
+            guard order.refundedCents > 0 else { return words }
             return "\(words) \u{00B7} \(BusinessMoneyFormat.money(order.refundedCents)) of \(order.totalText)"
         }
         return "\(words) \u{00B7} \(order.totalText)"

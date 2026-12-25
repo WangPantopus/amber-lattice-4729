@@ -15,6 +15,8 @@ struct PlaceReturn: Equatable {
     let tab: RootTab
     /// While `tab` is Messages, the tab Messages itself had been opened from.
     let messagesReturnTab: RootTab
+    /// While `tab` is Messages, that the chat there was opened by a tap on another tab.
+    var linkedChat: LinkedChat?
     /// How many screens the Place stack had under the one that opened; nil until it opens.
     var depth: Int?
 }
@@ -23,7 +25,7 @@ struct PlaceReturn: Equatable {
 enum LinkedChat: Equatable {
     /// Its link was tapped; the chat hasn't opened yet.
     case coming
-    /// How many screens Messages had with it on top.
+    /// How many chats Messages' stack had with it on top.
     case open(depth: Int)
 }
 
@@ -31,7 +33,7 @@ extension RootTabModel {
     /// The screen about to open in the Place stack is opened from the tab on screen: Back from it returns here.
     func comesBackHere() {
         guard selected != .place else { return }
-        placeReturn = PlaceReturn(tab: selected, messagesReturnTab: messagesReturnTab)
+        placeReturn = PlaceReturn(tab: selected, messagesReturnTab: messagesReturnTab, linkedChat: linkedChat)
     }
 
     /// The person picked a tab on the bar, or Place itself is what opens: that is where they are now.
@@ -59,17 +61,23 @@ extension RootTabModel {
         router.handle(path: path)
     }
 
-    /// Messages' stack went from `old` to `new` screens. A chat a link on another tab opened closes back to that tab, not to
-    /// the list of messages, which the person never saw. Another chat picked beside the list is Messages' own.
-    func messagesStackChanged(from old: Int, to new: Int) {
+    /// The chats on Messages' stack went from `old` to `new`. A chat a link on another tab opened closes back to that tab, not
+    /// to the list of messages, which the person never saw. Another chat picked beside the list is Messages' own.
+    func messagesChatsChanged(from old: [InboxConversationDestination.Mode], to new: [InboxConversationDestination.Mode]) {
+        guard old != new else { return }
         switch linkedChat {
-        case .coming where new > 0: linkedChat = .open(depth: new)
+        case .coming where new.count >= old.count: linkedChat = .open(depth: new.count)
         // It was on top already, so nothing opened: Back takes it off.
         case .coming: leftLinkedChat()
-        case let .open(depth) where new < depth: leftLinkedChat()
-        case let .open(depth) where new == depth && old == depth: linkedChat = nil
+        case let .open(depth) where new.count < depth: leftLinkedChat()
+        case let .open(depth) where new.count == depth && old.count == depth: linkedChat = nil
         default: break
         }
+    }
+
+    /// The chat a link asked for was open already, and nothing went on the stack: Back takes it off.
+    func linkedChatIsOpen(depth: Int) {
+        if linkedChat == .coming { linkedChat = .open(depth: depth) }
     }
 
     private func leftLinkedChat() {
@@ -95,5 +103,6 @@ extension RootTabModel {
         guard selected == .place, new.count == depth, old.count == depth + 1 else { return }
         selected = back.tab
         if back.tab == .messages { restoreMessagesReturnTab(back.messagesReturnTab) }
+        linkedChat = back.linkedChat
     }
 }

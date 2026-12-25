@@ -160,6 +160,9 @@ final class AskForTableModel {
             await look()
         }
         isOpening = false
+        // Why it can't be asked stays under what comes in now.
+        let said = problem
+        defer { if let said, step == nil { problem = said } }
         let answer: MyPlansResponse? = PlansFlags.shared.plans ? try? await api.request(PlansEndpoints.mine()) : nil
         let latest = Date().addingTimeInterval(TimeInterval(Self.daysAhead) * 86400)
         let mine = (answer?.hosting ?? []).filter { plan in

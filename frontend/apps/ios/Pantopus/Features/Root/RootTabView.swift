@@ -264,8 +264,9 @@ public final class RootTabModel {
     public var todayPickupLitHomeId: String?
     /// A link asked for "Your week": Today opens it, once it knows whose week it is.
     public var todayOpensWeek = false
-    /// `pantopus://away`: the same, for "Home while you're away".
+    /// `pantopus://away`: the same, for "Home while you're away", and which of two trips.
     public var todayOpensAway = false
+    var todayAwayTrip: String?
     /// The window these tabs are in (`\.appSceneID`, handed on to each tab's own hosting controller): with more than
     /// one window on an iPad, a link opens in the one the person is using (`AppScenes`).
     var sceneID: String?
@@ -342,7 +343,7 @@ public final class RootTabModel {
     /// What the pages that are showing do on ⌘F and ⌘N, the newest last (`offersKeys(search:create:)`).
     var pageKeys: [RootTabPageKeys] = []
     /// Screens showing that hide the drawn bar (`hidesTabBar()`).
-    var barHiders: Set<UUID> = []
+    var barHiders: [UUID: RootTabBarHider] = [:]
     /// The drawn bar has slid away while a page scrolls down
     /// (`RootTabBarScrollWatcher`); only `RootTabBar` reads it.
     var barScrolledAway = false
@@ -1559,7 +1560,7 @@ extension RootTabView {
     private var drawnTabs: some View {
         let onBar = model.barTabs(plans: plansFlags.plans, moments: momentsOnBar)
         let hosted = model.hostedTabs(plans: plansFlags.plans, moments: momentsOnBar)
-        let showsBar = model.barHiders.isEmpty
+        let showsBar = !model.hidesBar
         return RootTabBarPlacementReader { verticalEdge in
             ZStack(alignment: verticalEdge.map { $0 == .leading ? .leading : .trailing } ?? .bottom) {
                 RootTabContainer(
@@ -1800,7 +1801,12 @@ public struct TodayTabRoot: View {
             briefingKind = nil
             showsNotificationSettings = false
             systemSheet = nil
-            if pending == .homeAway { rootTabs.todayOpensAway = true } else { rootTabs.todayOpensWeek = true }
+            if case let .homeAway(id) = pending {
+                rootTabs.todayAwayTrip = id
+                rootTabs.todayOpensAway = true
+            } else {
+                rootTabs.todayOpensWeek = true
+            }
             _ = router.consume()
         case let .todayStory(key):
             // Today's own day, with the story opened in Around you's reader.

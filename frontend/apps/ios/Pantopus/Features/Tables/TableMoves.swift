@@ -50,7 +50,8 @@ enum TableMoves {
             let failure = error as? StorefrontFailure
             if failure?.isPlainNo == true { return Outcome(request: now, problem: failure?.message(or: TableWords.didNotSend)) }
             guard let now else { return Outcome(request: nil, problem: TableWords.unsure) }
-            // Still asked: it didn't arrive.
+            // Gone meanwhile: what became of it. Still asked: it didn't arrive.
+            guard now.known == .taken else { return Outcome(request: now, problem: now.title) }
             return Outcome(request: now, problem: now.actions.contains { $0.known == .keepAll } ? TableWords.didNotSend : nil)
         }
     }

@@ -18,14 +18,14 @@ enum TodayNowPage: Hashable {
     case task(NeedsYouThing.TaskRef)
     /// "Your week".
     case week
-    /// "Home while you're away".
-    case away
+    /// "Home while you're away"; which one, for somebody with two trips.
+    case away(id: String?)
 
     /// `pantopus://week`: the page opens here, over Today or over the list, so Back comes back to it.
     @MainActor
     init?(link: String) {
-        if link == "pantopus://away" || link == "/app/at-home" {
-            self = .away
+        if case let .away(id)? = PageOver(link: link) {
+            self = .away(id: id)
             return
         }
         guard YourWeekFlags.shared.isOn, link == "pantopus://week" || link == "/app/today/week" else { return nil }
@@ -153,7 +153,7 @@ struct TodayNowSection: View {
             // Whose times they are, beside the times.
             if let clock = now.model.answer?.homeClock { TodayHomeClock(clock: clock) }
             NeedsYouNowCard(model: now.model, saysAllSet: saysAllSet, onOpen: now.open, onAct: now.act) { now.show(.needsYou) }
-            if let away = now.model.away { TodayAtHome(words: away) { now.show(.away) } }
+            if let away = now.model.away { TodayAtHome(words: away) { now.show(away.link.flatMap(TodayNowPage.init) ?? .away(id: nil)) } }
             if let answer = now.model.answer, let words = answer.takingCare {
                 if twoColumns, answer.takingCareCount > 0, screenSpace?.height ?? 0 >= TakingCareList.minimumHeight {
                     TakingCareList(words: words, readAt: now.model.readAt, isPaused: answer.isPaused, viewModel: care) { row in
@@ -164,9 +164,6 @@ struct TodayNowSection: View {
                         guard let toast else { return }
                         now.model.toast = toast
                         care.toast = nil
-                    }
-                    .onChange(of: care.unsure) { _, unsure in
-                        if unsure != nil { now.model.toast = ToastMessage(text: TakenCareSentences.unsure, kind: .neutral) }
                     }
                     // The line, the menu's number and the rows say the same.
                     .onChange(of: care.isPaused) { _, _ in Task { await now.model.load(.changed) } }
@@ -226,7 +223,7 @@ struct TodayNowUpdates: ViewModifier {
                 if before == .week { model.homeChanged() }
                 Task { await model.load(.shown) }
             }
-            .modifier(OpensTodayPages(page: $page, account: account, isKnown: isKnown))
+            .modifier(OpensTodayPages(page: $page, pages: pages, account: account, isKnown: isKnown))
             .onChange(of: tabs.selected) { _, tab in
                 if tab != .today { model.settle() }
             }
@@ -258,6 +255,7 @@ struct TodayNowUpdates: ViewModifier {
 /// A link to one of the pages over Today, also one that came before Today knew its home or the switch.
 private struct OpensTodayPages: ViewModifier {
     @Binding var page: TodayNowPage?
+    let pages: PagesOver
     let account: String?
     let isKnown: Bool
     @Environment(RootTabModel.self) private var tabs
@@ -276,8 +274,9 @@ private struct OpensTodayPages: ViewModifier {
 
     /// Another page over Today makes way first: one can't become the other while it shows.
     private func open(_ next: TodayNowPage) async {
-        if page != nil, page != next {
+        if pages.isOpen || (page != nil && page != next) {
             page = nil
+            pages.close()
             try? await Task.sleep(for: .milliseconds(650))
         }
         page = next
@@ -292,7 +291,7 @@ private struct OpensTodayPages: ViewModifier {
         guard opensAway else { return }
         await TakenCareOfFlags.shared.askedOnce()
         guard !Task.isCancelled else { return }
-        if TakenCareOfFlags.shared.isOn { await open(.away) }
+        if TakenCareOfFlags.shared.isOn { await open(.away(id: tabs.todayAwayTrip)) }
         tabs.todayOpensAway = false
     }
 
@@ -325,7 +324,7 @@ private struct TodayNowDestination: View {
                 .navigationDestination(item: $over) { page in
                     if case let .task(task) = page { TodayTaskPage(homeId: task.homeId, taskId: task.taskId) }
                     if case .week = page { YourWeekPage(homeId: homeId) { over = nil } }
-                    if case .away = page { HomeAwayPage { over = nil } }
+                    if case let .away(id) = page { HomeAwayPage(tripId: id) { over = nil } }
                 }
                 .onChange(of: over) { before, after in
                     model.settle()
@@ -345,8 +344,8 @@ private struct TodayNowDestination: View {
             TodayTaskPage(homeId: task.homeId, taskId: task.taskId)
         case .week:
             YourWeekPage(homeId: homeId, onBack: onBack)
-        case .away:
-            HomeAwayPage(onBack: onBack)
+        case let .away(id):
+            HomeAwayPage(tripId: id, onBack: onBack)
         }
     }
 }

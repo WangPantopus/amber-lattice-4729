@@ -21,6 +21,8 @@ struct ChatReturn: Equatable {
     let messagesReturnTab: RootTab
     /// The chat was in a sheet, which closed for the screen: this room opens again.
     let sheetRoomId: String?
+    /// The chat itself was opened by a tap on another tab: Back from it still returns there.
+    var linkedChat: LinkedChat?
     /// How many screens that tab's stack had under the one that opened; nil until it opens.
     var depth: Int?
 
@@ -42,7 +44,13 @@ extension RootTabModel {
     }
 
     private func comesBackToChat(from opensIn: RootTab, sheetRoomId: String?) {
-        chatReturn = ChatReturn(opensIn: opensIn, tab: selected, messagesReturnTab: messagesReturnTab, sheetRoomId: sheetRoomId)
+        chatReturn = ChatReturn(
+            opensIn: opensIn,
+            tab: selected,
+            messagesReturnTab: messagesReturnTab,
+            sheetRoomId: sheetRoomId,
+            linkedChat: linkedChat
+        )
     }
 
     /// Whether the screen `tab` is opening goes on top of the chat it was tapped in, on this stack. Answers once.
@@ -91,6 +99,7 @@ extension RootTabModel {
         } else {
             selected = back.tab
             if back.tab == .messages { restoreMessagesReturnTab(back.messagesReturnTab) }
+            linkedChat = back.linkedChat
         }
     }
 }

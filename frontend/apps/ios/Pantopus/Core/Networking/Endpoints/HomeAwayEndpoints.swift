@@ -17,9 +17,11 @@ public enum HomeAwayEndpoints {
         ["device_time_zone": TimeZone.current.identifier]
     }
 
-    /// `GET /api/ai/away`: changes nothing, and no copy of it is kept.
-    public static func page() -> Endpoint {
-        Endpoint(method: .get, path: base, query: zone, cachePolicy: .reloadIgnoringLocalCacheData, reportsServerErrors: false)
+    /// `GET /api/ai/away`: changes nothing, and no copy of it is kept. `id`: one of two trips; without it the one they are
+    /// on, or the next.
+    public static func page(id: String? = nil) -> Endpoint {
+        let query = zone.merging(id.map { ["id": $0] } ?? [:]) { $1 }
+        return Endpoint(method: .get, path: base, query: query, cachePolicy: .reloadIgnoringLocalCacheData, reportsServerErrors: false)
     }
 
     /// `POST /api/ai/away/ask`: sends the words that were on the screen.

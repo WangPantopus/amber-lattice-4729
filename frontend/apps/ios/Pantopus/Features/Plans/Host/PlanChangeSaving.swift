@@ -98,9 +98,10 @@ extension UpdatePlanBody {
             return read.map { abs($0.timeIntervalSince(sent)) < 60 } ?? false
         }
         let offered = dateOptions.map { sent in
-            Set(sent.compactMap { PlanTime.parse($0.startsAt) }) == Set(PlanTimesEdit(card: now.card).original.map(\.start))
+            Set(sent.map { [PlanTime.parse($0.startsAt), PlanTime.parse($0.endsAt)] })
+                == Set(PlanTimesEdit(card: now.card).original.map { [$0.start, $0.end] })
         }
-        let isPlaceIn = now.place != before.place || (place?.name != nil && place?.name == now.place?.name)
+        let isPlaceIn = now.place != before.place || (place.map { Self.isThere($0, now.place) } ?? false)
         return times
             && offered ?? true
             && spots.map { $0 == now.card.spots } ?? true
@@ -110,6 +111,13 @@ extension UpdatePlanBody {
             && (repeatChange == nil || Self.pattern(now) != Self.pattern(before))
             && (chipIn == nil || PlanChipInEdit(card: now.card).original != PlanChipInEdit(card: before.card).original)
             && (gift == nil || PlanGiftEdit(card: now.card).original != PlanGiftEdit(card: before.card).original)
+    }
+
+    /// The same name isn't enough: there is another "Starbucks" two streets on.
+    private static func isThere(_ sent: PlanPlaceBody, _ now: PlanPlaceDTO?) -> Bool {
+        guard let now, let latitude = now.latitude, let longitude = now.longitude else { return false }
+        guard sent.name != nil, sent.name == now.name else { return false }
+        return abs(sent.latitude - latitude) < 0.0002 && abs(sent.longitude - longitude) < 0.0002
     }
 
     private static func pattern(_ plan: PlanDetailDTO) -> PlanRepeatBody? {
