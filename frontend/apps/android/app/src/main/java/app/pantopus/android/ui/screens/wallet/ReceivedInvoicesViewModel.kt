@@ -254,10 +254,13 @@ class ReceivedInvoicesViewModel
                 val due = InvoiceDetailViewModel.Projection.shortDate(invoice.dueDate, preservingDay = true)
                 if (invoice.state == "refunded" || invoice.state == "partly_refunded") {
                     val label = invoice.label?.takeIf { it.isNotBlank() } ?: "Refunded"
-                    if (invoice.refundNote == null) return RowProjection(label, label, StatusChipVariant.Info, PantopusIcon.Undo2)
-                    // The sentence under the row says how it stands: here only when it was paid.
+                    // Once the bank sent it back, the sentence under the row says how it stands: here only when it was paid.
                     val paid = InvoiceDetailViewModel.Projection.shortDate(invoice.paidAt)?.let { "Paid $it" } ?: label
-                    return RowProjection(paid, REFUND_CAME_BACK, StatusChipVariant.Neutral, PantopusIcon.Undo2)
+                    return if (invoice.refundNote == null) {
+                        RowProjection(label, label, StatusChipVariant.Info, PantopusIcon.Undo2)
+                    } else {
+                        RowProjection(paid, REFUND_CAME_BACK, StatusChipVariant.Neutral, PantopusIcon.Undo2)
+                    }
                 }
                 if (!isUnpaid(invoice)) {
                     val paid = InvoiceDetailViewModel.Projection.shortDate(invoice.paidAt)
