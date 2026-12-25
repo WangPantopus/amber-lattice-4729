@@ -111,7 +111,7 @@ struct PlanRefundCheckSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: row.name, leading: .close, escapeCloses: part.isEmpty && !isWorking) { dismiss() }
+            PlanNavBar(title: row.name, leading: .close, escapeCloses: part.isEmpty && !isWorking, leadingWaits: isWorking) { dismiss() }
             PlanFittedCardScroll { VStack(alignment: .leading, spacing: Spacing.s4) {
                 if let check = row.check {
                     HStack {
@@ -149,7 +149,8 @@ struct PlanRefundCheckSheet: View {
             }
         }
         .background(Theme.Color.appBg)
-        .keepsTypedWords(!part.isEmpty || isWorking)
+        // A refund on its way keeps the sheet, on a phone too: only it says when that failed.
+        .keepsTypedWords(!part.isEmpty, isBusy: isWorking)
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .alert("Refund all of it?", isPresented: $confirmsAll) {
             Button("Refund all", role: .destructive) { run(nil) }

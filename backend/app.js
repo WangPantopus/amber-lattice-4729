@@ -674,7 +674,8 @@ app.use('/api/activities/support-trains', supportTrainRoutes); // Support Train 
 // Make io accessible to route handlers via req.app.get('io')
 app.set('io', io);
 
-chatSocketio(io);
+// A live pass is good only from a page on our own web addresses, so a missing Origin doesn't count here.
+chatSocketio(io, { isWebOrigin: (origin) => Boolean(origin) && isAllowedOrigin(origin) });
 
 // ============ ERROR HANDLING ============
 
