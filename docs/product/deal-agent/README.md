@@ -16,6 +16,7 @@ Pantopus AI as each person's own agent for hiring, finding work, buying and sell
 | [07-items-contract.md](./07-items-contract.md) | Phase 4A: buying and selling items, the server's fields and the apps' words |
 | [08-private-matches-contract.md](./08-private-matches-contract.md) | Phase 4B: private matches beside public listings, one search, one inbox, who can see it |
 | [09-commitment-contract.md](./09-commitment-contract.md) | Phase 5, parts 5A and 5B: a helper lets Pantopus accept work, and reserving by hand |
+| [11-household-search-contract.md](./11-household-search-contract.md) | A search shared with the people one lives with: "Just mine" or "Our home's" |
 | [12-eight-screens.html](./12-eight-screens.html) | Phase 4A's screens the design describes but doesn't draw (drawings 28 to 36) |
 
 ## How it is built
@@ -117,7 +118,13 @@ Where the design left something open, or the app already does it another way.
 | 98 | Nothing private is negotiated, and nobody says yes for its owner | A private offer has no counter, on purpose, and stays as it is (storage page, section 1) |
 | 99 | On a private thing, prices under the asking one are judged one at a time, and after an offer was taken back a lower one waits twelve hours. A higher one doesn't | By going down step by step, or with several at once, anybody could find the lowest price |
 | 100 | An offer that crosses a change of the thing is refused with "The owner just changed something about it" | It was made on terms that don't stand, and nobody could have accepted it |
-| 110 | A task that moves by more than half a mile is a changed task: bids, discussions and a reservation ask again, as for a new day | Who agreed to a job three miles away didn't agree to one thirty-seven miles away. A corrected pin isn't another task |
+| 101 | A shared search says whose it is, and its owner sees who joined, by first name. Both read so before they choose | Whoever joins has to know whom to talk to (13, the drawing). Nobody else at home learns who joined |
+| 102 | The question at home reads only what was shared. No code looks at another person's goals to answer it | "Never a hint, a delay or another sentence about a private one": what isn't read can't show |
+| 103 | What was found stands in order of price, with the asking price alone | The owner's order and the total with delivery would say what they prefer and how far they go |
+| 104 | "Reserved" says what is looked for and for when, in the same words for a public thing and a private one, and never the price | A sentence that is different for a private thing would say that there is one. The agreed price says how the owner negotiates |
+| 105 | A search that repeats can't be shared | Each week starts a new one, and a yes for one shouldn't open the next |
+| 106 | Whatever ends it, whoever joined reads "This search has ended", without why, and it is for good: also when the owner comes back or shares again | A reason would tell something about the owner. Whoever may look should have been let in for this one |
+| 107 | A task that moves by more than half a mile is a changed task: bids, discussions and a reservation ask again, as for a new day | Who agreed to a job three miles away didn't agree to one thirty-seven miles away. A corrected pin isn't another task |
 
 ## Kept for later phases
 

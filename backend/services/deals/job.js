@@ -153,6 +153,8 @@ async function runDeals({ now = Date.now() } = {}) {
     await runBatch(due, { now, done, people });
     if (due.length < BATCH) break;
   }
+  // What was shared at a home and ended since: it was hidden at once, and is taken away now.
+  await require('./household').sweep().catch((err) => logger.warn('deals.household_failed', { error: err.message }));
   if (done.claimed) logger.info('deals.run', done);
   return done;
 }

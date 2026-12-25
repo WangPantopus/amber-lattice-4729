@@ -33,6 +33,8 @@ const board = () => require('./items/board');
 // What a person let Pantopus remember (docs/product/deal-agent/10-learning-contract.md): it fills in a form or breaks a tie, and is null without its switch.
 const learn = () => ({ use: require('./learn/use'), ...require('./learn') });
 const repeats = () => require('./learn/repeats');
+// A search shared with the people one lives with (11-household-search-contract.md).
+const household = () => require('./household');
 const ITEM_ROLES = ['buyer', 'seller'];
 const isItem = (role) => ITEM_ROLES.includes(role);
 const SCHEMAS = { poster: terms.posterSchema, helper: terms.helperSchema, buyer: goals.buyerSchema, seller: goals.sellerSchema };
@@ -145,7 +147,7 @@ async function previewListingDraft(user, { subject, given, raw, live }, now) {
   };
 }
 
-async function preview(user, { role, subject = null, terms: raw = {}, repeat = null, rule_id: ruleId = null, revision = null, device_time_zone: deviceZone = null }, now = new Date()) {
+async function preview(user, { role, subject = null, terms: raw = {}, repeat = null, share_home: shared, rule_id: ruleId = null, revision = null, device_time_zone: deviceZone = null }, now = new Date()) {
   if (!(await roleOn(user, role))) throw OFF.deals();
   const live = await learn().use.liveFor(user);
   if (repeat) return previewRepeat(user, { role, raw, repeat, ruleId, revision, live }, now);
@@ -163,20 +165,35 @@ async function preview(user, { role, subject = null, terms: raw = {}, repeat = n
   const read = await understood(user, { role, subject: ['poster', 'seller'].includes(role) ? { id: (row && subjectOf(row.config)) || subject?.id, type: row ? typeOf(row.config) : subject?.type } : null, given, raw, live }, now);
   if (!row) await roomFor(user.id, read.terms);
   await oneVoice(user.id, read.terms);
+  const atHome = role === 'buyer' ? await homeSheet(user, { home: read.home, terms: read.terms, row, shared }) : null;
   const next = row ? row.revision + 1 : 1;
   const expiresAt = new Date(now.getTime() + CARD_MS).toISOString();
   const cardId = read.problems.length ? null : await storeCard(user.id, {
     title: read.title, expiresAt,
-    deal: { rule_id: row?.id || null, from_revision: row?.revision || null, revision: next, terms: read.terms, home_id: read.home?.id || null, summary: clip(read.sentence, 200), ends_at: read.ends.toUTC().toISO() },
+    deal: { ...(atHome && (shared !== undefined || atHome.over) ? { share_home: atHome.choice === 'home' } : {}), rule_id: row?.id || null, from_revision: row?.revision || null, revision: next, terms: read.terms, home_id: read.home?.id || null, summary: clip(read.sentence, 200), ends_at: read.ends.toUTC().toISO() },
   });
   return {
     card_id: cardId, expires_at: cardId ? expiresAt : null, rule_id: row?.id || null, revision: next, title: read.title,
-    terms: read.terms, summary: read.summary, allowed: read.allowed, never: read.never, others_see: read.others_see, ends_line: read.ends_line, problems: read.problems,
-    levels: read.levels, ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(read.gig ? { typical: await typicalFor(read.gig) } : {}),
+    terms: read.terms, summary: read.summary, allowed: read.allowed, never: read.never, others_see: atHome?.choice === 'home' ? household().othersSee(read.others_see) : read.others_see, ends_line: read.ends_line, problems: read.problems,
+    levels: read.levels, ...(atHome ? { household: { choice: atHome.choice, options: atHome.options, existing: atHome.existing } } : {}), ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(read.gig ? { typical: await typicalFor(read.gig) } : {}),
     ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents } : {}), ...(read.automatic ? { automatic: read.automatic } : {}), ...(await beside(user, read, live, now, { kind: read.listing?.item_facts?.kind })),
     // Only for someone with private matches: that this looks there too, and what happens to a heads-up it was given.
     ...(read.private?.line ? { private_line: read.private.line } : {}), ...(read.private?.linked_line ? { linked_line: read.private.linked_line } : {}),
   };
+}
+
+/**
+ * What a buyer's sheet shows about their home. Unread, a new search has a sheet without it and is theirs alone. Where something was chosen, or may be
+ * shared already, the sheet would say what isn't so: then it is read again.
+ */
+async function homeSheet(user, given) {
+  try {
+    return await household().forSheet(user, given);
+  } catch (err) {
+    logger.warn('household.sheet_unread', { userId: user.id, error: err.message });
+    if (given.row || given.shared !== undefined) throw new DealError(503, 'HOME_UNREAD', 'Your home couldn’t be checked right now. Please try again.');
+    return null;
+  }
 }
 
 /**
@@ -224,12 +241,14 @@ async function previewRepeat(user, { role, raw, repeat, ruleId, revision, live }
   if (!row) await repeats().roomFor(user.id, sheet.terms);
   const next = row ? row.revision + 1 : 1;
   const expiresAt = new Date(now.getTime() + CARD_MS).toISOString();
+  // It is just theirs; but one that somebody at home shared is said here too.
+  const atHome = async () => { const shown = role === 'buyer' && !row ? await homeSheet(user, { home: read.home, terms: read.terms, repeats: true }) : null; return shown ? { household: { choice: shown.choice, options: shown.options, existing: shown.existing } } : {}; };
   const cardId = sheet.problems.length ? null : await storeCard(user.id, {
     title: sheet.title, expiresAt, deal: { repeat: true, rule_id: row?.id || null, from_revision: row?.revision || null, revision: next, terms: { ...sheet.terms, ...(role === 'poster' ? { since: row?.config.since || now.toISOString() } : {}) }, summary: clip(sheet.sentence, 200), ends_at: sheet.ends.toUTC().toISO() },
   });
   return {
     card_id: cardId, expires_at: cardId ? expiresAt : null, rule_id: row?.id || null, revision: next, repeats: true, title: sheet.title, terms: sheet.terms, summary: sheet.summary, allowed: sheet.allowed, never: sheet.never, others_see: sheet.others_see, ends_line: sheet.ends_line, problems: sheet.problems,
-    levels: read.levels, ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(await beside(user, read, live, now)),
+    levels: read.levels, ...(await atHome()), ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(await beside(user, read, live, now)),
   };
 }
 
@@ -334,7 +353,7 @@ async function confirm(user, card, now = new Date()) {
   const targetId = card.result?.ref || deal.rule_id || cardId;
   const row = await store.find(user.id, targetId);
   // The same tap again: what it did the first time, as it stands now. It never switches anything back on.
-  if (row && row.config.card_id === cardId) return { status: 200, rule: ruleView(row) };
+  if (row && row.config.card_id === cardId) return { status: 200, rule: { ...ruleView(row), ...await atHomeAs(user, row, card.status === 'done' ? {} : deal) } };
   if (card.status === 'done') throw deal.rule_id || !row ? changed() : notFound();
   // Read by itself, one that a repeating one started becomes a deal of its own: it keeps nothing of that.
   if (Date.parse(card.payload.expires_at) <= now.getTime()) throw new DealError(410, 'CARD_EXPIRED', 'These instructions are a while old. Read them once more.');
@@ -367,18 +386,22 @@ async function confirm(user, card, now = new Date()) {
     const { data, error } = await supabaseAdmin.from('AgentRule').insert({ id: cardId, user_id: user.id, kind: store.KIND, revision: 1, created_at: now.toISOString(), ...fields }).select(store.FIELDS).single();
     if (error?.code === '23505') {
       const first = await store.find(user.id, cardId);
-      if (first) return { status: 200, rule: ruleView(first) };
+      if (first) return { status: 200, rule: { ...ruleView(first), ...await atHomeAs(user, first, deal) } };
       throw changed();
     }
     if (error) throw new Error(`Deal save failed: ${error.message}`);
     saved = data;
   }
+  // Before the card counts as used, so that the same tap finishes it after a stop.
+  const shared = await atHomeAs(user, saved, deal);
   await markUsed(card, saved.id, now);
   if (live) saved = await require('./learn/prefs').settle(user.id, saved);
   logger.info('deals.turned_on', { ruleId: saved.id, role: saved.config.role, revision: saved.revision });
-  return { status: deal.rule_id ? 200 : 201, rule: ruleView(saved) };
+  return { status: deal.rule_id ? 200 : 201, rule: { ...ruleView(saved), ...shared } };
 }
 
+/** "Just mine" or "Our home's", as the sheet said it, and how it stands now: { home_shared }, or nothing without the switch. */
+const atHomeAs = async (user, row, deal) => { const shared = await household().settled(user, row, deal.share_home); return shared === null ? {} : { home_shared: shared }; };
 const ruleView = (row) => ({ id: row.id, kind: row.kind || store.KIND, role: row.config.role, revision: row.revision, state: store.stateOf(row), enabled: row.enabled, ends_at: row.ends_at });
 
 /** PATCH /api/ai/rules/:id for a deal: only off. Turning it on is reading it again and confirming. */
@@ -435,7 +458,10 @@ async function page(user, id, at = new Date(), { all = false } = {}) {
   if (!(await roleOn(user, row.config.role))) throw OFF.deals();
   // One about a private match goes with that switch, and is there again with it.
   if (row.config.private_id && !(await privateOn(user))) throw OFF.deals();
-  if (isItem(row.config.role)) return board().page(user, row, { at, all, history: await historyOf(row, words.at(at, row.config.zone)) });
+  if (isItem(row.config.role)) {
+    const [shown, atHome] = await Promise.all([historyOf(row, words.at(at, row.config.zone)).then((history) => board().page(user, row, { at, all, history })), household().forOwner(user, row).catch((err) => { logger.warn('household.owner_unread', { ruleId: row.id, error: err.message }); return null; })]);
+    return atHome ? { ...shown, household: atHome } : shown;
+  }
   const rows = require('./rows');
   const config = row.config;
   const now = words.at(at, config.zone);
