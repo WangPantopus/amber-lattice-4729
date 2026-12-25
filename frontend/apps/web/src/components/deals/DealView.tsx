@@ -7,13 +7,15 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ai, deals, getAuthToken } from '@pantopus/api';
-import { CouldNotLoad, DANGER_BUTTON, FILLED_BUTTON, FOCUS, Row, RowList, RowsWaiting, Section } from '@/components/takenCareOf/parts';
+import { CouldNotLoad, DANGER_BUTTON, FILLED_BUTTON, FOCUS, Row, RowList, RowsWaiting, Section, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import AgeLine from '@/components/takenCareOf/AgeLine';
 import Link from '@/components/takenCareOf/OnlineLink';
 import { askFirst } from '@/components/takenCareOf/useSettling';
 import { useBeside } from '@/components/takenCareOf/useTwoColumns';
 import { toast } from '@/components/ui/toast-store';
 import { webPathForAppLink } from '@/lib/appLinks';
+import { TAKEN_CARE_OF_PATH } from '@/lib/takenCareOf';
+import ClockNote from './ClockNote';
 import DealControls, { useDealsChanged } from './DealControls';
 import DealTalks from './DealTalks';
 import WouldOffer from './WouldOffer';
@@ -60,6 +62,9 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
     return <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us." trying={read.isFetching} onRetry={() => { void read.refetch(); }} testId="deal.error" />;
   }
   const helper = deal.role === 'helper';
+  const negotiating = deal.level === 'negotiate';
+  // Paused with everything else: it has no way of its own to go on, the page that lists it has.
+  const withAll = deal.state === 'paused' && !deal.controls.some((control) => control.kind === 'deal_resume');
   const over = deal.state === 'over';
   const fits = deal.matches.filter((match) => match.fit !== 'ask');
   const ask = deal.matches.filter((match) => match.fit === 'ask');
@@ -93,7 +98,7 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
       {deal.none ? (
         <section aria-labelledby="deal-none" className="space-y-2.5" data-testid="deal.none">
           <h3 id="deal-none" className="px-1 text-[19px] font-bold leading-7 text-app-text">{deal.none.title}</h3>
-          <InfoCard title={deal.none.line} line="You get at most one notification a day, and only when something new fits." />
+          <InfoCard title={deal.none.line} line="You hear of new jobs at most once a day, and only when something new fits." />
         </section>
       ) : null}
       {ask.length ? (
@@ -113,7 +118,7 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
           <Lines rows={deal.summary} testId="deal.terms" />
           <Note>I never widen the distance or lower your minimum by myself.</Note>
         </>
-      ) : <Lines rows={over || helper || !deal.summary.length ? deal.rows : deal.summary} testId="deal.terms" />}
+      ) : <Lines rows={over || (helper && !negotiating) || !deal.summary.length ? deal.rows : deal.summary} testId="deal.terms" />}
       {!deal.promise || (fits.length && deal.matches_note && !wide) ? null : <Note testId="deal.promise">{deal.promise}</Note>}
       <div className="flex flex-wrap gap-2.5">
         <DealControls controls={deal.controls} dealId={deal.id} revision={deal.revision} about={deal.title} helper={helper} skipOpen={helper} first={deal.none ? 'deal_edit' : null} busy={busy} onGone={onGone} />
@@ -128,9 +133,12 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
       <div>
         <p className="text-[13px] font-bold uppercase tracking-wide text-app-text-secondary" data-testid="deal.status">{deal.status_line}</p>
         {titled ? null : <h2 className="break-words text-[22px] font-bold leading-8 text-app-text">{deal.title}</h2>}
-        <p className="mt-0.5 break-words text-[16px] leading-6 text-app-text">{deal.sentence}</p>
-        {deal.state !== 'on' || !helper ? <p className="mt-0.5 text-[15px] leading-6 text-app-text-secondary" data-testid="deal.line">{deal.line}</p> : null}
+        {/* What it does for a poster is only true while it does it. A helper's is what they look for. */}
+        {helper || deal.state === 'on' ? <p className="mt-0.5 break-words text-[16px] leading-6 text-app-text">{deal.sentence}</p> : null}
+        {deal.state !== 'on' || !helper || negotiating ? <p className="mt-0.5 text-[15px] leading-6 text-app-text-secondary" data-testid="deal.line">{deal.line}</p> : null}
+        {withAll ? <Link href={TAKEN_CARE_OF_PATH} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.resumeAll">Resume in Taken care of</Link> : null}
       </div>
+      <ClockNote zone={deal.terms.zone} />
       {talking}
       {wide ? <>{terms}{found}</> : <>{found}{terms}</>}
       {deal.history.length ? (

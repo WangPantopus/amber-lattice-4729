@@ -11,9 +11,10 @@ import { deals } from '@pantopus/api';
 import DecisionSheet from '@/components/decision/DecisionSheet';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
+import Link from '@/components/takenCareOf/OnlineLink';
 import { FILLED_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { toast } from '@/components/ui/toast-store';
-import { useNegotiation } from '@/lib/takenCareOf';
+import { TAKEN_CARE_OF_PATH, useNegotiation } from '@/lib/takenCareOf';
 import { previewAsking } from './adult';
 import type { Asked } from './JobIncludes';
 import { COMPARE_KEY, DEAL_KEY } from './keys';
@@ -72,6 +73,8 @@ interface FormProps {
   start: string; yes: string; no: string; working: boolean; onYes: () => void; onNo: () => void;
   /** Lines from the server, by the field they are about. */
   problems: deals.DealProblem[]; failure: string | null; offline?: boolean;
+  /** What stands in the way is that everything is paused. */
+  paused?: boolean;
   /** The ways to be helped. null: there is only the one. */
   levels: deals.DealPreview['levels'] | null;
   /** With "Negotiate for me": the permission for what is on the screen, and whether that is still being read. */
@@ -90,7 +93,7 @@ function Dollars({ id, value, onChange, wrong = false, placeholder = 'None', tes
   );
 }
 
-function Form({ id, value, onChange, asked, until, latest, start, yes, no, working, onYes, onNo, problems, failure, offline = false, levels, permission, reading = false, unread = null, typical = null }: FormProps) {
+function Form({ id, value, onChange, asked, until, latest, start, yes, no, working, onYes, onNo, problems, failure, offline = false, paused = false, levels, permission, reading = false, unread = null, typical = null }: FormProps) {
   const negotiating = value.level === 'negotiate';
   // What is missing is said once they tried to go on; what doesn't fit together, at once.
   const [tried, setTried] = useState(false);
@@ -162,7 +165,7 @@ function Form({ id, value, onChange, asked, until, latest, start, yes, no, worki
       {general.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />)}
       {/* The permission is read before it is given: its button comes after it. */}
       <SheetButtons after={negotiating}>
-        {failure ? <InfoCard tone="warn" title={failure} status testId="instructions.failure" /> : null}
+        {failure ? <InfoCard tone="warn" title={failure} status testId="instructions.failure">{paused ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : null}</InfoCard> : null}
         {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
         {tried && own.length ? <InfoCard tone="warn" title={own[0].line} status testId="instructions.problem" /> : null}
         <button type="button" onClick={yesPressed} disabled={working || offline || limitWrong || !!untilWrong || (negotiating && !own.length && (reading || !permission))} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="instructions.use">{working ? 'Saving…' : yes}</button>
@@ -205,6 +208,7 @@ export function TaskInstructions({ gigId, category = null, asked: rows, open, on
   const [value, setValue] = useState<DraftTerms>(NO_TERMS);
   const [problems, setProblems] = useState<deals.DealProblem[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
+  const [paused, setPaused] = useState(false);
   const [lost, setLost] = useState(false);
   const [working, setWorking] = useState(false);
   const [round, setRound] = useState(0);
@@ -260,7 +264,7 @@ export function TaskInstructions({ gigId, category = null, asked: rows, open, on
       onSaved?.();
       onClose();
     } catch (error) {
-      setFailure(reasonOf(error));
+      setFailure(reasonOf(error)); setPaused(codeOf(error) === 'PAUSED_ALL');
       // Changed on another device: its terms are the ones to look at.
       if (codeOf(error) === 'DEAL_CHANGED') setRound((n) => n + 1);
     } finally {
@@ -271,7 +275,7 @@ export function TaskInstructions({ gigId, category = null, asked: rows, open, on
     <DecisionSheet onClose={onClose} opened={open ? {
       kind: 'other', name: read ? 'instructions' : 'loading', body: (id) => (read
         ? <Form id={id} value={draft} onChange={setValue} asked={asked} until={read.until} latest={null} start={`${read.rule ? 'I’ll use the new instructions from now on.' : 'I’ll start now.'}${negotiating && back.read ? ` ${back.read.ends_line}` : ''}`} yes="Use these instructions" no={read.rule ? 'Leave it as it is' : 'Keep it manual'}
-            working={working} onYes={() => { void save(); }} onNo={onClose} problems={problems} failure={failure} offline={offline}
+            working={working} onYes={() => { void save(); }} onNo={onClose} problems={problems} failure={failure} paused={paused} offline={offline}
             levels={negotiation ? read.levels : null} permission={back.read} reading={negotiating && !back.settled} typical={back.read?.typical?.line}
             unread={back.error ? { words: isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED, again: back.again } : null} />
         : (

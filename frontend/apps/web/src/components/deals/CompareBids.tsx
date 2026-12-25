@@ -21,6 +21,7 @@ import { askFirst } from '@/components/takenCareOf/useSettling';
 import { toast } from '@/components/ui/toast-store';
 import { useDealAgent, useGigScope } from '@/lib/takenCareOf';
 import AskForChange from './AskForChange';
+import ClockNote from './ClockNote';
 import { useDealPage } from './guard';
 import { HandleItCard, TaskInstructions } from './Instructions';
 import { COMPARE_KEY } from './keys';
@@ -250,6 +251,7 @@ export default function CompareBids({ gigId, talkId = null }: { gigId: string; t
       {page.recommendation ? <InfoCard title={page.recommendation.title} line={page.recommendation.line} testId="compare.pick" /> : null}
       {page.no_pick ? <InfoCard tone="warn" title={page.no_pick} testId="compare.noPick" /> : null}
       {page.review_line ? <Note testId="compare.reviewBy">{page.review_line}</Note> : null}
+      <ClockNote zone={(gig.data as unknown as { time_zone?: string } | undefined)?.time_zone} />
       {!wide && pick ? (
         <button type="button" disabled={!pick.review.enabled || offline} onClick={() => router.push(gigBidCheckoutUrl(gigId, pick.id, { amount_cents: pick.amount_cents, updated_at: pick.updated_at }))} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="compare.reviewPick">{pick.review.label}</button>
       ) : null}
