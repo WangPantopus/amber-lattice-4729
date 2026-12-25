@@ -13,7 +13,8 @@ const SCHEMA_VERSION = 1;
 const ACCESS_KINDS = ['porch_pickup', 'person_present'];
 // The server's own notes on an item: never taken from a client, never serialized here. `item_facts`: what the owner confirmed about it, row by
 // row, and `asks`: who wants to know what it doesn't say (both services/deals/items/private, which also says who reads what of them).
-const SERVER_KEYS = ['deal', 'owner_declined', 'tz', 'item_facts', 'asks'];
+// `moved_from` and `moved_to`: the public listing it was, or became, for its owner alone.
+const SERVER_KEYS = ['deal', 'owner_declined', 'tz', 'item_facts', 'asks', 'moved_from', 'moved_to'];
 // Those that outlive a change of the item: `deal` ends with it.
 const keptNotes = (packet) => Object.fromEntries(SERVER_KEYS.filter((key) => key !== 'deal' && packet?.[key] != null).map((key) => [key, packet[key]]));
 

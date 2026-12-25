@@ -247,10 +247,11 @@ async function backToRouting(row) {
 
 /**
  * POST /goods/:id/publish. `drafting` → `routing`: the item is up for 60 days, its floor is set (a sale), and the
- * people watching for one like it are told, quietly. Asked again once it is up: the same answer.
+ * people watching for one like it are told, quietly. Asked again once it is up: the same answer. `beforeUp(row)`: what has to end first, called
+ * once nothing else can refuse it (a public listing it takes the place of, services/deals/items/private/audience.js). → the row then
  * @returns {Promise<object>} the Dispatch row
  */
-async function publish({ user, dispatchId, floorCents = undefined }) {
+async function publish({ user, dispatchId, floorCents = undefined, beforeUp = null }) {
   let row = await own(dispatchId, user.id);
   await assertModeFor(user, row.route_mode);
   const terms = row.scope_packet.terms || {};
@@ -274,6 +275,7 @@ async function publish({ user, dispatchId, floorCents = undefined }) {
       floorCentsWanted: floorCents === undefined ? null : floorCents,
     });
   }
+  if (beforeUp) row = await beforeUp(row);
   const moved = await store.transition(row.id, ['drafting'], 'routing', {
     actor: 'origin',
     actor_id: user.id,
