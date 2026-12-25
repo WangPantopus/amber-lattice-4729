@@ -110,7 +110,6 @@ function stateOf(row) {
 
 const isGuest = (row) => Boolean(row && row.guest_name && !row.invitee_user_id);
 const isGuestIn = (row) => isGuest(row) && row.status === 'accepted' && !row.needs_host_ok;
-const firstOf = (name) => actions().firstOf(name);
 
 /** The web's origin, from the plan share link's shape. */
 const siteBase = () => planService.shareUrl('x').replace(/\/plans\/x$/, '');
@@ -227,32 +226,18 @@ async function rowsByEmail(postId, email) {
 
 // ── What the page reads (GET /api/public/plans/:id) ──────────
 
-/** Where the plan is, for a guest who is in: never a business's (no guests there), never before they're in. */
+/**
+ * Where the plan is, for a guest who is in: never a business's (no guests there), never before they're in. Its name and address are what
+ * their page shows and what "Directions" opens with; the exact point isn't sent.
+ */
 async function placeFor(plan, hostFirst) {
   if (rules.isOnline(plan)) {
-    return { name: plan.place_name || 'Online', address: null, latitude: null, longitude: null, link: plan.online_link || null };
+    return { name: plan.place_name || 'Online', address: null, link: plan.online_link || null };
   }
   return {
     name: atHome(plan) ? `${hostFirst}'s place` : (plan.place_name || plan.area_label),
     address: plan.place_address || null,
-    latitude: Number(plan.place_latitude),
-    longitude: Number(plan.place_longitude),
   };
-}
-
-/** First names of the people going, besides the host and this guest: accounts in, then guests in. */
-async function goingNames(plan, exceptInviteId) {
-  const requests = (await actions().activeRequests(plan.post_id))
-    .filter((r) => r.status === 'accepted')
-    .sort((a, b) => new Date(a.decided_at || a.created_at) - new Date(b.decided_at || b.created_at));
-  const names = await actions().userNames(requests.map((r) => r.user_id));
-  const rows = ((await guestRows([plan.post_id])).get(plan.post_id) || [])
-    .filter((r) => r.status === 'accepted' && !r.needs_host_ok && r.id !== exceptInviteId)
-    .sort((a, b) => new Date(a.answered_at || 0) - new Date(b.answered_at || 0));
-  return [
-    ...requests.map((r) => firstOf(r.user_id ? names.get(String(r.user_id)) : r.guest_name)),
-    ...rows.map((r) => firstOf(r.guest_name)),
-  ];
 }
 
 /**
@@ -324,7 +309,6 @@ async function forPage(plan, { inviteToken = null, openToken = null, guestKey = 
     forGuest = {
       place: await placeFor(plan, hostFirst),
       guest_note: plan.guest_note || null,
-      going: await goingNames(plan, mine.id),
       // The bring list (H2), while the host has its switch.
       bring: await bringFor(plan, mine),
       // Chip in (the extras), while the host has its switch: the payment link reaches only people who are in.
