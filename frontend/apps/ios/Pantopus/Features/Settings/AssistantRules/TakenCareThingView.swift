@@ -105,7 +105,14 @@ private struct AsksOverList: ViewModifier {
     let asks: Bool
 
     func body(content: Content) -> some View {
-        if asks { content.modifier(TakenCareQuestions(viewModel: viewModel)) } else { content }
+        if asks {
+            @Bindable var viewModel = viewModel
+            content
+                .modifier(TakenCareQuestions(viewModel: viewModel))
+                .tellsGroup($viewModel.telling) { Task { await viewModel.load() } }
+        } else {
+            content
+        }
     }
 }
 
@@ -143,7 +150,8 @@ struct TakenCareButtons: View {
             TakenCareWideButton(
                 title: busy ? TakenCareSentences.saving : control.label,
                 style: control.style == "filled" ? .filled : control.style == "destructive" ? .destructive : .plain,
-                isEnabled: control.known == .open || (viewModel.busy == nil && NetworkMonitor.shared.isOnline),
+                isEnabled: control.known == .open || control.known == .tellGroup
+                    || (viewModel.busy == nil && NetworkMonitor.shared.isOnline),
                 identifier: "takenCare.control.\(control.kind)"
             ) {
                 if control.known == .open, let link = control.link {

@@ -29,6 +29,8 @@ public struct BusinessProfileView: View {
     @State private var showsEndorse = false
     /// The business takes payments at its counter now: "Pay" shows.
     @State private var takesPayments = false
+    /// Where this person may ask it for a table (`table_requests`).
+    @State private var tables = AsksForTableModel()
     @State private var paying: CounterPayTarget?
     @State private var givingCard: GiftCardTarget?
     @State private var showsReportSheet = false
@@ -120,6 +122,7 @@ public struct BusinessProfileView: View {
             guard followableBusinessId != nil, case let .loaded(payload) = viewModel.state else { return }
             takesPayments = await CounterPayViewModel.isOpen(username: payload.header.handle)
         }
+        .modifier(AsksForTable(model: tables, businessId: followableBusinessId, name: viewModel.loadedName))
         // Businesses are User rows, so the existing report sheet and
         // POST /api/users/:id/report cover them.
         .sendsInChat($sendingInChat)
@@ -318,14 +321,6 @@ public struct BusinessProfileView: View {
         return { sendingInChat = ChatItemRef(kind: "business", id: payload.businessId) }
     }
 
-    private func openReport() {
-        showsReportSheet = true
-    }
-
-    private func retryReviews() {
-        Task { await viewModel.retryReviews() }
-    }
-
     /// Contact dock → `POST …/inbox/start` → host chat push.
     private func openContact() async {
         guard let destination = await viewModel.resolveChatDestination() else { return }
@@ -345,8 +340,20 @@ public struct BusinessProfileView: View {
             onOpenMessages(destination)
         }
     }
+}
 
-    private func callBusiness() {
+// MARK: - What its buttons do
+
+private extension BusinessProfileView {
+    func openReport() {
+        showsReportSheet = true
+    }
+
+    func retryReviews() {
+        Task { await viewModel.retryReviews() }
+    }
+
+    func callBusiness() {
         guard case let .loaded(content) = viewModel.state,
               let phone = content.phoneNumber, !phone.isEmpty else { return }
         let digits = phone.filter { $0.isNumber || $0 == "+" }
@@ -394,6 +401,7 @@ private extension BusinessProfileView {
                 )
             }
         }
+        if tables.canAsk { links.onTable = { tables.isAsking = true } }
         if followableBusinessId != nil, let offer = payload.giftCards {
             links.onGiftCard = {
                 givingCard = GiftCardTarget(

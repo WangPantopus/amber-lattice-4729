@@ -13,6 +13,13 @@ public struct AITakenCareOfResponse: Decodable, Sendable, Hashable {
         public let line: String
     }
 
+    /// "Going away?", for whoever has `home_while_away`.
+    public struct AwayRow: Decodable, Sendable, Hashable {
+        public let title: String
+        public let line: String?
+        public let link: String
+    }
+
     /// Everything is paused: what has stopped, and what goes on.
     public let paused: Paused?
     /// The length of `comingUp`.
@@ -25,6 +32,7 @@ public struct AITakenCareOfResponse: Decodable, Sendable, Hashable {
     public let doneProblem: String?
     public let hasEarlier: Bool
     public let off: [AITakenCareRowDTO]
+    public let awayRow: AwayRow?
 
     fileprivate enum CodingKeys: String, CodingKey {
         case paused, count, empty, off
@@ -32,6 +40,7 @@ public struct AITakenCareOfResponse: Decodable, Sendable, Hashable {
         case doneToday = "done_today"
         case doneProblem = "done_problem"
         case hasEarlier = "has_earlier"
+        case awayRow = "away_row"
     }
 }
 
@@ -46,6 +55,7 @@ public extension AITakenCareOfResponse {
         doneProblem = try container.decodeIfPresent(String.self, forKey: .doneProblem)
         hasEarlier = try container.decodeIfPresent(Bool.self, forKey: .hasEarlier) ?? false
         off = try container.decodeIfPresent([AITakenCareRowDTO].self, forKey: .off) ?? []
+        awayRow = container.lenient(AwayRow.self, forKey: .awayRow)
     }
 }
 
@@ -86,6 +96,11 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
             case takeBackAsk = "take_back_ask"
             /// A refund asked of a shop, before it answers: `targetId` is the order.
             case takeBackRefund = "take_back_refund"
+            /// The message to a plan's group: `targetId` is the plan.
+            case tellGroup = "plan_tell_open"
+            /// A table asked for at a café: `targetId` is the request.
+            case tableWithdraw = "table_withdraw"
+            case tableLetGo = "table_let_go"
             case open
         }
 
@@ -99,6 +114,9 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
         /// Also on the row itself, in Off.
         public let onRow: Bool?
         public let confirm: Confirm?
+        /// With `plan_tell_open`: what the group is told about.
+        public let about: String?
+        public let requestId: String?
 
         public var id: String {
             kind
@@ -111,14 +129,16 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case kind, label, style, link, confirm
+            case kind, label, style, link, confirm, about
+            case requestId = "request_id"
             case targetId = "id"
             case onRow = "on_row"
         }
     }
 
     public let id: String
-    /// `weekly_plan`, `pickup_reminder`, `repeating_plan`, `check_back`, `plan_alert`, `home_ask` or `refund_ask`.
+    /// `weekly_plan`, `pickup_reminder`, `repeating_plan`, `check_back`, `plan_alert`, `home_ask`, `refund_ask`,
+    /// `plan_weather` or `table`.
     public let kind: String
     public let title: String
     /// What happens next, or why it is off.

@@ -367,20 +367,23 @@ struct PlanPaidLine: View {
     let paid: PlanPaidDTO
 
     var body: some View {
-        HStack(spacing: Spacing.s3) {
-            Icon(.checkCircle, size: 16, color: Theme.Color.success)
-            Text(paid.text)
-                .planFont(.smallStrong)
-                .monospacedDigit()
-                .foregroundStyle(Theme.Color.appText)
-                .accessibilityIdentifier("planPaid")
-            Spacer(minLength: Spacing.s2)
-            if let link = paid.receipt?.link, !link.isEmpty {
-                Button("Receipt") { DeepLinkRouter.shared.handle(path: link) }
-                    .planButton(.text, size: .extraSmall)
-                    .fixedSize()
-                    .accessibilityIdentifier("planReceipt")
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            HStack(spacing: Spacing.s3) {
+                Icon(.checkCircle, size: 16, color: Theme.Color.success)
+                Text(paid.text)
+                    .planFont(.smallStrong)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Color.appText)
+                    .accessibilityIdentifier("planPaid")
+                Spacer(minLength: Spacing.s2)
+                if let link = paid.receipt?.link, !link.isEmpty {
+                    Button("Receipt") { DeepLinkRouter.shared.handle(path: link) }
+                        .planButton(.text, size: .extraSmall)
+                        .fixedSize()
+                        .accessibilityIdentifier("planReceipt")
+                }
             }
+            RefundNote(paid.refundNote)
         }
         .accessibilityElement(children: .contain)
     }

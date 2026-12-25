@@ -470,6 +470,7 @@ private extension PaymentsView {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .lineLimit(1)
                 }
+                RefundNote(transaction.refundNote, size: 12)
             }
             Spacer(minLength: Spacing.s2)
             Text(transaction.amount)

@@ -130,7 +130,8 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     public let paymentStateText: String?
     /// "Waiting for Sunrise Bakery to accept".
     public let statusText: String?
-    public let refundedCents: Int
+    /// Nil where this copy of the order doesn't say: a live message, or somebody who may not see the money. That isn't 0.
+    public let refundedCentsSaid: Int?
     public let refundedText: String?
     /// When it is picked up, for an order for later; nil for one as soon as possible.
     public let scheduledForAt: String?
@@ -150,6 +151,10 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     /// Nothing of it is on the buyer's own card: a gift card, or a reward, covers it.
     public var needsNoCard: Bool {
         paymentMode == .prepaid && amountDueCents == 0
+    }
+
+    public var refundedCents: Int {
+        refundedCentsSaid ?? 0
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -218,7 +223,7 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
         paymentState = c.lenient(StorefrontPaymentState.self, forKey: .paymentState) ?? .other
         paymentStateText = c.lenient(String.self, forKey: .paymentStateText)
         statusText = c.lenient(String.self, forKey: .statusText)
-        refundedCents = c.lenient(Int.self, forKey: .refundedCents) ?? 0
+        refundedCentsSaid = c.lenient(Int.self, forKey: .refundedCents)
         refundedText = c.lenient(String.self, forKey: .refundedText)
         scheduledForAt = c.lenient(String.self, forKey: .scheduledForAt)
         scheduledPickupText = c.lenient(String.self, forKey: .scheduledPickupText)

@@ -168,7 +168,7 @@ public final class InvoiceDetailViewModel {
     }
 
     private static func unpayableMessage(for invoice: BusinessInvoiceDTO?) -> String {
-        if invoice?.isRefunded == true { return "This invoice was refunded in full." }
+        if invoice?.isRefunded == true { return invoice?.refundNote ?? "This invoice was refunded in full." }
         return switch invoice?.status {
         case "paid": "This invoice has already been paid."
         case "void": "This invoice has been voided."
@@ -266,7 +266,7 @@ public final class InvoiceDetailViewModel {
 
     private static func statusPill(_ invoice: BusinessInvoiceDTO) -> ContentDetailPill {
         if let refund = invoice.refund {
-            return ContentDetailPill(label: refund.label, icon: .undo2, tone: refund == .full ? .neutral : .info)
+            return ContentDetailPill(label: invoice.refundLabel ?? refund.label, icon: .undo2, tone: refund == .full ? .neutral : .info)
         }
         switch invoice.status {
         case "paid":

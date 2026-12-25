@@ -81,33 +81,9 @@ struct NeedsYouNowCard: View {
             }
             if model.isMissingSome {
                 PlaceRowDivider()
-                missingSome
+                NeedsYouMissingSome(model: model)
             }
         }
-    }
-
-    /// "We couldn't check everything.", small, with "Try again".
-    private var missingSome: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
-            Text(NeedsYouSentences.notEverything)
-                .scaledFont(14)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button { Task { await model.load(.shown) } } label: {
-                Text(NeedsYouSentences.tryAgain)
-                    .scaledFont(14, weight: .semibold)
-                    .foregroundStyle(Theme.Color.primaryInk)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                    .pointerHighlightsWords()
-            }
-            .buttonStyle(.plain)
-            .disabled(model.isReading)
-            .accessibilityIdentifier("needsYou.tryAgain")
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("needsYou.partial")
     }
 
     /// "2 more, next by 7:40", in the server's words.
@@ -183,6 +159,34 @@ struct NeedsYouQuietCard: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("needsYou.quiet")
+    }
+}
+
+/// "We couldn't check everything.", small, with "Try again": under what could be read, on Today and on the page.
+struct NeedsYouMissingSome: View {
+    let model: NeedsYouNowModel
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+            Text(NeedsYouSentences.notEverything)
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button { Task { await model.load(.shown) } } label: {
+                Text(NeedsYouSentences.tryAgain)
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                    .pointerHighlightsWords()
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isReading)
+            .accessibilityIdentifier("needsYou.tryAgain")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("needsYou.partial")
     }
 }
 

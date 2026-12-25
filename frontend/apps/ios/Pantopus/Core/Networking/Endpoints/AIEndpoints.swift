@@ -102,11 +102,13 @@ public enum AIEndpoints {
     }
 
     /// `GET /api/ai/needs-you?view=today` — one thing first, the rest in the server's order. `homeId`: the home Today
-    /// shows, whose later tasks "Coming up at home" has. `opens`: what this app can open; the rest never leads.
+    /// shows, whose later tasks "Coming up at home" has. `opens`: what this app can open; the rest never leads. `kept`: the
+    /// thing the app goes on showing first: `more_line_kept` is about all the others.
     /// Route `backend/routes/ai.js`.
-    public static func needsYouToday(homeId: String?, opens: [String]) -> Endpoint {
+    public static func needsYouToday(homeId: String?, opens: [String], kept: String? = nil) -> Endpoint {
         var query = ["view": "today", "opens": opens.joined(separator: ",")].merging(deviceZone) { mine, _ in mine }
         if let homeId { query["home_id"] = homeId }
+        if let kept { query["kept"] = kept }
         return Endpoint(method: .get, path: "/api/ai/needs-you", query: query)
     }
 

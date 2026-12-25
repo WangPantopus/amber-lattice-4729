@@ -260,6 +260,8 @@ public final class RootTabModel {
     public var todayPickupLitHomeId: String?
     /// A link asked for "Your week": Today opens it, once it knows whose week it is.
     public var todayOpensWeek = false
+    /// `pantopus://away`: the same, for "Home while you're away".
+    public var todayOpensAway = false
     /// The window these tabs are in (`\.appSceneID`, handed on to each tab's own hosting controller): with more than
     /// one window on an iPad, a link opens in the one the person is using (`AppScenes`).
     var sceneID: String?
@@ -751,7 +753,7 @@ extension RootTabView {
             model.selected = LaunchFeatures.mailbox ? .mail : .place
         case .supportTrain, .supportTrainManage, .user, .beaconProfile,
              .connections, .beacons, .discoverHub,
-             .homeDetail, .homeDashboard, .homeTask, .homeMemberRequests, .homeResidency,
+             .homeDetail, .homeDashboard, .homeTask, .homeTasks, .homeMemberRequests, .homeResidency,
              .homeMembers, .homeOwners, .homeClaimReview,
              .homeOwnersTransfer,
              .verifyLandlord, .postcardVerification, .homeRecord, .homeClaimOwnership, .homeVerifyResidency,
@@ -760,10 +762,10 @@ extension RootTabView {
              .wallet, .paymentsSettings, .securityDevices, .notificationSettings, .assistantMemory, .assistantRules,
              .businessOwner, .businessOwnerSection, .businessConversation, .viewAs, .waitingRoom, .homeOwnerNotice, .neighborMessage,
              .bookingDetail, .myBookings, .order, .myOrders, .activityHub, .businessOrders,
-             .invoiceDetail, .dispatch, .businessDispatch, .cards:
+             .invoiceDetail, .dispatch, .businessDispatch, .table, .businessTables, .cards:
             model.selected = .place
         // Morning/Evening Briefing push — the Today tab consumes it.
-        case .hubToday, .todayTab, .yourWeek, .todayStory:
+        case .hubToday, .todayTab, .yourWeek, .homeAway, .todayStory:
             model.selected = .today
         // `pantopus://place` — the address dashboard is the Place tab's
         // landing surface; its stack consumes the concrete destination.
@@ -796,7 +798,7 @@ extension RootTabView {
             openPlans(.plan(id: id, intent: PlanOpenIntent(invite: invite, open: open, spot: spot)))
         case let .planRequests(id):
             openPlans(.requests(planId: id))
-        case .planGuests, .planCheck: openPlans(PlansRoute.screen(over: pending))
+        case .planGuests, .planCheck, .planChange: openPlans(PlansRoute.screen(over: pending))
         case .planNew:
             openPlans(nil)
         // The Moments tab, and one Moment in the viewer over it (the "added a
@@ -1314,6 +1316,8 @@ extension RootTabView {
             BusinessLink(businessId: id, tab: .businessOrders, subTab: .orders, orderId: orderId)
         case let .businessDispatch(id, dispatchId):
             BusinessLink(businessId: id, tab: .businessOrders, subTab: .quotes, routes: [.dispatchDetail(id: dispatchId, businessId: id)])
+        case let .businessTables(id, requestId):
+            BusinessLink(businessId: id, tab: .businessOrders, routes: [.businessTables(businessId: id, requestId: requestId)])
         case let .businessConversation(id, roomId):
             BusinessLink(businessId: id, tab: .businessOrders, subTab: .inbox, chatRoomId: roomId)
         case let .bookingDetail(bookingId, .business(id)):
@@ -1784,14 +1788,14 @@ public struct TodayTabRoot: View {
             briefingKind = kind
             generation += 1
             _ = router.consume()
-        case .yourWeek:
+        case .yourWeek, .homeAway:
             // Over Today as it stands: starting it anew would lose the page again.
             isShowingBriefing = false
             briefingDeliveryId = nil
             briefingKind = nil
             showsNotificationSettings = false
             systemSheet = nil
-            rootTabs.todayOpensWeek = true
+            if pending == .homeAway { rootTabs.todayOpensAway = true } else { rootTabs.todayOpensWeek = true }
             _ = router.consume()
         case let .todayStory(key):
             // Today's own day, with the story opened in Around you's reader.

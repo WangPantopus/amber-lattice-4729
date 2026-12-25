@@ -57,6 +57,8 @@ public struct PlanPaidDTO: Decodable, Sendable, Hashable {
     public let cents: Int
     public let text: String
     public let refundedCents: Int
+    /// What became of a refund that this person's bank sent back; shown under the amount.
+    public let refundNote: String?
     public let leaveBackCents: Int
     /// "You'll get $18.00 back." / "There is no refund now." — worked out by the server.
     public let leaveText: String?
@@ -65,6 +67,7 @@ public struct PlanPaidDTO: Decodable, Sendable, Hashable {
     enum CodingKeys: String, CodingKey {
         case cents, text, receipt
         case refundedCents = "refunded_cents"
+        case refundNote = "refund_note"
         case leaveBackCents = "leave_back_cents"
         case leaveText = "leave_text"
     }
@@ -74,6 +77,7 @@ public struct PlanPaidDTO: Decodable, Sendable, Hashable {
         cents = try container.decode(Int.self, forKey: .cents)
         text = try container.decode(String.self, forKey: .text)
         refundedCents = (try? container.decodeIfPresent(Int.self, forKey: .refundedCents)) ?? 0
+        refundNote = try? container.decodeIfPresent(String.self, forKey: .refundNote)
         leaveBackCents = (try? container.decodeIfPresent(Int.self, forKey: .leaveBackCents)) ?? 0
         leaveText = try? container.decodeIfPresent(String.self, forKey: .leaveText)
         receipt = try? container.decodeIfPresent(PlanReceiptDTO.self, forKey: .receipt)

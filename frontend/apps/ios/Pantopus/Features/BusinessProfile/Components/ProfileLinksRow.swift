@@ -16,6 +16,8 @@ struct BusinessProfileLinks {
     /// Pays the business at its counter; nil while it takes no payments here, and for its own team.
     var onPay: (@MainActor () -> Void)?
     var onWebsite: (@MainActor () -> Void)?
+    /// Asks the café for a table; nil unless this person may ask it.
+    var onTable: (@MainActor () -> Void)?
     /// Buys the business's gift card; nil while it sells none to this person, and for its own team.
     var onGiftCard: (@MainActor () -> Void)?
     /// How many of its categories the person's home endorses.
@@ -24,7 +26,7 @@ struct BusinessProfileLinks {
     var onEndorse: (@MainActor () -> Void)?
 
     var isEmpty: Bool {
-        onFollow == nil && onPay == nil && onWebsite == nil && onGiftCard == nil && onEndorse == nil
+        onFollow == nil && onPay == nil && onWebsite == nil && onGiftCard == nil && onEndorse == nil && onTable == nil
     }
 
     /// The owner's preview of the page: what a customer is offered, doing nothing.
@@ -58,6 +60,10 @@ struct ProfileLinksRow: View {
                 let count = links.endorsedCount
                 pill(count > 0 ? "Endorsed (\(count))" : "Endorse", icon: .thumbsUp, action: onEndorse)
                     .accessibilityIdentifier("businessProfile.endorse")
+            }
+            if let onTable = links.onTable {
+                pill("Ask for a table", icon: .calendarClock, action: onTable)
+                    .accessibilityIdentifier("businessProfile.table")
             }
             if let onPay = links.onPay {
                 pill("Pay", icon: .creditCard, action: onPay)

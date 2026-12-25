@@ -27,6 +27,13 @@ struct NeedsYouThing: Identifiable, Equatable {
     /// What a tap on it opens.
     var link: String?
     var task: TaskRef?
+
+    /// Under its title on a row: until when, or what it is about. Two tables held at one café differ only in their day.
+    var rowWords: String? {
+        guard kind == "table_answer" else { return line ?? subtitle }
+        return [subtitle, line].compactMap(\.self).joined(separator: "\n")
+    }
+
     /// It can't wait: closes, or is due, within three hours.
     var isSoon = false
     /// A picture of its own, where its kind doesn't say enough.
@@ -55,6 +62,12 @@ struct NeedsYouAct: Identifiable, Equatable {
         case weekNotNow(weekId: String)
         /// "Take Monday" or "Keep Thursday": an answer to the time that is on the screen, and to no other.
         case newTime(bookingId: String, startAt: String, accept: Bool)
+        /// "Tell the group": opens the message with its words, and sends nothing itself.
+        case tell(PlanTellAsk)
+        /// "Take it", "Let it go": an answer about a table a café holds.
+        case table(TableMove, requestId: String)
+        /// "Ask somewhere else", with what was wanted.
+        case tableElsewhere(at: String?, people: Int?, planId: String?)
     }
 
     let kind: Kind
@@ -69,8 +82,8 @@ struct NeedsYouAct: Identifiable, Equatable {
     /// It tells the server something, so it waits for a connection.
     var sends: Bool {
         switch kind {
-        case .markDone, .stillComing, .weekNotNow, .newTime: true
-        case .open, .showPickupDays: false
+        case .markDone, .stillComing, .weekNotNow, .newTime, .table: true
+        case .open, .showPickupDays, .tell, .tableElsewhere: false
         }
     }
 
@@ -83,6 +96,9 @@ struct NeedsYouAct: Identifiable, Equatable {
         case .showPickupDays: "pickupDays"
         case .weekNotNow: "notNow"
         case let .newTime(_, _, accept): accept ? "newTime.yes" : "newTime.no"
+        case .tell: "tell"
+        case let .table(move, _): "table.\(move.rawValue)"
+        case .tableElsewhere: "table.elsewhere"
         }
     }
 }
@@ -122,6 +138,9 @@ struct NeedsYouAnswer: Equatable {
     var takingCare: String?
     var takingCareCount = 0
     var isPaused = false
+    /// "At home", while they are away.
+    var away: Words?
+    var homeClock: AINeedsYouTodayResponse.HomeClock?
 }
 
 // MARK: - From the server
@@ -163,14 +182,35 @@ extension NeedsYouAct {
         case "week_not_now":
             guard let weekId = action.weekId else { return nil }
             kind = .weekNotNow(weekId: weekId)
-        case "booking_new_time_yes", "booking_new_time_no":
-            guard let bookingId = action.bookingId, let startAt = action.startAt else { return nil }
-            kind = .newTime(bookingId: bookingId, startAt: startAt, accept: action.kind == "booking_new_time_yes")
         default:
-            return nil
+            guard let other = Self.otherKind(of: action) else { return nil }
+            kind = other
         }
         label = action.label
         isMain = action.style == "filled"
+    }
+
+    /// The buttons about a booking's new time, a plan's group and a café's table (contracts 14 and 15).
+    private static func otherKind(of action: AINeedsYouTodayItemDTO.Action) -> Kind? {
+        switch action.kind {
+        case "booking_new_time_yes", "booking_new_time_no":
+            guard let bookingId = action.bookingId, let startAt = action.startAt else { return nil }
+            return .newTime(bookingId: bookingId, startAt: startAt, accept: action.kind == "booking_new_time_yes")
+        case "plan_tell_open":
+            guard let planId = action.planId else { return nil }
+            return .tell(PlanTellAsk(planId: planId, about: action.about ?? "weather", requestId: action.requestId))
+        case "plan_change":
+            guard let planId = action.planId else { return nil }
+            return .open(link: PlanChangeAsk(startsAt: action.startsAt, atPlaces: action.place == true).link(planId: planId))
+        case "table_ask_again":
+            // The table's own page: nobody gives the old table back without having read what becomes of it.
+            return action.requestId.map { .open(link: "pantopus://tables/\($0)") }
+        case "table_elsewhere":
+            return .tableElsewhere(at: action.at, people: action.people, planId: action.planId)
+        default:
+            guard let move = TableMove(TableActionDTO.Kind(rawValue: action.kind)), let id = action.requestId else { return nil }
+            return .table(move, requestId: id)
+        }
     }
 }
 
@@ -197,6 +237,8 @@ extension NeedsYouAnswer {
         takingCare = response.takingCare?.line
         takingCareCount = response.takingCare?.count ?? 0
         isPaused = response.takingCare?.paused ?? false
+        away = response.away.map { Words(title: $0.title, line: $0.line) }
+        homeClock = response.homeClock
     }
 }
 
@@ -254,6 +296,8 @@ struct NeedsYouLook: Equatable {
         "pickup_reminder": home(.trash),
         "mail": NeedsYouLook(.mail, Theme.Color.error, Theme.Color.errorBg),
         "still_coming": sky(.calendarCheck),
+        "plan_invite": sky(.calendarCheck),
+        "chat_ask": sky(.messageSquare),
         "plan_requests": sky(.users),
         "weekly_plan": sky(.users),
         "repeating_plan": sky(.users),
@@ -261,11 +305,19 @@ struct NeedsYouLook: Equatable {
         "home_ask_back": home(.trash),
         "home_ask": home(.trash),
         "home_invite": home(.home),
+        "away_ready": home(.home),
+        "away_back": home(.home),
         "household_request": home(.home),
         "connection_request": sky(.userPlus),
         "question_answered": sky(.messageSquare),
         "check_back": sky(.clock),
         "plan_alert": home(.flag),
+        "plan_weather": sky(.cloudRain),
+        "table": business(.store),
+        "table_answer": business(.store),
+        "table_no": NeedsYouLook(.store, Theme.Color.appTextSecondary, Theme.Color.appHover),
+        "table_lost": amber(.users),
+        "table_request": business(.store),
         "dispatch_done": NeedsYouLook(.checkCircle, Theme.Color.success, Theme.Color.successBg),
         "dispatch_changed": amber(.alertCircle),
         "dispatch_invite": business(.wrench)
@@ -292,11 +344,15 @@ extension NeedsYouNowModel {
             ("order", "order/\(id)"),
             ("invoice", "invoice/\(id)"),
             ("activity", "activity?tab=active"),
-            ("mailbox", "mailbox")
+            ("table", "tables/\(id)"),
+            ("business_tables", "business/\(id)/tables/\(id)"),
+            ("mailbox", "mailbox"),
+            ("chat", "chat/\(id)")
         ]
-        let plans = PlansFlags.shared.plans ? ["plan", "plan_requests"] : []
+        let plans = PlansFlags.shared.plans ? ["plan", "plan_requests", "plan_tell"] : []
         let week = YourWeekFlags.shared.isOn ? ["week"] : []
-        return plans + week
+        // Also with its switch off: what was paused for a trip is asked about once more.
+        return plans + week + ["away"]
             + links.filter { DeepLinkRouter.shared.canResolve(path: "pantopus://\($0.link)") }.map(\.name)
             + (homeId == nil ? [] : ["pickup_days"])
     }

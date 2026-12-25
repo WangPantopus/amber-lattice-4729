@@ -11,6 +11,7 @@ import { getAuthToken } from '@pantopus/api';
 import MarketplaceSnapshotCard from '@/components/dashboard/MarketplaceSnapshotCard';
 import type {
   Listing,
+  ListingLayer,
   MarketplaceBrowseParams,
   MarketplaceBrowseResponse,
   MarketplaceDiscoverResponse,
@@ -27,9 +28,10 @@ import type { SnapSellListingBootstrap } from './snapSellTypes';
 import MarketplaceDiscoveryFeed from '@/components/marketplace-browse/MarketplaceDiscoveryFeed';
 import MarketplaceSearch from '@/components/marketplace-browse/MarketplaceSearch';
 import NewListingsBanner from '@/components/marketplace-browse/NewListingsBanner';
+import SaveSearch, { PRICE_RANGES, type ItemSearch } from '@/components/marketplace-browse/SaveSearch';
 import { useSocketEvent } from '@/hooks/useSocket';
 import { useRadiusSuggestion } from '@/hooks/useRadiusSuggestion';
-import { CATEGORIES, type MarketplaceTab, type FilterPillKey } from './constants';
+import { CATEGORIES, LAYER_LABELS, type MarketplaceTab, type FilterPillKey } from './constants';
 import { CategoryIcon } from './iconMap';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
@@ -104,25 +106,52 @@ const SORT_OPTIONS: { key: SortKey; label: string; icon: React.ComponentType<{ c
   { key: 'price_high', label: 'Price: High → Low', icon: TrendingUp },
 ];
 
+/** A saved search opens here as it was saved: services/saved/savedList.js builds the address. */
+function savedSearchFrom(params: URLSearchParams) {
+  const asked = (key: string) => (Number(params.get(key)) > 0 ? Number(params.get(key)) : null);
+  const layer = params.get('layer');
+  const [min, max] = [asked('min_price'), asked('max_price')];
+  const range = PRICE_PILL_KEYS.find((key) => {
+    const price: { min_price?: number; max_price?: number } = PRICE_RANGES[key as keyof typeof PRICE_RANGES];
+    return (min !== null || max !== null) && (price.min_price ?? null) === min && (price.max_price ?? null) === max;
+  });
+  const filters: FilterPillKey[] = [];
+  if (params.get('free')) filters.push('free');
+  if (params.get('wanted')) filters.push('wanted');
+  if (range) filters.push(range);
+  return {
+    search: params.get('search') ?? '',
+    category: CATEGORIES.find((known) => known.key === params.get('category'))?.key ?? 'all',
+    tab: (layer === 'gigs' ? 'gigs' : 'near') as MarketplaceTab,
+    layer: layer && layer !== 'gigs' && layer in LAYER_LABELS ? (layer as ListingLayer) : null,
+    filters,
+    within: asked('within'),
+  };
+}
+
 export default function MarketplacePage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
+  const [opened] = useState(() => savedSearchFrom(searchParams));
 
   // ── View + filter state ──────────────────────────────────────
-  const [viewMode, setViewMode] = useState<'grid' | 'map'>('map');
-  // A saved search opens here with its words (?search=).
-  const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') ?? '');
+  // The map shows its own area; a saved search's distance is the grid's.
+  const [viewMode, setViewMode] = useState<'grid' | 'map'>(opened.within ? 'grid' : 'map');
+  const [searchQuery, setSearchQuery] = useState(opened.search);
   const [debouncedSearch, setDebouncedSearch] = useState(searchQuery);
-  const [category, setCategory] = useState('all');
-  const [activeTab, setActiveTab] = useState<MarketplaceTab>('near');
-  const [activeFilters, setActiveFilters] = useState<FilterPillKey[]>([]);
+  const [category, setCategory] = useState<string>(opened.category);
+  const [activeTab, setActiveTab] = useState<MarketplaceTab>(opened.tab);
+  const [activeFilters, setActiveFilters] = useState<FilterPillKey[]>(opened.filters);
+  // Goods, Rentals or Vehicles: a phone saves a search with one, and nothing on this page picks one.
+  const [layer, setLayer] = useState<ListingLayer | null>(opened.layer);
   const [sort, setSort] = useState<SortKey>('newest');
   const [selectedListingId, setSelectedListingId] = useState<string | null>(null);
 
   // ── Bounds (source of truth for Browse Mode queries) ─────────
   const [activeBounds, setActiveBounds] = useState<Bounds | null>(null);
   const [userLocation, setUserLocation] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [areaName, setAreaName] = useState<string | null>(null);
   const [radiusMiles, setRadiusMiles] = useState(DEFAULT_RADIUS_MILES);
 
   const [locationResolved, setLocationResolved] = useState(false);
@@ -174,6 +203,7 @@ export default function MarketplacePage() {
 
     // Check tab/layer filter
     if (activeTab === 'gigs' && data.layer !== 'gigs') return;
+    if (layer && data.layer !== layer) return;
 
     // Check filter pills
     if (activeFilters.includes('free') && !data.is_free) return;
@@ -181,7 +211,7 @@ export default function MarketplacePage() {
 
     newListingCountRef.current += 1;
     setNewListingCount(newListingCountRef.current);
-  }, [activeBounds, category, activeTab, activeFilters]));
+  }, [activeBounds, category, activeTab, activeFilters, layer]));
 
   const handleNewListingsDismiss = useCallback(() => {
     newListingCountRef.current = 0;
@@ -189,7 +219,7 @@ export default function MarketplacePage() {
   }, []);
 
   // ── Derived mode ─────────────────────────────────────────────
-  const hasActiveFilters = activeFilters.length > 0 || category !== 'all' || activeTab !== 'global';
+  const hasActiveFilters = activeFilters.length > 0 || category !== 'all' || layer !== null || activeTab !== 'global';
   // "Discovery" uses GET /discover (curated sections). On the default Global Finds tab that hid the
   // real browse grid and showed an empty curated state while /browse had listings. Global must use
   // unified browse (with expanded bounds in buildBrowseParams), same as map view.
@@ -217,6 +247,7 @@ export default function MarketplacePage() {
 
     // Tab-based params
     if (activeTab === 'gigs') params.layer = 'gigs';
+    else if (layer) params.layer = layer;
     if (activeTab === 'global') {
       // Expand bounds significantly for global tab
       const latMid = (bounds.south + bounds.north) / 2;
@@ -273,7 +304,7 @@ export default function MarketplacePage() {
     }
 
     return params;
-  }, [sort, category, debouncedSearch, activeTab, activeFilters, userLocation]);
+  }, [sort, category, debouncedSearch, activeTab, activeFilters, layer, userLocation]);
 
   // ── Stable query filter object for cache keying ────────────
   const browseFilters = useMemo(() => ({
@@ -282,9 +313,26 @@ export default function MarketplacePage() {
     search: debouncedSearch.trim(),
     tab: activeTab,
     filters: activeFilters,
+    layer,
     sort,
     userLocation,
-  }), [activeBounds, category, debouncedSearch, activeTab, activeFilters, sort, userLocation]);
+  }), [activeBounds, category, debouncedSearch, activeTab, activeFilters, layer, sort, userLocation]);
+
+  // What "Save this search" keeps. "New Today" isn't part of it: its alerts are only about new items. "Remote" items are
+  // nowhere, so no distance reaches them.
+  const itemSearch = useMemo<ItemSearch | null>(() => {
+    const query = debouncedSearch.trim().length >= 2 ? debouncedSearch.trim() : '';
+    const range = PRICE_PILL_KEYS.find((key) => activeFilters.includes(key));
+    const filters: ItemSearch['filters'] = {
+      ...(category !== 'all' ? { category } : {}),
+      ...(activeTab === 'gigs' ? { layer: 'gigs' } : layer ? { layer } : {}),
+      ...(activeFilters.includes('free') ? { is_free: true } : {}),
+      ...(activeFilters.includes('wanted') ? { is_wanted: true } : {}),
+      ...(range ? PRICE_RANGES[range as keyof typeof PRICE_RANGES] : {}),
+    };
+    if (activeFilters.includes('remote') || (!query && !Object.keys(filters).length)) return null;
+    return { query, filters };
+  }, [debouncedSearch, category, activeTab, layer, activeFilters]);
 
   // ── Browse: useInfiniteQuery keyed by filters ──────────────
   const browseQuery = useInfiniteQuery<
@@ -370,6 +418,7 @@ export default function MarketplacePage() {
     !isDiscovery &&
     activeTab !== 'global' &&
     activeFilters.length === 0 &&
+    layer === null &&
     debouncedSearch.trim().length === 0 &&
     !loading &&
     !browseQuery.isError &&
@@ -412,14 +461,17 @@ export default function MarketplacePage() {
   useEffect(() => {
     newListingCountRef.current = 0;
     setNewListingCount(0);
-  }, [activeBounds, category, activeTab, activeFilters, sort, debouncedSearch]);
+  }, [activeBounds, category, activeTab, activeFilters, layer, sort, debouncedSearch]);
 
   // ── Viewing Location/geolocation → initial bounds ───────────
   useEffect(() => {
     let cancelled = false;
 
-    const applyLocation = (loc: { latitude: number; longitude: number }, radius = DEFAULT_RADIUS_MILES) => {
+    const applyLocation = (loc: { latitude: number; longitude: number }, areaRadius = DEFAULT_RADIUS_MILES, name: string | null = null) => {
       if (cancelled) return;
+      // A saved search looks as far as it was saved to, until another area is chosen.
+      const radius = (locationVersion === 0 && opened.within) || areaRadius;
+      setAreaName(name);
       setLocationResolved(true);
       setUserLocation(loc);
       setRadiusMiles(radius);
@@ -437,7 +489,8 @@ export default function MarketplacePage() {
         if (vl && Number.isFinite(vl.latitude) && Number.isFinite(vl.longitude) && vl.latitude != null && vl.longitude != null) {
           applyLocation(
             { latitude: vl.latitude, longitude: vl.longitude },
-            vl.radiusMiles || DEFAULT_RADIUS_MILES
+            vl.radiusMiles || DEFAULT_RADIUS_MILES,
+            [vl.city, vl.state].filter(Boolean).join(', ') || vl.label || null
           );
           return;
         }
@@ -465,7 +518,7 @@ export default function MarketplacePage() {
     return () => {
       cancelled = true;
     };
-  }, [locationVersion]);
+  }, [locationVersion, opened.within]);
 
   useEffect(() => {
     if (viewMode !== 'grid' || !userLocation || activeTab === 'global') return;
@@ -632,6 +685,7 @@ export default function MarketplacePage() {
   const handleTabChange = (tab: MarketplaceTab) => {
     setActiveTab(tab);
     setActiveFilters([]);
+    setLayer(null);
   };
 
   const handleSnapSellBootstrapConsumed = useCallback(() => {
@@ -696,6 +750,32 @@ export default function MarketplacePage() {
       <Bookmark className="w-3.5 h-3.5 text-app-text-muted" />
       Saved
     </button>
+  );
+
+  // The filters, and saving what they and the words look for.
+  const Filters = (
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex min-w-0 gap-2 overflow-x-auto scrollbar-hide">
+        {layer && (
+          <button
+            onClick={() => setLayer(null)}
+            aria-label={`Remove the filter ${LAYER_LABELS[layer]}`}
+            className="inline-flex flex-shrink-0 items-center gap-1 self-start rounded-full bg-app-text px-3 py-1.5 text-xs font-semibold text-app-surface dark:bg-white dark:text-gray-900"
+          >
+            {LAYER_LABELS[layer]}
+            <X className="h-3 w-3" aria-hidden />
+          </button>
+        )}
+        <FilterPillBar activeFilters={activeFilters} onToggle={handleFilterToggle} />
+      </div>
+      {userLocation && (
+        <SaveSearch
+          search={itemSearch}
+          place={{ ...userLocation, label: areaName }}
+          radiusMiles={activeFilters.includes('nearby') ? 1 : activeTab === 'global' ? GLOBAL_RADIUS_MILES : radiusMiles}
+        />
+      )}
+    </div>
   );
 
   const SortSelector = !isDiscovery ? (
@@ -773,7 +853,7 @@ export default function MarketplacePage() {
         <div>
           {/* Header */}
           <div className="bg-app-surface border-b border-app-border-subtle">
-            <div className="flex items-center justify-between px-4 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
               <div className="flex items-center gap-3">
                 <h1 className="text-lg font-bold text-app-text">Marketplace</h1>
                 {ViewToggle}
@@ -792,9 +872,7 @@ export default function MarketplacePage() {
             <div className="px-4 pb-2">
               <MarketplaceTabs activeTab={activeTab} onTabChange={handleTabChange} />
             </div>
-            <div className="px-4 pb-2">
-              <FilterPillBar activeFilters={activeFilters} onToggle={handleFilterToggle} />
-            </div>
+            <div className="px-4 pb-2">{Filters}</div>
             <div className="px-4 pb-2">
               <MarketplaceSearch
                 value={searchQuery}
@@ -881,7 +959,7 @@ export default function MarketplacePage() {
             <h1 className="text-2xl font-bold text-app-text">Marketplace</h1>
             <p className="text-sm text-app-text-secondary mt-0.5">Buy, sell, give, hire, deliver</p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             {SavedLink}
             {SortSelector}
             {ViewToggle}
@@ -915,9 +993,7 @@ export default function MarketplacePage() {
         </div>
 
         {/* Filter pills */}
-        <div className="mb-4">
-          <FilterPillBar activeFilters={activeFilters} onToggle={handleFilterToggle} />
-        </div>
+        <div className="mb-4">{Filters}</div>
 
         {/* New listings banner */}
         {newListingCount > 0 && (

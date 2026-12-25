@@ -18,6 +18,9 @@ final class TakenCareOfViewModel {
     struct Asking: Equatable {
         let control: AITakenCareRowDTO.Control
         let words: AITakenCareRowDTO.Confirm
+        /// The café was faster than "Take it back": the table is let go instead.
+        var move: TableMove?
+        let askedAt = Date()
     }
 
     private(set) var page: AITakenCareOfResponse?
@@ -28,6 +31,13 @@ final class TakenCareOfViewModel {
     private(set) var isTurning = false
     /// The button on its way, by what it is about.
     private(set) var busy: String?
+    /// The message to a plan's group, while its sheet is open.
+    var telling: PlanTellAsk? {
+        didSet {
+            if oldValue != nil, telling == nil { closedAt = Date() }
+        }
+    }
+
     var asking: Asking? {
         didSet {
             if oldValue != nil, asking == nil { closedAt = Date() }
@@ -191,17 +201,40 @@ final class TakenCareOfViewModel {
     /// A button tapped: asked first where the server says so.
     func tap(_ control: AITakenCareRowDTO.Control) {
         guard !hasJustClosed else { return }
-        if let words = control.confirm {
+        if control.known == .tellGroup, let planId = control.targetId {
+            telling = PlanTellAsk(planId: planId, about: control.about ?? "weather", requestId: control.requestId)
+        } else if let words = control.confirm ?? Self.confirm(control) {
             asking = Asking(control: control, words: words)
         } else {
             Task { await run(control) }
         }
     }
 
-    func run(_ control: AITakenCareRowDTO.Control) async {
+    /// Letting a table go can't be taken back, so it is asked once; the server's words for it are the button's alone.
+    private static func confirm(_ control: AITakenCareRowDTO.Control) -> AITakenCareRowDTO.Confirm? {
+        guard control.known == .tableLetGo else { return nil }
+        let isOffer = control.label.hasPrefix("No")
+        return TableMoves.question(for: .letGo, isOffer: isOffer).map {
+            AITakenCareRowDTO.Confirm(title: $0.title, body: "", yes: $0.yes, no: $0.no)
+        }
+    }
+
+    func run(_ control: AITakenCareRowDTO.Control, as other: TableMove? = nil) async {
         guard busy == nil, let kind = control.known, kind != .open, let id = control.targetId else { return }
         busy = Self.key(control)
         defer { busy = nil }
+        if let move = other ?? kind.tableMove {
+            let outcome = await TableMoves.run(move, id: id, api: api)
+            if let problem = outcome.problem, outcome.confirm == nil { toast = ToastMessage(text: problem, kind: .error) }
+            await load()
+            if let confirm = outcome.confirm {
+                // A question of its own may still be closing. Asked last: a yes finds nothing else on its way.
+                try? await Task.sleep(for: .milliseconds(650))
+                let words = AITakenCareRowDTO.Confirm(title: confirm.title, body: confirm.line ?? "", yes: confirm.yes, no: confirm.no)
+                asking = Asking(control: control, words: words, move: .letGo)
+            }
+            return
+        }
         do {
             try await send(kind, id: id)
         } catch APIError.notFound {
@@ -229,7 +262,7 @@ final class TakenCareOfViewModel {
         case .deleteAlert: try await api.request(AIEndpoints.forgetMemory(id: id))
         case .takeBackAsk: try await api.request(ChatItemEndpoints.act(messageId: id, action: "cancel", input: [:]))
         case .takeBackRefund: try await api.request(OrderHelpEndpoints.takeBack(orderId: id))
-        case .open: break
+        case .open, .tellGroup, .tableWithdraw, .tableLetGo: break
         }
     }
 
@@ -243,5 +276,15 @@ final class TakenCareOfViewModel {
 
     private func change(_ id: String, _ body: AIRuleChangeRequest) async throws -> AIRuleResponse {
         try await api.request(AIEndpoints.changeRule(id: id, body))
+    }
+}
+
+private extension AITakenCareRowDTO.Control.Kind {
+    var tableMove: TableMove? {
+        switch self {
+        case .tableWithdraw: .withdraw
+        case .tableLetGo: .letGo
+        default: nil
+        }
     }
 }

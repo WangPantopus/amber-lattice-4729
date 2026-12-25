@@ -104,6 +104,7 @@ struct NeedsYouPage: View {
                     }
                     .padding(.top, group.title == nil ? Spacing.s4 : 0)
                 }
+                if model.isMissingSome { NeedsYouMissingSome(model: model).padding(.top, Spacing.s4) }
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.bottom, Spacing.s10)
@@ -207,6 +208,21 @@ private struct NeedsYouToasts: ViewModifier {
                 }
                 .padding(.bottom, Spacing.s6)
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+            .tellsGroup(Binding(get: { isOnTop ? model.telling : nil }, set: { model.telling = $0 })) {
+                Task { await model.load(.shown) }
+            }
+            .alert(
+                model.lettingGo.flatMap { TableMoves.question(for: .letGo, isOffer: $0.isOffer)?.title } ?? "",
+                isPresented: Binding(get: { isOnTop && model.lettingGo != nil }, set: { if !$0 { model.lettingGo = nil } }),
+                presenting: model.lettingGo
+            ) { asked in
+                let words = TableMoves.question(for: .letGo, isOffer: asked.isOffer)
+                Button(words?.yes ?? "", role: asked.isOffer ? nil : .destructive) {
+                    guard !TableMoves.isTooSoon(after: asked.askedAt) else { return }
+                    Task { await model.answerTable(asked.thing, asked.act, .letGo, requestId: asked.requestId) }
+                }
+                Button(words?.no ?? "", role: .cancel) {}
             }
             // The plan page's own question before it takes someone out ("Can't make it?").
             .alert(

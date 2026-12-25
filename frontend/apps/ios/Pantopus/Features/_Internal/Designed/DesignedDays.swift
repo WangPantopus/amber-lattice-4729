@@ -311,7 +311,7 @@ enum DesignedDays {
             message: WeekDTO.Question.Message(
                 label: "Sam gets:",
                 text: "Can you put the bins out on Wednesday by 8:00 PM? Just this once. "
-                    + "Please answer by 6:00 PM that day, or Maya will do it."
+                    + "Please answer by Tuesday at 6:00 PM. After that it\u{2019}s back with Maya."
             ),
             people: [person("Sam")],
             actions: [action("week_ask", "Ask Sam", isMain: true), action("week_mine", "I\u{2019}ll do it")]

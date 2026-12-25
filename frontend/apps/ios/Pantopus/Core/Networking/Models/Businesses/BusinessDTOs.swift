@@ -747,6 +747,20 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
     public let pendingOrders: Int?
     /// Refunds customers asked for and nobody answered yet (`order_help`); nil while there are none.
     public let refundAsks: RefundAsks?
+    /// Tables people asked for and nobody answered yet (`table_requests`); nil while there are none.
+    public let tableRequests: TableRequests?
+
+    public struct TableRequests: Decodable, Sendable, Hashable {
+        /// "A table for 7 on Saturday?", or "3 table requests".
+        public let line: String
+        /// The only one.
+        public let requestId: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case line
+            case requestId = "request_id"
+        }
+    }
 
     public struct RefundAsks: Decodable, Sendable, Hashable {
         /// "1 refund asked for".
@@ -763,6 +777,7 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case profile, onboarding, access, features
         case refundAsks = "refund_asks"
+        case tableRequests = "table_requests"
         case commerceSettings = "commerce_settings"
         case pendingOrders = "pending_orders_count"
     }
@@ -776,6 +791,7 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
         commerceSettings = container.lenient(CommerceSettingsDTO.self, forKey: .commerceSettings)
         pendingOrders = container.lenientCount(forKey: .pendingOrders)
         refundAsks = container.lenient(RefundAsks.self, forKey: .refundAsks)
+        tableRequests = container.lenient(TableRequests.self, forKey: .tableRequests)
     }
 }
 

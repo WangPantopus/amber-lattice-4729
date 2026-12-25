@@ -93,6 +93,7 @@ struct MailLetterActions: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .accessibilityIdentifier("mailLetterRefunded")
+                RefundNote(letter.invoice?.refundNote)
             }
             if letter.asksAcknowledgement {
                 if letter.isAcknowledged {

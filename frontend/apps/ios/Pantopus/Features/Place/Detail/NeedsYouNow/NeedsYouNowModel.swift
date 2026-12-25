@@ -50,6 +50,20 @@ final class NeedsYouNowModel {
     /// The button on its way to the server, as `thing id|button id`.
     private(set) var busy: String?
     var toast: ToastMessage?
+    /// The message to a plan's group, while its sheet is open.
+    var telling: PlanTellAsk? {
+        didSet {
+            if oldValue != nil, telling == nil { movedAt = Date() }
+        }
+    }
+
+    /// "Let it go" waits for its question to be answered.
+    var lettingGo: LettingGo? {
+        didSet {
+            if oldValue != nil, lettingGo == nil { movedAt = Date() }
+        }
+    }
+
     /// "Can't make it" waits for its question to be answered.
     var leaving: Leaving? {
         // Its question closed: a second tap on its button must not land on what is behind it.
@@ -91,7 +105,8 @@ final class NeedsYouNowModel {
     /// A newer list with another thing first, kept until Today next shows.
     @ObservationIgnored private var waiting: NeedsYouAnswer?
     @ObservationIgnored private var readNumber = 0
-    private let api: APIClient
+    /// Read by `NeedsYouNowModel+Answers`, too.
+    let api: APIClient
 
     init(api: APIClient = .shared) {
         self.api = api
@@ -146,11 +161,6 @@ extension NeedsYouNowModel {
         guard FindingThingsFlags.shared.isOn, quiet != nil, let idea = answer?.idea, !saidNotToday,
               idea.hideAfter.flatMap(IdeaTime.date).map({ $0 > clock }) ?? true else { return nil }
         return idea
-    }
-
-    /// There is more to show than that nothing needs them.
-    var hasSomething: Bool {
-        lead != nil || problem != nil || elsewhere != nil || answer?.takingCare != nil
     }
 
     /// What couldn't be checked, with nothing to show instead.
@@ -239,6 +249,8 @@ extension NeedsYouNowModel {
         couldNotRead = false
         finishing = nil
         busy = nil
+        telling = nil
+        lettingGo = nil
         done = []
         finishedTasks = []
         savedTasks = []
@@ -300,12 +312,22 @@ extension NeedsYouNowModel {
             readAt = fresh.fetchedAt
             isLive = true
             couldNotRead = false
+            Task { await readLine(read) }
         } catch is CancellationError {
             return
         } catch {
             guard read == readNumber, !Task.isCancelled else { return }
             couldNotRead = true
         }
+    }
+
+    /// While a newer list waits: the line under the thing still shown first, which counts all the others.
+    private func readLine(_ read: Int) async {
+        guard waiting != nil, let kept = lead?.id else { return }
+        let endpoint = AIEndpoints.needsYouToday(homeId: homeId, opens: Self.opens(homeId: homeId), kept: kept)
+        let fresh: AINeedsYouTodayResponse? = try? await api.request(endpoint)
+        guard read == readNumber, waiting != nil, lead?.id == kept, let line = fresh?.moreLineKept else { return }
+        answer?.moreLine = line
     }
 
     /// An answer that comes by itself with another thing first waits: only the line under the one shown follows it.
@@ -319,6 +341,8 @@ extension NeedsYouNowModel {
             answer?.takingCare = fresh.takingCare
             answer?.takingCareCount = fresh.takingCareCount
             answer?.isPaused = fresh.isPaused
+            answer?.away = fresh.away
+            answer?.homeClock = fresh.homeClock
         } else {
             put(fresh)
         }
@@ -428,21 +452,18 @@ extension NeedsYouNowModel {
         await tell(thing, act, WeekEndpoints.notNow(weekId: weekId), behind: YourWeekFlags.shared)
     }
 
-    /// "Take Monday" or "Keep Thursday". A no from the server says why, and the list is read again: the time may have
-    /// changed, or be taken.
-    func answerNewTime(_ thing: NeedsYouThing, _ act: NeedsYouAct, _ answer: BookingNewTimeAnswer) async {
-        guard busy == nil else { return }
+    /// A button's answer is on its way: one at a time.
+    func begin(_ thing: NeedsYouThing, _ act: NeedsYouAct) -> Bool {
+        guard busy == nil else { return false }
         busy = "\(thing.id)|\(act.id)"
-        defer { busy = nil }
-        let outcome = await answer.send(api: api)
-        if outcome.isDone {
-            done.insert(thing.id)
-            NotificationCenter.default.post(name: .bookingsChanged, object: nil)
-        }
-        toast = ToastMessage(text: outcome.words, kind: outcome.isDone ? .success : .neutral)
+        return true
+    }
+
+    func end(_ thing: NeedsYouThing, isDone: Bool, saying said: ToastMessage) {
+        busy = nil
+        if isDone { done.insert(thing.id) }
+        toast = said
         noteMove(byPerson: true)
-        // Not taken, or nobody can tell: the person asked, so what is so now shows at once, also in place of this one.
-        await load(outcome.isDone ? .changed : .shown)
     }
 
     /// Something changed at home on a page over Today: "Coming up at home" reads its list again.
