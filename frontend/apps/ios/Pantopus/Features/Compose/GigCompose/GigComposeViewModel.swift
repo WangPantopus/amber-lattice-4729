@@ -170,6 +170,8 @@ final class GigComposeViewModel: WizardModel, WizardDraftSaving {
     let includes: GigRequirementList
     var instructing: LetPantopusModel?
     let instructionSaver: DealInstructionSaver
+    /// When comparing would end, as the server said it for this draft.
+    var instructionTime: InstructionTime?
 
     /// P6c — identity-picker rows: Personal plus one row per business
     /// seat from `GET /api/businesses/my-businesses`. Stays `[.personal]`
@@ -189,7 +191,7 @@ final class GigComposeViewModel: WizardModel, WizardDraftSaving {
 
     // MARK: - Private dependencies
 
-    private let api: APIClient
+    let api: APIClient
     private let uploader: MultipartUploader
     private let location: any LocationProviding
     private let draftQueue: any GigDraftQueueing
