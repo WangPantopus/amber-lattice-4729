@@ -35,6 +35,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -87,6 +88,7 @@ import app.pantopus.android.ui.components.RefreshNotice
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
+import app.pantopus.android.ui.components.ToastMessage
 import app.pantopus.android.ui.components.VerifiedBadge
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.business_profile.components.ActionBar
@@ -123,6 +125,11 @@ import app.pantopus.android.ui.screens.reviews.PaidCustomerPill
 import app.pantopus.android.ui.screens.rewards.GiftCardOffer
 import app.pantopus.android.ui.screens.rewards.GiftCardPurchaseHost
 import app.pantopus.android.ui.screens.rewards.PunchCard
+import app.pantopus.android.ui.screens.saved.LocalSavedProducts
+import app.pantopus.android.ui.screens.saved.SavedDoor
+import app.pantopus.android.ui.screens.saved.SavedProducts
+import app.pantopus.android.ui.screens.saved.SavedProductsViewModel
+import app.pantopus.android.ui.screens.saved.showing
 import app.pantopus.android.ui.screens.saved_places.PendingSavePlace
 import app.pantopus.android.ui.screens.saved_places.SaveBookmarkButton
 import app.pantopus.android.ui.screens.saved_places.SavePlaceSheet
@@ -185,7 +192,11 @@ fun BusinessProfileScreen(
     savedPlacesStore: SavedPlacesStoreViewModel = hiltViewModel(),
     endorsements: BusinessEndorsementsViewModel = hiltViewModel(),
     bagViewModel: StorefrontBagViewModel = hiltViewModel(),
+    productSaves: SavedProductsViewModel = hiltViewModel(),
 ) {
+    val productSavesUi by productSaves.ui.collectAsStateWithLifecycle()
+    val savedProducts = remember(productSavesUi) { SavedProducts(productSavesUi.ids, productSavesUi.notice, productSaves::toggle) }
+    var marked by rememberSaveable { mutableStateOf<String?>(null) }
     val bag by bagViewModel.bag.collectAsStateWithLifecycle()
     var choosing by rememberSaveable { mutableStateOf<String?>(null) }
     var showsBag by rememberSaveable { mutableStateOf(false) }
@@ -237,6 +248,7 @@ fun BusinessProfileScreen(
     LaunchedEffect(loadedId) { loadedId?.let(review::check) }
     val storefront = (state as? BusinessProfileUiState.Loaded)?.content?.storefront
     LaunchedEffect(loadedId) { loadedId?.let(bagViewModel::bind) }
+    LaunchedEffect(loadedId) { loadedId?.let(productSaves::read) }
     val menu = remember { StorefrontMenuPlace() }
     // The menu's heading and most of a screen under it.
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
@@ -244,6 +256,11 @@ fun BusinessProfileScreen(
     // What the link, coupon, Moment or "Order again" asked for, once the page has something to order.
     LaunchedEffect(loadedId, storefront != null) {
         val loaded = (state as? BusinessProfileUiState.Loaded)?.content ?: return@LaunchedEffect
+        if (opening.marksItem) {
+            viewModel.findFurther(listOfNotNull(opening.itemId))
+            marked = opening.itemId
+            return@LaunchedEffect
+        }
         if (opened || loaded.viewerOnTeam) return@LaunchedEffect
         if (loaded.storefront == null) {
             // One service found by name, at a business that takes no orders: its services, not the top of the page.
@@ -315,6 +332,12 @@ fun BusinessProfileScreen(
         if (toast != null) {
             delay(toastDurationMillis(toast.orEmpty(), minimumMillis = 2_000))
             viewModel.dismissToast()
+        }
+    }
+    LaunchedEffect(productSavesUi.notice) {
+        productSavesUi.notice?.let {
+            delay(if (it == SavedDoor.SAVED) SavedDoor.TOAST_MILLIS else toastDurationMillis(it))
+            productSaves.noticeShown()
         }
     }
     LaunchedEffect(undo) {
@@ -445,6 +468,8 @@ fun BusinessProfileScreen(
                         onOpenBag = { showsBag = true },
                         onBuyGiftCard = { buysGiftCard = true },
                         servicesPlace = menu,
+                        savedProducts = savedProducts,
+                        markedId = marked,
                     )
                 }
         }
@@ -462,6 +487,14 @@ fun BusinessProfileScreen(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = aboveDock(100.dp)),
+            )
+        }
+        // Over an item's own sheet, the sheet says what its bookmark did.
+        productSavesUi.notice?.takeIf { choosing == null }?.let { words ->
+            Toast(
+                message = ToastMessage(text = words, kind = SavedDoor.toastKind(words)),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = aboveDock(100.dp)),
+                action = SavedDoor.toastAction(words, SavedProductsViewModel.CATEGORY),
             )
         }
         undo?.let { snapshot ->
@@ -507,16 +540,18 @@ fun BusinessProfileScreen(
         if (loaded != null && storefront != null && !loaded.viewerOnTeam) {
             storefront.item(choosing)?.let { item ->
                 val wasSuggested = opening.suggested != null && opening.wantedIds().any { it.equals(item.id, ignoreCase = true) }
-                StorefrontItemSheet(
-                    item = item,
-                    suggested = wasSuggested,
-                    onAdd = { line ->
-                        bagViewModel.add(line, orderWayIn, storefront.placeOf(opening.suggested).takeIf { wasSuggested })
-                        choosing = null
-                        if ((opening.bag || wasSuggested) && !showsBag) showsBag = true else viewModel.showToast("Added ${item.name}")
-                    },
-                    onDismiss = { choosing = null },
-                )
+                CompositionLocalProvider(LocalSavedProducts provides savedProducts) {
+                    StorefrontItemSheet(
+                        item = item,
+                        suggested = wasSuggested,
+                        onAdd = { line ->
+                            bagViewModel.add(line, orderWayIn, storefront.placeOf(opening.suggested).takeIf { wasSuggested })
+                            choosing = null
+                            if ((opening.bag || wasSuggested) && !showsBag) showsBag = true else viewModel.showToast("Added ${item.name}")
+                        },
+                        onDismiss = { choosing = null },
+                    )
+                }
             }
             if (asksToReplace) {
                 ReplaceBagDialog(
@@ -726,6 +761,10 @@ internal fun BusinessProfileLoadedFrame(
     onBuyGiftCard: () -> Unit = {},
     // Where the Services list of a business that takes no orders is, so a link to one of them opens at it.
     servicesPlace: StorefrontMenuPlace? = null,
+    // The bookmarks on what it sells; the owner preview has none.
+    savedProducts: SavedProducts? = null,
+    // The one Saved asked for.
+    markedId: String? = null,
 ) {
     // The page ends clear of the dock: 132dp as designed, more once large text makes the dock taller.
     var dockHeightPx by remember { mutableIntStateOf(0) }
@@ -757,28 +796,31 @@ internal fun BusinessProfileLoadedFrame(
             ) {
                 actionPills()
                 BusinessProfileNamedPageSection(state = namedPage)
-                Sections(
-                    content,
-                    onContact = onContact,
-                    onShare = onShare,
-                    onReport = onReport,
-                    onRetryReviews = onRetryReviews,
-                    upcomingPlans = upcomingPlans,
-                    askForTable = askForTable,
-                    onOpenPlan = onOpenPlan,
-                    onAskForQuote = onAskForQuote,
-                    onBookService = onBookService,
-                    onWriteReview = onWriteReview,
-                    onReportReview = onReportReview,
-                    ownReviewId = ownReviewId,
-                    onDirectionsTapped = onDirectionsTapped,
-                    onCallNumber = onCallNumber,
-                    onSeeAllReviews = onSeeAllReviews,
-                    endorsements = endorsements,
-                    storefrontActions = storefrontActions,
-                    onBuyGiftCard = onBuyGiftCard,
-                    servicesPlace = servicesPlace,
-                )
+                CompositionLocalProvider(LocalSavedProducts provides savedProducts) {
+                    Sections(
+                        content,
+                        onContact = onContact,
+                        onShare = onShare,
+                        onReport = onReport,
+                        onRetryReviews = onRetryReviews,
+                        upcomingPlans = upcomingPlans,
+                        askForTable = askForTable,
+                        onOpenPlan = onOpenPlan,
+                        onAskForQuote = onAskForQuote,
+                        onBookService = onBookService,
+                        onWriteReview = onWriteReview,
+                        onReportReview = onReportReview,
+                        ownReviewId = ownReviewId,
+                        onDirectionsTapped = onDirectionsTapped,
+                        onCallNumber = onCallNumber,
+                        onSeeAllReviews = onSeeAllReviews,
+                        endorsements = endorsements,
+                        storefrontActions = storefrontActions,
+                        onBuyGiftCard = onBuyGiftCard,
+                        servicesPlace = servicesPlace,
+                        markedId = markedId,
+                    )
+                }
             }
         }
 
@@ -836,6 +878,7 @@ private fun ServicesSection(
     content: BusinessProfileContent,
     onAskForQuote: ((serviceId: String?) -> Unit)?,
     onBookService: ((BusinessServiceBooking) -> Unit)?,
+    markedId: String?,
 ) {
     var showsEveryService by rememberSaveable { mutableStateOf(false) }
     val longList = content.services.size > SERVICES_SHOWN
@@ -851,8 +894,9 @@ private fun ServicesSection(
             body = "Services and prices show up here once they're listed.",
         )
     } else {
-        val services = if (longList && !showsEveryService) content.services.take(SERVICES_SHOWN) else content.services
-        ServicesList(services = services, onAskForQuote = onAskForQuote, onBook = onBookService)
+        val everyService = content.services.showing(markedId, SERVICES_SHOWN) { it.id }
+        val services = if (longList && !showsEveryService) everyService.take(SERVICES_SHOWN) else everyService
+        ServicesList(services = services, onAskForQuote = onAskForQuote, onBook = onBookService, markedId = markedId)
     }
 }
 
@@ -881,6 +925,7 @@ private fun Sections(
     servicesPlace: StorefrontMenuPlace? = null,
     /** "Ask for a table", where this person may ask. */
     askForTable: (@Composable () -> Unit)? = null,
+    markedId: String? = null,
 ) {
     if (content.isNewlyClaimed) {
         JustOpenedNote(isVerified = content.header.isVerified, modifier = Modifier.padding(bottom = Spacing.s1))
@@ -904,7 +949,7 @@ private fun Sections(
     // Wave D: what can be ordered, near the top of the page; it lists the services too, so their own section goes.
     content.storefront?.let { storefront ->
         SectionHeader(title = "Order for pickup")
-        StorefrontMenu(storefront, storefrontActions)
+        StorefrontMenu(storefront, storefrontActions, markedId = markedId)
     }
 
     // Only while gift cards are on for the person, and the business takes cards.
@@ -1007,7 +1052,7 @@ private fun Sections(
     // Services
     if (content.storefront == null) {
         Column(modifier = Modifier.fillMaxWidth().then(servicesPlace?.marker ?: Modifier)) {
-            ServicesSection(content, onAskForQuote, onBookService)
+            ServicesSection(content, onAskForQuote, onBookService, markedId)
         }
     }
 
