@@ -14,6 +14,10 @@ const GIG_SCOPE = 'gig_scope';
 const DEAL_AGENT = 'deal_agent';
 // What an item is and how it changes hands, on the Marketplace (docs/product/deal-agent/07-items-contract.md, section 2). It never works without it.
 const DEAL_ITEMS = 'deal_items';
+// Private matches beside public listings (docs/product/deal-agent/08-private-matches-contract.md, section 2): only for someone who has Dispatch, whose
+// own gates decide what they may see and do there. It never changes who can see anything.
+const DEAL_PRIVATE = 'deal_private';
+const DISPATCH = 'real_world_dispatch';
 // What a person let Pantopus remember from their own choices, repeating, and the weekend plan (10-learning-contract.md). Never without the instructions it is for.
 const DEAL_LEARNING = 'deal_learning';
 
@@ -27,6 +31,9 @@ const itemsOn = async (user) => isLaunchFeatureEnabled('marketplace') && isFeatu
 const itemDealsOn = async (user) => isLaunchFeatureEnabled('marketplace') && (await Promise.all([DEAL_ITEMS, TAKEN_CARE_OF, DEAL_AGENT].map((name) => isFeatureEnabled(name, user)))).every(Boolean);
 const itemDealsOnOrThrow = async (user) => isLaunchFeatureEnabled('marketplace') && (await Promise.all([DEAL_ITEMS, TAKEN_CARE_OF, DEAL_AGENT].map((name) => isFeatureEnabledOrThrow(name, user)))).every(Boolean);
 
+const privateOn = async (user) => await itemsOn(user) && (await Promise.all([DEAL_PRIVATE, DISPATCH].map((name) => isFeatureEnabled(name, user)))).every(Boolean);
+/** For a job: unread is not "off", or a goal would go on looking beside a private agreement it can't see. */
+const privateOnOrThrow = async (user) => await itemsOn(user) && (await Promise.all([DEAL_PRIVATE, DISPATCH].map((name) => isFeatureEnabledOrThrow(name, user)))).every(Boolean);
 const learningOn = async (user) => await isFeatureEnabled(DEAL_LEARNING, user) && (await dealsOn(user) || itemDealsOn(user));
 const learningOnOrThrow = async (user) => await isFeatureEnabledOrThrow(DEAL_LEARNING, user) && (await dealsOnOrThrow(user) || itemDealsOnOrThrow(user));
 
@@ -43,6 +50,7 @@ const OFF = {
   scope: () => new DealError(404, 'GIG_SCOPE_OFF', 'Not found'),
   deals: () => new DealError(404, 'DEALS_OFF', 'Not found'),
   items: () => new DealError(404, 'ITEMS_OFF', 'Not found'),
+  private: () => new DealError(404, 'PRIVATE_OFF', 'Not found'),
   learning: () => new DealError(404, 'LEARNING_OFF', 'Not found'),
 };
 
@@ -62,5 +70,6 @@ function dealRoute(isOn, off, handler) {
 }
 const scopeRoute = (handler) => dealRoute(scopeOn, OFF.scope, handler);
 const itemsRoute = (handler) => dealRoute(itemsOn, OFF.items, handler);
+const privateRoute = (handler) => dealRoute(privateOn, OFF.private, handler);
 
-module.exports = { GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, DEAL_LEARNING, learningOn, learningOnOrThrow, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, DealError, OFF, dealRoute, scopeRoute, itemsRoute };
+module.exports = { GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, DEAL_PRIVATE, DEAL_LEARNING, learningOn, learningOnOrThrow, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, privateOn, privateOnOrThrow, DealError, OFF, dealRoute, scopeRoute, itemsRoute, privateRoute };

@@ -17,6 +17,14 @@ struct LetPantopusSheet: View {
     let onClose: () -> Void
 
     var body: some View {
+        if let whole = model.whole {
+            DealReviewSheet(model: whole, onStarted: { onUse(PosterTerms()) }, onChange: onClose, onClose: onClose)
+        } else {
+            sheet
+        }
+    }
+
+    private var sheet: some View {
         VStack(spacing: Spacing.s0) {
             DealSheetBar(title: "Let Pantopus handle it", isBusy: model.isSaving, onClose: onClose)
             ScrollView {

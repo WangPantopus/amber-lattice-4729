@@ -16,7 +16,10 @@ const places = require('../places');
 const facts = require('./facts');
 const handoff = require('./handoff');
 const offers = require('./offers');
-const { DealError } = require('../switches');
+// Lazily, as in find.js.
+const privately = () => require('./private/find');
+const watches = () => require('./private/watches');
+const { DealError, privateOn, OFF } = require('../switches');
 const use = () => require('../learn/use');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -26,6 +29,8 @@ const PRIORITIES = ['best_value', 'soonest', 'lowest_cost'];
 const buyerSchema = Joi.object({
   level: Joi.string().valid(...LEVELS).default('assist'),
   saved_search_id: Joi.string().uuid().allow(null).default(null),
+  // A quiet heads-up of their own for private things, given to this goal (08-private-matches-contract.md, section 4).
+  watch_id: Joi.string().uuid().allow(null).default(null),
   query: Joi.string().trim().max(100).allow('', null).default(null), category: Joi.string().valid(...LISTING_CATEGORIES).allow(null).default(null), kind: Joi.string().valid(...Object.keys(KINDS)).allow(null).default(null),
   must: Joi.array().max(6).items(Joi.object({ key: Joi.string().max(40).required(), value: Joi.string().valid('yes', 'no'), min: Joi.number().integer(), max: Joi.object({ w: Joi.number(), d: Joi.number(), h: Joi.number() }) })).default([]),
   condition: Joi.string().valid(...LISTING_CONDITIONS).allow(null).default(null),
@@ -101,7 +106,7 @@ function forBuyer(home, given, now, { negotiation = false, saved = null, live = 
   else if (last && !target) problems.push({ field: 'target_cents', line: 'Say what to aim for first.' });
   else if (limit && (last || target || 0) + (sameDay || 0) > limit) problems.push({ field: sameDay ? 'same_day_cents' : 'last_cents', line: `${sameDay ? 'With the same day that could pass' : 'That’s over'} your ${words.dollars(limit)} limit. Lower one of them.` });
   const terms = {
-    role: 'buyer', level, saved_search_id: given.saved_search_id, query, category, kind, must, condition: given.condition, handoff: given.handoff, by: by ? by.toUTC().toISO() : null, radius_miles: given.radius_miles ?? saved?.radius_miles ?? 10, limit_cents: limit,
+    role: 'buyer', level, saved_search_id: given.saved_search_id, ...(given.watch_id ? { watch_id: given.watch_id } : {}), query, category, kind, must, condition: given.condition, handoff: given.handoff, by: by ? by.toUTC().toISO() : null, radius_miles: given.radius_miles ?? saved?.radius_miles ?? 10, limit_cents: limit,
     priority: given.priority, until: until.toUTC().toISO(), ask: given.ask, target_cents: target, last_cents: last, same_day_cents: sameDay, can_load: given.can_load, per_day: given.per_day, zone,
     // What they let Pantopus remember (services/deals/learn), for this search only as far as it is read here.
     ...(live ? use().way({ kind, handoff: given.handoff }, given, live) : {}),
@@ -140,8 +145,8 @@ function buyerWords(terms, now) {
 
 // ─── Selling ───────────────────────────────────────────────────────────────
 
-/** The seller's goal for one item. `feePct`: their real rate, which turns what they want to be left with into a price. */
-function forSeller(listing, given, now, { negotiation = false, automatic = false, feePct, live = null, raw = null }) {
+/** The seller's goal for one item. `feePct`: their real rate, which turns what they want to be left with into a price. `hidden`: only people it fits can see it. */
+function forSeller(listing, given, now, { negotiation = false, automatic = false, feePct, live = null, raw = null, hidden = false }) {
   const zone = handoff.zoneOf(listing);
   const local = words.at(now, zone);
   const problems = [];
@@ -153,7 +158,7 @@ function forSeller(listing, given, now, { negotiation = false, automatic = false
   const gross = least ? offers.grossFor(least, feePct) : null;
   const filled = live ? use().loading(listing, raw, given, live) : { loading: given.loading };
   if (listing.status !== 'active') problems.push({ field: null, line: 'This isn’t for sale right now.' });
-  if (offers.isFree(listing) || listing.is_wanted || !ask) problems.push({ field: null, line: 'Name a price on the listing first.' });
+  if (offers.isFree(listing) || listing.is_wanted || !ask) problems.push({ field: null, line: !hidden ? 'Name a price on the listing first.' : offers.isFree(listing) ? 'This is free, so there are no prices to compare.' : 'Name a price first.' });
   if (by && by <= local) problems.push({ field: 'by', line: 'That time has passed. Choose a later one.' });
   if (until <= local) problems.push({ field: 'until', line: 'That time has passed. Choose a later one.' });
   else if (until > local.plus({ days: 60 })) problems.push({ field: 'until', line: `Choose a day before ${local.plus({ days: 60 }).toFormat('LLL d')}.` });
@@ -174,16 +179,17 @@ function forSeller(listing, given, now, { negotiation = false, automatic = false
     if (!listing.handoff) problems.push({ field: 'auto', line: 'Say on the listing when it can be picked up or delivered first.' });
   }
   const terms = {
-    role: 'seller', listing_id: listing.id, level, ask_cents: ask, min_net_cents: least, by: by ? by.toUTC().toISO() : null, loading: filled.loading ?? listing.handoff?.loading ?? null, strategy: given.strategy, until: until.toUTC().toISO(), zone, target_cents: target, last_cents: last, auto: given.auto,
+    role: 'seller', ...(hidden ? { private_id: listing.id } : { listing_id: listing.id }), level, ask_cents: ask, min_net_cents: least, by: by ? by.toUTC().toISO() : null, loading: filled.loading ?? listing.handoff?.loading ?? null, strategy: given.strategy, until: until.toUTC().toISO(), zone, target_cents: target, last_cents: last, auto: given.auto,
     // What it was reviewed for: a negotiation about something else needs a new look.
     ...(level === 'negotiate' || given.auto ? { item_key: itemKey(listing) } : {}),
     ...(live ? { learned: filled.learned } : {}),
   };
-  return { terms, problems, title: listing.title, ends: until, local, levels: sellerLevels(negotiation), automatic: { title: 'Say yes for me', line: 'Accept one offer that is good enough, once. The buyer still pays by hand.', offered: automatic, why: automatic ? null : OFF_LINE }, strategies: Object.entries(STRATEGY).map(([id, one]) => ({ id, ...one })), gross_cents: gross, ...sellerWords(listing, terms, local, { gross }) };
+  return { terms, problems, title: listing.title, ends: until, local, levels: sellerLevels(negotiation, hidden), automatic: { title: 'Say yes for me', line: 'Accept one offer that is good enough, once. The buyer still pays by hand.', offered: automatic, why: automatic ? null : hidden ? BY_HAND : OFF_LINE }, strategies: Object.entries(STRATEGY).map(([id, one]) => ({ id, ...one })), gross_cents: gross, ...sellerWords(listing, terms, local, { gross }) };
 }
-const sellerLevels = (negotiation) => [
+const BY_HAND = 'You answer the offers on a private match yourself.';
+const sellerLevels = (negotiation, hidden = false) => [
   { id: 'assist', title: 'Compare offers', line: 'I compare offers and answer from what you confirmed. You accept.', offered: true, why: null },
-  { id: 'negotiate', title: 'Negotiate for me', line: 'I answer offers with one of yours, inside your minimum. You accept.', offered: negotiation, why: negotiation ? null : OFF_LINE },
+  { id: 'negotiate', title: 'Negotiate for me', line: 'I answer offers with one of yours, inside your minimum. You accept.', offered: negotiation, why: negotiation ? null : hidden ? BY_HAND : OFF_LINE },
 ];
 /** What a seller read the item as when they let Pantopus negotiate. */
 const itemKey = (listing) => `${listing.facts_version ?? 1}`;
@@ -195,7 +201,7 @@ function sellerWords(listing, terms, now, { gross = null } = {}) {
   const yes = terms.auto && `one offer of ${words.dollars(terms.auto.from_cents)} or more${by ? `, collected by ${offers.dayIn(by, now)}` : ''}${terms.loading === 'buyer' ? ', loaded by the buyer' : ''}`;
   return {
     summary: [
-      { label: 'Who can see it', value: 'Public listing' }, { label: 'Asking price', value: terms.ask_cents ? words.dollars(terms.ask_cents) : 'Not said' },
+      { label: 'Who can see it', value: 'private_id' in terms ? 'Private match' : 'Public listing' }, { label: 'Asking price', value: terms.ask_cents ? words.dollars(terms.ask_cents) : 'Not said' },
       { label: 'Minimum after fees', value: terms.min_net_cents ? words.dollars(terms.min_net_cents) : 'None' }, ...(gross ? [{ label: 'That means', value: `${words.dollars(gross)} or more, paid by card` }] : []),
       { label: 'Collect by', value: by ? whenText(by, now) : 'No day' }, ...(terms.loading ? [{ label: 'Loading', value: LOADING[terms.loading] }] : []), { label: 'Selling strategy', value: STRATEGY[terms.strategy].title },
       ...(negotiate ? [{ label: 'Come down to first', value: terms.target_cents ? words.dollars(terms.target_cents) : 'Not said' }, { label: 'Last offer', value: terms.last_cents ? words.dollars(terms.last_cents) : 'None' }] : []),
@@ -224,20 +230,38 @@ async function listingFor(userId, listingId) {
   return listing;
 }
 
+/** The same for something only people it fits can see, up already or still on the form (private/goal.js). Offers there are answered by hand. */
+async function forPrivate(user, subject, given, now) {
+  if (!(await privateOn(user))) throw OFF.private();
+  const row = subject.type === 'private' ? await require('./private/goal').ownThing(user.id, subject.id) : null;
+  if (subject.type === 'private' && !row) throw new DealError(404, 'ITEM_NOT_FOUND', 'This isn’t here any more.');
+  const listing = row ? require('./private/goal').asSold(row) : draftListing(user, subject);
+  return { ...forSeller(listing, { ...given, loading: null, auto: null }, now, { feePct: await stripeService.getEffectiveFeeRate(user.id), hidden: true }), ...(row ? { listing } : {}) };
+}
+
 /** What instructions.js asks of either: the terms read again for the person, with every default filled in. */
 async function understood(user, { role, subject, given, raw = null }, now, { negotiation, live = null }) {
+  if (role === 'seller' && (subject?.type === 'private' || subject?.audience === 'private')) return forPrivate(user, subject, given, now);
   if (role === 'seller') {
     if (subject?.type === 'listing_draft') return forSeller(draftListing(user, subject), given, now, { negotiation, feePct: await stripeService.getEffectiveFeeRate(user.id), automatic: await require('./auto').autoOn(user), live, raw });
     const [listing, feePct] = await Promise.all([listingFor(user.id, subject?.id), stripeService.getEffectiveFeeRate(user.id)]);
     return { ...forSeller(listing, given, now, { negotiation, feePct, automatic: await require('./auto').autoOn(user), live, raw }), listing };
   }
-  const [home, saved] = await Promise.all([places.homeOf(user.id), given.saved_search_id ? fromSavedSearch(user.id, given.saved_search_id) : null]);
+  // While the switch is off the heads-up is only kept with the goal, not looked at.
+  const linking = Boolean(given.watch_id) && await privateOn(user);
+  const [home, saved, linked] = await Promise.all([places.homeOf(user.id), given.saved_search_id ? fromSavedSearch(user.id, given.saved_search_id) : null, linking ? watches().termsOf(user.id, given.watch_id) : null]);
   // Taken off Saved since: a goal that says by itself what it looks for goes on without it.
   if (given.saved_search_id && !saved) {
     if (!given.query && !given.kind && !given.category) throw new DealError(404, 'SEARCH_NOT_FOUND', 'This saved search isn’t here any more.');
     given = { ...given, saved_search_id: null };
   }
-  return { ...forBuyer(home, given, now, { negotiation, saved, live }), home };
+  if (linking && !linked) {
+    if (!saved && !given.query && !given.kind && !given.category) throw new DealError(404, 'WATCH_NOT_FOUND', 'This heads-up isn’t here any more.');
+    given = { ...given, watch_id: null };
+  }
+  const read = forBuyer(home, given, now, { negotiation, saved: saved || linked, live });
+  const line = await privately().lineOf(user, home?.id || null, read.terms.radius_miles);
+  return { ...read, home, private: { line, linked_line: linked ? `Your quiet heads-up for “${linked.query}” doesn’t repeat what I tell you, and ends when you’ve found one.` : null } };
 }
 
 const searchKey = (one) => JSON.stringify([one.kind, one.category, (one.query || '').toLowerCase()]);

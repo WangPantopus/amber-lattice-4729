@@ -269,7 +269,9 @@ struct DealPageView: View {
 
     private func edit() {
         guard let page = model.page else { return }
-        if page.isHelpers {
+        if !page.isEditable {
+            reviewing = DealReviewModel(page: page, onlyLooks: true)
+        } else if page.isHelpers {
             changing = FindWorkModel(changing: page)
         } else if let gigId = page.gigId {
             instructing = LetPantopusModel(gigId: gigId, ruleId: page.id)
