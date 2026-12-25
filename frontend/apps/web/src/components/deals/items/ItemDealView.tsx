@@ -38,6 +38,7 @@ function Match({ match, delivery, onReview, onAsk, asking }: { match: dealItems.
         <span className="block break-words text-[14px] leading-5 text-app-text-secondary">{[match.when_line, match.condition].filter(Boolean).join(' · ')}</span>
         {match.has.map((one) => <span key={one.key} className="block text-[14px] leading-5 text-app-text-secondary">{one.line}</span>)}
         {match.why ? <span className="block text-[14px] leading-5 text-app-text-secondary">{match.why}</span> : null}
+        {match.words_missing?.length ? <span className="block break-words text-[14px] leading-5 text-app-text-secondary">Not in the listing: {match.words_missing.join(', ')}</span> : null}
       </Link>
       {fits && match.terms ? <button type="button" onClick={() => onReview(match)} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.item.review">Review offer<span className="sr-only">: {match.title}</span></button> : null}
       {!fits && match.missing.length && !match.asked ? <button type="button" onClick={() => onAsk(match)} disabled={asking !== null} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.item.ask">{asking === match.listing_id ? 'Sending…' : 'Ask the seller'}<span className="sr-only">: {match.missing.map((one) => one.question).join(' ')}</span></button> : null}

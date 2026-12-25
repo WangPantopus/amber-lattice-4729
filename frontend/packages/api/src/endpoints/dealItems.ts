@@ -465,6 +465,8 @@ export interface ItemMatch {
   missing: { key: string; question: string }[];
   asked: boolean;
   why: string | null;
+  /** What they typed that the listing doesn't say: "standing". It left nothing out. */
+  words_missing?: string[];
   terms: ItemTerms | null;
   link: string;
 }
