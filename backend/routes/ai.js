@@ -928,6 +928,11 @@ router.post('/deals/preview', verifyToken, validate(dealPreviewSchema, { hide: [
   res.json(await deals.preview(req.user, req.body));
 }));
 
+// "Adjust preferences" on a card of the assistant's: the sheet, with what the card had.
+router.get('/deals/cards/:id', verifyToken, dealsRoute(async (req, res) => {
+  res.json(await deals.behindCard(req.user, req.params.id));
+}));
+
 router.get('/deals/:id', verifyToken, dealsRoute(async (req, res) => {
   // `private=1`: this app draws private matches (08-private-matches-contract.md, section 3).
   res.json(await deals.page(req.user, req.params.id, new Date(), { all: req.query.private === '1' }));

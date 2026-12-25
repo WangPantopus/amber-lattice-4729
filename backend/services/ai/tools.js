@@ -32,6 +32,7 @@ const { followUpToolDefinitions, runFollowUpTool } = require('./followUps');
 const { ruleToolDefinitions, runRuleTool } = require('./rules');
 const { needsYouDefinition, runNeedsYou } = require('./needsYou');
 const { dispatchToolDefinitions, runDispatchTool } = require('./dispatchTools');
+const { dealToolDefinitions, runDealTool } = require('./dealTools');
 const { OUT_OF_SCOPE, outOfScopeDefinition, runOutOfScope } = require('./scope');
 const { homesOf, localToUtc } = require('./assistantKit');
 
@@ -267,6 +268,8 @@ const toolDefinitions = [
   ...followUpToolDefinitions,
   // Real-world dispatch: a job drafted for 2–3 local businesses, sent with one tap (dispatchTools.js).
   ...dispatchToolDefinitions,
+  // From words to one filled card of the deal agent (dealTools.js): nothing starts without its button.
+  ...dealToolDefinitions,
   // Phase 3: standing rules, what Pantopus does on its own once they turn it on (rules.js).
   ...ruleToolDefinitions,
   showLinkDefinition,
@@ -378,6 +381,11 @@ const TOOL_TIMEOUTS_MS = {
   // 2C: the goods service's matching (nearby open items) and an owner's offers.
   find_items: 10000,
   draft_item_watch: 10000,
+  // The deal agent's preview: the home, the prices around it and what already runs.
+  draft_item_search: 12000,
+  draft_bid_help: 12000,
+  draft_work_search: 12000,
+  draft_offer_help: 12000,
   show_item_offers: 8000,
   get_item: 8000,
   draft_follow_up: 8000,
@@ -473,6 +481,8 @@ async function _executeToolImpl(name, args, ctx) {
   if (name === 'needs_you') return runNeedsYou(ctx);
   const dispatched = await runDispatchTool(name, args, ctx);
   if (dispatched) return dispatched;
+  const dealt = await runDealTool(name, args, ctx);
+  if (dealt) return dealt;
   const followed = await runFollowUpTool(name, args, ctx);
   if (followed) return followed;
   const ruled = await runRuleTool(name, args, ctx);

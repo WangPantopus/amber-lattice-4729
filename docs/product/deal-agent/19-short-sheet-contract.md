@@ -44,3 +44,26 @@ Every answer of `POST /api/ai/deals/preview` has three more fields, for each rol
 
 - **What happened** is `history` on the page: `[{ at, day, line }]`, newest first. It doesn't list the counting.
 - A search shared with the home has none of it, neither on the row nor on the page of whoever follows it. It belongs to its owner, and to no share card, widget or notice.
+
+## 3. From "Ask Pantopus" to one filled card
+
+"Find me a standing desk under $300 delivered Saturday" is answered with one card in the chat. **An app that draws it lists `deal_card` in `cards`**, beside `action`, and `item_deals` (buying, selling) or `deals` (work, hiring) as before. Without it the assistant opens the sheet, as today.
+
+It is an action card (`card: "deal_start"`) like the others, with one field more:
+
+```json
+{ "id": "…", "card": "deal_start", "title": "Find a standing desk", "expires_at": "…", "note": null,
+  "lines": [ { "label": "Must have", "value": "Electric" }, { "label": "Delivery by", "value": "Sat · 5 PM" }, { "label": "Max total", "value": "$300" }, { "label": "Search within", "value": "10 miles · usual" } ],
+  "deal": { "role": "buyer", "get": [ "…", "…", "…" ], "allowed": [ … ], "never": [ … ], "others_see": "…", "ends_line": "…",
+    "adjust": { "label": "Adjust preferences", "link": "pantopus://deals/new?role=buyer&card=…" } },
+  "actions": [ { "id": "confirm", "label": "Start looking", "request": { "method": "POST", "path": "/api/ai/rules", "body": { "card_id": "…" } }, "done": { "label": "Looking", "link": "pantopus://deals/{{response.rule.id}}" } } ] }
+```
+
+- Draw, in this order: `title`, `lines` under "What I understood", `deal.get` as three check marks, the whole permission (`allowed` under "What you allow", `never`, `others_see`, `ends_line`), the button, and `deal.adjust` as a quiet row with "›".
+- `value` says "Not said" where nothing was, and ends in "· usual" where Pantopus put in what is usual. A line "Not checked" names what no seller confirms on a list. Show them as they come.
+- **Nothing starts from the words, only from the button**, and only what the card shows. It always begins with "Assist me", whatever was said: more is chosen on the sheet.
+- **`410 CARD_EXPIRED`** on the button: "These instructions are a while old. Read them once more." Show it in the card's place and offer "Adjust preferences".
+- **"Adjust preferences"** opens the short sheet. `GET /api/ai/deals/cards/{card_id}` answers `{ card_id, role, subject, terms, said, expires_at }`: send `role`, `subject`, `terms` and `said` in the sheet's first preview. `410 CARD_EXPIRED` once it was used or is over.
+- What is needed and missing is asked in the chat, one thing at a time. There is no card then.
+- For a task that isn't posted yet the assistant drafts the task first; its bids are compared once it is up.
+

@@ -172,7 +172,7 @@ async function preview(user, { role, subject = null, terms: sent = {}, repeat = 
   const expiresAt = new Date(now.getTime() + CARD_MS).toISOString();
   const cardId = read.problems.length ? null : await storeCard(user.id, {
     title: read.title, expiresAt,
-    deal: { ...(atHome && (shared !== undefined || atHome.over) ? { share_home: atHome.choice === 'home' } : {}), rule_id: row?.id || null, from_revision: row?.revision || null, revision: next, terms: read.terms, home_id: read.home?.id || null, summary: clip(read.sentence, 200), ends_at: read.ends.toUTC().toISO() },
+    deal: { ...(atHome && (shared !== undefined || atHome.over) ? { share_home: atHome.choice === 'home' } : {}), rule_id: row?.id || null, from_revision: row?.revision || null, revision: next, terms: read.terms, home_id: read.home?.id || null, summary: clip(read.sentence, 200), ends_at: read.ends.toUTC().toISO(), ...(said.length ? { said: said.filter((field) => field in read.terms) } : {}) },
   });
   return {
     card_id: cardId, expires_at: cardId ? expiresAt : null, rule_id: row?.id || null, revision: next, title: read.title,
@@ -312,6 +312,20 @@ async function storeCard(userId, { title, expiresAt, deal }) {
   });
   if (stepError) throw new Error(`Preview not stored: ${stepError.message}`);
   return id;
+}
+
+/**
+ * GET /api/ai/deals/cards/:id: the terms behind a card that wasn't tapped yet, for "Adjust preferences" (19-short-sheet-contract.md, section 3). `said`:
+ * which of them a request in words filled in. A card that is used, over or somebody else's isn't there.
+ */
+async function behindCard(user, cardId, now = new Date()) {
+  const card = await cardOf(user.id, cardId);
+  const deal = card?.status === 'open' && Date.parse(card.payload.expires_at) > now.getTime() ? card.payload.deal : null;
+  if (!deal?.terms) throw new DealError(410, 'CARD_EXPIRED', 'This card isn’t current any more. Say what you’re looking for once more.');
+  const { role } = deal.terms;
+  if (!(await roleOn(user, role))) throw OFF.deals();
+  const id = subjectOf(deal.terms);
+  return { card_id: cardId, role, subject: id ? { type: typeOf(deal.terms), id } : null, terms: deal.terms, said: deal.said || [], expires_at: card.payload.expires_at };
 }
 
 /** Whether this card is a deal's, so that the route for standing rules can hand it over. */
@@ -540,4 +554,4 @@ async function forTask(user, gigId) {
 /** One of this person's, of either kind, for the routes of standing rules. */
 const findAny = async (userId, id) => await store.find(userId, id) || repeats().find(userId, id);
 
-module.exports = { preview, cardOf, confirm, change, end, remove, page, forTask, ruleView, readAgain, foundNow, beforeOf, said, findAny, DAY_MS };
+module.exports = { behindCard, preview, cardOf, confirm, change, end, remove, page, forTask, ruleView, readAgain, foundNow, beforeOf, said, findAny, DAY_MS };
