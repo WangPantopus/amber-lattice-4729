@@ -121,6 +121,13 @@ public enum BusinessOrdersTab: String, CaseIterable, Sendable, Hashable {
     case inProgress = "in_progress"
     case ready
     case completed
+    /// What waits for the shop's answer about money, whatever stage the order is in (`order_help`).
+    case refundAsks = "refund_asks"
+
+    /// Not one of the stages an order goes through.
+    var isApart: Bool {
+        self == .completed || self == .refundAsks
+    }
 }
 
 /// `GET /api/businesses/:id/orders?status=`.
@@ -136,9 +143,12 @@ public struct BusinessOrdersResponse: Decodable, Sendable, Hashable {
         public let ready: Int
         /// Nil from a server without orders for later.
         public let scheduled: Int?
+        /// Nil for someone who may not refund, and with the switch off.
+        public let refundAsks: Int?
 
         private enum CodingKeys: String, CodingKey {
             case placed, ready, scheduled
+            case refundAsks = "refund_asks"
             case inProgress = "in_progress"
         }
 
@@ -148,6 +158,7 @@ public struct BusinessOrdersResponse: Decodable, Sendable, Hashable {
             inProgress = c.lenientCount(forKey: .inProgress) ?? 0
             ready = c.lenientCount(forKey: .ready) ?? 0
             scheduled = c.lenientCount(forKey: .scheduled)
+            refundAsks = c.lenientCount(forKey: .refundAsks)
         }
     }
 

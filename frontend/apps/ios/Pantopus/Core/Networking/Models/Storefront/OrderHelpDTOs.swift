@@ -37,9 +37,18 @@ public struct OrderHelpDTO: Decodable, Sendable, Hashable {
         public let label: String
         /// What the shop reads; nil for the person's own words.
         public let words: String?
+        /// "What should it have been?": a field under it, which may stay empty.
+        public let question: String?
+        /// What the shop reads before the answer: "It should have been:".
+        public let answerStarts: String?
 
         public var id: String {
             key
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case key, label, words, question
+            case answerStarts = "answer_starts"
         }
     }
 

@@ -65,3 +65,40 @@ extension BusinessOrdersViewModel {
         return "\(since) of this order has been refunded since you tried \(attempt.amount), by you or your team. Nothing more was sent now."
     }
 }
+
+// MARK: - Refunds asked for
+
+extension BusinessOrdersViewModel {
+    /// All of them at once, up to a hundred. One that was just answered stays until the next read, saying what was answered.
+    func loadRefundAsks() async {
+        do {
+            let answer: BusinessOrdersResponse = try await StorefrontAPI.send(
+                StorefrontEndpoints.businessOrders(businessId: businessId, status: BusinessOrdersTab.refundAsks.rawValue), api: api
+            )
+            refundAsks = answer.orders
+            refundAsksFailed = false
+        } catch {
+            guard !Task.isCancelled, !(error is CancellationError) else { return }
+            refundAsksFailed = refundAsks == nil
+        }
+    }
+
+    /// A line on Business Home or on Today about several of them opened the orders.
+    func showWantedAsks() {
+        guard BusinessRefundAsksWanted.shared.businessId == businessId.lowercased(), state == .loaded else { return }
+        BusinessRefundAsksWanted.shared.businessId = nil
+        tab = .refundAsks
+    }
+}
+
+/// Whose "Refunds asked for" was asked to open: `pantopus://businesses/:id/orders?status=refund_asks`. The orders take it as
+/// soon as they are there, or at once where they are open already.
+@Observable
+@MainActor
+final class BusinessRefundAsksWanted {
+    static let shared = BusinessRefundAsksWanted()
+
+    var businessId: String?
+
+    private init() {}
+}
