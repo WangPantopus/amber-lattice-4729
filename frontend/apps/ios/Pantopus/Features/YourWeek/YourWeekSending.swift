@@ -71,3 +71,12 @@ enum YourWeekSending {
         }
     }
 }
+
+extension YourWeekModel {
+    /// Who was asked and hasn't answered yet, by the server; else whoever was just asked.
+    var waitingFor: [WeekDTO.Asked] {
+        week?.asked ?? asked.map {
+            [WeekDTO.Asked(id: $0, title: YourWeekSentences.asked($0), line: YourWeekSentences.stillYours($0), link: nil)]
+        } ?? []
+    }
+}

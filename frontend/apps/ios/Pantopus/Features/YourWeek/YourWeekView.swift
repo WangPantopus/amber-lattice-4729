@@ -158,7 +158,7 @@ struct YourWeekView: View {
     }
 
     private var hasQuestions: Bool {
-        model.question != nil || model.asked != nil || model.orphan != nil || model.unsure?.spot == .question
+        model.question != nil || !model.waitingFor.isEmpty || model.orphan != nil || model.unsure?.spot == .question
     }
 
     /// A quiet week still has its days.

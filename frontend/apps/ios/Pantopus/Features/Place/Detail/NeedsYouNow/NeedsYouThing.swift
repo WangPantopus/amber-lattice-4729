@@ -77,7 +77,9 @@ struct NeedsYouAct: Identifiable, Equatable {
         /// "Tell the group": opens the message with its words, and sends nothing itself.
         case tell(PlanTellAsk)
         /// "Take it", "Let it go": an answer about a table a café holds.
-        case table(TableMove, requestId: String)
+        case table(TableMove, requestId: String, change: JSONValue? = nil)
+        /// "Keep it": the table stays, though its plan has changed.
+        case tableKeep(requestId: String, change: JSONValue)
         /// "Ask somewhere else", with what was wanted.
         case tableElsewhere(at: String?, people: Int?, planId: String?)
     }
@@ -99,7 +101,7 @@ struct NeedsYouAct: Identifiable, Equatable {
     /// It tells the server something, so it waits for a connection.
     var sends: Bool {
         switch kind {
-        case .markDone, .stillComing, .weekNotNow, .newTime, .table: true
+        case .markDone, .stillComing, .weekNotNow, .newTime, .table, .tableKeep: true
         case .open, .showPickupDays, .tell, .tableElsewhere: false
         }
     }
@@ -114,7 +116,8 @@ struct NeedsYouAct: Identifiable, Equatable {
         case .weekNotNow: "notNow"
         case let .newTime(_, _, accept): accept ? "newTime.yes" : "newTime.no"
         case .tell: "tell"
-        case let .table(move, _): "table.\(move.rawValue)"
+        case let .table(move, _, _): "table.\(move.rawValue)"
+        case .tableKeep: "table.keep"
         case .tableElsewhere: "table.elsewhere"
         }
     }
@@ -172,7 +175,8 @@ extension NeedsYouThing {
         line = item.line
         hideAfter = AssistantMemoryViewModel.parse(item.hideAfter)
         group = item.group.flatMap { groups[$0] }
-        acts = (item.actions ?? []).prefix(2).compactMap(NeedsYouAct.init)
+        // One this app doesn't know makes way for the next.
+        acts = Array((item.actions ?? []).compactMap(NeedsYouAct.init).prefix(2))
         link = item.link
         isSoon = item.group == "soon"
         if item.subject?.type == "task", let taskId = item.subject?.id, let homeId = item.subject?.homeId {
@@ -222,11 +226,14 @@ extension NeedsYouAct {
         case "table_ask_again":
             // The table's own page: nobody gives the old table back without having read what becomes of it.
             return action.requestId.map { .open(link: "pantopus://tables/\($0)") }
+        case "table_keep":
+            guard let id = action.requestId, let change = action.change else { return nil }
+            return .tableKeep(requestId: id, change: change)
         case "table_elsewhere":
             return .tableElsewhere(at: action.at, people: action.people, planId: action.planId)
         default:
             guard let move = TableMove(TableActionDTO.Kind(rawValue: action.kind)), let id = action.requestId else { return nil }
-            return .table(move, requestId: id)
+            return .table(move, requestId: id, change: action.change)
         }
     }
 }
@@ -342,6 +349,7 @@ struct NeedsYouLook: Equatable {
         "plan_weather": sky(.cloudRain),
         "table": business(.store),
         "table_answer": business(.store),
+        "table_unfit": amber(.store),
         "table_no": NeedsYouLook(.store, Theme.Color.appTextSecondary, Theme.Color.appHover),
         "table_lost": amber(.users),
         "table_request": business(.store),

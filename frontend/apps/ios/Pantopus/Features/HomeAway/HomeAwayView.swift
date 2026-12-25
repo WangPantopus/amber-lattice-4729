@@ -70,10 +70,19 @@ struct HomeAwayView: View {
     private var bar: TakenCareTopBar {
         TakenCareTopBar(
             title: model.page?.title ?? HomeAwaySentences.atHome,
-            subtitle: model.page?.line,
+            subtitle: subtitle,
             onBack: onBack,
             titleScrolls: true
         )
+    }
+
+    /// "14 Alder Lane, Camas", then that only they can see this page.
+    private var subtitle: String? {
+        let home = model.page?.home.map { home in
+            HomesStoreReads.peekMyHomes()?.value.homes.first { $0.id == home.id }?.streetAndCity ?? home.name
+        }
+        let words = [home, model.page?.line].compactMap(\.self)
+        return words.isEmpty ? nil : words.joined(separator: "\n")
     }
 
     private var ageLine: String? {
@@ -287,6 +296,7 @@ struct HomeAwayView: View {
         } else if link == "pantopus://chat", let tabs {
             tabs.openMessages()
         } else {
+            if link.hasSuffix("mailbox/vacation") { HomeAwayDates.ask() }
             PagesOver.open(link, over: pages, tabs: tabs)
         }
     }

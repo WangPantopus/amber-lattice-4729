@@ -19,6 +19,14 @@ struct PlaceReturn: Equatable {
     var depth: Int?
 }
 
+/// A chat opened by a tap on another tab: "See the question" on Today.
+enum LinkedChat: Equatable {
+    /// Its link was tapped; the chat hasn't opened yet.
+    case coming
+    /// How many screens Messages had with it on top.
+    case open(depth: Int)
+}
+
 extension RootTabModel {
     /// The screen about to open in the Place stack is opened from the tab on screen: Back from it returns here.
     func comesBackHere() {
@@ -42,7 +50,31 @@ extension RootTabModel {
     func openLink(_ path: String) {
         let router = DeepLinkRouter.shared
         if router.canResolve(path: path) { comesBackHere() }
+        if selected != .messages, let url = URL(string: DeepLinkRouter.normalizeIncoming(path)) {
+            switch router.resolve(url: url) {
+            case .conversation, .assistant: linkedChat = .coming
+            default: break
+            }
+        }
         router.handle(path: path)
+    }
+
+    /// Messages' stack went from `old` to `new` screens. A chat a link on another tab opened closes back to that tab, not to
+    /// the list of messages, which the person never saw. Another chat picked beside the list is Messages' own.
+    func messagesStackChanged(from old: Int, to new: Int) {
+        switch linkedChat {
+        case .coming where new > 0: linkedChat = .open(depth: new)
+        // It was on top already, so nothing opened: Back takes it off.
+        case .coming: leftLinkedChat()
+        case let .open(depth) where new < depth: leftLinkedChat()
+        case let .open(depth) where new == depth && old == depth: linkedChat = nil
+        default: break
+        }
+    }
+
+    private func leftLinkedChat() {
+        linkedChat = nil
+        if selected == .messages { closeMessages() }
     }
 
     /// The Place stack went from `old` to `new`. The first change after `comesBackHere()` is the screen opening; the

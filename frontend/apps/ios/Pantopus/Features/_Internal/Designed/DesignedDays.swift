@@ -286,7 +286,8 @@ enum DesignedDays {
             questions: weekQuestions,
             questionsLine: "These send a message, so we ask you one at a time.",
             problem: nil,
-            end: nil
+            end: nil,
+            asked: nil
         )
     }
 

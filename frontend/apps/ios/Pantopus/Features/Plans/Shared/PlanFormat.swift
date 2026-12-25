@@ -207,12 +207,6 @@ enum PlanFormat {
         formatted(date, template: "h:mm a", calendar: calendar)
     }
 
-    /// The time a plan had before it moves to `start`: "9:00 AM", with its day when that changes too ("Saturday 9:00 AM").
-    static func timeBefore(_ original: Date, now start: Date, timezone: String?) -> String {
-        let calendar = calendar(for: timezone)
-        return calendar.isDate(original, inSameDayAs: start) ? time(original, calendar: calendar) : spokenWhen(original, calendar: calendar)
-    }
-
     /// A calendar set to the plan's own time zone, when it names one.
     static func calendar(for timezone: String?) -> Calendar {
         var calendar = Calendar.current

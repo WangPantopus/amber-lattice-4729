@@ -99,8 +99,10 @@ struct TodayNowExtras {
             tabs.todayPickupLitHomeId = homeId
         case let .tell(ask):
             model.telling = ask
-        case let .table(move, requestId):
-            answerTable(thing, act, move, requestId: requestId)
+        case let .table(move, requestId, change):
+            answerTable(thing, act, move, requestId: requestId, change: change)
+        case let .tableKeep(requestId, change):
+            Task { await model.keepTable(thing, act, requestId: requestId, change: change) }
         case let .tableElsewhere(at, people, planId):
             WantedTable.remember(at: at, people: people, planId: planId)
             tabs.openOrderBookShop()
@@ -121,12 +123,12 @@ struct TodayNowExtras {
         }
     }
 
-    private func answerTable(_ thing: NeedsYouThing, _ act: NeedsYouAct, _ move: TableMove, requestId: String) {
+    private func answerTable(_ thing: NeedsYouThing, _ act: NeedsYouAct, _ move: TableMove, requestId: String, change: JSONValue?) {
         if move == .letGo {
             // It can't be taken back, so it is asked once.
             model.lettingGo = NeedsYouNowModel.LettingGo(thing: thing, act: act, requestId: requestId)
         } else {
-            Task { await model.answerTable(thing, act, move, requestId: requestId) }
+            Task { await model.answerTable(thing, act, move, requestId: requestId, change: change) }
         }
     }
 

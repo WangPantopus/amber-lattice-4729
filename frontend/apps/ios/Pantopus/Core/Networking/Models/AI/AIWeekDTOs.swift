@@ -29,10 +29,20 @@ public struct WeekDTO: Decodable, Sendable, Hashable {
     public let problem: Words?
     /// The page's words where there is nothing to do.
     public let end: Words?
+    /// Who was asked in this week and hasn't answered yet; nil from a server that doesn't say.
+    public let asked: [Asked]?
 
     public struct Words: Decodable, Sendable, Hashable {
         public let title: String
         public let line: String?
+    }
+
+    /// "Sam has been asked", until Sam has answered.
+    public struct Asked: Decodable, Sendable, Hashable, Identifiable {
+        public let id: String
+        public let title: String
+        public let line: String?
+        public let link: String?
     }
 
     public struct Day: Decodable, Sendable, Hashable, Identifiable {
@@ -175,7 +185,7 @@ public struct WeekDTO: Decodable, Sendable, Hashable {
     }
 
     fileprivate enum CodingKeys: String, CodingKey {
-        case state, id, title, line, days, house, questions, problem, end
+        case state, id, title, line, days, house, questions, problem, end, asked
         case closesAt = "closes_at"
         case questionsLine = "questions_line"
     }
@@ -195,5 +205,6 @@ public extension WeekDTO {
         questionsLine = try container.decodeIfPresent(String.self, forKey: .questionsLine)
         problem = try container.decodeIfPresent(Words.self, forKey: .problem)
         end = try container.decodeIfPresent(Words.self, forKey: .end)
+        asked = try? container.decodeIfPresent([Asked].self, forKey: .asked)
     }
 }

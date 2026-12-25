@@ -112,7 +112,7 @@ public struct AINeedsYouTodayItemDTO: Decodable, Sendable, Hashable, Identifiabl
     public struct Action: Decodable, Sendable, Hashable {
         /// `open`, `task_done`, `still_coming`, `pickup_days`, `week_not_now`,
         /// `booking_new_time_yes`, `booking_new_time_no`, `plan_tell_open`, `plan_change`,
-        /// `table_take`, `table_let_go`, `table_withdraw` or `table_elsewhere`.
+        /// `table_take`, `table_let_go`, `table_withdraw`, `table_keep` or `table_elsewhere`.
         public let kind: String
         public let label: String
         /// `filled` or `plain`.
@@ -135,9 +135,11 @@ public struct AINeedsYouTodayItemDTO: Decodable, Sendable, Hashable, Identifiabl
         /// With `table_elsewhere`: what to ask another café for.
         public let at: String?
         public let people: Int?
+        /// With `table_keep`: which change of the plan was read, sent back as it came.
+        public let change: JSONValue?
 
         private enum CodingKeys: String, CodingKey {
-            case kind, label, style, link, coming, about, place, at, people
+            case kind, label, style, link, coming, about, place, at, people, change
             case startsAt = "starts_at"
             case requestId = "request_id"
             case homeId = "home_id"

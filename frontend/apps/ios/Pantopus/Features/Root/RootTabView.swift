@@ -215,8 +215,12 @@ public final class RootTabModel {
             // Another tab opened from there: Back is that tab's own.
             if selected != .place, selected != .messages { placeReturn = nil }
             if let back = chatReturn, selected != back.opensIn { chatReturn = nil }
+            if selected != .messages, oldValue == .messages { linkedChat = nil }
         }
     }
+
+    /// The chat a tap on another tab opened, while it shows: Back from it returns there (`PlaceReturn.swift`).
+    var linkedChat: LinkedChat?
 
     /// The tab a screen in the Place stack was opened from (🔍, Pay, a menu row, a "Needs you" row), while it shows:
     /// Back from it returns there (`PlaceReturn.swift`).
@@ -366,6 +370,7 @@ public final class RootTabModel {
 
     /// The chat button: Messages over the tab you're on.
     func openMessages() {
+        linkedChat = nil
         selected = .messages
     }
 

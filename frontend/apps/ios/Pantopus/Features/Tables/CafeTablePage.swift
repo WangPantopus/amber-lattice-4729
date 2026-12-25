@@ -151,7 +151,6 @@ private struct CafeTableAnswers: View {
                 subtitle: "\(request.from)\nAsked for: \(request.line)",
                 note: note,
                 acts: [offer, back],
-                ifNothing: request.nothingLine,
                 side: .business
             )
         }

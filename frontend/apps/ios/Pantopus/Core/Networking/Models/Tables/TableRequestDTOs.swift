@@ -25,8 +25,10 @@ public struct TableActionDTO: Decodable, Sendable, Hashable, Identifiable {
         case no = "table_no"
         case takeBack = "table_take_back"
         case stop = "table_stop"
-        /// "Keep it", to "Let the table go too?".
+        /// "Keep it", to "Let the table go too?" right after a change.
         case keep
+        /// "Keep it", for a table that doesn't fit its plan any more.
+        case keepAll = "table_keep"
     }
 
     public let kind: String
@@ -42,6 +44,8 @@ public struct TableActionDTO: Decodable, Sendable, Hashable, Identifiable {
     /// With `table_elsewhere`: what to ask another café for. With `table_ask_again`: the plan's new time.
     public let at: String?
     public let people: Int?
+    /// With `keep` and `table_keep`: which change of the plan was read, sent back as it came.
+    public let change: JSONValue?
 
     public var id: String {
         kind
@@ -56,11 +60,11 @@ public struct TableActionDTO: Decodable, Sendable, Hashable, Identifiable {
         self.kind = kind.rawValue
         self.label = label
         self.requestId = requestId
-        (style, link, planId, startsAt, place, about, at, people) = (nil, nil, nil, nil, nil, nil, nil, nil)
+        (style, link, planId, startsAt, place, about, at, people, change) = (nil, nil, nil, nil, nil, nil, nil, nil, nil)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, label, style, link, place, about, at, people
+        case kind, label, style, link, place, about, at, people, change
         case requestId = "request_id"
         case planId = "plan_id"
         case startsAt = "starts_at"

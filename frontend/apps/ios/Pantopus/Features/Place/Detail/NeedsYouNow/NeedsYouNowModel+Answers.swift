@@ -64,10 +64,18 @@ extension NeedsYouNowModel {
     }
 
     /// "Take it", or "Let it go" once it was asked.
-    func answerTable(_ thing: NeedsYouThing, _ act: NeedsYouAct, _ move: TableMove, requestId: String) async {
+    func answerTable(_ thing: NeedsYouThing, _ act: NeedsYouAct, _ move: TableMove, requestId: String, change: JSONValue? = nil) async {
         await answer(thing, act) {
-            let outcome = await TableMoves.run(move, id: requestId, api: api)
+            let outcome = await TableMoves.run(move, id: requestId, change: change, api: api)
             return ToastMessage(text: outcome.problem ?? outcome.request?.title ?? "", kind: outcome.problem == nil ? .success : .neutral)
+        }
+    }
+
+    /// "Keep it": said once, it isn't asked again for this change of the plan.
+    func keepTable(_ thing: NeedsYouThing, _ act: NeedsYouAct, requestId: String, change: JSONValue) async {
+        await answer(thing, act) {
+            let outcome = await TableMoves.keep(requestId, change: change, api: api)
+            return ToastMessage(text: outcome.problem ?? "Your table stays", kind: outcome.problem == nil ? .success : .neutral)
         }
     }
 

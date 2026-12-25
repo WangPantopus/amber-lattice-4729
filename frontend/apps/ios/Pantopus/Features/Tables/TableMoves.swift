@@ -19,9 +19,10 @@ enum TableMoves {
         var confirm: StorefrontFailure.Confirm?
     }
 
-    static func run(_ move: TableMove, id: String, api: APIClient = .shared) async -> Outcome {
+    static func run(_ move: TableMove, id: String, change: JSONValue? = nil, api: APIClient = .shared) async -> Outcome {
         do {
-            let answer: TableRequestResponse = try await StorefrontAPI.send(TableRequestEndpoints.move(id: id, move), api: api)
+            let endpoint = TableRequestEndpoints.move(id: id, move, change: move == .take ? change : nil)
+            let answer: TableRequestResponse = try await StorefrontAPI.send(endpoint, api: api)
             changed(answer.request)
             return Outcome(request: answer.request, problem: nil)
         } catch {
@@ -33,6 +34,24 @@ enum TableMoves {
             if let now, now.known == move.leadsTo, refusal == nil || refusal?.status == 409 { return Outcome(request: now, problem: nil) }
             if let refusal { return Outcome(request: now, problem: refusal.message ?? TableWords.didNotSend, confirm: refusal.confirm) }
             return Outcome(request: now, problem: now == nil ? TableWords.unsure : TableWords.didNotSend)
+        }
+    }
+
+    /// "Keep it", for a table that doesn't fit its plan any more: the café's table stays as it is, and nobody is asked again
+    /// until the plan changes once more. `change` is what was read; for another one the server says no.
+    static func keep(_ id: String, change: JSONValue, api: APIClient = .shared) async -> Outcome {
+        do {
+            let answer: TableRequestResponse = try await StorefrontAPI.send(TableRequestEndpoints.keep(id: id, change: change), api: api)
+            changed(answer.request)
+            return Outcome(request: answer.request, problem: nil)
+        } catch {
+            let now = await read(id, api: api)
+            if let now { changed(now) }
+            let failure = error as? StorefrontFailure
+            if failure?.isPlainNo == true { return Outcome(request: now, problem: failure?.message(or: TableWords.didNotSend)) }
+            guard let now else { return Outcome(request: nil, problem: TableWords.unsure) }
+            // Still asked: it didn't arrive.
+            return Outcome(request: now, problem: now.actions.contains { $0.known == .keepAll } ? TableWords.didNotSend : nil)
         }
     }
 
@@ -132,7 +151,12 @@ struct AsksAboutTable: ViewModifier {
                     }
                 }
             }
-            Button(asked.actions.first { $0.known == .keep }?.label ?? "Keep it", role: .cancel) { answered(asked, nil) }
+            let keep = asked.actions.first { $0.known == .keep }
+            Button(keep?.label ?? "Keep it", role: .cancel) {
+                // Said to the server too, or Needs you asks it once more; if that is lost, it does, and nothing is.
+                if let id = keep?.requestId, let change = keep?.change { Task { await TableMoves.keep(id, change: change) } }
+                answered(asked, nil)
+            }
         } message: { asked in
             Text(asked.line)
         }

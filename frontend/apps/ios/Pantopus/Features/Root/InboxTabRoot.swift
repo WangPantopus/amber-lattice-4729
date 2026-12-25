@@ -66,7 +66,8 @@ public struct InboxTabRoot: View {
         }
         .systemSheet($systemSheet)
         .alert("Couldn't open profile. Please try again.", isPresented: $profileUnavailable) {}
-        .onChange(of: path.routes) { _, routes in
+        .onChange(of: path.routes) { before, routes in
+            rootTabs?.messagesStackChanged(from: before.count, to: routes.count)
             conversationModels.retain(routes: routes, userId: currentUserId)
         }
         .onChange(of: currentUserId) { _, userId in

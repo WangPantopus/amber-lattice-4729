@@ -18,8 +18,8 @@ struct YourWeekPeople: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
-            if let name = model.asked {
-                YourWeekAskedLine(name: name, onSee: onTakenCareOf)
+            ForEach(model.waitingFor) { asked in
+                YourWeekAskedLine(asked: asked, onSee: onTakenCareOf)
                     .padding(.top, Spacing.s3)
             }
             if let orphan = model.orphan {
@@ -85,7 +85,7 @@ struct YourWeekPeople: View {
 
 /// "Sam has been asked", and where that can be followed and taken back.
 private struct YourWeekAskedLine: View {
-    let name: String
+    let asked: WeekDTO.Asked
     let onSee: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -96,12 +96,14 @@ private struct YourWeekAskedLine: View {
                 : AnyLayout(HStackLayout(spacing: 14))
             layout {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(YourWeekSentences.asked(name))
+                    Text(asked.title)
                         .scaledFont(16, weight: .semibold)
                         .foregroundStyle(Theme.Color.appText)
-                    Text(YourWeekSentences.stillYours(name))
-                        .scaledFont(14)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
+                    if let line = asked.line {
+                        Text(line)
+                            .scaledFont(14)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
