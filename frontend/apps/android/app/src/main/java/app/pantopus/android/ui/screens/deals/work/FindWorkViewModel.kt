@@ -64,6 +64,9 @@ class FindWorkViewModel
     ) : ViewModel() {
         private val dealId: String? = saved[DEAL_KEY]
         private var revision: Int? = null
+
+        /** The search there is, as it was read: an edit changes only what the page shows. */
+        private var read: DealTermsDto? = null
         private val saver = DealSaver(deals)
 
         val online: StateFlow<Boolean> = network.isOnline
@@ -82,6 +85,7 @@ class FindWorkViewModel
                 if (dealId != null) {
                     val page = (deals.page(dealId) as? NetworkResult.Success)?.data?.takeIf { it.role == DealPageResponse.ROLE_HELPER }
                     revision = page?.revision
+                    read = page?.terms
                     terms = page?.terms
                 } else {
                     // Empty terms: the server's own first ones, with "Choose at least one kind of job" which isn't said yet.
@@ -115,7 +119,8 @@ class FindWorkViewModel
             _ui.update { it.copy(busy = true, warning = null, problems = emptyList(), existing = null) }
             viewModelScope.launch {
                 withContext(NonCancellable) {
-                    when (val result = saver.save(DealRole.Helper, now.terms.toDto(), ruleId = dealId, revision = revision)) {
+                    val terms = now.terms.toDto(read ?: DealTermsDto())
+                    when (val result = saver.save(DealRole.Helper, terms, ruleId = dealId, revision = revision)) {
                         is DealSaved.Done -> {
                             saved.remove<String>(TERMS)
                             _ui.update { it.copy(busy = false, openDeal = result.dealId) }
@@ -125,6 +130,8 @@ class FindWorkViewModel
                         is DealSaved.Refused -> {
                             if (result.off) switches.refresh()
                             _ui.update { it.copy(busy = false, warning = result.words) }
+                            // Changed on another device: what was typed was about the older search, and would write over the newer.
+                            if (result.elsewhere) saved.remove<String>(TERMS)
                             if (result.changed && dealId != null) load(result.words)
                         }
                     }

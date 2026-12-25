@@ -32,8 +32,9 @@ data class WorkTerms(
     val buffer: String = "30",
     val until: String? = null,
 ) {
-    fun toDto(): DealTermsDto =
-        DealTermsDto(
+    /** Laid over the terms as they were read ([over]): what this page has no row for goes back as it came. */
+    fun toDto(over: DealTermsDto = DealTermsDto()): DealTermsDto =
+        over.copy(
             categories = categories,
             radiusMiles = radius.toIntOrNull(),
             windows = windows,

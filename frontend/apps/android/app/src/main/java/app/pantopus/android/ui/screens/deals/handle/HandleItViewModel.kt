@@ -64,6 +64,9 @@ class HandleItViewModel
         private var gigId: String = checkNotNull(saved[GIG_KEY])
         private var ruleId: String? = null
         private var revision: Int? = null
+
+        /** The instructions there are, as they were read: an edit changes only what the sheet shows. */
+        private var read: DealTermsDto? = null
         private val saver = DealSaver(deals)
 
         val online: StateFlow<Boolean> = network.isOnline
@@ -92,6 +95,7 @@ class HandleItViewModel
                 }
                 ruleId = running?.id
                 revision = running?.revision
+                read = running?.terms
                 val short =
                     gig.category?.let {
                         (
@@ -145,12 +149,15 @@ class HandleItViewModel
             _ui.update { it.copy(sheet = sheet.copy(busy = true, warning = null, problems = emptyList())) }
             viewModelScope.launch {
                 withContext(NonCancellable) {
-                    when (val result = saver.save(DealRole.Poster, sheet.terms.toDto(sheet.asked), gigId, ruleId, revision)) {
+                    val terms = sheet.terms.toDto(sheet.asked, read ?: DealTermsDto())
+                    when (val result = saver.save(DealRole.Poster, terms, gigId, ruleId, revision)) {
                         is DealSaved.Done -> _ui.update { it.copy(done = true) }
                         is DealSaved.Problems -> still { it.copy(problems = result.list) }
                         is DealSaved.Exists -> still { it.copy(warning = result.words) }
                         is DealSaved.Refused -> {
                             if (result.off) switches.refresh()
+                            // Changed on another device: what was typed was about the older ones, and would write over the newer.
+                            if (result.elsewhere) saved.remove<ArrayList<String>>(TYPED)
                             if (result.changed) load(result.words) else still { it.copy(warning = result.words) }
                         }
                     }
