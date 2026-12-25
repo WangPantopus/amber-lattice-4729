@@ -186,7 +186,7 @@ public final class MarketplaceViewModel {
             pagesTaken += 1
             hasMore = response.pagination?.hasMore ?? false
             if response.listings.isEmpty {
-                state = .empty(MarketplaceEmpty(radiusMiles: radiusMiles))
+                state = .empty(MarketplaceEmpty(radiusMiles: radiusMiles, words: searchedWords.isEmpty ? nil : searchedWords))
             } else {
                 state = .loaded(response.listings.map { Self.project($0, activeCategory: activeCategory) })
             }

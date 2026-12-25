@@ -256,15 +256,19 @@ public struct MarketplaceView: View {
                 .frame(width: 72, height: 72)
                 .background(Theme.Color.primary50)
                 .clipShape(Circle())
-            Text("Nothing for sale nearby yet")
+            Text(empty.words.map { "Nothing for \u{201C}\($0)\u{201D} nearby" } ?? "Nothing for sale nearby yet")
                 .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
                 .multilineTextAlignment(.center)
-            Text("Be the first to post. Tap the camera to snap and sell.")
-                .font(.system(size: 13.5))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 260)
+            Text(
+                empty.words == nil
+                    ? "Be the first to post. Tap the camera to snap and sell."
+                    : "Try other words, or look farther away."
+            )
+            .font(.system(size: 13.5))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 260)
             Button(action: onCompose) {
                 HStack(spacing: Spacing.s2) {
                     Icon(.camera, size: 15, strokeWidth: 2.4, color: Theme.Color.appTextInverse)
