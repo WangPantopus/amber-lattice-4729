@@ -29,12 +29,14 @@ import MarkedRows from './MarkedRows';
 import OfferSheet, { type OfferStart } from './OfferSheet';
 import { Caption, InfoCard, Lines, Note } from './parts';
 import { By } from './OfferCard';
+import { EndedReservation, ReceiptLink, ReserveButton, ReservedCard, ReservedLines, useReceipt } from './Reserved';
 import { bidPath, bidsPath, talkPath } from './paths';
 import { DealStatusCard } from './PosterCard';
 import { AskSheet } from './QuestionSheets';
 import { TalkPane } from './TalkPane';
 import { Face } from './TalkView';
 import { useCompare } from './useCompare';
+import { useHeld } from './useHeld';
 import { useTalkStep } from './useTalk';
 import { NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } from './words';
 
@@ -112,7 +114,7 @@ function BidRow({ gigId, bid, open, picked, wide, inPlace }: { gigId: string; bi
 }
 
 /** Everything one bid includes, its total, and the way on. */
-function BidDetail({ gigId, bid, onAsk, onPropose, onQuestion }: { gigId: string; bid: deals.ComparedBid; onAsk: () => void; /** An offer for discussion, in place of a change by message; and a question about what the bid leaves open. */ onPropose: () => void; onQuestion: () => void }) {
+function BidDetail({ gigId, bid, kept, reservable, onChanged, onAsk, onPropose, onQuestion }: { gigId: string; bid: deals.ComparedBid; /** This one is reserved: its card above has the way on. */ kept: boolean; /** `deal_reserve` is on, and nobody is reserved. */ reservable: boolean; onChanged: () => Promise<deals.Compare | null>; onAsk: () => void; /** An offer for discussion, in place of a change by message; and a question about what the bid leaves open. */ onPropose: () => void; onQuestion: () => void }) {
   const router = useRouter();
   const client = useQueryClient();
   const offline = !useOnlineStatus().isOnline;
@@ -120,6 +122,8 @@ function BidDetail({ gigId, bid, onAsk, onPropose, onQuestion }: { gigId: string
   const profile = profileOf(bid);
   // Without what its sheet starts with, the change is asked for as before.
   const proposes = !!bid.propose?.form;
+  // Kept before: its receipt stays. One that never was answers 404.
+  const receipt = useReceipt(gigId, bid.id, reservable && !bid.reserve);
   const takeBack = async () => {
     if (busy || !(await askFirst({ title: 'Take your change back?', description: `${bid.person.name}’s bid stands again as they sent it.`, confirmLabel: 'Take it back', cancelLabel: 'Leave it' }))) return;
     setBusy(true);
@@ -152,13 +156,15 @@ function BidDetail({ gigId, bid, onAsk, onPropose, onQuestion }: { gigId: string
       {bid.counter_line ? <p className="px-1 text-[15px] leading-6 text-app-text" data-testid="compare.counterLine">{bid.counter_line}</p> : null}
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <button type="button" disabled={!bid.review.enabled || offline} aria-describedby={bid.review.why ? 'compare-why' : undefined} data-testid="compare.review"
+          {kept ? null : <button type="button" disabled={!bid.review.enabled || offline} aria-describedby={bid.review.why ? 'compare-why' : undefined} data-testid="compare.review"
             onClick={() => router.push(gigBidCheckoutUrl(gigId, bid.id, { amount_cents: bid.amount_cents, updated_at: bid.updated_at }))}
-            className={bid.review.enabled ? `min-h-[52px] flex-1 basis-56 text-[17px] ${FILLED_BUTTON}` : 'inline-flex min-h-[52px] flex-1 basis-56 cursor-not-allowed items-center justify-center rounded-xl bg-app-border px-4 py-2 text-[17px] font-semibold text-app-text-secondary'}>{bid.review.label}</button>
+            className={bid.review.enabled ? `min-h-[52px] flex-1 basis-56 text-[17px] ${FILLED_BUTTON}` : 'inline-flex min-h-[52px] flex-1 basis-56 cursor-not-allowed items-center justify-center rounded-xl bg-app-border px-4 py-2 text-[17px] font-semibold text-app-text-secondary'}>{bid.review.label}</button>}
           {proposes ? <button type="button" onClick={onPropose} className={TEXT_BUTTON} data-testid="compare.propose">{bid.propose?.label}</button>
             : bid.counter && !(bid.talk && LIVE_TALK.includes(bid.talk.state)) ? <button type="button" onClick={onAsk} className={TEXT_BUTTON} data-testid="compare.ask">{bid.counter.label}</button> : null}
           {proposes && bid.propose?.can_ask?.length ? <button type="button" onClick={onQuestion} className={TEXT_BUTTON} data-testid="compare.question">Ask what’s missing</button> : null}
         </div>
+        {kept ? null : <ReserveButton gigId={gigId} bid={bid} onChanged={onChanged} />}
+        {receipt.data ? <ReceiptLink gigId={gigId} bidId={bid.id} name={bid.person.name.split(' ')[0]} /> : null}
         {bid.review.why ? <p id="compare-why" role="status" className="text-[15px] font-semibold leading-6 text-app-warning" data-testid="compare.why">{bid.review.why}</p> : null}
         {bid.take_back ? <button type="button" onClick={() => { void takeBack(); }} disabled={busy || offline} className={QUIET_BUTTON} data-testid="compare.takeBack">{busy ? 'Saving…' : bid.take_back.label}</button> : null}
         {offline ? <Note>{OFFLINE_NOT_SENT}</Note> : null}
@@ -231,6 +237,12 @@ export default function CompareBids({ gigId, talkId = null }: { gigId: string; t
   ) : <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us." trying={read.isFetching} onRetry={() => { void read.refetch(); }} testId="compare.error" />;
 
   const bids = page?.bids ?? [];
+  /** One is reserved: its card stands above the list, and beside it on a wide page. */
+  const reservation = page?.reservation ?? null;
+  const held = useHeld(page ? (reservation ? `${reservation.bid_id}:${reservation.state}` : 'none') : undefined);
+  const keptBid = bids.find((bid) => bid.id === reservation?.bid_id) ?? null;
+  const readAgain = () => client.fetchQuery({ queryKey: [...COMPARE_KEY, gigId], queryFn: () => deals.compareBids(gigId), staleTime: 0 }).catch(() => null);
+  const reservedCard = reservation ? <ReservedCard gigId={gigId} reservation={reservation} bid={keptBid} held={held} onChanged={readAgain} /> : null;
   const talks = page?.talks ?? [];
   const open = named ? bids.find((bid) => bid.id === named) ?? null : null;
   const pick = bids.find((bid) => bid.id === page?.recommendation?.bid_id) ?? null;
@@ -248,14 +260,19 @@ export default function CompareBids({ gigId, talkId = null }: { gigId: string; t
     </div>
   ) : (
     <div ref={list} onKeyDown={arrows} className="space-y-3.5">
+      {!wide && !shown ? reservedCard : null}
       {wide ? <p className="px-1 text-[13px] font-bold uppercase tracking-wide text-app-text-secondary">{page.subject_line}</p> : <h2 className="px-1 text-[21px] font-bold leading-7 text-app-text">{page.title}</h2>}
+      {reservation && wide ? (
+        <Link href={bidPath(gigId, reservation.bid_id)} replace={!!shown} aria-current={named === reservation.bid_id ? 'page' : undefined} className={`block space-y-0.5 rounded-xl border-2 border-primary-600 bg-primary-50 p-3 ${FOCUS}`} data-testid="compare.reserved"><ReservedLines reservation={reservation} /></Link>
+      ) : null}
+      <EndedReservation gigId={gigId} now={reservation} />
       <ul className="space-y-3" aria-label={page.title}>{bids.map((bid) => <BidRow key={bid.id} gigId={gigId} bid={bid} open={bid.id === named || (!!talkId && bid.talk?.id === talkId)} picked={bid.id === pick?.id} wide={wide} inPlace={wide && !!shown} />)}</ul>
       {forDiscussion}
       {page.recommendation ? <InfoCard title={page.recommendation.title} line={page.recommendation.line} testId="compare.pick" /> : null}
       {page.no_pick ? <InfoCard tone="warn" title={page.no_pick} testId="compare.noPick" /> : null}
       {page.review_line ? <Note testId="compare.reviewBy">{page.review_line}</Note> : null}
       <ClockNote zone={(gig.data as unknown as { time_zone?: string } | undefined)?.time_zone} />
-      {!wide && pick ? (
+      {!wide && pick && !reservation ? (
         <button type="button" disabled={!pick.review.enabled || offline} onClick={() => router.push(gigBidCheckoutUrl(gigId, pick.id, { amount_cents: pick.amount_cents, updated_at: pick.updated_at }))} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="compare.reviewPick">{pick.review.label}</button>
       ) : null}
       {page.profiles_label ? <button type="button" onClick={() => { const only = page.bids.length === 1 ? profileOf(page.bids[0]) : null; if (only) router.push(only); else setProfiles(true); }} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="compare.profiles">{page.profiles_label}</button> : null}
@@ -282,10 +299,10 @@ export default function CompareBids({ gigId, talkId = null }: { gigId: string; t
   };
   const closeWith = (words: string) => { setOffering(null); setQuestion(null); toast.error(words); void client.invalidateQueries({ queryKey: [...COMPARE_KEY, gigId] }); };
   const detail = talkId ? <TalkPane key={talkId} gigId={gigId} talkId={talkId} scoped />
-    : open ? <BidDetail key={open.id} gigId={gigId} bid={open} onAsk={() => setAsking(open.id)} onPropose={() => propose(open)}
-      onQuestion={() => setQuestion({ bidId: open.id, name: open.person.name.split(' ')[0], line: `${open.person.name.split(' ')[0]}’s ${open.total_short.replace(/ total$/, '')} bid doesn’t say ${open.propose?.can_ask?.length === 1 ? 'this' : 'these'} yet.`, items: open.propose?.can_ask ?? [] })} />
+    : open ? <div className="space-y-5">{open.id === reservation?.bid_id ? reservedCard : null}<BidDetail key={open.id} gigId={gigId} bid={open} kept={open.id === reservation?.bid_id} reservable={page?.reservation === null} onChanged={readAgain} onAsk={() => setAsking(open.id)} onPropose={() => propose(open)}
+      onQuestion={() => setQuestion({ bidId: open.id, name: open.person.name.split(' ')[0], line: `${open.person.name.split(' ')[0]}’s ${open.total_short.replace(/ total$/, '')} bid doesn’t say ${open.propose?.can_ask?.length === 1 ? 'this' : 'these'} yet.`, items: open.propose?.can_ask ?? [] })} /></div>
     : page && named ? <InfoCard tone="plain" title={`This ${setPrice ? 'offer' : 'bid'} isn’t here any more.`} line="It ran out, was taken back, or you passed on it." status testId="compare.gone"><button type="button" onClick={() => router.replace(bidsPath(gigId))} className={`${TEXT_BUTTON} lg:hidden`}>See the others</button></InfoCard>
-      : <p className="px-2 py-16 text-center text-[16px] text-app-text-secondary" data-testid="compare.choose">{setPrice ? 'Choose an offer to see everything it includes.' : 'Choose a bid to see everything it includes.'}</p>;
+      : (wide && reservedCard) || <p className="px-2 py-16 text-center text-[16px] text-app-text-secondary" data-testid="compare.choose">{setPrice ? 'Choose an offer to see everything it includes.' : 'Choose a bid to see everything it includes.'}</p>;
   const sideBySide = !!page && (page.bids.length > 0 || talks.length > 0);
   return (
     <div className={sideBySide ? 'lg:mx-auto lg:grid lg:max-w-6xl lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]' : ''}>
