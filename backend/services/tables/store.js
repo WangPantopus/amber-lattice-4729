@@ -5,7 +5,10 @@
  * AgentRequest row (origin `nudge`, kind `table_ask`), the asker as its person and the café as its subject. Its id is made from the
  * person and their request number, so pressing twice asks once.
  *
- *   outcome: { state, location_id, zone, at, people, plan_id, answer_by, hold_until, offered, was_at, answered_at, answered_by, reminded_at }
+ *   outcome: { state, location_id, zone, at, people, plan_id, answer_by, hold_until, offered, was_at, answered_at, answered_by, reminded_at,
+ *     ran_out, instead: { at, held }, replaced_by }
+ *
+ * `ran_out`: the hold ended without an answer. `instead`: the table this one was asked for in place of, whose own row says `replaced_by`.
  *
  * `status` is `waiting` until nothing more can happen (`due_at` is the next moment something ends), then `done`. How it stands is
  * always read with the clock: a yes that comes a second too late is too late, whether or not the job has run.
@@ -47,6 +50,9 @@ function stateAt(row, now = Date.now()) {
   return state;
 }
 
+/** Whether a hold ended because nobody answered it, whether or not the job has written it. */
+const ranOut = (row, now = Date.now()) => row.outcome.ran_out === true || (HELD.includes(row.outcome.state) && stateAt(row, now) === 'let_go');
+
 /** The next moment something ends for a request in this state. */
 function dueAt(outcome) {
   if (outcome.state === 'asked') return outcome.answer_by;
@@ -74,4 +80,4 @@ const mine = async (userId, now = Date.now()) => read(rows().eq('user_id', userI
 const at = async (businessIds, now = Date.now()) => (await readByIds(businessIds, (ids) => rows().in('subject->>id', ids)
   .or(`status.eq.waiting,closed_at.gte.${new Date(now - DAY_MS).toISOString()}`).order('due_at', { ascending: true }).limit(500)));
 
-module.exports = { KIND, SWITCH, HELD, ACTIVE, ENDED, DAY_MS, FIELDS, isOn, read, rows, dayOver, stateAt, dueAt, requestId, move, byId, mine, at };
+module.exports = { KIND, SWITCH, HELD, ACTIVE, ENDED, DAY_MS, FIELDS, isOn, read, rows, dayOver, stateAt, ranOut, dueAt, requestId, move, byId, mine, at };

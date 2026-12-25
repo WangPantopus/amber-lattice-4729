@@ -67,10 +67,10 @@ async function alertsOf(userId) {
 }
 
 /** Everything the page and its count rest on. Throws when any of it can't be read. */
-async function facts(userId, now) {
+async function facts(userId, now, reader = null) {
   const [paused, ruleRows, waiting, plans, alerts, asks, refunds, forecasts, checks, tableRows] = await Promise.all([
     pauses.pausedAt(userId), rules.readRules(userId), followUps.listWaiting(userId), planSeries.waitingOf(userId), alertsOf(userId),
-    homeAsks.mine(userId, new Date(now)), orderHelp.waitingOf(userId, now), planTell.watched(userId, now), planTell.isOn(userId), tables.mine(userId, now),
+    homeAsks.mine(userId, new Date(now)), orderHelp.waitingOf(userId, now), planTell.watched(userId, now), planTell.isOn(userId), tables.mine({ id: userId, role: null }, { now, reader }),
   ]);
   return {
     paused,
@@ -299,7 +299,7 @@ function tableRow({ row: request, state, view }, { now }) {
   const { outcome } = request;
   const at = state === 'asked' ? outcome.answer_by : state === 'taken' ? outcome.at : outcome.hold_until;
   // By the café's clock, like everything else that is said of it.
-  const when = tables.clockOf(outcome.zone, now.toMillis()).when(at);
+  const when = tables.clockOf(outcome.zone, now.toMillis(), now.zoneName).when(at);
   const name = view.business.name;
   return row({
     id: `table:${request.id}`, kind: 'table', title: `Table at ${name}`, at,
@@ -454,7 +454,7 @@ const byNext = (a, b) => (Date.parse(a.next_at) || Infinity) - (Date.parse(b.nex
  * from. Also for "Home while you're away" (services/away), which shows no forecasts and doesn't wait for them (`weather`).
  */
 async function rowsNow(user, now, { weather = true } = {}) {
-  const found = await facts(user.id, now.toMillis());
+  const found = await facts(user.id, now.toMillis(), now.zoneName);
   const both = [...found.on, ...found.off];
   const [runs, plans, nameFor, pickups, forecasts] = await Promise.all([
     both.length ? rules.runDetails(both) : new Map(),

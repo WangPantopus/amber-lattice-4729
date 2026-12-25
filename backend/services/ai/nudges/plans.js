@@ -159,7 +159,8 @@ const highest = (list, pick) => list.reduce((best, item) => (pick(item) != null 
 function conditionsAt(forecast, startMs, endMs, tz, { hourly, air = false, whole = false }) {
   const day = rules.localParts(new Date(startMs), tz).date;
   const heatRisk = forecast.heatDays.find((entry) => entry.date === day)?.level ?? null;
-  const found = { covered: true };
+  // `hourly`: these are the hours' own numbers. Else they are the whole day's, and are said for the day.
+  const found = { covered: true, hourly };
   let rain = null;
   let snow = false;
   let wind = null;
@@ -332,7 +333,8 @@ async function checkWeather(plan, now) {
   if (fresh.length === 0) return null;
 
   const noun = planNotify.noun(plan);
-  const when = planNotify.whenText(plan.post.event_date, tz, { long: true, at: true });
+  const at = planNotify.whenText(plan.post.event_date, tz, { long: true, at: true });
+  const when = found.hourly ? at : at.split(' at ')[0];
   const betterWhen = better ? planNotify.whenText(new Date(better.startMs).toISOString(), tz, { long: true, at: true }) : null;
   const requests = await planActions.activeRequests(plan.post_id);
   const going = await planActions.seatsNow(plan, requests);

@@ -321,6 +321,12 @@ router.get('/:id', async (req, res) => {
     if (!body) return fail(res, 404, 'not_found', "This plan isn't available.");
     // Whether they saved it (services/saved/savedList.js); a read that fails leaves the button as unsaved.
     body.saved = await require('../services/saved/savedList').planSaved(viewer.id, body.id).catch(() => false);
+    // For its host: the café it meets at can be asked for a table, or how that table stands (services/tables).
+    if (body.viewer.role === 'host') {
+      const row = await require('../services/tables').rowForPlan(req.user, body.id, { deviceZone: req.query.device_time_zone })
+        .catch((err) => { logger.warn('plans.table_row_unread', { planId: body.id, error: err.message }); return null; });
+      if (row !== undefined) body.table_row = row;
+    }
     if (body.viewer.role === 'none') {
       recordFunnelEvent('plan_viewed', { userId: viewer.id, meta: { plan_id: body.id, kind: body.kind } });
     }
