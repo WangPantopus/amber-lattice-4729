@@ -84,8 +84,8 @@ final class BidFormModel {
     private(set) var taskChanged: String?
     private(set) var timeProblem: String?
     private(set) var refusal: String?
-    /// The server said no to sending it, and this is its machine word for why.
-    private(set) var refusedCode: String?
+    /// The server's no to sending it, where it was a clear one.
+    private(set) var refused: DealWords.Refused?
     private(set) var needsPayouts = false
     private(set) var preview: GigBidPreviewResponse?
     private(set) var isLooking = false
@@ -206,7 +206,7 @@ final class BidFormModel {
         }
         isLooking = true
         refusal = nil
-        refusedCode = nil
+        refused = nil
         defer { isLooking = false }
         do {
             let answer: GigBidPreviewResponse = try await api.request(GigScopeEndpoints.bidPreview(
@@ -224,7 +224,7 @@ final class BidFormModel {
             preview = answer
             return true
         } catch {
-            await refused(error)
+            await handle(error)
             return false
         }
     }
@@ -240,7 +240,7 @@ final class BidFormModel {
         }
         isSending = true
         refusal = nil
-        refusedCode = nil
+        refused = nil
         defer { isSending = false }
         let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let body = PlaceBidBody(
@@ -262,8 +262,8 @@ final class BidFormModel {
             // The answer got lost on the way: whether it was sent is looked up, never guessed.
             let isSent = Self.mayHaveArrived(error) ? await isThere(totalCents, changedSince: before) : false
             guard isSent else {
-                refusedCode = DealWords.code(of: error)
-                await refused(error)
+                refused = DealWords.refused(error)
+                await handle(error)
                 return false
             }
         }
@@ -296,7 +296,7 @@ final class BidFormModel {
         }
     }
 
-    private func refused(_ error: any Error) async {
+    private func handle(_ error: any Error) async {
         let code = DealWords.code(of: error)
         switch code {
         case "SCOPE_CHANGED":

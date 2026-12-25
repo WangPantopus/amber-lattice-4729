@@ -63,6 +63,20 @@ enum DealWords {
             .contains(error.code)
     }
 
+    /// What a clear no was about: what was sent, or who sent it.
+    enum Refused {
+        case thing, person
+    }
+
+    /// Nil where it isn't known whether anything arrived.
+    static func refused(_ error: any Error) -> Refused? {
+        switch error as? APIError {
+        case .clientError: .thing
+        case .forbidden: .person
+        default: nil
+        }
+    }
+
     /// The server's machine word for a refusal, where it gave one.
     static func code(of error: any Error) -> String? {
         if case let APIError.clientError(_, body) = error { return APIError.code(in: body) }

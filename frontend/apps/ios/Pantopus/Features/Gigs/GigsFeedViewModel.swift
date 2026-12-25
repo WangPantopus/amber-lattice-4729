@@ -732,7 +732,7 @@ extension GigsFeedViewModel {
             Self.ageLabel(timestamp: gig.createdAt).map { $0 == "now" ? "just now" : "\($0) ago" }
         ].compactMap { $0 }
         let meta = metaPieces.joined(separator: " · ")
-        let isOpen = GigOffers.isOpen(payType: gig.payType, acceptedBy: gig.acceptedBy)
+        let isOpen = GigScopeFlags.shared.isOn && GigOffers.isOpen(payType: gig.payType, acceptedBy: gig.acceptedBy)
         let price = isOpen ? GigOffers.label : Self.priceLabel(price: gig.price, payType: gig.payType)
         return GigCardContent(
             id: gig.id,
@@ -867,7 +867,7 @@ extension GigsFeedViewModel {
 
     /// These rows don't say how a task is priced; one without a price has the database's floor.
     private static func browsePrice(_ price: Double?) -> String {
-        guard let price, price <= 1 else { return priceLabel(price: price, payType: nil) }
+        guard GigScopeFlags.shared.isOn, let price, price <= 1 else { return priceLabel(price: price, payType: nil) }
         return GigOffers.label
     }
 

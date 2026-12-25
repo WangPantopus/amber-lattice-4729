@@ -54,13 +54,13 @@ extension BidFormModel {
 
     /// Over the server's reason for a no, so that it doesn't read like one more hint about the bid.
     var refusalTitle: String? {
-        guard refusal != nil, refusedCode != nil else { return nil }
+        guard refusal != nil, refused != nil else { return nil }
         return isEditing ? "Your change wasn\u{2019}t sent." : "Your \(noun) wasn\u{2019}t sent."
     }
 
-    /// Nothing about the bid itself would change that answer.
+    /// Nothing about the bid itself would change that answer: the work needs a license, for example.
     var isClosedToThem: Bool {
-        refusedCode == "LICENSE_REQUIRED"
+        refused == .person
     }
 
     var totalCents: Int? {

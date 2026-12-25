@@ -101,7 +101,7 @@ struct DealReviewSheet: View {
         .task { await model.read() }
         .keepsTypedWords(false, isBusy: model.isStarting)
         .closesOnEscape(enabled: !model.isStarting, perform: onClose)
-        .cardIdealHeight(860)
+        .cardIdealHeight(800)
         .presentationDetentsFittingContentOnIPad([.large])
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("dealReview")
