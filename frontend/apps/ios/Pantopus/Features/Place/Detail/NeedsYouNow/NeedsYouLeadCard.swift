@@ -174,7 +174,7 @@ struct NeedsYouWords: View {
                     .scaledFont(large ? 19 : 16, weight: .semibold)
                     .foregroundStyle(Theme.Color.appText)
             }
-            if let subtitle = large ? thing.subtitle : thing.line ?? thing.subtitle, !subtitle.isEmpty {
+            if let subtitle = large ? thing.subtitle : thing.rowWords, !subtitle.isEmpty {
                 Text(subtitle)
                     .scaledFont(large ? 15 : 14)
                     .foregroundStyle(Theme.Color.appTextSecondary)

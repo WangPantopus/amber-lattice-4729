@@ -104,6 +104,7 @@ struct NeedsYouPage: View {
                     }
                     .padding(.top, group.title == nil ? Spacing.s4 : 0)
                 }
+                if model.isMissingSome { NeedsYouMissingSome(model: model).padding(.top, Spacing.s4) }
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.bottom, Spacing.s10)
