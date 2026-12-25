@@ -18,6 +18,7 @@ import { startPlanFromMoment, useMomentPlanSeed, type MomentPlanSeed } from '@/c
 import { clearPendingPlan, readPendingPlan, type PendingPlanDraft } from './pendingPlan';
 import { askAboutTable } from '@/components/tableRequests/moves';
 import { askedStart } from '@/components/planMessages/planChange';
+import { changeOf, lookAfter, Unsure } from './lostChange';
 
 const newer: plans.Kind[] = ['food_drinks', 'game_night', 'outdoors', 'something_else'];
 const onlineKinds: plans.Kind[] = [
@@ -228,9 +229,10 @@ function PlanEditor({
   });
   const hostHomes = (myHomes.data?.homes || []).filter((h) => h.location && h.access_kind !== 'verification');
   const save = useMutation({
-    mutationFn: async (input: { changes: Changes } | { create: plans.NewPlan | plans.NewBusinessPlan }) => {
+    mutationFn: async (input: { changes: Changes } | { check: Changes } | { create: plans.NewPlan | plans.NewBusinessPlan }) => {
+      if ('check' in input) return lookAfter(initial!, input.check);
       if ('create' in input && 'host_as' in input.create) return plans.create(input.create);
-      if ('changes' in input && isBusiness) return plans.edit(initial!.id, input.changes);
+      if ('changes' in input && isBusiness) return changeOf(initial!, input.changes, () => plans.edit(initial!.id, input.changes));
       const needsLocation =
         'create' in input
           ? 'audience' in input.create && input.create.audience === 'nearby'
@@ -242,7 +244,7 @@ function PlanEditor({
       if ('create' in input && fromMoment && !('host_as' in input.create))
         return startPlanFromMoment(fromMoment.id, { ...input.create, gps: fix ?? undefined });
       if ('create' in input) return plans.create({ ...input.create, gps: fix ?? undefined });
-      return plans.edit(initial!.id, { ...input.changes, gps: fix ?? undefined });
+      return changeOf(initial!, input.changes, () => plans.edit(initial!.id, { ...input.changes, gps: fix ?? undefined }));
     },
     onSuccess: async (plan) => {
       if (webDraft?.id) clearPendingPlan(webDraft.id);
@@ -254,9 +256,12 @@ function PlanEditor({
       );
     },
   });
+  /** Until it is known what came of the last change, that is the only thing to find out. */
+  const unsure = save.error instanceof Unsure ? save.error.changes : null;
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (save.isPending) return;
+    if (unsure) { save.mutate({ check: unsure }); return; }
     const data = new FormData(e.currentTarget);
     const value = (key: string) => String(data.get(key) || '').trim();
     setError('');
@@ -645,14 +650,14 @@ function PlanEditor({
           </p>
         )}
         <button className={buttonClass} disabled={save.isPending || save.isSuccess}>
-          {save.isPending ? 'Saving…' : initial ? 'Save changes' : 'Preview plan'}
+          {save.isPending ? (save.variables && 'check' in save.variables ? 'Checking…' : 'Saving…') : unsure ? 'Check again' : initial ? 'Save changes' : 'Preview plan'}
         </button>
       </form>
       {dealEdit && (
         <section className="space-y-3 rounded-xl border border-app p-4">
           <h3 className="text-lg font-semibold">Review your deal</h3>
           <PlanReviewActions
-            label="Save changes"
+            label={unsure ? 'Check again' : 'Save changes'}
             quote={dealEdit.quote}
             saving={save.isPending || save.isSuccess}
             error={save.error?.message}
@@ -660,7 +665,7 @@ function PlanEditor({
               save.reset();
               setDealEdit(undefined);
             }}
-            onPost={() => save.mutate({ changes: dealEdit.changes })}
+            onPost={() => save.mutate(unsure ? { check: unsure } : { changes: dealEdit.changes })}
           />
         </section>
       )}
