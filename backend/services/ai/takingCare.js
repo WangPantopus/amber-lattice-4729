@@ -307,8 +307,11 @@ function refundRow({ order, request, m, name, after }, { now }) {
   });
 }
 
-/** "Table at Alder Cup" (services/tables). It goes on while everything else is paused: the café was told when it ends. */
-function tableRow({ row: request, state, view }, { now }) {
+/**
+ * "Table at Alder Cup" (services/tables). It goes on while everything else is paused: the café was told when it ends. While it doesn't fit
+ * its plan any more, and nobody has said that it stays, the row says that too.
+ */
+function tableRow({ row: request, state, view, unfit }, { now }) {
   const { outcome } = request;
   const at = state === 'asked' ? outcome.answer_by : state === 'taken' ? outcome.at : outcome.hold_until;
   // By the café's clock, like everything else that is said of it.
@@ -316,7 +319,7 @@ function tableRow({ row: request, state, view }, { now }) {
   const name = view.business.name;
   return row({
     id: `table:${request.id}`, kind: 'table', title: `Table at ${name}`, at,
-    line: { asked: `Waiting for their answer until ${when}`, held: `They're holding it until ${when}`, other_time: `They offer another time, until ${when}`, taken: `Set for ${when}` }[state],
+    line: `${{ asked: `Waiting for their answer until ${when}`, held: `They're holding it until ${when}`, other_time: `They offer another time, until ${when}`, taken: `Set for ${when}` }[state]}${unfit && !unfit.kept ? `. ${unfit.why}.` : ''}`,
     sentence: `${view.title}.`, next: view.line, note: state === 'taken' ? view.facts[view.facts.length - 1] : 'Asking is free, and you decide.',
     controls: [control('open', 'See it', { link: `pantopus://tables/${request.id}` }),
       ...view.actions.filter((action) => ['table_withdraw', 'table_let_go'].includes(action.kind)).map((action) => control(action.kind, action.label, { id: request.id }))],

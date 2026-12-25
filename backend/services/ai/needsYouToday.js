@@ -111,9 +111,12 @@ function fromOld(item, read) {
 const stillComing = (item, read) => {
   const at = item.due_at ? inZone(item.due_at, read.timeZone) : null;
   const plan = item.subject.id;
+  // The plan, then what they would say yes to: "Now Sunday at 9:00 AM, at Crown Park".
+  const { title, timed, where } = item.changed;
+  const changed = [timed && at ? dayAndTime(at, read.now) : null, where].filter(Boolean).join(', ');
   return {
-    id: item.id, type: 'still_coming', step: STEP.waiting, closes: true, title: item.title, subtitle: item.subtitle || null,
-    line: at && at > read.now ? startsLine(at, read.now) : null,
+    id: item.id, type: 'still_coming', step: STEP.waiting, closes: true, title: item.title, subtitle: title,
+    line: changed ? `Now ${changed}` : null,
     deadline: at, hideAfter: at, link: item.link, subject: item.subject,
     actions: [
       { kind: 'still_coming', label: "I'm coming", style: 'filled', plan_id: plan, coming: true },
@@ -311,10 +314,28 @@ async function refundAnswerItems(read) {
 
 const TABLE_ITEMS = { held: 'table_answer', other_time: 'table_answer', said_no: 'table_no', no_answer: 'table_no', fell_through: 'table_lost' };
 
-/** What a café answered about a table: a hold until it ends, a no for a day, and one that fell through until its day. */
+/**
+ * A table that doesn't fit its plan any more (contract 15, 6.8), until it is kept, let go or fits again. One that is only held waits for
+ * an answer in any case: when its plan is just at another time now, that item says so.
+ */
+function unfitItem({ row, state, view, unfit }, read) {
+  const link = `pantopus://tables/${row.id}`;
+  const of = (kind) => view.actions.filter((action) => action.kind === kind);
+  const lead = { time: of('table_ask_again'), still: of('plan_change') }[unfit.kind] || of('table_let_go').map((action) => ({ ...action, label: 'Let it go', style: 'filled' }));
+  const see = open('See it', link);
+  return {
+    id: `table_unfit:${row.id}`, type: 'table_unfit', step: STEP.commitment, title: unfit.title, subtitle: unfit.subtitle, line: unfit.line,
+    deadline: null, hideAfter: inZone(state === 'taken' ? row.outcome.at : row.outcome.hold_until, read.timeZone), today: true, link, subject: { type: 'table', id: row.id },
+    actions: lead.length ? [...lead, unfit.keep, see] : [see, unfit.keep],
+  };
+}
+
+/** What a café answered about a table: a hold until it ends, a no for a day, and one that fell through until its day; and one that doesn't fit its plan any more. */
 async function tableItems(read) {
-  return (await tables.mine(read.user, { now: read.now.toMillis(), reader: read.timeZone })).flatMap(({ row, state, view, settled, moved, say }) => {
+  return (await tables.mine(read.user, { now: read.now.toMillis(), reader: read.timeZone })).flatMap((found) => {
+    const { row, state, view, settled, moved, unfit, say } = found;
     const type = TABLE_ITEMS[state];
+    if (unfit && !unfit.kept && (state === 'taken' || (type === 'table_answer' && unfit.kind !== 'time'))) return [unfitItem(found, read)];
     if (!type || settled) return [];
     const link = `pantopus://tables/${row.id}`;
     const ends = type === 'table_answer' ? inZone(row.outcome.hold_until, read.timeZone) : null;

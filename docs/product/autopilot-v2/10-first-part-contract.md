@@ -183,7 +183,7 @@ The order of urgency, from [07, section 4](https://github.com/WangPantopus/amber
 | `pickup_tomorrow` | 2 | Pickup is tomorrow | Garbage and recycling | | See pickup days |
 | `dispatch_job` | 2 | Gutter cleaning · Tue 9:00 AM | Camas · for Ridge Gutters | | See the job |
 | `plan_weather` | 2 | the notice's own title: Rain likely for your walk | the plan: Saturday walk | It starts at 6:30 PM | Take a look |
-| `still_coming` | 3 | Still coming? | Saturday walk | What changed: Now Saturday at 10:30 AM · Now at Crown Park · Now Saturday at 10:30 AM, at Crown Park · Now at Maya's place · Now online · It has a new link now | **I'm coming**, Can't make it |
+| `still_coming` | 3 | Still coming? | Saturday walk | What changed: Now Saturday at 10:30 AM · Now at Crown Park · Now Saturday at 10:30 AM, at Crown Park · Now at Maya's place · Now online, with a new link | **I'm coming**, Can't make it |
 | `plan_requests` | 3 | 2 people want to join | Saturday walk · Sat 9:00 AM (or: Game night · Picking a date) | Answer by Saturday | See who asked |
 | `plan_invite` | 3 | Maya invited you to “Game night” | Friday at 7:00 PM (or: Picking a date) | Answer by Friday | See the invitation |
 | `chat_ask` | 3 | Maya needs help · Maya suggests a time · Sam suggests another time · Maya asks: Can you put the bins out on Wednesday by 8:00 PM? | what they ask, and when | Answer by 6:00, for a job at home | See the question |

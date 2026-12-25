@@ -11,6 +11,8 @@ const { iso, dayWords, daysFrom, monthDay, fullClock, capital } = require('../ai
 const PROMISE = (name) => `This is a promise between you and ${name}. Nothing is charged.`;
 const button = (kind, label, id, extra = {}) => ({ kind, label, style: 'plain', request_id: id, ...extra });
 
+const keepButton = (id, change) => button('table_keep', 'Keep it', id, { change });
+
 const inZone = (at, zone) => DateTime.fromISO(at, { zone });
 const clock = (at) => (at.hour === 12 && at.minute === 0 ? 'noon' : at.hour === 0 && at.minute === 0 ? 'midnight' : fullClock(at));
 
@@ -62,11 +64,32 @@ function movedOf({ state, table, plan, say, may, cant }) {
 }
 
 /**
+ * A table that doesn't fit its plan any more (contract, 6.8): { title, subtitle, line, why }. `kind`: `time`, the plan is at another time
+ * now; `still`, they took another time and the plan says the old one; `place`; `gone` or `over`. `why`: what became of the plan, a
+ * sentence without its period. `where`: "at Crown Park", "online".
+ */
+function unfitOf({ kind, title, where, name, spot, people, table, plan, say }) {
+  const theirs = plan && say.theirs(plan) ? ', their time' : '';
+  const sameDay = Boolean(plan) && say.day(plan) === say.day(table);
+  const at = plan && `${sameDay ? '' : `${say.onDay(plan)} `}at ${say.time(plan)}`;
+  const why = `${title} ${{ time: `is ${at} now${theirs}`, still: `is still ${at}${theirs}`, place: `is ${where} now`, gone: 'was canceled', over: 'is over' }[kind]}`;
+  return ['time', 'still'].includes(kind)
+    ? { title: `Your table is for ${sameDay ? '' : `${say.day(table)} at `}${say.time(table)}`, subtitle: why, line: `${name}${spot}, for ${people}, ${say.onDay(table)}`, why }
+    : { title: 'Let the table go too?', subtitle: `${name}${spot}, ${say.when(table)}, for ${people}`, line: why, why };
+}
+
+/** The same on the table's page, in the place of `movedOf`, when the plan was canceled or meets somewhere else. */
+const awayOf = ({ state, why, name, table, say }) => ({
+  line: `${why}. ${{ asked: `You asked ${name} for a table`, taken: 'Your table is set' }[state] || 'This table is'} for ${say.when(table)}.`,
+  note: null, at: null, ask: null, take: `Take it for ${say.time(table)}`,
+});
+
+/**
  * What the person reads. `state` is how it stands now; `plan`: { id, starts_at, there, friends } of their plan while it goes on, or null;
- * `moved`: what `movedOf` says when that plan is at another time now; `look`: whether another café can be found and asked; `reader`: their
+ * `unfit`: what `unfitOf` says, with `change`, `kept` and `keep`, or null; `moved`: what `movedOf` says when that plan is at another time now; `look`: whether another café can be found and asked; `reader`: their
  * time zone; `ranOut`: the hold ended without an answer.
  */
-function forPerson(row, { state, name, place, plan = null, moved = null, look = true, reader = null, ranOut = false, now }) {
+function forPerson(row, { state, name, place, plan = null, moved = null, unfit = null, look = true, reader = null, ranOut = false, now }) {
   const { outcome, id } = row;
   const say = clockOf(outcome.zone, now, reader);
   const { people } = outcome;
@@ -80,7 +103,9 @@ function forPerson(row, { state, name, place, plan = null, moved = null, look = 
   const out = (title, line, facts = [], actions = []) => ({ ...base, title, line, facts, actions });
   const again = moved?.ask ? [button('table_ask_again', moved.ask, id, { style: 'filled', at: moved.at })] : [];
   // Beside a plan at another time, "Take it" says for when.
-  const take = moved ? button('table_take', moved.take, id) : button('table_take', 'Take it', id, { style: 'filled' });
+  const take = moved ? button('table_take', moved.take, id, unfit && !unfit.kept ? { change: unfit.change } : {}) : button('table_take', 'Take it', id, { style: 'filled' });
+  // It stays although its plan has changed: said once for each change. While it is only held, "Take it for 10:00 AM" says so.
+  const keep = unfit && !unfit.kept ? [unfit.keep] : [];
   const replaced = () => out('You asked for another time instead', `${name}. This was for ${say.when(outcome.at)}.`, [], [{ kind: 'open', label: 'See it', style: 'plain', link: `pantopus://tables/${outcome.replaced_by}` }]);
   switch (state) {
     case 'asked':
@@ -97,13 +122,15 @@ function forPerson(row, { state, name, place, plan = null, moved = null, look = 
         ? [{ kind: 'plan_change', label: `Change the plan to ${say.time(outcome.at)}`, style: 'filled', plan_id: plan.id, starts_at: iso(outcome.at) }] : [];
       return out(`Your table is set: ${say.when(outcome.at)}`, `${name}, for ${people}${spot}`, [...(move.length ? [`Your plan still says ${say.time(outcome.was_at)}.`] : []), PROMISE(name)],
         // Once its time has come there is nothing left to give back.
-        [...again, ...move, ...(Date.parse(outcome.at) > now ? [button('table_let_go', "I don't need it any more", id)] : [])]);
+        [...again, ...move, ...(Date.parse(outcome.at) > now ? [button('table_let_go', "I don't need it any more", id), ...keep] : [])]);
     }
     case 'said_no': return out(`${name} can't this time`, `You asked for a table for ${people}, ${say.when(outcome.at)}.`, [], elsewhere);
     case 'no_answer': return out(`${name} didn't answer`, `You asked for a table for ${people}, ${say.when(outcome.at)}.`, [], elsewhere);
     case 'let_go':
       if (outcome.replaced_by) return replaced();
-      return out(ranOut ? `The hold ended ${say.when(outcome.hold_until)}` : 'You let the table go', `${name}, ${say.when(outcome.at)}`);
+      if (!ranOut) return out('You let the table go', `${name}, ${say.when(outcome.at)}`);
+      return out(`The hold ended ${say.when(outcome.hold_until)}`, "The table isn't yours any more.", [`${name}, ${say.when(outcome.at)}`],
+        [...elsewhere, ...(plan ? [{ kind: 'open', label: 'Open the plan', style: 'plain', link: `pantopus://plans/${plan.id}` }] : [])]);
     case 'withdrawn': if (outcome.replaced_by) return replaced(); return out('Taken back', `${name}, ${say.when(outcome.at)}`);
     case 'fell_through':
       return out(`${name} can't hold your table`, plan?.there && plan.friends ? friendsLine(plan.friends, say, iso(plan.starts_at)) : `It was for ${people}, ${say.when(outcome.at)}.`,
@@ -163,6 +190,7 @@ function personMovedOn(row, { state, what, name, ranOut, now, reader }) {
   const yes = (message, title, line) => ({ message, confirm: { title, line, yes: 'Let it go', no: 'Keep it' } });
   if (what === 'withdraw' && state === 'held') return yes(`${name} just said yes and is holding the table. Let it go?`, `${name} just said yes`, 'It is holding the table. Let it go?');
   if (what === 'withdraw' && state === 'other_time') { const offer = `${name} just offered ${say.time(row.outcome.offered)} instead`; return yes(`${offer}. Let it go?`, offer, 'Let it go?'); }
+  if (what === 'keep' && ['asked', 'held', 'other_time', 'taken'].includes(state)) return { message: 'Your plan has changed once more. This is how it stands now.' };
   if (state === 'taken') return { message: Date.parse(row.outcome.at) <= now ? 'The time of this table has come, so it can\'t be given back.' : 'The table is yours already.' };
   if (state === 'fell_through') return { message: `${name} can't hold the table any more.` };
   if (state === 'said_no') return { message: `${name} said no already.` };
@@ -186,4 +214,4 @@ function cafeMovedOn(row, { state, firstName, who, ranOut = false, now }) {
   return state === 'over' ? 'The day of this table has passed.' : 'This has moved on. It has been brought up to date.';
 }
 
-module.exports = { forPerson, forCafe, clockOf, whichOf, movedOf, personMovedOn, cafeMovedOn, friendsLine, lostActions, inZone };
+module.exports = { forPerson, forCafe, clockOf, whichOf, movedOf, unfitOf, awayOf, keepButton, personMovedOn, cafeMovedOn, friendsLine, lostActions, inZone };

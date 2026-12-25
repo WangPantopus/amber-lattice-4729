@@ -25,7 +25,7 @@ const { loadViewer } = require('../plans/planViewer');
 const pauses = require('../ai/pauses');
 const { newTaskVisibility } = require('../ai/actionCards');
 const { isUuid, clip, homesOf, firstNameOf, zoneOr } = require('../ai/assistantKit');
-const { zoneFor, iso } = require('../ai/plainTimes');
+const { zoneFor, iso, dayWords, dayAndTime } = require('../ai/plainTimes');
 const { REST_WEEKS, JOBS, SYSTEMS, jobsFor, onList, weatherNow } = require('./jobs');
 const { ORIGIN } = require('./quiet');
 const { forecastFor } = require('./forecast');
@@ -38,6 +38,8 @@ const DAY_ONLY_HOUR = 9;
 // A week that couldn't be finished is tried again, but not at every read.
 const TRY_AGAIN_MS = 10 * 60 * 1000;
 const HAS_MOST = 3;
+// Where a request can be taken back.
+const TAKEN_CARE_OF = 'pantopus://settings/rules';
 
 class WeekError extends Error {
   constructor(status, code, message) {
@@ -240,12 +242,25 @@ function daysView(read, kept) {
 
 // ─── The page ──────────────────────────────────────────────────────────────
 
+/** Whom this person has asked for something in these days and who hasn't answered yet: the job is still theirs. */
+async function askedFor(read, dates) {
+  const mine = await homeAsks.mine(read.user.id, new Date(read.now.toMillis()));
+  return mine.filter((ask) => ask.state === 'asked' && ask.home_id === read.home.id && dates.includes(ask.date)).map((ask) => {
+    const [evening, by] = [ask.due_at, ask.answer_by].map((at) => DateTime.fromISO(at, { zone: 'utc' }).setZone(read.zone));
+    const day = dayWords(evening, read.now);
+    return {
+      id: ask.id, title: `${ask.name} has been asked`, link: TAKEN_CARE_OF,
+      line: `The bins are still yours ${{ today: 'tonight', tomorrow: 'tomorrow' }[day] || `on ${day}`}, unless ${ask.name} says yes by ${dayAndTime(by, read.now)}.`,
+    };
+  });
+}
+
 /** The whole answer of GET /api/ai/week, and of every action. */
 async function view(read, kept, { problem = null } = {}) {
   const { week, now } = read;
   const base = {
     state: 'ready', id: kept?.id || null, title: 'Your week', line: spanWords(week.monday), as_of: iso(now.toMillis()), time_zone: read.zone,
-    closes_at: week.open ? iso(week.closes.toMillis()) : null, days: [], house: null, questions_line: null, questions: [], problem: null, end: null,
+    closes_at: week.open ? iso(week.closes.toMillis()) : null, days: [], house: null, questions_line: null, questions: [], asked: [], problem: null, end: null,
   };
   if (read.paused) return { ...base, state: 'paused', id: null, end: words('Everything is paused', 'Resume on Taken care of, and your week comes back.') };
   if (!week.open) {
@@ -254,22 +269,25 @@ async function view(read, kept, { problem = null } = {}) {
       : { ...base, state: 'early', id: null, line: null, end: words('Not ready yet', "It's ready on Sunday at 5:00 PM.") };
   }
   const rows = rowsNow(kept, read);
-  const { questions, partial } = await questionsFor({
-    user: read.user, homeId: kept ? read.home.id : null, now, dates: datesOf(week.monday).map((date) => date.toISODate()), plans: read.plans, settled: kept?.outcome.mine || [],
-  });
+  const dates = datesOf(week.monday).map((date) => date.toISODate());
+  const [{ questions, partial }, asked] = await Promise.all([
+    questionsFor({ user: read.user, homeId: kept ? read.home.id : null, now, dates, plans: read.plans, settled: kept?.outcome.mine || [] }),
+    read.home ? askedFor(read, dates).catch((err) => { logger.warn('week.asked_unread', { userId: read.user.id, error: err.message }); return null; }) : [],
+  ]);
   const house = kept ? await houseView(kept, rows, read, problem) : null;
   const waiting = rows.some((row) => row.state === 'open') || questions.length > 0;
   // It had something in it, and that is settled.
   const something = rows.length > 0 || Boolean(kept?.outcome.asked);
   await noteShown(kept, rows, questions.length > 0);
   const state = waiting ? 'ready' : something ? 'set' : 'thin';
-  const unsure = (read.home && !read.forecast) || kept?.outcome.unfinished || partial ? TRY_LATER : null;
+  const unsure = (read.home && !read.forecast) || kept?.outcome.unfinished || partial || !asked ? TRY_LATER : null;
   return {
     ...base,
     state,
     days: daysView(read, kept),
     house,
     questions,
+    asked: asked || [],
     questions_line: questions.length > 1 ? 'These send a message, so we ask you one at a time.' : questions.length ? 'This sends a message, so we ask you first.' : null,
     problem: state === 'thin' ? null : unsure,
     end: state === 'set' ? words('Your week is set', "That's all for this week.")

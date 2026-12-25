@@ -292,9 +292,9 @@ Show `line` above everything else, and `note` right below its button. The button
 | Kind | Label | |
 |---|---|---|
 | `table_ask_again`, filled, with `request_id` and `at` | "Ask for noon instead" | Not there when the café can't be asked for that time |
-| `table_take`, plain | "Take it for 10:00 AM", with the day when the plan is on another | While `held` or `other_time` |
+| `table_take`, plain, with `change` | "Take it for 10:00 AM", with the day when the plan is on another | While `held` or `other_time`. Send `{ "change" }` with it when the action has one: they take it although the plan has changed, so nobody asks about that change again (6.8). Without it the table is taken all the same, and Needs you asks once more |
 | `table_let_go` or `table_withdraw` | as before | |
-| `table_keep`, plain, with `request_id` and `change` | "Keep it" | While `held`, `other_time` or `taken`, until they have said so (6.8) |
+| `table_keep`, plain, with `request_id` and `change` | "Keep it" | While `taken`, until they have said so (6.8) |
 
 **`POST /api/table-requests/{id}/ask-again`** with `{ "at", "client_request_id" }`, `at` as the button has it. One tap does both, in one step: the same café is asked for the same group at the new time, and the old table goes back. **When the new request can't be made, the old table stays.** The answer is `{ "request" }`, the new one with a new `id`: open that. Pressing twice asks once, and the same `client_request_id` brings the new request again at any time, also when the old one has ended by then: after a lost answer, send it once more. **Every new tap on another request needs a new number:** one that belongs to another request is refused with `400 INVALID_REQUEST`, and the table stays. The café gets one notice, not two, and reads in the new request's `note` "Instead of the table at 10:00 AM, which is free again."
 
@@ -304,7 +304,7 @@ Show `line` above everything else, and `note` right below its button. The button
 - From an old page of a table that was exchanged already, the answer is the request that took its place, not a second one.
 - If it stops halfway, both are there for a moment. The next tap finishes it, and so does the server, within five minutes or so.
 
-**The person's answers:** `POST /api/table-requests/{id}/take`, `/let-go` and `/withdraw` ("Take it back"), without a body. `GET /api/table-requests/{id}` reads one. Each answers with the request as it stands (section 12).
+**The person's answers:** `POST /api/table-requests/{id}/take`, `/let-go` and `/withdraw` ("Take it back"), without a body (`/take` may have `change`, 6.8). `GET /api/table-requests/{id}` reads one. Each answers with the request as it stands (section 12).
 
 ### 6.4 The café's side
 
@@ -381,7 +381,7 @@ The question after a change is asked once, in the answer to that change. When th
 - **`table_keep`** is `POST /api/table-requests/{request_id}/keep` with `{ "change" }`, exactly as the action has it. The answer is `{ "request" }`, as for every other tap. **It ends the item for good for this change of the plan.** A later change asks again. Twice is once.
 - **`409 REQUEST_MOVED_ON`** when the plan has changed once more since the item was read, with the request as it stands: nobody keeps a table for a change they haven't seen. Read the list again. `400 INVALID_REQUEST` without `change`.
 - It goes by itself when the table fits again, when it is let go, when its time has come, or when a hold ends.
-- **A plan that met somewhere else from the start,** or a table without a plan, is no such case: only what has changed since it was asked for.
+- **Only what has changed since the table was asked for counts.** A plan that met somewhere else from the start is no such case, until its time changes. A table without a plan never is.
 - **An app from before** shows the item with the buttons it knows, and its link opens the table's page, which says it all.
 - **Taken care of:** the row's line says it too: "Set for Saturday at 10:00 AM. Saturday walk is at noon now." After "Keep it" it is "Set for Saturday at 10:00 AM" again.
 

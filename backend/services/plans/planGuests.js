@@ -348,7 +348,6 @@ async function stillComingFor(plan, row, hostFirst) {
     require('../tables').heldLine(plan).catch((err) => { logger.warn('tables.line_unread', { planId: plan.post_id, error: err.message }); return null; }),
   ]);
   const { adults, kids } = headcountOf(plan, requests, rows.get(plan.post_id) || []);
-  const noun = planNotify.noun(plan);
   const { day } = planTell.dayOf(plan);
   const at = planTell.dateOf(plan).toFormat('h:mm a');
   const online = rules.isOnline(plan);
@@ -358,7 +357,7 @@ async function stillComingFor(plan, row, hostFirst) {
       place: online ? null : { name: place.name, address: place.address },
       // The host too.
       group_line: `${adults + kids + 1} of you`, table_line: table,
-      yes: "I'll be there", no: "Can't make it", after_no: `${hostFirst} will know. You can change your answer until the ${noun} starts.`,
+      yes: "I'll be there", no: "Can't make it", after_no: `${hostFirst} will know. You can change your answer until it starts.`,
     },
   };
 }

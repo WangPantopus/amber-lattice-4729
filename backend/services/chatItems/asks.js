@@ -202,7 +202,8 @@ const ASKS = [
 
 /**
  * One job at home, once ("Can you put the bins out on Wednesday?"), sent by Pantopus after the asker's tap on Your week
- * (docs/product/autopilot-v2/12-your-week-contract.md, section 7; services/homeAsks.js). The words are fixed and carry no reason.
+ * (docs/product/autopilot-v2/12-your-week-contract.md, section 7; services/homeAsks.js). The words are fixed and carry no reason; an answer
+ * says what its button says, and nothing more.
  * The yes makes the task of the person who gave it, under this message's id, so a second tap finds the same one. Any other end
  * takes that task away, also one left by a yes that couldn't be recorded.
  */
@@ -212,7 +213,10 @@ ASKS.push({
   title: ({ what }) => what,
   detail: ({ terms }) => terms,
   actions: () => [{ id: 'accept', label: "I'll do it", style: 'primary' }, { ...DECLINE, label: 'Not this time' }],
-  later: async ({ ask, messageId }) => (await homeAsks().mayHandBack({ ask, messageId }) ? [{ id: 'hand_back', label: "I can't after all", style: 'plain' }] : []),
+  // It sends a message and gives the job back: asked once first.
+  later: async ({ ask, messageId, other }) => (await homeAsks().mayHandBack({ ask, messageId }) ? [{
+    id: 'hand_back', label: "I can't after all", style: 'plain', confirm: { title: `Tell ${other} you can't after all?`, body: null, yes: `Tell ${other}`, no: 'Not now' },
+  }] : []),
   outcome: (who, state, { mine, other }) => {
     if (state === 'accepted') return who === 'You' ? "You'll do it" : `${who} will do it`;
     if (state === 'closed') return mine ? "No answer, so it's yours" : `This request has closed. It's back with ${other}.`;
@@ -220,7 +224,7 @@ ASKS.push({
   },
   answers: {
     accept: ({ ask, answerer, asker, messageId }) => homeAsks().accept({ ask, answerer, asker, messageId }),
-    decline: declined("Sorry, I can't this time."),
+    decline: declined('Not this time.'),
     hand_back: ({ ask, messageId }) => homeAsks().handBack({ ask, messageId }),
   },
   ended: ({ ask, messageId }) => homeAsks().dropTask(ask.home_id, messageId),

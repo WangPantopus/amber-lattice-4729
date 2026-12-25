@@ -121,7 +121,7 @@ async function handBack({ ask, messageId }) {
   const task = await taskOf(ask.home_id, messageId);
   if (task?.status === 'done') throw refuse(409, 'ALREADY_DONE', 'This one is already done.');
   if (task?.assigned_to && task.assigned_to !== task.created_by) throw refuse(409, 'PASSED_ON', 'You gave this one to somebody else.');
-  return { state: 'returned', reply: { text: "Sorry, I can't after all.", alone: true } };
+  return { state: 'returned', reply: { text: "I can't after all.", alone: true } };
 }
 
 // ─── Who may be asked, and when ────────────────────────────────────────────

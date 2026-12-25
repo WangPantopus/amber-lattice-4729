@@ -162,7 +162,7 @@ Someone who never adds anything sees it on ten Sundays at most, then it rests (5
 | `questions` | Question[] | Up to three, in the order to ask them. Show one at a time. |
 | `questions_line` | string or `null` | "These send a message, so we ask you one at a time.", or "This sends a message, so we ask you first." |
 | `problem` | `{ title, line }` or `null` | "We couldn't check everything" · "Try again in a while." Something is missing from a page that is otherwise right. |
-| `asked` | `{ id, title, line, link }[]` | Who was asked in this week and hasn't answered yet: "Sam has been asked" · "The bins on Wednesday are still yours unless Sam says yes by Tuesday at 6:00 PM." `link` opens Taken care of, where it can be taken back. Empty when nobody waits. Show it in every state that has a week, also beside `end`, in place of the app's own sentence. |
+| `asked` | `{ id, title, line, link }[]` | Who was asked in this week and hasn't answered yet: "Sam has been asked" · "The bins are still yours on Wednesday, unless Sam says yes by Tuesday at 6:00 PM." `link` opens Taken care of, where it can be taken back. Empty when nobody waits. Show it in every state that has a week, also beside `end`, in place of the app's own sentence. |
 | `end` | `{ title, line }` or `null` | With `state` `thin`, `early`, `over`, `paused` or `set`: the page's words. |
 
 | `state` | Words |
