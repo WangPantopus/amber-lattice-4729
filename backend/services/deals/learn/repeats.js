@@ -182,12 +182,11 @@ async function childrenOf(repeatId) {
 async function usedIn(row, from, to) {
   const { config } = row;
   if (config.role === 'buyer') {
-    const found = await require('../items/find').offersOf({ user_id: row.user_id, created_at: iso(from) }, config);
-    const took = found.filter((offer) => TOOK.includes(offer.status) && Date.parse(offer.updated_at) < to);
-    const { data, error } = took.length ? await supabaseAdmin.from('ListingOffer').select('id').in('id', took.map((offer) => offer.id)).in('reversal', ['refunded', 'cancelled']) : { data: [] };
-    if (error) throw new Error(`Reversed purchases read failed: ${error.message}`);
-    const back = new Set((data || []).map((offer) => offer.id));
-    const stands = took.filter((offer) => !back.has(offer.id));
+    const { isIt, FIELDS } = require('../items/find');
+    // By the moment of the seller's yes: a purchase belongs to the period it was agreed in, whenever its row changes later.
+    const { data, error } = await supabaseAdmin.from('ListingOffer').select(`id, amount, status, reversal, responded_at, completed_at, updated_at, listing:listing_id!inner(${FIELDS})`).eq('buyer_id', row.user_id).in('status', TOOK).gte('updated_at', iso(from)).order('updated_at', { ascending: false }).limit(500);
+    if (error) throw new Error(`Purchases of a repeating deal read failed: ${error.message}`);
+    const stands = (data || []).filter((offer) => { const at = Date.parse(offer.responded_at || offer.completed_at || offer.updated_at); return at >= from && at < to && !['refunded', 'cancelled'].includes(offer.reversal) && isIt(offer.listing, config); });
     return { count: stands.length, cents: stands.reduce((sum, offer) => sum + Math.round(Number(offer.amount) * 100), 0) };
   }
   const helper = config.role === 'helper';
