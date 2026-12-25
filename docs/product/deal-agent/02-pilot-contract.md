@@ -24,7 +24,7 @@ Anything that changes after December 25, 2026 is listed here with its date and r
   - **`review_line`, `review_by` and `expires_line`** never lie after the job: a bid lapses after 48 hours, but the task's own time or closing comes first when it is sooner. Once the task's time is over, the first two are `null`. "Check your bid" in Needs you ends then too.
   - **A drafted change** is never dearer than a waiting bid that includes everything. Then `amount_note` ends with "Jamie does all of it for $90.", for the poster only.
   - **The hourly line without travel** reads "Estimated $72 per hour before travel".
-  - **A bid on a task that changed:** every row has `mark: "unknown"` and "Haul away all bags: not confirmed yet", and `scope_line` is "10–11 AM · The task changed. Has to confirm what’s included."
+  - **A bid on a task that changed:** every row has `mark: "unknown"` and "Haul away all bags: not confirmed yet", and `scope_line` is "10–11 AM · What’s included isn’t confirmed yet." Why is in `review.why`, with the helper's name (the card shows both, so the line doesn't say it again).
   - **Taken care of** counts a search's jobs from the moment it is turned on, and says the same number as its page.
   - **Words:** "Disposal fees: not included"; "Your price" instead of "Task price" when a helper suggests another amount on a set price; "You’ve asked Alex for $80 with haul-away and disposal."; and a comparison's `sentence` is its goal: "Saturday between 9 AM and noon, including a rake and bags, haul-away and disposal."
   - **In the apps,** the row at the end of Taken care of is "View earlier activity" while `deals` is on (08.3), and "Use my estimates" is a choice that can be turned off (page 27).

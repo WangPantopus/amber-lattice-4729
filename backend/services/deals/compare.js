@@ -152,7 +152,7 @@ function bidView(gig, bid, { zone, now, hired, canCounter, paying = null, talk =
     // Said of the task as it was: not a yes to the one there is now.
     ...(outdated ? {
       scope_short: [start ? words.hour(start) : null, 'Has to confirm the change'].filter(Boolean).join(' · '),
-      scope_line: [start ? words.range(start, words.at(bid.ends_at, zone)) : null, 'The task changed. Has to confirm what’s included.'].filter(Boolean).join(' · '),
+      scope_line: [start ? words.range(start, words.at(bid.ends_at, zone)) : null, 'What’s included isn’t confirmed yet.'].filter(Boolean).join(' · '),
       rows: scope.asked(gig).map((item) => ({ key: item.key, mark: 'unknown', text: `${rowName(item)}: not confirmed yet` })),
     } : {}),
     scope_state: outdated ? 'unknown' : scope.scopeState(gig, bid),
@@ -186,6 +186,20 @@ const ORDERS = {
   soonest: (a, b) => less(endOf(a), endOf(b)) || totalOf(a) - totalOf(b) || cameFirst(a, b),
 };
 
+/** The same order, with the preferred part of the day where the priority leaves a tie. */
+function orderFor(gig, priority, prefer) {
+  const order = ORDERS[priority] || ORDERS.best_value;
+  if (!prefer) return order;
+  const { partOf } = require('./learn/use');
+  const zone = places.gigZone(gig);
+  const byPart = (a, b) => Number(partOf(b.starts_at, zone) === prefer) - Number(partOf(a.starts_at, zone) === prefer);
+  const byEnd = (a, b) => less(endOf(a), endOf(b));
+  const byTotal = (a, b) => totalOf(a) - totalOf(b);
+  if (priority === 'soonest') return (a, b) => byEnd(a, b) || byTotal(a, b) || byPart(a, b) || order(a, b);
+  if (priority === 'lowest_cost') return (a, b) => byTotal(a, b) || byEnd(a, b) || byPart(a, b) || order(a, b);
+  return (a, b) => byTotal(a, b) || less(!a.starts_at, !b.starts_at) || byPart(a, b) || order(a, b);
+}
+
 /** What this poster can't do without: everything the task asks for now, or the ones they kept. */
 const mustKeys = (gig, terms) => {
   const all = scope.asked(gig).map((item) => item.key);
@@ -201,20 +215,21 @@ function inWindow(gig, bid) {
 
 /**
  * The bid that fits best, or null: { bid, others, reason }. Pure: the bids, the task and the poster's own terms are all it uses.
- * `out` are bidders who can't take it any more. `terms`: { limit_cents, must, priority }.
+ * `out` are bidders who can't take it any more. `terms`: { limit_cents, must, priority }. `prefer`: the part of the day they like, which only decides
+ * between two that are otherwise equal (services/deals/learn). Whoever writes to a helper leaves it out.
  */
-function pick(gig, bids, terms, { now = Date.now(), out = new Set() } = {}) {
+function pick(gig, bids, terms, { now = Date.now(), out = new Set(), prefer = null } = {}) {
   const must = mustKeys(gig, terms);
   const live = bids.filter((bid) => bid.status === 'pending' && !out.has(bid.user_id) && !(Date.parse(bid.expires_at) <= now) && !scope.isOutdated(gig, bid) && inWindow(gig, bid));
   const complete = live.filter((bid) => ['complete', 'none'].includes(scope.scopeState(gig, bid, must)));
   const fits = complete.filter((bid) => !terms.limit_cents || totalOf(bid) <= terms.limit_cents);
   if (!fits.length) return { bid: null, live, complete };
   const order = ORDERS[terms.priority] || ORDERS.best_value;
-  const [best, ...others] = [...fits].sort(order);
-  return { bid: best, others, live, complete };
+  const [best, ...others] = [...fits].sort(orderFor(gig, terms.priority, prefer));
+  return { bid: best, others, live, complete, prefer: prefer && [...fits].sort(order)[0] !== best ? prefer : null };
 }
 
-function recommendationWords(gig, { bid, others, live }, terms) {
+function recommendationWords(gig, { bid, others, live, prefer }, terms) {
   const name = firstName(bid);
   const must = mustKeys(gig, terms);
   const word = scope.offerWord(gig);
@@ -225,6 +240,7 @@ function recommendationWords(gig, { bid, others, live }, terms) {
     const same = `the ${words.numberWord(others.length + 1).toLowerCase()} ${word}s that fit`;
     if (terms.priority === 'soonest' && endOf(bid) < Math.min(...others.map(endOf))) parts.push(`It’s done first of ${same}.`);
     else if (totalOf(bid) < Math.min(...others.map(totalOf))) parts.push(`It’s the lowest total of ${same}.`);
+    else if (prefer) parts.push(`Another ${word} costs the same. You prefer the ${prefer}, so I’d take this one.`);
   }
   parts.push(`You pay ${words.dollars(totalOf(bid))} including ${words.dollars(POSTER_FEE_CENTS)} in poster fees.`);
   // A cheaper bid that isn't the pick says why, so the list explains itself.
@@ -289,7 +305,7 @@ function justExpired(bids, live, now) {
  * GET /api/gigs/:id/compare. The caller has checked that this person may manage the task.
  * @param {{ limit_cents?: number, must?: string[], priority?: string, until?: string }|null} terms  The poster's instruction, or null
  */
-async function page(gig, { terms = null, deal = null, discussing = false, now: at = new Date() } = {}) {
+async function page(gig, { terms = null, deal = null, discussing = false, prefer = null, now: at = new Date() } = {}) {
   if (gigPriceRules.priceStyle(gig) === 'need_now') throw new DealError(409, 'NOT_COMPARABLE', 'The first person who accepts gets this one, so there is nothing to compare.');
   const zone = places.gigZone(gig);
   const now = words.at(at, zone);
@@ -301,7 +317,7 @@ async function page(gig, { terms = null, deal = null, discussing = false, now: a
   const canCounter = gigPriceRules.priceStyle(gig) !== 'set_price' && gig.status === 'open';
   // Once they have begun to book someone, or hired, the choice is made.
   const open = gig.status === 'open';
-  const found = open && terms && !paying ? pick(gig, bids, terms, { now: at.getTime(), out }) : null;
+  const found = open && terms && !paying ? pick(gig, bids, terms, { now: at.getTime(), out, prefer }) : null;
   const talks = require('./talk/talks');
   const [talking, reach] = await Promise.all([talks.forCompare(gig, bids, at, { on: discussing }), discussing ? talks.reachable(gig, [...new Set(bids.map((bid) => bid.user_id))]) : new Set()]);
   const { from } = words.taskTimes(gig, zone);
