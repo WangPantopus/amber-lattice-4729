@@ -55,7 +55,10 @@ struct PantopusApp: App {
                         await authManager.restoreSession()
                         #endif
                         PilotEvents.shared.authChanged()
-                        if scenePhase == .active { PilotEvents.shared.enterForeground() }
+                        if scenePhase == .active {
+                            PilotEvents.shared.enterForeground()
+                            takeNightReadingIfDue()
+                        }
                         #if DEBUG
                         if UITestArrivalFixture.enabled,
                            let link = ProcessInfo.processInfo.environment["UI_TESTS_ENTRY_LINK"] {
@@ -128,6 +131,7 @@ struct PantopusApp: App {
                         nil
                     }
                     SocketClient.shared.completeForegroundResume(generation: resumeGeneration, token: token)
+                    takeNightReadingIfDue()
                 }
             case .inactive:
                 // Transient interruption — Control Centre, the
@@ -152,6 +156,13 @@ struct PantopusApp: App {
         // An iPad keyboard's ⌘1–⌘9 tabs, ⌘F search and ⌘N new post, in the menu bar and the list held ⌘ shows; each
         // does what the window in use offers (`AppKeyboardShortcuts`). No change on a phone without a keyboard.
         .commands { AppCommands() }
+    }
+
+    /// "We'll check once more on another night, when you open Pantopus at home" (VERIFY2): nothing happens unless a
+    /// reading is waiting, it is night at the home and location is already allowed.
+    private func takeNightReadingIfDue() {
+        guard case let .signedIn(user) = authManager.state else { return }
+        Task { await LocationRecheck.runAtNight(userId: user.id) }
     }
 
     /// Pick the AuthManager for this launch. Under `UI_TESTS_SIGNED_IN=1`

@@ -13,12 +13,15 @@ import SwiftUI
 /// The fast check that passed, as B3 says it.
 enum FastCheckKind: String {
     case phone, location, bill
+    /// VERIFY2: Stripe's ID check.
+    case id
 
     @MainActor var matchSentence: (lead: String, tail: String) {
         switch self {
         case .phone: ("Your phone number matches ", ".")
         case .location: ("Your \(DeviceWords.plainName) was at ", ".")
         case .bill: ("Your bill matches ", ".")
+        case .id: ("Your ID shows ", ".")
         }
     }
 }
@@ -30,6 +33,8 @@ struct FastCheckVerifiedView: View {
     let address: String
     /// "What others near you pay in rent" is for renters only.
     let isRenter: Bool
+    /// VERIFY2: a location mark is checked once more, at night.
+    var waitsForNight = false
     let onMailCode: (() -> Void)?
     let onGoToPlace: () -> Void
 
@@ -57,8 +62,17 @@ struct FastCheckVerifiedView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .placeColumn(.leading, order: 0)
-                    openNow.placeSection(.trailing, order: 1, gapAbove: Spacing.s5)
-                    needsMail.placeSection(.trailing, order: 2, gapAbove: Spacing.s5)
+                    if waitsForNight {
+                        FastCheckNote(
+                            icon: .moon,
+                            text: HomeVerifyWords.nightReading + " " + HomeVerifyWords.nightReadingLapse,
+                            ink: Theme.Color.primaryInkStrong
+                        )
+                        .accessibilityIdentifier("fastCheck.nightNote")
+                        .placeSection(.leading, order: 1, gapAbove: Spacing.s5)
+                    }
+                    openNow.placeSection(.trailing, order: 2, gapAbove: Spacing.s5)
+                    needsMail.placeSection(.trailing, order: 3, gapAbove: Spacing.s5)
                 }
                 .placeWideSections()
                 .padding(.top, Spacing.s10)
@@ -217,20 +231,72 @@ struct PhoneCheckNoMatchView: View {
     }
 }
 
+/// VERIFY2, any check: it didn't match, nothing changed, and the ways left.
+struct HomeCheckNoMatchView: View {
+    let rows: [PlaceVerifySheet.FastRow]
+    let onStart: (PlaceVerifyMethod) -> Void
+    let onNotNow: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                // What happened on the left and the ways left beside it where two columns fit; one column elsewhere.
+                WideColumns {
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        Text(HomeVerifyWords.noMatchTitle)
+                            .scaledFont(28, weight: .bold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                        Text(HomeVerifyWords.noMatchText)
+                            .scaledFont(16)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .placeColumn(.leading, order: 0)
+                    if !rows.isEmpty {
+                        FastCheckRowList(rows: rows, onStart: onStart)
+                            .placeSection(.trailing, order: 1, gapAbove: Spacing.s5)
+                    }
+                }
+                .placeWideSections()
+                .padding(.top, Spacing.s3)
+                .padding(.bottom, Spacing.s5)
+            }
+            FastCheckDock {
+                Button(action: onNotNow) {
+                    Text("Not now")
+                        .scaledFont(16, weight: .semibold)
+                        .foregroundStyle(Theme.Color.primaryInk)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                        .pointerRowHover(cornerRadius: Radii.md)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("fastCheck.notNow")
+            }
+        }
+        .background(Theme.Color.appBg)
+        .accessibilityIdentifier("fastCheck.noMatch")
+    }
+}
+
 // MARK: - Shared pieces
 
 /// A fast-check screen's tinted note: what is sent, what happens next.
 struct FastCheckNote: View {
     let icon: PantopusIcon
     let text: String
+    /// The newer screens pass `primaryInkStrong`: the same blue in light, readable on the note in dark.
+    var ink = Theme.Color.primary700
 
     var body: some View {
         HStack(alignment: .top, spacing: Spacing.s3) {
-            Icon(icon, size: 16, color: Theme.Color.primary700)
+            Icon(icon, size: 16, color: ink)
                 .accessibilityHidden(true)
             Text(text)
                 .scaledFont(14)
-                .foregroundStyle(Theme.Color.primary700)
+                .foregroundStyle(ink)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(Spacing.s3)
@@ -263,35 +329,28 @@ extension View {
 /// "Try another way": the other ways the server offers, with the drawing's short words.
 struct FastCheckRowList: View {
     let rows: [PlaceVerifySheet.FastRow]
+    var identifier = "fastCheck.other"
+    /// Where a document (or an ownership claim) with a person stands; nil leaves such a row as words only.
+    var onOpenDocumentStatus: (() -> Void)?
     let onStart: (PlaceVerifyMethod) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                if case let .start(method) = row.kind {
-                    Button { onStart(method) } label: {
-                        HStack(spacing: Spacing.s3) {
-                            PlaceIconTile(icon: row.icon, tone: row.tone, size: 34)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(row.label)
-                                    .scaledFont(15, weight: .semibold)
-                                    .foregroundStyle(Theme.Color.appText)
-                                Text(row.sub)
-                                    .scaledFont(13)
-                                    .foregroundStyle(Theme.Color.appTextMuted)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer(minLength: 0)
-                            PlaceChevron()
-                        }
-                        .padding(14)
-                        .contentShape(Rectangle())
-                        .pointerRowHover()
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityIdentifier("fastCheck.other.\(method.rawValue)")
+                switch row.kind {
+                case let .start(method):
+                    Button { onStart(method) } label: { content(row, opens: true) }
+                        .buttonStyle(.plain)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityIdentifier("\(identifier).\(method.rawValue)")
+                case .documentInReview:
+                    Button { onOpenDocumentStatus?() } label: { content(row, opens: onOpenDocumentStatus != nil) }
+                        .buttonStyle(.plain)
+                        .disabled(onOpenDocumentStatus == nil)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityHint(onOpenDocumentStatus == nil ? "" : "Opens its status")
+                        .accessibilityIdentifier("\(identifier).status")
                 }
                 if index < rows.count - 1 {
                     Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, 60)
@@ -299,6 +358,26 @@ struct FastCheckRowList: View {
             }
         }
         .placeCard()
+    }
+
+    private func content(_ row: PlaceVerifySheet.FastRow, opens: Bool) -> some View {
+        HStack(spacing: Spacing.s3) {
+            PlaceIconTile(icon: row.icon, tone: row.tone, size: 34)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(row.label)
+                    .scaledFont(15, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                Text(row.sub)
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            if opens { PlaceChevron() }
+        }
+        .padding(14)
+        .contentShape(Rectangle())
+        .pointerRowHover()
     }
 }
 
@@ -345,6 +424,9 @@ extension PlaceVerifySheet {
     /// B4's "Try another way" rows: the other ways the server offers now, with the drawing's short words.
     static func otherWays(_ options: HomeVerifyOptions?, excluding: PlaceVerifyMethod) -> [FastRow] {
         guard let options else { return [] }
+        if options.isV2 {
+            return confirmRows(options).filter { $0.kind != .start(excluding) && $0.kind != .documentInReview }
+        }
         var rows: [FastRow] = []
         if excluding != .location, options.offers(.location) {
             rows.append(FastRow(kind: .start(.location), icon: .mapPin, label: "I'm at home now", sub: "One tap.", tone: .sky))
