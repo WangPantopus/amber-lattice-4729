@@ -2,7 +2,6 @@ package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.place.IssueResidencyLetterRequest
 import app.pantopus.android.data.api.models.place.ResidencyLetterResponse
-import app.pantopus.android.data.api.models.place.ResidencyLetterVerification
 import app.pantopus.android.data.api.models.place.ResidencyLettersResponse
 import okhttp3.ResponseBody
 import retrofit2.http.Body
@@ -57,13 +56,4 @@ interface ResidencyLettersApi {
         @Path("id") homeId: String,
         @Path("letterId") letterId: String,
     ): ResidencyLetterResponse
-
-    /**
-     * Anonymous third-party check; unknown codes come back as a
-     * uniform `{ valid: false }`. Route `backend/routes/public.js:479`.
-     */
-    @GET("api/public/residency-letters/{code}")
-    suspend fun publicVerify(
-        @Path("code") code: String,
-    ): ResidencyLetterVerification
 }

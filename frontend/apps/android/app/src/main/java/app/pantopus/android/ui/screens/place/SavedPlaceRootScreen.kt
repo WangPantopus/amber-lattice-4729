@@ -18,9 +18,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,7 +36,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.api.models.place.PlacePreviewStatus
@@ -42,7 +43,10 @@ import app.pantopus.android.data.api.models.saved_places.SavedPlaceDto
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.RefreshFailedLine
 import app.pantopus.android.ui.components.RefreshOnStoreChange
+import app.pantopus.android.ui.components.rememberPullAction
+import app.pantopus.android.ui.screens.homes.HomeCopyLifecycle
 import app.pantopus.android.ui.screens.place.components.placeCard
+import app.pantopus.android.ui.screens.place.components.placeColumn
 import app.pantopus.android.ui.screens.place.launch.PlacePreviewFindings
 import app.pantopus.android.ui.screens.place.launch.PreviewJumps
 import app.pantopus.android.ui.screens.place.launch.rememberPreviewJumps
@@ -81,10 +85,7 @@ fun SavedPlaceRootScreen(
     onAsk: ((AIScreenContext) -> Unit)? = null,
     viewModel: SavedPlaceRootViewModel = hiltViewModel(key = "saved-place-${place.id}"),
 ) {
-    LifecycleResumeEffect(place.id) {
-        viewModel.load(place.id)
-        onPauseOrDispose { }
-    }
+    key(place.id) { HomeCopyLifecycle({ viewModel.load(place.id) }, {}) }
     RefreshOnStoreChange({ viewModel.load(place.id) })
     val state by viewModel.state.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
@@ -96,13 +97,16 @@ fun SavedPlaceRootScreen(
 
     var pulled by remember { mutableStateOf(false) }
     LaunchedEffect(refreshing) { if (!refreshing) pulled = false }
+    val pull = rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = pulled && refreshing,
-        onRefresh = {
-            pulled = true
-            viewModel.refresh()
-        },
+        onRefresh =
+            rememberPullAction(pull, pulled && refreshing) {
+                pulled = true
+                viewModel.refresh()
+            },
         modifier = modifier.fillMaxSize().background(PantopusColors.appBg).testTag(SAVED_PLACE_ROOT_TAG),
+        state = pull,
     ) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize().then(jumps.viewport())) {
             item {
@@ -115,12 +119,12 @@ fun SavedPlaceRootScreen(
                 )
             }
             // Under the header with the cards' side margin, as on Your Place.
-            item { refreshNotice?.let { RefreshFailedLine(it, Modifier.padding(horizontal = 16.dp)) } }
+            item { refreshNotice?.let { RefreshFailedLine(it, Modifier.placeColumn().padding(horizontal = 16.dp)) } }
             item {
                 SavedPlaceNextStep(
                     onSetUpHome = onSetUpHome,
                     onLookUpAddress = onLookUpAddress,
-                    modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp),
+                    modifier = Modifier.placeColumn().padding(horizontal = 16.dp).padding(top = 12.dp),
                 )
             }
             item {
@@ -132,7 +136,7 @@ fun SavedPlaceRootScreen(
                     onOpenDetail = onOpenDetail,
                     jumps = jumps,
                     onAsk = onAsk?.let { ask -> { ask(AIScreenContext.savedPlace(place.id)) } },
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                    modifier = Modifier.placeColumn().padding(horizontal = 16.dp),
                 )
             }
             item { Spacer(modifier = Modifier.height(40.dp)) }
