@@ -80,7 +80,7 @@ function changeNotices(changes, rowsById) {
       const to = change.to === 'NOT LISTED' ? 'no longer listed' : String(change.to || '').toLowerCase();
       notices.push({
         row, fact: 'status', key: `status-${change.to}`,
-        title: `Your ${licence} is now ${to}`,
+        title: `Your ${licence} is ${change.to === 'NOT LISTED' ? '' : 'now '}${to}`,
         body: `${label} now lists ${number ? `licence ${number}` : 'the licence'} for {business} as ${to}${change.from ? ` (it was ${String(change.from).toLowerCase()})` : ''}.`,
       });
     } else if ((change.fact === 'bond' || change.fact === 'insurance') && change.to?.status !== change.from?.status
