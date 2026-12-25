@@ -765,7 +765,7 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
     public struct RefundAsks: Decodable, Sendable, Hashable {
         /// "1 refund asked for".
         public let line: String
-        /// The one that ends first.
+        /// Where only one waits; for several the line opens them all.
         public let orderId: String?
 
         private enum CodingKeys: String, CodingKey {

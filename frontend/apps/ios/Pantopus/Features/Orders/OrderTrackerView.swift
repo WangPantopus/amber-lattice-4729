@@ -348,7 +348,7 @@ private extension OrderTrackerView {
     var helpText: Binding<String> {
         @Bindable var help = model.help
         if case .team = help.step { return $help.letter }
-        return $help.own
+        return help.asksForDetail(on: model.order) ? $help.detail : $help.own
     }
 
     func standing(_ order: StorefrontOrderDTO) -> some View {
