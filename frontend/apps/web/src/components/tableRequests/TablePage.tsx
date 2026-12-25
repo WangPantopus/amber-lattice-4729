@@ -22,7 +22,7 @@ import { useSocketEvent } from '@/hooks/useSocket';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { TABLES_PATH } from '@/lib/takenCareOf';
 import { ELSEWHERE, remember } from './elsewhere';
-import { askAgain, isTableMove, LOOK_AGAIN_MS, MAYBE_SENT, mayMove, moveTable, statusOf, tableKey } from './moves';
+import { askAgain, isTableMove, LOOK_AGAIN_MS, MAYBE_SENT, mayMove, moveTable, statusOf, tableKey, type Moved } from './moves';
 
 const OVER: Look = { icon: Clock, tile: 'bg-app-surface-sunken text-app-text-secondary' };
 const LOOK: Record<string, Look> = {
@@ -62,17 +62,17 @@ export default function TablePage({ id }: { id: string }) {
   const request = read.data;
   useEnd(request?.ends_at, again);
   const gone = statusOf(read.error) === 404;
+  // The request that took this one's place is another page; the old one isn't gone back to.
+  const follow = (answer: Moved) => {
+    if (answer.request && answer.request.id !== id) router.replace(`${TABLES_PATH}/${answer.request.id}`);
+    return answer;
+  };
 
   return (
     <PageFrame title={request ? `Table at ${request.business.name}` : 'Your table'} note={request?.location && request.location.name !== request.business.name ? request.location.name : null} back="/app/today" testId="table.screen">
       <AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching && !!request} />
       {gone ? <p className="px-1 text-[15px] leading-6 text-app-text" data-testid="table.gone">This request isn’t here any more.</p>
-        : request ? <Stands request={request} onMove={(kind) => moveTable(client, kind, id)} onAskAgain={async (at) => {
-          const answer = await askAgain(client, id, at);
-          // The new request is another page; the old one isn't gone back to.
-          if (answer.request && answer.request.id !== id) router.replace(`${TABLES_PATH}/${answer.request.id}`);
-          return answer;
-        }} />
+        : request ? <Stands request={request} onMove={async (kind) => follow(await moveTable(client, kind, id))} onAskAgain={async (at) => follow(await askAgain(client, id, at))} />
           : read.isError ? <CouldNotLoad title="Couldn’t load your table" body="It may be your connection, or it may be us. Nothing has changed." trying={read.isFetching} onRetry={again} testId="table.error" />
             : <RowsWaiting rows={2} label="Loading your table" />}
     </PageFrame>
@@ -80,7 +80,7 @@ export default function TablePage({ id }: { id: string }) {
 }
 
 /** Where it stands. */
-export function Stands({ request, onMove, onAskAgain }: { request: tableRequests.TableRequest; onMove: (kind: string) => Promise<{ problem: string | null }>; onAskAgain?: (at: string) => Promise<{ problem: string | null }> }) {
+export function Stands({ request, onMove, onAskAgain }: { request: tableRequests.TableRequest; onMove: (kind: string) => Promise<Moved>; onAskAgain?: (at: string) => Promise<Moved> }) {
   const { isOnline } = useOnlineStatus();
   const [busy, setBusy] = useState<string | null>(null);
   // Past its end, a hold isn't shown as one, whatever this page last read.
@@ -88,6 +88,7 @@ export function Stands({ request, onMove, onAskAgain }: { request: tableRequests
   const over = useCallback(() => setEnded(true), []);
   useEnd(request.ends_at, over);
   useEffect(() => { setEnded(hasEnded(request)); }, [request]);
+  useEffect(() => { setBusy(null); }, [request.id]);
   const [problem, setProblem] = useState<string | null>(null);
   const [telling, setTelling] = useState<Tell | null>(null);
   const acted = useRef(false);
@@ -112,7 +113,8 @@ export function Stands({ request, onMove, onAskAgain }: { request: tableRequests
     mine.current = true;
     setBusy(kind);
     setProblem(null);
-    const { problem: words } = await onMove(kind);
+    const { problem: words, request: now } = await onMove(kind);
+    if (now && now.id !== request.id) return;
     setBusy(null);
     setProblem(words);
     if (words) mine.current = false;
@@ -123,7 +125,9 @@ export function Stands({ request, onMove, onAskAgain }: { request: tableRequests
     mine.current = true;
     setBusy('table_ask_again');
     setProblem(null);
-    const { problem: words } = await onAskAgain(at);
+    const { problem: words, request: now } = await onAskAgain(at);
+    // Busy until the new request is here: the second click of a double click finds nothing to press.
+    if (now && now.id !== request.id) return;
     setBusy(null);
     setProblem(words);
     if (words) mine.current = false;

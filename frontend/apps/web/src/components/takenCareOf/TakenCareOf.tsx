@@ -79,7 +79,8 @@ function useControls(onGone: () => void, forecasts = false) {
       const { request, problem } = await moveTable(client, kind, id);
       if (problem) toast.error(problem); else toast.success(request?.title ?? 'Saved');
       // The plan still says the old time: the table's own page offers to move it.
-      if (!problem && request?.actions.some((next) => next.kind === 'plan_change')) router.push(`${TABLES_PATH}/${id}`);
+      // And one that was exchanged meanwhile: the request that took its place.
+      if (!problem && request && (request.id !== id || request.actions.some((next) => next.kind === 'plan_change'))) router.push(`${TABLES_PATH}/${request.id}`);
       else if (!problem) onGone();
       await readAgain();
       setBusy(null);

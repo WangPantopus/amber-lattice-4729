@@ -253,7 +253,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
     const { request, problem: words } = await moveTable(client, action.kind, action.request_id as string);
     if (words) toast.error(words);
     if (request) {
-      if (!words && request.actions.some((next) => next.kind === 'plan_change')) router.push(`${TABLES_PATH}/${request.id}`);
+      if (!words && (request.id !== action.request_id || request.actions.some((next) => next.kind === 'plan_change'))) router.push(`${TABLES_PATH}/${request.id}`);
       else if (!words) toast.success(request.title);
       act();
       await refetch();

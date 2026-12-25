@@ -3,7 +3,7 @@
 // "Ask for a table" on a café's page (contract 15, section 6.2): when, and for how many; then exactly what the café will
 // see and until when it can answer. Nothing goes to the café before the last tap.
 
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, Eye, Minus, Plus } from 'lucide-react';
@@ -44,17 +44,20 @@ export default function AskForTable({ businessId, name, className = '' }: { busi
 }
 
 /** The button, and the sheet it opens. */
-export function AskAt({ businessId, name, places, className = '', start, trigger }: {
+export function AskAt({ businessId, name, places, className = '', start, trigger, onSheet }: {
   businessId: string; name: string; places: TablePlace[]; className?: string;
   /** Asked from a plan's own page: that plan, already filled in. */
   start?: WantedTable;
   /** What opens the sheet, in place of the button. */
   trigger?: (open: () => void) => ReactNode;
+  /** Whether its sheet is open. */
+  onSheet?: (open: boolean) => void;
 }) {
   const client = useQueryClient();
   const router = useRouter();
   const { isOnline } = useOnlineStatus();
   const [open, setOpen] = useState(false);
+  useEffect(() => { onSheet?.(open); }, [open, onSheet]);
   // Their own plans that could still get a table: offered first, so nothing has to be typed twice.
   const mine = useQuery({ queryKey: ['plans', 'mine', 'for-a-table'], queryFn: plans.mine, enabled: open && !!getAuthToken(), staleTime: 60_000, retry: 1 });
   const upcoming = (mine.data?.hosting ?? []).filter((plan) => {

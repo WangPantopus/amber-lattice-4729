@@ -40,6 +40,7 @@ export function movedOn<T>(error: unknown): T | null {
   return statusOf(error) === 409 && request ? request : null;
 }
 
+/** `request` with another id than was asked about: that one took its place, and nothing was done to it. */
 export interface Moved { request: tableRequests.TableRequest | null; problem: string | null }
 
 /** Letting a table go can't be taken back, so it asks once. `offered`: the café has only offered another time. */
@@ -50,7 +51,8 @@ export async function mayMove(kind: string, offered = false): Promise<boolean> {
 
 export async function moveTable(client: QueryClient, kind: string, id: string): Promise<Moved> {
   const read = (request: tableRequests.TableRequest | null) => {
-    if (request) client.setQueryData(tableKey(id), request);
+    // By its own id: a table that was exchanged meanwhile answers with the request that took its place.
+    if (request) client.setQueryData(tableKey(request.id), request);
     needsYouChanged(client);
     void client.invalidateQueries({ queryKey: ['plans'] });
   };
@@ -144,6 +146,8 @@ async function askAboutOne(client: QueryClient, question: plans.TableQuestion): 
   const keep = question.actions.find((action) => action.kind === 'keep');
   if (!(await askFirst({ title: question.title, description: question.line, confirmLabel: go.label, cancelLabel: keep?.label ?? 'Keep it', givesUp: true }))) return null;
   const { request, problem } = await moveTable(client, go.kind, go.request_id);
+  // Exchanged meanwhile, on another screen: nothing was let go.
+  if (!problem && request && request.id !== go.request_id) return `You had already asked for another time. ${request.title}.`;
   if (!problem && request) toast.success(request.title);
   return problem;
 }
