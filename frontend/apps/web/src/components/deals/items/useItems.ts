@@ -25,3 +25,13 @@ export function useFactList({ category, kind, text, enabled }: { category: strin
     placeholderData: (before, query) => (query?.queryKey[2] === category ? keepPreviousData(before) : undefined),
   });
 }
+
+/** A seller's offers on one item, by the item. */
+export const INBOX_KEY = ['items', 'inbox'] as const;
+
+/** Read when it opens, when the window comes back and after every step; and once more when the next offer runs out. */
+export function useInbox(listingId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...INBOX_KEY, listingId], queryFn: () => dealItems.getInbox(listingId), enabled: enabled && signedIn(), staleTime: 0, refetchOnWindowFocus: true, retry: again, refetchInterval: 60_000,
+  });
+}
