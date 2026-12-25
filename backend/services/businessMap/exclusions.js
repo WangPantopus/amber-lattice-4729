@@ -23,6 +23,8 @@ const { listingsAtHomes } = require('./homesAt');
 
 const TTL_MS = 60 * 1000;
 const RETRY_MS = 5 * 1000;
+// A copy this old, on a server nobody asked for a while, is waited for like the first.
+const MOST_OLD_MS = 10 * 60 * 1000;
 const HIDING_KINDS = ['closed', 'not_a_business', 'duplicate', 'remove_my_listing'];
 const PAGE = 1000;
 const OVERRIDE_SELECT = [
@@ -247,14 +249,14 @@ function reload() {
 }
 
 /**
- * The current exclusions & overrides. A minute-old copy is answered at once while the next one is read; only the first read,
- * a change somebody just made (invalidate) and a new catalog file are waited for.
+ * The current exclusions & overrides. A copy a few minutes old is answered at once while the next one is read; only the first
+ * read, a change somebody just made (invalidate), a new catalog file and a copy older than that are waited for.
  */
 async function current() {
   ensureSyncListener();
   const release = catalog.status().release;
   const usable = () => state && state.generation === generation && state.release === release;
-  if (usable()) {
+  if (usable() && Date.now() - state.at < MOST_OLD_MS) {
     if (Date.now() - state.at >= TTL_MS && Date.now() - failedAt >= RETRY_MS) reload().catch(() => {});
     return state;
   }
