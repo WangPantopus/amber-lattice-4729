@@ -584,15 +584,15 @@ async function dealItems(read) {
       const until = inZone(item.until, read.timeZone);
       const link = `pantopus://gigs/${item.gig_id}/bids`;
       return {
-        id: `deal_bids:${item.deal_id}`, type: 'deal_bids', step: STEP.waiting, closes: true, title: `${dealWords.numberWord(item.count)} ${item.count === 1 ? 'bid' : 'bids'}: ${item.title}`, subtitle: null,
-        line: `Review by ${dealWords.longWhen(until, read.now)}`, deadline: until, hideAfter: until, link, subject: { type: 'gig', id: item.gig_id }, actions: [open(item.count === 1 ? 'See the bid' : 'Compare bids', link)],
+        id: `deal_bids:${item.deal_id}`, type: 'deal_bids', step: STEP.waiting, closes: true, title: `${dealWords.numberWord(item.count)} ${dealWords.plural(item.count, item.word)}: ${item.title}`, subtitle: null,
+        line: `Review by ${dealWords.longWhen(until, read.now)}`, deadline: until, hideAfter: until, link, subject: { type: 'gig', id: item.gig_id }, actions: [open(item.count === 1 ? `See the ${item.word}` : `Compare ${item.word}s`, link)],
       };
     }),
     ...found.outdated.map((item) => {
       const until = inZone(item.until, read.timeZone);
       const link = `pantopus://gigs/${item.gig_id}`;
       return {
-        id: `bid_outdated:${item.bid_id}`, type: 'bid_outdated', step: STEP.waiting, closes: true, title: `Check your bid: ${item.title}`, subtitle: null, line: 'The task changed', deadline: until, hideAfter: until,
+        id: `bid_outdated:${item.bid_id}`, type: 'bid_outdated', step: STEP.waiting, closes: true, title: `Check your ${item.word}: ${item.title}`, subtitle: null, line: 'The task changed', deadline: until, hideAfter: until,
         link, subject: { type: 'gig', id: item.gig_id }, actions: [open('Check it', link)],
       };
     }),
