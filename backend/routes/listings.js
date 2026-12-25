@@ -1778,7 +1778,8 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     const userId = req.user.id;
     const { status } = req.body;
     // Marked sold while a buyer's card is held for it: whether the seller was paid another way (true: the card isn't
-    // charged) or sells it to that buyer (false: it is). Not said, the answer is 409 BUYER_CARD_HELD and nothing changes.
+    // charged) or sells it to that buyer (false: the buyer is asked to confirm, 409 BUYER_CONFIRMS). Not said, the answer is
+    // 409 BUYER_CARD_HELD and nothing changes.
     const paidAnotherWay = typeof req.body.paid_another_way === 'boolean' ? req.body.paid_another_way : undefined;
 
     if (!status || !LISTING_STATUSES.includes(status)) {

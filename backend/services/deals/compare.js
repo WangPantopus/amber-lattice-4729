@@ -152,7 +152,7 @@ function bidView(gig, bid, { zone, now, hired, canCounter, paying = null, talk =
     // Said of the task as it was: not a yes to the one there is now.
     ...(outdated ? {
       scope_short: [start ? words.hour(start) : null, 'Has to confirm the change'].filter(Boolean).join(' · '),
-      scope_line: [start ? words.range(start, words.at(bid.ends_at, zone)) : null, 'The task changed. Has to confirm what’s included.'].filter(Boolean).join(' · '),
+      scope_line: [start ? words.range(start, words.at(bid.ends_at, zone)) : null, 'What’s included isn’t confirmed yet.'].filter(Boolean).join(' · '),
       rows: scope.asked(gig).map((item) => ({ key: item.key, mark: 'unknown', text: `${rowName(item)}: not confirmed yet` })),
     } : {}),
     scope_state: outdated ? 'unknown' : scope.scopeState(gig, bid),

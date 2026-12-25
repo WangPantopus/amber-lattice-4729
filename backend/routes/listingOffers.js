@@ -36,6 +36,8 @@ const counterOfferSchema = Joi.object({
 const completeSchema = Joi.object({
   // The seller was paid outside Pantopus: the buyer's card hold is let go, never captured.
   paid_another_way: Joi.boolean(),
+  // The buyer's yes to being charged: the total their page showed (`checkout.confirm.total_cents`).
+  total_cents: Joi.number().integer().min(0),
 });
 
 // ============ MIDDLEWARE ============
@@ -238,8 +240,9 @@ router.post('/:listingId/offers/:offerId/withdraw', verifyToken, verifyOfferBelo
 
 /**
  * POST /api/listings/:listingId/offers/:offerId/complete
- * Either party confirms the transaction is complete. When the buyer paid by card in Pantopus, their hold is captured
- * first: 409 PAYMENT_NOT_READY while it hasn't gone through (the seller may send `paid_another_way: true`), 409
+ * Either party confirms the transaction is complete. A buyer's held card is captured first, and only by their own yes to
+ * its total (`total_cents`, else 409 CONFIRM_TOTAL): from the seller, 409 BUYER_CONFIRMS, and the buyer is asked. 409
+ * PAYMENT_NOT_READY while no card is held for it (the seller may send `paid_another_way: true`), 409
  * PAYMENT_PENDING when Stripe may have taken it and can't say yet (the sale stands, and asking again answers how it ended),
  * 503 PAYMENT_CHECK_FAILED when Stripe can't be asked. Answers { offer, payment: { state, amount_cents } | null }.
  */
@@ -249,12 +252,13 @@ router.post('/:listingId/offers/:offerId/complete', verifyToken, verifyOfferBelo
       offerId: req.params.offerId,
       completedBy: req.user.id,
       paidAnotherWay: req.body?.paid_another_way === true,
+      totalCents: req.body?.total_cents ?? null,
     });
     return res.json({ offer, payment });
   } catch (err) {
     logger.error('Complete transaction failed', { error: err.message, offerId: req.params.offerId });
     return res.status(err.status || 500).json({
-      error: err.status ? err.message : 'Failed to complete transaction', ...(err.status && err.code ? { code: err.code } : {}),
+      error: err.status ? err.message : 'Failed to complete transaction', ...(err.status && err.code ? { code: err.code } : {}), ...(err.status && err.details ? err.details : {}),
     });
   }
 });
