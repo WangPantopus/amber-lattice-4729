@@ -261,9 +261,9 @@ fun HandleItSheet(
                         onTerms(terms.copy(negotiate = terms.negotiate.copy(on = it == DealLevelDto.NEGOTIATE)))
                     }, tag = "handleIt")
                 }
-                val rows: List<Pair<OpenRow?, @Composable () -> Unit>> =
+                val rows =
                     listOfNotNull(
-                        null to {
+                        SheetRow {
                             DealNumberRow(
                                 "Total limit, with fees",
                                 terms.limit,
@@ -273,9 +273,9 @@ fun HandleItSheet(
                                 tag = "handleIt.limit",
                             )
                         },
-                        ui.negotiates.takeIf { it }?.let { null to { AimRows(ui, onTerms) } },
+                        ui.negotiates.takeIf { it }?.let { SheetRow { AimRows(ui, onTerms) } },
                         ui.asked.takeIf { it.isNotEmpty() }?.let { asked ->
-                            OpenRow.Must to {
+                            SheetRow(OpenRow.Must) {
                                 DealRow(
                                     "Must include",
                                     mustWords(asked, terms.must),
@@ -285,13 +285,13 @@ fun HandleItSheet(
                                 )
                             }
                         },
-                    ) + (if (ui.negotiates) negotiateRows(ui, open) { open = it } else emptyList()) + (null to until)
+                    ) + (if (ui.negotiates) negotiateRows(ui, open) { open = it } else emptyList()) + SheetRow(content = until)
                 // The choices open under their own row, and the ones after it move down.
-                val at = open?.let { row -> rows.indexOfFirst { it.first == row } } ?: -1
-                DealRowsCard(rows = rows.take(if (at < 0) rows.size else at + 1).map { it.second })
+                val at = open?.let { row -> rows.indexOfFirst { it.opens == row } } ?: -1
+                DealRowsCard(rows = rows.take(if (at < 0) rows.size else at + 1).map { it.content })
                 if (at >= 0) {
                     if (open == OpenRow.Must) MustChoices(ui, onTerms) else open?.let { NegotiateChoices(ui, it, onTerms) }
-                    DealRowsCard(rows = rows.drop(at + 1).map { it.second })
+                    DealRowsCard(rows = rows.drop(at + 1).map { it.content })
                 }
                 ui.problemOf("until")?.let { DealProblem(it, Modifier.padding(horizontal = 2.dp)) }
                 DealLabel("What matters most", Modifier.padding(top = 4.dp))

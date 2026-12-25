@@ -358,9 +358,14 @@ open class GigComposeViewModel
                 deadline = form.deadlineISO,
                 engagementMode = "quotes",
                 payType = "offers",
-                location = form.locationMode?.let { composedLocation(it, form) }?.let { DealPlaceDto(it.latitude, it.longitude) },
+                location = form.locationMode?.let { composedLocation(it, form) }?.let { place -> placeOf(place.latitude, place.longitude) },
             )
         }
+
+        private fun placeOf(
+            latitude: Double?,
+            longitude: Double?,
+        ): DealPlaceDto? = if (latitude == null || longitude == null) null else DealPlaceDto(latitude, longitude)
 
         /** Kept with the draft: nothing is looked at, sent or started before "Post task". */
         fun useHandleIt() {

@@ -21,6 +21,12 @@ import app.pantopus.android.ui.screens.deals.bid.cleanDollars
 /** Which of the sheet's rows is open under itself. */
 internal enum class OpenRow { Must, More, Provide, Questions }
 
+/** A row of the sheet, and what opens under it. */
+internal class SheetRow(
+    val opens: OpenRow? = null,
+    val content: @Composable () -> Unit,
+)
+
 /** An amount with a word about it under its name: "Aim for $80 · My first offer." */
 @Composable
 internal fun AmountRow(
@@ -49,11 +55,11 @@ internal fun negotiateRows(
     ui: HandleItUi,
     open: OpenRow?,
     onOpen: (OpenRow?) -> Unit,
-): List<Pair<OpenRow, @Composable () -> Unit>> {
+): List<SheetRow> {
     val terms = ui.terms.negotiate
     val toggle = { row: OpenRow -> { onOpen(row.takeUnless { it == open }) } }
     val row = { which: OpenRow, label: String, value: String, tag: String ->
-        which to @Composable {
+        SheetRow(which) {
             val does = if (open == which) "Close" else "Choose"
             DealRow(label, value, Modifier.testTag("handleIt.$tag"), onClick = toggle(which), does = does)
         }

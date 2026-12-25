@@ -92,13 +92,14 @@ class DealsRepository
         suspend fun preview(
             role: DealRole,
             terms: DealTermsDto,
-            /** A poster's task, or (without a [gigId]) the task as it is being written. */
+            /** A poster's task. */
             gigId: String? = null,
-            draft: DealSubjectDto? = null,
             ruleId: String? = null,
             revision: Int? = null,
             /** Opening the page only reads the server's first terms: whether they are 18 is asked once they look for work. */
             asksAge: Boolean = true,
+            /** In place of a task that is posted: the one that is being written. */
+            draft: DealSubjectDto? = null,
         ): NetworkResult<DealPreviewResponse> {
             val body =
                 DealPreviewBody(
