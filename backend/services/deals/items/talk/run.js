@@ -135,7 +135,7 @@ async function decide(rule, ctx, now) {
     const feePct = await stripeService.getEffectiveFeeRate(rule.user_id);
     return engine.forSeller({ steps, strategy: sellerStrategy(config), allows: sellerAllows(config, feePct), room: roomIn(listing, { by: config.by, now }), beaten: await beatenAt(listing, config, ctx.counterparty, feePct) });
   }
-  const found = await find.matchesFor(rule, { now });
+  const found = await find.matchesFor(rule, { now, plain: true });
   if (find.agreedIn(found) || settledIn(await goalThreads(rule), now, ctx.thread.id)) return { do: 'owner', why: 'taken' };
   // Another way than they asked for, or a delivery that doesn't come as far as their home: theirs to weigh. The seller is told nothing.
   const said = view.lastOffer(steps).terms;
@@ -238,7 +238,7 @@ async function beginBuyer(rule, owner, now, room) {
   let left = Math.min(room, AT_ONCE - live.length);
   if (left <= 0) return 0;
   const { config } = rule;
-  const found = await find.matchesFor(rule, { now });
+  const found = await find.matchesFor(rule, { now, plain: true });
   if (find.agreedIn(found)) return 0;
   const order = find.ORDERS[config.priority] || find.ORDERS.best_value;
   const near = found.outside.filter((item) => item.why === 'limit' && !item.open.length && item.total <= config.limit_cents * REACH);
