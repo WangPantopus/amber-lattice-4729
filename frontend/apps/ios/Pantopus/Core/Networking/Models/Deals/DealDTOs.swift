@@ -377,12 +377,13 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
         rows = try container.decodeIfPresent([DealRowDTO].self, forKey: .rows) ?? []
         summary = try container.decodeIfPresent([DealRowDTO].self, forKey: .summary) ?? []
         promise = try container.decodeIfPresent(String.self, forKey: .promise)
-        matches = try container.decodeIfPresent([Match].self, forKey: .matches) ?? []
+        // What fits a goal of another kind isn't a job: it would be read wrongly, or not at all, and take the page with it.
+        let isKnown = role == "helper" || role == "poster"
+        matches = isKnown ? try container.decodeIfPresent([Match].self, forKey: .matches) ?? [] : []
         matchesLine = try container.decodeIfPresent(String.self, forKey: .matchesLine)
         matchesNote = try container.decodeIfPresent(String.self, forKey: .matchesNote)
-        none = try container.decodeIfPresent(Nothing.self, forKey: .none)
+        none = isKnown ? try container.decodeIfPresent(Nothing.self, forKey: .none) : nil
         let given = try container.decodeIfPresent([AITakenCareRowDTO.Control].self, forKey: .controls) ?? []
-        let isKnown = role == "helper" || role == "poster"
         controls = isKnown ? given : given.filter { control in control.known.map(Self.always.contains) == true }
         history = try container.decodeIfPresent([Time].self, forKey: .history) ?? []
         link = try container.decodeIfPresent(String.self, forKey: .link)

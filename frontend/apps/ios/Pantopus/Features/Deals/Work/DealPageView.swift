@@ -217,7 +217,7 @@ struct DealPageView: View {
         let main = mainKinds(page).compactMap(model.control)
         if let first = main.first {
             DealBottomBar(
-                primary: act(first, label: page.isKnown ? page.none?.actions?.first : nil),
+                primary: act(first, label: page.none?.actions?.first),
                 quiet: main.dropFirst().first.map { act($0, label: page.none?.actions?.dropFirst().first) }
             )
         }
