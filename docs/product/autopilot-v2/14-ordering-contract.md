@@ -405,6 +405,8 @@ In Business Mode, on the order and in its list. Only for people on the team who 
 
 Only an answer with `confirm` asks something; every other refusal is a sentence to show. Each carries `order` as it stands. The same refund sent again with its own `client_request_id` answers as the first time, never a second refund.
 
+**Never on top of a refund they haven't seen.** Every refund of an order, with or without `ask_id`, may carry `expected_refunded_cents`: the order's `refunded_cents` as the page showed it, a gift card's part included. When something else was refunded since, nothing goes back and it answers `409 REFUND_STATE_CHANGED` with a sentence and `order`: show both, drop the kept refund, and start anew with a new `client_request_id`. It is compared while the payment is locked. For a refund the server knows already it doesn't matter, so a kept one can always be sent again as it was. **A colleague may finish it too:** the same `client_request_id` from somebody else on the team who may refund answers as the first time. An app that doesn't send the field gets what it gets today.
+
 ### 8.1 For the team at Pantopus
 
 Only for admins. The email about a refund that came back links to `/app/admin/refunds?refund={id}`, a page the website builds.
