@@ -2,7 +2,7 @@
 
 Read on December 25, 2026, by somebody who hadn't written most of it: every line of [the checklist](./01-checklist.md) that names the server, against [the design's](./design-revision-2.html) own page, then against the code, then played. Phases 1 to 4, 5A and 5B, and 6. What belongs to an automatic card hold is being built by phase 5 and is left out.
 
-**156 lines name the server: 119 are done, 22 partly, 15 are phase 5's.** None is missing altogether. The reading found about 45 points that no line, contract or story had shown. What was repaired was played on the code as it was, and again after, but for a handful of sentences and orderings that the stories only pass through. The first three went in by themselves, the others by area.
+**156 lines name the server: 125 are done, 16 partly, 15 are phase 5's.** None is missing altogether. The reading found about 45 points that no line, contract or story had shown. What was repaired was played on the code as it was, and again after, but for a handful of sentences and orderings that the stories only pass through. The first three went in by themselves, the others by area.
 
 ## What was found, the weightiest first
 
@@ -34,7 +34,6 @@ Repaired:
 
 | Line | What | Why it was left |
 |---|---|---|
-| 02.2, 02.6, 11.1, 11.3, 12.1, 15.7 | See the six questions below | They need a decision, and some a field in every app |
 | 02.13 | No live update for an item's discussion | A task has a channel both sides listen to, an item has none. It is a piece of its own, and each app has to listen |
 | 05.1 | The person's own sentence isn't read into the rows | Dispatch can take a price out of such words, a day or a distance nothing here can yet. Half of it read would look like all of it |
 | 08.2 | A seller's own yes leaves no line in Done today | The line has to say where the payment stands, and how a sale ends was being rebuilt the same day (contract 09, section 5.1) |
@@ -49,18 +48,20 @@ Repaired:
 | 19.4 | No model chooses between options | Nothing shows yet that it would help (the design's own condition) |
 | 20.6 | A paid runner | The founder's to decide (the README) |
 | 23.5 | Taps aren't measured | The server doesn't see them, and an app that sent them needs a consent of its own |
-| 23.6 | Nobody is told of a breach | Who is told, and where, has to be decided before there is something to build |
+| 23.6 | Nobody is told of a breach | It will be the person who looks at problems, named for the trial (13, section 9) |
 
-**Read, and not played:** 15.7 (words), 18.2 (Need now: its hold needs real Stripe to say anything, and nothing of the deal agent touches it), 32.1 (a document). Everything else in the table was played.
+**Read, and not played:** 18.2 (Need now: its hold needs real Stripe to say anything, and nothing of the deal agent touches it), 32.1 (a document). Everything else in the table was played.
 
-## For the lead or the founder to decide
+## Six questions, answered
 
-1. **May "Assist me" ask sellers what a listing doesn't say?** It does, unless the buyer takes it off. The design says it stops "before publishing, contacting anyone or agreeing" (page 2). Either it asks only with "Negotiate for me", or the README says otherwise and it starts switched off.
-2. **The privacy page** says nothing yet of private matches, "Say yes to jobs" and reserving, and its "never sends a bid" becomes untrue the day `deal_auto_work` goes on. The words have to be there before those switches.
-3. **"Best value" for things** is the lowest price. A buyer can't say "up to $15 more for delivery, or for today" (pages 2 and 11). It needs one field on the sheet.
-4. **Should a second offer by hand for the same search be stopped?** The buyer is told now, and nothing more. The design says one goal makes one purchase (page 12).
-5. **A helper who is busy elsewhere** isn't left out of the poster's comparison, so that nobody learns of it. The design says overlaps are out (page 11).
-6. **An account export doesn't exist** anywhere in Pantopus. The design asks to keep it "aligned" (page 15). Until there is one, a request by mail has to gather `AgentRule`, `AgentRequest`, `AgentMemoryItem`, `DealThread`, `DealProposal` and `DealClaim` by hand.
+Asked after the reading, answered by the lead on December 25, 2026 (README, decisions 132 to 137).
+
+1. **May "Assist me" ask sellers what a listing doesn't say?** Not by itself. The buyer taps "Ask the seller", for one thing at a time.
+2. **The privacy page** has the words for private matches, "Say yes to jobs", reserving and the shared search, each only while its switch is on.
+3. **"Up to $15 more for delivery, or for today"** is there: "Worth to you".
+4. **A second offer by hand for the same search** isn't stopped, only said.
+5. **A helper who is busy elsewhere** stays in the poster's comparison.
+6. **An account export doesn't exist** anywhere in Pantopus. The design asks to keep it "aligned" (page 15). The lead tells the founder. Until there is one, a request by mail has to gather `AgentRule`, `AgentRequest`, `AgentMemoryItem`, `DealThread`, `DealProposal` and `DealClaim` by hand.
 
 ## In the design, and in no line
 
@@ -87,11 +88,11 @@ The stories are kept with the build's notes, outside Git. `c-…` were written f
 | Line | State | Where | Played by | Missing, repaired or worth knowing |
 |---|---|---|---|---|
 | 01.1 | Done | `compare.js` pick | story |  |
-| 02.2 | Partly | `items/board.js` askFor | c-items, t-goals | Poster, helper and seller: nobody is contacted. A buyer on "Assist me" has sellers asked what a listing doesn’t say, on by default. The sheet and the privacy page say so. The design stops before "contacting anyone": question 1 below |
+| 02.2 | Done | `items/goals.js`, `items/board.js` askFor | w-worth, c-items | **Changed after the reading:** on "Assist me" nobody is asked anything until the buyer taps it. With "Negotiate for me" asking starts on |
 | 02.3 | Done | `talk/run.js`, `propose_deal` | t-agent, t-race |  |
 | 02.4 | Done | `accept.js`, `items/auto.js` | t-work, t-every, c-hiring | **Repaired** by phase 5’s session while this was read: a helper’s yes stood after the task had become another one, could outlast its own hours, and didn’t read workers, vehicle or stairs |
 | 02.5 | Done | `learn/repeats.js` | t-rep-buy, t-rep-work, t-rep-more |  |
-| 02.6 | Partly | `items/find.js` judge | t-goals | One item, the whole delivered total. "If the buyer says so": there is no field for what sooner or delivery is worth. Question 3 |
+| 02.6 | Done | `items/find.js` judge, worthLine | w-worth, t-goals | One item, the whole delivered total. **Built after the reading:** what a delivery or having it today is worth, as the buyer says it |
 | 02.7 | Done | `items/inbox.js` pick | c-items, t-goals | **Repaired:** an offer after the day was still "Why I’d accept" |
 | 02.8 | Done | `compare.js`, `scope.js` | story, c-hiring | **Repaired:** a bid for another day than the task’s could be the pick |
 | 02.9 | Done | `takeHome.js`, `learn/weekend.js` | story, t-weekend |  |
@@ -145,14 +146,14 @@ The stories are kept with the build's notes, outside Git. `c-…` were written f
 | 10.5 | Done | `scope.js` cleanTime | c-hiring, t-agent | **Repaired:** for "Saturday, 9 AM" Pantopus would settle on a Monday. Times are said in the task’s or item’s zone, not in each reader’s |
 | 10.6 | Done | `talk/packet.js` reasonsBetween | t-hand |  |
 | 10.7 | Partly | `talk/`, `end_terms_of_changed_gig` | t-race, c-talks | A material change now ends a yes. A fee quote and the cancellation policy aren’t frozen with it |
-| 11.1 | Partly | `compare.js` pick | c-hiring, review | **Repaired:** somebody blocked could be booked, and a bid whose hours were over. A helper who is busy elsewhere isn’t left out of the pick, on purpose, to tell the poster nothing: no decision says so yet |
+| 11.1 | Done | `compare.js` pick | c-hiring, review | **Repaired:** somebody blocked could be booked, and a bid whose hours were over. A helper who is busy elsewhere stays in the comparison, on purpose (README, decision 136) |
 | 11.2 | Done | `takeHome.js` | story |  |
-| 11.3 | Partly | `compare.js` orderOf, `items/find.js` | c-hiring, t-goals | **Repaired** for tasks: "More for haul-away: up to $15" wasn’t counted. For items there is no such field (question 3) |
+| 11.3 | Done | `compare.js` orderOf, `items/find.js` orderFor | c-hiring, w-worth | **Repaired** for tasks: "More for haul-away: up to $15" wasn’t counted. **Built after the reading** for items: "Worth to you" |
 | 11.4 | Done | `compare.js` | story | A tie goes to the bid that came first, also when it was completed later |
 | 11.5 | Done | `talk/engine.js` | t-engine, t-iengine | One package a turn, not several |
 | 11.6 | Partly | `talk/run.js` | t-agent | Five at once and twenty steps a day, counted once a run. No ranking call, which the design leaves open |
 | 11.7 | Done | `compare.js` pick | t-engine |  |
-| 12.1 | Partly | `DealClaim`, `items/find.js` | t-italk, c-items | Holds for everything Pantopus does. Two offers sent by hand can both be accepted; **repaired:** the second is no longer proposed, and the buyer is told |
+| 12.1 | Done | `DealClaim`, `items/find.js` | t-italk, c-items | Holds for everything Pantopus does. Two offers sent by hand can both be accepted, on purpose (README, decision 135): the second is no longer proposed, and the buyer is told |
 | 12.2 | Done | `store.js` | t-agent, t-reserve |  |
 | 12.3 | Done | the database functions | t-race |  |
 | 12.4 | Partly | `talk/tell.js`, `listingOfferService.js` | t-race, t-every | A notice that is lost in a restart is looked for only for ten minutes. **Repaired:** the seller’s second tap tells whoever wasn’t told |
@@ -177,7 +178,7 @@ The stories are kept with the build's notes, outside Git. `c-…` were written f
 | 15.4 | Left |  |  | Phase 5 |
 | 15.5 | Done | `talk/run.js` record | t-agent | A first name stays in the other person’s history for up to a year |
 | 15.6 | Done | `learn/prefs.js` | t-learn, t-fix |  |
-| 15.7 | Partly | the privacy page | read | Phases 1 to 4A and 6 are there. 4B, "Say yes to jobs" and reserving aren’t, and "never sends a bid" becomes untrue with `deal_auto_work`. Question 2 |
+| 15.7 | Done | the privacy page, `deals-in-use` | read in a browser | **Written after the reading:** private matches, "Say yes to jobs", reserving and the shared search, each only while its switch is on, and "never sends a bid" is gone with `deal_auto_work`. The founder reads them before a switch goes on |
 | 16.1 | Done | `private/audience.js` | p-aud, p-aud2 |  |
 | 16.2 | Done | `items/find.js` together | p-exit, c-items | **Repaired:** the alert of a saved search never stopped, or was silent for what its goal didn’t tell. The photo draft still shows an older price range beside the record |
 | 16.3 | Done | `listingOfferService.js` | sale, t-exit |  |

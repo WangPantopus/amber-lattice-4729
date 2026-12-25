@@ -109,7 +109,7 @@ The checklist's "See searches using this" is `used_in`, on this page.
 - **Leave a field out the first time**: that is where a preference may stand in. `null` means "none" and stays none.
 - The summary has a row "At the same price · Delivery first". It is part of what they confirm.
 - A search that runs takes up a new preference only when it is read again.
-- Where one decided, the reason says so: "Another one costs the same. You prefer delivery, so I put this one first." Nothing is said where it made no difference. It never comes before a lower price, an earlier end that was asked for, or a must.
+- Where one decided, the reason says so: "Another one costs the same. You prefer delivery, so I put this one first." Nothing is said where it made no difference. It never comes before a lower price, an earlier end that was asked for, or a must, nor before what somebody said a delivery or today is worth to them (`worth_delivery_cents`, contract 07, section 7): that is their own word, in dollars. "Repeat this" takes both along, and `ask` as contract 07 has it.
 
 **On a task's rows** (`GET` and `POST /api/gigs/requirements`): `items[].from_memory` is `{ memory_id, line, link }` for a row it ticked, else `null`. Words in the task that decline it win ("no need to haul them away").
 

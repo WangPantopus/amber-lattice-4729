@@ -6,6 +6,9 @@
 
 ## Changes
 
+- **December 25, 2026, two things in the sheet of "Find it for me"** (section 7).
+  - **"Ask sellers what their listing doesn’t say" starts off on "Assist me"**, and on with "Negotiate for me" as before. **Leave `ask` out until the person moves the switch:** the level decides, and the preview's `terms.ask` says what the switch shows. Sent always, it would stay as it was when they change the level. On "Assist me" each question under `missing` has its own quiet button, "Ask the seller" (section 6), for one thing at a time.
+  - **"Worth to you"**, new: `worth_delivery_cents` and `worth_today_cents`, both empty at first. The words of a match's `why` come from the server.
 - **December 25, 2026, a yes counts for the offer that was read. Every app has to send this.** An offer that is open has `view.terms_key`. Put it in the body of the seller's `accept` (`{ "terms_key": "9f2c…" }`), and of the buyer's yes to a counter. A discussion can turn a waiting offer into the terms the two settled on; without the key, a page that was open since before sells at a price nobody read there. Another offer than the one shown answers **`409 OFFER_CHANGED`**, "This offer changed since you opened it. Look at it again.": read it again and show it. On a private offer it is `null`: that yes already goes with `terms_digest`.
 - **December 25, 2026, eleven more from playing it. Two fields are added:** `words_missing` on a match, and `accepted_by` on an offer in the inbox.
   - **"Find it for me":** once the kind is known, the words somebody typed no longer leave anything out. They only decide between two that are otherwise equal, and a match has `words_missing`: `["standing"]` for a "height-adjustable desk". Say it quietly beside the match ("Not in the listing: standing"), or not at all when it is empty. By itself Pantopus makes no offer for discussion on such a one.
@@ -195,12 +198,20 @@ The same four calls as in contract 02, section 8, with `role: "buyer"`: `POST /a
 
 ```json
 { "role": "buyer", "terms": { "saved_search_id": null, "query": "standing desk", "kind": "desk", "must": [ { "key": "electric", "value": "yes" }, { "key": "working", "value": "yes" } ],
-  "handoff": "delivery", "by": "2027-01-10T01:00:00.000Z", "radius_miles": 10, "limit_cents": 30000, "until": null, "priority": "best_value", "ask": true, "level": "assist" } }
+  "handoff": "delivery", "by": "2027-01-10T01:00:00.000Z", "radius_miles": 10, "limit_cents": 30000, "until": null, "priority": "best_value", "worth_delivery_cents": null, "worth_today_cents": null, "level": "assist" } }
 ```
 
 - Start from a saved search ("Let Pantopus handle it" on its row in Saved) with `saved_search_id`: its words, category, price limit and distance are filled in wherever the field is **left out**; `limit_cents: null` means no limit. Beside it always stands "Save search only": **a saved search is an alert until its owner says more.** While a goal looks for it, its alert is quiet.
 - `kind` is worked out from the words when it isn't sent, and only when they end with it ("standing desk", not "TV stand"); the summary's first row says it. A wrong one is changed in the sheet.
 - `must`: rows of the kind's list: `{ key, value }`, `{ key, min }` for a number, `{ key, max: { w, d, h } }` for a size. `priority`: `best_value`, `soonest`, `lowest_cost`. `handoff`: `delivery`, `pickup`, `either`. `condition`: the least that will do.
+- `ask`: whether Pantopus asks sellers by itself what their listing doesn't say. Left out, it is off for "Assist me", which contacts nobody, and on for "Negotiate for me". Send it only once the person has moved the switch.
+- **"Worth to you"**: `worth_delivery_cents`, "More for delivery", and `worth_today_cents`, "More for having it today", in dollars, each empty until somebody types in it ("Up to $15"). They only decide what comes first among the things that fit: with $15, a desk delivered for $225 stands before one to pick up for $215.
+  - Show both only while `priority` is `best_value`, and the first only while `handoff` is `either`. Anywhere else the server sets them to `null`, because they would change nothing.
+  - They never lift `limit_cents`: what is over the total stays outside, however much it would be worth.
+  - Under the two fields: "Only you see this. Nothing over your total is shown." No offer is made from it, no seller reads it, and neither does anybody at home when the search is shared. Don't put it in a share card, a log or an analytics event.
+  - It isn't "More for the same day" of "Negotiate for me", which **is** offered to a seller. Keep the two apart: that one stands with the first and the last offer.
+  - Where it decided, `proposal.why` begins with it: "$10 more, and it’s delivered. You said that’s worth $15." · "$15 more, and you can pick it up today. You said that’s worth $20." · "$20 more, and it’s delivered today. You said delivery is worth $15 and today $10." The summary has the row "Worth to you".
+  - In a discussion, where the price says one thing and this says another, Pantopus leaves the answer to the person ("Alex’s $220 costs more than another one that fits. You said what it brings is worth more to you, so this one is yours to answer."). The seller hears nothing of it.
 - For "Negotiate for me" also `target_cents`, `last_cents`, `same_day_cents` ("More for the same day"), `can_load`, `per_day`.
 - The preview has `summary`, `allowed`, `never`, `others_see`, `ends_line`, `levels` and `problems` as in the pilot. `levels[1].line`: "I can ask about delivery and propose terms. You approve before I buy."
 

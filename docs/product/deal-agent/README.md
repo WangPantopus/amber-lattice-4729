@@ -166,6 +166,12 @@ Where the design left something open, or the app already does it another way.
 | 129 | An offer after the seller’s day is shown and never recommended | "Subject to a collection deadline" (2) |
 | 130 | "Best value" for a task counts what the poster said more work is worth, then the fewest things left unsaid | "Allow only explicit trade-offs" (11) |
 | 131 | An offer that only names a price, from an app that knows no facts, is told of a correction and stands | That app has no way to look at it again and keep it |
+| 132 | “Assist me” asks no seller by itself. Each missing thing has its own “Ask the seller”, and with “Negotiate for me” asking starts on | It stops “before publishing, contacting anyone or agreeing” (2). The lead’s decision of December 25 |
+| 133 | “Worth to you”: how much more a delivered item, or one to have today, may cost and still come first. Two fields, empty at first, for “Best value” alone. They never lift the total, no offer is made from them, and nobody else reads them | “Up to $15 extra for delivery” (11), “an earlier pickup can outweigh a small saving if the buyer says so” (2) |
+| 134 | Where that and the price disagree in a discussion, Pantopus neither says yes nor passes: its owner answers | A yes or a pass made from it would tell the seller something of it |
+| 135 | A second offer made by hand for the same search isn’t stopped, only said | It is the person’s own hand. What Pantopus does by itself is stopped (12) |
+| 136 | **Against page 11:** a helper who is busy elsewhere at that hour stays in the poster’s comparison | Left out, or marked, the poster would learn when a helper is somewhere else, and could find out hour by hour. The helper’s own screen warns them before they bid. What Pantopus promised for them never overlaps: that is refused at the moment of booking |
+| 137 | The privacy page asks the server at each visit what is in use, for anybody at all, and says no word of the rest. When the server can’t be asked it says all of it | “Never sends a bid” must not stand there for an hour after `deal_auto_work` goes on. Every paragraph says “where this is available”, so too much is still true |
 
 ## Kept for later phases
 
