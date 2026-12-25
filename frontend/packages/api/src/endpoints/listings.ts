@@ -526,8 +526,9 @@ export async function withdrawOffer(listingId: string, offerId: string): Promise
   return post(`/api/listings/${listingId}/offers/${offerId}/withdraw`);
 }
 
-export async function completeTransaction(listingId: string, offerId: string): Promise<{ offer: ListingOffer }> {
-  return post(`/api/listings/${listingId}/offers/${offerId}/complete`);
+/** `totalCents`: the buyer's yes to being charged, from `checkout.confirm.total_cents`. The seller sends none. */
+export async function completeTransaction(listingId: string, offerId: string, totalCents?: number): Promise<{ offer: ListingOffer }> {
+  return post(`/api/listings/${listingId}/offers/${offerId}/complete`, totalCents == null ? undefined : { total_cents: totalCents });
 }
 
 // ============ LISTING TRADES ============
