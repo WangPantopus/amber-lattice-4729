@@ -523,8 +523,8 @@ async function linkGigCheckoutPayment({ checkout, result }) {
 /** The seller may have taken the item back while Stripe was asked: a payment for an offer that ended is let go, not handed over. */
 async function assertStillAccepted({ checkout, result }) {
   if (!checkout.offerId || !result?.paymentId) return;
-  const { data: offer, error } = await supabaseAdmin.from('ListingOffer').select('status').eq('id', checkout.offerId).maybeSingle();
-  if (error || offer?.status === 'accepted') return;
+  const { data: offer, error } = await supabaseAdmin.from('ListingOffer').select('status, ending').eq('id', checkout.offerId).maybeSingle();
+  if (error || (offer?.status === 'accepted' && !offer.ending)) return;
   await stripeService.cancelAuthorization(result.paymentId).catch((err) => logger.error('A payment for an ended offer was not let go', { paymentId: result.paymentId, error: err.message }));
   throw paymentRouteError(409, 'This offer has ended. Nothing was charged.');
 }
@@ -1005,6 +1005,11 @@ const adminRefundSchema = Joi.object({
 
 router.post('/:paymentId/admin-refund', verifyToken, requireAdmin, validate(adminRefundSchema), async (req, res) => {
   try {
+    // A card that is only held for a Marketplace item: the one row that decides how its sale ends comes first.
+    const { data: payment, error: paymentError } = await supabaseAdmin.from('Payment').select('id, payment_status, metadata').eq('id', req.params.paymentId).maybeSingle();
+    if (paymentError) return res.status(503).json({ error: 'This payment could not be checked. Try again.' });
+    const ended = await require('../services/marketplace/listingOfferService').letGoByPantopus(payment, req.user.id);
+    if (ended) return res.status(ended.settled ? 200 : 202).json({ success: ended.settled, released: ended.settled });
     const result = await require('../services/paymentRefundService').create({
       amount: req.body.amount, reason: req.body.reason, description: req.body.description, requestId: req.body.requestId,
       paymentId: req.params.paymentId, actorId: req.user.id, actorMode: 'admin',
