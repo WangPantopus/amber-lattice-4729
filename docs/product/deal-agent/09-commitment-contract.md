@@ -1,8 +1,8 @@
 # Promising by itself: what the server gives, and what the apps say
 
 **For:** the web, iPhone (with iPad and the open Duo) and Android builds of phase 5, as far as it goes without money: parts 5A and 5B of the design's page 21. Build from this page.
-**The design:** [Revision 2](./design-revision-2.html), pages 12, 13, 21, 25 and 26. **Why something is as it is:** [README.md](./README.md), decisions 58, 72 to 80 and 101 to 107.
-**Server code:** `backend/services/deals/accept.js`, `reserve.js`, `stays.js` and `items/reserve.js`; `backend/services/marketplace/handover.js` and `listingOfferService.js`; `supabase/migrations/20261226231500_helper_accepts_work.sql` and `20261226233000_reserve_by_hand.sql`, `20261226234000_reserve_and_yes_repairs.sql`, `20261227001000_item_one_ending.sql`.
+**The design:** [Revision 2](./design-revision-2.html), pages 12, 13, 21, 25 and 26. **Why something is as it is:** [README.md](./README.md), decisions 58, 72 to 80 and 101 to 110.
+**Server code:** `backend/services/deals/accept.js`, `reserve.js`, `stays.js` and `items/reserve.js`; `backend/services/marketplace/handover.js` and `listingOfferService.js`; `supabase/migrations/20261226231500_helper_accepts_work.sql` and `20261226233000_reserve_by_hand.sql`, `20261226234000_reserve_and_yes_repairs.sql`, `20261226235000_a_task_that_moves.sql`, `20261227001000_item_one_ending.sql`.
 
 ## Changes
 
@@ -44,7 +44,7 @@ The sheet of "Find work for me" (contract 02, section 9, and with "Negotiate for
 - **Before the button, the whole of `allowed`, `never`, `others_see` and `ends_line`.** They are the permission. The summary has "Say yes for me · Up to two jobs".
 
 **What it says yes to.** A job at a posted price that leaves the minimum after fee and travel, in the helper's hours, with the time between jobs kept on both sides, asking only for what they said they do, with a day and a length, posted at least five minutes ago, by an adult with a verified home. With "Negotiate for me", also the bid two people settled, five minutes after they did.
-**What it never says yes to:** Need now, licensed work, work by the hour or open to offers, a job that repeats, looking after a child, anything asked for in words alone (as tools, a deposit, insurance or special instructions, or in a description that asks for something or is longer than 240 characters), something that starts within three hours, a poster it has said yes to before, and for a week a poster who asked for less than the minimum.
+**What it never says yes to:** Need now, licensed work, work by the hour or open to offers, a job that repeats, looking after a child, anything asked for in words alone (as tools, a deposit, insurance, special instructions, a number of workers, a vehicle, stairs, things to buy, a second address, or in a description that asks for something or is longer than 240 characters), something that starts within three hours, a poster it has said yes to before, and for a week a poster who asked for less than the minimum.
 
 **What the helper sees of it**
 
@@ -52,6 +52,8 @@ The sheet of "Find work for me" (contract 02, section 9, and with "Negotiate for
 - Its `line`: "I said yes to one job. The poster picks." Its `promise`: "I say yes only inside what you allowed. The poster picks and pays."
 - A notice for each: "I said yes to a $60 job" · "Rake leaves, Saturday, January 2, 9–10 AM. Maya still picks and pays. You can take it back until then."; for a settled bid "I sent your $75 bid". A receipt on Taken care of: "Said yes for you: Rake leaves".
 - **Rewritten by the helper** (price, time, answers or message), the bid is theirs: `by_pantopus` and `by_line` are gone, nothing takes it back for them, and it still counts among the jobs they allowed.
+- **It can be picked until two hours before the job at the latest,** also when an ordinary answer would wait longer.
+- **When the poster changes the task** into one that wouldn't get the yes today (its list, day, length, place, price for the time, or something new in its words), the yes is taken back and the helper hears it: "They changed the task after I said yes. Look at it, and answer it yourself if you want it." The task is among their matches again.
 - When its hours are taken by another booking, a yes that still waits is taken back, also in the moment its poster reserves or picks it (`409 BID_CHANGED`: "They can’t make that time any more. Choose someone else."), and both hear it: "I took back my yes: Rake leaves" · "That time is taken now, so I can’t keep it." (`deal_took_back`). A yes on a task that went to somebody else is no longer in `yeses`.
 - When a booked one is called off by either side, or the switch goes off, it stops: "I won’t say yes by myself", with why. `terms.auto` is `null` again.
 
