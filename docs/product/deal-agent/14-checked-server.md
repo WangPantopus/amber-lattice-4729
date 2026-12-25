@@ -2,7 +2,7 @@
 
 Read on December 25, 2026, by somebody who hadn't written most of it: every line of [the checklist](./01-checklist.md) that names the server, against [the design's](./design-revision-2.html) own page, then against the code, then played. Phases 1 to 4, 5A and 5B, and 6. What belongs to an automatic card hold is being built by phase 5 and is left out.
 
-**156 lines name the server: 119 are done, 22 partly, 15 are phase 5's.** None is missing altogether. The reading found about 45 points that no line, contract or story had shown. Nearly all were played before anything was changed, on the code as it was, and again after the repair.
+**156 lines name the server: 119 are done, 22 partly, 15 are phase 5's.** None is missing altogether. The reading found about 45 points that no line, contract or story had shown. What was repaired was played on the code as it was, and again after, but for a handful of sentences and orderings that the stories only pass through. The first three went in by themselves, the others by area.
 
 ## What was found, the weightiest first
 
@@ -12,7 +12,7 @@ Repaired:
 2. **Somebody who had blocked the other could be booked.** Bidding, countering and reserving asked; picking and paying didn't. Older than the deal agent.
 3. **"Negotiate for me" switched off and on again** answered everything that had come due meanwhile, and a switch that was off for less than half an hour was never noticed. Now each such instruction waits for its owner.
 4. **With Gigs itself closed,** Pantopus went on making offers for tasks.
-5. **For "Saturday, 9 AM"** a bid for Monday was taken and recommended, and by the code Pantopus could have settled on it (read, not played).
+5. **For "Saturday, 9 AM"** a bid for Monday was taken, recommended, and settled by Pantopus.
 6. **A bid whose hours had passed** could still be booked, and "Reschedule" left the helper's hours on the old day, so that Pantopus could promise the new ones to somebody else.
 7. **Settled terms stood** after the task asked for something else, after the item's facts were corrected, and an old bid after the task had moved 37 miles.
 8. **Pantopus wrote to people its owner had already answered by hand:** it asked for $80 after a yes to its owner's own $84.
@@ -29,6 +29,29 @@ Repaired:
 - **An unreadable check** mostly answers 500 instead of 503 (14.8).
 - **An automatic yes leaves no mark on the sale** (14.4). A seller who later says "I never accepted this" can only be shown the instruction's history.
 - **An item's discussion sends no live update** (02.13): another open screen shows the old state until it is opened again.
+
+## Left alone, and why
+
+| Line | What | Why it was left |
+|---|---|---|
+| 02.2, 02.6, 11.1, 11.3, 12.1, 15.7 | See the six questions below | They need a decision, and some a field in every app |
+| 02.13 | No live update for an item's discussion | A task has a channel both sides listen to, an item has none. It is a piece of its own, and each app has to listen |
+| 05.1 | The person's own sentence isn't read into the rows | Dispatch can take a price out of such words, a day or a distance nothing here can yet. Half of it read would look like all of it |
+| 08.2 | A seller's own yes leaves no line in Done today | The line has to say where the payment stands, and how a sale ends was being rebuilt the same day (contract 09, section 5.1) |
+| 08.4 | A stopped instruction isn't in Needs you | A new kind of card in every app. Its owner gets a notice, and its row says why |
+| 10.3, 10.7 | A yes isn't tied to a fee quote or the cancellation policy | The fee is worked out again at the checkout, and changes only when Pantopus changes it. Freezing it needs new columns on the discussion |
+| 11.6 | Twenty steps a day, counted once a run | No step costs money or asks a model. It is a matter of manners, not of safety |
+| 12.4 | A lost notice is looked for only for ten minutes | Looking back further would also say what was kept silent on purpose. The rows need a mark for that first |
+| 12.6 | Between two searches of one helper the longer gap isn't kept | It sits in the guard every booking passes. A change there needs all the races again, for a gap the helper set themself |
+| 14.4 | An automatic yes leaves no mark on the sale | One column on `ListingOffer`, whose endings another session was rewriting |
+| 14.8 | 500 where 503 is meant | The apps show the same for both. To tell a fault of ours from a check that can't be read, each place has to be looked at |
+| 16.2 | The photo draft shows an older price range | It is on the listing form today, also without the deal agent |
+| 19.4 | No model chooses between options | Nothing shows yet that it would help (the design's own condition) |
+| 20.6 | A paid runner | The founder's to decide (the README) |
+| 23.5 | Taps aren't measured | The server doesn't see them, and an app that sent them needs a consent of its own |
+| 23.6 | Nobody is told of a breach | Who is told, and where, has to be decided before there is something to build |
+
+**Read, and not played:** 15.7 (words), 18.2 (Need now: its hold needs real Stripe to say anything, and nothing of the deal agent touches it), 32.1 (a document). Everything else in the table was played.
 
 ## For the lead or the founder to decide
 
