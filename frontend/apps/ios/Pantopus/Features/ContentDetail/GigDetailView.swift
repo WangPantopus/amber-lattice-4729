@@ -122,7 +122,8 @@ public struct GigDetailView: View {
             }
         }
         .task {
-            await viewModel.load()
+            // Back from a page it opened, it stands where it was and only looks for what changed.
+            if hasLoaded, viewModel.usesScope { await viewModel.refreshSilently() } else { await viewModel.load() }
             hasLoaded = true
             viewModel.startRealtime()
             await viewModel.prepareRetainedTip()

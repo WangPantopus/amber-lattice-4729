@@ -24,6 +24,7 @@ final class CompareBidsModel {
     private(set) var clock: String?
     /// Someone was hired, or the task was closed: there is nothing left to compare. Nil until the task was asked.
     private(set) var isTaskOver: Bool?
+    private var isSetPrice: Bool?
     /// The bid whose booking is on its way.
     private(set) var busy: String?
     /// Whom the poster just hired, from here.
@@ -45,8 +46,13 @@ final class CompareBidsModel {
         page?.bids.first { $0.id == id }
     }
 
+    /// The poster names the price, so people make offers. Until the task answered, the words of the count tell.
+    var speaksOfOffers: Bool {
+        isSetPrice ?? (page?.speaksOfOffers == true)
+    }
+
     var title: String {
-        page?.speaksOfOffers == true ? "Compare helpers" : "Compare bids"
+        speaksOfOffers ? "Compare helpers" : "Compare bids"
     }
 
     /// The one whose payment was begun and not finished.
@@ -92,6 +98,7 @@ final class CompareBidsModel {
             return
         }
         clock = DealTimes.note(zone: detail.gig.timeZone)
+        isSetPrice = detail.gig.priceStyle == .setPrice
         isTaskOver = detail.gig.status.map { $0.lowercased() != "open" } == true
     }
 

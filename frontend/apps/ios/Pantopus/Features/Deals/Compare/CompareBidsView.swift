@@ -123,7 +123,7 @@ struct CompareBidsView: View {
                 BesideListNote(
                     icon: .copy,
                     title: model.title,
-                    line: model.page?.speaksOfOffers == true
+                    line: model.speaksOfOffers
                         ? "Choose someone to see everything they include." : "Choose a bid to see everything it includes.",
                     identifier: "compareBids.placeholder"
                 )
@@ -312,7 +312,7 @@ struct CompareBidsView: View {
                     action: onOpenTask
                 )
             } else if model.isTaskOver == false, DealAgentFlags.shared.isOn {
-                LetPantopusCard(page: page, identifier: "compareBids.letPantopus") {
+                LetPantopusCard(page: page, isOffers: model.speaksOfOffers, identifier: "compareBids.letPantopus") {
                     instructing = LetPantopusModel(gigId: model.gigId, ruleId: page.liveDeal?.id)
                 }
             }
@@ -338,6 +338,7 @@ struct CompareBidsFollower: ViewModifier {
 /// "Let Pantopus handle it" for a task that is posted, by the instructions it has: on Compare bids and on the task's page.
 struct LetPantopusCard: View {
     let page: GigCompareResponse
+    let isOffers: Bool
     let identifier: String
     let onOpen: () -> Void
 
@@ -346,7 +347,7 @@ struct LetPantopusCard: View {
         case "on":
             DealCard(
                 title: "Your instructions",
-                line: "Assist me. \(DealWords.assist(isOffers: page.speaksOfOffers))",
+                line: page.liveDeal?.level == "negotiate" ? "Negotiate for me." : "Assist me. \(DealWords.assist(isOffers: isOffers))",
                 opens: true,
                 identifier: identifier,
                 action: onOpen
