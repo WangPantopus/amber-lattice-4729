@@ -99,7 +99,6 @@ struct ChatConversationHeader: View {
             Button(action: onOpenGroup) { identityContent.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .pointerHighlightsWords()
-                .opensPanelHere()
                 .accessibilityHint("Opens the group's page")
                 .accessibilityIdentifier("chatGroupOpen")
         } else {

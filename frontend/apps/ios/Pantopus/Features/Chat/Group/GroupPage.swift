@@ -31,8 +31,25 @@ struct GroupPage: ViewModifier {
                     },
                     onClose: { viewModel.isShowingGroup = false }
                 )
-                .modifier(DetailsSheetSizing(inPanel: inPanel))
+                .modifier(GroupPageSizing(inPanel: inPanel))
             }
+        }
+    }
+}
+
+/// As a sheet it takes the whole height: up to 200 names, and what stays below them. The panel beside a conversation needs
+/// no size.
+private struct GroupPageSizing: ViewModifier {
+    let inPanel: Bool
+
+    func body(content: Content) -> some View {
+        if inPanel {
+            content
+        } else {
+            content
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .presentationSizingPageOnIPad()
         }
     }
 }

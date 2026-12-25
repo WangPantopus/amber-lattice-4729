@@ -264,7 +264,8 @@ struct GroupDetailsView: View {
 
     private var page: some View {
         VStack(spacing: Spacing.s0) {
-            heading
+            // A sheet has its handle above the name.
+            heading.padding(.top, isInPanel ? Spacing.s0 : Spacing.s2)
             line
             list
             // Nothing red stands over the keyboard, a finger away from its keys.
@@ -386,19 +387,21 @@ struct GroupDetailsView: View {
 
     private func memberRow(_ member: GroupMember) -> some View {
         let isYou = member.id == currentUserId
+        let row = GroupPersonRow(
+            name: isYou ? "You" : member.name,
+            detail: member.isOwner ? "Owner" : isYou ? member.name : member.handle,
+            avatarURL: member.avatarURL,
+            faceName: member.name
+        ) { EmptyView() }
         return HStack(spacing: Spacing.s0) {
-            Button { onOpenProfile(member.id) } label: {
-                GroupPersonRow(
-                    name: isYou ? "You" : member.name,
-                    detail: member.isOwner ? "Owner" : isYou ? member.name : member.handle,
-                    avatarURL: member.avatarURL,
-                    faceName: member.name
-                ) { EmptyView() }
+            if isYou {
+                row.accessibilityElement(children: .combine)
+            } else {
+                Button { onOpenProfile(member.id) } label: { row }
+                    .buttonStyle(.plain)
+                    .pointerRowHover()
+                    .accessibilityHint("Opens their profile")
             }
-            .buttonStyle(.plain)
-            .pointerRowHover()
-            .disabled(isYou)
-            .accessibilityHint(isYou ? "" : "Opens their profile")
             if rights.canRemove, !isYou {
                 Button("Remove") { question = .remove(member) }
                     .font(.system(size: 13, weight: .semibold))
