@@ -54,6 +54,10 @@ struct CafeTablesView: View {
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.load() } } }
         .navigationDestination(item: $over) { id in
             CafeTablePage(model: model, id: id) { over = nil }
+                // As wide as the list with its page beside it, so that it knows when both fit.
+                .readableColumnWidens(
+                    from: WideLayout.isBigScreen && !typeSize.isAccessibilitySize ? ListBesideDetailWidth.minimumScreenWidth : .infinity
+                )
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
                 // Unfolded, or the window made wide, with the request open: it goes beside the list.

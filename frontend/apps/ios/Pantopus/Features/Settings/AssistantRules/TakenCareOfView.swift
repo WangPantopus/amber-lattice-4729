@@ -84,6 +84,10 @@ struct TakenCareOfView: View {
         }
         .navigationDestination(item: $over) { page in
             screen(page) { over = nil }
+                // As wide as the list with its page beside it, so that it knows when both fit.
+                .readableColumnWidens(
+                    from: WideLayout.isBigScreen && !typeSize.isAccessibilitySize ? ListBesideDetailWidth.minimumScreenWidth : .infinity
+                )
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
                 // Unfolded, or the window made wide, with the page open: it goes beside the list.
