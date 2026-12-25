@@ -8,7 +8,7 @@
 
 Anything that changes after December 25, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
-- **December 25, 2026, the handover of an item (section 5.1 is new).** A reservation with a held card has `now`: draw from it, and from nothing else, whenever it is there. Either side can cancel, after thirty minutes with a reason; the seller has "I handed it over"; the buyer has "Something is wrong" and a code for a door without a connection; and both can read "Checking payment". With `now` the older `cancel` has its label, or is `null`, and `lead` reads "You can cancel until you confirm that you have it".
+- **December 25, 2026, the handover of an item (section 5.1 is new).** A reservation with a held card has `now`: draw from it, and from nothing else, whenever it is there. Either side can cancel, after thirty minutes with a reason, and from the handover time on the seller is asked whether they still have it. The seller has "They have it and haven’t confirmed", the buyer "Something is wrong" and a code for a door without a connection, and both a way out of "Checking payment". With `now` the older `cancel` has its label, or is `null`, and `lead` reads "You can cancel until you confirm that you have it".
 
 ## 1. In short
 
@@ -92,41 +92,51 @@ An accepted offer already keeps an item for a week (contract 07). With the switc
 
 ### 5.1 Handing it over, with the card held
 
-`reservation.now` in `GET /api/listings/{id}/offers`, for both. It is there while a card is held for the offer, and for two days after it ended. `null` otherwise. Every sentence comes from the server.
+By [the approved rules](./13-spending-rules.md), sections 6 to 9, for a card held by hand. `reservation.now` in `GET /api/listings/{id}/offers` is there for both while a card is held for the offer, and for two days after it ended; `null` otherwise. Every sentence comes from the server.
+
+**The handover time** begins half an hour before the agreed hour, one moment for everything: the buyer's confirmation, the code, "They have it" and "Something is wrong". When no time was agreed it is there with the hold.
 
 | `state` | The buyer reads | The seller reads |
 |---|---|---|
-| `held` | "$230 is held on your card" · "You’re charged when you confirm that you have it, never because time passed." After "I handed it over": "The seller says you have it" | "$230 is held on Jamie’s card" · "You’re paid when they confirm that they have it." After it: "Waiting for Jamie to confirm" |
-| `problem` | "We’re looking at it" · "Your card stays held and isn’t charged meanwhile. If it’s solved, you can still confirm." | "The buyer says something is wrong", or "Jamie hasn’t answered" · "You haven’t been paid. We’re looking at it. If you still have it, don’t hand it over." |
+| `held` | "$230 is held on your card" · "You’re charged when you confirm that you have it, never because time passed." After "They have it": "The seller says you have it" | "$230 is held on Jamie’s card" · "You’re paid when they confirm that they have it." After it: "Waiting for Jamie to confirm" |
+| `asked` | "We asked Maya whether they still have it" · "The hold on your card goes as soon as they say yes, and by tomorrow at 4 PM if they say nothing. If you do have it, confirm instead." | "Do you still have it?" · "Jamie canceled. “I found another one.” If you do, the hold on their card is let go now." |
+| `problem` | "We’re looking at it" · "Your card stays held and isn’t charged meanwhile. If it’s solved, you can still confirm." After the charge: "The seller’s money waits until somebody has looked at it." | "The buyer says something is wrong", "Jamie hasn’t answered" or "We’re looking at it" · "You haven’t been paid. We’re looking at it. If you still have it, don’t hand it over." |
 | `checking` | "Checking payment" · "Don’t leave with it yet." | "Checking payment" · "Don’t hand it over yet." |
 | `paid` | "Paid $230" | "Confirmed. Paid $230." · "You can hand it over." |
 | `canceled` | "This was canceled" · "We’re letting go of the hold on your card." then "Your card isn’t charged." | "This was canceled" · "Don’t hand it over." The reason stands before it, when there is one |
 
-**While `checking`, draw no button at all** and read the page again every few seconds: whatever is tapped is refused, and Stripe is asked again by the server. "Paid" and "Your card isn’t charged" are only said once Stripe has said so. The seller also hears "Confirmed. Paid $230." as a notice.
+A button that is `null` isn't drawn. One with `enabled: false` is drawn quietly with its `why`. "Paid" and "Your card isn’t charged" are only said once Stripe has said so. The seller also hears "Confirmed. Paid $230." as a notice.
 
 **The buyer:**
 
-- **The main way is their own confirmation** (contract 07, section 5.1). `checkout.confirm` now has `title` "Have you received and looked at it?", `yes` "Confirm receipt and pay $230" and `checks`: `[{ key, label }]`, two that are always there and up to two that the seller confirmed for what this buyer needed. The button works once each is ticked. The ticks aren't sent.
-- **`now.cancel`**: `{ label, free_until, line, reasons, late_line }`, or `null` once the seller says that it was handed over. `reasons` is `null` for the first thirty minutes; afterwards it is a list of `{ key, label }` to choose one from, and `late_line` stands above the button. Only this person ever reads that line. Send `{ "reason": "found_another" }` to `let-go`. Cancel answers `{ offer, problem }`; `problem: true` when the seller said "I handed it over" in the same moment: the hold stays, and somebody looks at it.
-- **`now.problem`**: "Something is wrong", with `choices` and `has_it`, a question with two answers. `POST …/problem` with `{ "what": "missing", "has_it": true }` answers `{ offer, problem }`. They didn't take it: `problem: false`, the hold is let go, and it is no late cancellation. They have it: `problem: true`, nothing is charged, and a person at Pantopus looks at it.
-- **`now.code`**: behind "No connection at the door? Use a code", when `enabled`; else `why`. `POST …/code` with `{ total_cents, terms_key }` from `checkout.confirm` answers `{ code, total_cents, warning }`. Show the warning above the digits, always. Keep the code on the device, so that it can be read without a connection, and in no log, notice, message or screenshot of the app switcher. The same hold and the same terms give the same six digits; a correction by the seller or another card gives others.
+- **The main way is their own confirmation** (contract 07, section 5.1). `checkout.confirm` now has `title` "Have you received and looked at it?", `yes` "Confirm receipt and pay $230", `opens_at`, `enabled` and `checks`: `[{ key, label }]`, two that are always there and up to two that the seller confirmed for what this buyer needed. The button works once it is `enabled` and each is ticked. The ticks aren't sent.
+- **`now.cancel`**: `{ label, free_until, line, reasons, late_line }`. `reasons` is `null` for the first thirty minutes; afterwards it is a list of `{ key, label }` to choose one from. `late_line` is `null` for a card held by hand. Send `{ "reason": "found_another" }` to `let-go`, which answers `{ offer, asked, problem }`. Before the handover time the hold is let go at once. After it, `asked: true`: the seller is asked first. Without an agreed time that begins thirty minutes after the hold. `problem: true`: the seller had said that they have it, and somebody looks.
+- **`now.problem`**: "Something is wrong", with `choices` and `has_it`, a question with two answers. `POST …/problem` with `{ "what": "missing", "has_it": true }` answers `{ offer, asked, problem }`. They have it: nothing is charged, and a person at Pantopus looks. They didn't take it: the seller is asked whether they still have it, and it is no late cancellation. It is there for 48 hours after the charge too; the seller's money waits then.
+- **`now.code`**: behind "No connection at the door? Use a code". `fetch: true`: get it as soon as there is a hold, with `POST …/code` and `{ total_cents, terms_key }` from `checkout.confirm`. It answers `{ code, show_from, total_cents, warning }`. Keep it on the device and hidden, and show it only from `show_from` on, without asking the server. Show the warning above the digits, always. It belongs in no log, notice, message or picture of the app switcher. Get it again whenever `terms_key` changed or a charge didn't go through: it is another one then.
+- **`now.dont_have`**, only while `checking`: "I don’t have it", for a buyer who goes home without it. `POST …/dont-have`: a person looks.
 
 **The seller:**
 
 - **`now.warning`** in bold, all the time: "Don’t hand it over until you see Confirmed."
-- **`now.handed_over`**: `{ label, done, enabled, why, title, body, yes, no }`. It can be said from the start of the agreed time, or, when none was agreed, from the end of the thirty minutes. `POST …/handed-over`, without a body. It charges nothing: the buyer is asked. "Done" in an older app says the same, as soon as that time has come.
+- **`now.still_have`**: "Yes, I still have it" when the buyer canceled, and "I still have it" while `checking`. `POST …/still-have`. In the first case the hold goes at once. In the second nobody pays for it: a charge that turns out to have gone through is given back in full, and it is on sale again.
+- **`now.handed_over`**: `{ label, done, enabled, why, title, body, yes, no }`: "They have it and haven’t confirmed", or "No, they have it" when the buyer canceled. `POST …/handed-over` answers `{ offer, problem }`. It charges nothing. The buyer is asked to confirm; to one who canceled it is a no, and a person looks. "Done" in an older app says the same.
 - **`now.code`**: the small way beside it. `POST …/code/confirm` with `{ "code": "123456" }` answers `{ offer, payment }` as a confirmation does.
-- **`now.cancel`** as for the buyer, with the seller's reasons. They can cancel until it is paid, also after "I handed it over".
+- **`now.cancel`** with the seller's reasons. They can cancel until it is paid, at any hour: the hold goes at once.
 
-**Without anybody:** after the agreed time both are asked once. A day later the hold is let go, nothing is charged, and both read the same. Without an agreed time the hold stays until an hour before the bank ends it. When the seller said that it was handed over, or something is wrong, it also stays that long, for whoever looks at it. It is never charged because it is about to end. A buyer who doesn't answer "I handed it over" for a day: a person looks at it.
+**While `checking`** nothing starts a payment: whatever else is tapped is refused, and the server asks Stripe again by itself. Read the page again every few seconds.
+
+**Without anybody:** after the agreed time both are asked once. The hold is let go a day after it, or a day after the seller was asked and said nothing; nothing is charged, and both read the same. Without an agreed time the hold stays until an hour before the bank ends it. When the seller says that they have it, or something is wrong, it also stays that long, for whoever looks at it. It is never charged because it is about to end. A buyer who doesn't answer "They have it" for a day: a person looks.
+
+**A block between the two** lets the hold go like a cancellation, with the same question to the seller. Both read only "This was canceled." A buyer whose card is held can still confirm.
 
 | Status | `code` | `error`, shown as it is |
 |---|---|---|
 | 409 | `REASON_NEEDED` | Say why you’re canceling. Read the page again: it has the list now |
-| 409 | `CANCELED` | This was canceled. We’re letting go of the hold on your card. (For the seller: This was canceled. Don’t hand it over.) |
+| 409 | `CANCELED` | This purchase was canceled. We’re letting go of the hold on your card. (For the seller: Canceled. Don’t hand it over.) |
 | 409 | `PAYMENT_PENDING` | It’s being paid already. (For the seller: It’s being paid right now. Don’t hand it over until you see that it’s paid.) |
-| 409 | `SALE_DONE`, `ALREADY_CHARGED`, `OFFER_OVER` | As written: read the page again |
-| 409 | `TOO_EARLY` | That’s possible from Saturday at 3 PM. With `from` |
+| 409 | `SALE_DONE`, `ALREADY_CHARGED`, `OFFER_OVER`, `NOTHING_ASKED` | As written: read the page again |
+| 409 | `TOO_EARLY` | That’s possible from Saturday at 3:30 PM. With `from` |
+| 409 | `TOO_LATE` | It’s more than two days since this was paid. Ask for your money back on its receipt. |
 | 409 | `CODE_WRONG` | That isn’t the code. 3 tries are left. With `left` |
 | 409 | `CODE_LOCKED` | Too many wrong codes. The buyer can still confirm on their own phone. |
 | 409 | `CODE_CLOSED` | There’s no code for this right now. Ask the buyer to open it again, or to confirm on their own phone. |
@@ -136,6 +146,8 @@ An accepted offer already keeps an item for a week (contract 07). With the switc
 Being second is no failure: show the sentence in the page's own place, not as an error, and read the page again.
 
 **Nobody confirms for the buyer:** no app has a button, a setting or a message that does, neither for the seller nor for the AI.
+
+**Not there yet:** a list for the person who looks, with its deadlines (13, section 9), and agreeing on a new time (13, section 8). Until the first is there, a problem only reaches the operations alert, and money that waits after a charge waits until somebody refunds or releases it by hand. **So `deal_reserve` stays off for items until then.**
 
 ## 6. "Pause all"
 
@@ -158,7 +170,7 @@ Being second is no failure: show the sentence in the page's own place, not as an
 5. The helper's own offer while they are reserved: until when, and "Wait for confirmation".
 6. The buyer's listing page while the item is held for them: 06B's place, with "Cancel for free" and "I have it. Pay $230".
 7. "Pause automatic work?" with what stays.
-8. The handover, for each side: the buyer's confirmation with what to look at, "Something is wrong", the code; the seller's "I handed it over", the code's field, and the bold line. "Checking payment", "Paid" and "This was canceled" for both. The drawings of [13-spending-design.html](./13-spending-design.html) show them.
+8. The handover, for each side: the buyer's confirmation with what to look at, "Something is wrong", the code; the seller's "Do you still have it?" with its two answers, "They have it and haven’t confirmed", the code's field, and the bold line. "Checking payment" with its way out, "Paid" and "This was canceled" for both. The drawings of [13-spending-design.html](./13-spending-design.html) show them.
 
 **07A as far as this goes:** its first card is the sheet of "Find it for me" with a total, what it must have, the way and the end, as contract 07 has it. "Reserve one match for me" and "Review payment choice" aren't built: they lead to a hold without a tap, which waits for the founder's spending design. Don't draw them as working.
 
