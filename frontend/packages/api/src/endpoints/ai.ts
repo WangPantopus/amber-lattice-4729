@@ -609,6 +609,8 @@ export interface TakenCareRow {
   /** "assist", or "negotiate" when it also makes offers for discussion. */
   level?: string;
   link?: string | null;
+  /** On a buyer's search that others at home can see: "Shared with your home". */
+  home_line?: string;
 }
 
 export interface TakenCareReceipt {
