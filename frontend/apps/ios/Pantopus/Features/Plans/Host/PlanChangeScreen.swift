@@ -236,7 +236,7 @@ struct PlanChangeScreen: View {
             .background(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).fill(Theme.Color.appSurface))
             .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             if let original = card.startsAtDate, abs(original.timeIntervalSince(start)) >= 60 {
-                Text("Was \(PlanFormat.time(original, calendar: PlanFormat.calendar(for: card.timezone)))")
+                Text("Was \(PlanFormat.timeBefore(original, now: start, timezone: card.timezone))")
                     .planFont(.caption)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
@@ -275,7 +275,7 @@ struct PlanChangeScreen: View {
             .disabled(isSaving)
             .accessibilityIdentifier("planChangeSave")
             if let original = card.startsAtDate, !times.isPicking {
-                Button("Keep \(PlanFormat.time(original, calendar: PlanFormat.calendar(for: card.timezone)))", action: onBack)
+                Button("Keep \(PlanFormat.timeBefore(original, now: start, timezone: card.timezone))", action: onBack)
                     .planButton(.text, size: .extraSmall)
             }
         }
