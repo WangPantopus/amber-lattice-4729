@@ -46,6 +46,8 @@ final class PlacePulseViewModel {
             let response: NeighborhoodPulse = try await api.request(AIEndpoints.pulse(homeId: homeId))
             state = .loaded(response.pulse)
         } catch {
+            // Left before the answer: the next showing asks again.
+            if Task.isCancelled { return }
             let message = (error as? APIError)?.errorDescription ?? "Couldn't load your pulse."
             if case .loaded = state {
                 refreshFailureMessage = message

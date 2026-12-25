@@ -29,6 +29,8 @@ struct BusinessCommandCenter: View {
     let businessId: String
     /// New orders, as the dashboard read them; the shared count says it once anything newer has.
     let pendingOrders: Int
+    /// "1 refund asked for", and the order that has to be answered first.
+    var refundAsks: BusinessDashboardResponse.RefundAsks?
     let actions: BusinessHomeActions
     let onPostMoment: (@MainActor () -> Void)?
     @Environment(\.scenePhase) private var scenePhase
@@ -54,6 +56,12 @@ struct BusinessCommandCenter: View {
         if orders > 0, let open = actions.openOrders {
             let words = orders == 1 ? "1 new order waiting" : "\(orders) new orders waiting"
             rows.append(Waiting(words: words, isUrgent: true, identifier: "urgent", open: open))
+        }
+        if let refundAsks, let openOrders = actions.openOrders {
+            rows.append(Waiting(words: refundAsks.line, isUrgent: false, identifier: "urgent.refunds") {
+                guard let order = refundAsks.orderId else { return openOrders() }
+                DeepLinkRouter.shared.handle(path: "/business/\(businessId)/orders/\(order)")
+            })
         }
         if asked.bookings > 0, let open = actions.openBookingRequests {
             let words = asked.bookings == 1 ? "1 booking request" : "\(asked.bookings) booking requests"

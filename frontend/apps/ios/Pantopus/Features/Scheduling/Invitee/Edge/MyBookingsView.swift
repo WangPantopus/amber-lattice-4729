@@ -192,6 +192,12 @@ struct MyBookingsView: View {
     private var rows: some View {
         ScrollView {
             VStack(spacing: Spacing.s3) {
+                if !viewModel.newTimes.isEmpty {
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        EdgeOverline(text: "New time", alert: true)
+                        ForEach(viewModel.newTimes) { newTime($0) }
+                    }
+                }
                 if !viewModel.toPay.isEmpty {
                     VStack(alignment: .leading, spacing: Spacing.s2) {
                         EdgeOverline(text: "To pay", alert: true)
@@ -266,6 +272,18 @@ struct MyBookingsView: View {
 // MARK: - Rows & states
 
 extension MyBookingsView {
+    @ViewBuilder
+    private func newTime(_ booking: BookingDTO) -> some View {
+        if let time = booking.newTime {
+            let answering = viewModel.answeringNewTime
+            BookingNewTimeCard(
+                bookingId: booking.id,
+                time: time,
+                busy: answering?.id == booking.id ? (answering?.accept == true ? "yes" : "no") : nil
+            ) { accept in Task { await viewModel.answerNewTime(booking, accept: accept) } }
+        }
+    }
+
     private func bookingRow(_ booking: BookingDTO, isToPay: Bool = false) -> some View {
         let isPast = viewModel.segment == .past && !isToPay
         let tz = booking.inviteeTimezone ?? SchedulingTime.deviceTimeZoneIdentifier

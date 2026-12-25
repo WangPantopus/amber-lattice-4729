@@ -1,8 +1,10 @@
 package app.pantopus.android.ui.screens.place.detail
 
 import android.net.Uri
+import androidx.compose.runtime.MutableState
 import app.pantopus.android.data.ai.PickupFlyerReading
 import app.pantopus.android.data.ai.RadonReportReading
+import app.pantopus.android.data.api.models.place.PickupCollection
 import app.pantopus.android.data.api.models.place.PlaceAddressCalendarData
 import app.pantopus.android.data.api.models.place.SetPickupDayRequest
 import kotlinx.coroutines.flow.Flow
@@ -40,6 +42,9 @@ interface AddressCalendarActions {
 
     /** One event after each save that set a schedule (never after a clear): the card's saved box. */
     val pickupSaved: Flow<Unit> get() = emptyFlow()
+
+    /** The schedule being edited, held here so turning the phone keeps it; null keeps it on the screen only. */
+    val pickupEdits: KeptDraft<MutableState<List<PickupCollection>>>? get() = null
 
     /** [expectedVersion] is the calendar's `pickupVersion` when the editor opened. */
     fun clearPickupDay(expectedVersion: String?)

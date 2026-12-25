@@ -12,6 +12,7 @@ struct HomePostalVerificationView: View {
     @State private var visible = false
     @State private var confirmsMail = false
     @State private var confirmsCancellation = false
+    @State private var wasInBackground = false
     private let onClose: () -> Void
     let onNavigate: (HomePostalNavigation) -> Void
 
@@ -41,6 +42,7 @@ struct HomePostalVerificationView: View {
             if showsOneTapBar { oneTapDock }
         }
         .background(Theme.Color.appBg)
+        .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .navigationTitle(viewModel.fastOptions == nil ? "Mail verification" : "Mail check")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden()
@@ -56,9 +58,20 @@ struct HomePostalVerificationView: View {
         .onDisappear { visible = false
             retire()
         }
+        // Inactive (Control Center, a system prompt, the app switcher) still shows the page, so the code being typed
+        // stays. Only the background clears it, and coming back from there reads it again.
         .onChange(of: scenePhase) { _, phase in
             guard visible else { return }
-            if phase == .active { Task { await viewModel.open() } } else { retire() }
+            switch phase {
+            case .background:
+                wasInBackground = true
+                retire()
+            case .active where wasInBackground:
+                wasInBackground = false
+                Task { await viewModel.open() }
+            default:
+                break
+            }
         }
         // A card's link opened while this screen shows: it takes the code instead of a second screen.
         .onChange(of: PostcardLinkCode.shared.handed) { _, _ in viewModel.takeLinkCode() }
@@ -127,31 +140,9 @@ struct HomePostalVerificationView: View {
             .placeColumn(column, order: order, trimsTop: column == .trailing ? gap : 0)
     }
 
-    @ViewBuilder private var intro: some View {
-        if viewModel.offersOneTapMail {
-            oneTapIntro
-        } else {
-            VStack(alignment: .leading, spacing: Spacing.s5) {
-                Text("Verify your address by mail").scaledFont(24, weight: .semibold)
-                Text(
-                    "We'll mail a postcard with a code to this Home's address. "
-                        + "Enter the code when it arrives to verify that you live here."
-                )
-                .scaledFont(16).foregroundStyle(Theme.Color.appTextSecondary)
-            }
-        }
-    }
-
     /// "This address is wrong" on the one-tap screen: the Home's address, checked again in Add Home.
     func onAddressWrong() {
         onNavigate(.addressWrong)
-    }
-
-    private func retire() {
-        confirmsMail = false
-        confirmsCancellation = false
-        dismissKeyboard()
-        viewModel.suspend()
     }
 
     @ViewBuilder
@@ -386,5 +377,29 @@ private struct BesideOnly<Content: View>: View {
 
     var body: some View {
         if isBeside { content() }
+    }
+}
+
+private extension HomePostalVerificationView {
+    @ViewBuilder var intro: some View {
+        if viewModel.offersOneTapMail {
+            oneTapIntro
+        } else {
+            VStack(alignment: .leading, spacing: Spacing.s5) {
+                Text("Verify your address by mail").scaledFont(24, weight: .semibold)
+                Text(
+                    "We'll mail a postcard with a code to this Home's address. "
+                        + "Enter the code when it arrives to verify that you live here."
+                )
+                .scaledFont(16).foregroundStyle(Theme.Color.appTextSecondary)
+            }
+        }
+    }
+
+    func retire() {
+        confirmsMail = false
+        confirmsCancellation = false
+        dismissKeyboard()
+        viewModel.suspend()
     }
 }

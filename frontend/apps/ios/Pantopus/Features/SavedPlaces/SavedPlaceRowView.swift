@@ -100,7 +100,7 @@ struct SavedPlaceRowView: View {
         Button(action: onOverflow) {
             Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextMuted)
                 .frame(width: 28, height: 28)
-                .contentShape(Rectangle())
+                .hitArea(horizontal: 8, vertical: 8)
                 .pointerHighlight(cornerRadius: Radii.sm)
         }
         .buttonStyle(.plain)

@@ -17,6 +17,15 @@ final class StorefrontPresenter {
     var booking: BusinessServiceBooking?
     /// The bag opens once the item's sheet has closed.
     @ObservationIgnored private var opensBagNext: StorefrontCheckoutTarget?
+    /// What Pantopus suggested, while the person's own bag holds something else.
+    var replacing: SuggestedBag?
+    /// When this page was opened (`StorefrontOpening.take`).
+    @ObservationIgnored private let openedAt = Date()
+    /// The page was opened by a suggestion: a bag begun on this visit says so.
+    @ObservationIgnored var isSuggested = false
+    @ObservationIgnored var suggested: Suggested?
+    /// The page's menu with what a suggestion named from further down it.
+    @ObservationIgnored var menu: Storefront?
 
     func actions(for page: BusinessProfileContent, viewModel: BusinessProfileViewModel) -> StorefrontActions {
         StorefrontActions(
@@ -27,12 +36,18 @@ final class StorefrontPresenter {
     }
 
     func add(_ line: StorefrontBagLine, to page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
-        StorefrontBags.shared.add(
+        let bags = StorefrontBags.shared
+        let isFirst = bags.bag(page.businessId) == nil
+        bags.add(
             line,
             businessId: page.businessId,
             businessName: page.header.displayName,
-            wayIn: viewModel.storefrontWayIn
+            wayIn: isSuggested ? StorefrontWayIn.suggested : viewModel.storefrontWayIn
         )
+        guard let suggested, suggested.itemId == line.itemId else { return }
+        self.suggested = nil
+        if isFirst, let place = suggested.locationId { bags.setLocation(place, businessId: page.businessId) }
+        openBag(page, saying: suggested.said)
     }
 
     /// "View bag"; nil for the business's own team, which buys nothing here.
@@ -41,8 +56,9 @@ final class StorefrontPresenter {
         return { self.openBag(page) }
     }
 
-    func openBag(_ page: BusinessProfileContent, pickupAt: Date? = nil) {
-        guard let target = StorefrontCheckoutTarget(page, pickupAt: pickupAt) else { return }
+    func openBag(_ page: BusinessProfileContent, pickupAt: Date? = nil, saying words: String? = nil) {
+        guard var target = StorefrontCheckoutTarget(page, menu: menu, pickupAt: pickupAt) else { return }
+        target.missing = words
         guard item == nil else {
             opensBagNext = target
             item = nil
@@ -59,11 +75,16 @@ final class StorefrontPresenter {
     /// What was asked for before the page was here: the bag, one item, or what a link named.
     func openWanted(on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
         guard !page.viewerOnTeam,
-              let wanted = StorefrontOpening.take(for: [page.businessId, page.header.handle]) else { return }
+              let wanted = StorefrontOpening.take(for: [page.businessId, page.header.handle], opened: openedAt) else { return }
         switch wanted {
         case .bag: openBagIfAny(page)
         case let .item(id): open(itemId: id, on: page)
-        case let .link(link): open(link, on: page, viewModel: viewModel)
+        case let .link(link):
+            if let suggestion = link.suggestion {
+                Task { await openSuggested(link, suggestion, on: page, viewModel: viewModel) }
+            } else {
+                open(link, on: page, viewModel: viewModel)
+            }
         }
     }
 
@@ -117,6 +138,7 @@ struct StorefrontSheets: ViewModifier {
             .sheet(item: $presenter.checkout, onDismiss: { Task { await viewModel.refresh() } }, content: {
                 StorefrontCheckoutSheet(target: $0)
             })
+            .modifier(ReplacesBag(presenter: presenter))
             .task(id: page?.hasPublicPage == true) {
                 guard let page, page.hasPublicPage else { return }
                 // Whatever the app was showing over the last screen closes first.

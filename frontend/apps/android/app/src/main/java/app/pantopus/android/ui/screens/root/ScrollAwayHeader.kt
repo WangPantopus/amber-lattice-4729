@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
+import app.pantopus.android.ui.components.rememberPullAction
 import app.pantopus.android.ui.screens.feed.PULSE_HEADER_HYSTERESIS
 import app.pantopus.android.ui.screens.feed.PULSE_HEADER_MS
 import app.pantopus.android.ui.screens.feed.rememberTouchExplorationEnabled
@@ -384,7 +385,7 @@ internal fun PullToRefreshUnderHeader(
     val state = rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = isRefreshing,
-        onRefresh = onRefresh,
+        onRefresh = rememberPullAction(state, isRefreshing, onRefresh),
         modifier = modifier,
         state = state,
         indicator = {
