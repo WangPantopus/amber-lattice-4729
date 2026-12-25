@@ -68,6 +68,8 @@ fun MyBidsScreen(
     onOpenBid: (BidDto) -> Unit,
     onBrowseTasks: () -> Unit = {},
     onMessageClient: (BidDto) -> Unit = {},
+    /** The bid form with what the task asks for (`gig_scope`), in place of the small sheet; null while it is off. */
+    onEditInForm: ((gigId: String) -> Unit)? = null,
     viewModel: MyBidsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -123,8 +125,15 @@ fun MyBidsScreen(
         onConfirm = { reason -> viewModel.confirmWithdraw(reason) },
     )
 
+    LaunchedEffect(editBidTarget, onEditInForm) {
+        val target = editBidTarget ?: return@LaunchedEffect
+        if (onEditInForm != null) {
+            viewModel.cancelEditBid()
+            onEditInForm(target.gigId)
+        }
+    }
     EditBidSheet(
-        target = editBidTarget,
+        target = editBidTarget.takeIf { onEditInForm == null },
         onCancel = { viewModel.cancelEditBid() },
         onSubmit = { draft, failure -> viewModel.submitEditBid(draft, onFailure = failure::record) },
     )

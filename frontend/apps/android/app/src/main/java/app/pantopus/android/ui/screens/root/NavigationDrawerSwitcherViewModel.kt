@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -86,7 +87,7 @@ class NavigationDrawerSwitcherViewModel
         private var account: String? = null
 
         /** The Homes and Businesses are being read. */
-        private var reading = false
+        private val reading = MutableStateFlow(false)
 
         init {
             viewModelScope.launch {
@@ -122,15 +123,21 @@ class NavigationDrawerSwitcherViewModel
          */
         fun readMissing() {
             val state = _state.value
-            if (!reading && !(state.homesLoaded && state.businessesLoaded)) refresh()
+            if (!reading.value && !(state.homesLoaded && state.businessesLoaded)) refresh()
+        }
+
+        /** [readMissing] once a read that is under way has ended: it may fail as well. */
+        suspend fun readMissingNext() {
+            reading.first { !it }
+            readMissing()
         }
 
         private suspend fun load() {
-            reading = true
+            reading.value = true
             try {
                 readLists()
             } finally {
-                reading = false
+                reading.value = false
             }
         }
 

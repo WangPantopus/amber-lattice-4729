@@ -16,8 +16,15 @@ struct BriefingNoticeView: View {
     /// False while something else is asking (RootTabView: the "Keep this
     /// address handy" step, a plan or post opened by a link): the notice waits.
     var mayShow = true
+    /// The tab on screen: Place to Today is an arrival too, with nothing else changed.
+    var tab: RootTab?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The first minutes in the app are the person's own: on the first open a
+    /// notice waits three minutes, and then for the next arrival on Place or
+    /// Today. That open still asks, since this is where notifications are
+    /// allowed. Android: `RootTabScreen`'s `pastFirstMinutes`.
+    @State private var pastFirstMinutes = false
     @State private var model = NotificationSettingsViewModel()
     /// This phone hasn't answered the notification question yet.
     @State private var needsPermission = false
@@ -52,9 +59,11 @@ struct BriefingNoticeView: View {
             .task { await load() }
             // No guidance card while this sheet is deciding or up (GUIDE spec §2).
             .onChange(of: notice == nil) { _, _ in noteGuidanceWait() }
-            .onChange(of: mayShow) { _, _ in noteGuidanceWait() }
+            .onChange(of: mayShow, initial: true) { _, _ in noteFirstMinutes() }
+            .onChange(of: tab) { _, _ in noteFirstMinutes() }
+            .onChange(of: GuidanceCenter.shared.open.isFirst) { _, _ in noteFirstMinutes() }
             .onDisappear { GuidanceCenter.shared.briefingNoticeBusy = false }
-            .sheet(item: Binding(get: { mayShow ? notice : nil }, set: { notice = $0 })) { shown in
+            .sheet(item: Binding(get: { mayShow && pastFirstMinutes ? notice : nil }, set: { notice = $0 })) { shown in
                 if shown.kind == .suggestions {
                     suggestionsNotice
                 } else if managing {
@@ -153,7 +162,13 @@ struct BriefingNoticeView: View {
     }
 
     private func noteGuidanceWait() {
-        GuidanceCenter.shared.briefingNoticeBusy = notice != nil && mayShow
+        GuidanceCenter.shared.briefingNoticeBusy = notice != nil && mayShow && pastFirstMinutes
+    }
+
+    private func noteFirstMinutes() {
+        let open = GuidanceCenter.shared.open
+        if mayShow, !open.isFirst || open.firstMinutesOver { pastFirstMinutes = true }
+        noteGuidanceWait()
     }
 
     private func load() async {

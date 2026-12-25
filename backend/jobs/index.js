@@ -517,6 +517,14 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Marketplace sales that wait for Stripe ───
+  // Every 2 minutes: a charge or a let-go hold whose answer was never clear, or that a restart left, is asked about again under the same key.
+  scheduleCron('*/2 * * * *', wrapJob('sale-endings', () => require('../services/marketplace/listingOfferService').settleEndings()), { scheduled: true, timezone: 'UTC' });
+
+  // ─── Marketplace handovers that wait for a person ───
+  // Every 10 minutes: said again when half of the time is over and nobody has begun, and when all of it is.
+  scheduleCron('7,17,27,37,47,57 * * * *', wrapJob('handover-problems', () => require('../services/marketplace/handoverProblems').remind()), { scheduled: true, timezone: 'UTC' });
+
   // ─── Compute Reputation Scores (Marketplace) ───
   // Runs every 30 minutes at :07/:37.
   // Recomputes reputation for users with recent reviews

@@ -193,7 +193,6 @@ export default function ItemDealView({ deal, titled, busy, readAt, updating, onG
         {titled ? null : <h2 className="break-words text-[22px] font-bold leading-8 text-app-text">{deal.title}</h2>}
         {/* "Nothing fits yet." stands below, whole. */}
         {buyer && deal.none ? null : <p className="mt-0.5 break-words text-[16px] leading-6 text-app-text" data-testid="deal.line">{deal.line}</p>}
-        {deal.state === 'on' ? null : <p className="mt-0.5 break-words text-[15px] leading-6 text-app-text-secondary" data-testid="deal.sentence">{deal.sentence}</p>}
         {listing ? <Link href={listing} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.listing">See the listing</Link> : null}
         {withAll ? <Link href={TAKEN_CARE_OF_PATH} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.resumeAll">Resume in Taken care of</Link> : null}
       </div>

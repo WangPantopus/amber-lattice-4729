@@ -650,6 +650,25 @@ async function notifyOwnRefundSentBack({ refundId, cents, forWhat, who = 'buyer'
     label: 'own-refund-sent-back', meta: { refundId } });
 }
 
+/**
+ * A buyer or a seller says that something is wrong with a Marketplace handover whose card is held, or was charged. `stage`: new, half (half of the time is
+ * over and nobody has begun) or overdue. Only the case's number and its deadlines: who, what and how much are on its page.
+ */
+async function notifyHandoverProblem({ offerId, stage, beginBy = null, holdEndsAt = null }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const url = `${appBaseUrl()}/app/admin/handovers?offer=${encodeURIComponent(offerId)}`;
+  const say = {
+    new: ['A Marketplace handover needs a look', 'Something is wrong with a handover. Somebody has to begin within 24 hours, and at the latest 12 hours before the bank ends the hold.'],
+    half: ['Nobody has begun: a Marketplace handover', 'Half of the time is over, and nobody has begun to look at this handover.'],
+    overdue: ['Overdue: a Marketplace handover', 'Nobody began in time. Until somebody does, nothing is bought automatically for anybody.'],
+  }[stage];
+  const times = [...(beginBy ? [['Begin by', beginBy]] : []), ...(holdEndsAt ? [['The bank ends the hold', holdEndsAt]] : [])];
+  return deliver({ to, subject: `[Pantopus] ${say[0]}`, text: [say[1], times.map(([name, at]) => `${name}: ${at}`).join('\n'), url].filter(Boolean).join('\n\n'),
+    html: `<p>${escapeHtml(say[1])}</p>${times.length ? `<ul>${times.map(([name, at]) => `<li>${escapeHtml(name)}: ${escapeHtml(at)}</li>`).join('')}</ul>` : ''}<p><a href="${escapeHtml(url)}">Open it</a></p>`,
+    label: 'handover-problem', meta: { offerId, stage } });
+}
+
 const GUEST_CARD_REPORT_EVERY_MS = 60 * 60 * 1000;
 let guestCardReportToldAt = 0;
 /**
@@ -999,6 +1018,7 @@ module.exports = {
   notifyReportToReview,
   notifyRefundSentBack,
   notifyOwnRefundSentBack,
+  notifyHandoverProblem,
   notifyGuestCardReported,
   notifyListingToReview,
   notifyRemovalVoteToReview,

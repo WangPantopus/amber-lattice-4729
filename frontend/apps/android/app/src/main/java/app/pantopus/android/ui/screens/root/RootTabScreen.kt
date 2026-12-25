@@ -77,6 +77,7 @@ import app.pantopus.android.data.api.models.universalsearch.GoToPlaceDto
 import app.pantopus.android.data.businesses.BusinessBeaconSource
 import app.pantopus.android.data.businesses.BusinessWaiting
 import app.pantopus.android.data.businesses.PosReturn
+import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.data.mailbox.MailboxRepository
 import app.pantopus.android.data.pulse.MADE_FROM_KEY
@@ -718,6 +719,7 @@ import app.pantopus.android.ui.theme.Spacing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -743,10 +745,22 @@ internal fun takenCareLinkRoute(to: DeepLinkRouter.Destination): String? =
                 to.conversationId,
             ).takeIf { to.starter == null && to.compose == null && to.surface == null }
         is DeepLinkRouter.Destination.Post -> ChildRoutes.pulsePost(to.id)
+        is DeepLinkRouter.Destination.Gig -> ChildRoutes.gigDetail(to.id).takeIf { DealSwitches.isScopeOn && to.id != "new" }
         DeepLinkRouter.Destination.NotificationSettings -> ChildRoutes.SETTINGS_NOTIFICATIONS
         DeepLinkRouter.Destination.VacationHold -> ChildRoutes.MAILBOX_VACATION_AWAY
         else -> null
     }
+
+/** A task's own page, for the deal agent's pages that lead back to it. */
+internal fun gigDetailPattern(): String = ChildRoutes.GIG_DETAIL
+
+internal fun gigDetailRoute(gigId: String): String = ChildRoutes.gigDetail(gigId)
+
+internal fun publicProfileRoute(userId: String): String = ChildRoutes.publicProfile(userId)
+
+internal fun settingsPaymentsRoute(): String = ChildRoutes.SETTINGS_PAYMENTS
+
+internal fun addHomeRoute(): String = ChildRoutes.ADD_HOME
 
 /** A home's list of tasks. */
 internal fun homeTasksRoute(homeId: String): String = ChildRoutes.homeTasks(homeId)
@@ -1766,7 +1780,8 @@ private object ChildRoutes {
         "gigs/compose?$COMPOSE_GIG_CATEGORY_KEY={$COMPOSE_GIG_CATEGORY_KEY}" +
             "&$COMPOSE_GIG_CHECKLIST_HOME_KEY={$COMPOSE_GIG_CHECKLIST_HOME_KEY}" +
             "&$COMPOSE_GIG_CHECKLIST_ITEM_KEY={$COMPOSE_GIG_CHECKLIST_ITEM_KEY}" +
-            "&$COMPOSE_GIG_WORDS_KEY={$COMPOSE_GIG_WORDS_KEY}"
+            "&$COMPOSE_GIG_WORDS_KEY={$COMPOSE_GIG_WORDS_KEY}" +
+            "&${GigComposeViewModel.DRAFT_KEY}={${GigComposeViewModel.DRAFT_KEY}}"
 
     /** Quick-post V1 single-screen gig form. Hub action chip entry point.
      *  A13.8 P4 — an optional `editGigId` arg turns the same screen into
@@ -2173,6 +2188,9 @@ private object ChildRoutes {
 
     /** Build the compose-gig path with the active category pre-fill. */
     fun composeGig(category: String): String = "gigs/compose?$COMPOSE_GIG_CATEGORY_KEY=${java.net.URLEncoder.encode(category, "UTF-8")}"
+
+    /** The composer with a saved draft, where it was left. */
+    fun composeGigDraft(draftId: String): String = composeGig(GigsCategory.All.key) + "&${GigComposeViewModel.DRAFT_KEY}=$draftId"
 
     /** The composer with [words] to start from ("Post a task" on a request that found nobody). */
     fun composeGigFrom(words: String): String =
@@ -3649,10 +3667,19 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // A card the reader joined for on screen (cards-next Wave 4.1): the notices and guidance cards wait for a visit
     // outside it.
     val joinedForCard by CardJoinedForOnScreen.showing.collectAsStateWithLifecycle()
+    // The first minutes in the app are the person's own: on the first open the notices wait three minutes, and then for
+    // the next arrival on Place or Today. That open still asks, since the notice is where notifications are allowed.
+    val guidance = LocalGuidance.current
+    var pastFirstMinutes by rememberSaveable { mutableStateOf(false) }
+    val firstOpen = (guidance?.repository?.state?.collectAsStateWithLifecycle()?.value?.opens ?: 0) < 2
+    LaunchedEffect(topRoute, firstOpen) {
+        if (!firstOpen || guidance?.repository?.firstMinutesOver() == true) pastFirstMinutes = true
+    }
     // With the simpler Today on, nothing lies over the first question of a first visit, nor over an open one.
     val firstVisitHolds = rememberNoticesHeld()
     val noticesMayShow =
-        joinedForCard == 0 &&
+        pastFirstMinutes &&
+            joinedForCard == 0 &&
             !firstVisitHolds &&
             topRoute in NOTICE_ROUTES &&
             !(topRoute == PantopusRoute.Place.path && placeArrivalOpen) &&
@@ -3671,12 +3698,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // Guidance cards (founder 2026-11-16) wait while the side menu is open, and on Place and Today until the briefings
     // notice has decided and closed, and while the name question is deciding or open.
     val briefingNoticeChecked by briefingNotice.checked.collectAsStateWithLifecycle()
-    val guidance = LocalGuidance.current
     val guidanceNoticesBusy =
         joinedForCard > 0 ||
             (topRoute in NOTICE_ROUTES && firstVisitHolds) ||
-            briefingNoticeShowing != null ||
-            (topRoute in NOTICE_ROUTES && !briefingNoticeChecked) ||
+            (pastFirstMinutes && briefingNoticeShowing != null) ||
+            (pastFirstMinutes && topRoute in NOTICE_ROUTES && !briefingNoticeChecked) ||
             namePromptDeciding ||
             namePromptForm != null ||
             firstPlanDeciding ||
@@ -3985,6 +4011,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 DeepLinkRouter.consume()
             }
+            // The deal agent's pages open over the tasks; each leaves by itself when its switch is off.
+            is DeepLinkRouter.Destination.GigBids, is DeepLinkRouter.Destination.GigBid,
+            is DeepLinkRouter.Destination.Deal, DeepLinkRouter.Destination.FindWork,
+            -> {
+                if (LaunchFeatures.openGigs) tabFirst(PantopusRoute.Tasks)
+                pending.dealRoute()?.let(navController::openOnce)
+                DeepLinkRouter.consume()
+            }
             is DeepLinkRouter.Destination.Listing -> {
                 tabFirst(PantopusRoute.Marketplace)
                 navController.navigate(ChildRoutes.listingDetail(pending.id))
@@ -4228,6 +4262,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 val display =
                     deepLinkChatResolver.businessCounterpartName(pending.roomId, pending.businessId) ?: "Conversation"
+                // Back in Personal meanwhile (no seat there, or a tap): the business's chat doesn't open over it.
+                if (inMode != null && !bizLinks.tabsOpen()) {
+                    DeepLinkRouter.consume()
+                    return@LaunchedEffect
+                }
                 navController.navigate(
                     ChildRoutes.chatConversationRoom(
                         roomId = pending.roomId,
@@ -4508,11 +4547,15 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val createAskEntry = remember(navController) { CreateAskEntry(openShop = openShop, openCreate = { createOpen = true }) }
     SideEffect { if (CreateAskEntryHolder.current != createAskEntry) CreateAskEntryHolder.current = createAskEntry }
     DisposableEffect(Unit) { onDispose { CreateAskEntryHolder.current = null } }
+    // A personal link or push opened before the kept business was read again: that business comes back as Personal.
+    var personalLinkFirst by rememberSaveable { mutableStateOf(false) }
     // A business, opened from the menu's chip, the switcher, the Create sheet or Needs you: its overview over Place and
     // the menu's rows its own, as the switcher has opened it since December 3.
     // Business Mode (nav simplification spec 3.1–3.2, R5, R6): picking a business pushes its five tabs over the screen
     // the person was on and the business bar takes the Personal bar's place; `← Back to Personal` pops them again.
     val openBusinessTab: (NavigationDrawerSwitchTarget, BusinessTab, BusinessSub?, String?) -> Unit = { target, tab, sub, orderId ->
+        // That was about the kept one, not about one asked for since.
+        personalLinkFirst = false
         switcher.pick(NavigationDrawerSwitchChoice.Business(target))
         navSimple.opened(target.id)
         navDrawerScope.launch { navDrawerState.close() }
@@ -4555,8 +4598,16 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     }
     val onBizTabs = navController.isOnBackStack(ChildRoutes.BIZ_HOME)
     val inBusinessMode = bizContext != null && onBizTabs
-    // A personal link or push opened before the kept business was read again: that business comes back as Personal.
-    var personalLinkFirst by rememberSaveable { mutableStateOf(false) }
+    // A link opened Business Mode before the person's businesses could be read: they are read again, now and as the person
+    // goes on, for the business's name and logo.
+    LaunchedEffect(topRoute, bizAccess?.hasAccess) {
+        if (inBusinessMode && bizAccess?.hasAccess == true && !switcherState.businessesLoaded) switcher.readMissingNext()
+    }
+    // Read, and that business isn't among them: back to Personal.
+    LaunchedEffect(switcherState.businessesLoaded) {
+        val stillOpen = switcherState.businessesLoaded && navController.isOnBackStack(ChildRoutes.BIZ_HOME)
+        if (stillOpen && switcher.state.value.context !is NavigationDrawerContext.Business) navController.closeBizTabs()
+    }
     LaunchedEffect(switcherState.businessesLoaded, bizContext?.id) {
         if (switcherState.businessesLoaded && bizContext == null) personalLinkFirst = false
     }
@@ -4594,8 +4645,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
         }
     }
     SideEffect {
-        bizLinks.businesses = switcherState.businesses
-        bizLinks.loaded = switcherState.businessesLoaded
+        bizLinks.lists = switcher.state
         bizLinks.open = openBusinessTab
         bizLinks.leave = leaveForLink
         bizLinks.stayPersonal = { bizReopened = true }
@@ -5384,6 +5434,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         },
                         onOpenMyTasks = { navController.navigate(ChildRoutes.MY_TASKS) },
                         onOpenMySupportTrains = { navController.navigate(ChildRoutes.SUPPORT_TRAINS) },
+                        onFindWork = rememberFindWorkOpener(navController),
+                        onOpenDraft = rememberDraftOpener { id -> navController.openOnce(ChildRoutes.composeGigDraft(id)) },
                     )
                 }
                 composable(PantopusRoute.Marketplace.path) {
@@ -8496,6 +8548,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         },
                         onOpenMyTasks = { navController.navigate(ChildRoutes.MY_TASKS) },
                         onOpenMySupportTrains = { navController.navigate(ChildRoutes.SUPPORT_TRAINS) },
+                        onFindWork = rememberFindWorkOpener(navController),
+                        onOpenDraft = rememberDraftOpener { id -> navController.openOnce(ChildRoutes.composeGigDraft(id)) },
                     )
                 }
                 composable(ChildRoutes.GIG_SEARCH_ROUTE, arguments = searchWordsArgument) { entry ->
@@ -8554,8 +8608,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 composable(
                     route = ChildRoutes.GIG_DETAIL,
                     arguments = listOf(navArgument(ChildRoutes.GIG_DETAIL_ID_KEY) { type = NavType.StringType }),
-                ) {
+                ) { entry ->
                     GigDetailScreen(
+                        deals = rememberGigDealRoutes(navController, entry.arguments?.getString(ChildRoutes.GIG_DETAIL_ID_KEY).orEmpty()),
                         onBack = { navController.popBackStack() },
                         onOpenPayouts = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
                         onOpenProfile = { userId -> navController.navigate(ChildRoutes.publicProfile(userId)) },
@@ -8642,6 +8697,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 defaultValue = null
                             },
                             optionalStringNavArg(ChildRoutes.COMPOSE_GIG_WORDS_KEY),
+                            optionalStringNavArg(GigComposeViewModel.DRAFT_KEY),
                         ),
                 ) { entry ->
                     // Launch cut #4 (Open Gigs): hidden for the first launch.
@@ -8703,6 +8759,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         prefillAttachment = skyShareFile(appContext, entry.arguments?.getString(ChildRoutes.COMPOSE_ATTACHMENT_KEY)),
                         quotedPostId = entry.arguments?.getString(ChildRoutes.COMPOSE_QUOTE_KEY)?.takeIf { it.isNotBlank() },
                         newNames = pulseReinvented,
+                        opensOnWords = entry.arguments?.getString(MADE_FROM_KEY) == MADE_FROM_PULSE,
                     )
                 }
                 composable(
@@ -8928,6 +8985,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             }
                         },
                         onBrowseTasks = { navController.navigate(ChildRoutes.GIGS_FEED) },
+                        onEditInForm = rememberBidFormOpener(navController),
                         onMessageClient = { dto ->
                             // Push to gig detail; "Message poster" is wired there.
                             val gigId = dto.gigId ?: dto.gig?.id
@@ -9075,6 +9133,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     MemorySettingsScreen(onBack = { navController.popBackStack() })
                 }
                 takenCarePages(navController, takenCare)
+                dealPages(navController)
                 tablePages(navController)
                 composable(
                     route = ChildRoutes.SELL_ITEM,
@@ -11569,7 +11628,9 @@ private fun routeForDrawer(
         NavigationDrawerDestination.MyTasks -> ChildRoutes.MY_TASKS
         NavigationDrawerDestination.MyBids -> ChildRoutes.MY_BIDS
         NavigationDrawerDestination.OffersAndBids -> ChildRoutes.OFFERS
-        NavigationDrawerDestination.PostTask -> ChildRoutes.quickPostGig(GigsCategory.All.key)
+        // The steps say what a job includes and can let Pantopus handle it; the quick form stays for edits and businesses.
+        NavigationDrawerDestination.PostTask ->
+            if (DealSwitches.isScopeOn) ChildRoutes.composeGig(GigsCategory.All.key) else ChildRoutes.quickPostGig(GigsCategory.All.key)
         NavigationDrawerDestination.WalletAndPayments -> ChildRoutes.WALLET
         NavigationDrawerDestination.Settings -> ChildRoutes.MENU
         NavigationDrawerDestination.HelpSupport -> ChildRoutes.SETTINGS_HELP
@@ -12236,17 +12297,22 @@ private fun BusinessModeHome(
 
 /** What a business link needs from Business Mode, read when the link is handled (it is declared before the switcher). */
 private class BizLinkHolder {
-    var businesses: List<NavigationDrawerSwitchTarget> = emptyList()
-    var loaded by mutableStateOf(false)
+    /** The person's Homes and Businesses as they are read, also while the app isn't in front. */
+    var lists: StateFlow<NavigationDrawerSwitcherState>? = null
     var open: ((NavigationDrawerSwitchTarget, BusinessTab, BusinessSub?, String?) -> Unit)? = null
 
     /**
      * The person's business [id] for a business link. On a cold start (a "New order" push) the link waits a moment for
-     * their businesses to be read, so it opens in Business Mode; past that, or on a failed read, it opens as before.
+     * their businesses to be read. Past that, or on a failed read, it opens in Business Mode all the same: that asks the
+     * server itself what the person may open, and goes back to Personal where it is nothing. Null, and the link opens as
+     * before, for a business that isn't theirs, and from a card in a chat, whose Back returns to the chat.
      */
     suspend fun business(id: String): NavigationDrawerSwitchTarget? {
-        if (!loaded) withTimeoutOrNull(BIZ_LINK_WAIT_MS) { snapshotFlow { loaded }.first { it } }
-        return businesses.firstOrNull { it.id == id }
+        val lists = lists ?: return null
+        withTimeoutOrNull(BIZ_LINK_WAIT_MS) { lists.first { it.businessesLoaded } }
+        val now = lists.value
+        if (!now.businessesLoaded && !DeepLinkRouter.pendingFromChat) return NavigationDrawerSwitchTarget.unread(id)
+        return now.businesses.firstOrNull { it.id == id }
     }
 
     /** Out of Business Mode for a personal link or push from outside the app. */
