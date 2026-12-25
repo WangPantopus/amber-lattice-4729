@@ -76,6 +76,7 @@ function view(row, read, { now: at, paused }) {
   const until = words.at(config.until, config.zone);
   const title = helper ? terms.helperTitle(config) : clip(gig?.title, 80) || 'A task of yours';
   const count = helper ? 0 : read.waiting(config.gig_id);
+  const word = gig ? scope.offerWord(gig) : 'bid';
   const miles = `${config.radius_miles} ${words.plural(config.radius_miles, 'mile')}`;
   const booked = helper ? read.booked.filter((item) => item.from < until.toMillis()).length : 0;
   let line;
@@ -85,17 +86,17 @@ function view(row, read, { now: at, paused }) {
   else if (helper) {
     line = config.found ? `${words.numberWord(config.found)} ${words.plural(config.found, 'job fits', 'jobs fit')} within ${miles}.${booked ? ` ${booked} booked.` : ''}`
       : `Looking for ${terms.jobWords(config)} within ${miles}. ${booked ? `${booked} booked.` : 'No bookings yet.'}`;
-  } else if (!count) line = `No bids yet. Ends ${words.shortWhen(until, now)}.`;
-  else line = `${count === 1 ? 'One bid so far' : `Comparing ${words.numberWord(count).toLowerCase()} bids`}. Ends ${words.shortWhen(until, now)}. You pick and pay.`;
+  } else if (!count) line = `No ${word}s yet. Ends ${words.shortWhen(until, now)}.`;
+  else line = `${count === 1 ? `One ${word} so far` : `Comparing ${words.numberWord(count).toLowerCase()} ${word}s`}. Ends ${words.shortWhen(until, now)}. You pick and pay.`;
   const said = helper ? terms.helperWords(config, now) : gig ? terms.posterWords(gig, config, now) : null;
   const noun = helper ? 'search' : 'comparison';
   const controls = over ? [
     control('delete_rule', 'Delete', { style: 'destructive', id: row.id, confirm: { title: 'Delete this?', body: 'Pantopus forgets what it did here. Your bids, bookings and payments stay.', yes: 'Delete', no: 'Keep it' } }),
   ] : [
-    control('deal_open', helper ? 'See matching jobs' : 'Compare bids', { link: helper ? link(row) : `pantopus://gigs/${config.gig_id}/bids` }),
+    control('deal_open', helper ? 'See matching jobs' : `Compare ${word}s`, { link: helper ? link(row) : `pantopus://gigs/${config.gig_id}/bids` }),
     ...(row.enabled ? [control('deal_pause', `Pause this ${noun}`, { style: 'filled', id: row.id })] : withAll ? [] : [control('deal_resume', 'Review and start again', { style: 'filled', id: row.id, on_row: true })]),
     control('deal_edit', helper ? 'Change search' : 'Change instructions', { id: row.id }),
-    control('deal_end', helper ? 'Stop looking' : 'Stop comparing', { style: 'destructive', id: row.id, confirm: { title: helper ? 'Stop looking?' : 'Stop comparing?', body: helper ? 'Pantopus stops this search. Bids you sent stay.' : 'The bids stay on your task. You can still compare them yourself.', yes: 'Stop', no: 'Keep it' } }),
+    control('deal_end', helper ? 'Stop looking' : 'Stop comparing', { style: 'destructive', id: row.id, confirm: { title: helper ? 'Stop looking?' : 'Stop comparing?', body: helper ? 'Pantopus stops this search. Bids you sent stay.' : `The ${word}s stay on your task. You can still compare them yourself.`, yes: 'Stop', no: 'Keep it' } }),
   ];
   return {
     id: `deal:${row.id}`, kind: helper ? 'deal_work' : 'deal_bids', title, line, state,
@@ -103,7 +104,7 @@ function view(row, read, { now: at, paused }) {
     detail: {
       sentence: said ? said.sentence : 'The task this was about is gone.',
       next: state === 'on' ? `Ends ${words.shortWhen(until, now)}` : null,
-      note: state === 'paused' ? 'It waits for you to review it once you resume.' : helper ? 'You choose which bids to send. Nobody sees your minimum or your travel numbers.' : 'You pick and pay. Only you see your limit.',
+      note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : helper ? 'You choose which bids to send. Nobody sees your minimum or your travel numbers.' : 'You pick and pay. Only you see your limit.',
     },
     lately: [], controls,
   };
@@ -130,7 +131,7 @@ function receiptOf(run, time) {
   const about = clip(run.outcome?.about, 80) || 'your search';
   const to = run.rule_id ? `pantopus://deals/${run.rule_id}` : null;
   if (run.kind === 'deal_found') return { kind: 'deal', title: `Found ${run.outcome?.count === 1 ? '1 job that fits' : `${run.outcome?.count || 'some'} jobs that fit`}`, line: `${about} · ${time}`, link: to };
-  if (run.kind === 'deal_compared') return { kind: 'deal', title: `Compared ${words.numberWord(run.outcome?.count || 2).toLowerCase()} ${words.plural(run.outcome?.count || 2, 'bid')}: ${about}`, line: time, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}/bids` : to };
+  if (run.kind === 'deal_compared') return { kind: 'deal', title: `Compared ${words.numberWord(run.outcome?.count || 2).toLowerCase()} ${words.plural(run.outcome?.count || 2, run.outcome?.word === 'offer' ? 'offer' : 'bid')}: ${about}`, line: time, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}/bids` : to };
   return { kind: 'deal', title: `${run.outcome?.role === 'poster' ? 'Comparison' : 'Search'} ended: ${about}`, line: time, link: to };
 }
 
@@ -161,15 +162,15 @@ async function waitingFor(user, { now = Date.now() } = {}) {
     for (const row of rows) {
       const gig = row.config.role === 'poster' ? read.gigOf.get(row.config.gig_id) : null;
       if (overNow(row, gig, now)) continue;
-      if (gig && read.waiting(gig.id)) out.compare.push({ deal_id: row.id, gig_id: gig.id, title: gig.title, count: read.waiting(gig.id), until: new Date(Math.min(Date.parse(row.config.until), read.firstLapse(gig.id) || Infinity)).toISOString() });
+      if (gig && read.waiting(gig.id)) out.compare.push({ deal_id: row.id, gig_id: gig.id, title: gig.title, word: scope.offerWord(gig), count: read.waiting(gig.id), until: new Date(Math.min(Date.parse(row.config.until), read.firstLapse(gig.id) || Infinity)).toISOString() });
       if (row.config.role === 'helper' && row.config.fresh) out.matches.push({ deal_id: row.id, count: row.config.fresh, title: terms.helperTitle(row.config) });
     }
   }
   if (scoped) {
-    const { data, error } = await supabaseAdmin.from('GigBid').select('id, status, scope_version, expires_at, gig:gig_id(id, title, status, requirements, scope_version)')
+    const { data, error } = await supabaseAdmin.from('GigBid').select('id, status, scope_version, expires_at, gig:gig_id(id, title, status, requirements, scope_version, price, pay_type, engagement_mode)')
       .eq('user_id', user.id).in('status', ['pending', 'countered']).gt('expires_at', new Date(now).toISOString()).limit(50);
     if (error) throw new Error(`Own bids read failed: ${error.message}`);
-    for (const bid of data || []) if (bid.gig?.status === 'open' && scope.isOutdated(bid.gig, bid)) out.outdated.push({ gig_id: bid.gig.id, bid_id: bid.id, title: bid.gig.title, until: bid.expires_at });
+    for (const bid of data || []) if (bid.gig?.status === 'open' && scope.isOutdated(bid.gig, bid)) out.outdated.push({ gig_id: bid.gig.id, bid_id: bid.id, title: bid.gig.title, word: scope.offerWord(bid.gig), until: bid.expires_at });
   }
   return out;
 }
