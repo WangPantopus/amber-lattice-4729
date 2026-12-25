@@ -500,6 +500,18 @@ public final class ChatConversationViewModel {
     /// The details drawer open over the thread, and the report form in it with what was chosen and typed. They
     /// belong to the thread, not to one screen of it: a fold or a turn rebuilds the screen, which shows them again.
     public var isShowingDetails = false
+
+    /// The group chat this room is, for its header and its page; nil in any other conversation.
+    private(set) var group: ChatRoomDetailResponse.Room?
+    /// The group's page, over or beside the conversation. Kept here, so a fold keeps what is typed in it.
+    var isShowingGroup = false
+    @ObservationIgnored private(set) lazy var groupDetails: GroupDetailsViewModel? = {
+        guard case let .room(roomId) = mode else { return nil }
+        return GroupDetailsViewModel(roomId: roomId, api: api) { [weak self] in await self?.refreshRoomAvailability(roomId: roomId) }
+    }()
+
+    /// A busy group is read again once it goes quiet: being removed right after a message comes with no line of its own.
+    @ObservationIgnored private var quietGroupTask: Task<Void, Never>?
     var isShowingReportForm = false
     var reportReason: String?
     var reportDetails = ""
@@ -555,6 +567,8 @@ public final class ChatConversationViewModel {
     /// `online` flag replaced by the live presence override when one has
     /// arrived.
     public var headerCounterparty: ChatCounterparty {
+        // A group goes by its name now, not the one it was opened with.
+        if let group, let name = group.name, !name.isEmpty { return .group(name: name, memberCount: group.group?.memberCount) }
         guard case let .person(name, initials, locality, verified, _) = counterparty else {
             return counterparty
         }
@@ -754,7 +768,7 @@ public final class ChatConversationViewModel {
     private let aiConversationStore: AIConversationStore
     private let locationProvider: any LocationProviding
     private let mode: ChatThreadMode
-    private let currentUserId: String
+    let currentUserId: String
     private let asBusinessUserId: String?
     private var sendingIdentityId: String {
         asBusinessUserId ?? currentUserId
@@ -2798,6 +2812,7 @@ public final class ChatConversationViewModel {
     }
 
     public func teardown() {
+        quietGroupTask?.cancel()
         // Stopping while it heard every change since a read and owed none: it
         // has all of them until now (what changes next, `changedSinceCurrent()` sees).
         if currentAsOf != nil, liveSince != nil, fallbackRefreshTask == nil, historyRequestId == nil, !mergeAfterCurrentRead {
@@ -3910,11 +3925,14 @@ public final class ChatConversationViewModel {
             )
             let membership = response.room.participants?.first { $0.userId == sendingIdentityId }
             noteBusinessCustomer(in: response.room)
+            group = response.room.group != nil && !isBusinessReply ? response.room : nil
             if response.room.isActive == false {
-                // A Plan's chat has no one person to message instead; the server says only that it closed.
-                inactiveRoomNote = response.room.type == "plan"
-                    ? "This chat has closed."
-                    : "This chat has closed. Message them directly to keep talking."
+                // A Plan's chat and a group have no one person to message instead.
+                inactiveRoomNote = switch response.room.type {
+                case "plan": "This chat has closed."
+                case "group": "This group was closed. You can still read earlier messages."
+                default: "This chat has closed. Message them directly to keep talking."
+                }
             } else if response.room.type == "group",
                       membership?.isActive == false || membership?.leftAt?.isEmpty == false {
                 // The server's own sentence for a member who left (`sendRefusal`), so the line never changes.
@@ -3940,6 +3958,14 @@ public final class ChatConversationViewModel {
         return id?.isEmpty == false ? id : nil
     }
 
+    /// A line the server wrote. Some begin where a name should be: "added Priya" reads "Dan Reyes added Priya".
+    private func systemWords(_ message: ChatMessageDTO) -> String {
+        let text = message.messageText ?? ""
+        guard let first = text.first, ("a"..."z").contains(first) else { return text }
+        let who = message.userId == sendingIdentityId ? "You" : Self.senderName(of: message) ?? "Someone"
+        return "\(who) \(text)"
+    }
+
     /// A server-written line, or an invoice's or a person's request's live card (money loop contract 1a).
     private func systemRow(for message: ChatMessageDTO) -> ChatTimelineRow {
         if let card = quotes.card(for: message) {
@@ -3961,7 +3987,7 @@ public final class ChatConversationViewModel {
             ))
         }
         guard let invoiceId = Self.moneyInvoiceId(of: message), let card = moneyCard(for: message, invoiceId: invoiceId) else {
-            return .systemLine(ChatDayDivider(id: message.id, label: message.messageText ?? ""))
+            return .systemLine(ChatDayDivider(id: message.id, label: systemWords(message)))
         }
         return .moneyCard(ChatMoneyCardRow(
             id: message.id,
@@ -4358,9 +4384,19 @@ public final class ChatConversationViewModel {
                 guard let self else { return }
                 // Membership changes and DB-only edits have no message event.
                 // Reuse the coalesced delta refresh to reconcile an open thread.
-                if namesUnheardChange(event) { scheduleFallbackRefresh() }
+                if namesUnheardChange(event) { scheduleFallbackRefresh() } else { checkGroupOnceQuiet(event) }
             }
         })
+    }
+
+    private func checkGroupOnceQuiet(_ event: SyncChangedEvent) {
+        guard group != nil, case let .room(roomId) = mode, event.topics.contains(ScreenTopic.chat(roomId)) else { return }
+        quietGroupTask?.cancel()
+        quietGroupTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            guard !Task.isCancelled else { return }
+            await self?.refreshRoomAvailability(roomId: roomId)
+        }
     }
 
     /// Whether a change signal names one of the thread's rooms with no live
@@ -4714,6 +4750,8 @@ public final class ChatConversationViewModel {
             joinActiveRoomsIfPossible()
         }
         guard activeRoomIds.contains(message.roomId) else { return }
+        // A line about the group ("added Priya", a new name) says its details changed.
+        if group != nil, message.messageType == "system" { Task { await refreshRoomAvailability(roomId: message.roomId) } }
         if let topicId = message.topicId, !topics.contains(where: { $0.id == topicId }) {
             scheduleTopicsRefresh()
         }

@@ -196,7 +196,10 @@ public struct ChatConversationView: View {
                 onOpenProfile: headerProfileTap,
                 momentsUserId: mode == .dm ? viewModel.profileUserId : nil,
                 // People call as themselves, so not from a business's inbox.
-                callUserId: mode == .dm && !viewModel.isBusinessReply ? viewModel.profileUserId : nil
+                callUserId: mode == .dm && !viewModel.isBusinessReply ? viewModel.profileUserId : nil,
+                groupLine: viewModel.group?.groupLine,
+                // Someone who left keeps what was said, not who is in it now.
+                onOpenGroup: viewModel.group?.group?.role == nil ? nil : { viewModel.isShowingGroup = true }
             )
             if isSelecting {
                 ChatSelectionTopBar(count: selectedMessageIds.count, onCancel: exitSelection)
@@ -456,6 +459,27 @@ public struct ChatConversationView: View {
             )
             .modifier(DetailsSheetSizing(inPanel: inPanel))
         }
+        // A group's page: beside the conversation where there is room, else a sheet, as a chat's details.
+        .panelBesideOrSheet(isPresented: $viewModel.isShowingGroup, idealWidth: 360) { inPanel in
+            if let room = viewModel.group, let rights = room.group, let details = viewModel.groupDetails {
+                GroupDetailsView(
+                    viewModel: details,
+                    room: room,
+                    rights: rights,
+                    currentUserId: viewModel.currentUserId,
+                    onOpenProfile: { userId in
+                        if !inPanel { viewModel.isShowingGroup = false }
+                        onOpenProfile(userId)
+                    },
+                    onLeft: {
+                        viewModel.isShowingGroup = false
+                        if viewModel.isOnScreen { onBack() }
+                    },
+                    onClose: { viewModel.isShowingGroup = false }
+                )
+                .modifier(DetailsSheetSizing(inPanel: inPanel))
+            }
+        }
         // A one-to-one chat with a person: may a Christmas card go to them (TABCARD)?
         .task(id: "\(cardRecipientId ?? "")|\(HolidayCardDoors.shared.isOpen)") {
             guard let id = cardRecipientId else {
@@ -691,6 +715,8 @@ public struct ChatConversationView: View {
         }
         switch viewModel.counterparty {
         case let .person(name, _, _, _, _): return "Message \(firstWord(name))…"
+        // A group chat people started: its name's first word says little ("Message The…").
+        case .group where viewModel.group != nil: return "Message the group…"
         case let .group(name, _): return "Message \(firstWord(name))…"
         case .ai: return "Ask Pantopus AI…"
         }
@@ -719,6 +745,10 @@ public struct ChatConversationView: View {
         }
         if viewModel.isShowingDetails, !viewModel.isBlocking {
             return ChatEscape(title: "Close") { viewModel.isShowingDetails = false }
+        }
+        // The group's page as a sheet closes itself; beside the chat, Esc closes it from here unless something is typed in it.
+        if viewModel.isShowingGroup, viewModel.groupDetails?.holdsWork != true {
+            return ChatEscape(title: "Close") { viewModel.isShowingGroup = false }
         }
         if viewModel.aiTopic != nil { return ChatEscape(title: "Close", perform: onBack) }
         return nil

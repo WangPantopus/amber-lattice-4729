@@ -154,7 +154,7 @@ extension ChatListViewModel {
         case .conversation:
             .dm
         case .room:
-            .group(extraAvatars: [], extraCount: 0)
+            .group(extraAvatars: [], extraCount: 0, startedByPeople: dto.roomType == "group")
         }
     }
 

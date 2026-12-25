@@ -26,6 +26,13 @@ public struct NewMessageView: View {
     /// What "Invite someone to Pantopus" shares from its own button; without it the screen's host invites.
     private let inviteItems: (@MainActor () -> [Any])?
     @State private var isInviting = false
+    /// Messages' own picker: starts a group chat, for those who may (`group_chats`).
+    private let startsGroups: Bool
+    @State private var mayStartGroup = false
+    @State private var isStartingGroup = false
+    @State private var newGroup = NewGroupViewModel()
+    /// The group just started; it opens once the sheet it was started in has gone.
+    @State private var startedGroup: GroupChatRoomResponse.Room?
 
     public init(
         viewModel: NewMessageViewModel,
@@ -34,6 +41,7 @@ public struct NewMessageView: View {
         emptyBody: String? = nil,
         invitesBusinesses: Bool = false,
         cancelTitle: String = "Cancel",
+        startsGroups: Bool = false,
         inviteItems: (@MainActor () -> [Any])? = nil
     ) {
         _viewModel = State(initialValue: viewModel)
@@ -42,6 +50,7 @@ public struct NewMessageView: View {
         self.emptyBody = emptyBody
         self.invitesBusinesses = invitesBusinesses
         self.cancelTitle = cancelTitle
+        self.startsGroups = startsGroups
         self.inviteItems = inviteItems
     }
 
@@ -49,6 +58,7 @@ public struct NewMessageView: View {
         VStack(spacing: Spacing.s0) {
             topBar
             searchBar
+            if mayStartGroup { NewGroupRow { isStartingGroup = true } }
             content
         }
         // On an iPad window that holds two columns of people the picker takes the window's whole width.
@@ -57,6 +67,18 @@ public struct NewMessageView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .mailClosesOnEscape(cancelTitle) { viewModel.tapCancel() }
         .task { await viewModel.load() }
+        .task { if startsGroups { mayStartGroup = await GroupPeople.mayStart() } }
+        .sheet(isPresented: $isStartingGroup, onDismiss: openStartedGroup) {
+            NewGroupView(viewModel: newGroup, inviteItems: inviteItems) {
+                isStartingGroup = false
+                newGroup = NewGroupViewModel()
+            } onStarted: { room in
+                startedGroup = room
+                isStartingGroup = false
+            }
+            .keepsTypedWords(newGroup.holdsWork, isBusy: newGroup.isStarting)
+            .presentationSizingPageOnIPad()
+        }
         .onDisappear { viewModel.stopSearch() }
         .accessibilityIdentifier("newMessage")
     }
@@ -95,6 +117,13 @@ public struct NewMessageView: View {
         }
         // On an iPad the bar runs the window's width, Cancel in its top-left corner.
         .topBarSpansWindow()
+    }
+
+    private func openStartedGroup() {
+        guard let room = startedGroup else { return }
+        startedGroup = nil
+        newGroup = NewGroupViewModel()
+        viewModel.open(group: room)
     }
 
     // MARK: - Search bar
