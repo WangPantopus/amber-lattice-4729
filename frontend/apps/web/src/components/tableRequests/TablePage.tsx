@@ -22,7 +22,7 @@ import { useSocketEvent } from '@/hooks/useSocket';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { TABLES_PATH } from '@/lib/takenCareOf';
 import { ELSEWHERE, remember } from './elsewhere';
-import { askAgain, isTableMove, LOOK_AGAIN_MS, mayMove, moveTable, statusOf, tableKey } from './moves';
+import { askAgain, isTableMove, LOOK_AGAIN_MS, MAYBE_SENT, mayMove, moveTable, statusOf, tableKey } from './moves';
 
 const OVER: Look = { icon: Clock, tile: 'bg-app-surface-sunken text-app-text-secondary' };
 const LOOK: Record<string, Look> = {
@@ -99,6 +99,8 @@ export function Stands({ request, onMove, onAskAgain }: { request: tableRequests
   useEffect(() => {
     if (before.current === said) return;
     before.current = said;
+    // What came of it is known now.
+    setProblem((words) => (words === MAYBE_SENT ? null : words));
     // Only after their own tap: an answer that comes in while they read doesn't move the keyboard.
     if (mine.current) document.getElementById(HEADING)?.focus({ preventScroll: true });
     mine.current = false;

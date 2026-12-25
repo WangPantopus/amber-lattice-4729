@@ -39,7 +39,7 @@ export default function NeedsYouPage() {
                   <Section key={group.key} title={group.title}>
                     <RowList>
                       {group.needs.map((need) => {
-                        const acts = need.buttons.filter((button) => button.moves && button.onPress !== need.onOpen);
+                        const acts = need.buttons.filter((button) => button.moves && (!!button.href || button.onPress !== need.onOpen));
                         return (
                           <Row key={need.id} look={need.look} title={need.title} line={need.subtitle && need.line ? <>{need.subtitle}<span className="block">{need.line}</span></> : need.line ?? need.subtitle} href={need.href} onOpen={need.onOpen} testId={`needsYou.row.${need.type}`}
                             trailing={acts.length === 1 ? <RowButton button={acts[0]} title={need.title} /> : null}

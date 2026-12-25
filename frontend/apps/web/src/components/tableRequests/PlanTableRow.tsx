@@ -14,7 +14,7 @@ export default function PlanTableRow({ row }: { row: tableRequests.PlanTableRow 
   if (ask) {
     const name = ask.business_name || row.title.replace(/^Ask (.+) for a table$/, '$1');
     return (
-      <AskAt key={`${ask.plan_id}|${ask.at}`} businessId={ask.business_id} name={name} places={[{ id: ask.location_id, name, time_zone: ask.time_zone }]}
+      <AskAt key={`${ask.plan_id}|${ask.at}|${ask.people}`} businessId={ask.business_id} name={name} places={[{ id: ask.location_id, name, time_zone: ask.time_zone }]}
         start={{ planId: ask.plan_id, at: ask.at, people: ask.people }} trigger={(onOpen) => draw({ onOpen })} />
     );
   }

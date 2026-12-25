@@ -287,7 +287,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
       // "Take it" never without the line that says which table, and when.
       case 'table_let_go': return action.request_id && (action.kind !== 'table_take' || item.subtitle) ? [{ ...button, waits: button.waits || !online, onPress: () => { void table(item, action, i); } }] : [];
       // On its own page, where what becomes of the old table is said before the tap.
-      case 'table_ask_again': return action.request_id ? [{ ...button, moves: false, href: `${TABLES_PATH}/${action.request_id}` }] : [];
+      case 'table_ask_again': return action.request_id ? [{ ...button, href: `${TABLES_PATH}/${action.request_id}` }] : [];
       case 'table_elsewhere': return [{ ...button, moves: false, href: ELSEWHERE, onPress: () => remember(action) }];
       case 'plan_tell_open': { const planId = action.plan_id; return planId ? [{ ...button, onPress: () => setTelling({ planId, about: tellAbout(action.about), requestId: action.request_id }) }] : []; }
       case 'booking_new_time_yes':
@@ -320,7 +320,8 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
     moreLine,
     pageLine: same && same === answer ? answer.page_line : null,
     groups: (answer?.groups ?? []).map((group) => ({ ...group, needs: needs.filter((need) => need.group === group.key) })).filter((group) => group.needs.length > 0),
-    quiet: state === 'quiet' ? answer?.quiet ?? null : null,
+    // Never beside something at home that is open, also while an older answer is still shown.
+    quiet: state === 'quiet' && !latest?.away?.open ? answer?.quiet ?? null : null,
     idea,
     notToday,
     problem,

@@ -110,7 +110,16 @@ async function askOnceMore(client: QueryClient, id: string, at: string, key: str
   } catch (error) {
     if (isRefusal(error)) return refused(error);
     // Only the answer may have been lost. The same one once more brings it, or makes sure it goes.
-    try { return await ask(); } catch (again) { return isRefusal(again) ? refused(again) : { request: null, problem: MAYBE_SENT }; }
+    try {
+      return await ask();
+    } catch (again) {
+      if (isRefusal(again)) return refused(again);
+      const found = await tableRequests.getTable(id).catch(() => null);
+      if (found) keep(found);
+      // The old table has gone back: it went through, and its page says so.
+      const went = !!found && !found.actions.some((action) => action.kind === 'table_ask_again');
+      return { request: null, problem: went ? null : MAYBE_SENT };
+    }
   }
 }
 
