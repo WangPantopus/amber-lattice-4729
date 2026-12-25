@@ -816,7 +816,9 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
             createdAt: previous.createdAt,
             updatedAt: ISO8601DateFormatter().string(from: Date()),
             buyer: previous.buyer,
-            seller: previous.seller
+            seller: previous.seller,
+            checkout: previous.checkout,
+            acceptedUntil: previous.acceptedUntil
         )
         rebuild()
     }
@@ -843,7 +845,9 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
                 createdAt: offer.createdAt ?? previous.createdAt,
                 updatedAt: offer.updatedAt ?? previous.updatedAt,
                 buyer: previous.buyer,
-                seller: previous.seller
+                seller: previous.seller,
+                checkout: offer.checkout ?? previous.checkout,
+                acceptedUntil: offer.acceptedUntil ?? previous.acceptedUntil
             )
         } else {
             offers.append(offer)

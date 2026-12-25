@@ -65,6 +65,8 @@ public struct TransactionalDetailShell: View {
     /// The dialogs or share list a glass chip, or the dock's second button, opens (`buttonDialogs`).
     private var glassDialogs: (@MainActor (PantopusIcon) -> AnyView?)?
     private var secondaryDialogs: (@MainActor () -> AnyView)?
+    /// Above the title: what has to be seen first (`leadsWith`).
+    private var lead: AnyView?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     @Environment(\.appSceneID) private var sceneID
@@ -112,6 +114,13 @@ public struct TransactionalDetailShell: View {
         var copy = self
         copy.glassDialogs = glass
         copy.secondaryDialogs = secondary
+        return copy
+    }
+
+    /// Cards that stand above the item's title: something the reader has to look at before the rest.
+    func leadsWith(@ViewBuilder _ cards: () -> some View) -> Self {
+        var copy = self
+        copy.lead = AnyView(cards())
         return copy
     }
 
@@ -275,6 +284,7 @@ public struct TransactionalDetailShell: View {
                     if content.cover == nil {
                         topNav(trailing: trailingOverflow(transparent: false), transparent: false)
                     }
+                    lead
                     contentBody(content)
                     scrollFooter
                     Spacer(minLength: content.dock.quiet == nil ? 110 : content.dock.quietNote == nil ? 154 : 194)
@@ -312,6 +322,7 @@ public struct TransactionalDetailShell: View {
                             topNav(trailing: trailingOverflow(transparent: false), transparent: false)
                         }
                         VStack(spacing: Spacing.s0) {
+                            lead
                             contentBody(content, panelParts: !beside)
                             scrollFooter
                         }

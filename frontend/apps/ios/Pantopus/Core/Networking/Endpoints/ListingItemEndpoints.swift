@@ -30,4 +30,15 @@ public enum ListingItemEndpoints {
     public static func save(listingId: String, body: ItemChangesBody) -> Endpoint {
         Endpoint(method: .put, path: "/api/listings/\(listingId)/item", body: body)
     }
+
+    /// `GET /api/listings/:id/offer-form` — what can be chosen in an offer. Route `backend/routes/listingItems.js:50`.
+    public static func offerForm(listingId: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/listings/\(listingId)/offer-form")
+    }
+
+    /// `POST /api/listings/:id/offer-preview` — reads an offer back before it is sent; nothing is stored.
+    /// Route `backend/routes/listingItems.js:54`.
+    public static func offerPreview(listingId: String, terms: ItemTerms) -> Endpoint {
+        Endpoint(method: .post, path: "/api/listings/\(listingId)/offer-preview", body: ItemTermsBody(terms: terms))
+    }
 }

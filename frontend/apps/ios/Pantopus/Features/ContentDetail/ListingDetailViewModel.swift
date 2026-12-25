@@ -24,7 +24,10 @@ public final class ListingDetailViewModel {
     private let api: APIClient
     private let currentUserId: @MainActor () -> String?
     private let checkout: CheckoutCoordinator
-    private var acceptedOffer: ListingOfferDTO?
+    /// The viewer's own accepted offer: the item is held for them.
+    public private(set) var acceptedOffer: ListingOfferDTO?
+    /// The viewer's last offer once it is over, bought or not (`deal_items`).
+    public private(set) var endedOffer: ListingOfferDTO?
     /// The viewer's own open (pending or countered) offer; the dock then
     /// shows it in place of "Make offer".
     public private(set) var myOffer: ListingOfferDTO?
@@ -83,8 +86,10 @@ public final class ListingDetailViewModel {
             isSaved = detail.listing.userHasSaved ?? false
             acceptedOffer = nil
             myOffer = nil
+            endedOffer = nil
             checkoutReadFailed = false
-            if !isOwnedByMe, !isSold, let viewerId = currentUserId() {
+            // Once it is sold, what was bought here is still told where offers have their terms.
+            if !isOwnedByMe, !isSold || DealItemsFlags.shared.isOn, let viewerId = currentUserId() {
                 do {
                     let response: ListingOffersResponse = try await api.request(ListingOffersEndpoints.list(listingId: listingId))
                     guard read == reads else { return }
@@ -95,11 +100,16 @@ public final class ListingDetailViewModel {
                     myOffer = response.offers.first {
                         ["pending", "countered"].contains($0.status ?? "") && ($0.buyerId ?? $0.buyer?.id) == viewerId
                     }
+                    if acceptedOffer == nil, myOffer == nil {
+                        endedOffer = response.offers
+                            .filter { ($0.buyerId ?? $0.buyer?.id) == viewerId }
+                            .max { ($0.createdAt ?? "") < ($1.createdAt ?? "") }
+                    }
                     if let acceptedOffer {
                         checkout.reconcileListingConfirmation(userId: viewerId, listingId: listingId, offer: acceptedOffer)
                     }
                 } catch {
-                    checkoutReadFailed = true
+                    checkoutReadFailed = !isSold
                 }
             }
             rebuild()
@@ -186,6 +196,24 @@ extension ListingDetailViewModel {
         !isSold && !isOwnedByMe && (acceptedOffer != nil || checkoutReadFailed || isAwaitingConfirmation)
     }
 
+    /// The dock asks "Do you have it?".
+    var asksToConfirm: Bool {
+        hasCheckoutAction && !isCheckingOut && !isAwaitingConfirmation && !checkoutReadFailed && acceptedOffer?.checkout?.confirm != nil
+    }
+
+    /// The offer under their own page: open, or accepted. One without terms keeps today's sheet.
+    var ownOffer: ListingOfferDTO? {
+        guard DealItemsFlags.shared.isOn, let offer = acceptedOffer ?? myOffer, offer.view != nil else { return nil }
+        return offer
+    }
+
+    /// There is something to pay now, by card.
+    var canPay: Bool {
+        guard hasCheckoutAction, !isCheckingOut, !isAwaitingConfirmation, !checkoutReadFailed, let offer = acceptedOffer,
+              offer.view?.outdated == nil, let summary = offer.checkout else { return false }
+        return summary.canContinue && ["ready", "retry", "pending"].contains(summary.state)
+    }
+
     private var isAwaitingConfirmation: Bool {
         checkout.isListingConfirmationPending(userId: currentUserId(), listingId: listingId)
     }
@@ -196,6 +224,10 @@ extension ListingDetailViewModel {
         if checkoutReadFailed { return .init(label: "Check payment", icon: .clock) }
         guard let offer = acceptedOffer else { return nil }
         guard let summary = offer.checkout else { return .init(label: "Check payment", icon: .clock) }
+        // Their card is held, and only their own yes charges it.
+        if let confirm = summary.confirm { return .init(label: confirm.yes, icon: nil) }
+        // The seller corrected something: they look at it before they pay.
+        if offer.view?.outdated != nil { return .init(label: "Look at your offer", icon: nil) }
         if summary.canContinue, ["ready", "retry", "pending"].contains(summary.state) {
             return .init(label: summary.state == "retry" ? "Retry checkout" : "Continue checkout", icon: nil)
         }

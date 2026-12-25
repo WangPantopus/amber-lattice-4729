@@ -185,12 +185,20 @@ struct DealCard: View {
     /// A green check in its corner: everything asked for is there. Nil: a chosen one has the plain check.
     var isComplete: Bool?
     var opens = false
+    /// It can't be chosen: gray, with its reason as the line.
+    var isOff = false
     var identifier: String?
     /// A box that only says something has none.
     var action: (() -> Void)?
 
     var body: some View {
-        if let action {
+        if isOff {
+            box
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityRespondsToUserInteraction(false)
+                .accessibilityIdentifier(identifier ?? "deal.card")
+        } else if let action {
             Button(action: action) {
                 box
                     .contentShape(shape)
@@ -232,11 +240,12 @@ struct DealCard: View {
                     .accessibilityHidden(true)
             }
         }
-        .dealBox(tone: tone, isChosen: isChosen)
+        .dealBox(tone: tone, isChosen: isChosen, isOff: isOff)
     }
 
     private var ink: Color {
         if isChosen { return Theme.Color.primaryInkStrong }
+        if isOff { return Theme.Color.appTextSecondary }
         return switch tone {
         case .plain: Theme.Color.appText
         case .info: Theme.Color.primaryInkStrong
@@ -252,13 +261,13 @@ struct DealCard: View {
 
 extension View {
     /// The box a card is drawn in.
-    func dealBox(tone: DealCard.Tone = .plain, isChosen: Bool = false) -> some View {
+    func dealBox(tone: DealCard.Tone = .plain, isChosen: Bool = false, isOff: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
         let fill: Color = if isChosen {
             Theme.Color.primary50
         } else {
             switch tone {
-            case .plain: Theme.Color.appSurface
+            case .plain: isOff ? Theme.Color.appSurfaceSunken : Theme.Color.appSurface
             case .info: Theme.Color.primary50
             case .warning: Theme.Color.warningBg
             case .good: Theme.Color.successBg

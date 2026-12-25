@@ -202,9 +202,11 @@ public struct ListingItemBlock: Decodable, Sendable, Hashable {
         public let delivery: Delivery?
         public let loading: String?
         public let loadingLine: String?
+        /// Where the item is: its hours are by that clock.
+        public let zone: String?
 
         private enum CodingKeys: String, CodingKey {
-            case pickup, delivery, loading
+            case pickup, delivery, loading, zone
             case loadingLine = "loading_line"
         }
 
@@ -228,6 +230,14 @@ public struct ListingItemBlock: Decodable, Sendable, Hashable {
     public let canAsk: Bool?
     public let handoff: Handoff?
     public let canOffer: Bool?
+
+    /// What it says now, by the key a later change is named with.
+    public var said: [String: String] {
+        var said = Dictionary(facts.map { ($0.key, $0.text) }, uniquingKeysWith: { first, _ in first })
+        let ways = [handoff?.pickup?.line, handoff?.delivery.map { "\($0.line), \($0.when)" }].compactMap(\.self)
+        if !ways.isEmpty { said["handoff"] = ways.joined(separator: "; ") }
+        return said
+    }
 
     private enum CodingKeys: String, CodingKey {
         case kind, facts, missing, handoff

@@ -1,0 +1,100 @@
+//
+//  ListingOfferCards.swift
+//  Pantopus
+//
+//  Above a listing, for whoever made an offer on it: the seller corrected something, said yes, or it is over
+//  (`docs/product/deal-agent/12-eight-screens.html`, 32). Whether anybody else offered is never said.
+//
+
+import SwiftUI
+
+struct ListingOfferCards: View {
+    /// Open or accepted.
+    let offer: ListingOfferDTO?
+    /// Over, bought or not.
+    let ended: ListingOfferDTO?
+    let isForSale: Bool
+    let onOpen: () -> Void
+    let onMessage: () -> Void
+
+    var body: some View {
+        if let offer, let card = card(offer) {
+            place(card)
+        } else if offer == nil, let ended {
+            over(ended)
+        }
+    }
+
+    private func card(_ offer: ListingOfferDTO) -> DealCard? {
+        let total = price(offer)
+        let isAccepted = offer.status == "accepted"
+        if let outdated = offer.view?.outdated {
+            let yes = isAccepted ? "The seller said yes\(total.map { " to \($0)" } ?? ""). " : ""
+            let changes = outdated.changes.map(\.line).joined(separator: ". ")
+            return DealCard(
+                title: "Look at your offer again",
+                line: "\(yes)\(outdated.line) \(changes).",
+                tone: .warning,
+                opens: true,
+                identifier: "listing.lookAgain",
+                action: onOpen
+            )
+        }
+        if isAccepted {
+            return DealCard(
+                title: total.map { "You agreed on \($0)" } ?? "The seller said yes",
+                line: "See the day, the hour and what comes next.",
+                tone: .good,
+                opens: true,
+                identifier: "listing.agreed",
+                action: onOpen
+            )
+        }
+        guard offer.status == "countered" else { return nil }
+        return DealCard(
+            title: "The seller asks for \(MyItemOfferModel.asked(offer)), all in.",
+            line: "Look at it, and say yes or no.",
+            tone: .info,
+            opens: true,
+            identifier: "listing.countered",
+            action: onOpen
+        )
+    }
+
+    @ViewBuilder
+    private func over(_ offer: ListingOfferDTO) -> some View {
+        if offer.status == "completed" {
+            place(DealCard(
+                title: "It\u{2019}s yours",
+                line: price(offer).map { "You agreed on \($0). This sale is done." } ?? "This one is done.",
+                tone: .good,
+                opens: true,
+                identifier: "listing.bought",
+                action: onMessage
+            ))
+        } else if let words = endedWords(offer) {
+            place(DealCard(title: words, line: isForSale ? "You can make a new one." : nil, identifier: "listing.offerEnded"))
+        }
+    }
+
+    /// For a week, and not of one they took back themselves.
+    private func endedWords(_ offer: ListingOfferDTO) -> String? {
+        guard let at = DealTimes.date(offer.updatedAt ?? offer.createdAt), Date().timeIntervalSince(at) < 7 * 24 * 3600 else { return nil }
+        let total = price(offer).map { "\($0) " } ?? ""
+        return switch offer.status {
+        case "declined": isForSale ? "The seller passed on your \(total)offer." : "This one went to someone else."
+        case "expired": "Your \(total)offer ran out."
+        default: nil
+        }
+    }
+
+    private func price(_ offer: ListingOfferDTO) -> String? {
+        (offer.view?.totalCents).flatMap { $0 > 0 ? DealMoney.text(cents: $0) : nil }
+    }
+
+    private func place(_ card: DealCard) -> some View {
+        card
+            .padding(.horizontal, Spacing.s5)
+            .padding(.top, Spacing.s4)
+    }
+}
