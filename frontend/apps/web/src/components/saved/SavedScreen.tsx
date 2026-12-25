@@ -9,6 +9,8 @@ import { getAuthToken, saved as savedApi } from '@pantopus/api';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
 import { toast } from '@/components/ui/toast-store';
+import { findFromSearch } from '@/components/deals/paths';
+import { useItemDeals } from '@/lib/takenCareOf';
 import SavedIcon from './SavedIcon';
 import {
   isSavedCategory, removedWords, removeWords, SAVED_COUNTS_KEY, SAVED_KEY, savedHref, savedWhen, type SavedCategoryKey, type SavedItem,
@@ -43,7 +45,7 @@ function Picture({ item }: { item: SavedItem }) {
   );
 }
 
-function Row({ item, taken, onRemove, onUndo }: { item: SavedItem; taken?: Taken; onRemove: () => void; onUndo: () => void }) {
+function Row({ item, taken, handles = false, onRemove, onUndo }: { item: SavedItem; taken?: Taken; /** Pantopus can look for what a search for items is about. */ handles?: boolean; onRemove: () => void; onUndo: () => void }) {
   if (taken) {
     return (
       <li className="flex min-h-[5rem] items-center gap-3 py-3 pl-4 pr-3" data-testid={`saved-row-${item.key}`} data-taken="true">
@@ -78,6 +80,9 @@ function Row({ item, taken, onRemove, onUndo }: { item: SavedItem; taken?: Taken
   return (
     <li className="flex items-center" data-testid={`saved-row-${item.key}`}>
       {item.link ? <Link href={item.link} className={`${look} hover-bg-app`}>{words}</Link> : <div className={look}>{words}</div>}
+      {handles && item.kind === 'item_search' ? (
+        <Link href={findFromSearch(item.id)} data-testid="saved-handle" className="flex min-h-[2.75rem] max-w-[7.5rem] shrink-0 items-center rounded-lg px-2 text-right text-[0.8125rem] font-semibold leading-[1.125rem] text-app-link hover-bg-app">Let Pantopus handle it<span className="sr-only">: {item.title}</span></Link>
+      ) : null}
       {item.removable ? (
         <button type="button" onClick={onRemove} aria-label={removeWords(item)} title={removeWords(item)}
           className="mr-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-app-link hover-bg-app">
@@ -110,6 +115,7 @@ export default function SavedScreen() {
   const asked = useSearchParams()?.get('category');
   const category = isSavedCategory(asked) ? asked : null;
   const [signedIn, setSignedIn] = useState(false);
+  const handles = useItemDeals().on;
   useEffect(() => {
     if (getAuthToken()) setSignedIn(true);
     else router.replace(`/login?redirectTo=${encodeURIComponent(savedHref(category))}`);
@@ -243,7 +249,7 @@ export default function SavedScreen() {
                 <h2 className="mb-2 text-[0.8125rem] font-semibold leading-[1.125rem] text-app-secondary">{group.when}</h2>
                 <ul className="divide-y divide-app overflow-hidden rounded-[1.25rem] border border-app bg-surface">
                   {group.items.map((item) => (
-                    <Row key={item.key} item={item} taken={taken[item.key]} onRemove={() => void takeOff(item)} onUndo={() => void putBack(item)} />
+                    <Row key={item.key} item={item} handles={handles} taken={taken[item.key]} onRemove={() => void takeOff(item)} onUndo={() => void putBack(item)} />
                   ))}
                 </ul>
               </section>

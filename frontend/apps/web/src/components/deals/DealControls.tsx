@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { ai, deals, gigs } from '@pantopus/api';
+import { ai, dealItems, deals, gigs } from '@pantopus/api';
 import DecisionSheet from '@/components/decision/DecisionSheet';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
@@ -18,6 +18,7 @@ import { toast } from '@/components/ui/toast-store';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { previewAsking } from './adult';
 import { TaskInstructions } from './Instructions';
+import SellSheet from './items/SellSheet';
 import type { Asked } from './JobIncludes';
 import { COMPARE_KEY, DEAL_KEY } from './keys';
 import { InfoCard, Lines, Note, SheetButtons } from './parts';
@@ -38,10 +39,31 @@ export function useDealsChanged() {
   };
 }
 
+/** Whose instruction it is: who posted a task, who looks for work, who looks for an item, or who sells one. */
+export type DealRole = 'poster' | 'helper' | 'buyer' | 'seller';
+/** By the kind of its row on Taken care of. */
+export const roleOf = (kind: string): DealRole => (({ deal_work: 'helper', deal_buy: 'buyer', deal_sell: 'seller' } as Record<string, DealRole>)[kind] ?? 'poster');
+type AnyPreview = Pick<deals.DealPreview, 'card_id' | 'title' | 'summary' | 'allowed' | 'never' | 'others_see' | 'ends_line' | 'problems'> & { terms: { level?: string } };
+const OTHERS: Record<DealRole, string> = { helper: 'What the poster sees', poster: 'What helpers see', buyer: 'What sellers see', seller: 'What buyers see' };
+/** Who has the last word, said beside its end. */
+const LAST_WORD: Partial<Record<DealRole, string>> = { poster: 'You’ll pick and pay.', buyer: 'You approve before I buy.', seller: 'You accept.' };
+
+/** What it says now, read back by the server for the person: it gives no permission by itself. */
+async function readBack(dealId: string, role: DealRole): Promise<AnyPreview> {
+  if (role === 'buyer' || role === 'seller') {
+    const now = await dealItems.getItemDeal(dealId);
+    const rule = { id: now.id, revision: now.revision };
+    return now.role === 'buyer' ? dealItems.previewFind(now.terms, rule) : dealItems.previewSell(now.listing_id, now.terms, rule);
+  }
+  const now = await deals.getDeal(dealId);
+  const rule = { id: now.id, revision: now.revision };
+  return previewAsking(() => (now.role === 'helper' ? deals.previewSearch(now.terms, rule) : deals.previewForTask(String(now.terms.gig_id), now.terms, rule)) as Promise<deals.DealPreview>);
+}
+
 /** "Review and start again": the current terms as the server reads them now, then the yes. */
-function ResumeBody({ id, dealId, helper, onStarted, onClose, onEdit }: { id: string; dealId: string; helper: boolean; onStarted: () => void; onClose: () => void; onEdit: () => void }) {
+function ResumeBody({ id, dealId, role, onStarted, onClose, onEdit }: { id: string; dealId: string; role: DealRole; onStarted: () => void; onClose: () => void; onEdit: () => void }) {
   const offline = !useOnlineStatus().isOnline;
-  const [preview, setPreview] = useState<deals.DealPreview | null>(null);
+  const [preview, setPreview] = useState<AnyPreview | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
@@ -50,14 +72,11 @@ function ResumeBody({ id, dealId, helper, onStarted, onClose, onEdit }: { id: st
     let current = true;
     setPreview(null); setError(null);
     (async () => {
-      const now = await deals.getDeal(dealId);
-      const rule = { id: now.id, revision: now.revision };
-      const read = () => (now.role === 'helper' ? deals.previewSearch(now.terms, rule) : deals.previewForTask(String(now.terms.gig_id), now.terms, rule)) as Promise<deals.DealPreview>;
-      const next = await previewAsking(read);
+      const next = await readBack(dealId, role);
       if (current) setPreview(next);
     })().catch((failed) => { if (current) setError(failed); });
     return () => { current = false; };
-  }, [dealId, round]);
+  }, [dealId, role, round]);
   const start = async () => {
     if (!preview?.card_id || working) return;
     setWorking(true); setFailure(null);
@@ -81,8 +100,8 @@ function ResumeBody({ id, dealId, helper, onStarted, onClose, onEdit }: { id: st
         : !preview ? <p role="status" className="text-[15px] text-app-text-secondary">Loading…</p> : (
           <>
             <Lines rows={preview.summary} testId="resume.summary" />
-            <Permission words={preview} others={helper ? 'What the poster sees' : 'What helpers see'} />
-            {helper ? <Note>{preview.ends_line}</Note> : <InfoCard title="You’ll pick and pay." line={preview.ends_line} />}
+            <Permission words={preview} others={OTHERS[role]} />
+            {LAST_WORD[role] ? <InfoCard title={String(LAST_WORD[role])} line={preview.ends_line} /> : <Note>{preview.ends_line}</Note>}
             {preview.problems.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status testId="resume.problem" />)}
           </>
         )}
@@ -103,8 +122,8 @@ function ResumeBody({ id, dealId, helper, onStarted, onClose, onEdit }: { id: st
  * The buttons of one deal. `onRow`: on a row of the list, beside its name. `skipOpen`: on its own page. `onGone`: it was
  * deleted elsewhere.
  */
-export default function DealControls({ controls, dealId, revision, about, helper, onRow = false, skipOpen = false, first = null, busy = false, onGone }: {
-  controls: deals.DealControl[]; dealId: string; revision: number; about: string; helper: boolean; onRow?: boolean; skipOpen?: boolean; /** The one that leads here, whatever its order: "Change search" when nothing fits. */ first?: string | null; /** Something else is being saved. */ busy?: boolean; onGone?: () => void;
+export default function DealControls({ controls, dealId, revision, about, role, listingId = null, onRow = false, skipOpen = false, first = null, busy = false, onGone }: {
+  controls: deals.DealControl[]; dealId: string; revision: number; about: string; role: DealRole; /** A seller's: the item it is about, where the page has it. */ listingId?: string | null; onRow?: boolean; skipOpen?: boolean; /** The one that leads here, whatever its order: "Change search" when nothing fits. */ first?: string | null; /** Something else is being saved. */ busy?: boolean; onGone?: () => void;
 }) {
   const router = useRouter();
   const changed = useDealsChanged();
@@ -112,10 +131,13 @@ export default function DealControls({ controls, dealId, revision, about, helper
   const [working, setWorking] = useState<string | null>(null);
   const [resuming, setResuming] = useState(false);
   const [editing, setEditing] = useState<{ gigId: string; category: string | null; asked: Asked[] } | null>(null);
+  const [selling, setSelling] = useState<string | null>(null);
   const edit = async () => {
-    if (helper) { router.push(`${dealPath(dealId)}/edit`); return; }
+    if (role === 'helper' || role === 'buyer') { router.push(`${dealPath(dealId)}/edit`); return; }
+    if (role === 'seller' && listingId) { setSelling(listingId); return; }
     setWorking('deal_edit');
     try {
+      if (role === 'seller') { const own = await dealItems.getItemDeal(dealId); if (own.role === 'seller') setSelling(own.listing_id); return; }
       const now = await deals.getDeal(dealId);
       const gigId = String(now.terms.gig_id);
       const gig = await gigs.getGigById(gigId) as unknown as { category?: string | null; requirements?: deals.RequirementRow[] };
@@ -162,8 +184,9 @@ export default function DealControls({ controls, dealId, revision, about, helper
         }
         return <button key={control.kind} type="button" onClick={() => { void run(control); }} disabled={working !== null || busy || offline} className={look} data-testid={`deal.control.${control.kind}`}>{inside}</button>;
       })}
-      <DecisionSheet onClose={() => setResuming(false)} opened={resuming ? { kind: 'other', name: 'resume', body: (id) => <ResumeBody id={id} dealId={dealId} helper={helper} onStarted={changed} onClose={() => setResuming(false)} onEdit={() => { void edit(); }} /> } : null} />
-      {helper ? null : <TaskInstructions gigId={editing?.gigId ?? ''} category={editing?.category} asked={editing?.asked ?? []} open={!!editing} rule={{ id: dealId, revision }} onClose={() => setEditing(null)} onSaved={changed} />}
+      <DecisionSheet onClose={() => setResuming(false)} opened={resuming ? { kind: 'other', name: 'resume', body: (id) => <ResumeBody id={id} dealId={dealId} role={role} onStarted={changed} onClose={() => setResuming(false)} onEdit={() => { void edit(); }} /> } : null} />
+      {role === 'seller' ? <SellSheet listingId={selling ?? ''} ruleId={dealId} open={!!selling} onClose={() => setSelling(null)} onSaved={changed} /> : null}
+      {role !== 'poster' ? null : <TaskInstructions gigId={editing?.gigId ?? ''} category={editing?.category} asked={editing?.asked ?? []} open={!!editing} rule={{ id: dealId, revision }} onClose={() => setEditing(null)} onSaved={changed} />}
     </>
   );
 }
