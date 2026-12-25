@@ -79,7 +79,10 @@ extension AuthManager {
         Observability.shared.identify(userId: user.id, email: user.email)
         Analytics.identify(userId: user.id)
         SocketClient.shared.connect(token: token)
-        if apiClient === APIClient.shared { ChatOutbox.shared.start(account: user.id) }
+        if apiClient === APIClient.shared {
+            ChatOutbox.shared.start(account: user.id)
+            SavedDrafts.signedIn(user.id)
+        }
     }
 
     /// Tells `PantopusNotificationService` who is signed in. `.resumable` leaves
@@ -119,6 +122,7 @@ extension AuthManager {
     func restoreSession() async {
         let access = nonEmpty(store.get(SecureStoreKey.accessToken))
         let refresh = nonEmpty(store.get(SecureStoreKey.refreshToken))
+        if apiClient === APIClient.shared { SavedDrafts.appOpened(hasSession: access != nil || refresh != nil) }
         guard access != nil || refresh != nil else {
             setState(.signedOut)
             return
@@ -648,6 +652,8 @@ extension AuthManager {
         HolidayCardMediaStore.shared.clear()
         // And the card this account was writing (kept across the system closing the app), here or on a card's own page.
         HolidayCardDraftStore.clear()
+        // Tasks and bids saved without posting them. A session the server ended leaves them for the same person.
+        if !preservingContentArrival, apiClient === APIClient.shared { SavedDrafts.clear() }
         CardPageModel.signedOut(userID)
         // A Moment still posting was this account's: it stops and its files go.
         stopUploadsAndCards()

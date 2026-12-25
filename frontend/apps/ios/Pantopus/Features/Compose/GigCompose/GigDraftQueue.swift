@@ -31,6 +31,36 @@ public struct GigPendingDraft: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+/// Tasks and bids someone saved without posting or sending them. They are on this phone alone, under the account that
+/// wrote them, and go as the privacy page says: when they are posted or sent, on signing out, when someone else signs
+/// in here, and after a month.
+@MainActor
+enum SavedDrafts {
+    nonisolated static let month: TimeInterval = 30 * 24 * 60 * 60
+
+    nonisolated static func isOver(_ savedAt: Date) -> Bool {
+        Date().timeIntervalSince(savedAt) > month
+    }
+
+    /// The app opens. With nobody signed in, nothing that is still here belongs to anyone.
+    static func appOpened(hasSession: Bool) {
+        guard hasSession else { return clear() }
+        GigDraftQueue.shared.keepOnly { _ in true }
+        BidDraftStore.keepOnly { _ in true }
+    }
+
+    /// A session that ran out without a sign-out leaves its drafts: they stay for that person, not for the next one.
+    static func signedIn(_ account: String) {
+        GigDraftQueue.shared.keepOnly { $0 == account }
+        BidDraftStore.keepOnly { $0 == account }
+    }
+
+    static func clear() {
+        GigDraftQueue.shared.keepOnly { _ in false }
+        BidDraftStore.keepOnly { _ in false }
+    }
+}
+
 /// Injection seam shared by the composer (enqueue) and the feed (retry /
 /// discard). Tests drive a `GigDraftQueue` over an ephemeral suite.
 @MainActor
@@ -62,7 +92,7 @@ public final class GigDraftQueue: GigDraftQueueing {
 
     public var drafts: [GigPendingDraft] {
         let account = ScreenStore.accountKey
-        return all.filter { $0.owner == account }
+        return all.filter { $0.owner == account && !SavedDrafts.isOver($0.savedAt) }
     }
 
     /// The draft the task list asked to go on with: the composer opens it.
@@ -100,7 +130,16 @@ public final class GigDraftQueue: GigDraftQueueing {
         persist()
     }
 
+    /// Drops the drafts of accounts that don't stay, and those older than a month.
+    func keepOnly(_ stays: (String) -> Bool) {
+        let kept = all.filter { draft in draft.owner.map(stays) == true && !SavedDrafts.isOver(draft.savedAt) }
+        guard kept.count < all.count else { return }
+        all = kept
+        persist()
+    }
+
     private func persist() {
+        guard !all.isEmpty else { return defaults.removeObject(forKey: Self.storageKey) }
         guard let data = try? Self.encoder.encode(all) else { return }
         defaults.set(data, forKey: Self.storageKey)
     }

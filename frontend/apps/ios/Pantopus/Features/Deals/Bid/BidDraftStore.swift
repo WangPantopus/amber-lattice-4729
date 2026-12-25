@@ -3,7 +3,8 @@
 //  Pantopus
 //
 //  A bid someone hasn't sent yet, kept on this phone for the person who wrote it ("Save draft", the design's 09B). It says
-//  nothing to anyone. Travel numbers aren't part of it: those are the helper's own and are never kept with a bid.
+//  nothing to anyone, and `SavedDrafts` says when it goes. Travel numbers aren't part of it: those are the helper's own and
+//  are never kept with a bid.
 //
 
 import Foundation
@@ -34,24 +35,31 @@ enum BidDraftStore {
     private struct Kept: Codable {
         let owner: String
         let gigId: String
+        let savedAt: Date
         let draft: BidDraft
     }
 
     static func draft(for gigId: String) -> BidDraft? {
         let owner = ScreenStore.accountKey
-        return all.last { $0.owner == owner && $0.gigId == gigId }?.draft
+        return all.last { $0.owner == owner && $0.gigId == gigId && !SavedDrafts.isOver($0.savedAt) }?.draft
     }
 
     static func keep(_ draft: BidDraft, for gigId: String) {
         let owner = ScreenStore.accountKey
         var kept = all.filter { $0.owner != owner || $0.gigId != gigId }
-        kept.append(Kept(owner: owner, gigId: gigId, draft: draft))
+        kept.append(Kept(owner: owner, gigId: gigId, savedAt: Date(), draft: draft))
         save(Array(kept.suffix(most)))
     }
 
     static func remove(for gigId: String) {
         let owner = ScreenStore.accountKey
         save(all.filter { $0.owner != owner || $0.gigId != gigId })
+    }
+
+    /// Drops the drafts of accounts that don't stay, and those older than a month.
+    static func keepOnly(_ stays: (String) -> Bool) {
+        guard UserDefaults.standard.data(forKey: key) != nil else { return }
+        save(all.filter { stays($0.owner) && !SavedDrafts.isOver($0.savedAt) })
     }
 
     private static var all: [Kept] {

@@ -15,6 +15,34 @@
 import PhotosUI
 import SwiftUI
 
+/// On the app's root: a task someone was writing, their private limit with it, doesn't wait in this window for the next
+/// composer once they have signed out or someone else is here.
+struct ForgetsUnfinishedTask: ViewModifier {
+    @Environment(AuthManager.self) private var auth
+    @SceneStorage("composeGigWizardFormV2") private var storedForm: String = ""
+    @SceneStorage("composeGigWizardFormOwner") private var storedFormOwner: String = ""
+
+    func body(content: Content) -> some View {
+        content.onChange(of: auth.state, initial: true) { previous, now in
+            switch now {
+            case let .signedIn(user):
+                if storedFormOwner != user.id { forget() }
+            case .signedOut:
+                // A session the server ended leaves it for the same person; so does a start without a connection.
+                if case .signedIn = previous, auth.sessionEndReason == nil { forget() }
+            case .unknown, .resumable:
+                break
+            }
+        }
+    }
+
+    private func forget() {
+        guard !storedForm.isEmpty else { return }
+        storedForm = ""
+        storedFormOwner = ""
+    }
+}
+
 /// Pushed onto a tab stack from the Gigs FAB (Hub) and the You tab's
 /// "Post a task" / "Repost" entry points. On success the host pops the
 /// wizard and routes to the new gig's detail via `onOpenGigDetail`.
@@ -25,6 +53,8 @@ public struct GigComposeWizardView: View {
     @SceneStorage("composeGigWizardFormV2") private var storedForm: String = ""
     /// Whose form it is: the next person to sign in here starts with an empty one.
     @SceneStorage("composeGigWizardFormOwner") private var storedFormOwner: String = ""
+    /// The saved draft it goes on with.
+    @SceneStorage("composeGigWizardFormDraft") private var storedFormDraft: String = ""
     @State private var hasRestored = false
     @Environment(\.dismiss) private var dismiss
 
@@ -167,7 +197,7 @@ public struct GigComposeWizardView: View {
             storedForm = ""
         } else if let data = storedForm.data(using: .utf8),
                   let snapshot = try? JSONDecoder().decode(GigComposeFormState.self, from: data) {
-            viewModel.restore(from: snapshot)
+            viewModel.restore(from: snapshot, draftId: storedFormDraft.isEmpty ? nil : storedFormDraft)
         }
         // Apply the route's preselected category last — `restore(from:)`
         // is a no-op if a snapshot already populated the form, so we
@@ -186,6 +216,7 @@ public struct GigComposeWizardView: View {
         else { return }
         storedForm = json
         storedFormOwner = ScreenStore.accountKey
+        storedFormDraft = viewModel.queuedDraftId ?? ""
     }
 
     private func handle(_ event: GigComposeOutboundEvent?) {

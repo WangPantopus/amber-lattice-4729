@@ -296,7 +296,7 @@ struct BidRefusal: View {
                 tone: .warning,
                 identifier: "bidForm.refusal"
             )
-                .id(RefusalInSight.place)
+            .id(RefusalInSight.place)
             if model.needsPayouts {
                 DecisionButton(act: Decision.Act(id: "wallet", title: "Go to Wallet", style: .outlined), action: onSetUpPayouts)
                     .accessibilityIdentifier("bidForm.wallet")

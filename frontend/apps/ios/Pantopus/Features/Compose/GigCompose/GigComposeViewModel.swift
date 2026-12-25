@@ -214,7 +214,7 @@ final class GigComposeViewModel: WizardModel, WizardDraftSaving {
     /// P6c — id of the draft this wizard already stashed in the queue,
     /// so repeated offline submits replace rather than duplicate, and a
     /// later successful post removes it.
-    private var queuedDraftId: String?
+    private(set) var queuedDraftId: String?
 
     /// One-shot guard around the my-businesses identity fetch.
     private var identitiesLoaded = false
@@ -248,9 +248,11 @@ final class GigComposeViewModel: WizardModel, WizardDraftSaving {
 
     /// Replace the in-memory form state from scene storage on first
     /// appear. No-op once the wizard has progressed past the restore.
-    func restore(from snapshot: GigComposeFormState) {
+    func restore(from snapshot: GigComposeFormState, draftId: String? = nil) {
         guard form == .empty else { return }
         form = snapshot
+        // It went on with a saved draft before the system closed the app: posting it still takes that one along.
+        queuedDraftId = draftId
         seedAttachmentsFromPhotoIds()
     }
 
