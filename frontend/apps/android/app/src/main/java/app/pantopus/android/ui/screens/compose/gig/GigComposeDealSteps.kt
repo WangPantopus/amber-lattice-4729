@@ -215,6 +215,7 @@ internal fun ReviewTaskStep(
 ) {
     val form = state.form
     var showsIncluded by rememberSaveable { mutableStateOf(false) }
+    var showsDetails by rememberSaveable { mutableStateOf(false) }
     HeadlineBlock("Review task")
     DealGroup(Modifier.testTag("gigReview.public")) {
         DealLabel("Everyone sees this")
@@ -253,13 +254,33 @@ internal fun ReviewTaskStep(
                         )
                     },
                     form.photoIds.size.takeIf { it > 0 }?.let { count -> { DealRow("Photos", photosSummary(count)) } },
+                    {
+                        DealRow(
+                            "Other details",
+                            form.otherDetails(),
+                            Modifier.testTag("gigReview.details"),
+                            onClick = { showsDetails = !showsDetails },
+                            does = if (showsDetails) "Hide them" else "Add or change them",
+                        )
+                    },
                 ),
         )
         if (showsIncluded) included.forEach { DealNote("• $it") }
+        // For everyone too, so they open here, not under what only the poster sees.
+        if (showsDetails) GigComposeOptionsBlock(form = form, vm = vm, withCategory = false)
     }
-    // The task's other details are for everyone too, so they stand here, not under what only the poster sees.
-    GigComposeOptionsBlock(form = form, vm = vm, withCategory = false)
     OnlyYouSeeThis(state, vm)
+}
+
+/** What was added beyond the needed: "Urgent · 2 tags", or that nothing has to be. */
+private fun GigComposeFormState.otherDetails(): String {
+    val added =
+        listOfNotNull(
+            cancellationPolicy?.label,
+            "Urgent".takeIf { isUrgent },
+            tags.size.takeIf { it > 0 }?.let { if (it == 1) "1 tag" else "$it tags" },
+        )
+    return added.joinToString(" · ").ifEmpty { "Optional" }
 }
 
 /** "Get bids", or the price and who gets it. */
