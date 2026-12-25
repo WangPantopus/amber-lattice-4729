@@ -400,6 +400,8 @@ export async function uploadOwnershipEvidence(
   evidenceType: string,
   uploadId: string = crypto.randomUUID(),
   sessionScope?: string,
+  /** VERIFY2: `readBy: 'person'` keeps a residency document from being read at once; only a person at Pantopus reads it. */
+  options?: { readBy?: 'person' },
 ): Promise<{
   message: string;
   evidence: {
@@ -421,6 +423,7 @@ export async function uploadOwnershipEvidence(
 
   formData.append('evidence_type', evidenceType);
   formData.append('upload_id', uploadId);
+  if (options?.readBy) formData.append('read_by', options.readBy);
 
   const response = await apiClient.post(
     `/api/upload/ownership-evidence/${homeId}/${claimId}`,

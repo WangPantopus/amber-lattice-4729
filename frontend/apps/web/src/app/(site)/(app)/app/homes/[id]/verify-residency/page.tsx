@@ -21,6 +21,7 @@ import { CONFIRM_WORDS, FAST_VERIFY_WORDS } from '@/components/place/fastVerify/
 import { isVersion2 } from '@/components/place/fastVerify/version2';
 import ConfirmWays from '@/components/place/fastVerify/ConfirmWays';
 import PrivateAddress from '@/components/place/fastVerify/PrivateAddress';
+import { clearReadByPerson, readByPerson } from '@/components/place/fastVerify/readByPerson';
 
 type EvidenceType = 'utility_bill' | 'lease';
 
@@ -69,11 +70,14 @@ export default function VerifyResidencyPage() {
   const verifyOptions = useVerifyOptions(homeId).data;
   const [billOutcome, setBillOutcome] = useState<'review' | 'unreadable' | null>(null);
   const [privateView, setPrivateView] = useState<'open' | 'back' | null>(null);
+  // Added from "Keeping your address private": today's reviewed upload, and nothing but a person reads it.
+  const [personOnly, setPersonOnly] = useState(false);
+  useEffect(() => { setPersonOnly(readByPerson(homeId)); }, [homeId]);
   // Once the Bill check has answered it stays on screen (the refreshed options then say the document is in review).
   const documentOption = verifyOptions?.options.find((o) => o.id === 'document');
-  const billMode = billOutcome !== null || (!existingClaimId && documentOption?.available === true
+  const billMode = !personOnly && (billOutcome !== null || (!existingClaimId && documentOption?.available === true
     // The server says whether the photo is read at once; older answers had no hint (a claim then meant yes).
-    && (documentOption.fast ?? verifyOptions?.level === 'added'));
+    && (documentOption.fast ?? verifyOptions?.level === 'added')));
 
   // What a Pantopus reviewer asked for on this claim (Request info), until a document answers it.
   const myClaims = useQuery({ ...myClaimsQuery(), ...(existingClaimId ? { staleTime: 0 } : {}) });
@@ -182,9 +186,11 @@ export default function VerifyResidencyPage() {
         uploadOperation.current = { file: pickedFile, type: selectedDoc, id: crypto.randomUUID() };
       }
       setUploading(true);
-      const uploaded = await api.upload.uploadOwnershipEvidence(homeId, claimId, pickedFile, selectedDoc, uploadOperation.current.id, uploadSession.scope.session_scope);
+      const uploaded = await api.upload.uploadOwnershipEvidence(homeId, claimId, pickedFile, selectedDoc, uploadOperation.current.id, uploadSession.scope.session_scope,
+        personOnly || readByPerson(homeId) ? { readBy: 'person' } : undefined);
       await uploadSession.assertCurrent();
       setUploading(false);
+      if (personOnly) clearReadByPerson();
 
       // The Bill check's answer: verified at once (B3), or a person reviews it as today.
       const read = billMode ? uploaded?.fast_check?.result : undefined;
@@ -219,7 +225,7 @@ export default function VerifyResidencyPage() {
       submitInFlight.current = false;
       setSubmitting(false);
     }
-  }, [homeId, existingClaimId, selectedDoc, pickedFile, uploadSession, router, returnQuery, billMode, queryClient]);
+  }, [homeId, existingClaimId, selectedDoc, pickedFile, uploadSession, router, returnQuery, billMode, personOnly, queryClient]);
 
   if (existingClaimId && !claimForNote && uploadSession.scope) {
     if (myClaims.isFetching) return <p className="p-6" role="status">Checking your claim…</p>;
@@ -240,7 +246,7 @@ export default function VerifyResidencyPage() {
     </div>
   ) : null;
   if (billMode && ways && privateView === 'open') {
-    return <div className="min-h-screen bg-app-surface-raised"><main className="max-w-xl mx-auto px-4 py-6"><PrivateAddress onBack={() => setPrivateView('back')} /></main></div>;
+    return <div className="min-h-screen bg-app-surface-raised"><main className="max-w-xl mx-auto px-4 py-6"><PrivateAddress homeId={homeId} onAdd={() => { setPrivateView(null); setBillOutcome(null); setPersonOnly(true); }} onBack={() => setPrivateView('back')} /></main></div>;
   }
   if (billMode) {
     const fileInput = (
