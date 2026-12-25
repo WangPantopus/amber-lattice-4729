@@ -36,16 +36,18 @@ function lineOf(row, { period, used, live, children }, { now, paused }) {
     if (row.paused_reason === 'fulfilled') return `Done: ${words.lower(repeats.count(role, repeat.most))}, as you set it up.`;
     return `Ended ${words.shortWhen(words.at(Date.parse(row.ends_at) <= now.toMillis() ? row.ends_at : row.updated_at, repeat.zone), now)}. It doesn’t go on by itself.`;
   }
-  if (!row.enabled) return paused && row.paused_reason === 'review' ? 'Paused with everything else' : row.paused_reason !== 'review' ? 'You paused it.' : config.review_why === 'forgot' ? dealStore.FORGOT_LINE : 'Paused. Review it to start again.';
+  if (!row.enabled) return paused && row.paused_reason === 'review' ? 'Paused with everything else' : row.paused_reason !== 'review' ? 'You paused it.' : dealStore.REVIEW_LINE[config.review_why] ? dealStore.REVIEW_LINE[config.review_why] : 'Paused. Review it to start again.';
   const starts = words.at(repeat.starts, repeat.zone);
   if (starts > now) return `Starts ${words.shortDay(starts, now)}.`;
   const more = period.to < until ? ` Looks again ${words.shortDay(period.to, now)}.` : ` That was the last ${EVERY[repeat.every].noun === 'two weeks' ? 'time' : EVERY[repeat.every].noun}.`;
   const one = words.capital(EVERY[repeat.every].one);
-  const taken = role === 'poster' ? Math.max(used.count, children.filter((item) => item.config.period?.n === period.n).length) : used.count;
+  const inside = (at) => Date.parse(at) >= period.from.toMillis() && Date.parse(at) < period.to.toMillis();
+  const taken = role === 'poster' ? new Set([...used.ids, ...children.filter((item) => inside(item.created_at)).map((item) => item.config.gig_id), ...(config.skipped || []).filter((item) => inside(item.at)).map((item) => item.gig_id)]).size : used.count;
   if (taken >= repeat.most_each) return `${one}: ${words.lower(repeats.count(role, taken))} ${role === 'poster' ? 'done or on the way' : DONE[role]}.${more}`;
-  if (repeat.cap_cents && used.cents >= repeat.cap_cents) return `${one}: your ${words.dollars(repeat.cap_cents)} is used.${more}`;
-  if (state.why === 'stopped' && state.period === period.n) return `You stopped ${EVERY[repeat.every].one}’s.${more}`;
+  if (repeat.cap_cents && (repeat.cap_cents - used.cents < 100 || state.why === 'cap')) return `${one}: your ${words.dollars(repeat.cap_cents)} is used.${more}`;
+  if (state.why === 'stopped' && state.period === period.from.toISODate()) return `You stopped ${EVERY[repeat.every].one}’s.${more}`;
   if (state.stuck && !live.length) return `Not started ${EVERY[repeat.every].one}. ${state.stuck}`;
+  if (role !== 'poster' && !live.length && children.some((item) => !item.enabled && !dealStore.isOver(item))) return `You paused ${EVERY[repeat.every].one}’s. Stop it or start it on its own page.`;
   const quiet = quietUntil(repeat.quiet, repeat.zone, now.toMillis());
   const got = taken ? ` ${words.numberWord(taken)} of ${words.numberWord(repeat.most_each).toLowerCase()} ${role === 'poster' ? 'on the way' : DONE[role]}.` : '';
   if (role === 'poster') return live.length ? `${one}: on ${live.length === 1 ? 'one of your tasks' : `${words.numberWord(live.length).toLowerCase()} of your tasks`}. You pick and pay.` : `${one}: waiting for your next task.${got}`;
@@ -111,7 +113,7 @@ async function page(user, row, at) {
   const { summary } = await require('../instructions').said(row);
   return {
     id: row.id, role: config.role, repeats: true, level: config.level, state, revision: row.revision, title: shown.title, status_line: { on: 'REPEATING', paused: 'PAUSED', over: 'ENDED' }[state], line: shown.line, often: shown.often, sentence: shown.detail.sentence,
-    rows: repeats.rowsOf(config.role, repeat, now), summary, promise: state === 'over' ? null : PROMISE[config.role], terms: { ...config, card_id: undefined, state: undefined, since: undefined, review_why: undefined },
+    rows: repeats.rowsOf(config.role, repeat, now), summary, promise: state === 'over' ? null : PROMISE[config.role], terms: { ...config, card_id: undefined, state: undefined, since: undefined, skipped: undefined, review_why: undefined },
     now: live.map((one) => ({ deal_id: one.id, state: dealStore.stateOf(one), link: config.role === 'poster' ? `pantopus://gigs/${one.config.gig_id}/bids` : link(one.id), ends_line: `Until ${words.shortWhen(words.at(one.ends_at, repeat.zone), now)}` })),
     controls: shown.controls, history: runs.slice(0, 10).map((run) => ({ at: new Date(run.closed_at).toISOString(), day: pastDay(words.at(run.closed_at, repeat.zone), now), line: run.kind === 'deal_repeated' ? `${run.summary}${config.role === 'poster' && run.outcome?.about ? `: ${clip(run.outcome.about, 80)}` : ''}` : run.summary })), link: null,
   };
