@@ -3,9 +3,10 @@
 //  Pantopus
 //
 //  Where a dialog about one of several things (a card's options, a reply's report reasons) opens: from the button that
-//  asked for it, on every device (founder, 2026-12-25). An iPad, the iPhone Duo and an iPhone on iOS 26 or later draw a
-//  dialog as a bubble pointing at the view it is attached to: from the screen it would point at the middle of the list.
-//  An iPhone on iOS 17 or 18 shows it as a sheet from the bottom, wherever it is attached.
+//  asked for it, on every device (the founder chose it for every list on 2026-12-25). An iPad, the iPhone Duo and an
+//  iPhone on iOS 26 or later draw a dialog as a bubble pointing at the view it is attached to: from the screen it would
+//  point at the middle of the list. An iPhone on iOS 17 or 18 shows it as a sheet from the bottom, wherever it is
+//  attached.
 //
 
 import SwiftUI

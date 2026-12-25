@@ -176,6 +176,15 @@ so the offline strip auto-appears.
   screen or My homes) is chosen by `PlaceRootResolver` (`Features/Root/PlaceRoot.swift`)
   and rendered by `placeRootContent` in `HubTabRoot.swift`.
 
+## Menus and questions
+
+A `confirmationDialog` is a bubble pointing at the view it is attached to, on
+phones too since iOS 26. So a menu or question about one of several things goes
+on the button that asks, on every device, never on the screen (the founder chose
+this for every list on 2026-12-25): `dialogsOpenHere { … }` on the button with
+`isPresented: DialogPlace.button(id).isPresented($target)`, or
+`ListOfRowsView.rowDialogs(_:)` for a row.
+
 ## Keyboard
 
 `Core/Design/Components/KeyboardDismissal.swift` holds the app's keyboard rules.
