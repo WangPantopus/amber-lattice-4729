@@ -19,7 +19,7 @@ struct HomeDashboardView: View {
     @State private var showsInviteOwner = false
     /// The invitation as a page, its fields beside what it says (`HomeSheetWay.fillsWindow`). It covers this screen, so
     /// unlike the sheet it stays when this one goes off the screen.
-    @State private var invitesOnPage = false
+    @State private var invitePage: HomeFormOpening?
     @State private var isVisible = false
 
     private static let actionLabels: [String: String] = [
@@ -240,12 +240,12 @@ struct HomeDashboardView: View {
         }
         .onChange(of: viewModel.isCurrent) { _, current in
             if !current { showsInviteOwner = false
-                invitesOnPage = false
+                invitePage = nil
                 viewModel.retireSession()
             }
         }
-        .homeFormPage(isPresented: $invitesOnPage) {
-            InviteOwnerFormView(homeId: homeId, currentUserEmail: currentUserEmail) { invitesOnPage = false }
+        .homeFormPage(item: $invitePage) { _ in
+            InviteOwnerFormView(homeId: homeId, currentUserEmail: currentUserEmail) { invitePage = nil }
         }
         // Beside My homes the bar is that list's, with its title and Back.
         .toolbar(onBack == nil || isOpenedBesideList ? .automatic : .hidden, for: .navigationBar)
@@ -617,7 +617,7 @@ struct HomeDashboardView: View {
     }
 
     private func inviteOwner() {
-        if HomeSheetWay.fillsWindow { invitesOnPage = true } else { showsInviteOwner = true }
+        if HomeSheetWay.fillsWindow { invitePage = HomeFormOpening() } else { showsInviteOwner = true }
     }
 
     private func openMembersOrInvite() {

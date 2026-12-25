@@ -138,7 +138,7 @@ final class PhoneCheckViewModel {
             ))
             switch response.result {
             case "verified":
-                HomeVerifyOptionsStore.shared.forget(homeId: homeId)
+                HomeVerifyOptionsStore.shared.changed(homeId: homeId)
                 stage = .verified
             case "no_match":
                 stage = .noMatch

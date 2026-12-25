@@ -54,6 +54,9 @@ data class Stored<out T : Any>(
     /** The last read failed; [data], when present, is still the previous copy. */
     val failure: NetworkError? = null,
 ) {
+    /** A finished read with neither: the store set the answer aside (a wipe or an own edit meanwhile). Worth one more read. */
+    val dropped: Boolean get() = data == null && failure == null
+
     /** Inside [kind]'s "fresh for" window: coming back sends no request. */
     fun isFresh(
         kind: StoreKind,

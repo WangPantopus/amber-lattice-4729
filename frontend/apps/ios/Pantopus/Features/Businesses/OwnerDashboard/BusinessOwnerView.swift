@@ -624,6 +624,7 @@ struct OwnerEditFrame: View {
                             BusinessCommandCenter(
                                 businessId: content.businessId,
                                 pendingOrders: content.pendingOrders ?? 0,
+                                refundAsks: content.refundAsks,
                                 actions: home,
                                 onPostMoment: onShareMoment
                             )

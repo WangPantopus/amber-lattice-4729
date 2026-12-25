@@ -289,13 +289,14 @@ final class StorefrontCheckoutModel {
     }
 
     func price(saying note: String? = nil) async {
-        guard let request = body(tipCents: tipCents(on: preview)) else { return }
+        guard var request = body(tipCents: tipCents(on: preview)) else { return }
         guard !request.items.isEmpty else {
             // Nothing in the bag is sold at this location: its lines say so, and there is nothing to price.
             preview = nil
             isPricing = false
             return
         }
+        request.seenTotalCents = seenCents
         isPricing = true
         defer { if !Task.isCancelled { isPricing = false } }
         do {
@@ -305,7 +306,8 @@ final class StorefrontCheckoutModel {
             guard !Task.isCancelled, bag != nil else { return }
             // A percent is of the new subtotal, which is only known now.
             let tip = tipCents(on: answer)
-            if mode == .prepaid, tip != request.tipCents, let again = body(tipCents: tip) {
+            if mode == .prepaid, tip != request.tipCents, var again = body(tipCents: tip) {
+                again.seenTotalCents = request.seenTotalCents
                 answer = try await StorefrontAPI.send(StorefrontEndpoints.preview(businessId: businessId, body: again), api: api)
                 guard !Task.isCancelled, bag != nil else { return }
             }

@@ -46,6 +46,13 @@ data class SavedPlaceDto(
 )
 
 /**
+ * The saved address Place opens on for a person with no Home: the newest saved as a home, else the newest one looked up.
+ * Work and other spots aren't their place.
+ */
+fun placeRootOf(places: List<SavedPlaceDto>): SavedPlaceDto? =
+    places.firstOrNull { it.placeType == "home" } ?: places.firstOrNull { it.placeType == "searched" }
+
+/**
  * Body for `POST /api/saved-places`. The backend reads camelCase keys, so no
  * `@Json` remapping is required. `label`, `latitude`, `longitude` are required
  * server-side; `placeType` defaults to `searched`. The upsert keys on

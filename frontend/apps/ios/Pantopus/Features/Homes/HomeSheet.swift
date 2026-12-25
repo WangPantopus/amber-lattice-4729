@@ -62,15 +62,16 @@ extension View {
         return navigationDestination(item: page) { form($0.item).homeFormPageLook() }
     }
 
-    /// The same for a form that opens without an item.
-    func homeFormPage(isPresented: Binding<Bool>, @ViewBuilder form: @escaping () -> some View) -> some View {
-        navigationDestination(isPresented: isPresented) { form().homeFormPageLook() }
-    }
-
     private func homeFormPageLook() -> some View {
         readableColumn()
             .toolbar(.hidden, for: .navigationBar)
     }
+}
+
+/// The item of a form that is about its screen's own Home and nothing else. Pages open by an item: one that opens by a
+/// flag can hang a busy device for seconds.
+struct HomeFormOpening: Identifiable {
+    let id = UUID()
 }
 
 /// What a form's page is for: one page as long as it is about the same item.

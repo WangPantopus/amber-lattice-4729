@@ -142,6 +142,42 @@ struct PlaceDetailCard<Content: View>: View {
     }
 }
 
+// MARK: - A card's own answers
+
+/// "Try again" under a card's own load error, its tap area 44 pt tall around the one line.
+struct PlaceRetryLink: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text("Try again")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.Color.primaryInk)
+                .pointerHighlightsWords()
+                .hitArea(horizontal: Spacing.s2, vertical: 14)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// What a card's button did, under it: a confirmation goes after three seconds, a failure stays until the next try.
+struct PlaceInlineNotice: View {
+    let message: String
+    let isError: Bool
+    let clear: () -> Void
+
+    var body: some View {
+        Text(message)
+            .font(.system(size: 12.5, weight: .medium))
+            .foregroundStyle(isError ? Theme.Color.error : Theme.Color.success)
+            .task(id: "\(isError):\(message)") {
+                guard !isError else { return }
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                clear()
+            }
+    }
+}
+
 // MARK: - A labelled fact (2×2 grid cell)
 
 struct PlaceFactCell: View {

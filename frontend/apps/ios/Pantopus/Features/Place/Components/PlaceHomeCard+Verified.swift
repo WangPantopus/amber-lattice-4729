@@ -69,15 +69,6 @@ extension PlaceHomeCard {
 
     /// "November 17" from an ISO date, in the Home's time zone.
     static func monthDay(_ iso: String?, timeZone: TimeZone?) -> String? {
-        guard let iso else { return nil }
-        let parser = ISO8601DateFormatter()
-        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let date = parser.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
-        guard let date else { return nil }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US")
-        formatter.timeZone = timeZone ?? .current
-        formatter.setLocalizedDateFormatFromTemplate("MMMMd")
-        return formatter.string(from: date)
+        PlacePresentation.parseISO(iso).map { PlaceFormatters.date("MMMM d", timeZone: timeZone, fixed: true).string(from: $0) }
     }
 }

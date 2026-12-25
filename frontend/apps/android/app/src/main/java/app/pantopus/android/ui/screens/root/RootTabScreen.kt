@@ -368,6 +368,7 @@ import app.pantopus.android.ui.screens.homes.polls.START_POLL_HOME_ID_KEY
 import app.pantopus.android.ui.screens.homes.polls.StartPollFormScreen
 import app.pantopus.android.ui.screens.homes.postal.HomePostalNavigation
 import app.pantopus.android.ui.screens.homes.postal.HomePostalScreen
+import app.pantopus.android.ui.screens.homes.postal.POSTCARD_VERIFICATION_HOME_ID_KEY
 import app.pantopus.android.ui.screens.homes.postal.ScannedPostcardCode
 import app.pantopus.android.ui.screens.homes.property_correction.PROPERTY_CORRECTION_HOME_ID_KEY
 import app.pantopus.android.ui.screens.homes.property_correction.PropertyCorrectionScreen
@@ -399,7 +400,6 @@ import app.pantopus.android.ui.screens.homes.tasks.HouseholdTaskDetailScreen
 import app.pantopus.android.ui.screens.homes.tasks.HouseholdTasksListScreen
 import app.pantopus.android.ui.screens.homes.verify_landlord.VERIFY_LANDLORD_HOME_ID_KEY
 import app.pantopus.android.ui.screens.homes.verify_landlord.VerifyLandlordWizardScreen
-import app.pantopus.android.ui.screens.homes.verify_landlord.postcard.POSTCARD_VERIFICATION_HOME_ID_KEY
 import app.pantopus.android.ui.screens.hub.today.TodayDetailScreen
 import app.pantopus.android.ui.screens.identity_center.IdentityCenterScreen
 import app.pantopus.android.ui.screens.identity_center.IdentityKind
@@ -562,7 +562,6 @@ import app.pantopus.android.ui.screens.place.verify.PLACE_VERIFY_HOME_ID_KEY
 import app.pantopus.android.ui.screens.place.verify.PLACE_VERIFY_METHOD_KEY
 import app.pantopus.android.ui.screens.place.verify.PhoneCheckScreen
 import app.pantopus.android.ui.screens.place.verify.PlaceVerifyMethod
-import app.pantopus.android.ui.screens.place.verify.PlaceVerifyStatusScreen
 import app.pantopus.android.ui.screens.plans.FirstPlanViewModel
 import app.pantopus.android.ui.screens.plans.PlansExternalRoutes
 import app.pantopus.android.ui.screens.plans.PlansGateViewModel
@@ -796,7 +795,7 @@ private object ChildRoutes {
      *  `pantopus://homes/:id/verify-landlord` deep link. */
     const val VERIFY_LANDLORD = "homes/{$VERIFY_LANDLORD_HOME_ID_KEY}/verify-landlord"
 
-    /** A12.7 — Postcard verification sibling status screen. */
+    /** The mailed code (`HomePostalScreen`). */
     const val POSTCARD_VERIFICATION =
         "homes/{$POSTCARD_VERIFICATION_HOME_ID_KEY}/verify-postcard"
     const val MAILBOX_SEARCH = "mailbox/search"
@@ -5619,13 +5618,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     navController.navigate(ChildRoutes.postcardVerification(verifyHomeId))
                                 },
                             )
-                        else ->
-                            PlaceVerifyStatusScreen(
-                                address = verifyAddress,
-                                method = method,
-                                onBack = { navController.popBackStack() },
-                                onDone = { navController.popBackStack() },
-                            )
+                        // These two have screens of their own; nothing opens them here.
+                        PlaceVerifyMethod.MAIL, PlaceVerifyMethod.LANDLORD ->
+                            LaunchedEffect(Unit) {
+                                navController.popBackStack()
+                                navController.openPlaceVerify(method, verifyHomeId)
+                            }
                     }
                 }
                 composable(
@@ -9769,10 +9767,18 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             onClose = closeArrival,
                             onToday = {
                                 arrivalVm.finish()
-                                navController.popBackStack(ChildRoutes.SAVED_PLACES, inclusive = true)
+                                // The lookup opens over Saved places, or over Place itself.
+                                if (!navController.popBackStack(ChildRoutes.SAVED_PLACES, inclusive = true)) navController.popBackStack()
                                 navController.navigateToRootTab(PantopusRoute.Today, restoreState = false)
                             },
-                            onSavedPlaces = closeArrival,
+                            onSavedPlaces = {
+                                closeArrival()
+                                if (!arrivalVm.arrival.value.isSaving &&
+                                    navController.currentDestination?.route != ChildRoutes.SAVED_PLACES
+                                ) {
+                                    navController.navigate(ChildRoutes.SAVED_PLACES)
+                                }
+                            },
                             onSetUpHome = { address ->
                                 closeArrival()
                                 navController.navigate(ChildRoutes.addHomeAt(address))

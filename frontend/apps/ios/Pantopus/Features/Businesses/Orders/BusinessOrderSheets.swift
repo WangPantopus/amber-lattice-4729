@@ -7,6 +7,25 @@
 
 import SwiftUI
 
+/// What can stand over the orders.
+enum BusinessOrdersSheet: Identifiable {
+    case decline(BusinessOrderDTO)
+    case refund(BusinessOrderDTO)
+    case declineRefund(BusinessOrderDTO)
+    case stock
+    case settings
+
+    var id: String {
+        switch self {
+        case let .decline(order): "decline-\(order.id)"
+        case let .refund(order): "refund-\(order.id)"
+        case let .declineRefund(order): "declineRefund-\(order.id)"
+        case .stock: "stock"
+        case .settings: "settings"
+        }
+    }
+}
+
 /// Why, what to tell the customer, and which items to stop selling.
 @MainActor
 struct BusinessOrderDeclineSheet: View {
@@ -181,6 +200,13 @@ struct BusinessOrderRefundSheet: View {
                         placeholder: "One item was missing",
                         identifier: "businessOrders.refund.note"
                     )
+                    if !isPart, let ends = order.refundAsk?.refundNote {
+                        Text(ends)
+                            .scaledFont(14, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("businessOrders.refund.endsOrder")
+                    }
                     if let error { StorefrontNotice(icon: .alertCircle, text: error, tone: .error) }
                     Text(whereItGoes)
                         .scaledFont(13)
@@ -231,6 +257,61 @@ struct BusinessOrderRefundSheet: View {
     private var title: String {
         let shown = isPart ? cents : left
         return shown.map { "Refund \(BusinessMoneyFormat.money($0))" } ?? "Refund"
+    }
+}
+
+/// "We can't refund this", with a word the customer reads.
+@MainActor
+struct BusinessRefundDeclineSheet: View {
+    let order: BusinessOrderDTO
+    let viewModel: BusinessOrdersViewModel
+    @State private var note = ""
+    @State private var error: String?
+    @State private var isSending = false
+    @Environment(\.dismiss) private var dismiss
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 330
+
+    private static let most = 200
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    PantopusTextField(
+                        "Why not? (optional)",
+                        text: $note,
+                        placeholder: "\(order.customer.firstName) reads this",
+                        identifier: "businessOrders.refundAsk.note"
+                    )
+                    .onChange(of: note) { _, now in if now.utf16.count > Self.most { note = now.studioCut(Self.most) } }
+                    if let error { StorefrontNotice(icon: .alertCircle, text: error, tone: .error) }
+                }
+                .padding(Spacing.s4)
+            }
+            .background(Theme.Color.appBg)
+            .navigationTitle("We can\u{2019}t refund this")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Back") { dismiss() }.disabled(isSending) }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                PrimaryButton(title: "Tell \(order.customer.firstName)", isLoading: isSending) {
+                    isSending = true
+                    error = await viewModel.declineRefund(order, note: note)
+                    isSending = false
+                    if error == nil { dismiss() }
+                }
+                .padding(Spacing.s4)
+                .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
+                .accessibilityIdentifier("businessOrders.refundAsk.sendNo")
+            }
+        }
+        .keepsTypedWords(!note.isEmpty, isBusy: isSending)
+        .dismissesKeyboardOnTapOutside()
+        .accessibilityIdentifier("businessOrders.refundDeclineSheet")
+        .closesOnEscape("Back", enabled: !isSending && note.isEmpty) { dismiss() }
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
     }
 }
 
