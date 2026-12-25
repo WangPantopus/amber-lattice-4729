@@ -332,14 +332,17 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
   const send = async (terms: deals.BidTerms, note: string, suggesting: boolean) => {
     const before = waiting?.updated_at;
     const data = { amount: terms.bid_amount, message: note.trim() || null, starts_at: terms.starts_at ?? null, ends_at: terms.ends_at ?? null, scope: terms.scope };
+    let sent: deals.ScopedBid | null = null;
     try {
-      await askingAdult(() => (waiting ? gigs.updateBid(gigId, waiting.id, data) : gigs.placeBid({ gig_id: gigId, ...data, message: data.message ?? undefined, ...(setPrice && !suggesting ? { at_posted_price: true } : {}) })));
+      sent = (await askingAdult(() => (waiting ? gigs.updateBid(gigId, waiting.id, data) : gigs.placeBid({ gig_id: gigId, ...data, message: data.message ?? undefined, ...(setPrice && !suggesting ? { at_posted_price: true } : {}) })))).bid;
     } catch (failed) {
       if (isRefusal(failed)) throw failed;
       const now = await load();
       if (!now?.bid || !WAITING.includes(now.bid.status) || now.bid.updated_at === before || Number(now.bid.bid_amount) !== terms.bid_amount) throw failed;
     }
     toast.success(setPrice && !suggesting ? 'They’ll see your yes.' : 'Bid sent.');
+    // Its answer is the bid as it stands now: never the old one again, not even for a moment.
+    if (sent) { const bid = sent; setMine((was) => ({ ...was, bid })); }
     setOpen(null); setMoved(false);
     await load();
     needsYouChanged(client);

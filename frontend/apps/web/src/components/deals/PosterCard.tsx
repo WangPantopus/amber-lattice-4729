@@ -3,7 +3,7 @@
 // On a poster's own task: the way to Compare bids, and to "Let Pantopus handle it" or to what it is doing. The list below
 // it stays as it was.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { deals } from '@pantopus/api';
 import Link from '@/components/takenCareOf/OnlineLink';
@@ -27,8 +27,9 @@ export default function PosterCard({ gigId, rows, open }: { gigId: string; rows:
   const compare = useCompare(gigId, open, false);
   const [sheet, setSheet] = useState(false);
   const page = compare.data;
-  if (!open) return null;
-  if (codeOf(compare.error) === 'GIG_SCOPE_OFF') { void client.invalidateQueries({ queryKey: ['featureFlag', 'gig_scope'] }); return null; }
+  const off = codeOf(compare.error) === 'GIG_SCOPE_OFF';
+  useEffect(() => { if (off) void client.invalidateQueries({ queryKey: ['featureFlag', 'gig_scope'] }); }, [off, client]);
+  if (!open || off) return null;
   const asked = (Array.isArray(rows) ? rows as deals.RequirementRow[] : []).filter((row) => row.by !== 'poster');
   return (
     <section className="space-y-3 rounded-xl border border-app-border bg-app-surface p-5" aria-label="Compare bids" data-testid="posterCard">
