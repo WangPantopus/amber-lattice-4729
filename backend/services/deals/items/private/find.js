@@ -186,7 +186,8 @@ async function agreement(row) {
  * also while the switch is off: it was bought all the same. What was called off or given back isn't there.
  */
 async function tookBetween(userId, config, from, to) {
-  const at = ({ item }) => Date.parse(item.confirmed_at || item.updated_at);
+  // By the moment they agreed, not by when it was collected; while it waits for the payment, by what happened last.
+  const at = ({ item, invite }) => Date.parse((invite.status === 'accepted' && invite.responded_at) || item.updated_at);
   return (await invitesOf(userId)).filter((one) => one.status !== 'pending' && answersGoal(one.item, config) && at(one) >= from && at(one) < to).map(({ invite }) => ({ cents: Number(invite.quote_cents) || 0 }));
 }
 
