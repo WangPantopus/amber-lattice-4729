@@ -711,7 +711,7 @@ function memoryRoute(handler) {
 }
 
 router.get('/memory', verifyToken, memoryRoute(async (req, res) => {
-  res.json(await memory.listMemory(req.user.id));
+  res.json(await memory.listMemory(req.user.id, { opens: String(req.query.opens || '').split(',') }));
 }));
 
 router.post('/memory', verifyToken, validate(Joi.object({ card_id: Joi.string().uuid().required() })), memoryRoute(async (req, res) => {
@@ -728,8 +728,10 @@ router.patch('/memory/:id', verifyToken, validate(Joi.object({ fact: Joi.string(
 }));
 
 router.delete('/memory/:id', verifyToken, memoryRoute(async (req, res) => {
-  await memory.forget(req.user.id, req.params.id);
-  res.status(204).end();
+  const { touched } = await memory.forget(req.user.id, req.params.id);
+  // Installed apps know the empty answer; one that asks is told which searches this changed.
+  if (req.query.touched === 'true') return res.json({ touched });
+  return res.status(204).end();
 }));
 
 router.delete('/memory', verifyToken, memoryRoute(async (req, res) => {

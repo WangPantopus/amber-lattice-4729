@@ -12,6 +12,11 @@ import { toast } from '@/components/ui/toast-store';
 import { InlineDraftHelper } from '@/components/ai-assistant';
 import { useListingDraft } from '@/hooks/useListingDraft';
 import { getErrorMessage } from '@pantopus/utils';
+import { EMPTY_ITEM, factsOf, handoffOf, itemProblem, type ItemDraft } from '@/components/deals/items/draft';
+import FactFields from '@/components/deals/items/FactFields';
+import HandoffFields from '@/components/deals/items/HandoffFields';
+import { useFactList } from '@/components/deals/items/useItems';
+import { useDealItems } from '@/lib/takenCareOf';
 import type { SnapSellListingBootstrap } from './snapSellTypes';
 
 export type { SnapSellListingBootstrap };
@@ -95,6 +100,11 @@ export default function CreateListingModal({
   const [bestByDate, setBestByDate] = useState('');
   const [priceSuggestion, setPriceSuggestion] = useState<{ low: number; high: number; basis?: string } | null>(null);
 
+  // What the seller confirms about it, and how it changes hands (while `deal_items` is on): only for things offered.
+  const itemsOn = useDealItems().on;
+  const [item, setItem] = useState<ItemDraft>(EMPTY_ITEM);
+  const changeItem = (part: Partial<ItemDraft>) => setItem((now) => ({ ...now, ...part }));
+
   // Draft auto-save
   const { saveDraft, clearDraft, draft: existingDraft, hasDraft } = useListingDraft();
 
@@ -104,6 +114,11 @@ export default function CreateListingModal({
   // Asked of whoever offers food, not of someone looking for it
   const needsFoodDetails = isFood && selectedType !== 'wanted_request';
   const foodDetailsMissing = needsFoodDetails && (ingredientList.length === 0 || !bestByDate);
+  const isFree = selectedType === 'free_item';
+  const offersItem = itemsOn && template?.layer === 'goods' && selectedType !== 'wanted_request';
+  const factList = useFactList({ category, kind: item.kind, text: `${title}\n${description}`, enabled: offersItem });
+  const facts = offersItem && !factList.isError ? factList.data ?? null : null;
+  const itemWrong = offersItem ? itemProblem(item, facts, isFree) : null;
 
   // Auto-save draft on field changes
   useEffect(() => {
@@ -111,9 +126,9 @@ export default function CreateListingModal({
     saveDraft({
       title, description, price, category, condition,
       meetupPreference, deliveryAvailable, openToTrades,
-      isNegotiable, isAddressAttached, ingredients, bestByDate,
+      isNegotiable, isAddressAttached, ingredients, bestByDate, ...(itemsOn ? { item } : {}),
     });
-  }, [title, description, price, category, condition, meetupPreference, deliveryAvailable, openToTrades, isNegotiable, isAddressAttached, ingredients, bestByDate, saveDraft]);
+  }, [itemsOn, item, title, description, price, category, condition, meetupPreference, deliveryAvailable, openToTrades, isNegotiable, isAddressAttached, ingredients, bestByDate, saveDraft]);
 
   // Restore draft on mount
   useEffect(() => {
@@ -129,6 +144,7 @@ export default function CreateListingModal({
     if (existingDraft.isNegotiable != null) setIsNegotiable(existingDraft.isNegotiable);
     if (existingDraft.ingredients) setIngredients(existingDraft.ingredients);
     if (existingDraft.bestByDate) setBestByDate(existingDraft.bestByDate);
+    if (existingDraft.item) setItem({ ...EMPTY_ITEM, ...existingDraft.item });
     if (existingDraft.title || existingDraft.description) setStep('form');
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -209,7 +225,7 @@ export default function CreateListingModal({
   };
 
   const handleCreate = async () => {
-    if (!title.trim() || !selectedType || foodDetailsMissing) return;
+    if (!title.trim() || !selectedType || foodDetailsMissing || itemWrong) return;
     setCreating(true);
     try {
       const locOption = LOCATION_OPTIONS.find(o => o.key === locationMode);
@@ -244,6 +260,7 @@ export default function CreateListingModal({
         openToTrades,
         isNegotiable,
         ...(needsFoodDetails ? { ingredients: ingredientList, bestByDate } : {}),
+        ...(offersItem ? { item: factsOf(item, facts) ?? undefined, handoff: handoffOf(item, { big: !!facts?.needs_loading, free: isFree }) ?? undefined, deliveryAvailable: item.delivery } : {}),
       } as any;
 
       const result = await api.listings.createListing(data);
@@ -473,6 +490,8 @@ export default function CreateListingModal({
                 </div>
               )}
 
+              {offersItem ? <div id="facts"><FactFields list={facts} draft={item} onChange={changeItem} failed={factList.isError} onRetry={() => { void factList.refetch(); }} /></div> : null}
+
               {/* Meetup preference */}
               {template?.layer === 'goods' && (
                 <div>
@@ -490,7 +509,7 @@ export default function CreateListingModal({
 
               {/* Delivery toggle. "Open to trades / swaps" is hidden until trades have a
                   full flow: buyers can't propose one yet and sellers can't answer one. */}
-              {template?.layer === 'goods' && (
+              {offersItem ? <HandoffFields draft={item} onChange={changeItem} big={!!facts?.needs_loading} free={isFree} /> : template?.layer === 'goods' && (
                 <div className="space-y-2">
                   <label className="flex items-center gap-2">
                     <input type="checkbox" checked={deliveryAvailable} onChange={(e) => setDeliveryAvailable(e.target.checked)} className="rounded text-primary-600" />
@@ -602,7 +621,8 @@ export default function CreateListingModal({
             </div>
 
             {/* Footer */}
-            <div className="sticky bottom-0 bg-app-surface border-t border-app-border px-6 py-4 flex gap-3 rounded-b-2xl">
+            <div className="sticky bottom-0 bg-app-surface border-t border-app-border px-6 py-4 flex flex-wrap gap-3 rounded-b-2xl">
+              {itemWrong ? <p role="status" className="basis-full text-[14px] font-semibold leading-5 text-app-warning" data-testid="listing.itemProblem">{itemWrong}</p> : null}
               <button
                 onClick={onClose}
                 className="flex-1 px-4 py-2.5 border border-app-border text-app-text-strong rounded-lg hover:bg-app-hover font-medium text-sm"
@@ -611,7 +631,7 @@ export default function CreateListingModal({
               </button>
               <button
                 onClick={handleCreate}
-                disabled={!title.trim() || foodDetailsMissing || creating}
+                disabled={!title.trim() || foodDetailsMissing || !!itemWrong || creating}
                 className="flex-1 px-4 py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {creating ? 'Creating...' : 'Create Listing'}
