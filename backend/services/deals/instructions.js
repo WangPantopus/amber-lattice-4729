@@ -53,7 +53,7 @@ async function gigFor(userId, gigId) {
 
 /** Terms read again for the person: what the sheet shows, with every default filled in. */
 async function understood(user, { role, subject, given }, now) {
-  if (isItem(role)) return goals.understood(user, { role, subject, given }, now, { negotiation: false });
+  if (isItem(role)) return goals.understood(user, { role, subject, given }, now, { negotiation: await require('./items/talk/talks').talkOn(user) });
   const negotiation = await talks().talkOn(user);
   if (role === 'poster') {
     const gig = await gigFor(user.id, subject?.id);

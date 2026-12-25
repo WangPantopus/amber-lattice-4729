@@ -401,13 +401,16 @@ function offerRefusal(listing, amount) {
 }
 const duplicateOffer = () => refusal(409, 'OFFER_EXISTS', 'You already have an active offer on this listing');
 
-/** @param {object} [args.terms]  How it changes hands, checked field by field (deals/items/offers.js); `buyer` is then the signed-in person. */
-async function createOffer({ listingId, buyerId, amount, message, terms = null, buyer = null }) {
-  if (terms && !(await itemsOn(buyer))) throw OFF.items();
+/**
+ * @param {object} [args.terms]  How it changes hands, checked field by field (deals/items/offers.js); `buyer` is then the signed-in person.
+ * @param {object} [args.talk]  { id, revision }: the terms two people settled on (deals/items/talk). They come from the record, not from the app.
+ */
+async function createOffer({ listingId, buyerId, amount, message, terms = null, talk = null, buyer = null }) {
+  if ((terms || talk) && !(await itemsOn(buyer))) throw OFF.items();
   // 1. Fetch listing and validate
   const { data: listing, error: listingErr } = await supabaseAdmin
     .from('Listing')
-    .select(terms ? '*' : 'id, user_id, title, status, active_offer_count, is_wanted, is_free, listing_type, expires_at')
+    .select(terms || talk ? '*' : 'id, user_id, title, status, active_offer_count, is_wanted, is_free, listing_type, expires_at')
     .eq('id', listingId)
     .single();
 
@@ -417,7 +420,7 @@ async function createOffer({ listingId, buyerId, amount, message, terms = null, 
     throw err;
   }
 
-  const refused = offerRefusal(listing, terms ? null : amount);
+  const refused = offerRefusal(listing, terms || talk ? null : amount);
   if (refused) throw refused;
   let price = amount != null && !isFreeItem(listing) ? Number(amount) : null;
 
@@ -438,11 +441,19 @@ async function createOffer({ listingId, buyerId, amount, message, terms = null, 
     .in('status', ['pending', 'accepted', 'countered'])
     .maybeSingle();
 
-  if (existing) throw duplicateOffer();
+  if (existing && !talk) throw duplicateOffer();
 
   // What the buyer pays is worked out here, delivery included: an app never names two prices.
-  const said = terms ? await dealItems().built(buyer, listing, terms) : null;
+  const said = talk ? await require('../deals/items/talk/talks').settledFor(buyer, listing, talk) : terms ? await dealItems().built(buyer, listing, terms) : null;
   if (said) price = isFreeItem(listing) && !said.terms.total_cents ? null : said.amount;
+
+  // The offer the seller answered with other terms becomes the one they settled on: still one offer for each buyer and item.
+  if (existing) {
+    const { offer: changed, error: changeErr } = await moveOffer(existing.id, 'pending', { amount: price, terms: said.terms, facts_version: said.facts_version, expires_at: said.expires_at, updated_at: new Date().toISOString() }, 'This offer changed. Look at it again.');
+    if (changeErr) throw changeErr;
+    tellOffered(listing, changed, buyerId, price);
+    return { offer: changed };
+  }
 
   // 3. Insert offer
   const { data: offer, error: insertErr } = await supabaseAdmin
@@ -474,6 +485,11 @@ async function createOffer({ listingId, buyerId, amount, message, terms = null, 
     .eq('id', listingId);
 
   // 5. Notify seller
+  await tellOffered(listing, offer, buyerId, price);
+
+  return { offer };
+}
+async function tellOffered(listing, offer, buyerId, price) {
   const buyerName = await getUserName(buyerId);
   notificationService.createNotification({
     userId: listing.user_id,
@@ -481,13 +497,11 @@ async function createOffer({ listingId, buyerId, amount, message, terms = null, 
     title: price != null ? `New offer on ${listing.title}` : `Someone wants ${listing.title}`,
     body: price != null ? `${buyerName} offered $${price}` : `${buyerName} is interested`,
     icon: '💰',
-    link: `/listing/${listingId}`,
-    metadata: { listingId, offerId: offer.id },
+    link: `/listing/${listing.id}`,
+    metadata: { listingId: listing.id, offerId: offer.id },
   }).catch((err) => {
     logger.warn('Offer notification failed (non-blocking)', { error: err.message });
   });
-
-  return { offer };
 }
 
 // ─── counterOffer ────────────────────────────────────────────

@@ -81,9 +81,10 @@ function judge({ listing, miles }, home, terms, heard, now) {
   const full = { ...base, price, total: way ? way.total : null, way: way?.way || null, delivery: way?.price || 0, slot: way?.slot || null, said };
   if (!way) return { ...full, fit: why === 'hours' ? 'ask' : 'no', why };
   if (!free && !price) return { ...full, fit: 'ask', why: 'price' };
-  if (terms.limit_cents && way.total > terms.limit_cents) return { ...full, fit: 'no', why: 'limit' };
-  const open = said.filter((one) => one.answer === 'unsaid');
-  return open.length ? { ...full, fit: 'ask', why: 'facts', open: open.map((one) => one.must.key), asked: open.every((one) => one.asked) } : { ...full, fit: 'yes', why: null };
+  const unsaid = said.filter((one) => one.answer === 'unsaid');
+  const open = unsaid.map((one) => one.must.key);
+  if (terms.limit_cents && way.total > terms.limit_cents) return { ...full, fit: 'no', why: 'limit', open };
+  return open.length ? { ...full, fit: 'ask', why: 'facts', open, asked: unsaid.every((one) => one.asked) } : { ...full, fit: 'yes', why: null, open };
 }
 
 const cameFirst = (a, b) => Date.parse(a.listing.created_at) - Date.parse(b.listing.created_at) || (a.listing.id < b.listing.id ? -1 : 1);
