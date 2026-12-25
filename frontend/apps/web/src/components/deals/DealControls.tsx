@@ -43,7 +43,7 @@ export function useDealsChanged() {
 export type DealRole = 'poster' | 'helper' | 'buyer' | 'seller';
 /** By the kind of its row on Taken care of. */
 export const roleOf = (kind: string): DealRole => (({ deal_work: 'helper', deal_buy: 'buyer', deal_sell: 'seller' } as Record<string, DealRole>)[kind] ?? 'poster');
-type AnyPreview = Pick<deals.DealPreview, 'card_id' | 'title' | 'summary' | 'allowed' | 'never' | 'others_see' | 'ends_line' | 'problems'> & { terms: { level?: string; /** A seller's yes given ahead. */ auto?: unknown } };
+type AnyPreview = Pick<deals.DealPreview, 'card_id' | 'title' | 'summary' | 'allowed' | 'never' | 'others_see' | 'ends_line' | 'problems'> & { terms: { level?: string; /** A yes given ahead: a seller's, or a helper's. */ auto?: unknown } };
 const OTHERS: Record<DealRole, string> = { helper: 'What the poster sees', poster: 'What helpers see', buyer: 'What sellers see', seller: 'What buyers see' };
 /** Who has the last word, said beside its end. */
 const LAST_WORD: Partial<Record<DealRole, string>> = { poster: 'You’ll pick and pay.', buyer: 'You approve before I buy.', seller: 'You accept.' };
@@ -100,7 +100,7 @@ function ResumeBody({ id, dealId, role, onStarted, onClose, onEdit }: { id: stri
         : !preview ? <p role="status" className="text-[15px] text-app-text-secondary">Loading…</p> : (
           <>
             <Lines rows={preview.summary} testId="resume.summary" />
-            <Permission words={preview} others={OTHERS[role]} />
+            <Permission words={preview} others={OTHERS[role]} mark={(line) => !!preview.terms.auto && /^(?:Say yes|Accept) /.test(line)} />
             {LAST_WORD[role] ? <InfoCard title={role === 'seller' && preview.terms.auto ? 'I accept only what you allowed.' : String(LAST_WORD[role])} line={preview.ends_line} /> : <Note>{preview.ends_line}</Note>}
             {preview.problems.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status testId="resume.problem" />)}
           </>

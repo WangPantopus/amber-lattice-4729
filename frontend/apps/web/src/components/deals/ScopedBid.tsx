@@ -22,6 +22,7 @@ import { bidProblem, draftOf, emptyBid, extrasOf, outgoing, timeState, type BidD
 import { dropDraft, readDraft, saveDraft } from './drafts';
 import ExtrasBody from './ExtrasBody';
 import { MyTalk, SuggestTerms, isLiveTalk } from './HelperTalk';
+import { By } from './OfferCard';
 import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Lines, Note, SheetButtons, centsOf, dollarsOf, numberWord } from './parts';
 import { ReviewBody, TripBody, useBidPreview } from './ReviewBid';
 import TimeFields from './TimeFields';
@@ -355,8 +356,10 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
         </div>
       ) : waiting && !open ? (
         <div className="space-y-3" data-testid="bid.sent">
-          <h3 className="text-[19px] font-bold leading-6 text-app-text">{setPrice ? (waiting.is_suggested_price ? `You suggested ${money(waiting.bid_amount)}.` : `You said yes to ${money(waiting.bid_amount)}.`) : `You bid ${money(waiting.bid_amount)}.`}</h3>
+          {waiting.by_pantopus ? <p className="-mb-2 text-[14px] leading-5 text-app-text-secondary" data-testid="bid.byPantopus"><By automatic>Pantopus, for you</By></p> : null}
+          <h3 className="text-[19px] font-bold leading-6 text-app-text">{waiting.by_pantopus ? (setPrice ? `I said yes to ${money(waiting.bid_amount)}.` : `I sent your ${money(waiting.bid_amount)} bid.`) : setPrice ? (waiting.is_suggested_price ? `You suggested ${money(waiting.bid_amount)}.` : `You said yes to ${money(waiting.bid_amount)}.`) : `You bid ${money(waiting.bid_amount)}.`}</h3>
           <Sent gig={gig} bid={waiting} />
+          {waiting.by_pantopus && waiting.status !== 'pending_payment' && !outdated ? <InfoCard title="Nothing is booked yet" line="The poster still picks and pays. You can take it back until then." testId="bid.byPantopusLine" /> : null}
           {waiting.status === 'pending_payment' ? <Note>They’re booking you now.</Note> : waiting.expires_at && !outdated ? <Note>They have until {pickBy(waiting.expires_at)} to pick.</Note> : null}
           {waiting.status !== 'pending_payment' && isOpen ? (
             <div className="flex flex-wrap gap-2.5">

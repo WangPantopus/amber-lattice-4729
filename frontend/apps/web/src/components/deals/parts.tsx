@@ -145,12 +145,14 @@ export function InfoCard({ tone = 'info', title, line, onPress, href, children, 
 /** One of three, side by side: "Best value | Lowest cost | Soonest". */
 export function Segments<T extends string>({ label, options, value, onChange, testId }: { label: string; options: { value: T; label: string }[]; value: T; onChange: (value: T) => void; testId?: string }) {
   const name = useId();
+  // Numbers stay on one line.
+  const short = options.every((option) => option.label.length < 3);
   return (
     <fieldset className="min-w-0" data-testid={testId}>
       <legend className="mb-2 px-1 text-[13px] font-bold uppercase tracking-wide text-app-text-secondary">{label}</legend>
       <div className="flex flex-wrap gap-1 rounded-xl bg-app-surface-sunken p-1 dark:bg-app-surface-raised">
         {options.map((option) => (
-          <label key={option.value} className={`relative flex min-h-[44px] flex-1 basis-24 cursor-pointer items-center justify-center rounded-lg px-2 text-center text-[14px] font-semibold has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary-500 ${option.value === value ? 'bg-app-surface text-primary-700 shadow-sm' : 'text-app-text'}`}>
+          <label key={option.value} className={`relative flex min-h-[44px] flex-1 ${short ? 'basis-10' : 'basis-24'} cursor-pointer items-center justify-center rounded-lg px-2 text-center text-[14px] font-semibold has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary-500 ${option.value === value ? 'bg-app-surface text-primary-700 shadow-sm' : 'text-app-text'}`}>
             <input type="radio" name={name} checked={option.value === value} onChange={() => onChange(option.value)} className="sr-only" />{option.label}
           </label>
         ))}
