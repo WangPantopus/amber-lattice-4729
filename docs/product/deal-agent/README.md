@@ -14,6 +14,7 @@ Pantopus AI as each person's own agent for hiring, finding work, buying and sell
 | [05-negotiation-contract.md](./05-negotiation-contract.md) | Phase 3: offers for discussion and "Negotiate for me", the server's fields and the apps' words |
 | [06-six-screens.html](./06-six-screens.html) | Phase 3's screens the design describes but doesn't draw |
 | [07-items-contract.md](./07-items-contract.md) | Phase 4A: buying and selling items, the server's fields and the apps' words |
+| [08-private-matches-contract.md](./08-private-matches-contract.md) | Phase 4B: private matches beside public listings, one search, one inbox, who can see it |
 
 ## How it is built
 
@@ -76,6 +77,19 @@ Where the design left something open, or the app already does it another way.
 | 47 | An automatic yes waits five minutes, and never takes somebody who let an earlier offer go | At once it would tell whoever tries one price after another where it begins (9) |
 | 48 | A seller who suggests a delivery isn't told whether it reaches the buyer | By moving the distance they could find the buyer's home (07.5) |
 | 49 | A buyer's other sellers read "This can’t be settled right now." while the buyer has settled on something else | What else somebody looks at is theirs |
+| 50 | A private thing is read in Dispatch, through its own checks, and shown beside listings. It has no listing, not even a hidden one | "Do not copy private inventory into public listings" (20). One place decides who may see it |
+| 51 | A goal finds private things only when it names a thing, within 15 miles, twelve at most, and every word has to be there | It never shows more than the person's own private search would. A category alone would be a board to look through |
+| 52 | Private matches appear only in an app that asks for them (`private=1`) | An app built for phase 4A would draw a row it can't open |
+| 53 | A goal rests on a private agreement also when the private switch goes off | Otherwise it would find them a second desk |
+| 54 | One goal and one heads-up tell once between them, whichever was first. A heads-up nobody gave to a goal goes out as today | "Deduplicate alerts … No automatic conversion of existing alerts" (16) |
+| 55 | The owner of a private thing reads "Someone wants to know", never how many | "Keep … demand hidden" (16). For a listing the number stays (04B) |
+| 56 | A correction on a private thing ends its offers. On a listing the buyer looks at it and may keep theirs | Dispatch's own rule: a change needs a fresh offer. A new fact that is no drawback ends nothing in either |
+| 57 | "Minimum after fees" becomes the price under which Dispatch turns an offer away | "Derive the listing's gross threshold from required net and actual fees. Keep Dispatch's existing ask-based floor intact" (20) |
+| 58 | A change of audience closes the old one first. For a moment neither may stand; both never do | "Do not cross-post … safe closure of outstanding offers" (16) |
+| 59 | What is promised to somebody can't change its audience | They count on it. The seller finishes it or takes it back first |
+| 60 | A listing that became private goes to draft, and a draft answers "not found" to everyone but its seller | Archived, its page would stay open to whoever has the link |
+| 61 | What was confirmed privately is only suggested when a thing becomes public | 06.6 |
+| 62 | Nothing private is negotiated, and nobody says yes for its owner | A private offer has no counter, on purpose, and stays as it is (storage page, section 1) |
 
 ## Kept for later phases
 
@@ -84,3 +98,5 @@ Where the design left something open, or the app already does it another way.
 - **The seller alone can start the charge** of a Marketplace sale today. An automatic purchase (phase 5) needs the buyer's own confirmation.
 - **An item with a limited place on a home's list** that goes from on hold to sold or put away never gives that place back. An older fault, seen in phase 4A and left alone.
 - **Search, for the day the Marketplace goes on** ([the guide](../../seo/README.md), nothing done yet): a public page that says what the Marketplace is, with its title, description, share picture and questions; `/listing/<id>` readable with product data (name, price, condition, picture, whether it is still for sale) from the listing alone; a sold or removed listing answers "gone"; `GET /api/public/listings/{id}` repaired first, since it asks for columns the table doesn't have and answers 404 for every listing; one cached list of listings for the sitemap; links from the homepage, `/help` and the footer; the store texts. Confirmed facts may go into the product data after a look at each of them. Never: a goal, an offer, a discussion, a question or who asked it, a match, a price from private matching, a seller's hours together with a place, an address.
+- **A paid runner for a private pickup** is the founder's to decide, and nothing was built for it. Today somebody nearby may collect a thing as a favor, if its owner allows it and the buyer asks. For a paid one: who pays the runner and when (the buyer, at booking or at the door), Pantopus's fee on it, who bears it when the thing isn't there, whether the owner consents to a stranger who is paid, whether "paid help" (`real_world_dispatch_paid_help`) covers it, and what the runner may read. Until then no app names a price for it.
+- **Copies elsewhere.** When a listing becomes private its page is closed, but a photo keeps its address, and a search engine or a chat may still hold an older copy.

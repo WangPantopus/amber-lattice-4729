@@ -2,14 +2,14 @@
 
 **For:** the web, iPhone (with iPad and the open Duo) and Android builds of phase 4B. Build from this page without asking.
 **The design:** [Revision 2](./design-revision-2.html), pages 6, 16 and 20. **The list to tick:** [01-checklist.md](./01-checklist.md), 06.6, 16.1, 16.2, 20.6 and 20.7. **What came before:** [07-items-contract.md](./07-items-contract.md), whose rules hold here too.
-**Server code:** `backend/services/deals/items/private/`, beside `backend/services/dispatch/goods/`, which stays the owner of everything private.
-
-This page grows with phase 4B. So far: sections 1 to 4.
+**Server code:** `backend/services/deals/items/private/`, `backend/routes/privateItems.js`, beside `backend/services/dispatch/goods/`, which stays the owner of everything private.
 
 ## 1. In short
 
 - Something for sale is a **public listing** or a **private match**, never both. A private match has no page anyone can open, no place in search or a count, and is shown only to verified neighbors it fits.
 - **One search:** "Find it for me" also shows the private things this person may see, marked "Private match", in one list with the public ones.
+- **One inbox:** a seller finds the offers on both in one place, and each answer goes to the service that owns it.
+- **The seller chooses** who can see it, before it goes up. Changing that is a new review, which says what ends.
 - A private thing stays where it is today. Its page, its offers, its pickup and its payment are the ones the apps have (`pantopus://dispatch/{id}`), and every write goes to its own address.
 - People read "Private match" and "Public listing". `private` and `dispatch` are words of the code.
 
@@ -47,3 +47,98 @@ On the page of a heads-up ("Pantopus is keeping an eye out"), with the switches 
 - The preview has `linked_line` ("Your quiet heads-up for “walnut bookcase” stays silent while I look, and ends when you’ve found one.") and `private_line`. Show both under "What I may do".
 - While the goal looks, only the goal tells. When it ends without a find, or is paused, the heads-up tells again. When it is met, the heads-up ends as "Found", and so does any other of theirs for the same thing.
 - `404 WATCH_NOT_FOUND`: "This heads-up isn’t here any more."
+
+## 5. One inbox
+
+`GET /api/listings/selling`: everything this person sells or gives away, what waits for an answer first.
+
+```json
+{ "count": 5, "count_line": "Five offers on three things", "empty": null, "items": [ { "ref": { "type": "private", "id": "…" }, "audience": "private", "audience_line": "Private match", "title": "Garden bench", "photo": "https://…",
+  "asking_line": "You ask $80", "status_line": "Only people it fits can see it.", "state": "offers", "count": 2, "count_line": "Two offers", "offers": [ … ], "recommendation": null, "no_pick": null, "deal": null,
+  "link": "pantopus://dispatch/…", "inbox": "/api/listings/private/…/inbox" } ] }
+```
+
+- `state`: `offers` (an answer is waiting), `promised` (one was said yes to), `open`. `audience_line` stands on every row here: "Public listing" or "Private match".
+- `offers[]` has the fields of the inbox in contract 07, section 8, with three more: `audience`, `who_line` and `expires_at`. Show them in the order they come. `GET {inbox}` reads one thing alone, in the same fields.
+- **A private offer** has `buyer: null`. Show `who_line`: "A verified neighbor · about 2 mi", and once the pickup is booked "Jamie R." There is no profile to open, no message and no counter-offer.
+- **Every button carries where its answer goes:** `controls[].send` is `{ method, path, body }`. Send it as it is, then read the inbox again. Never build that address yourself: the two kinds go to different services.
+- A yes to a private offer with a price is noted; the pickup is booked when they have paid, within a day, and only then is anyone else let go. `note` says so. "Take back your yes" (`offer_decline` on an accepted one) works until then.
+- A note for the pickup ("It's on the left of the porch") is added on the thing's own page, where today's "Approve" has it.
+- A seller is never told of offers under their lowest price. Don't say "others were turned away".
+- No new notice comes with this. Each offer tells once, from its own service, with the link it always had. Needs you keeps its items: `dispatch_item_offer` for a private thing, `deal_offers` for a listing.
+- Things rented out or lent stay on their own pages.
+
+## 6. What the owner confirmed, and what isn't said
+
+The list of contract 07, section 3, for a private thing. It is kept with the thing and never becomes public.
+
+| Call | What it does |
+|---|---|
+| `GET /api/listings/private/{id}/item` | For whoever may see the thing: `kind_label`, `facts[]`, `facts_note` ("Confirmed by the owner. Only people it fits can see it."), `missing[]` with this person's own `asked` and `heard`, `can_ask`. Draw it on the thing's page, under its description. The owner's answer also has `ends_line` |
+| `PUT …/item` | `{ kind, facts }`, as in contract 07. **Show `ends_line` before saving a correction:** "If you correct something, the offer on it ends. Each person is told, and can offer again." A new answer that is no drawback ends nothing. `409 ITEM_CHANGED`, `409 PICKUP_BOOKED` |
+| `POST …/ask` | A buyer asks, `{ keys }`, as in contract 07, section 6 |
+| `GET …/ask`, `POST …/ask/{key}/answer`, `POST …/ask/{key}/skip` | The owner's questions (04B). `POST …/answer` takes `{ answer, publish }` |
+
+- **The owner is never told how many want to know.** `count` is `null` and `count_line` always "Someone wants to know". Don't add a number anywhere.
+- The box is "Add to its facts", unchecked, and says what it does: "Only people it fits will see that the legs come off. It stays a private match." Never use a listing's sentence here.
+- A question waits in Needs you as `listing_ask` with the link `pantopus://dispatch/{id}`. On the owner's page of a thing, show the cards of `GET …/ask` at the top.
+- When a thing is put up, `item: { kind, facts }` goes beside `item_specs` in today's `POST /api/dispatch/goods/items`.
+
+## 7. Who can see it
+
+**Choosing.** On the listing form and on 04A, "Who can see it" opens a choice from `GET /api/listings/audiences?category=furniture&free=0`: `audiences[]` (`value`, `label`, `line`, `offered`, `why`, `needs`) and `note`. "Public listing" is what the form starts with. One that isn't `offered` is gray with `why` under it; `needs` says where to send them: `home` (verify it), `payouts` (set them up), `age`, `category`, `free` (only something free, for now).
+
+**Private: the review (04A).** `POST /api/listings/private/preview` with the form: `title`, `description`, `category`, `condition`, `free`, `price_cents`, `min_net_cents` **or** `floor_cents`, `photo_file_ids`, `item`, `pickup_windows` (as in contract 07, section 4), `allow_runner`, `access_kind`.
+
+- Photos for a private match are uploaded with `file_type=dispatch_photo`, as today: their addresses name nobody.
+- It answers `rows` (the first is "Who can see it · Private match"), `facts`, `others_see`, `runner_note`, `ends`, `problems` (`field`, `line`, `needs`), `button` and `steps`. "Turn away offers under $118" is what a minimum of $100 after fees means; without one, offers under the asking price are turned away.
+- **The button does `steps`, in order:** each is `{ method, path, body }`, and `{{response.dispatch.id}}` in a path is the id from the answer before it. Stop at the first refusal and show its `error`. The same steps again do nothing twice.
+- No delivery and no loading: hide those rows for a private match.
+
+**Changing it later.** "Change who can see it" on the seller's page of either kind.
+
+1. `POST /api/listings/audience/review` with `{ from: { type: "listing" | "private", id }, to }`. Show `title`, everything in `ends`, then `changes` and `stays`. Looking changes nothing. With `problems`, the button is gray: something promised to somebody can't change.
+2. Then the form for the other kind, filled in from `form`, to be **read again as a whole**. Add its photos anew (`photos[]` has their addresses).
+3. To private: `POST …/private/preview` with `replaces: { listing_id, review_key }`, then its `steps`. To public: today's `POST /api/listings` with `replaces: { id, review_key }`.
+
+- **To public: `form.suggested` holds what was confirmed privately.** Show it as suggestions, as in contract 07, section 3.1. Nothing is sent as a fact that the seller didn't tap again.
+- `409 AUDIENCE_CHANGED`: "Something changed since you looked. Read what ends once more." Go back to 1. `409 AUDIENCE_BLOCKED`, `STILL_PUBLIC`, `AUDIENCE_MOVING`, and `ALREADY_PUBLIC` with `listing_id`: as written.
+- Afterwards the old link opens nothing for anybody else. For its seller, `GET /api/listings/{id}` has `moved_to: { line, link }`: show "This is a private match now." with a button to it. Putting the old listing on sale again answers `409 PRIVATE_NOW`.
+- An older app never sees any of this. It can still take a private thing down, or archive a listing, as today.
+
+## 8. "Sell with Pantopus" on a private match
+
+The calls of contract 07, section 8, with `subject: { type: "private", id }`; on the form, before it is up, `{ type: "listing_draft", audience: "private", … }`.
+
+- It compares and says which it would accept, by the same strategies. "Negotiate for me" and "Say yes for me" are not offered, and their `why` says it: "You answer the offers on a private match yourself."
+- Its page has `ref`, `audience`, `best`, `recommendation`; `evidence` is `null` and `talks` empty. "Compare offers" opens the thing's page.
+- Its inbox (section 5) then has `recommendation`, `no_pick` and each offer's `why` and `note_line`.
+
+## 9. Somebody else collects it
+
+Nothing is new here. If the owner allows it, the buyer may ask someone nearby to collect it, as today: a favor, without pay, asked on the thing's own page. On the seller's review the choice is its own row, off at first ("Who collects it · Only the buyer"), with `runner_note` under it. Don't offer it anywhere else, and never with a price: a paid runner waits for a decision (README, "Kept for later phases").
+
+## 10. What must never appear
+
+- Who offers a private thing, who offered on it, or where it is, before a pickup is booked. Not in a share card, a widget, a log or an analytics event.
+- How many looked, asked or were turned away.
+- A private match in a public page, a share link, structured data, a sitemap or a price comparison. `pantopus://dispatch/{id}` opens nothing for somebody it isn't for.
+- The words "dispatch" or "want".
+
+## 11. Screens to draw beside 03A, 03B, 04A and 04B
+
+In the order they are needed:
+
+1. The label "Private match" on a row, on 03B and in "Compare other desks", and the line under the list.
+2. "Who can see it" on the listing form: the choice, one that isn't offered, and what is missing for it.
+3. 04A for a private match: its rows, the lowest price, what others see, a runner allowed.
+4. The one inbox: both kinds together, a yes that waits for a payment, one that is booked, nothing for sale.
+5. "Make it a private match?" and "Make it a public listing?": what ends, what changes, and the gray one.
+6. A private thing's page with its facts, what isn't said, and "Ask".
+7. The owner's question on that page, and the correction that ends offers.
+8. The old listing, for its seller: "This is a private match now."
+9. A quiet heads-up with "Let Pantopus handle it".
+
+## 12. What can be built now
+
+All of it is on the server, off. Not on the server: discussing a private thing or a counter-offer on one, a paid runner, delivery of a private thing, and copying photos from one kind to the other by itself.
