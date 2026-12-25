@@ -26,6 +26,8 @@ import { NOT_LOADED, OFFLINE_NOT_SENT, PROMISE, codeOf, reasonOf } from './words
 
 const MOST_CATEGORIES = 8;
 const MOST_WINDOWS = 7;
+/** The allowance the search starts from. */
+const TRIP_MINUTES = 30;
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -37,9 +39,10 @@ interface Search {
   /** "2027-01-08": the last day. */
   until: string;
 }
-const typed = (terms: deals.HelperTerms): Search => ({
+/** Their travel is off when both of its numbers are none: a search is never without a trip by accident. */
+const typed = (terms: deals.HelperTerms, saved: boolean): Search => ({
   categories: terms.categories, radius: String(terms.radius_miles), windows: terms.windows, rate: terms.min_net_cents_per_hour ? String(terms.min_net_cents_per_hour / 100) : '',
-  estimates: true, trip: String(terms.trip_minutes), perMile: terms.cents_per_mile ? (terms.cents_per_mile / 100).toFixed(2) : '', buffer: String(terms.buffer_minutes), until: toField(terms.until).slice(0, 10),
+  estimates: !saved || terms.trip_minutes > 0 || terms.cents_per_mile > 0, trip: String(terms.trip_minutes || TRIP_MINUTES), perMile: terms.cents_per_mile ? (terms.cents_per_mile / 100).toFixed(2) : '', buffer: String(terms.buffer_minutes), until: toField(terms.until).slice(0, 10),
 });
 /** `was`: the end as it is saved; only another day changes it. */
 const termsOf = (search: Search, was: string | null): deals.HelperTerms => ({
@@ -102,14 +105,14 @@ function Availability({ id, search, onSave, onBack }: { id: string; search: Sear
 
 const number = (text: string, most: number) => /^\d+$/.test(text) && Number(text) <= most;
 
-function SearchForm({ start, saved, othersSee, home, onDone }: { start: Search; saved: { id: string; revision: number; until: string | null } | null; othersSee: string | null; /** Without one there is nothing to search near. */ home: boolean; onDone: (id: string) => void }) {
+function SearchForm({ start, saved, othersSee, home, onDone, onReload }: { onReload: () => void; start: Search; saved: { id: string; revision: number; until: string | null } | null; othersSee: string | null; /** Without one there is nothing to search near. */ home: boolean; onDone: (id: string) => void }) {
   const client = useQueryClient();
   const offline = !useOnlineStatus().isOnline;
   const [search, setSearch] = useState(start);
   const [open, setOpen] = useState(!start.categories.length);
   const [when, setWhen] = useState(false);
   const [problems, setProblems] = useState<deals.DealProblem[]>([]);
-  const [failure, setFailure] = useState<{ words: string; id?: string } | null>(null);
+  const [failure, setFailure] = useState<{ words: string; id?: string; stale?: boolean } | null>(null);
   const [working, setWorking] = useState(false);
   const change = (part: Partial<Search>) => { setProblems([]); setFailure(null); setSearch({ ...search, ...part }); };
   const said = (...fields: string[]) => problems.find((problem) => fields.includes(problem.field ?? ''))?.line;
@@ -135,7 +138,7 @@ function SearchForm({ start, saved, othersSee, home, onDone }: { start: Search; 
       toast.success(saved ? 'Saved. I’m looking with these from now on.' : 'I’m looking. You choose which bids to send.');
       onDone(rule.id);
     } catch (error) {
-      setFailure({ words: reasonOf(error), id: codeOf(error) === 'DEAL_EXISTS' ? (error as { data?: { rule_id?: string } }).data?.rule_id : undefined });
+      setFailure({ words: reasonOf(error), id: codeOf(error) === 'DEAL_EXISTS' ? (error as { data?: { rule_id?: string } }).data?.rule_id : undefined, stale: codeOf(error) === 'DEAL_CHANGED' });
     } finally {
       setWorking(false);
     }
@@ -190,7 +193,7 @@ function SearchForm({ start, saved, othersSee, home, onDone }: { start: Search; 
       {othersSee ? <Note>{othersSee}</Note> : null}
       <Note>{PROMISE}</Note>
       {others.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />)}
-      {failure ? <InfoCard tone="warn" title={failure.words} status testId="findWork.failure">{failure.id ? <Link href={dealPath(failure.id)} className={TEXT_BUTTON}>Open it</Link> : null}</InfoCard> : null}
+      {failure ? <InfoCard tone="warn" title={failure.words} status testId="findWork.failure">{failure.id ? <Link href={dealPath(failure.id)} className={TEXT_BUTTON}>Open it</Link> : failure.stale ? <button type="button" onClick={onReload} className={TEXT_BUTTON} data-testid="findWork.reload">Show what’s saved</button> : null}</InfoCard> : null}
       {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
       <div className="space-y-1.5">
         <button type="submit" disabled={working || offline || !home || Object.values(wrong).some(Boolean)} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="findWork.find">{working ? 'Saving…' : 'Find matching jobs'}</button>
@@ -219,7 +222,7 @@ export default function FindWork({ id = null }: { id?: string | null }) {
       if (now && now.role !== 'helper') { router.replace(dealPath(now.id)); return; }
       // What the server would fill in: its defaults, or what is saved. It gives no permission.
       const first = await deals.previewSearch(now ? now.terms : {}, now ? { id: now.id, revision: now.revision } : null);
-      if (current) setRead({ start: typed(first.terms), saved: now ? { id: now.id, revision: now.revision, until: now.terms.until } : null, othersSee: first.others_see, home: !first.problems.some((problem) => problem.field === 'radius_miles') });
+      if (current) setRead({ start: typed(first.terms, !!now), saved: now ? { id: now.id, revision: now.revision, until: now.terms.until } : null, othersSee: first.others_see, home: !first.problems.some((problem) => problem.field === 'radius_miles') });
     })().catch((error) => {
       if (!current) return;
       if (codeOf(error) === 'DEALS_OFF') void client.invalidateQueries({ queryKey: ['featureFlag', 'deal_agent'] });
@@ -229,7 +232,7 @@ export default function FindWork({ id = null }: { id?: string | null }) {
   }, [allowed, id, round, router, client]);
   return (
     <PageFrame title={id ? 'Change search' : 'Find work for me'} back={id ? dealPath(id) : TAKEN_CARE_OF_PATH} testId="findWork.screen">
-      {read ? <SearchForm key={read.saved?.revision ?? 0} {...read} onDone={(rule) => router.replace(dealPath(rule))} />
+      {read ? <SearchForm key={read.saved?.revision ?? 0} {...read} onDone={(rule) => router.replace(dealPath(rule))} onReload={() => { setRead(null); setRound((n) => n + 1); }} />
         : failed ? <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us." trying={false} onRetry={() => setRound((n) => n + 1)} testId="findWork.error" />
           : <RowsWaiting rows={4} label="Loading" />}
     </PageFrame>

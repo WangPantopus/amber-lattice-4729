@@ -9,7 +9,8 @@ Pantopus AI as each person's own agent for hiring, finding work, buying and sell
 | [01-checklist.md](./01-checklist.md) | Every line of it, numbered, with its phase and who builds it |
 | [02-pilot-contract.md](./02-pilot-contract.md) | Phases 1 and 2: the server's fields and the apps' words |
 | [03-seven-screens.html](./03-seven-screens.html) | The pilot's screens the design describes but doesn't draw |
-| [04-storage-proposal.md](./04-storage-proposal.md) | What phase 3 has to store, and the smallest way |
+| [04-storage-proposal.md](./04-storage-proposal.md) | What phase 3 has to store, the smallest way, and what was seen when it ran |
+| [05-negotiation-contract.md](./05-negotiation-contract.md) | Phase 3: offers for discussion and "Negotiate for me", the server's fields and the apps' words |
 
 ## How it is built
 
@@ -37,6 +38,17 @@ Where the design left something open, or the app already does it another way.
 | 12 | While a payment is under way, what the task asks for can't change | Otherwise a helper could be booked for work they never agreed to |
 | 13 | A person's private terms are kept once, in the deal. Previews go after a day, and with the deal | A limit shouldn't outlive the thing it was for |
 | 14 | No new table in the pilot, only columns | 24, choice 8 |
+| 15 | In Gigs the helper always has offers 1 and 3. A bid that waits is their first offer | Page 19's example counts it so, and both sides keep a last move |
+| 16 | A discussion that ended is over for good for those two and that task | "No resetting the cap by reopening the same negotiation" (31). Bids and today's counter still work |
+| 17 | A bid that is sent, changed or countered by hand ends the discussion | Two live offers at once would leave nobody sure which counts. By hand wins |
+| 18 | Pantopus never speaks where its owner spoke by hand, nor about a bid they sent themself | "Taking over manually suspends that thread" (2) |
+| 19 | An offer says when Pantopus wrote it, to both | "Show who proposed each revision" (19). Nobody should think a person wrote it |
+| 20 | It answers five minutes after an offer, whatever the answer, and every pass reads the same | A quick "no" would tell where a limit is (9) |
+| 21 | The poster's instruction holds an aim and a last offer beside the limit; nothing in between is ever offered | "Never calculate a fixed fraction of the gap to a secret limit" (31) |
+| 22 | "Read-only first" is "Assist me": the deal's page shows what Pantopus would have offered, and sends nothing | The person's own words decide what may be sent, not a second switch (19) |
+| 23 | A task that asks for something else stops the poster's negotiation until it is read again | The permission was for the task as it was (12) |
+| 24 | Questions are typed, about what an offer leaves open, once for each side | "Approved kinds of questions" (2), and no words cross the line (10) |
+| 25 | A yes holds the task and the hours for a day, or as long as the settled bid waits. What a person books by hand goes first | 12, and nobody is stopped by something that isn't binding |
 
 ## Kept for later phases
 

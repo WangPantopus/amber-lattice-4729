@@ -125,6 +125,8 @@ export interface ComparedBid {
   status?: string;
   /** While a change they asked for waits: the way to take it back. */
   take_back?: { label: string } | null;
+  /** "Alex said no to $80." once a change was answered. */
+  counter_line?: string | null;
 }
 export interface Compare {
   gig_id: string;
@@ -253,7 +255,8 @@ export interface Deal {
   sentence: string;
   line: string;
   rows: { label: string; value: string }[];
-  promise: string;
+  /** null once it is over. */
+  promise: string | null;
   matches: DealMatch[];
   matches_line: string | null;
   /** Under the list, while the search runs. */

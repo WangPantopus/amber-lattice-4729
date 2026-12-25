@@ -501,6 +501,7 @@ app.use('/api/users', userRoutes);
 app.use('/api/auth', require('./routes/authDevices')); // Persistent login: trusted devices, sessions, resume, step-up
 app.use('/api/gigs', magicTaskRoutes);  // Magic Task routes (must be before gigRoutes for static paths)
 app.use('/api/gigs', require('./routes/gigSavedSearches')); // P6 saved searches (static paths before /:id)
+app.use('/api/gigs', require('./routes/gigTalks')); // Offers for discussion (docs/product/deal-agent)
 app.use('/api/gigs', gigRoutes);
 app.use('/api/gigs', require('./routes/gigsV2'));     // Gigs MVP v2 endpoints (instant-accept, share-status, etc.)
 app.use('/api/v2', require('./routes/offersV2'));      // Offers v2 with scoring & trust capsules

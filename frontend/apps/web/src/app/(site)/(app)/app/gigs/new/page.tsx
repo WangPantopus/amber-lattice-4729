@@ -18,7 +18,7 @@ import { HomeTaskGigComposer } from '@/components/home/tasks/HomeTaskGigComposer
 import { TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { useDealAgent, useGigScope } from '@/lib/takenCareOf';
 import { useMe } from '@/lib/me';
-import { dropDraft, readDraft, saveDraft, takeOver } from '@/components/deals/drafts';
+import { draftStamp, dropDraft, readDraft, saveDraft, takeOver } from '@/components/deals/drafts';
 import JobIncludes, { NO_TAPS, tapsOf, useJobIncludes, type JobTaps } from '@/components/deals/JobIncludes';
 import { DraftInstructions, HandleItCard, draftLines, termsFor, untilProblem, type DraftTerms } from '@/components/deals/Instructions';
 import ReviewTask, { DraftOffer, StartingCard, alsoPublic, mayReplaceDraft, useStartAfterPosting, type PublicTask } from '@/components/deals/ReviewTask';
@@ -98,6 +98,8 @@ function PostTaskPageContent() {
   /** The edited task as it is saved, and how many bids wait on it. */
   const [saved, setSaved] = useState<{ bids: number; taps: string; when: string }>({ bids: 0, taps: '', when: '' });
   const { starting, start } = useStartAfterPosting();
+  /** When the draft this page holds was saved. */
+  const knownDraft = useRef<number | null>(null);
   /** Where to go once the instructions are on, or the poster has seen that they aren't. */
   const [posted, setPosted] = useState<string | null>(null);
   const handover = useMemo(() => { try { return (JSON.parse(searchParams.get('prefill') ?? 'null') as { handover?: string } | null)?.handover ?? null; } catch { return null; } }, [searchParams]);
@@ -322,9 +324,11 @@ function PostTaskPageContent() {
     ],
   };
   const keepDraft = async () => {
-    if (offered && !(await mayReplaceDraft())) return;
+    // One that isn't opened here, or that another tab saved since, isn't replaced without a word.
+    if (me && draftStamp(DRAFT, me) !== knownDraft.current && draftStamp(DRAFT, me) !== null && !(await mayReplaceDraft())) return;
     const kept = !!me && saveDraft<FullDraft>(DRAFT, me, { title, description, category, choice, from, until, deadline, deadlineTime, tags, isUrgent, items, cancellationPolicy, location: selectedLocation, beneficiary: selectedBeneficiary, taps, terms });
     if (!kept) { toast.error('This browser couldn’t keep the draft.'); return; }
+    knownDraft.current = me ? draftStamp(DRAFT, me) : null;
     setSheet(null);
     setOffered(null);
     toast.success(mediaFiles.length ? 'Draft saved on this device, without the files. Nothing is posted.' : 'Draft saved on this device. Nothing is posted.');
@@ -640,7 +644,7 @@ function PostTaskPageContent() {
           ) : null}
 
           {scope && offered && !isEditMode ? (
-            <DraftOffer title={offered.data.title} savedAt={offered.savedAt} onOpen={() => openDraft(offered.data)} onDelete={() => { dropDraft(DRAFT); setOffered(null); }} />
+            <DraftOffer title={offered.data.title} savedAt={offered.savedAt} onOpen={() => { knownDraft.current = offered.savedAt; openDraft(offered.data); }} onDelete={() => { dropDraft(DRAFT); setOffered(null); }} />
           ) : null}
 
           {/* Prefill banner */}
