@@ -91,6 +91,8 @@ data class ContentDetailDockButton(
     val icon: PantopusIcon? = null,
     /** `false` renders the disabled treatment (sunken fill, muted text). */
     val enabled: Boolean = true,
+    /** The primary button as an outline: it can be used, and nothing asks for it. */
+    val outlined: Boolean = false,
 )
 
 @Immutable

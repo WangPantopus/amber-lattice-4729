@@ -11,7 +11,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.pantopus.android.data.api.models.businesses.REFUND_SENT
+import app.pantopus.android.data.api.models.businesses.REFUND_CAME_BACK
 import app.pantopus.android.data.api.models.dispatch.DispatchDto
 import app.pantopus.android.data.api.models.dispatch.DispatchPaymentDto
 import app.pantopus.android.data.api.models.dispatch.PickupRunViewDto
@@ -116,8 +116,8 @@ private fun stateWords(payment: DispatchPaymentDto): String? =
         "authorized" -> "Held on the card"
         "capture_pending", "captured" -> if (payment.paidOut == true) "Paid out" else "Paid"
         "released" -> "Released"
-        "refunded" -> if (payment.refundNote == null) "Refunded" else REFUND_SENT
-        "refunded_part" -> if (payment.refundNote == null) "Partly refunded" else REFUND_SENT
+        "refunded" -> if (payment.refundNote == null) "Refunded" else REFUND_CAME_BACK
+        "refunded_part" -> if (payment.refundNote == null) "Partly refunded" else REFUND_CAME_BACK
         "frozen" -> "On hold while the team looks"
         "disputed" -> "Disputed"
         else -> null

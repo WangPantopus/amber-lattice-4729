@@ -50,7 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
-import app.pantopus.android.data.api.models.businesses.REFUND_SENT
+import app.pantopus.android.data.api.models.businesses.REFUND_CAME_BACK
 import app.pantopus.android.data.api.models.gigs.CancelGigReason
 import app.pantopus.android.data.api.models.gigs.CancellationPreviewResponse
 import app.pantopus.android.data.api.models.gigs.GigBidDto
@@ -1768,8 +1768,13 @@ private fun GigPaymentCard(payment: GigPaymentResponse) {
                 modifier = Modifier.weight(1f),
             )
             PaymentStatusChip(
-                label = if (row.refundNote == null) payment.stateInfo?.label ?: prettyPaymentStatus(row.paymentStatus) else REFUND_SENT,
-                color = payment.stateInfo?.color,
+                label =
+                    if (row.refundNote == null) {
+                        payment.stateInfo?.label ?: prettyPaymentStatus(row.paymentStatus)
+                    } else {
+                        REFUND_CAME_BACK
+                    },
+                color = payment.stateInfo?.color?.takeIf { row.refundNote == null },
             )
         }
         Column(
