@@ -363,6 +363,7 @@ const quoteSchema = Joi.object({
     quantity: Joi.number().integer().min(1).max(10_000).default(1),
   })).max(50).default([]),
   tax_cents: Joi.number().integer().min(0).default(0),
+  pay_link: Joi.boolean().default(false), // the draft is a link anyone can pay, not an invoice to one person
 });
 
 /**
@@ -380,11 +381,12 @@ router.post('/:businessId/invoices/quote', verifyToken, validate(quoteSchema), a
       return res.status(400).json({ error: "An invoice can't come to more than $999,999.99.", code: 'INVOICE_TOO_LARGE' });
     }
     const [basis, ready] = await Promise.all([
-      shared.feeBasisFor({ businessUserId: businessId, customerUserId: req.body.recipient_user_id || null, lead: Boolean(req.body.gig_id) }),
+      req.body.pay_link ? 'own'
+        : shared.feeBasisFor({ businessUserId: businessId, customerUserId: req.body.recipient_user_id || null, lead: Boolean(req.body.gig_id) }),
       shared.payoutAccountReady(businessId).then(Boolean),
     ]);
     const [quote, bookingText] = await Promise.all([
-      senderQuote.senderQuote({ payeeUserId: businessId, amountCents: subtotal, taxCents, basis }),
+      senderQuote.senderQuote({ payeeUserId: businessId, amountCents: subtotal, taxCents, basis, payLink: req.body.pay_link }),
       req.body.booking_id ? require('../services/scheduling/bookingMoney').billPayoutText(businessId, req.body.booking_id) : null,
     ]);
     res.json({ quote: { ...quote, payout_text: bookingText || quote.payout_text, payouts_ready: ready, payouts_text: ready ? null : 'Set up payouts first.' } });
