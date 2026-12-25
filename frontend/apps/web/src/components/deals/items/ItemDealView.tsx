@@ -22,7 +22,7 @@ import { NOT_CONFIRMED, isRefusal, reasonOf } from '../words';
 import ItemOffer from './ItemOffer';
 import { itemTalkPath, listingPath, offerPath, offersPath } from './paths';
 
-interface Reviewing { listingId: string; terms: dealItems.ItemTerms }
+interface Reviewing { listingId: string; terms: dealItems.ItemTerms; known: Record<string, string> }
 const BOX = 'rounded-xl border border-app-border bg-app-surface px-3.5 py-3';
 
 /** One that fits, or might: everything it would cost, and why it is here. */
@@ -97,7 +97,12 @@ function BuyerPart({ deal, onChanged }: { deal: dealItems.BuyerDeal; onChanged: 
       onChanged();
     }
   };
-  const review = (match: { listing_id: string; terms: dealItems.ItemTerms | null }) => { if (match.terms) setReviewing({ listingId: match.listing_id, terms: match.terms }); };
+  const review = (match: { listing_id: string; terms: dealItems.ItemTerms | null }) => {
+    if (!match.terms) return;
+    const shown = deal.matches.find((one) => one.listing_id === match.listing_id);
+    // What this page said about it, to stand beside a change.
+    setReviewing({ listingId: match.listing_id, terms: match.terms, known: { price: `They asked ${dollarsOf(match.terms.item_cents)}.`, ...(shown?.condition ? { condition: shown.condition } : {}), ...Object.fromEntries((shown?.has ?? []).map((one) => [one.key, one.line])) } });
+  };
   return (
     <>
       {proposal ? <ProposalCard proposal={proposal} onReview={() => review(proposal)} /> : null}
@@ -126,7 +131,7 @@ function BuyerPart({ deal, onChanged }: { deal: dealItems.BuyerDeal; onChanged: 
         </section>
       ) : null}
       {deal.matches_note ? <Note testId="deal.matchesNote">{deal.matches_note}</Note> : null}
-      <ItemOffer listingId={reviewing?.listingId ?? ''} open={!!reviewing} start={reviewing?.terms ?? null} onClose={() => setReviewing(null)} onSent={onChanged} onGone={(words) => { toast.error(words); onChanged(); }} />
+      <ItemOffer listingId={reviewing?.listingId ?? ''} open={!!reviewing} start={reviewing?.terms ?? null} known={reviewing?.known} onClose={() => { setReviewing(null); /* It may have changed under them. */ onChanged(); }} onSent={onChanged} onGone={(words) => { toast.error(words); onChanged(); }} />
     </>
   );
 }
@@ -147,7 +152,7 @@ function SellerPart({ deal }: { deal: dealItems.SellerDeal }) {
       ) : null}
       {deal.no_pick ? <InfoCard tone="warn" title={deal.no_pick} testId="deal.noPick" /> : null}
       {deal.none ? <InfoCard tone="plain" title={deal.none.title} line={deal.none.line} testId="deal.none" /> : null}
-      {deal.count_line ? <Link href={offersPath(deal.listing_id)} className={`w-full ${QUIET_BUTTON}`} data-testid="deal.allOffers">{deal.count_line}: see them all</Link> : null}
+      {deal.link ? <Link href={offersPath(deal.listing_id)} className={`w-full ${QUIET_BUTTON}`} data-testid="deal.allOffers">{deal.count_line ? `${deal.count_line}: see them all` : 'See your offers'}</Link> : null}
       {deal.evidence?.line && deal.state === 'on' ? <div className="space-y-1"><Caption>Prices around here</Caption><Note testId="deal.evidence">{deal.evidence.line}</Note></div> : null}
     </>
   );

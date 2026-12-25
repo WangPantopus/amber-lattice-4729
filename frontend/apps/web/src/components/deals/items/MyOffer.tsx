@@ -30,6 +30,29 @@ export function LookAgainCard({ offer, onPress }: { offer: dealItems.SeenOffer; 
   return <div className="mb-6"><InfoCard tone="warn" title="Look at your offer again" line={`${offer.view.outdated.line} ${offer.view.outdated.changes.map((one) => one.line).join('. ')}.`} onPress={onPress} testId="myOffer.lookAgain" /></div>;
 }
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+/** What became of an offer that is over. Who else there was is never said. */
+export function endedWords(offer: dealItems.SeenOffer, forSale: boolean): string {
+  const price = offer.view?.total_cents ? `${dollarsOf(offer.view.total_cents)} ` : '';
+  if (offer.status === 'declined') return forSale ? `The seller passed on your ${price}offer.` : 'This one went to someone else.';
+  return offer.status === 'withdrawn' ? `Your ${price}offer was taken back.` : `Your ${price}offer ran out.`;
+}
+/** Over the listing, once their offer is over: a sale for good, the rest for a week. */
+export function EndedOffer({ offer, forSale, sellerId }: { offer: dealItems.SeenOffer; forSale: boolean; sellerId: string | null }) {
+  const bought = offer.status === 'completed';
+  if (!bought && (offer.status === 'withdrawn' || Date.now() - Date.parse(offer.updated_at) > WEEK_MS)) return null;
+  const total = offer.view?.total_cents ? dollarsOf(offer.view.total_cents) : null;
+  return (
+    <div className="mb-6">
+      {bought ? (
+        <InfoCard tone="good" title="It’s yours" line={total ? `You agreed on ${total}. This sale is done.` : 'This one is done.'} testId="myOffer.bought">
+          {sellerId ? <Link href={`/app/chat/conversation/${encodeURIComponent(sellerId)}`} className={TEXT_BUTTON}>Message the seller</Link> : null}
+        </InfoCard>
+      ) : <InfoCard tone="plain" title={endedWords(offer, forSale)} line={forSale ? 'You can make a new one.' : undefined} testId="myOffer.ended" />}
+    </div>
+  );
+}
+
 export default function MyOffer({ listingId, title, offer, zone, sellerId, open, onClose, onChanged }: {
   listingId: string; title: string; offer: dealItems.SeenOffer; zone: string | null; /** To write to them. */ sellerId: string | null; open: boolean; onClose: () => void;
   /** Read again: what it says now decides. */
@@ -63,7 +86,7 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
   };
   const keep = () => act('keep', () => dealItems.reviewItemOffer(listingId, offer.id, { facts_version: Number(outdated?.facts_version), keep: true }), 'Your offer stays as it is.', { went: (now) => !!now && !now.view?.outdated });
   const back = async () => {
-    if (!(await askFirst({ title: accepted ? 'Leave this sale?' : 'Take your offer back?', description: accepted ? 'The item goes back on sale, and the seller is told.' : 'The seller can’t accept it any more. You can make a new one.', confirmLabel: 'Take it back', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
+    if (!(await askFirst({ title: accepted ? 'Leave this sale?' : countered && !outdated ? `Say no to ${counter}?` : 'Take your offer back?', description: countered && !outdated && !accepted ? `Your own ${price ?? ''} offer is taken back with it. You can make a new one.` : accepted ? 'The item goes back on sale, and the seller is told.' : 'The seller can’t accept it any more. You can make a new one.', confirmLabel: countered && !outdated ? 'Say no' : 'Take it back', cancelLabel: countered && !outdated ? 'Not yet' : 'Keep it', variant: 'destructive' }))) return;
     await act('back', () => (accepted ? dealItems.reviewItemOffer(listingId, offer.id, { facts_version: Number(outdated?.facts_version), keep: false }) : listings.withdrawOffer(listingId, offer.id)), 'Taken back.', { went: (now) => !!now && !['pending', 'countered', 'accepted'].includes(now.status) });
   };
   const agree = () => act('agree', () => listings.acceptOffer(listingId, offer.id), `You agreed on ${counter}.`, { close: false, went: (now) => now?.status === 'accepted' });

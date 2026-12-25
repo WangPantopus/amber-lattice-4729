@@ -22,6 +22,8 @@ import { listingLines } from '@/components/deals/items/draft';
 import { listingPath } from '@/components/deals/items/paths';
 import { dropDraft, readDraft, saveDraft as keepDraft } from '@/components/deals/drafts';
 import { InfoCard } from '@/components/deals/parts';
+import { useCoversFab } from '@/components/fabCover';
+import { isRefusal } from '@/components/deals/words';
 import { useMe } from '@/lib/me';
 import { useDealItems, useItemDeals } from '@/lib/takenCareOf';
 import { useRouter } from 'next/navigation';
@@ -112,6 +114,7 @@ export default function CreateListingModal({
 
   // What the seller confirms about it, and how it changes hands (while `deal_items` is on): only for things offered.
   const itemsOn = useDealItems().on;
+  useCoversFab(itemsOn);
   const [item, setItem] = useState<ItemDraft>(EMPTY_ITEM);
   const changeItem = (part: Partial<ItemDraft>) => setItem((now) => ({ ...now, ...part }));
   // "Sell with Pantopus", over this form: what it is told stays there, never in the draft that is kept.
@@ -295,8 +298,16 @@ export default function CreateListingModal({
         ...(offersItem ? { item: factsOf(item, facts) ?? undefined, handoff: handoffOf(item, { big: !!facts?.needs_loading, free: isFree }) ?? undefined, deliveryAvailable: item.delivery } : {}),
       } as any;
 
-      const result = await api.listings.createListing(data);
-      const newListing = result?.listing;
+      const sentAt = Date.now();
+      const newListing = await api.listings.createListing(data).then((result) => result?.listing, async (error) => {
+        // Only the answer may have got lost: a listing of theirs that has just come in says so, and nothing is posted twice.
+        if (!itemsOn || isRefusal(error)) throw error;
+        const mine = await api.listings.getMyListings({ limit: 10 }).catch(() => null);
+        if (!mine) throw new Error('I couldn’t confirm that. Look at Your listings before you try again.');
+        const there = mine.listings.find((one) => one.title === data.title && Date.parse(one.created_at) > sentAt - 5000);
+        if (!there) throw error;
+        return there;
+      });
 
       let photosUploadFailed = false;
       if (newListing?.id && files.length > 0) {
