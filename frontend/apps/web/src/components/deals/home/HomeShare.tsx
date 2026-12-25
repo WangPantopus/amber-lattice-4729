@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { homeSearches } from '@pantopus/api';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
+import { toast } from '@/components/ui/toast-store';
 import { InfoCard } from '../parts';
 import { NOT_CONFIRMED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from '../words';
 import WhoseSearch from './WhoseSearch';
@@ -22,6 +23,7 @@ export default function HomeShare({ dealId, household, onChanged }: { dealId: st
     setSending(next); setProblem(null);
     try {
       await homeSearches.shareAtHome(dealId, next === 'home');
+      if (next === 'me') toast.success('Just yours now. Nobody at home sees it any more.');
     } catch (error) {
       if (codeOf(error) === 'HOUSEHOLD_OFF') void client.invalidateQueries({ queryKey: ['featureFlag', 'deal_household'] });
       setProblem(isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED);

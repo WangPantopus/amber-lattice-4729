@@ -216,6 +216,8 @@ function FindForm({ start, saved, zone, onDone, onReload }: { start: FindDraft; 
             {codeOf(back.error) === 'DEAL_EXISTS' ? <Link href={dealPath(String((back.error as { data?: { rule_id?: string } }).data?.rule_id))} className={TEXT_BUTTON}>Open it</Link> : codeOf(back.error) === 'DEAL_LIMIT' ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : <button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button>}
           </InfoCard>
         ) : <p role="status" className="px-1 text-[15px] text-app-text-secondary">{readable ? 'Reading it back…' : must === null ? 'Loading what it can have…' : 'Check the amounts above first.'}</p>}
+      {back.read?.private_line ? <Note testId="findItem.privateLine">{back.read.private_line}</Note> : null}
+      {back.read?.linked_line ? <Note testId="findItem.linkedLine">{back.read.linked_line}</Note> : null}
       {back.read ? <Note testId="findItem.ends">{back.read.ends_line} {negotiating ? 'You approve before I buy.' : 'You make every offer.'}</Note> : null}
       <Note>{PROMISE}</Note>
       {others.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />)}
@@ -225,7 +227,7 @@ function FindForm({ start, saved, zone, onDone, onReload }: { start: FindDraft; 
       <div className="space-y-1.5">
         <button type="submit" disabled={working !== null || offline || noHome || !readable || !back.settled} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="findItem.start">{working === 'start' ? 'Saving…' : saved ? 'Use these instructions' : 'Start looking'}</button>
         {saved ? null : <button type="button" onClick={() => { void saveOnly(); }} disabled={working !== null || offline} className={`w-full ${QUIET_BUTTON}`} data-testid="findItem.saveOnly">{working === 'save' ? 'Saving…' : 'Save search only'}</button>}
-        {saved ? null : <p className="px-1 text-center text-[14px] leading-5 text-app-text-secondary">{draft.searchId ? 'Then it stays the alert it is.' : 'An alert keeps the words, the kind of thing, the price and the distance. It doesn’t know what it must have, or by when.'}</p>}
+        {saved ? null : <p className="px-1 text-center text-[14px] leading-5 text-app-text-secondary">{draft.searchId ? 'Then it stays the alert it is.' : 'An alert keeps the words, the kind of thing, the price and the distance. It doesn’t know what it must have, or by when.'}{(whose ?? household?.choice) === 'home' ? ' It’s just yours.' : ''}</p>}
       </div>
     </form>
   );
@@ -236,7 +238,10 @@ export default function FindItem({ id = null }: { id?: string | null }) {
   const router = useRouter();
   const client = useQueryClient();
   const pathname = usePathname();
-  const search = useSearchParams().get('search');
+  const params = useSearchParams();
+  const search = params.get('search');
+  /** A quiet heads-up of theirs that is given to this search (08-private-matches-contract.md, section 4). */
+  const watch = params.get('watch');
   const allowed = useDealPage(useItemDeals(), pathname, '/app/marketplace');
   const [read, setRead] = useState<{ start: FindDraft; saved: Saved | null; zone: string | null } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -249,9 +254,9 @@ export default function FindItem({ id = null }: { id?: string | null }) {
     (async () => {
       const now = id ? await dealItems.getItemDeal(id) : null;
       if (now && now.role !== 'buyer') { router.replace(dealPath(now.id)); return; }
-      const handed = now || search ? null : takeHanded();
+      const handed = now || search || watch ? null : takeHanded();
       // What the server would fill in: its defaults, a saved search's own words, or what runs now. It gives no permission.
-      const first = await dealItems.previewFind(now ? now.terms : search ? { saved_search_id: search } : handed ?? {}, now ? { id: now.id, revision: now.revision } : null);
+      const first = await dealItems.previewFind(now ? now.terms : search ? { saved_search_id: search } : watch ? { watch_id: watch } : handed ?? {}, now ? { id: now.id, revision: now.revision } : null);
       if (current) setRead({ zone: first.terms.zone ?? null, start: findDraft(first.terms, !!now, first.terms.zone ?? null), saved: now ? { id: now.id, revision: now.revision } : null });
     })().catch((error) => {
       if (!current) return;
@@ -259,10 +264,10 @@ export default function FindItem({ id = null }: { id?: string | null }) {
       const same = codeOf(error) === 'DEAL_EXISTS' ? (error as { data?: { rule_id?: string } }).data?.rule_id : null;
       if (same) { toast.info('You already have this search.'); router.replace(dealPath(same)); return; }
       if (codeOf(error) === 'DEALS_OFF') void client.invalidateQueries({ queryKey: ['featureFlag', 'deal_agent'] });
-      if (['DEAL_LIMIT', 'SEARCH_NOT_FOUND'].includes(codeOf(error) ?? '')) setRefused({ words: reasonOf(error), full: codeOf(error) === 'DEAL_LIMIT' }); else setFailed(true);
+      if (['DEAL_LIMIT', 'SEARCH_NOT_FOUND', 'WATCH_NOT_FOUND', 'WATCH_TO_BORROW'].includes(codeOf(error) ?? '')) setRefused({ words: reasonOf(error), full: codeOf(error) === 'DEAL_LIMIT' }); else setFailed(true);
     });
     return () => { current = false; };
-  }, [allowed, id, search, round, router, client]);
+  }, [allowed, id, search, watch, round, router, client]);
   return (
     <PageFrame title={id ? 'Change search' : 'Find it for me'} back={id ? dealPath(id) : TAKEN_CARE_OF_PATH} testId="findItem.screen">
       {read ? <FindForm key={read.saved?.revision ?? 0} {...read} onDone={(rule) => router.replace(dealPath(rule))} onReload={() => setRound((n) => n + 1)} />

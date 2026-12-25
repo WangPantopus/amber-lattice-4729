@@ -22,7 +22,7 @@ export function PrivateMatchRow({ match, asking, onAsk }: { match: privateItems.
   const [photo] = match.photos;
   const price = match.total_cents ? `${dollarsOf(match.total_cents)} total` : 'Free';
   return (
-    <li className="rounded-xl border border-app-border bg-app-surface px-3.5 py-3" data-testid={`deal.private.${match.fit}`}>
+    <li className="rounded-xl border border-app-border bg-app-surface px-3.5 py-3" data-testid={`deal.privateMatch.${match.fit}`}>
       <Link href={privatePath(match.ref.id)} className={`flex items-start gap-3 rounded-lg ${FOCUS}`}>
         <span className="min-w-0 flex-1">
           <PrivateLabel>{match.audience_line}</PrivateLabel>

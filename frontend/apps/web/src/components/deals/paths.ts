@@ -1,5 +1,5 @@
 /** Pages whose answers stand at the right edge, where the round buttons would cover them. Chat stays in the bar at the top. */
-export const isDealRoom = (pathname: string): boolean => /^\/app\/(?:deals|gigs\/[^/]+\/(?:bids|talks)|marketplace\/[^/]+\/(?:offers|talks|ask))(?:\/|$)/.test(pathname);
+export const isDealRoom = (pathname: string): boolean => /^\/app\/(?:deals|home-searches|gigs\/[^/]+\/(?:bids|talks)|marketplace\/(?:selling|[^/]+\/(?:offers|talks|ask)))(?:\/|$)/.test(pathname);
 /** Compare bids, and one bid's page: only for whoever posted the task. */
 export const bidsPath = (gigId: string): string => `/app/gigs/${encodeURIComponent(gigId)}/bids`;
 export const bidPath = (gigId: string, bidId: string): string => `${bidsPath(gigId)}/${encodeURIComponent(bidId)}`;

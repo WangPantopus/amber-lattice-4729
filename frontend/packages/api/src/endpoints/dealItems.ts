@@ -319,6 +319,8 @@ export interface Must { key: string; value?: string; min?: number; max?: Partial
 export interface BuyerTerms {
   level?: ItemLevel;
   saved_search_id?: string | null;
+  /** A quiet heads-up of their own that is given to this search. */
+  watch_id?: string | null;
   query?: string | null;
   category?: string | null;
   kind?: string | null;
@@ -370,6 +372,9 @@ interface ItemPreview<T> {
 export type BuyerPreview = ItemPreview<BuyerTerms> & {
   /** Whose search it is. Left out: nothing is shown about the home (11-household-search-contract.md, section 3). */
   household?: HouseholdSheet;
+  /** Said only where private matches are on. */
+  private_line?: string;
+  linked_line?: string;
 };
 export type SellerPreview = ItemPreview<SellerTerms> & {
   strategies: { id: string; title: string; line: string }[];

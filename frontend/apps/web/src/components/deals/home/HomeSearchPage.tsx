@@ -12,7 +12,7 @@ import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import AgeLine from '@/components/takenCareOf/AgeLine';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
 import Link from '@/components/takenCareOf/OnlineLink';
-import { CouldNotLoad, DANGER_BUTTON, FILLED_BUTTON, FOCUS, PageFrame, RowsWaiting } from '@/components/takenCareOf/parts';
+import { CouldNotLoad, DANGER_BUTTON, FOCUS, PageFrame, RowsWaiting } from '@/components/takenCareOf/parts';
 import { useBeside } from '@/components/takenCareOf/useTwoColumns';
 import { askFirst } from '@/components/takenCareOf/useSettling';
 import { toast } from '@/components/ui/toast-store';
@@ -21,7 +21,6 @@ import { TAKEN_CARE_OF_PATH, useHomeSearches } from '@/lib/takenCareOf';
 import { useDealPage } from '../guard';
 import { HOME_SEARCH_KEY } from '../keys';
 import { Caption, InfoCard, Lines } from '../parts';
-import { FIND_ITEM_PATH } from '../paths';
 import PrivateLabel from '../private/PrivateLabel';
 import { NOT_CONFIRMED, NOT_LOADED, codeOf, isRefusal, reasonOf, statusOf } from '../words';
 
@@ -75,7 +74,6 @@ function Body({ search, readAt, updating, onLeft }: { search: homeSearches.HomeS
   const wanted = search.looking_for.length ? <section aria-label="What is looked for" className="space-y-2.5"><Caption>What is looked for</Caption><Lines rows={search.looking_for} testId="homeSearch.lookingFor" /></section> : null;
   const buttons = (
     <div className="flex flex-wrap gap-2.5">
-      {over ? <Link href={FIND_ITEM_PATH} className={`flex-1 basis-40 text-center ${FILLED_BUTTON}`} data-testid="homeSearch.own">Find it for me</Link> : null}
       {leave ? <button type="button" onClick={() => { void go(); }} disabled={leaving || offline} className={`flex-1 basis-40 ${DANGER_BUTTON}`} data-testid="homeSearch.leave">{leaving ? 'Saving…' : leave.label}</button> : null}
     </div>
   );
@@ -83,9 +81,9 @@ function Body({ search, readAt, updating, onLeft }: { search: homeSearches.HomeS
     <div className="space-y-4" data-testid="homeSearch" data-state={search.state}>
       <AgeLine readAt={readAt} updating={updating} />
       {wide && fits ? (
-        <div className="grid grid-cols-[minmax(0,5fr)_minmax(0,6fr)] items-start gap-6">
-          <div className="space-y-4">{status}{whose}{wanted}{buttons}</div>
-          {fits}
+        <div className="grid grid-cols-[minmax(0,6fr)_minmax(0,5fr)] items-start gap-6">
+          <div className="space-y-4">{status}{fits}</div>
+          <div className="space-y-4">{whose}{wanted}{buttons}</div>
         </div>
       ) : <>{status}{whose}{fits}{wanted}{buttons}</>}
     </div>

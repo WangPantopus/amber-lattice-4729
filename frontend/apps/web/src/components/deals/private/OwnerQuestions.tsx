@@ -61,7 +61,7 @@ function Question({ id, question, onDone }: { id: string; question: privateItems
       ) : null}
       {problem ? <InfoCard tone="warn" title={problem} status testId="private.question.problem" /> : null}
       {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
-      <button type="button" onClick={() => { void run('answer', () => privateItems.answerOwnerQuestion(id, question.key, { answer: value as string, publish: adds })); }} disabled={value === undefined || value === null || busy !== null || offline} className={`w-full ${FILLED_BUTTON}`} data-testid="private.question.send">{busy === 'answer' ? 'Saving…' : adds ? question.publish.label : 'Send answer'}</button>
+      <button type="button" onClick={() => { void run('answer', () => privateItems.answerOwnerQuestion(id, question.key, { answer: value as string, publish: adds })); }} disabled={value === undefined || value === null || busy !== null || offline} className={`w-full ${FILLED_BUTTON}`} data-testid="private.question.send">{busy === 'answer' ? 'Saving…' : adds ? question.publish.button : question.once.label}</button>
       <div className="text-center">
         <button type="button" onClick={() => { void run('skip', () => privateItems.skipOwnerQuestion(id, question.key)); }} disabled={busy !== null || offline} className={TEXT_BUTTON} data-testid="private.question.skip">{question.skip.label}<span className="sr-only">: {question.question}</span></button>
         <p className="text-[14px] leading-5 text-app-text-secondary">{question.skip.line}</p>

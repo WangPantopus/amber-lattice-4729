@@ -80,7 +80,7 @@ function AskOwner({ id, block, onChanged }: { id: string; block: privateItems.Pr
             <li key={one.key} className="rounded-xl border border-app-border px-3.5 py-2.5" data-testid={`private.asked.${one.key}`} data-state={one.asked}>
               <p className="break-words text-[15px] leading-5 text-app-text">{one.question}</p>
               <p className={`mt-0.5 break-words text-[15px] leading-5 ${one.asked === 'answered' ? 'font-semibold text-app-text' : 'text-app-text-secondary'}`}>{one.asked === 'asked' ? ASKED : one.heard}</p>
-              {one.asked === 'answered' ? <p className="text-[14px] leading-5 text-app-text-secondary">The owner told you this. It isn’t among its facts.</p> : null}
+              {one.asked === 'answered' ? <p className="text-[14px] leading-5 text-app-text-secondary">The owner told only you this.</p> : null}
             </li>
           )))}
       </ul>

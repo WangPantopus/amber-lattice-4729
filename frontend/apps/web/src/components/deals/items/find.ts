@@ -8,6 +8,8 @@ import { emptySize, factValue, type SizeText } from './draft';
 
 export interface FindDraft {
   searchId: string | null;
+  /** The quiet heads-up this search was begun from. */
+  watchId: string | null;
   query: string;
   category: string | null;
   /** null: what the words mean. */
@@ -38,7 +40,7 @@ const mustText = (must: dealItems.Must): string | SizeText => (must.max ? { w: S
 /** As it is saved, or as a saved search fills it in. `saved`: this goal runs already, so its end is its own. */
 export function findDraft(terms: dealItems.BuyerTerms, saved: boolean, zone: string | null): FindDraft {
   return {
-    searchId: terms.saved_search_id ?? null, query: terms.query ?? '', category: terms.category ?? null, kind: saved ? terms.kind ?? null : null, must: Object.fromEntries((terms.must ?? []).map((one) => [one.key, mustText(one)])), condition: terms.condition ?? '',
+    searchId: terms.saved_search_id ?? null, watchId: terms.watch_id ?? null, query: terms.query ?? '', category: terms.category ?? null, kind: saved ? terms.kind ?? null : null, must: Object.fromEntries((terms.must ?? []).map((one) => [one.key, mustText(one)])), condition: terms.condition ?? '',
     way: terms.handoff ?? 'either', by: toField(terms.by, zone), radius: String(terms.radius_miles ?? 10), limit: dollars(terms.limit_cents), until: saved ? toField(terms.until, zone) : '', priority: terms.priority ?? 'best_value', ask: terms.ask ?? true,
     level: terms.level ?? 'assist', aim: dollars(terms.target_cents), last: dollars(terms.last_cents), sameDay: dollars(terms.same_day_cents), canLoad: terms.can_load ?? false, perDay: String(terms.per_day ?? 3),
   };
@@ -73,7 +75,7 @@ const money = (typed: string) => (typed.trim() ? centsOf(typed) : null);
 /** `zone`: the clock at their home, which the server reads times back in. */
 export function findTerms(draft: FindDraft, must: dealItems.Must[], zone: string | null): dealItems.BuyerTerms {
   return {
-    level: draft.level, saved_search_id: draft.searchId, query: draft.query.trim() || null, category: draft.category, kind: draft.kind, must, condition: draft.condition || null, handoff: draft.way, by: fromField(draft.by, zone)?.toISOString() ?? null,
+    level: draft.level, saved_search_id: draft.searchId, ...(draft.watchId ? { watch_id: draft.watchId } : {}), query: draft.query.trim() || null, category: draft.category, kind: draft.kind, must, condition: draft.condition || null, handoff: draft.way, by: fromField(draft.by, zone)?.toISOString() ?? null,
     radius_miles: Number(draft.radius) || null, limit_cents: money(draft.limit), priority: draft.priority, until: fromField(draft.until, zone)?.toISOString() ?? null, ask: draft.ask,
     ...(draft.level === 'negotiate' ? { target_cents: money(draft.aim), last_cents: money(draft.last), same_day_cents: money(draft.sameDay), can_load: draft.canLoad, per_day: Number(draft.perDay) || 3 } : {}),
   };
