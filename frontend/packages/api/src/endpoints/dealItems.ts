@@ -156,7 +156,12 @@ export interface OfferView {
   /** Once it is accepted. null: it isn't paid in Pantopus. */
   payment?: { state: string; confirmed: boolean; line: string } | null;
 }
-export interface SeenOffer extends ListingOffer { view?: OfferView; accepted_until?: string | null; facts_version?: number | null }
+export interface SeenOffer extends ListingOffer {
+  view?: OfferView;
+  /** An accepted one holds the item until then. */
+  accepted_until?: string | null;
+  facts_version?: number | null;
+}
 /** Today's list of offers, each with its `view` while the switch is on. A buyer gets only their own. */
 export async function getSeenOffers(listingId: string): Promise<{ offers: SeenOffer[] }> {
   return get<{ offers: SeenOffer[] }>(`${at(listingId)}/offers`, undefined, QUIET);
@@ -178,6 +183,10 @@ export interface InboxOffer extends OfferView {
   updated_at: string;
   talk: ItemTalkItem | null;
   note_line: string | null;
+  /** The seller's first offer for discussion about it, with what its sheet starts from. null: it can't be discussed. */
+  propose?: { label: string; form: ItemTalkForm } | null;
+  /** An accepted one holds the item until then. */
+  accepted_until?: string | null;
 }
 /** One listing's offers, in its seller's own order. Theirs alone, and never sorted here. */
 export interface Inbox {

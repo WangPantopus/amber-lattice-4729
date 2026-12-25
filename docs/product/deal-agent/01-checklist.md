@@ -254,6 +254,17 @@ Built and tried against a real local database on December 25, 2026; the results 
   - 12.1: the goal's claim is there and tried; only a purchase (phase 4A) needs it for more than one task.
   - 19.4: rules alone, and "Assist me" as the read-only step. No model selector: nothing yet shows that it would help.
 
+## Phase 5, the server: what is done
+
+Parts 5A and 5B only, built and tried against a real local database on December 25, 2026; the results are in section 8 of [the storage page](./04-storage-proposal.md), the fields in [the contract](./09-commitment-contract.md). The apps' halves of these lines are open.
+
+- **Done:** 02.14, 12.2 as far as payment, 12.5, 12.6, 13.6, 21.1 for 5A and 5B, and 26.1.
+- **Partly:**
+  - 02.4: a helper's search can agree by itself, and a seller's one yes (phase 4A). A buyer or a poster reserves by hand.
+  - 08.6 and 21.3: both read the same end, and the owner has a receipt. Without a hold there is no free half hour after one.
+  - 21.4: two devices, two instructions, a yes and a "let go" at the very end, a missed notice, a new month and a restart are played. A cap over a month isn't, as there is none.
+- **Not built, on purpose:** 13.1 to 13.5, 21.2's 5C and 5D, and 07B of 25.1. They wait for the founder's spending design.
+
 ## Phase 4A, the server: what is done
 
 Built and tried against a real local database on December 25, 2026; the results are in section 7 of [the storage page](./04-storage-proposal.md), the fields in [the contract](./07-items-contract.md). The apps' halves of these lines are open.

@@ -1,4 +1,4 @@
-import { Backpack, CalendarClock, CalendarDays, CalendarSync, Check, CloudRain, CloudSun, Coffee, Columns2, CreditCard, Flag, PauseCircle, Sparkles, Store, Sun, Trash2, Users, Wrench } from 'lucide-react';
+import { Backpack, CalendarClock, CalendarDays, CalendarSync, Check, CloudRain, CloudSun, Coffee, Columns2, CreditCard, Flag, PauseCircle, Search, Sparkles, Store, Sun, Tag, Trash2, Users, Wrench } from 'lucide-react';
 import type { Look } from './parts';
 
 const VIOLET = 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300';
@@ -22,6 +22,9 @@ const LOOKS: Record<string, Look> = {
   // The deal agent: a search for work, bids side by side, and what either of them did.
   deal_work: { icon: Wrench, tile: BLUE },
   deal_bids: { icon: Columns2, tile: BLUE },
+  // An item they look for, and one they sell.
+  deal_buy: { icon: Search, tile: BLUE },
+  deal_sell: { icon: Tag, tile: BLUE },
   deal: { icon: Check, tile: VIOLET },
 };
 const MUTED = 'bg-app-surface-sunken text-app-text-muted';

@@ -19,7 +19,7 @@ const { hasPermission } = require('../../utils/businessPermissions');
 // Buying and selling items has rows of its own (items/board.js), with the same controls.
 const board = require('./items/board');
 
-const RUN_KINDS = ['deal_repeated', 'deal_found', 'deal_compared', 'deal_ended', 'deal_offered', 'deal_questioned', 'deal_settled', 'deal_passed', 'deal_left', ...board.RUN_KINDS];
+const RUN_KINDS = ['deal_repeated', 'deal_found', 'deal_compared', 'deal_ended', 'deal_offered', 'deal_questioned', 'deal_settled', 'deal_passed', 'deal_left', 'deal_said_yes', 'deal_took_back', ...board.RUN_KINDS];
 const link = (row) => `pantopus://deals/${row.id}`;
 const control = (kind, label, more = {}) => ({ kind, label, style: 'plain', id: null, link: null, on_row: false, confirm: null, ...more });
 
@@ -30,11 +30,12 @@ async function readFor(rows, known = null) {
   const gigIds = [...new Set(rows.map((row) => row.config.gig_id).filter(isUuid))];
   const helperId = rows.find((row) => row.config.role === 'helper' && row.enabled)?.user_id;
   const plans = rows.filter((row) => row.config.plan && row.enabled && Date.parse(row.ends_at) > Date.now());
-  const [gigs, bids, booked, talking, schedules] = await Promise.all([
+  const [gigs, bids, booked, talking, yeses, schedules] = await Promise.all([
     gigIds.length ? supabaseAdmin.from('Gig').select(GIG_FIELDS).in('id', gigIds) : { data: [] },
     gigIds.length ? supabaseAdmin.from('GigBid').select('id, gig_id, user_id, status, expires_at').in('gig_id', gigIds).in('status', ['pending', 'countered', 'accepted', 'pending_payment']) : { data: [] },
     helperId ? places.bookedOf(helperId) : [],
     require('./talk/brief').countsOf(rows.filter((row) => row.config.level === 'negotiate')),
+    require('./accept').standingYes(rows.filter((row) => row.config.role === 'helper').map((row) => row.id)),
     // A weekend plan's row says what is booked. `known`: the page has just worked it out.
     Promise.all(plans.map(async (row) => [row.id, known || await require('./work').matchesFor(row).then((found) => found.schedule || 'no_home', (err) => { logger.warn('deals.schedule_unread', { ruleId: row.id, error: err.message }); return null; })])),
   ]);
@@ -52,6 +53,8 @@ async function readFor(rows, known = null) {
     firstLapse: (gigId) => live(gigId).map((bid) => Date.parse(bid.expires_at)).filter(Number.isFinite).sort((a, b) => a - b)[0] || null,
     hiredName: (gig) => (gig?.accepted_by ? String(names.get(String(gig.accepted_by)) || '').split(/\s+/)[0] || null : null),
     booked, schedules: new Map(schedules),
+    // What a helper's search has said yes to, and still waits for the poster.
+    yeses: (row) => yeses.filter((bid) => bid.sent_by_rule === row.id && bid.status !== 'accepted'),
     // What an instruction to negotiate is in the middle of: { open, settled, name }.
     talking: (row) => talking.get(row.id) || { open: 0, settled: null, sent: false, name: null },
   };
@@ -90,12 +93,14 @@ function view(row, read, { now: at, paused }) {
   const miles = `${config.radius_miles} ${words.plural(config.radius_miles, 'mile')}`;
   const talking = read.talking(row);
   const booked = helper ? read.booked.filter((item) => item.from < until.toMillis()).length : 0;
+  const yeses = helper ? read.yeses(row) : [];
   let line;
   if (over) line = offLine(row, over, { gig, name: read.hiredName(gig), now });
   else if (withAll) line = 'Paused with everything else';
   else if (!row.enabled) line = row.paused_reason !== 'review' ? 'You paused it.' : config.review_why === 'forgot' ? store.FORGOT_LINE : gig && compare.changedSince(config, gig) ? 'The task changed. Review it to start again.' : 'Paused. Review it to start again.';
   else if (talking.settled) line = `Terms settled with ${talking.name}. ${talking.sent ? (helper ? 'They pick and pay next' : 'Their bid is in: you pick and pay') : helper ? 'Send your bid' : 'They send the bid next'}. Nothing is booked.`;
   else if (talking.open) line = `Discussing terms with ${words.numberWord(talking.open).toLowerCase()} ${helper ? words.plural(talking.open, 'poster') : words.plural(talking.open, 'helper')}. Ends ${words.shortWhen(until, now)}.${helper ? '' : ' You pick and pay.'}`;
+  else if (yeses.length) line = `I said yes to ${words.numberWord(yeses.length).toLowerCase()} ${words.plural(yeses.length, 'job')}. ${yeses.length === 1 ? 'The poster picks' : 'The posters pick'}.${booked ? ` ${booked} booked.` : ''}`;
   else if (helper && config.plan) {
     const schedule = read.schedules.get(row.id);
     line = schedule === 'no_home' ? 'Add your home to plan near it.' : schedule ? require('./learn/weekend').rowLine(schedule, true) : 'Open it to see your weekend.';
@@ -121,7 +126,7 @@ function view(row, read, { now: at, paused }) {
     detail: {
       sentence: said ? said.sentence : 'The task this was about is gone.',
       next: state === 'on' ? `Ends ${words.shortWhen(until, now)}` : null,
-      note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : config.level === 'negotiate' ? (helper ? 'You send every bid yourself. Nobody sees your minimum or your aim.' : 'You pick and pay. Nobody sees your limit.') : helper ? 'You choose which bids to send. Nobody sees your minimum or your travel numbers.' : 'You pick and pay. Only you see your limit.',
+      note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : helper && config.auto ? 'I say yes only inside what you allowed. Nobody sees your minimum or your travel numbers.' : config.level === 'negotiate' ? (helper ? 'You send every bid yourself. Nobody sees your minimum or your aim.' : 'You pick and pay. Nobody sees your limit.') : helper ? 'You choose which bids to send. Nobody sees your minimum or your travel numbers.' : 'You pick and pay. Only you see your limit.',
     },
     lately: [], controls,
   };
@@ -157,6 +162,8 @@ function receiptOf(run, time) {
   if (run.kind === 'deal_compared') return { kind: 'deal', title: `Compared ${words.numberWord(run.outcome?.count || 2).toLowerCase()} ${words.plural(run.outcome?.count || 2, run.outcome?.word === 'offer' ? 'offer' : 'bid')}: ${about}`, line: time, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}/bids` : to };
   const talk = isUuid(run.outcome?.talk_id) && isUuid(run.outcome?.listing_id) ? `pantopus://listings/${run.outcome.listing_id}/talks/${run.outcome.talk_id}` : isUuid(run.outcome?.talk_id) && isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}/talks/${run.outcome.talk_id}` : to;
   const name = clip(run.outcome?.name, 40) || 'someone';
+  if (run.kind === 'deal_took_back') return { kind: 'deal', title: `Took back a yes: ${about}`, line: `That time was taken · ${time}`, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}` : to };
+  if (run.kind === 'deal_said_yes') return { kind: 'deal', title: `${run.outcome?.settled ? 'Sent your settled bid' : 'Said yes for you'}: ${about}`, line: `${[run.outcome?.price, run.outcome?.when].filter(Boolean).join(', ')} · ${time}`, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}` : to };
   const said = { deal_offered: `Made ${name} an offer`, deal_questioned: `Asked ${name} a question`, deal_settled: `Settled terms with ${name}`, deal_passed: `Passed on ${name}`, deal_left: `Left ${name} to you` }[run.kind];
   if (said) return { kind: 'deal', title: `${said}: ${about}`, line: run.kind === 'deal_settled' ? `Nothing is ${run.outcome?.listing_id ? 'sold' : 'booked'} · ${time}` : time, link: talk };
   return { kind: 'deal', title: `${run.outcome?.role === 'poster' ? 'Comparison' : 'Search'} ended: ${about}`, line: time, link: to };
@@ -175,10 +182,12 @@ async function pausePreview(user, { others = 0, now }) {
   const compares = coming.filter((row) => !isSearch(row) && row.level !== 'negotiate').length;
   const bargains = coming.length - searches - compares;
   const said = [searches ? `${words.numberWord(searches)} ${words.plural(searches, 'search', 'searches')}` : null, bargains ? `${words.numberWord(bargains)} ${words.plural(bargains, 'negotiation')}` : null, compares ? `${words.numberWord(compares)} ${words.plural(compares, 'comparison')}` : null, again ? `${words.numberWord(again)} ${words.plural(again, 'that repeats', 'that repeat')}` : null].filter(Boolean);
+  const automatic = coming.length ? (await store.mine(user.id)).some((row) => row.enabled && row.config.auto) : false;
   const cards = said.length ? [{
     tone: 'plain', title: `${words.listed([said[0], ...said.slice(1).map(words.lower)])} will pause`,
-    line: `No new ${negotiating ? 'offers or suggestions' : 'suggestions'} from ${all.length === 1 ? 'it' : 'them'}.${negotiating ? ' Offers already sent stay until they run out.' : ''}${others ? ' Other standing tasks will pause too.' : ''}`, link: null,
+    line: `No new ${[automatic ? 'yeses' : null, negotiating ? 'offers' : null].filter(Boolean).map((word) => `${word}, `).join('').replace(/, $/, ' or ')}suggestions from ${all.length === 1 ? 'it' : 'them'}.${negotiating ? ' Offers already sent stay until they run out.' : ''}${others ? ' Other standing tasks will pause too.' : ''}`, link: null,
   }] : [{ tone: 'plain', title: 'Everything Pantopus does by itself will pause', line: 'Weekly and repeating plans, pickup reminders, check-backs and plan alerts stop.', link: null }];
+  cards.push(...await require('./stays').cardsFor(user, now).catch((err) => { logger.warn('deals.stays_not_read', { userId: user.id, error: err.message }); return [{ tone: 'plain', title: 'What you’ve agreed to stays', line: 'Pausing doesn’t cancel a booking, a reservation or an accepted offer.', link: null }]; }));
   return { title: 'Pause automatic work?', cards, note: `Briefings stay on.${said.length ? ' Review deal permissions before restarting.' : ''}`, yes: 'Pause all now', no: 'Keep running' };
 }
 
@@ -187,7 +196,7 @@ async function pausePreview(user, { others = 0, now }) {
 /** Bids to compare, new matches, and the person's own bids on tasks that changed: plain facts, worded by needsYouToday.js. */
 async function waitingFor(user, { now = Date.now() } = {}) {
   const [deals, scoped] = await Promise.all([dealsOn(user), scopeOn(user)]);
-  const out = { compare: [], matches: [], outdated: [], talks: scoped ? await require('./talk/brief').waitingFor(user, now) : [] };
+  const out = { compare: [], matches: [], outdated: [], reserved: await require('./stays').toPay(user, now), talks: scoped ? await require('./talk/brief').waitingFor(user, now) : [] };
   if (deals) {
     const rows = (await store.mine(user.id)).filter((row) => row.enabled && !board.isItemRole(row));
     const read = rows.length ? await readFor(rows) : null;

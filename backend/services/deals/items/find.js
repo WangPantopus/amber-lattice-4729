@@ -89,6 +89,8 @@ function judge({ listing, miles }, home, terms, heard, now, prefer = null) {
   const way = (inside.length ? inside : all).sort((a, b) => (terms.priority === 'soonest' ? bySlot(a, b) || byTotal(a, b) || byWay(a, b) : terms.priority === 'lowest_cost' ? byTotal(a, b) || bySlot(a, b) || byWay(a, b) : byTotal(a, b) || byWay(a, b) || bySlot(a, b)))[0] || null;
   // Without a price there is no total to show.
   const full = { ...base, price, total: way && (price || free) ? way.total : null, way: way?.way || null, delivery: free ? 0 : way?.price || 0, slot: way?.slot || null, said };
+  // The price alone is over their total: no hour the seller could still name changes that.
+  if (!way && terms.limit_cents && price > terms.limit_cents) return { ...full, fit: 'no', why: 'limit' };
   if (!way) return { ...full, fit: why === 'hours' ? 'ask' : 'no', why };
   if (!free && !price) return { ...full, fit: 'ask', why: 'price' };
   const unsaid = said.filter((one) => one.answer === 'unsaid');
