@@ -170,6 +170,8 @@ interface AIApi {
     suspend fun needsToday(
         @Query("home_id") homeId: String?,
         @Query("opens") opens: String,
+        /** The item on the screen: `more_line_kept` leaves out exactly that one. */
+        @Query("kept") kept: String?,
         @Query("device_time_zone") zone: String,
         @Header("If-None-Match") etag: String?,
     ): Response<AINeedsTodayResponse>

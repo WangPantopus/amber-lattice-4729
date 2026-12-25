@@ -3,6 +3,7 @@ package app.pantopus.android.ui.screens.tables
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.plans.PlanDto
+import app.pantopus.android.data.api.models.tables.PlanTableAskDto
 import app.pantopus.android.data.api.models.tables.TableAsk
 import app.pantopus.android.data.api.models.tables.TablePlaceDto
 import app.pantopus.android.data.api.models.tables.TablePreviewDto
@@ -112,6 +113,29 @@ class AskForTableViewModel
             readPlans(same?.planId)
         }
 
+        /** From the plan's own page: everything is known, so the last sheet opens at once. */
+        fun openFor(ask: PlanTableAskDto) {
+            val now = _ui.value
+            if (now.busy) return
+            val wanted = TableAsk(ask.businessId, ask.locationId, ask.at, ask.people, ask.planId)
+            // One that may have arrived is opened again as it was, while the plan still wants the same table.
+            if (now.maybe && now.step?.ask?.let { it.at == wanted.at && it.locationId == wanted.locationId } == true) {
+                return _ui.update { it.copy(open = true) }
+            }
+            businessId = ask.businessId
+            touched = true
+            _ui.update {
+                AskForTableUi(
+                    places = listOf(TablePlaceDto(ask.locationId, ask.businessName, ask.timeZone)),
+                    open = true,
+                    planId = ask.planId,
+                    people = ask.people,
+                )
+            }
+            readPlans(ask.planId)
+            preview(wanted)
+        }
+
         fun askedOpened() = _ui.update { it.copy(askedId = null) }
 
         private fun readPlans(brought: String?) {
@@ -169,7 +193,10 @@ class AskForTableViewModel
             if (ui.busy || ui.waits || !online.value) return
             val at = ui.plan?.startsAt ?: ui.at?.atZone(zoneOf(place))?.toInstant()?.toString()
             if (at == null) return _ui.update { it.copy(problem = "Choose a day and a time.") }
-            val ask = TableAsk(businessId, place.id, at, ui.people, ui.plan?.id ?: ui.planId.takeIf { ui.plansUnread })
+            preview(TableAsk(businessId, place.id, at, ui.people, ui.plan?.id ?: ui.planId.takeIf { ui.plansUnread }))
+        }
+
+        private fun preview(ask: TableAsk) {
             _ui.update { it.copy(busy = true, problem = null) }
             viewModelScope.launch {
                 when (val result = tables.preview(ask)) {
@@ -198,6 +225,9 @@ class AskForTableViewModel
                         // Kept until it has been opened: the phone may be turned in this very moment.
                         _ui.update { AskForTableUi(places = it.places, askedId = request.id) }
                     }
+                    // A no to the second try says nothing about the first, which may have arrived.
+                    error?.isRefusal == true && _ui.value.maybe ->
+                        _ui.update { it.copy(busy = false, problem = error.message.ifBlank { null }) }
                     // A clear no: back to the day and the time.
                     error?.isRefusal == true ->
                         _ui.update {

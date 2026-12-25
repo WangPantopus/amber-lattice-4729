@@ -31,6 +31,22 @@ object TablePages {
     ): String = "businesses/${Uri.encode(businessId)}/tables" + requestId?.let { "/${Uri.encode(it)}" }.orEmpty()
 }
 
+/** One tap opens it once; another table's page opens over this one, which otherwise would go on showing the first. */
+internal fun NavHostController.openTable(id: String) {
+    val shown = currentBackStackEntry?.arguments?.getString(TABLE_ID_KEY)
+    navigate(TablePages.table(id)) { launchSingleTop = shown == id }
+}
+
+/** The same for the café's side; [requestId] null: its list. */
+internal fun NavHostController.openCafeTables(
+    businessId: String,
+    requestId: String?,
+) {
+    val shown = currentBackStackEntry?.arguments
+    val same = shown?.getString(CAFE_ID_KEY) == businessId && shown.getString(CAFE_REQUEST_KEY) == requestId
+    navigate(TablePages.cafe(businessId, requestId)) { launchSingleTop = same }
+}
+
 fun NavGraphBuilder.tablePages(nav: NavHostController) {
     composable(
         route = TablePages.TABLE,
@@ -45,7 +61,7 @@ fun NavGraphBuilder.tablePages(nav: NavHostController) {
         arguments = listOf(navArgument(CAFE_ID_KEY) { type = NavType.StringType }),
     ) { entry ->
         val businessId = entry.arguments?.getString(CAFE_ID_KEY).orEmpty()
-        CafeTablesScreen(onBack = { nav.popBackStack() }, onOpen = { nav.openOnce(TablePages.cafe(businessId, it)) })
+        CafeTablesScreen(onBack = { nav.popBackStack() }, onOpen = { nav.openCafeTables(businessId, it) })
     }
     composable(
         route = TablePages.CAFE_ONE,

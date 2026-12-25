@@ -248,15 +248,8 @@ sealed class AnalyticsEvent(
         override val properties = mapOf("label" to label)
     }
 
-    /**
-     * A14.8 Vacation hold screen view. `mode` is `scheduling` (composing
-     * a hold) or `active` (a hold is in flight).
-     */
-    data class ScreenVacationHoldViewed(
-        val mode: String,
-    ) : AnalyticsEvent("screen.vacation_hold.viewed") {
-        override val properties = mapOf("mode" to mode)
-    }
+    /** A14.8 Vacation hold screen view. Never whether a hold is on: that would say who is away. */
+    data object ScreenVacationHoldViewed : AnalyticsEvent("screen.vacation_hold.viewed")
 
     /**
      * A17.11 Stamps (postage wallet) screen view. `state` is `populated`,

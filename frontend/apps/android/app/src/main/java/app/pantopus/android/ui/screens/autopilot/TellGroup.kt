@@ -145,8 +145,9 @@ class TellGroupViewModel
                     _ui.update {
                         when (result) {
                             TellResult.Sent -> it.copy(sending = false, unsure = null, words = null, sent = sentWords(page))
+                            // A no to the second try says nothing about the first: its words stay as they went out.
                             is TellResult.Refused ->
-                                it.copy(sending = false, unsure = null, problem = result.words?.ifBlank { null } ?: NOT_SENT)
+                                it.copy(sending = false, unsure = ui.unsure, problem = result.words?.ifBlank { null } ?: NOT_SENT)
                             TellResult.Unsure -> it.copy(sending = false, unsure = message, editing = false, problem = MAYBE_SENT)
                         }
                     }
@@ -300,9 +301,7 @@ private fun pageUi(
             listOfNotNull(
                 reach,
                 page.notReached?.let { DecisionFact(PantopusIcon.UserX, it.line) },
-                page.betterTime?.let { better ->
-                    DecisionFact(PantopusIcon.Sun, better.line, mayChange?.let { "“${it.label}” fills it in." })
-                },
+                page.betterTime?.let { DecisionFact(PantopusIcon.Sun, it.line) },
             ),
         warning = if (send == null) null else warningOf(ui, online),
         primary = send?.let { sendButton(ui, it.label, online) },

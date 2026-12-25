@@ -83,6 +83,8 @@ data class DecisionUi(
     val subtitle: String? = null,
     /** The exact words that go out. */
     val message: String? = null,
+    /** Over [message], where it could be read as meant for the person themself: "Sam gets:". */
+    val messageFrom: String? = null,
     /** A question over [choices], each its own way on: "Was something wrong?". */
     val question: String? = null,
     val choices: List<DecisionButton> = emptyList(),
@@ -93,6 +95,8 @@ data class DecisionUi(
     val warning: DecisionFact? = null,
     /** "Yes, do it"; null where there is nothing to agree to. */
     val primary: DecisionButton? = null,
+    /** What the first button also does, right below it: "The table at 10:00 AM goes back when you ask." */
+    val underPrimary: String? = null,
     /** An outlined button in the first one's place: an "OK", or a way to say something was wrong. */
     val outlined: DecisionButton? = null,
     /** One quiet second choice; two for a business, which can offer another time or say it can't. */
@@ -193,7 +197,7 @@ fun DecisionCard(
 ) = CompositionLocalProvider(LocalHostedInTab provides (ui.business || LocalHostedInTab.current)) {
     CareCard(modifier.testTag("decision.card")) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            DecisionContent(ui, onButton, picture = null, extra = extra)
+            DecisionContent(ui, onButton, picture = null, extra = extra, stays = true)
         }
     }
 }
@@ -204,8 +208,13 @@ private fun ColumnScope.DecisionContent(
     onButton: (DecisionButton) -> Unit,
     picture: (@Composable () -> Unit)?,
     extra: (@Composable () -> Unit)? = null,
+    /** It stays on the page after an answer: a screen reader says what became of it. */
+    stays: Boolean = false,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.semantics(mergeDescendants = true) {}) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.semantics(mergeDescendants = true) { if (stays) liveRegion = LiveRegionMode.Polite },
+    ) {
         if (!largestText) CareTile(ui.icon, ui.tone, size = 52.dp)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             DecisionTitle(ui)
@@ -213,7 +222,7 @@ private fun ColumnScope.DecisionContent(
         }
     }
     picture?.invoke()
-    ui.message?.let { SentWords(it) }
+    ui.message?.let { SentTo(ui.messageFrom, it) }
     DecisionQuestion(ui, onButton)
     DecisionFacts(ui)
     extra?.invoke()
@@ -267,7 +276,7 @@ private fun DecisionPage(
             ui.subtitle?.let { Text(it, fontSize = 17.sp, lineHeight = 22.sp, color = PantopusColors.appTextSecondary) }
         }
         picture?.invoke()
-        ui.message?.let { SentWords(it) }
+        ui.message?.let { SentTo(ui.messageFrom, it) }
         DecisionQuestion(ui, onButton)
         DecisionFacts(ui)
         DecisionNotes(ui)
@@ -289,6 +298,15 @@ private fun DecisionTitle(ui: DecisionUi) =
         color = PantopusColors.appText,
         modifier = Modifier.semantics { heading() }.testTag("decision.title"),
     )
+
+@Composable
+private fun SentTo(
+    label: String?,
+    words: String,
+) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    label?.let { Text(it, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appTextSecondary) }
+    SentWords(words)
+}
 
 /** Exactly what the other person reads. */
 @Composable
@@ -439,6 +457,7 @@ private fun DecisionButtons(
             busy = button.busy,
         )
     }
+    ui.underPrimary?.let { IfNothing(it, if (largestText) TextAlign.Start else TextAlign.Center) }
     ui.outlined?.let { button ->
         CareButton(
             button.label,

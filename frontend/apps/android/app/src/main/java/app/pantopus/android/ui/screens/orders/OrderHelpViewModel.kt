@@ -41,12 +41,14 @@ sealed interface OrderHelpStep {
 
 data class OrderHelpUi(
     val step: OrderHelpStep? = null,
-    /** Their own words for "Something else", kept while they look at another choice. */
-    val own: String = "",
+    /** What was typed, by the reason it was typed for: kept while they look at another choice. */
+    val typed: Map<String, String> = emptyMap(),
     /** [OrderHelpDto.ASK_REFUND], [OrderHelpDto.TELL_SHOP] or [OrderHelpDto.TAKE_BACK]: being sent. */
     val busy: String? = null,
     val problem: String? = null,
-)
+) {
+    val own: String get() = (step as? OrderHelpStep.Words)?.let { typed[it.reason] }.orEmpty()
+}
 
 /**
  * "Something was wrong" with an order (`order_help`; docs/product/autopilot-v2/14-ordering-contract.md, section 7). Nothing
@@ -98,7 +100,11 @@ class OrderHelpViewModel
             _ui.update { it.copy(step = null, problem = null) }
         }
 
-        fun type(words: String) = _ui.update { it.copy(own = words.take(MOST_WORDS), problem = null) }
+        fun type(words: String) =
+            _ui.update { ui ->
+                val reason = (ui.step as? OrderHelpStep.Words)?.reason ?: return@update ui
+                ui.copy(typed = ui.typed + (reason to words.take(MOST_WORDS)), problem = null)
+            }
 
         /** Sends the words that were on the screen; with [ask] it asks for the money back too. */
         fun send(
@@ -106,7 +112,9 @@ class OrderHelpViewModel
             reason: OrderHelpReasonDto,
             ask: Boolean,
         ) {
-            val words = (reason.words ?: _ui.value.own).trim().ifEmpty { return }
+            // To a question only the answer goes along: the server puts the reason's own words before it.
+            val typed = _ui.value.own.trim()
+            val words = (if (reason.question != null && typed.isNotEmpty()) typed else reason.words ?: typed).ifEmpty { return }
             run(
                 orderId,
                 if (ask) OrderHelpDto.ASK_REFUND else OrderHelpDto.TELL_SHOP,
@@ -114,7 +122,7 @@ class OrderHelpViewModel
                 done = { order ->
                     // Asked: the page itself says how it stands. Told: that is all there is to it.
                     val told = OrderHelpStep.Told(order.help?.toldLine ?: "${order.businessName} has your note")
-                    _ui.update { it.copy(step = told.takeUnless { ask }, own = if (ask) "" else it.own) }
+                    _ui.update { it.copy(step = told.takeUnless { ask }, typed = if (ask) emptyMap() else it.typed) }
                 },
             ) { orders.askHelp(orderId, OrderHelpRequest(reason.key, words, ask)) }
         }
