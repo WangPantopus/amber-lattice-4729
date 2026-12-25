@@ -385,17 +385,21 @@ async function menu({ room, senderUserId }) {
   };
 }
 
-/** "moment" finds every Moment: a kind's own name works in the search, for the ones with no words to look through too. */
-const namesKind = (kind, like) => {
-  const typed = like.replace(/%/g, '').toLowerCase();
-  return typed.length > 2 && `${kind.label} ${kind.plural}`.toLowerCase().includes(typed);
+/**
+ * The words to look for in a kind's own things: "moment" finds every Moment, for the ones with no words to look through
+ * too, and "yoga plan" the plan called Yoga. Null when none are left.
+ */
+const leftToFind = (kind, words) => {
+  const name = `${kind.label} ${kind.plural}`.toLowerCase().split(' ');
+  const left = words.filter((word) => word.length < 3 || !name.some((part) => part.startsWith(word)));
+  return left.length ? left : null;
 };
 
 /**
  * The viewer's own things to pick from, each under its kind's name (`group`) and saying whether the others here could
  * open it. `toInvite`: the ones they can invite someone to, who can't open it yet.
  */
-async function mine({ actorUserId, senderUserId = actorUserId, room, kinds, like, toInvite = false }) {
+async function mine({ actorUserId, senderUserId = actorUserId, room, kinds, words = [], toInvite = false }) {
   const viewer = viewerFor(actorUserId);
   const members = room ? await membersOf(room.id) : [];
   const other = room?.type === 'direct' ? members.find((member) => !same(member.id, senderUserId)) : null;
@@ -403,14 +407,14 @@ async function mine({ actorUserId, senderUserId = actorUserId, room, kinds, like
   const chosen = allKinds().filter((kind) => kind.mine && (!limited || kind.anyChat) && (!kinds?.length || kinds.includes(kind.kind)));
   const lists = await Promise.all(chosen.map(async (kind) => {
     try {
-      return (await kind.mine(viewer, like && !namesKind(kind, like) ? like : null, other?.id, toInvite)).map((id) => ({ kind: kind.kind, id: String(id).toLowerCase() }));
+      return (await kind.mine(viewer, leftToFind(kind, words), other?.id, toInvite)).map((id) => ({ kind: kind.kind, id: String(id).toLowerCase() }));
     } catch (error) {
       logger.warn('chat_items.mine_unread', { kind: kind.kind, error: error.message });
       return [];
     }
   }));
   // One kind: all of it. Everything: a few of each, so no kind pushes the others out.
-  const refs = lists.flatMap((list) => (chosen.length === 1 ? list : list.slice(0, like ? 8 : 4)));
+  const refs = lists.flatMap((list) => (chosen.length === 1 ? list : list.slice(0, words.length ? 8 : 4)));
   const cards = await cardsForRefs(refs, viewer);
   const shown = refs.map((ref) => cards.get(keyOf(ref))).filter((card) => card?.available)
     .map((card) => ({ ...card, group: kindOf(card.kind).plural }));

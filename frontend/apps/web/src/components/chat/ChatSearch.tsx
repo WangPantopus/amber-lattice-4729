@@ -1,12 +1,35 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Search, X } from 'lucide-react';
 import * as api from '@pantopus/api';
 import SearchInput from '@/components/SearchInput';
 import { searchFailedText } from '@/lib/searchText';
+
+/** Left out beside other words, as on the server (backend/utils/typedWords.js). */
+const FILLER = new Set(['a', 'an', 'and', 'at', 'by', 'for', 'from', 'in', 'my', 'of', 'on', 'or', 'the', 'to', 'with']);
+/** Lower case, without accents and with one apostrophe, each letter in its place. */
+const folded = (text: string) => text.replace(/[‘’ʼ`´]/g, "'").replace(/[A-ZÀ-ſ]/g, (letter) => letter.normalize('NFD')[0].toLowerCase());
+
+/** The message around what was found, in bold: as typed or, where the words are in another order, each of them. */
+function FoundText({ text, query }: { text: string; query: string }) {
+  const said = folded(text);
+  const typed = folded(query.trim());
+  const words = typed.split(/\s+/).map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter(Boolean);
+  const telling = words.filter((word) => !FILLER.has(word));
+  const sought = said.includes(typed) ? [typed] : (telling.length ? telling : words).sort((a, b) => b.length - a.length);
+  const places = sought.length ? [...said.matchAll(new RegExp(sought.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g'))] : [];
+  const longest = places.reduce((best, place) => (place[0].length > best[0].length ? place : best), places[0]);
+  const from = longest && longest.index > 60 ? longest.index - 24 : 0;
+  let done = from;
+  return <>{from > 0 && '…'}{places.filter((place) => place.index >= from).map((place) => {
+    const before = text.slice(done, place.index);
+    done = place.index + place[0].length;
+    return <Fragment key={place.index}>{before}<b className="font-semibold text-primary-700">{text.slice(place.index, done)}</b></Fragment>;
+  })}{text.slice(done)}</>;
+}
 
 export type ChatSearchTarget = { roomId?: string; otherUserId?: string; asBusinessUserId?: string; currentUserId?: string | null };
 
@@ -83,7 +106,7 @@ export function ChatSearchResults({ query, target = {}, onSelect, onAnswer }: {
               onSelect?.();
             }}>
             <div className="text-xs text-app-muted truncate">{context?.name || 'Conversation'} · {new Date(message.created_at).toLocaleDateString()}</div>
-            <div className="text-sm text-app-text-strong line-clamp-2">{message.message_text || message.message || message.content}</div>
+            <div className="text-sm text-app-text-strong line-clamp-2"><FoundText text={message.message_text || message.message || message.content || ''} query={query} /></div>
           </button>;
         })}
       </div>
@@ -99,7 +122,7 @@ export default function ChatSearch({ target }: { target: ChatSearchTarget }) {
   return <div className="relative">
     <button aria-label="Search messages" className="p-1 text-app-muted hover:text-app" onClick={() => setOpen(!open)}><Search className="w-5 h-5" /></button>
     {open && <div className="absolute right-0 top-9 z-30 w-[min(90vw,420px)] rounded-xl border border-app bg-surface shadow-lg p-3" onKeyDown={(event) => { if (event.key === 'Escape') setOpen(false); }}>
-      <div className="flex items-center gap-2 mb-2"><SearchInput value={query} onChange={setQuery} placeholder="Search messages…" className="flex-1" /><button aria-label="Close message search" className="p-1" onClick={() => setOpen(false)}><X className="w-4 h-4" /></button></div>
+      <div className="flex items-center gap-2 mb-2"><SearchInput autoFocus value={query} onChange={setQuery} placeholder="Search messages…" className="flex-1" /><button aria-label="Close message search" className="p-1" onClick={() => setOpen(false)}><X className="w-4 h-4" /></button></div>
       <ChatSearchResults query={query} target={target} onSelect={() => setOpen(false)} />
     </div>}
   </div>;

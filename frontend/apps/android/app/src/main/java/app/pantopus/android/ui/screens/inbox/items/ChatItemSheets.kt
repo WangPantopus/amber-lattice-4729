@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -518,6 +519,8 @@ internal fun TypedBox(
         textStyle = TextStyle(fontSize = 15.sp, color = PantopusColors.appText),
         cursorBrush = SolidColor(PantopusColors.primary600),
         modifier = Modifier.fillMaxWidth().keepsKeyboard().testTag(tag),
+        // A search looks for the words as typed.
+        keyboardOptions = if (icon != null) KeyboardOptions(autoCorrectEnabled = false) else KeyboardOptions.Default,
         singleLine = icon != null,
         decorationBox = { field ->
             Row(

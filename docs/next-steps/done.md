@@ -1213,4 +1213,5 @@ Also checked:
 - [x] **A plan's place** is found by its words in any order ("library camas"), and saved task and listing searches tell you about the same things the search itself finds.
 - [x] **What you type stays as typed.** The keyboard corrected words in the search boxes: an iPhone made "we 8th ave" of "se 8th ave", so a real address in Camas wasn't found. Autocorrect is now off in every search box, in all three apps.
 - [x] **Your own home** comes up when you search for its address, private or not. Nobody else sees it.
+- [x] **Words inside a message, and something to send in a chat,** are found in any order: "code garage" finds "the garage code is on the fridge", "walk coffee" the plan "Saturday coffee walk". Each word found is in bold, on the web too, which used to show only a message's first lines. A person to send can also be found by their @name.
 
