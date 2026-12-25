@@ -62,7 +62,7 @@ const REFUSED = {
   FACTS_CHANGED: [409, 'SCOPE_CHANGED', 'The task changed. Check what it includes now.'],
   TAKEN: [409, 'ALREADY_TAKEN', 'Already taken. This one is settled with someone else.'],
   HOURS_TAKEN: [409, 'HOURS_TAKEN', 'That time isn’t free any more. Suggest another one.'],
-  COUNTER_WAITING: [409, 'COUNTER_WAITING', 'A change is already waiting on this bid. Answer it or take it back first.'],
+  COUNTER_WAITING: [409, 'COUNTER_WAITING', 'A change is already waiting on this bid. Answer it or withdraw it first.'],
   STALE: [409, 'TALK_CHANGED', 'There’s a newer offer. Look at it first.'],
   EXISTS: [409, 'TALK_EXISTS', 'You’re already discussing this one.'],
   OVER: [409, 'TALK_OVER', 'This discussion has ended.'],

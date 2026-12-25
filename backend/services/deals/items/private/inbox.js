@@ -64,7 +64,7 @@ function offerView(row, invite, view, now) {
     note: waiting ? `Decide by ${words.near(until, now)}. ${free ? 'Your yes books the pickup.' : 'They have a day to pay, and that books the pickup.'} Your address opens to them only shortly before it.` : `They have until ${words.near(until, now)} to pay. Nobody else is let go before that.`,
     controls: [
       ...(waiting ? [{ kind: 'offer_accept', label: free ? 'Give it to them' : `Accept ${price} offer`, style: 'filled', enabled: view.can.approve, why: view.can.approve ? null : 'You already said yes to another one.', send: write('POST', `${base(row)}/${invite.id}/approve`, { terms_digest: view.terms_digest }) }] : []),
-      ...(view.can.decline ? [{ kind: 'offer_decline', label: waiting ? 'Pass' : 'Take back your yes', style: waiting ? 'plain' : 'destructive', enabled: true, why: null, send: write('POST', `${base(row)}/${invite.id}/decline`) }] : []),
+      ...(view.can.decline ? [{ kind: 'offer_decline', label: waiting ? 'Pass' : 'Withdraw acceptance', style: waiting ? 'plain' : 'destructive', enabled: true, why: null, send: write('POST', `${base(row)}/${invite.id}/decline`) }] : []),
     ],
     talk: null, propose: null, note_line: null,
   };

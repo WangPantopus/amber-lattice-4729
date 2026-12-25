@@ -178,7 +178,7 @@ function bidView(gig, bid, { zone, now, hired, canCounter, paying = null, talk =
     // A counter that waits, also on a bid that ran out or a task that changed meanwhile: today's `counter/withdraw`.
     // Offers for discussion (services/deals/talk): the one there is, or a way to begin one, shown in place of `counter`.
     talk, propose: canTalk && !talk && !paying && bid.status === 'pending' && !(Date.parse(bid.expires_at) <= now.toMillis()) && gig.status === 'open' ? proposeFrom(gig, bid) : null,
-    take_back: bid.status === 'countered' ? { label: `Take back ${words.dollars(Number(bid.counter_amount) * 100)}` } : null,
+    take_back: bid.status === 'countered' ? { label: `Withdraw ${words.dollars(Number(bid.counter_amount) * 100)}` } : null,
   };
 }
 

@@ -430,7 +430,7 @@ async function tellOther(row, found) {
   const [other] = found.mine.filter((offer) => ['pending', 'countered'].includes(offer.status));
   if (!other) return;
   await standing.notify(row.user_id, {
-    title: 'You have another offer out', body: `You agreed on one. Your offer on ${clip(other.listing.title, 60)} still waits: take it back if you only want one.`, link: `pantopus://listings/${other.listing_id}`,
+    title: 'You have another offer out', body: `You agreed on one. Your offer on ${clip(other.listing.title, 60)} still waits: withdraw it if you only want one.`, link: `pantopus://listings/${other.listing_id}`,
     key: `deal:${row.id}:other:${other.id}`, ruleId: row.id, kind: 'deal_other_offer', expiresAt: Date.parse(other.expires_at),
   });
 }

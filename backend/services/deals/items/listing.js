@@ -74,7 +74,7 @@ async function tellAffected(user, before, after) {
   await Promise.all(affected.map((offer) => {
     const [first] = facts.changesSince(after, knew(offer).facts_version).filter((one) => one.review);
     return createNotification({
-      userId: offer.buyer_id, type: 'listing_offer_review', icon: '🔎', title: `Look at your offer again: ${after.title}`, body: `The seller corrected something. ${first.line}. ${offer.facts_version == null ? 'You can take your offer back.' : 'Keep your offer or take it back.'}`,
+      userId: offer.buyer_id, type: 'listing_offer_review', icon: '🔎', title: `Look at your offer again: ${after.title}`, body: `The seller corrected something. ${first.line}. ${offer.facts_version == null ? 'You can withdraw your offer.' : 'Keep your offer or withdraw it.'}`,
       link: `/listing/${after.id}`, metadata: { listingId: after.id, offerId: offer.id }, idempotencyKey: `offer-review:${offer.id}:${after.facts_version}`,
     });
   }));

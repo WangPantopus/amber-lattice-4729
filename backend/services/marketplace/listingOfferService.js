@@ -848,7 +848,7 @@ async function reviewOffer({ offerId, buyerId, factsVersion, keep }) {
   if (done.asked) await askSeller(done);
   if (done.left) {
     await giveBack(done.offer);
-    await tellAbout(done.offer, done.offer.seller_id, { type: 'listing_offer_declined', icon: '↩️', title: `${await getUserName(buyerId)} took back their offer`, body: `${done.title} changed after you accepted it.${done.back ? ' It’s on sale again.' : ''}` });
+    await tellAbout(done.offer, done.offer.seller_id, { type: 'listing_offer_declined', icon: '↩️', title: `${await getUserName(buyerId)} withdrew their offer`, body: `${done.title} changed after you accepted it.${done.back ? ' It’s on sale again.' : ''}` });
   }
   return { offer: done.offer };
 }
@@ -897,7 +897,7 @@ async function tellCanceled(done, { by }) {
   const title = item || 'your item';
   const why = require('./handover').reasonLine(done.offer.ending_note?.why);
   if (by === 'buyer') {
-    await tellAbout(offer, offer.seller_id, { type: 'listing_offer_declined', icon: '↩️', key: `listing-canceled:${offer.id}`, title: `${await getUserName(offer.buyer_id)} let it go: ${title}`, body: `${why ? `“${why}” ` : ''}${done.back ? 'It’s back on sale. ' : ''}Nothing was charged. Don’t hand it over.` });
+    await tellAbout(offer, offer.seller_id, { type: 'listing_offer_declined', icon: '↩️', key: `listing-canceled:${offer.id}`, title: `${await getUserName(offer.buyer_id)} released the reservation: ${title}`, body: `${why ? `“${why}” ` : ''}${done.back ? 'It’s back on sale. ' : ''}Nothing was charged. Don’t hand it over.` });
   } else await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_declined', icon: '↩️', key: `listing-canceled:${offer.id}`, title: `${await getUserName(offer.seller_id)} canceled: ${title}`, body: `${why ? `“${why}” ` : ''}Your card isn’t charged.${done.held ? ' The hold on it is let go.' : ''}` });
 }
 

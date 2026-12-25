@@ -43,4 +43,5 @@
 
 - **What a search or an instruction does** ("Looking", "Paused", "Ended") is no status of a deal and keeps its line, on its page and in Taken care of.
 - **Whoever follows a search of the home** gets no badge: "Payment needed" would tell them where the owner's payment stands.
+- **On a discussion's page `status.label` is the badge's label** now. "FOR DISCUSSION", "TERMS SETTLED", "AGREED" and the others are gone; `status.line` goes on saying what to do.
 - `status`, `state` and `payment` stay in the answers for what an app has to do, not for what it says.

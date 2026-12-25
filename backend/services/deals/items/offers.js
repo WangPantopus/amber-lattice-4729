@@ -246,7 +246,7 @@ function view(listing, offer, { reader, at = new Date(), money = null, why = nul
       why, payment, note: open && offer.status === 'pending' ? `${until ? `Decide by ${words.near(until, now)}. ` : ''}${free ? 'It’s held for them once you say yes.' : 'The buyer still needs to arrange payment. Wait for confirmation before handoff.'}` : null,
       controls: open && offer.status === 'pending' ? [{ kind: 'offer_accept', label: free ? 'Give it to them' : `Accept ${price} offer`, style: 'filled', enabled: !outdated, why: outdated ? 'They have to look at what you corrected first.' : null }, { kind: 'offer_decline', label: 'Pass', style: 'plain', enabled: true, why: null }] : [],
     } : {
-      controls: outdated ? [{ kind: 'offer_keep', label: 'Keep my offer', style: 'filled', enabled: true, why: null }, { kind: offer.status === 'accepted' ? 'offer_leave' : 'offer_withdraw', label: 'Take it back', style: 'destructive', enabled: true, why: null }] : [],
+      controls: outdated ? [{ kind: 'offer_keep', label: 'Keep my offer', style: 'filled', enabled: true, why: null }, { kind: offer.status === 'accepted' ? 'offer_leave' : 'offer_withdraw', label: 'Withdraw offer', style: 'destructive', enabled: true, why: null }] : [],
     }),
   };
 }

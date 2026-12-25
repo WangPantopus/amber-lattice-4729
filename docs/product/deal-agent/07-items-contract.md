@@ -106,7 +106,7 @@ All off. Read like the others (contract 02, section 1); the server asks again on
 
 Every change of a fact, the handoff, the price or the condition raises `facts_version`. An answer that was **corrected**, a new one that is a drawback, or a worse condition puts open offers **up for review**:
 
-- The buyer gets a notice, and their offer has `view.outdated`: `{ line, changes: [{ key, line }], facts_version }`. Two buttons: "Keep my offer" (`offer_keep`) and "Take it back" (`offer_withdraw`, or `offer_leave` once it was accepted).
+- The buyer gets a notice, and their offer has `view.outdated`: `{ line, changes: [{ key, line }], facts_version }`. Two buttons: "Keep my offer" (`offer_keep`) and "Withdraw offer" (`offer_withdraw`, or `offer_leave` once it was accepted).
 - A correction stays one until the buyer has looked, whatever changes after it. `changes` names what it is now: "Now: Pickup · Sat · 10–11 AM". Show it beside what the screen had.
 - `POST /api/listings/{id}/offers/{offer}/review` with `{ facts_version, keep: true }` keeps it as it is; with `keep: false` an accepted one is left and the item is on sale again. A waiting one is taken back with today's `withdraw`.
 - Until then the seller's Accept is gray ("They have to look at what you corrected first."), and an accepted offer can't be paid (`409`, `code: "OFFER_OUTDATED"` on `POST /api/payments/intent`), nor can the seller mark it done while a card is held for it. `409 NOTHING_CHANGED`: an accepted offer can only be left after a correction.
@@ -237,7 +237,7 @@ Contract 05 with a seller for the poster and a buyer for the helper, and these d
 | To begin | A buyer from `start` in `GET …/talks` ("Suggest terms first"); a seller by answering a waiting offer that has terms, from its `propose` in the inbox: `{ request_id, offer_id, terms }`. `409 ONLY_A_PRICE` for one that only names a price: counter it |
 | The page | `you` is `buyer` or `seller`; `steps[].offer` has `price_line`, `rows` and `changes` ("$40 less", "You load it"); `form` has `terms`, and `ways`, `loading` and `time_zone` as in section 5. `with` has no stars or badges, and there is no `question` and no `can_ask`. To a seller who suggests a delivery nobody says whether it reaches the buyer; the buyer reads it (`OUT_OF_REACH`, `HOME_NEEDED`) when they say yes |
 | `send` | For the buyer once terms are settled: `{ method, path, body, review }`. Show `review` first, then send `body` as it is |
-| Controls | `talk_agree`, `talk_edit`, `talk_send_offer` ("Send $385 offer"), `talk_accept` for the seller (today's accept, with `offer_id`), `talk_take_over`, `talk_pass` |
+| Controls | `talk_agree`, `talk_edit`, `talk_send_offer` ("Send $385 to Maya"), `talk_accept` for the seller (today's accept, with `offer_id`), `talk_take_over`, `talk_pass` |
 | *Switch off, discussion open* | As in contract 05: `controls` has only `talk_pass`, `form` is `null`, `waiting_on` isn't `you`, and `turns.line` says why. What was settled can still be sent, while `deal_items` is on, and accepted |
 | `state: "committed"` | `status.label` is AGREED, then SOLD, or ENDED when the sale didn't stand |
 | Codes | Also `NOT_NOW` ("This can’t be settled right now.": the buyer has settled on another one; to the seller it says no more), `LISTING_UNAVAILABLE`, `SALE_BEGUN`, `OFFER_STANDS`, `OFFER_CHANGED`, `LISTING_CHANGED`, `UNSAID`, as written |
@@ -249,7 +249,7 @@ Always show who sent an offer ("Pantopus, for Jamie"). "For discussion. Nothing 
 Behind `deal_auto_accept`. In the seller's terms: `auto: { from_cents }`. **Off, and by hand, is what the sheet starts with.** `automatic.offered: false`: leave it out.
 
 - It covers one offer, once: at least that price for the item, a named hour in time and inside the seller's own hours, loaded as they asked. It comes at least five minutes after the offer, never at once. An offer of somebody who let an earlier one go (taken back, or run out), and any offer while terms are settled with someone else, waits for the seller. `summary` and `allowed` say it in one sentence; show that sentence before "Turn on".
-- When it happens, the seller gets a notice and a receipt on Taken care of ("Accepted Jamie’s $385 offer: Three-seat sofa", "As you set it up"), and `terms.auto` is `null` again. Another yes needs another permission, also when the sale falls through, and after the price, the hours or a confirmed fact changed (the seller is told: "I won’t say yes by myself").
+- When it happens, the seller gets a notice and a receipt on Taken care of ("Accepted Jamie’s $385 offer: Three-seat sofa", "As you set it up"), and `terms.auto` is `null` again. Another yes needs another permission, also when the sale falls through, and after the price, the hours or a confirmed fact changed (the seller is told: "Automatic acceptance is off").
 - The buyer reads today's "Offer accepted!" and pays by hand. Never tell the buyer the price from which a yes was allowed.
 - "I accept only what you allowed." stands where "You accept." stood while it is on.
 
