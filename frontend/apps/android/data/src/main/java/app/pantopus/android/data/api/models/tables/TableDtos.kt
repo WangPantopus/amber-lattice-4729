@@ -24,6 +24,14 @@ data class TableActionDto(
     /** With `table_elsewhere`: what to ask another café for. */
     val at: String? = null,
     val people: Int? = null,
+    /** With `table_keep`, and with "Keep it" in the question after a plan moved: which change of the plan is meant. */
+    val change: String? = null,
+)
+
+/** The table stays although its plan changed; [change] exactly as the button has it. */
+@JsonClass(generateAdapter = true)
+data class KeepTableRequest(
+    val change: String,
 )
 
 /** One request, as the person who asked reads it. */
@@ -206,6 +214,8 @@ data class CafeTablesResponse(
 data class CafeTableResponse(
     /** Null: it is gone from the café's list. */
     val request: CafeTableDto? = null,
+    /** With a no: "Maya was told that you can't", for the card until the page is left. */
+    val note: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

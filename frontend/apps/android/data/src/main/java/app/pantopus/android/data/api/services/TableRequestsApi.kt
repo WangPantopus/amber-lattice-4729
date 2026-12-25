@@ -5,6 +5,7 @@ import app.pantopus.android.data.api.models.tables.AskTableRequest
 import app.pantopus.android.data.api.models.tables.CafeAnswerRequest
 import app.pantopus.android.data.api.models.tables.CafeTableResponse
 import app.pantopus.android.data.api.models.tables.CafeTablesResponse
+import app.pantopus.android.data.api.models.tables.KeepTableRequest
 import app.pantopus.android.data.api.models.tables.TablePlacesResponse
 import app.pantopus.android.data.api.models.tables.TablePreviewDto
 import app.pantopus.android.data.api.models.tables.TableRequestResponse
@@ -54,6 +55,13 @@ interface TableRequestsApi {
     suspend fun askAgain(
         @Path("id") id: String,
         @Body body: AskTableAgainRequest,
+    ): TableRequestResponse
+
+    /** "Keep it", for a table that doesn't fit its plan any more: nobody is told, and it isn't asked again. */
+    @POST("api/table-requests/{id}/keep")
+    suspend fun keep(
+        @Path("id") id: String,
+        @Body body: KeepTableRequest,
     ): TableRequestResponse
 
     @GET("api/businesses/{businessId}/table-requests")

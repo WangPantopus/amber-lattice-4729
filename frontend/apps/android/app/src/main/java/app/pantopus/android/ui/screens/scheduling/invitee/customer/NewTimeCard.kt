@@ -29,6 +29,13 @@ import app.pantopus.android.ui.screens.autopilot.WarningNote
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 
+/** The booking whose new time was just tapped somewhere else, until the list of bookings opens. */
+internal object NewTimeFirst {
+    @Volatile var bookingId: String? = null
+
+    fun take(): String? = bookingId.also { bookingId = null }
+}
+
 /** A time a business suggested for a booking (`booking_new_time`), with the answer being sent, if one is. */
 data class NewTimeUi(
     val bookingId: String,

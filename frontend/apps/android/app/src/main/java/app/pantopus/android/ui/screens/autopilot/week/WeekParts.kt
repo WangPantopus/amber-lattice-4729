@@ -84,7 +84,18 @@ internal fun WeekSaid(
             enabled = online && !state.holds,
         )
     }
-    state.asked?.let { name ->
+    // The server's own words for everyone who was asked, also when the page is opened again.
+    val waiting = state.week?.asked.orEmpty()
+    waiting.forEach { asked ->
+        WeekDoneCard(
+            asked.title,
+            asked.line,
+            "week.asked",
+            action = "See it",
+            onAction = { asked.link?.takeIf(DeepLinkRouter::canRoute)?.let(routes.onOpenLink) ?: routes.onTakenCare() },
+        )
+    }
+    state.asked?.takeIf { waiting.isEmpty() }?.let { name ->
         WeekDoneCard(
             "$name has been asked",
             "Still yours unless $name says yes.",

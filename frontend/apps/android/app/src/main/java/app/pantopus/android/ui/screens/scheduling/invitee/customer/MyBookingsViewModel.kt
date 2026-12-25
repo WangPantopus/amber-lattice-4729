@@ -60,9 +60,12 @@ class MyBookingsViewModel
     ) : ViewModel() {
         val online: StateFlow<Boolean> = network?.isOnline ?: MutableStateFlow(true)
 
-        /** Times businesses suggested for bookings (`booking_new_time`), in the list's order; none without the switch. */
+        /** Times businesses suggested for bookings (`booking_new_time`), soonest booking first; none without the switch. */
         private val _newTimes = MutableStateFlow<List<NewTimeUi>>(emptyList())
         val newTimes: StateFlow<List<NewTimeUi>> = _newTimes.asStateFlow()
+
+        /** The one whose new time was tapped elsewhere: it stands on top, the others below it, soonest first. */
+        private var firstNewTime: String? = null
 
         /** The time each booking was answered for, until the list no longer has it: it isn't asked about twice. */
         private val answered = mutableMapOf<String, String>()
@@ -107,6 +110,7 @@ class MyBookingsViewModel
             private set
 
         fun start() {
+            NewTimeFirst.take()?.let { firstNewTime = it }
             if (started) {
                 refresh()
             } else {
@@ -146,8 +150,9 @@ class MyBookingsViewModel
         private fun showNewTimes(bookings: List<BookingDto>) {
             answered.entries.removeAll { (id, time) -> bookings.firstOrNull { it.id == id }?.newTime?.startAt != time }
             val sending = _newTimes.value.associate { it.bookingId to it.sending }
+            val inOrder = bookings.sortedWith(compareBy<BookingDto>({ it.id != firstNewTime }, { parseInstant(it.startAt) ?: Instant.MAX }))
             val next =
-                bookings.mapNotNull { booking ->
+                inOrder.mapNotNull { booking ->
                     val time = booking.newTime?.takeIf { it.startAt != answered[booking.id] } ?: return@mapNotNull null
                     NewTimeUi(booking.id, time, sending[booking.id])
                 }

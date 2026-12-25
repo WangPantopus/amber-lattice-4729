@@ -742,12 +742,15 @@ internal fun takenCareLinkRoute(to: DeepLinkRouter.Destination): String? =
             ).takeIf { to.starter == null && to.compose == null && to.surface == null }
         is DeepLinkRouter.Destination.Post -> ChildRoutes.pulsePost(to.id)
         DeepLinkRouter.Destination.NotificationSettings -> ChildRoutes.SETTINGS_NOTIFICATIONS
-        DeepLinkRouter.Destination.VacationHold -> ChildRoutes.MAILBOX_VACATION
+        DeepLinkRouter.Destination.VacationHold -> ChildRoutes.MAILBOX_VACATION_AWAY
         else -> null
     }
 
 /** A home's list of tasks. */
 internal fun homeTasksRoute(homeId: String): String = ChildRoutes.homeTasks(homeId)
+
+/** Its name doesn't say that anybody is away: addresses end up in logs. */
+private const val VACATION_AWAY_KEY = "more"
 
 /** Non-tab routes reachable from within the Hub stack. */
 private object ChildRoutes {
@@ -2514,6 +2517,10 @@ private object ChildRoutes {
     /** A14.8 — Vacation hold (scheduling + active variants). */
     const val MAILBOX_VACATION = "mailbox/vacation"
 
+    /** The same from "Going away?": the page then says what else the dates are for. */
+    const val MAILBOX_VACATION_AWAY = "$MAILBOX_VACATION?$VACATION_AWAY_KEY=true"
+    const val MAILBOX_VACATION_PAGE = "$MAILBOX_VACATION?$VACATION_AWAY_KEY={$VACATION_AWAY_KEY}"
+
     /**
      * A13.16 — My Mail Day editor. `{variant}` accepts "populated" (default)
      * or "empty" to switch between the mid-afternoon triage view and the
@@ -3634,8 +3641,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // A card the reader joined for on screen (cards-next Wave 4.1): the notices and guidance cards wait for a visit
     // outside it.
     val joinedForCard by CardJoinedForOnScreen.showing.collectAsStateWithLifecycle()
+    // With the simpler Today on, nothing lies over the first question of a first visit, nor over an open one.
+    val firstVisitHolds = rememberNoticesHeld()
     val noticesMayShow =
         joinedForCard == 0 &&
+            !firstVisitHolds &&
             topRoute in NOTICE_ROUTES &&
             !(topRoute == PantopusRoute.Place.path && placeArrivalOpen) &&
             !namePromptDeciding &&
@@ -3656,6 +3666,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val guidance = LocalGuidance.current
     val guidanceNoticesBusy =
         joinedForCard > 0 ||
+            (topRoute in NOTICE_ROUTES && firstVisitHolds) ||
             briefingNoticeShowing != null ||
             (topRoute in NOTICE_ROUTES && !briefingNoticeChecked) ||
             namePromptDeciding ||
@@ -3714,9 +3725,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
         // What was tapped in a chat opens over the chat, so Back returns to it where the person was (founder,
         // 2026-12-24). From anywhere else it opens over its own tab.
         val fromChat = DeepLinkRouter.pendingFromChat
+        val overPage = DeepLinkRouter.pendingOverPage
 
         fun tabFirst(tab: PantopusRoute) {
-            if (!fromChat) navController.navigateToRootTab(tab)
+            if (!fromChat && !overPage) navController.navigateToRootTab(tab)
         }
 
         // A Plans page from a link or push: the Plans tab with [route] on top, so Back lands on Plans; while the `plans`
@@ -3807,23 +3819,23 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             }
             // A table asked for at a café: its page over Today, or the café's own in Business Mode.
             is DeepLinkRouter.Destination.Table -> {
-                navController.navigateToRootTab(PantopusRoute.Today)
+                tabFirst(PantopusRoute.Today)
                 navController.openTable(pending.requestId)
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BusinessTables -> {
-                bizLinks.business(pending.businessId)?.let { bizLinks.open?.invoke(it, BusinessTab.Home, null, null) }
+                if (!overPage) bizLinks.business(pending.businessId)?.let { bizLinks.open?.invoke(it, BusinessTab.Home, null, null) }
                 navController.openCafeTables(pending.businessId, pending.requestId)
                 DeepLinkRouter.consume()
             }
-            DeepLinkRouter.Destination.HomeWhileAway -> {
-                navController.navigateToRootTab(PantopusRoute.Today)
-                navController.navigate(TakenCarePages.AT_HOME) { launchSingleTop = true }
+            is DeepLinkRouter.Destination.HomeWhileAway -> {
+                tabFirst(PantopusRoute.Today)
+                navController.openAway(pending.tripId)
                 DeepLinkRouter.consume()
             }
             // Your week, over Today: the page itself leaves when its switch is off.
             DeepLinkRouter.Destination.YourWeek -> {
-                navController.navigateToRootTab(PantopusRoute.Today)
+                tabFirst(PantopusRoute.Today)
                 navController.navigate(TakenCarePages.WEEK) { launchSingleTop = true }
                 DeepLinkRouter.consume()
             }
@@ -3869,7 +3881,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 // list, then push the thread itself. In Business Mode it opens over the business's tab instead, so
                 // Back returns to the counter (lead ruling L18, 2026-12-21).
                 val overBusiness = pending.opensOverBusiness() && bizLinks.underChat()
-                if (!overBusiness) navController.navigateToRootTab(PantopusRoute.messagesTab)
+                if (!overBusiness && !overPage) navController.navigateToRootTab(PantopusRoute.messagesTab)
                 // A direct room with one other person opens that person's
                 // thread (Report / Block in its details); anything else, or a
                 // failed read, opens the room exactly as before.
@@ -4145,6 +4157,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             is DeepLinkRouter.Destination.BusinessOwner -> {
                 // Business Mode (NAV-6): a business the person works in opens in its mode, on the tab and sub-tab the
                 // link's section names; anything else opens as it always has.
+                // Tapped on Today: only that page, over Today, so the first Back returns there.
+                val section = if (overPage) businessSectionRoute(pending.businessId, pending.section) else null
+                if (section != null) {
+                    navController.navigate(section)
+                    DeepLinkRouter.consume()
+                    return@LaunchedEffect
+                }
                 val inMode = bizLinks.business(pending.businessId)
                 val landing = inMode?.let { bizLanding(pending.section) }
                 if (inMode != null && landing != null && bizLinks.open != null) {
@@ -4273,7 +4292,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             }
             is DeepLinkRouter.Destination.BusinessOrder -> {
                 // "New order #P-104" (NAV-6): Business Mode → Orders → Orders, on that order. Its card in a chat: over the chat.
-                val inMode = if (fromChat) null else bizLinks.business(pending.businessId)
+                val inMode = if (fromChat || overPage) null else bizLinks.business(pending.businessId)
                 if (inMode != null) {
                     bizLinks.open?.invoke(inMode, BusinessTab.Orders, BusinessSub.Orders, pending.orderId)
                 } else {
@@ -9929,9 +9948,23 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     if (!LaunchFeatures.mailbox) return@mailComposable LaunchCutPlaceholder("Mailbox", navController)
                     MailboxMapScreen(onBack = { navController.popBackStack() })
                 }
-                mailComposable(navController, ChildRoutes.MAILBOX_VACATION) {
+                mailComposable(
+                    navController,
+                    route = ChildRoutes.MAILBOX_VACATION_PAGE,
+                    arguments =
+                        listOf(
+                            navArgument(VACATION_AWAY_KEY) {
+                                type = NavType.BoolType
+                                defaultValue = false
+                            },
+                        ),
+                ) { entry ->
                     if (!LaunchFeatures.mailbox) return@mailComposable LaunchCutPlaceholder("Mailbox", navController)
-                    VacationHoldScreen(onBack = { navController.popBackStack() }, onSeeHome = takenCare.onSeeHome)
+                    VacationHoldScreen(
+                        onBack = { navController.popBackStack() },
+                        onSeeHome = takenCare.onSeeHome,
+                        forAway = entry.arguments?.getBoolean(VACATION_AWAY_KEY) == true,
+                    )
                 }
                 mailComposable(
                     navController,

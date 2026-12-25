@@ -4,6 +4,7 @@ import app.pantopus.android.data.api.models.tables.AskTableAgainRequest
 import app.pantopus.android.data.api.models.tables.AskTableRequest
 import app.pantopus.android.data.api.models.tables.CafeAnswerRequest
 import app.pantopus.android.data.api.models.tables.CafeTableDto
+import app.pantopus.android.data.api.models.tables.KeepTableRequest
 import app.pantopus.android.data.api.models.tables.TableActionDto
 import app.pantopus.android.data.api.models.tables.TableAsk
 import app.pantopus.android.data.api.models.tables.TableConfirmDto
@@ -38,6 +39,8 @@ data class TableMoved<T>(
     val isGone: Boolean = false,
     /** Somebody was faster, and the question about it is on show ([TableRequestsRepository.question]). */
     val asks: Boolean = false,
+    /** What the card says of an answer that ended it: "Maya was told that you can't". */
+    val note: String? = null,
 )
 
 /** What was wanted when one café couldn't: filled in at every café looked at next, until one is asked. */
@@ -90,8 +93,15 @@ class TableRequestsRepository
             requestId: String,
         ): NetworkResult<TableRequestDto?> =
             safeApiCall {
-                api.ask(AskTableRequest(ask.businessId, ask.locationId, ask.at, ask.people, ask.planId, requestId)).request
+                api.ask(AskTableRequest(ask.businessId, ask.locationId, ask.at, ask.people, ask.planId, requestId)).request.also {
+                    justAsked = it
+                }
             }
+
+        /** The request that was just made: its page opens with it, before it is read again. */
+        @Volatile private var justAsked: TableRequestDto? = null
+
+        fun justAsked(id: String): TableRequestDto? = justAsked?.takeIf { it.id == id }
 
         suspend fun one(id: String): NetworkResult<TableRequestDto?> = safeApiCall { api.one(id).request }
 
@@ -147,6 +157,31 @@ class TableRequestsRepository
                 }
             }
 
+        /** "Keep it", once for this change of the plan. A lost answer is looked up: the button goes once it is kept. */
+        suspend fun keep(
+            id: String,
+            change: String,
+        ): TableMoved<TableRequestDto> =
+            withContext(NonCancellable) {
+                val moved =
+                    when (val result = safeApiCall { api.keep(id, KeepTableRequest(change)).request }) {
+                        is NetworkResult.Success -> TableMoved(result.data)
+                        is NetworkResult.Failure -> {
+                            val error = result.error
+                            val now = if (error.isRefusal) error.standing(mine) else (one(id) as? NetworkResult.Success)?.data
+                            val kept = !error.isRefusal && now != null && now.actions.none { it.kind == KEEP && it.change == change }
+                            val words =
+                                when {
+                                    error.isRefusal -> error.message.ifBlank { NOT_SENT }
+                                    now == null -> MAYBE_SENT
+                                    else -> NOT_SENT
+                                }
+                            TableMoved(now, words.takeUnless { kept })
+                        }
+                    }
+                moved.also { it.request?.let(_changed::tryEmit) }
+            }
+
         // ---- after another café's no ----
 
         private var wanted: Pair<WantedTable, Long>? = null
@@ -200,8 +235,9 @@ class TableRequestsRepository
             answer: CafeAnswerRequest,
         ): TableMoved<CafeTableDto> =
             withContext(NonCancellable) {
-                when (val result = safeApiCall { api.answer(businessId, request.id, answer).request }) {
-                    is NetworkResult.Success -> TableMoved(result.data, isGone = result.data == null)
+                when (val result = safeApiCall { api.answer(businessId, request.id, answer) }) {
+                    is NetworkResult.Success ->
+                        TableMoved(result.data.request, isGone = result.data.request == null, note = result.data.note)
                     is NetworkResult.Failure -> {
                         val error = result.error
                         if (error.isRefusal) return@withContext TableMoved(error.standing(cafes), error.message.ifBlank { NOT_SENT })
@@ -220,12 +256,14 @@ class TableRequestsRepository
         fun clear() {
             offUntil = 0L
             wanted = null
+            justAsked = null
             _question.value = null
         }
 
         companion object {
             const val NOT_SENT = "That didn't send. Try again."
             const val MAYBE_SENT = "We don't know yet if that went through. You can try again: it counts once."
+            const val KEEP = "table_keep"
             private const val WANTED_MS = 30 * 60_000L
             private const val OFF_MS = 10 * 60_000L
             private val MOVES = mapOf("table_take" to "take", "table_let_go" to "let-go", "table_withdraw" to "withdraw")

@@ -82,6 +82,8 @@ interface PlansApi {
         @Query("about") about: String,
         /** With `table`: which one fell through. */
         @Query("request_id") requestId: String? = null,
+        /** "You told them at 10:38 PM" is said by the host's own clock. */
+        @Query("device_time_zone") zone: String? = null,
     ): PlanTellDto
 
     /** `GET /api/feature-flags/:flagName` (`backend/routes/featureFlags.js:30`): `plans` or `plans_playdates`. */

@@ -10,6 +10,7 @@ import app.pantopus.android.data.store.ScreenStore
 import app.pantopus.android.data.store.StoreTopics
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
+import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -21,6 +22,8 @@ import javax.inject.Singleton
 /** `GET /api/plans/:id/tell`: it sends nothing. */
 @JsonClass(generateAdapter = true)
 data class PlanTellDto(
+    /** They were told of this already: said first, above everything else. */
+    val told: PlanTellLineDto? = null,
     /** "Tell your walking group?" */
     val title: String = "",
     /** "70% chance of rain on Saturday at 9:00 AM". */
@@ -124,7 +127,9 @@ class PlanTellRepository
             about: String,
             requestId: String?,
         ): NetworkResult<PlanTellDto> =
-            safeApiCall(surfaceForbiddenBody = true, surfaceNotFoundBody = true) { api.tell(planId, about, requestId) }
+            safeApiCall(surfaceForbiddenBody = true, surfaceNotFoundBody = true) {
+                api.tell(planId, about, requestId, ZoneId.systemDefault().id)
+            }
 
         suspend fun send(message: SentTell): TellResult {
             val body = SendChatMessageBody(roomId = message.roomId, messageText = message.text, clientMessageId = message.id)
