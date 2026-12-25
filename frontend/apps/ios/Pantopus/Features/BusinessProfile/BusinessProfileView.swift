@@ -332,14 +332,6 @@ public struct BusinessProfileView: View {
         return { sendingInChat = ChatItemRef(kind: "business", id: payload.businessId) }
     }
 
-    private func openReport() {
-        showsReportSheet = true
-    }
-
-    private func retryReviews() {
-        Task { await viewModel.retryReviews() }
-    }
-
     /// Contact dock → `POST …/inbox/start` → host chat push.
     private func openContact() async {
         guard let destination = await viewModel.resolveChatDestination() else { return }
@@ -359,8 +351,20 @@ public struct BusinessProfileView: View {
             onOpenMessages(destination)
         }
     }
+}
 
-    private func callBusiness() {
+// MARK: - What its buttons do
+
+private extension BusinessProfileView {
+    func openReport() {
+        showsReportSheet = true
+    }
+
+    func retryReviews() {
+        Task { await viewModel.retryReviews() }
+    }
+
+    func callBusiness() {
         guard case let .loaded(content) = viewModel.state,
               let phone = content.phoneNumber, !phone.isEmpty else { return }
         let digits = phone.filter { $0.isNumber || $0 == "+" }
