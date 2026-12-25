@@ -46,6 +46,14 @@ async function mineFor(userId, listingIds) {
   return out;
 }
 
+/** What sellers answered this person since then, about things of that kind: [{ at, line }]. A listing alone: nobody's name, and nothing about a private thing. */
+async function answeredSince(userId, kind, since) {
+  if (!kind) return [];
+  const { data, error } = await table().select('fact_key, fact_state, fact_value, updated_at, listing:listing_id!inner(title, item_facts)').eq('wanted_by', userId).in('fact_state', ['answered', 'unsure']).gte('updated_at', since).eq('listing.item_facts->>kind', kind).order('updated_at', { ascending: false }).limit(20);
+  if (error) throw new Error(`Answers read failed: ${error.message}`);
+  return (data || []).map((row) => ({ at: new Date(row.updated_at).toISOString(), line: `${row.listing.title}: ${lineOf(row)}` }));
+}
+
 // ─── Asking ────────────────────────────────────────────────────────────────
 
 /** Whether the seller of this item can be asked: they have the page to answer on, and neither has blocked the other. */
@@ -225,4 +233,4 @@ async function waitingFor(user) {
   return (await waiting(data || [])).map(({ listing, fact, count }) => ({ listing_id: listing.id, title: listing.title, key: fact.key, question: nameIt(fact), line: wantLine(count), count, link: `pantopus:/${link(listing.id, fact.key)}` }));
 }
 
-module.exports = { ask, list, answer, skip, settle, mineFor, waitingFor, reachable, UNSURE };
+module.exports = { answeredSince, ask, list, answer, skip, settle, mineFor, waitingFor, reachable, UNSURE };

@@ -41,7 +41,8 @@ Every answer of `POST /api/ai/deals/preview` has three more fields, for each rol
 | Buyer | Finding your standing desk | `checked`, `matches`, `talks`, `best`: the lowest whole price of what fits |
 | Helper | Finding work for you | `checked`, `matches`, `talks`, `yeses`: "2 offers waiting for their posters" |
 | Poster | the task's title | `responded`, `talks`, `best`: "Best that fits $85", by their own instructions |
-| Seller | Selling and the listing's title | `answered`: questions, `offers`, `talks`, `best`: "Best offer that fits $325", before fees |
+| Seller, for a public listing | Selling and the listing's title | `answered`: questions, `offers`, `talks`, `best`: "Best offer that fits $325", before fees |
 
-- **What happened** is `history` on the page: `[{ at, day, line }]`, newest first. It doesn't list the counting.
+- **What happened** is `history` on the page: `[{ at, day, line }]`, newest first, with what sellers answered a buyer meanwhile ("Oak desk: Everything works"). It doesn't list the counting.
+- A private match has no `progress`, and no number of questions anywhere (contract 08, section 6).
 - A search shared with the home has none of it, neither on the row nor on the page of whoever follows it. It belongs to its owner, and to no share card, widget or notice.

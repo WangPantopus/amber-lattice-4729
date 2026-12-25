@@ -448,13 +448,16 @@ async function remove(row) {
 
 // ─── Its own page ──────────────────────────────────────────────────────────
 
-/** What it did, newest first: [{ at, day, line }]. */
+/** What it did, newest first: [{ at, day, line }]. For a buyer also what sellers answered them meanwhile: read from the question itself, not written twice. */
 async function historyOf(row, now) {
-  const { data, error } = await supabaseAdmin.from('AgentRequest').select('id, summary, closed_at').eq('rule_id', row.id).eq('user_id', row.user_id).neq('kind', require('./progress').CHECKED)
-    .order('closed_at', { ascending: false }).limit(RUNS_SHOWN);
+  const [{ data, error }, answered] = await Promise.all([
+    supabaseAdmin.from('AgentRequest').select('id, summary, closed_at').eq('rule_id', row.id).eq('user_id', row.user_id).neq('kind', require('./progress').CHECKED).order('closed_at', { ascending: false }).limit(RUNS_SHOWN),
+    row.config.role === 'buyer' ? require('./items/questions').answeredSince(row.user_id, row.config.kind, row.created_at).catch((err) => { logger.warn('deals.answers_unread', { ruleId: row.id, error: err.message }); return []; }) : [],
+  ]);
   if (error) throw new Error(`Deal history read failed: ${error.message}`);
   const { pastDay } = require('../ai/plainTimes');
-  return (data || []).map((run) => ({ at: new Date(run.closed_at).toISOString(), day: pastDay(words.at(run.closed_at, now.zoneName), now), line: run.summary }));
+  return [...(data || []).map((run) => ({ at: new Date(run.closed_at).toISOString(), line: run.summary })), ...answered]
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, RUNS_SHOWN).map((one) => ({ at: one.at, day: pastDay(words.at(one.at, now.zoneName), now), line: one.line }));
 }
 
 
