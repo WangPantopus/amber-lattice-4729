@@ -91,6 +91,11 @@ Where the design left something open, or the app already does it another way.
 | 60 | One yes for one poster in one search, and none for a week to a poster who asked for less than the minimum. The helper is shown those jobs instead | By trying one price after another a poster could find where the yes begins (9) |
 | 61 | It never answers a job that asks for something in words alone, a job for a child, or a poster without a verified home | "Any … uncertain fact" stops it (2). What a rule can't read, a person reads |
 | 62 | A booked job counts among the most jobs the helper allowed. When one is called off, the permission ends | The number is what they can take on. Something went wrong that they should look at first (2) |
+| 63 | Reserving a task's offer is a tap of its own, for two hours, once for each offer | Without a hold the helper waits for nothing in hand, so it has to be short, and nobody is kept waiting twice (21, 5B) |
+| 64 | Two hours from the server's clock, to the next five minutes. A second tap, another device or a checkout that was left never moves the end | "A retry cannot restart the clock" (13), and "2:30 PM" is a time people say |
+| 65 | While one is reserved, booking somebody else asks the poster to let go first | One winner (12), and nobody is dropped by a tap that didn't say so |
+| 66 | In the Marketplace an accepted offer is the reservation: its week stays, and the buyer can let it go until something is charged | It has one winner, an end and a notice already. "A buyer can find and cancel a reservation" (21) |
+| 67 | A person may say yes over their own limit, after being asked once more | By hand wins; the limit is theirs |
 
 ## Kept for later phases
 
