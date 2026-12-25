@@ -333,7 +333,7 @@ export default function TakenCareOf() {
       {beside ? (
         <div ref={pane} tabIndex={-1} className="outline-none lg:sticky lg:top-14 lg:max-h-[calc(100dvh-3.5rem)] lg:self-start lg:overflow-y-auto">
           <PageFrame title={named === EARLIER ? 'Earlier' : open?.title ?? 'Taken care of'} back={TAKEN_CARE_OF_PATH} onBack={toList} backClass="lg:hidden" testId="takenCareOf.detail">
-            {page ? <div className="lg:hidden"><AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching} /></div> : null}
+            {page ? <AgeLine className="lg:hidden" readAt={read.dataUpdatedAt} updating={read.isFetching} /> : null}
             {named === EARLIER ? <Earlier enabled={allowed} />
               : open ? <OneThing row={open} controls={controls} />
                 : failed ? <PageProblem trying={read.isFetching} onRetry={() => { void read.refetch(); }} />
