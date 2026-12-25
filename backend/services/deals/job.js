@@ -19,9 +19,10 @@ const rows = require('./rows');
 const board = require('./items/board');
 const { quietFor } = require('./learn/clock');
 const weekend = require('./learn/weekend');
-const { dealsOnOrThrow, itemDealsOnOrThrow, learningOnOrThrow } = require('./switches');
+const { dealsOnOrThrow, itemDealsOnOrThrow, learningOnOrThrow, privateOnOrThrow } = require('./switches');
 
 const BATCH = 50;
+const PAGE = 200;
 const LEASE_MS = 15 * 60 * 1000;
 const RUN_MS = 8 * 60 * 1000;
 const LOOK_MS = 30 * 60 * 1000;
@@ -43,9 +44,9 @@ async function claimDue(now) {
 }
 
 /** Written only while the deal runs and nothing else wrote to it since it was read; then the claim runs out and it is looked at again. */
-async function moveOn(row, { nextMs, config = null, ran = false }, now) {
+async function moveOn(row, { nextMs, endsMs = null, config = null, ran = false }, now) {
   const { data, error } = await supabaseAdmin.from('AgentRule').update({
-    next_run_at: iso(nextMs), ...(config ? { config: { ...row.config, ...config } } : {}), ...(ran ? { last_run_at: iso(now), run_count: (row.run_count || 0) + 1 } : {}), updated_at: new Date().toISOString(),
+    next_run_at: iso(nextMs), ...(endsMs ? { ends_at: iso(endsMs) } : {}), ...(config ? { config: { ...row.config, ...config } } : {}), ...(ran ? { last_run_at: iso(now), run_count: (row.run_count || 0) + 1 } : {}), updated_at: new Date().toISOString(),
   }).eq('id', row.id).eq('enabled', true).eq('revision', row.revision).eq('updated_at', row.updated_at).select('config, updated_at, run_count').maybeSingle();
   if (error) throw new Error(`Deal move failed: ${error.message}`);
   if (data) Object.assign(row, data);
@@ -139,11 +140,50 @@ async function finish(row, reason, about) {
   return 'finished';
 }
 
+/** Whether everything an instruction rests on is on for its owner. A switch that can't be read throws, and says nothing about the switch. */
+async function isAllowed(person, { kind, config }) {
+  const item = board.isItemRole({ config });
+  if (!(await (item ? itemDealsOnOrThrow : dealsOnOrThrow)(person))) return false;
+  if ((kind !== store.KIND || config.plan || config.repeat_id) && !(await learningOnOrThrow(person))) return false;
+  if (config.private_id && !(await privateOnOrThrow(person))) return false;
+  return config.level !== 'negotiate' || (item ? require('./items/talk/talks') : require('./talk/talks')).talkOnOrThrow(person);
+}
+/**
+ * A switch that went off takes the permission with it, for everybody who gave one and not only for what is due: on again, nothing that came meanwhile
+ * is done by itself (design, pages 17 and 23). Each waits for its owner to read it once more. Asked before anything is done for anybody.
+ */
+async function suspendOff() {
+  let count = 0;
+  for (let after = null; ;) {
+    let query = supabaseAdmin.from('AgentRule').select(store.FIELDS).in('kind', [store.KIND, 'deal_repeat']).eq('enabled', true).order('id').limit(PAGE);
+    if (after) query = query.gt('id', after);
+    const { data, error } = await query;
+    if (error) throw new Error(`Running deals read failed: ${error.message}`);
+    if (!data.length) break;
+    const { data: people, error: peopleError } = await supabaseAdmin.from('User').select('id, role').in('id', [...new Set(data.map((row) => row.user_id))]);
+    if (peopleError) throw new Error(`Owners read failed: ${peopleError.message}`);
+    const byId = new Map(people.map((person) => [person.id, person]));
+    for (const row of data) {
+      const person = byId.get(row.user_id);
+      try {
+        if (person && !(await isAllowed(person, row)) && await store.change(row, { enabled: false, paused_reason: 'review' })) count += 1;
+      } catch (err) {
+        logger.warn('deals.switch_not_read', { ruleId: row.id, error: err.message });
+      }
+    }
+    if (data.length < PAGE) break;
+    after = data[data.length - 1].id;
+  }
+  if (count) logger.info('deals.suspended_by_switch', { count });
+  return count;
+}
+
 /** Every 10 minutes (jobs/index.js). A switch that can't be read stops nothing for good: the claim runs out and it is tried again. */
 async function runDeals({ now = Date.now() } = {}) {
   const done = { claimed: 0, told: 0, finished: 0, suspended: 0 };
   const people = new Map();
   const startedAt = Date.now();
+  done.suspended += await suspendOff();
   // First what repeats, so that one it starts is looked at in the same round or the next.
   await require('./learn/repeats').runRepeats({ now }).catch((err) => logger.warn('deals.repeats_failed', { error: err.message }));
   // Batch after batch until nothing is due, well inside the lease of the first.
@@ -189,4 +229,4 @@ async function runBatch(due, { now, done, people }) {
   }
 }
 
-module.exports = { runDeals };
+module.exports = { runDeals, suspendOff };

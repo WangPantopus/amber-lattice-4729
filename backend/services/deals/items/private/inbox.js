@@ -53,7 +53,7 @@ function offerView(row, invite, view, now) {
   const until = words.at(waiting ? invite.expires_at : view.pay_by || invite.expires_at, zoneOf(row));
   return {
     id: invite.id, audience: 'private', status: waiting ? 'pending' : 'accepted', buyer: null, who_line: `A verified neighbor${view.from.distance_text ? ` · ${view.from.distance_text}` : ''}`, message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: view.made_at,
-    title: offers.sellerTitle(terms, now), total_cents: total, terms, facts_version: null,
+    title: offers.sellerTitle(terms, now), total_cents: total, terms, facts_version: null, terms_key: null,
     rows: [{ label: 'Payment total', value: free ? 'Free' : price, strong: true }, { label: 'Pickup', value: offers.whenText(terms, now) }, ...(waiting ? [{ label: 'Offer expires', value: `${words.nearDay(until, now)} · ${words.hour(until)}` }] : [])],
     outdated: null, lead: null, line: at ? `Pickup ${offers.dayIn(at[0], now)} ${words.fromTo(at[0], at[1])}.` : null,
     money: view.you_get_cents != null ? { rows: [{ label: 'Buyer offers', value: price }, { label: 'Pantopus fee', value: words.dollars(view.fee_cents) }, { label: 'You receive', value: words.dollars(view.you_get_cents), strong: true }], net_cents: view.you_get_cents } : null,
@@ -75,7 +75,7 @@ function bookedView(row, invite, dispatch, now) {
   const paid = (dispatch.payments || []).find((one) => one.role === 'price');
   return {
     id: invite.id, audience: 'private', status: goodsViews.CLOSED.includes(row.status) ? 'completed' : 'accepted', buyer: null, who_line: dispatch.other_party?.name || 'A verified neighbor', message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: dispatch.updated_at,
-    title: offers.sellerTitle(terms, now), total_cents: total, terms, facts_version: null, rows: [{ label: 'Payment total', value: free ? 'Free' : words.dollars(total), strong: true }, { label: 'Pickup', value: offers.whenText(terms, now) }],
+    title: offers.sellerTitle(terms, now), total_cents: total, terms, facts_version: null, terms_key: null, rows: [{ label: 'Payment total', value: free ? 'Free' : words.dollars(total), strong: true }, { label: 'Pickup', value: offers.whenText(terms, now) }],
     outdated: null, lead: null, line: `${dispatch.status_text}${/[.!?]$/.test(dispatch.status_text) ? '' : '.'}`, money: null, why: null, payment: free ? null : { state: paid?.state || 'none', confirmed: ['authorized', 'captured'].includes(paid?.state), line: PAYMENT[paid?.state] || PAYMENT.none },
     note: null, controls: [], talk: null, propose: null, note_line: null,
   };

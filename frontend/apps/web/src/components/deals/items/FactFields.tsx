@@ -11,7 +11,7 @@ import { emptySize, factProblem, type ItemDraft, type SizeText } from './draft';
 const YES_NO = [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }];
 const SMALL = `inline-flex min-h-[36px] items-center ${TEXT_BUTTON}`;
 
-function Fact({ fact, typed, onChange }: { fact: dealItems.FactRow; typed: string | SizeText | undefined; onChange: (value: string | SizeText | undefined) => void }) {
+function Fact({ fact, typed, onChange, sees }: { sees?: string; fact: dealItems.FactRow; typed: string | SizeText | undefined; onChange: (value: string | SizeText | undefined) => void }) {
   const wrong = factProblem(fact, typed);
   const hint = wrong ? <p className="px-3.5 pb-2.5 text-[14px] leading-5 text-app-warning">{wrong}</p> : null;
   if (fact.type === 'yes_no') {
@@ -19,7 +19,7 @@ function Fact({ fact, typed, onChange }: { fact: dealItems.FactRow; typed: strin
     return (
       <div data-testid={`facts.${fact.key}`}>
         <OneOf label={fact.question} options={YES_NO} value={said} onChange={onChange} testId={`facts.${fact.key}`} />
-        {said ? <p className="-mt-1 px-3.5 pb-2 text-[14px] leading-5 text-app-text-secondary">{fact.will_see?.[said]} <button type="button" onClick={() => onChange(undefined)} className={SMALL}>Take it back<span className="sr-only">: {fact.label}</span></button></p>
+        {said ? <p className="-mt-1 px-3.5 pb-2 text-[14px] leading-5 text-app-text-secondary">{sees ?? fact.will_see?.[said]} <button type="button" onClick={() => onChange(undefined)} className={SMALL}>Take it back<span className="sr-only">: {fact.label}</span></button></p>
           : fact.suggested ? <p className="-mt-1 px-3.5 pb-2.5 text-[14px] font-semibold leading-5 text-primary-700" data-testid={`facts.${fact.key}.suggested`}>Suggested: {String(fact.suggested)}</p> : null}
       </div>
     );
@@ -52,7 +52,7 @@ function Fact({ fact, typed, onChange }: { fact: dealItems.FactRow; typed: strin
 }
 
 /** Nothing for a category without a list. `failed`: the list couldn't be read, and the listing goes out without it. */
-export default function FactFields({ list, draft, onChange, failed = false, onRetry }: { list: dealItems.FactList | null; draft: ItemDraft; onChange: (part: Partial<ItemDraft>) => void; failed?: boolean; onRetry?: () => void }) {
+export default function FactFields({ list, draft, onChange, failed = false, onRetry, sees }: { /** For something only people it fits can see: a listing's own sentence would be wrong there. */ sees?: string; list: dealItems.FactList | null; draft: ItemDraft; onChange: (part: Partial<ItemDraft>) => void; failed?: boolean; onRetry?: () => void }) {
   if (!list) return failed ? <Note testId="facts.failed">What buyers can check about it couldn’t be loaded. <button type="button" onClick={onRetry} className={SMALL}>Try again</button></Note> : null;
   if (!list.kinds.length) return null;
   return (
@@ -67,7 +67,7 @@ export default function FactFields({ list, draft, onChange, failed = false, onRe
             </select>
           )}
         </FieldRow>
-        {list.facts.map((fact) => <Fact key={`${list.kind}:${fact.key}`} fact={fact} typed={draft.answers[fact.key]} onChange={(value) => { const { [fact.key]: _was, ...rest } = draft.answers; onChange({ answers: value === undefined ? rest : { ...rest, [fact.key]: value } }); }} />)}
+        {list.facts.map((fact) => <Fact key={`${list.kind}:${fact.key}`} sees={sees} fact={fact} typed={draft.answers[fact.key]} onChange={(value) => { const { [fact.key]: _was, ...rest } = draft.answers; onChange({ answers: value === undefined ? rest : { ...rest, [fact.key]: value } }); }} />)}
       </div>
       {list.facts.length ? <Note testId="facts.note">{list.note ? `${list.note} ` : ''}Leave out what you don’t know. Buyers can ask, and you get each question once.</Note> : null}
     </section>

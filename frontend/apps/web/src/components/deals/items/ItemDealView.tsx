@@ -5,7 +5,7 @@
 // terms and buttons. Nothing here ever offers to raise the total or the distance.
 
 import { useState } from 'react';
-import { dealItems } from '@pantopus/api';
+import { dealItems, privateItems } from '@pantopus/api';
 import AgeLine from '@/components/takenCareOf/AgeLine';
 import Link from '@/components/takenCareOf/OnlineLink';
 import { FILLED_BUTTON, FOCUS, QUIET_BUTTON, Row, RowList, Section, TEXT_BUTTON } from '@/components/takenCareOf/parts';
@@ -15,6 +15,9 @@ import { webPathForAppLink } from '@/lib/appLinks';
 import { TAKEN_CARE_OF_PATH } from '@/lib/takenCareOf';
 import ClockNote from '../ClockNote';
 import DealControls, { useDealsChanged } from '../DealControls';
+import HomeShare from '../home/HomeShare';
+import { privatePath } from '../private/handOffer';
+import { PrivateMatchRow, PrivateProposalCard } from '../private/PrivateMatches';
 import { Caption, InfoCard, Lines, Note, dollarsOf } from '../parts';
 import { FIND_ITEM_PATH } from '../paths';
 import { Face } from '../TalkView';
@@ -85,12 +88,15 @@ function BuyerPart({ deal, onChanged }: { deal: dealItems.BuyerDeal; onChanged: 
   const delivery = deal.terms.handoff === 'delivery';
   const { proposal } = deal;
   // What stands in the frame isn't repeated under it.
-  const others = deal.matches.filter((match) => !(proposal?.kind === 'match' && match.listing_id === proposal.listing_id));
-  const ask = async (match: dealItems.ItemMatch) => {
-    setAsking(match.listing_id);
+  const idOf = (one: { listing_id: string | null; ref?: privateItems.ItemRef }) => one.listing_id ?? one.ref?.id;
+  const others = deal.matches.filter((match) => !(proposal?.kind === 'match' && idOf(match) === idOf(proposal)));
+  const ask = async (match: dealItems.AnyMatch) => {
+    const keys = match.missing.map((one) => one.key);
+    const hidden = match.audience === 'private';
+    setAsking(hidden ? match.ref.id : match.listing_id);
     try {
-      const { answers } = await dealItems.askSeller(match.listing_id, match.missing.map((one) => one.key));
-      toast.success(answers.length === 1 ? answers[0].line : 'Asked. You’ll hear when the seller answers.');
+      const { answers } = await (hidden ? privateItems.askOwner(match.ref.id, keys) : dealItems.askSeller(match.listing_id, keys));
+      toast.success(answers.length === 1 ? answers[0].line : `Asked. You’ll hear when the ${hidden ? 'owner' : 'seller'} answers.`);
     } catch (error) {
       toast.error(isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED);
     } finally {
@@ -100,13 +106,15 @@ function BuyerPart({ deal, onChanged }: { deal: dealItems.BuyerDeal; onChanged: 
   };
   const review = (match: { listing_id: string; terms: dealItems.ItemTerms | null }) => {
     if (!match.terms) return;
-    const shown = deal.matches.find((one) => one.listing_id === match.listing_id);
+    const shown = deal.matches.find((one) => one.audience !== 'private' && one.listing_id === match.listing_id);
     // What this page said about it, to stand beside a change.
     setReviewing({ listingId: match.listing_id, terms: match.terms, known: { price: `They asked ${dollarsOf(match.terms.item_cents)}.`, ...(shown?.condition ? { condition: shown.condition } : {}), ...Object.fromEntries((shown?.has ?? []).map((one) => [one.key, one.line])) } });
   };
+  const row = (match: dealItems.AnyMatch) => (match.audience === 'private' ? <PrivateMatchRow key={match.ref.id} match={match} asking={asking} onAsk={(one) => { void ask(one); }} />
+    : <Match key={match.listing_id} match={match} delivery={delivery} asking={asking} onReview={review} onAsk={(one) => { void ask(one); }} />);
   return (
     <>
-      {proposal ? <ProposalCard proposal={proposal} onReview={() => review(proposal)} /> : null}
+      {!proposal ? null : proposal.audience === 'private' ? <PrivateProposalCard proposal={proposal} /> : <ProposalCard proposal={proposal} onReview={() => review(proposal)} />}
       {deal.none ? (
         <section aria-labelledby="deal-none" className="space-y-1" data-testid="deal.none">
           <h3 id="deal-none" className="px-1 text-[19px] font-bold leading-7 text-app-text">{deal.none.title}</h3>
@@ -116,22 +124,23 @@ function BuyerPart({ deal, onChanged }: { deal: dealItems.BuyerDeal; onChanged: 
       {deal.offers.length ? (
         <section aria-label="Your offers" className="space-y-2.5" data-testid="deal.offers">
           <Caption>Your offers</Caption>
-          <RowList>{deal.offers.map((offer) => <Row key={offer.id} title={offer.title} line={`${offer.line}. ${{ pending: 'Waiting for the seller.', countered: 'They asked for another price.', accepted: 'They said yes.', completed: 'Yours.' }[offer.status] ?? ''}`} href={listingPath(offer.listing_id)} />)}</RowList>
+          <RowList>{deal.offers.map((offer) => <Row key={offer.id} title={offer.title} line={`${offer.audience_line ? `${offer.audience_line} · ` : ''}${offer.line}. ${{ pending: `Waiting for the ${offer.listing_id ? 'seller' : 'owner'}.`, countered: 'They asked for another price.', accepted: 'They said yes.', completed: 'Yours.' }[offer.status] ?? ''}${offer.note ? ` ${offer.note}` : ''}`} href={offer.listing_id ? listingPath(offer.listing_id) : offer.ref ? privatePath(offer.ref.id) : undefined} />)}</RowList>
         </section>
       ) : null}
       {others.length ? (
         <section aria-label="Compare others" className="space-y-2.5" data-testid="deal.others">
           <Caption>{proposal?.kind === 'match' ? 'Compare others' : deal.matches_line ?? 'What fits'}</Caption>
-          <ul className="space-y-2.5">{others.map((match) => <Match key={match.listing_id} match={match} delivery={delivery} asking={asking} onReview={review} onAsk={(one) => { void ask(one); }} />)}</ul>
+          <ul className="space-y-2.5">{others.map(row)}</ul>
         </section>
       ) : null}
       {deal.ask.length ? (
         <section aria-label="Would fit, but it isn’t said" className="space-y-2.5" data-testid="deal.ask">
           <Caption>Would fit, but it isn’t said</Caption>
-          <ul className="space-y-2.5">{deal.ask.map((match) => <Match key={match.listing_id} match={match} delivery={delivery} asking={asking} onReview={review} onAsk={(one) => { void ask(one); }} />)}</ul>
+          <ul className="space-y-2.5">{deal.ask.map(row)}</ul>
         </section>
       ) : null}
       {deal.matches_note ? <Note testId="deal.matchesNote">{deal.matches_note}</Note> : null}
+      {deal.private_line ? <Note testId="deal.privateLine">{deal.private_line}</Note> : null}
       <ItemOffer listingId={reviewing?.listingId ?? ''} open={!!reviewing} start={reviewing?.terms ?? null} known={reviewing?.known} onClose={() => { setReviewing(null); /* It may have changed under them. */ onChanged(); }} onSent={onChanged} onGone={(words) => { toast.error(words); onChanged(); }} />
     </>
   );
@@ -179,6 +188,7 @@ export default function ItemDealView({ deal, titled, busy, readAt, updating, onG
       <Caption>{buyer ? 'What I’m looking for' : 'Your instructions'}</Caption>
       <Lines rows={deal.summary.length ? deal.summary : deal.rows} testId="deal.terms" />
       {deal.promise ? <Note testId="deal.promise">{deal.promise}{buyer ? ' Nobody sees your limit.' : ''}</Note> : null}
+      {deal.role === 'buyer' && deal.household && !over ? <HomeShare dealId={deal.id} household={deal.household} onChanged={changed} /> : null}
       <div className="flex flex-wrap gap-2.5">
         <DealControls controls={deal.controls} dealId={deal.id} revision={deal.revision} about={deal.title} role={deal.role} skipOpen first={buyer && deal.none ? 'deal_edit' : null} busy={busy} onGone={onGone} listingId={buyer ? null : deal.listing_id} />
         {over && buyer ? <Link href={FIND_ITEM_PATH} className={`flex-1 basis-40 text-center ${FILLED_BUTTON}`} data-testid="deal.again">Find it for me</Link> : null}

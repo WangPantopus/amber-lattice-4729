@@ -459,7 +459,7 @@ export async function previewDraft(task: DraftSubject, terms: Partial<PosterTerm
 export async function previewSearch(terms: Partial<HelperTerms>, rule?: Changing | null): Promise<HelperPreview> {
   return post<HelperPreview>('/api/ai/deals/preview', { role: 'helper', subject: null, terms, ...changing(rule), ...deviceZone() }, QUIET);
 }
-export interface DealRule { id: string; kind: string; role: string; revision: number; state: string; enabled: boolean; ends_at: string }
+export interface DealRule { id: string; kind: string; role: string; revision: number; state: string; enabled: boolean; ends_at: string; /** A buyer’s search: whether others at home can see it now. */ home_shared?: boolean }
 /** Turns on, or changes, exactly what the preview showed. The same card twice is one deal. */
 export async function startDeal(cardId: string): Promise<DealRule> {
   return (await post<{ rule: DealRule }>('/api/ai/rules', { card_id: cardId }, QUIET)).rule;
@@ -512,8 +512,9 @@ export interface Deal {
   /** A poster's: Compare bids. */
   link: string | null;
 }
-export async function getDeal(id: string): Promise<Deal> {
-  return get<Deal>(`/api/ai/deals/${encodeURIComponent(id)}`, undefined, QUIET);
+/** `drawsPrivate`: the page shows private matches too (08-private-matches-contract.md, section 3). */
+export async function getDeal(id: string, { drawsPrivate = false }: { drawsPrivate?: boolean } = {}): Promise<Deal> {
+  return get<Deal>(`/api/ai/deals/${encodeURIComponent(id)}`, drawsPrivate ? { private: 1 } : undefined, QUIET);
 }
 export async function endDeal(id: string): Promise<void> {
   await post(`/api/ai/deals/${encodeURIComponent(id)}/end`, {}, QUIET);

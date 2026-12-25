@@ -64,14 +64,17 @@ async function fieldsFor(user, { item, handoff: way }, { row, before = null, via
 /** After a listing changed: everyone whose offer rests on something that isn't so any more hears of it, once for each change. */
 async function tellAffected(user, before, after) {
   if (!after?.facts_version || after.facts_version === before.facts_version || !(await itemsOn(user))) return 0;
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, buyer_id, status, facts_version').eq('listing_id', after.id).in('status', ['pending', 'countered', 'accepted']).not('facts_version', 'is', null);
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, buyer_id, status, facts_version').eq('listing_id', after.id).in('status', ['pending', 'countered', 'accepted']);
   if (error) throw new Error(`Offers read failed: ${error.message}`);
-  const affected = (data || []).filter((offer) => facts.isOutdated(after, offer) && !facts.isOutdated(before, offer));
+  // An offer that only names a price, from an app that knows no facts, was made on the item as it was: it is told of the correction all the same,
+  // and stands, because that app has no way to look at it again and keep it.
+  const knew = (offer) => ({ ...offer, facts_version: offer.facts_version ?? before.facts_version ?? 1 });
+  const affected = (data || []).filter((offer) => facts.isOutdated(after, knew(offer)) && !facts.isOutdated(before, knew(offer)));
   const { createNotification } = require('../../notificationService');
   await Promise.all(affected.map((offer) => {
-    const [first] = facts.changesSince(after, offer.facts_version).filter((one) => one.review);
+    const [first] = facts.changesSince(after, knew(offer).facts_version).filter((one) => one.review);
     return createNotification({
-      userId: offer.buyer_id, type: 'listing_offer_review', icon: '🔎', title: `Look at your offer again: ${after.title}`, body: `The seller corrected something. ${first.line}. Keep your offer or take it back.`,
+      userId: offer.buyer_id, type: 'listing_offer_review', icon: '🔎', title: `Look at your offer again: ${after.title}`, body: `The seller corrected something. ${first.line}. ${offer.facts_version == null ? 'You can take your offer back.' : 'Keep your offer or take it back.'}`,
       link: `/listing/${after.id}`, metadata: { listingId: after.id, offerId: offer.id }, idempotencyKey: `offer-review:${offer.id}:${after.facts_version}`,
     });
   }));

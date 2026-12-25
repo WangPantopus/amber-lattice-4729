@@ -153,7 +153,8 @@ function openPoints(gig, offer) {
 
 /**
  * Whether a sender's later offer is worth a turn: a better price for the other person than the sender's own last one, or something the
- * other person can use that it didn't have: more work, less to bring, another time or fewer extras.
+ * other person can use that it didn't have: more work, less to bring, another time or fewer extras. Another time or other extras at a worse price is a
+ * step back, not a concession (design, page 31).
  */
 function isBetterFor(recipient, before, after) {
   if (recipient === 'poster' ? after.total_cents < before.total_cents : after.total_cents > before.total_cents) return true;
@@ -161,7 +162,7 @@ function isBetterFor(recipient, before, after) {
     const was = answerIn(before, key);
     return recipient === 'poster' ? answer === 'included' && was !== 'included' : was === 'included' && answer !== 'included';
   });
-  return gave || !sameTime(before, after) || extrasKey(before) !== extrasKey(after);
+  return gave || (after.total_cents === before.total_cents && (!sameTime(before, after) || extrasKey(before) !== extrasKey(after)));
 }
 
 // ─── In words ──────────────────────────────────────────────────────────────

@@ -68,10 +68,18 @@ function whyLine(best, others, terms, { noun, zone, now }) {
   return `${net}, the most of your ${words.numberWord(others.length + 1).toLowerCase()} offers${best.inTime && by ? `, and it’s gone by ${offers.dayIn(by, now)}` : ''}.`;
 }
 
+/** "No offer has it gone by Friday yet. The $390 one is for Monday." */
+function tooLate(best, terms, { noun, zone, now }) {
+  const starts = best.said.window?.start;
+  return `No offer has the ${noun} gone by ${offers.dayIn(words.at(terms.by, zone), now)} yet. The ${words.dollars(best.said.total_cents)} one ${starts ? `is for ${offers.dayIn(words.at(starts, zone), now)}` : 'names no day'}.`;
+}
+
 /** The one to accept, or why there is none: { best, why } or { best: null, none }. Pure. */
 function pick(measured, terms, said) {
   const live = measured.filter((one) => one.current);
   const [best, ...others] = rank(live.filter((one) => one.reaches), terms.strategy);
+  // The day it has to be gone by comes before the money: a later one is shown, and never recommended.
+  if (best && !best.inTime) return { best: null, none: tooLate(best, terms, said) };
   if (best) return { best, why: whyLine(best, others, terms, said) };
   if (live.length) return { best: null, none: `Nothing reaches your ${words.dollars(terms.min_net_cents)} minimum after fees yet.` };
   return { best: null, none: measured.length ? 'You corrected something after these offers. They have to look at it first.' : null };

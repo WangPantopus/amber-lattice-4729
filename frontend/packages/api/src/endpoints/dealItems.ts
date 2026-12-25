@@ -8,6 +8,8 @@
 
 import { get, post, put } from '../client';
 import type { ListingOffer } from './listings';
+import type { HouseholdShare, HouseholdSheet } from './homeSearches';
+import type { ItemRef, PrivateMatch, PrivateProposal } from './privateItems';
 import type { DealControl, DealProblem, MoneyRow, TalkControl, TalkMoney, TalkPerson } from './deals';
 
 const QUIET = { suppressDevErrorOverlay: true };
@@ -381,6 +383,8 @@ export interface Must { key: string; value?: string; min?: number; max?: Partial
 export interface BuyerTerms {
   level?: ItemLevel;
   saved_search_id?: string | null;
+  /** A quiet heads-up of their own that is given to this search. */
+  watch_id?: string | null;
   query?: string | null;
   category?: string | null;
   kind?: string | null;
@@ -429,7 +433,13 @@ interface ItemPreview<T> {
   problems: DealProblem[];
   levels: { id: string; title: string; line: string; offered: boolean; why: string | null }[];
 }
-export type BuyerPreview = ItemPreview<BuyerTerms>;
+export type BuyerPreview = ItemPreview<BuyerTerms> & {
+  /** Whose search it is. Left out: nothing is shown about the home (11-household-search-contract.md, section 3). */
+  household?: HouseholdSheet;
+  /** Said only where private matches are on. */
+  private_line?: string;
+  linked_line?: string;
+};
 export type SellerPreview = ItemPreview<SellerTerms> & {
   strategies: { id: string; title: string; line: string }[];
   gross_cents: number | null;
@@ -438,8 +448,8 @@ export type SellerPreview = ItemPreview<SellerTerms> & {
 interface Changing { id: string; revision: number }
 const changing = (rule?: Changing | null) => (rule ? { rule_id: rule.id, revision: rule.revision } : {});
 /** Reads the terms back. It gives no permission. */
-export async function previewFind(terms: BuyerTerms, rule?: Changing | null): Promise<BuyerPreview> {
-  return post<BuyerPreview>('/api/ai/deals/preview', { role: 'buyer', subject: null, terms, ...changing(rule), ...deviceZone() }, QUIET);
+export async function previewFind(terms: BuyerTerms, rule?: Changing | null, /** "Our home's" or "Just mine", once it was chosen. Not chosen, it stays as it is. */ sharedAtHome?: boolean): Promise<BuyerPreview> {
+  return post<BuyerPreview>('/api/ai/deals/preview', { role: 'buyer', subject: null, terms, ...(sharedAtHome === undefined ? {} : { share_home: sharedAtHome }), ...changing(rule), ...deviceZone() }, QUIET);
 }
 export async function previewSell(listingId: string, terms: SellerTerms, rule?: Changing | null): Promise<SellerPreview> {
   return post<SellerPreview>('/api/ai/deals/preview', { role: 'seller', subject: { type: 'listing', id: listingId }, terms, ...changing(rule), ...deviceZone() }, QUIET);
@@ -506,15 +516,22 @@ interface ItemDealBase {
   evidence: Evidence | null;
   link: string | null;
 }
+/** Public and private in one order (08-private-matches-contract.md, section 3). A public one has no `audience`, or "public". */
+export type AnyMatch = (ItemMatch & { ref?: ItemRef; audience?: 'public'; audience_line?: null }) | PrivateMatch;
+export type AnyProposal = (Proposal & { audience?: 'public' }) | PrivateProposal;
 export interface BuyerDeal extends ItemDealBase {
   role: 'buyer';
   terms: BuyerTerms & { zone?: string };
-  proposal: Proposal | null;
-  matches: ItemMatch[];
-  ask: ItemMatch[];
+  proposal: AnyProposal | null;
+  matches: AnyMatch[];
+  ask: AnyMatch[];
+  /** Under the list, only where private matches are drawn. */
+  private_line?: string | null;
   matches_line: string | null;
   matches_note: string | null;
-  offers: { id: string; listing_id: string; title: string; status: string; line: string; link: string }[];
+  /** Whose search it is, for its owner. */
+  household?: HouseholdShare;
+  offers: { id: string; /** null: something private. */ listing_id: string | null; ref?: ItemRef; audience_line?: string | null; note?: string | null; title: string; status: string; line: string; link: string }[];
 }
 export interface SellerDeal extends ItemDealBase {
   role: 'seller';
