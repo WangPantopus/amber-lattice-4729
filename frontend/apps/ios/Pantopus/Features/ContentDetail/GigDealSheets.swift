@@ -16,6 +16,24 @@ struct GigDealPages {
     var comparing: GigComparing?
     /// What Compare bids last said of this task's bids.
     var compared: GigCompareResponse?
+    /// A helper's first offer, before a bid, and the discussion that is open.
+    var beginning: GigTalkBeginning?
+    var talking: GigTalking?
+    /// "Send a bid without it", or a change to the bid, while the terms are being discussed: a bid by hand ends that.
+    var asksToBid = false
+
+    /// This bid is in a discussion, or a change to it begins one.
+    func discusses(_ bidId: String) -> Bool {
+        guard let bid = compared?.bids.first(where: { $0.id == bidId }) else { return false }
+        return bid.talk?.isLive == true || bid.propose?.form != nil
+    }
+}
+
+/// A discussion over the task's page.
+struct GigTalking: Hashable {
+    let talkId: String
+    /// What was just sent, where that opened it.
+    var toast: String?
 }
 
 /// Compare bids, on one of them where that was tapped.
@@ -62,19 +80,111 @@ struct GigDealSheets: ViewModifier {
                     gigId: viewModel.gigId,
                     opensBid: page.bidId,
                     onBack: { pages.comparing = nil },
-                    onOpenProfile: { id in
-                        if let onOpenProfile { onOpenProfile(id) } else { DeepLinkRouter.shared.handle(path: "/user/\(id)") }
-                    },
+                    onOpenProfile: { openProfile($0) },
                     onOpenTask: { pages.comparing = nil }
                 )
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
                 .pushedPage([viewModel.gigId, page.bidId])
             }
+            .modifier(GigTalkPages(viewModel: viewModel, pages: $pages, toast: $toast, onOpenProfile: openProfile))
             .onChange(of: pages.comparing) { before, after in
                 // Someone may have been hired there, or asked for a change.
                 if before != nil, after == nil { Task { await viewModel.refreshSilently() } }
             }
+    }
+
+    private func openProfile(_ id: String) {
+        if let onOpenProfile { onOpenProfile(id) } else { DeepLinkRouter.shared.handle(path: "/user/\(id)") }
+    }
+}
+
+/// A helper's discussion of the terms, from the task's page: how it begins, its own page, and what is asked before a bid by hand
+/// ends it.
+private struct GigTalkPages: ViewModifier {
+    let viewModel: GigDetailViewModel
+    @Binding var pages: GigDealPages
+    @Binding var toast: ToastMessage?
+    let onOpenProfile: (String) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(BeginsGigTalk(
+                beginning: $pages.beginning,
+                onBegan: { talkId, words in pages.talking = GigTalking(talkId: talkId, toast: words.text) },
+                onStale: { words in
+                    toast = ToastMessage(text: words, kind: .error)
+                    Task { await viewModel.refreshSilently() }
+                }
+            ))
+            .navigationDestination(item: $pages.talking) { page in
+                GigTalkPageView(
+                    model: GigTalkModel(
+                        gigId: viewModel.gigId,
+                        talkId: page.talkId,
+                        toast: page.toast.map { ToastMessage(text: $0, kind: .success) }
+                    ),
+                    places: GigTalkPlaces(
+                        onBack: { pages.talking = nil },
+                        onOpenProfile: { onOpenProfile($0) },
+                        onOpenTask: { pages.talking = nil },
+                        onOpenBids: { bidId in
+                            pages.talking = nil
+                            pages.comparing = GigComparing(bidId: bidId)
+                        }
+                    )
+                )
+                .readableColumn()
+                .toolbar(.hidden, for: .navigationBar)
+                .pushedPage(page)
+            }
+            .alert(
+                viewModel.viewerCanEditBid ? "Change your bid by hand?" : "Send a bid without the discussion?",
+                isPresented: $pages.asksToBid
+            ) {
+                Button("See the discussion") { pages.talking = viewModel.helperTalk.map { GigTalking(talkId: $0.id) } }
+                Button(viewModel.viewerCanEditBid ? "Change my bid" : "Send a bid", role: .destructive) {
+                    pages.form = BidFormTarget(gigId: viewModel.gigId)
+                }
+                Button("Not now", role: .cancel) {}
+            } message: {
+                Text(endsDiscussion)
+            }
+            .onChange(of: pages.talking) { before, after in
+                if before != nil, after == nil { Task { await viewModel.refreshSilently() } }
+            }
+    }
+
+    private var endsDiscussion: String {
+        let name = viewModel.helperTalk?.with.first ?? "the poster"
+        let settled = viewModel.helperTalk?.state == "agreed" && !viewModel.viewerCanEditBid
+        return (settled ? "You both like the terms you settled on, and that bid is sent from the discussion. " : "")
+            + "A bid you send or change by hand ends the discussion with \(name)."
+    }
+}
+
+/// A helper's own discussion of the terms, before their bid: the way back to it.
+struct GigHelperTalk: View {
+    let talk: GigTalkItem
+    /// A bid stands beside it.
+    let hasBid: Bool
+    let onOpen: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            GigTalkCard(
+                isLive: talk.isLive,
+                lead: talk.isLive ? talk.line : nil,
+                line: talk.statusLine,
+                identifier: "gigDetail.talk",
+                action: onOpen
+            )
+            if talk.isLive, hasBid {
+                DealNote(text: "Changing your bid or taking it back ends the discussion.").accessibilityIdentifier("gigDetail.talk.note")
+            }
+        }
+        .padding(.horizontal, Spacing.s5)
+        .padding(.top, 22)
     }
 }
 
@@ -125,8 +235,19 @@ struct GigCompareEntry: View {
     /// "Two bids for Saturday. Review by Friday at 4 PM."
     private var line: String {
         guard let page else { return "See what each one includes, side by side." }
+        if let words = discussed(page) { return words }
         if page.bids.isEmpty { return page.empty?.line ?? "You\u{2019}ll get a notification when someone answers." }
         return ["\(page.title).", page.reviewLine].compactMap(\.self).joined(separator: " ")
+    }
+
+    /// "One bid for Saturday. Two for discussion, one waiting for you."
+    private func discussed(_ page: GigCompareResponse) -> String? {
+        let waiting = page.bids.compactMap(\.talk).filter(\.isLive).map(\.waitingOn) + (page.talks ?? []).map(\.waitingOn)
+        guard !waiting.isEmpty else { return nil }
+        let yours = waiting.filter { $0 == "you" }.count
+        let count = DealWords.capital(DealWords.number(waiting.count))
+        let whose = yours == 0 ? "" : yours == waiting.count ? ", waiting for you" : ", \(DealWords.number(yours)) waiting for you"
+        return [page.bids.isEmpty ? nil : "\(page.title).", "\(count) for discussion\(whose)."].compactMap(\.self).joined(separator: " ")
     }
 
     private func read() async {

@@ -299,3 +299,26 @@ Built and tried against a real local database on December 25, 2026; the fields, 
 - **Partly:**
   - 15.7: the privacy page has the words for this phase. The founder reads them before the switch goes on.
   - 23.5: counted for each role with what each is a part of. Taps aren't: the server doesn't see them, and an app that sent them would need a consent of its own.
+
+## The founder’s review of the drawings
+
+December 25, 2026, the rules in [17-founder-review.md](./17-founder-review.md). A line is ticked for a layer when it was seen there. **S** server, **W** website, **I** iPhone, iPad and Duo, **A** Android; "–" where there is nothing to do.
+
+| Line | What | S | W | I | A |
+|---|---|---|---|---|---|
+| R1.1 | A private match never becomes public by itself | | | | |
+| R1.2 | "Something is wrong" asks the seller first, always, and says so | | | | |
+| R1.3 | Three levels, one of them chosen, for all four roles | | | | |
+| R1.4a | One list of statuses, from the server, on every page | | | | |
+| R1.4b | No "Reserve" on a bid; the poster’s "Handle everything" reserves one helper | | | | |
+| R1.5 | The real card fee and what is left of it | | | | |
+| R1.6 | Everything scrolls, the main button can be reached, at 200% text and every size | – | | | |
+| R1.7 | A follower counts only their own matches | | | | |
+| R2.1 | The short sheet with "Adjust negotiation preferences" | | | | |
+| R2.2 | Photo or portrait, the final price, one true difference, the badge | | | | |
+| R2.3 | The new words, everywhere in the deal agent | | | | |
+| R2.4 | Private reasons for canceling stay private | | | | |
+| R2.5 | Search, inbox and the home’s search first; changing the audience later, behind its own switch | | | | |
+| R3.1 | Progress on the rows of Taken care of, from what was recorded | | | | |
+| R3.2 | From "Ask Pantopus" to one filled card | | | | |
+| R3.3 | A private recap of the week or the month | | | | |
