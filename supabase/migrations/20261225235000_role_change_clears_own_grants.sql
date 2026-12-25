@@ -1,12 +1,12 @@
+BEGIN;
+
 -- Backwards compatible: yes. A role given to a member is what they have.
 --
--- Adding a home writes the person a grant for every permission (claim_home_private_setup), on top of their role. Two
--- things left those grants standing: an owner changing that member's role, and handing a home over or removing an owner
--- (that one is in the server, routes/homeOwnership.js). They kept opening what the new role doesn't allow.
---
--- 1. mutate_home_member, as 20261028063000 left it, also clears the grants the person wrote for themselves when their
---    role is changed. Extras another person gave them and every deny stay.
--- 2. The same grants are cleared for the people it already happened to.
+-- Adding a home writes the person a grant for every permission (claim_home_private_setup), on top of their role. When
+-- an owner changed that member's role, those grants stayed and kept opening what the new role doesn't allow.
+-- mutate_home_member, as 20261028063000 left it, now also clears the grants the person wrote for themselves. Extras
+-- another person gave them and every deny stay. Handing a home over and removing an owner do the same in the server
+-- (routes/homeOwnership.js). People it already happened to are not touched here.
 SET LOCAL lock_timeout = '5s';
 
 CREATE OR REPLACE FUNCTION public.mutate_home_member(p_home_id uuid, p_actor_id uuid, p_target_id uuid, p_action text, p_payload jsonb DEFAULT '{}'::jsonb)
@@ -181,31 +181,4 @@ BEGIN
 END;
 $function$;
 
--- Former owners, and members whose role was changed after they added the home. Nobody who owns the home now.
-CREATE TEMP TABLE cleared_home_grants ON COMMIT DROP AS
-WITH gone AS (
-  DELETE FROM public."HomePermissionOverride" g
-   USING public."HomeOccupancy" o, public."Home" h
-   WHERE g.allowed AND g.created_by = g.user_id
-     AND o.home_id = g.home_id AND o.user_id = g.user_id AND h.id = g.home_id
-     AND h.owner_id IS DISTINCT FROM g.user_id
-     AND coalesce(o.role_base::text, o.role) IS DISTINCT FROM 'owner'
-     AND NOT EXISTS (SELECT FROM public."HomeOwner" w WHERE w.home_id = g.home_id AND w.subject_type = 'user'
-       AND w.subject_id = g.user_id AND w.owner_status = 'verified')
-     AND (EXISTS (SELECT FROM public."HomeOwner" w WHERE w.home_id = g.home_id AND w.subject_type = 'user'
-         AND w.subject_id = g.user_id AND w.owner_status = 'revoked')
-       OR EXISTS (SELECT FROM public."HomeAuditLog" l WHERE l.home_id = g.home_id AND l.action = 'member_role'
-         AND l.metadata->>'user_id' = g.user_id::text AND l.created_at >= g.created_at))
-  RETURNING g.home_id, g.user_id)
-SELECT DISTINCT home_id, user_id FROM gone;
-
--- The occupancy's own summary of what they may do, as mutate_home_member writes it.
-UPDATE public."HomeOccupancy" o SET
-  can_manage_home = (a.permissions) ? 'home.edit',
-  can_manage_access = (a.permissions) ?| ARRAY['access.manage', 'members.manage'],
-  can_manage_finance = (a.permissions) ? 'finance.manage',
-  can_manage_tasks = (a.permissions) ?| ARRAY['tasks.edit', 'tasks.manage'],
-  can_view_sensitive = (a.permissions) ? 'sensitive.view'
-FROM (SELECT c.home_id, c.user_id, public.home_effective_access(c.home_id, c.user_id)->'permissions' AS permissions
-  FROM cleared_home_grants c) a
-WHERE o.home_id = a.home_id AND o.user_id = a.user_id;
+COMMIT;
