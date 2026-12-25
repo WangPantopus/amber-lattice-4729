@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.businesses.orders
 
+import android.os.SystemClock
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,13 +26,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -55,6 +59,7 @@ import app.pantopus.android.ui.screens.orders.CommerceThumb
 import app.pantopus.android.ui.screens.orders.CommerceTone
 import app.pantopus.android.ui.screens.orders.catalogKindIcon
 import app.pantopus.android.ui.screens.orders.commercePalette
+import app.pantopus.android.ui.screens.place.today.restsAfterAChange
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 
@@ -79,7 +84,8 @@ internal fun BusinessOrdersSheets(
                 )
             }
         is OrdersSheet.Decline -> ui.order(sheet.orderId)?.let { DeclineSheet(it, ui, viewModel) }
-        is OrdersSheet.Refund -> ui.order(sheet.orderId)?.let { OrderRefundSheet(it, ui, viewModel) }
+        is OrdersSheet.Refund -> ui.order(sheet.orderId)?.let { OrderRefundSheet(it, sheet.askId, ui, viewModel) }
+        is OrdersSheet.SayNo -> ui.order(sheet.orderId)?.let { SayNoSheet(it, ui, viewModel) }
     }
 }
 
@@ -353,9 +359,14 @@ private fun refundWords(order: BusinessOrderDto): String {
 @Composable
 private fun OrderRefundSheet(
     order: BusinessOrderDto,
+    askId: String?,
     ui: BusinessOrdersUi,
     viewModel: BusinessOrdersViewModel,
 ) {
+    ui.refund?.let { step ->
+        RefundStepSheet(order, step, ui, viewModel)
+        return
+    }
     val left = order.totalCents - (order.refundedCents ?: 0)
     var part by rememberSaveable(order.id) { mutableStateOf(false) }
     var amount by rememberSaveable(order.id) { mutableStateOf("") }
@@ -366,9 +377,10 @@ private fun OrderRefundSheet(
         text = refundWords(order),
         onDismiss = { viewModel.open(null) },
         tag = "businessOrders.refundSheet",
-        error = ui.sheetError,
         busy = working,
+        error = ui.sheetError,
     ) {
+        order.returnedNote?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("businessOrders.refund.returnedNote")) }
         MoneySegmented(
             options = listOf("All of it", "A part"),
             selectedIndex = if (part) 1 else 0,
@@ -385,9 +397,11 @@ private fun OrderRefundSheet(
                 fieldTestTag = "businessOrders.refund.amount",
             )
         }
+        // "A full refund cancels this order."
+        order.refundAsk?.refundNote?.takeIf { cents == left }?.let { CommerceBanner(it, CommerceTone.Wait) }
         CommerceButton(
             title = if (cents != null) "Refund ${MoneyText.money(cents)}" else "Refund",
-            onClick = { viewModel.refund(order.id, cents.takeIf { part }) },
+            onClick = { viewModel.refund(order.id, cents.takeIf { part }, askId) },
             style = CommerceButtonStyle.Danger,
             loading = working,
             enabled = cents != null && cents > 0,
@@ -396,4 +410,110 @@ private fun OrderRefundSheet(
     }
 }
 
+/** A refund whose answer never came, or whose request is gone: one question, in place of the form. */
+@Composable
+private fun RefundStepSheet(
+    order: BusinessOrderDto,
+    step: RefundStep,
+    ui: BusinessOrdersUi,
+    viewModel: BusinessOrdersViewModel,
+) {
+    val working = order.id in ui.working
+    val unsure = step as? RefundStep.Unsure
+    val gone = step as? RefundStep.Gone
+    val amount = (unsure?.sent?.amountCents ?: gone?.amountCents)?.let(MoneyText::money)
+    val cameAt = remember(step) { SystemClock.uptimeMillis() }
+    OrdersSheetFrame(
+        title = "Refund ${order.orderNumber}",
+        onDismiss = { if (!working) viewModel.open(null) },
+        tag = "businessOrders.refundStep",
+        busy = working,
+        error = "Still no answer. Try again in a moment.".takeIf { unsure?.again == true && !working },
+    ) {
+        // The question comes where the button was: a second quick tap answers nothing.
+        Column(
+            modifier = Modifier.restsAfterAChange(step) { SystemClock.uptimeMillis() - cameAt < STEP_REST_MS },
+            verticalArrangement = Arrangement.spacedBy(Spacing.s3),
+        ) {
+            Column(
+                modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    gone?.question?.title ?: "We couldn't tell if the refund${amount?.let { " of $it" }.orEmpty()} went through.",
+                    color = commercePalette.text,
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                val line =
+                    if (gone == null) {
+                        "“Check and finish” makes sure it goes back, once. Nothing else can be refunded here before that."
+                    } else {
+                        listOfNotNull(amount?.let { "This refunds $it." }, gone.question.line).joinToString(" ")
+                    }
+                if (line.isNotEmpty()) Text(line, color = commercePalette.textSecondary, fontSize = 14.sp, lineHeight = 20.sp)
+            }
+            CommerceButton(
+                title = gone?.question?.yes ?: "Check and finish",
+                // Without the request that is gone; one already sent goes again as it was.
+                onClick = { viewModel.refund(order.id, gone?.amountCents ?: unsure?.sent?.amountCents) },
+                style = CommerceButtonStyle.Danger,
+                loading = working,
+                modifier = Modifier.fillMaxWidth().testTag("businessOrders.refundStep.yes"),
+            )
+            CommerceButton(
+                title = gone?.question?.no ?: "Close",
+                onClick = { viewModel.open(null) },
+                style = CommerceButtonStyle.Outline,
+                enabled = !working,
+                modifier = Modifier.fillMaxWidth().testTag("businessOrders.refundStep.no"),
+            )
+        }
+    }
+}
+
+/** "We can't refund this": the customer reads the note, if there is one. */
+@Composable
+private fun SayNoSheet(
+    order: BusinessOrderDto,
+    ui: BusinessOrdersUi,
+    viewModel: BusinessOrdersViewModel,
+) {
+    var note by rememberSaveable(order.id) { mutableStateOf("") }
+    val working = order.id in ui.working
+    val name = order.customer?.firstName?.takeIf { it.isNotBlank() } ?: "your customer"
+    OrdersSheetFrame(
+        title = order.refundAsk?.decline?.label ?: "We can't refund this",
+        text = "Order ${order.orderNumber}",
+        onDismiss = { if (!working) viewModel.open(null) },
+        tag = "businessOrders.sayNoSheet",
+        busy = working,
+        error = ui.sheetError,
+    ) {
+        PantopusTextField(
+            label = "Why not? (optional)",
+            value = note,
+            onValueChange = { note = it.take(MAX_NOTE) },
+            minLines = 3,
+            enabled = !working,
+            fieldTestTag = "businessOrders.sayNo.note",
+        )
+        Text(
+            "${name.replaceFirstChar(Char::uppercase)} reads this.",
+            color = commercePalette.textSecondary,
+            fontSize = 13.sp,
+        )
+        CommerceButton(
+            title = "Tell $name",
+            onClick = { viewModel.sayNo(order.id, note) },
+            loading = working,
+            modifier = Modifier.fillMaxWidth().testTag("businessOrders.sayNo.send"),
+        )
+    }
+}
+
 private const val MAX_NOTE = 200
+
+/** A quick second tap was meant for the button before. */
+private const val STEP_REST_MS = 600L

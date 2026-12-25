@@ -72,7 +72,9 @@ class OrderTrackerViewModel
                 viewModelScope.launch {
                     while (true) {
                         delay(READ_AGAIN_MS)
-                        if (_ui.value.order?.isOpen != false) read()
+                        val order = _ui.value.order
+                        // Also after pickup, while they wait for the shop's answer or for the money.
+                        if (order?.isOpen != false || order.help?.state in WAITS_FOR) read()
                     }
                 }
         }
@@ -84,6 +86,12 @@ class OrderTrackerViewModel
         fun refresh() {
             _ui.update { it.copy(refreshing = true) }
             read()
+        }
+
+        /** The order as an answer to "Something was wrong" left it; a read that began before it can't put the older one back. */
+        fun take(order: BuyerOrderDto) {
+            readJob?.cancel()
+            _ui.update { it.copy(order = order, failed = null, refreshing = false) }
         }
 
         fun retry() {
@@ -144,6 +152,7 @@ class OrderTrackerViewModel
 
         private companion object {
             const val READ_AGAIN_MS = 15_000L
+            val WAITS_FOR = setOf("asked", "agreed")
         }
     }
 

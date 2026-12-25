@@ -66,6 +66,7 @@ import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
+import app.pantopus.android.ui.screens.place.today.restsAfterAChange
 import app.pantopus.android.ui.screens.reviews.BusinessReviewSheetHost
 import app.pantopus.android.ui.screens.reviews.BusinessReviewViewModel
 import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
@@ -165,7 +166,9 @@ fun MyBookingsScreen(
         return
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg)) {
+    val newTimes by viewModel.newTimes.collectAsStateWithLifecycle()
+    val online by viewModel.online.collectAsStateWithLifecycle()
+    Box(modifier = Modifier.fillMaxSize().restsAfterAChange(viewModel, viewModel::justChanged).background(PantopusColors.appBg)) {
         MyBookingsContent(
             state = state,
             tab = tab,
@@ -185,6 +188,9 @@ fun MyBookingsScreen(
             embedded = embedded,
             packages = packages,
             emptyActions = emptyActions,
+            newTimes = newTimes,
+            online = online,
+            onNewTime = viewModel::answerNewTime,
         )
         toastText?.let { ToastBar(it, modifier = Modifier.align(Alignment.BottomCenter)) }
     }
@@ -211,6 +217,10 @@ fun MyBookingsContent(
     embedded: Boolean = false,
     packages: @Composable () -> Unit = {},
     emptyActions: (@Composable () -> Unit)? = null,
+    /** Times businesses suggested, answered here before anything else is looked at. */
+    newTimes: List<NewTimeUi> = emptyList(),
+    online: Boolean = true,
+    onNewTime: (NewTimeUi, accept: Boolean) -> Unit = { _, _ -> },
 ) {
     Column(modifier = modifier.fillMaxSize().testTag(MyBookingsTags.SCREEN)) {
         packages()
@@ -228,6 +238,8 @@ fun MyBookingsContent(
                     onBookAgain = onBookAgain,
                     onPay = { row, bill -> if (bill == null) onPayNow(row.id) else onPay(bill) },
                     onReview = onReview,
+                    newTimes = newTimes.takeUnless { state.searching }.orEmpty(),
+                    newTime = { one, place -> NewTimeCard(one, online, { onNewTime(one, it) }, place) },
                 )
         }
     }
@@ -417,6 +429,8 @@ private fun Groups(
     onBookAgain: (String) -> Unit,
     onPay: (row: MyBookingRow, bill: String?) -> Unit,
     onReview: (BookingReview) -> Unit,
+    newTimes: List<NewTimeUi>,
+    newTime: @Composable (NewTimeUi, Modifier) -> Unit,
 ) {
     val inList = Modifier.padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s2)
 
@@ -439,6 +453,10 @@ private fun Groups(
         modifier = if (state.searching) page.firstTapClosesKeyboard() else page,
         contentPadding = PaddingValues(bottom = Spacing.s8),
     ) {
+        if (newTimes.isNotEmpty()) {
+            item { GroupOverline(MyBookingGroup("New time", emptyList(), attention = true), modifier = inList) }
+            items(newTimes, key = { "newTime.${it.bookingId}" }) { newTime(it, inList) }
+        }
         if (state.toPay.isNotEmpty()) group(MyBookingGroup("To pay", state.toPay, attention = true))
         // A search looks in both tabs.
         if (!state.searching) stickyHeader { SegmentedTabs(tab = state.tab, onTab = onTab) }

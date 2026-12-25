@@ -8,9 +8,11 @@ import app.pantopus.android.data.api.models.orders.CommerceSettingsResponse
 import app.pantopus.android.data.api.models.orders.CreateOrderRequest
 import app.pantopus.android.data.api.models.orders.CreateOrderResponse
 import app.pantopus.android.data.api.models.orders.DeclineOrderRequest
+import app.pantopus.android.data.api.models.orders.DeclineRefundAskRequest
 import app.pantopus.android.data.api.models.orders.ItemStockRequest
 import app.pantopus.android.data.api.models.orders.ItemStockResponse
 import app.pantopus.android.data.api.models.orders.MyOrdersResponse
+import app.pantopus.android.data.api.models.orders.OrderHelpRequest
 import app.pantopus.android.data.api.models.orders.OrderPreviewDto
 import app.pantopus.android.data.api.models.orders.OrderPreviewRequest
 import app.pantopus.android.data.api.models.orders.OrderStatusRequest
@@ -19,6 +21,7 @@ import app.pantopus.android.data.api.models.orders.RefundOrderRequest
 import app.pantopus.android.data.api.models.orders.SavedCouponsResponse
 import okhttp3.RequestBody
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.PATCH
@@ -74,6 +77,19 @@ interface StorefrontOrdersApi {
         @Path("orderId") orderId: String,
     ): BuyerOrderResponse
 
+    /** "Something was wrong": asks for the money back, or only tells the shop. The same request twice is one. */
+    @POST("api/orders/{orderId}/help")
+    suspend fun askHelp(
+        @Path("orderId") orderId: String,
+        @Body body: OrderHelpRequest,
+    ): BuyerOrderResponse
+
+    /** Takes that request back, until the shop has answered. */
+    @DELETE("api/orders/{orderId}/help")
+    suspend fun takeBackHelp(
+        @Path("orderId") orderId: String,
+    ): BuyerOrderResponse
+
     /** The coupons this person saved from a business and can still use (`backend/routes/savedCoupons.js`). */
     @GET("api/me/coupons")
     suspend fun savedCoupons(
@@ -124,6 +140,14 @@ interface StorefrontOrdersApi {
         @Path("businessId") businessId: String,
         @Path("orderId") orderId: String,
         @Body body: RefundOrderRequest,
+    ): BusinessOrderResponse
+
+    /** "We can't refund this", to a customer who asked for the money (`finance.manage`). */
+    @POST("api/businesses/{businessId}/orders/{orderId}/refund-ask/decline")
+    suspend fun declineRefundAsk(
+        @Path("businessId") businessId: String,
+        @Path("orderId") orderId: String,
+        @Body body: DeclineRefundAskRequest,
     ): BusinessOrderResponse
 
     /** `orders.manage` or `catalog.edit`: sold out, or back in stock. */

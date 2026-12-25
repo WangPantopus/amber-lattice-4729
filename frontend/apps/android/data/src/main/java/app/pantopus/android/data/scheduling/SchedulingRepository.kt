@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.scheduling.BlockResponse
 import app.pantopus.android.data.api.models.scheduling.BookResourceRequest
 import app.pantopus.android.data.api.models.scheduling.BookResourceResponse
 import app.pantopus.android.data.api.models.scheduling.BookingDetailResponse
+import app.pantopus.android.data.api.models.scheduling.BookingNewTimeAnswer
 import app.pantopus.android.data.api.models.scheduling.BookingPageResponse
 import app.pantopus.android.data.api.models.scheduling.BookingPayDto
 import app.pantopus.android.data.api.models.scheduling.BookingPaymentConfirmedDto
@@ -489,6 +490,13 @@ open class SchedulingRepository
         open suspend fun getMyPackages(): NetworkResult<MyPackagesResponse> = safeApiCall { api.getMyPackages() }
 
         open suspend fun getMyBookings(): NetworkResult<GetBookingsResponse> = safeApiCall { api.getMyBookings() }
+
+        /** Yes or no to a time a business suggested; the list, read again, says how the booking stands. */
+        open suspend fun answerNewTime(
+            id: String,
+            startAt: String,
+            accept: Boolean,
+        ): NetworkResult<Unit> = safeApiCall { api.answerNewTime(id, BookingNewTimeAnswer(startAt, accept)).close() }
 
         /** Opens one's own booking on any phone (Wave C): what its manage screen is read with. */
         open suspend fun openMyBooking(id: String): NetworkResult<String> = safeApiCall { api.openMyBooking(id).manageToken }
