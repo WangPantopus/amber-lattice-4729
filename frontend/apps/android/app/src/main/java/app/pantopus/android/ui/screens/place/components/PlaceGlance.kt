@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,16 +56,23 @@ class PlaceGlanceMemory(
     fun save(open: Set<String>) = prefs.edit().putStringSet("open.$homeId", open).apply()
 }
 
-/** The open groups for [homeId] and a toggle; remembered on the device (not for a blank id: previews, snapshots). */
-@Composable
-fun rememberGlanceOpen(homeId: String): Pair<Set<String>, (String) -> Unit> {
-    val context = LocalContext.current
-    val memory = remember(homeId) { homeId.takeIf { it.isNotBlank() }?.let { PlaceGlanceMemory(context, it) } }
-    var open by remember(homeId) { mutableStateOf(memory?.open().orEmpty()) }
-    return open to { key: String ->
-        open = if (key in open) open - key else open + key
-        memory?.save(open)
+/** The open groups: read where they are drawn, so opening one redraws the glance and not the page around it. */
+@Stable
+class PlaceGlanceOpen(private val memory: PlaceGlanceMemory?) {
+    var groups by mutableStateOf(memory?.open().orEmpty())
+        private set
+
+    fun toggle(key: String) {
+        groups = if (key in groups) groups - key else groups + key
+        memory?.save(groups)
     }
+}
+
+/** The open groups for [homeId], remembered on the device (not for a blank id: previews, snapshots). */
+@Composable
+fun rememberGlanceOpen(homeId: String): PlaceGlanceOpen {
+    val context = LocalContext.current
+    return remember(homeId) { PlaceGlanceOpen(homeId.takeIf { it.isNotBlank() }?.let { PlaceGlanceMemory(context, it) }) }
 }
 
 /** "Your home at a glance", the section title over the folded groups. */
