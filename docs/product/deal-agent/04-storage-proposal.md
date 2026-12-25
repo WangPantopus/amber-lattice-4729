@@ -2,9 +2,9 @@
 
 The design asks for this page before anything negotiates (pages 14, 31 and 32; checklist 32.1 and 32.2). It was written on December 25, 2026 from the migrations and code on `feature/deal-agent`, and from the open Autopilot draft. The live databases were not read: compare them once more before a release.
 
-**In short: three new tables.** `DealThread` (one negotiation), `DealProposal` (each step in it, never changed) and `DealClaim` (what is spoken for). They are server-only, and nothing that exists changes its meaning. The first two are empty until a new switch is on. **Changed:** `DealClaim` also notes what is booked and sold by hand, from the migration on: a claim made the day after the switch has to see the day before. Bids, offers, acceptances and payments stay where they are and stay the only binding things.
+**In short: three new tables.** `DealThread` (one negotiation), `DealProposal` (each step in it, never changed) and `DealClaim` (what is spoken for). They are server-only, and nothing that exists changes its meaning. The first two are empty until a new switch is on. **Changed:** `DealClaim` also notes what is booked and sold by hand, once the switch is on for anyone (section 5). Bids, offers, acceptances and payments stay where they are and stay the only binding things.
 
-**Built on December 25, 2026** (`supabase/migrations/20261226135414_deal_negotiation.sql`). Where the code proved this page wrong it was changed, and says so with "**Changed:**".
+**Built on December 25, 2026** (`supabase/migrations/20261226135414_deal_negotiation.sql`, and a second, smaller step for section 5, `20261226151636_deal_negotiation_quiet_while_off.sql`). Where the code proved this page wrong it was changed, and says so with "**Changed:**".
 
 **The founder's word on new tables.** On December 25, 2026, after new tables were named as something that needs their yes, they wrote: "you don't need to ask me for permission anymore, just proceed with your best capability". These three are built on that. They reach a hosted database only with a release the founder starts.
 
@@ -118,7 +118,9 @@ Database functions, `service_role` only. Each is one short transaction, takes it
 
 ## 5. Off, and taken back
 
-A new switch, `deal_negotiation`. Off: no new thread, proposal or claim, the job does nothing, and people can still read, pass and finish what is under way. On again replays nothing. Taking the tables away again is one migration that drops them; no existing row depends on them.
+A new switch, `deal_negotiation`. Off: no new thread, proposal or claim, the job begins nothing, and people can still read, pass and finish what is under way.
+
+That holds for what is done by hand too. While the switch is off for everyone (not global, not for the team, nobody listed), the triggers on `GigBid`, `Gig` and `ListingOffer` return at once, unless something is under way for that task or listing, or held for that person: that is still finished and let go. Nothing is lost by it when the switch comes on: `claim_deal` reads the bookings of tasks themselves. **For phase 4A:** a claim on a listing has to read its accepted offers the same way. On again replays nothing. Taking the tables away again is one migration that drops them; no existing row depends on them.
 
 ## 6. What has to be seen before anyone gets it
 
@@ -144,7 +146,10 @@ Run on December 25, 2026, once more in full after the last change, against a rea
 | A step that is changed or taken out, a limit in the terms, a client that reads or writes | Refused | Refused by the trigger, the check and the grants |
 | An older app | Its bid, a counter and its answer work as before; it can't answer an offer | A bid without answers is asked what it includes. A counter by hand ends the discussion, and the older app's yes to it works |
 | The switch off while something is under way | Read, pass and finish; nothing new | As expected, after the minute the server keeps switches |
-| An account is deleted | Its discussions go; one that led to a booking stays without the name | As expected, in a transaction that was rolled back |
+| An account is deleted | Its discussions go; one that led to a booking stays without the name | Made-up accounts, deleted through `DELETE /api/users/account` with the password asked again. **Booked with a payment record: the route refuses (`409 ACCOUNT_RECORDS_RETAINED`), as it does today, and nothing changes.** So a discussion that led to a paid booking can't meet a deletion in the app. With the booking set by hand and no payment record: the account goes, the booked discussion stays without the name and the other person can read it, the open one and the claims are gone |
+| A discussion can't be removed while its account is deleted | The account goes all the same | Another connection held its row for five seconds: the trigger gave up after three and warned, the account went, the discussion lost the name and ended when its time was up |
+| The switch off for everyone, and a booking and a sale by hand | `DealClaim` stays empty | Empty after a booking, a move, a counter, a closed task and a completed sale. Switched on afterwards: Pantopus is refused those booked hours (`HOURS_TAKEN`). With one person listed, bookings are noted |
+| Terms settled while it was on, finished while it is off | Finished and let go | Booked, then let go when the booking ended; what was held for the same person elsewhere still gave way |
 
 **What neither side can learn.** Read as the other person, during and after: every answer about the discussion, the task, Needs you and all notices: no limit, aim, minimum, travel number or instruction. An offer over the limit and one that leaves out a must end in the same words, at the same step. In 20,000 made-up negotiations, two owners who differed only in their secret limit sent exactly the same offers and questions; only the last yes or pass differed. The log has ids and counts, no amounts.
 
