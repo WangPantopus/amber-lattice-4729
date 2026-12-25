@@ -157,8 +157,6 @@ Where the design left something open, or the app already does it another way.
 | 117 | The person who looks at a problem can let go, set a new time, ask again, give back or say that the sale stands, each with a line in a log: who, when, and why for whatever decides something, written before it is tried. There is no word for charging | Nobody confirms for the buyer (13, section 8), and whoever asks later has to see who decided what |
 | 118 | The list has names, what was said by a button and the deadlines, and not what the two wrote to each other | It is enough to begin, and their messages are theirs. Who needs more asks them |
 | 119 | A yes to an item’s offer names the offer that was read (`terms_key`). Another one now is refused, and shown | "Each approval covers that exact revision" (10). A discussion can change a waiting offer while a page stands open |
-| 120 | The founder’s review of the drawings: three exclusive levels, one list of statuses, no "Reserve" for a person, the real card fee everywhere, a private match that never turns public by itself, the short sheet, other words ([17](./17-founder-review.md)) | The founder, December 25, 2026. What the lead decided inside it is marked there |
-| 121 | A card held by hand without an agreed hour: canceling and "I didn’t take it" ask the seller from the first minute | The buyer can already be at the door. The 30 minutes without a question are for an hour that is still ahead |
 | 120 | A bid can’t be taken once its own hours have passed, nor on another day than a task that says only when it starts | A bid can stay open for longer than the job is ahead. "On time" (2) is the poster’s day |
 | 121 | Settled terms end by themselves when the task or the item changes, and both can be told | "Any material change invalidates both approvals" (10) |
 | 122 | Pantopus never begins with somebody its owner has dealt with by hand on the same thing, also when that was countered, declined or taken back | Decision 18, carried to its end |
@@ -171,6 +169,8 @@ Where the design left something open, or the app already does it another way.
 | 129 | An offer after the seller’s day is shown and never recommended | "Subject to a collection deadline" (2) |
 | 130 | "Best value" for a task counts what the poster said more work is worth, then the fewest things left unsaid | "Allow only explicit trade-offs" (11) |
 | 131 | An offer that only names a price, from an app that knows no facts, is told of a correction and stands | That app has no way to look at it again and keep it |
+| 132 | The founder’s review of the drawings: three exclusive levels, one list of statuses, no "Reserve" for a person, the real card fee everywhere, a private match that never turns public by itself, the short sheet, other words ([17](./17-founder-review.md)) | The founder, December 25, 2026. What the lead decided inside it is marked there |
+| 133 | A card held by hand without an agreed hour: canceling and "I didn’t take it" ask the seller from the first minute | The buyer can already be at the door. The 30 minutes without a question are for an hour that is still ahead |
 
 ## Kept for later phases
 
