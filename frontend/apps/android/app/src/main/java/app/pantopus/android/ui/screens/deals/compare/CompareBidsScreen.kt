@@ -43,7 +43,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.deals.CompareBidsResponse
 import app.pantopus.android.data.api.models.deals.ComparedBidDto
 import app.pantopus.android.data.api.models.deals.ComparedPersonDto
-import app.pantopus.android.data.api.models.deals.DealRefDto
 import app.pantopus.android.ui.components.CareCard
 import app.pantopus.android.ui.components.CareRow
 import app.pantopus.android.ui.components.CareRowsPlaceholder
@@ -127,7 +126,7 @@ fun CompareBidsScreen(
                 page == null -> CareRowsPlaceholder(rows = 3)
                 page.empty != null -> {
                     DealCard(page.empty?.title.orEmpty(), page.empty?.line, Modifier.testTag("compare.empty"))
-                    HandleItCard(page, routes)
+                    routes.onHandleIt?.let { InstructionsCard(page.deal.runs, it) }
                 }
                 else -> ComparedBids(page, best, routes)
             }
@@ -155,31 +154,9 @@ private fun ComparedBids(
         page.recommendation?.let { DealCard(it.title, it.line, Modifier.testTag("compare.why"), tone = DealTone.Info) }
         page.noPick?.let { DealCard(it, null, Modifier.testTag("compare.noPick"), tone = DealTone.Info) }
         page.reviewLine?.let { DealNote(it, Modifier.testTag("compare.reviewBy")) }
-        HandleItCard(page, routes)
+        routes.onHandleIt?.let { InstructionsCard(page.deal.runs, it) }
     }
 }
-
-/** Without instructions of their own, the way to them; with some, the way to change them. */
-@Composable
-private fun HandleItCard(
-    page: CompareBidsResponse,
-    routes: CompareRoutes,
-) {
-    val open = routes.onHandleIt ?: return
-    // After "over" the same sheet starts them again, as if for the first time.
-    if (page.deal.runs) {
-        DealCard(
-            "Change instructions",
-            "Your limit, what it must include and until when.",
-            Modifier.testTag("compare.instructions"),
-            onClick = open,
-        )
-    } else {
-        DealCard(DealWords.HANDLE_IT, DealWords.HANDLE_IT_LINE, Modifier.testTag("compare.handleIt"), tone = DealTone.Info, onClick = open)
-    }
-}
-
-private val DealRefDto?.runs: Boolean get() = this != null && state != "over"
 
 /** Who bids: a photo or initials, stars or "New here", whole miles, and what is known of them. */
 @Composable

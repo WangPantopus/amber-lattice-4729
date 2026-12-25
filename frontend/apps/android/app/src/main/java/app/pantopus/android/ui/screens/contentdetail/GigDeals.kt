@@ -24,12 +24,12 @@ import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealTone
-import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.bid.BidPurpose
 import app.pantopus.android.ui.screens.deals.bid.otherClock
 import app.pantopus.android.ui.screens.deals.bid.rangeWords
 import app.pantopus.android.ui.screens.deals.bid.zone
 import app.pantopus.android.ui.screens.deals.bid.zoned
+import app.pantopus.android.ui.screens.deals.compare.TaskInstructionsCard
 import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -103,15 +103,7 @@ internal fun ComparePanel(
                 kind = CareButtonKind.Filled,
             )
         }
-        routes.onHandleIt?.let { open ->
-            DealCard(
-                DealWords.HANDLE_IT,
-                DealWords.HANDLE_IT_LINE,
-                Modifier.testTag("gigDetail.handleIt"),
-                tone = DealTone.Info,
-                onClick = open,
-            )
-        }
+        routes.onHandleIt?.let { TaskInstructionsCard(gig.id, it) }
     }
 }
 
