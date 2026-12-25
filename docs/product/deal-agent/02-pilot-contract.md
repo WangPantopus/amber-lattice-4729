@@ -9,6 +9,10 @@
 Anything that changes after December 25, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
 - **December 25, phase 3 on the server. New fields only, and nothing to do for the pilot's screens:** offers for discussion and "Negotiate for me" are in [05-negotiation-contract.md](./05-negotiation-contract.md), behind a switch of their own, `deal_negotiation`. While it is off, everything here answers as before, with these beside it, all empty or `null`: `talk` and `propose` on a bid and `talks` on the page in Compare bids; `levels`, `typical` and, for a helper, `covers_options` in a preview; `level`, `talks` and `would_offer` on a deal's page; `level` on a row. `terms` has a few more fields: send them back as you got them.
+- **December 25, for the installed apps of later.** Values will be added that this version doesn't know:
+  - **`role` of a deal** will also be `buyer` and `seller` (contract 07). An app that doesn't know a role shows what every deal has (`title`, `status_line`, `line`, `sentence`, `rows`, `promise`, `history`) with the controls `deal_pause`, `deal_end` and `delete_rule`, and never previews or edits it as if it were one of its own two.
+  - **An unknown `mark`, `kind`, `tone` or `state`** is drawn plainly and never hides the page.
+  - **`bids[].status`** says what a bid is; `pending_payment` is one whose payment was begun. Read that, not the words of a button.
 - **December 25, four more points from the iPhone's screens. No field is new:**
   - **What a description ticks** (section 3) also knows "take all the bags away", "take away the old faucet" and "take the yard waste to the dump", and no longer ticks what is said not to be needed: "No need to haul them away", "no stairs".
   - **On the day itself** a time reads "Review by 4 PM today." and "Their bid is open until 4 PM today."
