@@ -205,7 +205,7 @@ async function openNudges(ctx) {
   const notificationIds = (requests || []).map((request) => request.outcome?.notification_id).filter(isUuid);
   if (!notificationIds.length) return [];
   const { data: rows, error: rowError } = await supabaseAdmin.from('Notification')
-    .select('id, title, created_at').eq('user_id', ctx.userId).in('id', notificationIds);
+    .select('id, title, created_at, idempotency_key').eq('user_id', ctx.userId).in('id', notificationIds);
   if (rowError) throw new Error(`Nudge rows read failed: ${rowError.message}`);
   const requestOf = new Map((requests || []).map((request) => [request.outcome?.notification_id, request]));
   return (rows || []).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
