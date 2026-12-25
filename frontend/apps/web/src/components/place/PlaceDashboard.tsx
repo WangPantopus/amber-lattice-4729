@@ -19,6 +19,7 @@ import type { PlaceSwitcherHome } from '@/components/archetypes/place';
 import { HIT_AREA, PlaceHomeContext, placeHomeQuery } from '@/components/archetypes/place';
 import ErrorState from '@/components/ui/ErrorState';
 import ClaimsInReview from './ClaimsInReview';
+import { PICKUP_EDITOR_HASH } from './detail/pickupSaved';
 import PlaceDashboardView from './PlaceDashboardView';
 import VerifiedNeighborsGroup from './VerifiedNeighborsGroup';
 import PlaceDashboardSkeleton from './PlaceDashboardSkeleton';
@@ -202,6 +203,7 @@ export default function PlaceDashboard({ openVerify = false }: {
         claim={claim}
         onOpenClaimStatus={() => router.push('/app/homes')}
         onOpenSection={openSection}
+        onSetPickupDay={() => router.push(`${linkHomeId ? `/app/place/today${placeHomeQuery(linkHomeId)}` : '/app/today'}${PICKUP_EDITOR_HASH}`)}
         // Pulse is a household's: a private setup's hero opens its Today, as a claimed address's does.
         onOpenPulse={claim || privateSetup ? () => openSection('today') : () => router.push(`/app/place/pulse${placeHomeQuery(linkHomeId)}`)}
         onRetry={place.refresh}

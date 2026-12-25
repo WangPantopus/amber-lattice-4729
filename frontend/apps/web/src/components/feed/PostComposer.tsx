@@ -783,8 +783,8 @@ export default function PostComposer({
       if (draft.lostFoundType === 'lost' || draft.lostFoundType === 'found') setField('lostFoundType', draft.lostFoundType);
       if (DRAFT_SAFETY_KINDS.includes(draft.safetyAlertKind)) setField('safetyKind', draft.safetyAlertKind);
       setField('expanded', true);
-      // A draft can carry a title, tags, a date: they show in the whole form.
-      setShort(false);
+      // A draft with a title, a date or anything else the short Post doesn't show opens the whole form.
+      if (draft.title || KINDS_WITH_FIELDS.has(draft.postType)) setShort(false);
     } catch {
       // ignore parse errors
     }
@@ -940,6 +940,11 @@ export default function PostComposer({
     if (canUseGlobalAudience && targetPostAs === 'business') {
       refuse('details', 'Business identities cannot create Pulse posts. Choose your personal or Home identity.');
       return;
+    }
+
+    // Words with no kind chosen are an Update, for whoever may post one: nobody is asked to sort their words first.
+    if (canUseGlobalAudience && (!targetPostType || targetPostType === 'general') && allowedPostTypes.includes('local_update')) {
+      targetPostType = 'local_update';
     }
 
     if (canUseGlobalAudience && !allowedPostTypes.includes(targetPostType)) {

@@ -333,7 +333,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const isMomentsPage = pathname === '/app/moments' || pathname.startsWith('/app/moments/');
   // Pulse, reinvented (phase 1): while its switch is on for the person, /app/feed is the one Pulse tab, a list over a
   // map that fills the window like the Moments map. The feed page reads the switch itself; this shares its answer.
-  const reinventedPulse = useReinventedOn(pathname === '/app/feed') && pathname === '/app/feed';
+  const reinventedKnown = useReinventedOn(pathname === '/app/feed');
+  const reinventedPulse = reinventedKnown && pathname === '/app/feed';
   // The business map (founder, December 9): while `business_map` is on for the person, /app/discover is a map that fills
   // the window as the new Pulse's does, with its own top line on a phone. With the switch off, today's Discover.
   const businessMapOn = useBusinessMapOn();
@@ -402,19 +403,23 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   // The new Pulse's "+" (Moment | Post): the composer opened as its Post side, with what the Studio was making (if
   // anything), and "Moment · 24h" beside its title to go (back) to the Studio. `opened` counts the openings, so each
   // one starts its own composer.
-  const [pulsePost, setPulsePost] = useState<{ draft: FeedComposerDraft | null; momentSwitch: boolean; making: Making | null; opened: number }>({
+  const [pulsePost, setPulsePost] = useState<{ draft: FeedComposerDraft | null; momentSwitch: boolean; short: boolean; making: Making | null; opened: number }>({
     draft: null,
     momentSwitch: false,
+    short: false,
     making: null,
     opened: 0,
   });
   // What the open composer holds now, for "Moment · 24h" to take to the Studio.
   const pulsePostDraft = useRef<FeedComposerDraft | null>(null);
+  // With the new Pulse on, a Post opens short wherever it is begun (Today's "Post", the menu, search), as on Pulse itself.
+  const shortPosts = useRef(false);
+  useEffect(() => { shortPosts.current = reinventedKnown; }, [reinventedKnown]);
   useEffect(() => {
     const openComposer = (event: Event) => {
       const detail = (event as CustomEvent<FeedComposerOpenDetail | undefined>).detail;
       setQuotedPost(detail?.quotedPost ?? null);
-      setPulsePost((was) => ({ draft: detail?.draft ?? null, momentSwitch: detail?.momentSwitch === true, making: detail?.making ?? null, opened: was.opened + 1 }));
+      setPulsePost((was) => ({ draft: detail?.draft ?? null, momentSwitch: detail?.momentSwitch === true, short: detail?.momentSwitch === true || shortPosts.current, making: detail?.making ?? null, opened: was.opened + 1 }));
       pulsePostDraft.current = null;
       appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: true });
     };
@@ -892,8 +897,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             >
               <div className={pulsePost.momentSwitch && !quotedPost ? 'min-w-0 flex-1' : undefined}>
                 <h3 className="text-sm font-semibold text-app">{quotedPost ? 'Repost with your words' : 'Post to Pulse'}</h3>
-                <p className={`text-xs text-app-muted${pulsePost.momentSwitch && !quotedPost ? ' hidden sm:block' : ''}`}>
-                  {pulsePost.momentSwitch && !quotedPost
+                <p className={`text-xs text-app-muted${pulsePost.short && !quotedPost ? ' hidden sm:block' : ''}`}>
+                  {pulsePost.short && !quotedPost
                     ? 'A Post stays on Pulse: up to 9 photos and videos, a title and as many words as it needs.'
                     : 'Choose where this post should go without leaving the page.'}
                 </p>
@@ -932,11 +937,11 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             <div className="p-4">
               <PostComposer
                 // A quote opens fresh for its post: Connections and a plain post, the original under the text box.
-                key={quotedPost?.id ?? (pulsePost.momentSwitch ? `new-post-${pulsePost.opened}` : 'new-post')}
+                key={quotedPost?.id ?? (pulsePost.short ? `new-post-${pulsePost.opened}` : 'new-post')}
                 quotedPost={quotedPost}
                 handoff={quotedPost ? null : pulsePost.draft}
                 draftRef={pulsePost.momentSwitch && !quotedPost ? pulsePostDraft : undefined}
-                studioBar={pulsePost.momentSwitch && !quotedPost}
+                studioBar={pulsePost.short && !quotedPost}
                 making={making}
                 // The audience choice (Neighborhood | Connections) and the post types of the Pulse composer.
                 activeSurface={quotedPost ? 'place' : undefined}
