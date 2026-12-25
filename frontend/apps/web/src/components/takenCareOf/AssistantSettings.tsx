@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { Bookmark, ChevronRight, Sparkles, Wrench } from 'lucide-react';
 import { FIND_WORK_PATH } from '@/components/deals/paths';
-import { MEMORY_PATH, TAKEN_CARE_OF_PATH, useDealAgent, useTakenCareOf } from '@/lib/takenCareOf';
+import { MEMORY_PATH, TAKEN_CARE_OF_PATH, useDealAgent, useNegotiation, useTakenCareOf } from '@/lib/takenCareOf';
 
 const ROWS = [
   { href: TAKEN_CARE_OF_PATH, icon: Sparkles, title: 'What Pantopus does for you', line: 'What’s coming up, what’s done and what’s off', testId: 'settings-taken-care-of' },
@@ -20,6 +20,7 @@ const DEAL_ROWS = [
 export default function AssistantSettings() {
   const { on } = useTakenCareOf();
   const deals = useDealAgent().on;
+  const negotiation = useNegotiation().on;
   if (!on) return null;
   return (
     <div className="bg-surface rounded-xl border border-app p-6">
@@ -36,7 +37,7 @@ export default function AssistantSettings() {
           </Link>
         ))}
       </div>
-      {deals ? <p className="mt-4 text-sm text-app-secondary">Pantopus compares bids, looks for work and drafts replies only when you ask it to. It doesn’t write to anyone, hire or pay. You do that yourself.</p> : null}
+      {deals ? <p className="mt-4 text-sm text-app-secondary">Pantopus compares bids, looks for work and drafts replies only when you ask it to. {negotiation ? 'If you choose “Negotiate for me”, it also makes offers for discussion and answers them, inside the terms you set. It never sends a bid, hires or pays.' : 'It doesn’t write to anyone, hire or pay.'} You do that yourself.</p> : null}
     </div>
   );
 }

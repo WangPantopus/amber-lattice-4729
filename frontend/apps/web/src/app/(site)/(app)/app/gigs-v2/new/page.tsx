@@ -11,11 +11,12 @@ import { money } from '@/components/gigs/priceWords';
 import LocationPicker, { type SelectedLocation } from '@/components/LocationPicker';
 import { toast } from '@/components/ui/toast-store';
 import { TEXT_BUTTON } from '@/components/takenCareOf/parts';
-import { useDealAgent, useGigScope } from '@/lib/takenCareOf';
+import { useDealAgent, useGigScope, useNegotiation } from '@/lib/takenCareOf';
 import { useMe } from '@/lib/me';
 import { draftStamp, dropDraft, handOver, readDraft, saveDraft } from '@/components/deals/drafts';
 import JobIncludes, { NO_TAPS, useJobIncludes, type JobTaps } from '@/components/deals/JobIncludes';
-import { DraftInstructions, HandleItCard, draftLines, termsFor, untilProblem, type DraftTerms } from '@/components/deals/Instructions';
+import { DraftInstructions, HandleItCard, asItIs, draftLines, termsFor, untilProblem, type DraftTerms } from '@/components/deals/Instructions';
+import { draftSubject, levelOf } from '@/components/deals/negotiate';
 import ReviewTask, { DraftOffer, StartingCard, alsoPublic, mayReplaceDraft, useStartAfterPosting, type PublicTask } from '@/components/deals/ReviewTask';
 import { compareUntil, endOf, fromField, lengthText, momentText, timeField, toField, whenText } from '@/components/deals/times';
 import type {
@@ -190,6 +191,7 @@ function QuickComposerContent() {
   // ── What the job includes, and the poster's instructions (`gig_scope`, `deal_agent`) ──
   const scope = useGigScope().on;
   const dealsOn = useDealAgent().on;
+  const negotiation = useNegotiation().on;
   const me = useMe({ enabled: scope }).data?.id ?? null;
   const [until, setUntil] = useState('');
   const [taps, setTaps] = useState<JobTaps>(NO_TAPS);
@@ -295,7 +297,10 @@ function QuickComposerContent() {
   const job = useJobIncludes({ on: scope && !!draftResponse, category: draftCategory, text: `${text}\n${draftResponse?.draft.title ?? ''}\n${draftResponse?.draft.description ?? ''}`, taps, onTaps: setTaps });
   const compareAt = compareUntil(startsAt, endsAt);
   const canHandle = dealsOn && choice.way !== 'need_now';
-  const mine = canHandle ? (terms ? draftLines(terms, job.asked, compareAt) : null) : undefined;
+  // Only where helpers name a price is there anything to negotiate.
+  const negotiable = negotiation && choice.way === 'quotes';
+  const handled = canHandle && terms ? asItIs(terms, negotiable) : null;
+  const mine = canHandle ? (handled ? draftLines(handled, job.asked, compareAt) : null) : undefined;
   const modules = { deliveryData, proServicesData, careData, logisticsData, remoteData, eventData, urgentData };
   const keepDraft = async () => {
     // One that isn't opened here, or that another tab saved since, isn't replaced without a word.
@@ -413,7 +418,7 @@ function QuickComposerContent() {
       setPostResult(result);
       setScreen('posted');
       if (scope) { setSheet(null); dropDraft(DRAFT); }
-      if (canHandle && terms) void start(result.gig.id, termsFor(terms, job.asked, compareAt));
+      if (canHandle && terms) void start(result.gig.id, termsFor(asItIs(terms, negotiable), job.asked, compareAt));
     } catch (err: any) {
       setPostError(err?.message || 'Failed to post task. Please try again.');
       setPosting(false);
@@ -586,7 +591,7 @@ function QuickComposerContent() {
             latitude={selectedLocation?.latitude} longitude={selectedLocation?.longitude} />
 
           {canHandle && (
-            <HandleItCard onPress={() => setSheet('instructions')} line={terms ? `Assist me. Compare until ${momentText(fromField(terms.until ?? '') ?? compareAt).replace(' · ', ' at ')}. You’ll pick and pay.` : undefined} />
+            <HandleItCard onPress={() => setSheet('instructions')} line={handled ? `${levelOf(handled.level).title}. Compare until ${momentText(fromField(handled.until ?? '') ?? compareAt).replace(' · ', ' at ')}. You’ll pick and pay.` : undefined} />
           )}
 
           {/* Archetype selection (after draft ready) */}
@@ -758,10 +763,10 @@ function QuickComposerContent() {
         </div>
       </div>
       {scope && publicTask ? (
-        <ReviewTask open={sheet === 'review'} onClose={() => setSheet(null)} task={publicTask} mine={mine} onPost={() => { void handlePost(); }} onSaveDraft={() => { void keepDraft(); }} posting={posting} failure={sheet === 'review' ? postError || null : null} />
+        <ReviewTask open={sheet === 'review'} onClose={() => setSheet(null)} task={publicTask} mine={mine} level={handled?.level} onPost={() => { void handlePost(); }} onSaveDraft={() => { void keepDraft(); }} posting={posting} failure={sheet === 'review' ? postError || null : null} />
       ) : null}
       {canHandle ? (
-        <DraftInstructions open={sheet === 'instructions'} onClose={() => setSheet(null)} value={terms} onUse={(next) => { setTerms(next); setSheet(null); }} onManual={() => { setTerms(null); setSheet(null); }}
+        <DraftInstructions negotiable={negotiable} task={draftSubject({ category: draftCategory, requirements: job.requirements, hours: choice.hours, from: startsAt, to: endsAt, place: selectedLocation })} open={sheet === 'instructions'} onClose={() => setSheet(null)} value={terms} onUse={(next) => { setTerms(next); setSheet(null); }} onManual={() => { setTerms(null); setSheet(null); }}
           asked={job.asked} until={compareAt} latest={startsAt ?? null} />
       ) : null}
     </div>

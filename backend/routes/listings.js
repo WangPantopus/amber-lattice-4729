@@ -46,6 +46,8 @@ const {
   widenRadiusMeters,
 } = require('../services/marketplace/locationPrivacy');
 const { getReputation } = require('../services/marketplace/reputationService');
+const dealItems = require('../services/deals/items/listing');
+const { DealError } = require('../services/deals/switches');
 const discoveryCacheService = require('../services/marketplace/discoveryCacheService');
 const {
   SAFE_CREATOR_SELECT,
@@ -130,6 +132,13 @@ const REFRESH_COOLDOWN_DAYS = 5;
 
 // ============ VALIDATION SCHEMAS ============
 
+// What a seller confirms and how it changes hands (docs/product/deal-agent/07-items-contract.md). Read only behind `deal_items`, where each
+// answer is checked against the list for its kind; without the switch they are left out, as any field this route doesn't know.
+const dealItemFields = {
+  item: Joi.object({ kind: Joi.string().max(40), facts: Joi.object().pattern(Joi.string().max(40), Joi.any()).max(20) }).allow(null),
+  handoff: Joi.object().unknown(true).allow(null),
+};
+
 const createListingSchema = Joi.object({
   title: Joi.string().min(3).max(255).required(),
   description: Joi.string().max(5000).optional(),
@@ -189,6 +198,7 @@ const createListingSchema = Joi.object({
   isPreorder: Joi.boolean().default(false),
   preorderDeadline: Joi.date().iso().allow(null),
   preorderFulfillmentDate: Joi.date().iso().allow(null),
+  ...dealItemFields,
 }).custom((value, helpers) => {
   if ((value.latitude != null) !== (value.longitude != null)) {
     return helpers.error('any.custom', { message: 'latitude and longitude must both be provided together' });
@@ -252,6 +262,7 @@ const updateListingSchema = Joi.object({
   tags: Joi.array().items(Joi.string().max(50)).max(3),
   ingredients: Joi.array().items(Joi.string().max(200)).max(50).allow(null),
   bestByDate: Joi.date().iso().allow(null),
+  ...dealItemFields,
 }).min(1);
 
 const reportListingSchema = Joi.object({
@@ -527,6 +538,8 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
     } = req.body;
 
     if (hasOutsideMedia(mediaUrls)) return res.status(400).json(OUTSIDE_MEDIA);
+    // Checked before anything is claimed or written.
+    const itemFields = await dealItems.fieldsFor(req.user, { item: req.body.item, handoff: req.body.handoff }, { row: { category, latitude, longitude } });
 
     // Compute expiration from listing type
     const resolvedType = listingType || (isWanted ? 'wanted_request' : (isFree ? 'free_item' : LAYER_TYPE_DEFAULTS[layer || 'goods']));
@@ -614,6 +627,7 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
       is_preorder: isPreorder || false,
       preorder_deadline: preorderDeadline || null,
       preorder_fulfillment_date: preorderFulfillmentDate || null,
+      ...itemFields,
     };
 
     // Geocode provenance (when coordinates are provided)
@@ -707,9 +721,10 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
       layer: resolvedLayer, listingType: resolvedType,
       hasCoordinates: !!(latitude && longitude),
     });
-    const responseListing = applyLocationPrivacy(await normalizeListingWithHydratedCreator(listing), userId);
+    const responseListing = { ...applyLocationPrivacy(await normalizeListingWithHydratedCreator(listing), userId), ...await dealItems.onPage(listing, req.user) };
     res.status(201).json({ message: 'Listing created successfully', listing: responseListing });
   } catch (err) {
+    if (err instanceof DealError) return res.status(err.status).json({ error: err.message, code: err.code, ...err.more });
     logger.error('marketplace.create.error', { error: err.message, userId: req.user?.id });
     res.status(500).json({ error: 'Failed to create listing' });
   }
@@ -1623,6 +1638,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
     res.json({
       listing: {
         ...visibleListing,
+        ...await dealItems.onPage(listing, req.user),
         userHasSaved,
         creator: visibleListing.creator ? { ...visibleListing.creator, reputation } : null,
       },
@@ -1645,7 +1661,7 @@ router.patch('/:id', verifyToken, validate(updateListingSchema), async (req, res
     const { id } = req.params;
     const userId = req.user.id;
 
-    const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing').select('user_id, media_urls').eq('id', id).single();
+    const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing').select('user_id, media_urls, title, category, condition, latitude, longitude, item_facts, handoff, facts_version, facts_changed').eq('id', id).single();
     if (fetchErr) {
       logger.error('Error fetching listing for edit', { error: fetchErr.message, listingId: id });
       return res.status(500).json({ error: 'Failed to fetch listing' });
@@ -1667,14 +1683,19 @@ router.patch('/:id', verifyToken, validate(updateListingSchema), async (req, res
       updates.geocode_source_flow = 'listing_edit';
       updates.geocode_created_at = new Date().toISOString();
     }
+    const itemFields = await dealItems.fieldsFor(req.user, { item: req.body.item, handoff: req.body.handoff }, { row: { ...existing, ...updates }, before: existing });
 
-    const { data: listing, error } = await supabaseAdmin
+    let saving = supabaseAdmin
       .from('Listing')
-      .update(updates)
-      .eq('id', id)
+      .update({ ...updates, ...itemFields })
+      .eq('id', id);
+    // The facts are one column: saved only over what was read, so that two devices can't undo each other.
+    if (Object.keys(itemFields).length) saving = saving.eq('facts_version', existing.facts_version);
+    const { data: listing, error } = await saving
       .select(`*, creator:user_id (${SAFE_CREATOR_SELECT})`)
-      .single();
+      .maybeSingle();
 
+    if (!error && !listing) return res.status(409).json({ error: 'This listing changed a moment ago. Reload it and try again.', code: 'LISTING_CHANGED' });
     if (error) {
       logger.error('Error updating listing', { error: error.message, listingId: id });
       return res.status(500).json({ error: 'Failed to update listing' });
@@ -1682,12 +1703,15 @@ router.patch('/:id', verifyToken, validate(updateListingSchema), async (req, res
 
     const fieldsUpdated = Object.keys(updates).filter(k => k !== 'updated_at');
     logger.info('marketplace.edit', { listingId: id, userId, fieldsUpdated });
+    // Whoever made an offer on what isn't so any more is told.
+    await dealItems.changed(req.user, existing, listing);
 
     res.json({
       message: 'Listing updated successfully',
-      listing: applyLocationPrivacy(await normalizeListingWithHydratedCreator(listing), userId),
+      listing: { ...applyLocationPrivacy(await normalizeListingWithHydratedCreator(listing), userId), ...await dealItems.onPage(listing, req.user) },
     });
   } catch (err) {
+    if (err instanceof DealError) return res.status(err.status).json({ error: err.message, code: err.code, ...err.more });
     logger.error('marketplace.edit.error', { error: err.message, listingId: req.params.id });
     res.status(500).json({ error: 'Failed to update listing' });
   }
@@ -2160,6 +2184,8 @@ router.get('/:listingId/questions', async (req, res) => {
         answerer:answered_by ( id, username, name )
       `)
       .eq('listing_id', listingId)
+      // A question about a fact is between the seller and whoever wants to know (services/deals/items/questions.js).
+      .is('fact_key', null)
       .order('is_pinned', { ascending: false })
       .order('upvote_count', { ascending: false })
       .order('created_at', { ascending: true });

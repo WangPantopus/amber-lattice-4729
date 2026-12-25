@@ -2,6 +2,7 @@
 
 // One deal, whole (screens 15, 16 and the right side of page 29; contract, section 10): what it does now, the jobs that fit
 // and why, its private terms, what it did, and its buttons. The same on its own page and beside the list on Taken care of.
+// What it discusses stands first; for a poster who only compares, what it would have offered, and didn't (drawing 25).
 
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -14,6 +15,8 @@ import { useBeside } from '@/components/takenCareOf/useTwoColumns';
 import { toast } from '@/components/ui/toast-store';
 import { webPathForAppLink } from '@/lib/appLinks';
 import DealControls, { useDealsChanged } from './DealControls';
+import DealTalks from './DealTalks';
+import WouldOffer from './WouldOffer';
 import { DEAL_KEY } from './keys';
 import { Caption, InfoCard, Lines, Note } from './parts';
 import { FIND_WORK_PATH } from './paths';
@@ -72,6 +75,13 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
     }
     changed();
   };
+  const gigId = deal.terms.gig_id;
+  const talking = (
+    <>
+      {deal.talks?.length ? <DealTalks talks={deal.talks} helper={helper} /> : null}
+      {deal.would_offer?.length && gigId ? <WouldOffer gigId={gigId} items={deal.would_offer} /> : null}
+    </>
+  );
   const found = (
     <>
       {fits.length ? (
@@ -121,6 +131,7 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
         <p className="mt-0.5 break-words text-[16px] leading-6 text-app-text">{deal.sentence}</p>
         {deal.state !== 'on' || !helper ? <p className="mt-0.5 text-[15px] leading-6 text-app-text-secondary" data-testid="deal.line">{deal.line}</p> : null}
       </div>
+      {talking}
       {wide ? <>{terms}{found}</> : <>{found}{terms}</>}
       {deal.history.length ? (
         <Section title="Lately"><RowList>{deal.history.map((run) => <Row key={run.at} title={run.day} line={run.line} />)}</RowList></Section>

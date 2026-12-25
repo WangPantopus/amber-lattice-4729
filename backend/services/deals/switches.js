@@ -8,14 +8,22 @@
 
 const { isFeatureEnabled, isFeatureEnabledOrThrow } = require('../featureFlagService');
 const { SWITCH: TAKEN_CARE_OF } = require('../ai/pauses');
+const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 
 const GIG_SCOPE = 'gig_scope';
 const DEAL_AGENT = 'deal_agent';
+// What an item is and how it changes hands, on the Marketplace (docs/product/deal-agent/07-items-contract.md, section 2). It never works without it.
+const DEAL_ITEMS = 'deal_items';
 
 const scopeOn = (user) => isFeatureEnabled(GIG_SCOPE, user);
 const dealsOn = async (user) => (await Promise.all([GIG_SCOPE, TAKEN_CARE_OF, DEAL_AGENT].map((name) => isFeatureEnabled(name, user)))).every(Boolean);
 /** For a job: a switch that can't be read is not "off", so nobody's deal is suspended because of it. */
 const dealsOnOrThrow = async (user) => (await Promise.all([GIG_SCOPE, TAKEN_CARE_OF, DEAL_AGENT].map((name) => isFeatureEnabledOrThrow(name, user)))).every(Boolean);
+
+const itemsOn = async (user) => isLaunchFeatureEnabled('marketplace') && isFeatureEnabled(DEAL_ITEMS, user);
+/** Goals for buying and selling: with the page where a person sees and stops what runs, and without anything of Gigs. */
+const itemDealsOn = async (user) => isLaunchFeatureEnabled('marketplace') && (await Promise.all([DEAL_ITEMS, TAKEN_CARE_OF, DEAL_AGENT].map((name) => isFeatureEnabled(name, user)))).every(Boolean);
+const itemDealsOnOrThrow = async (user) => isLaunchFeatureEnabled('marketplace') && (await Promise.all([DEAL_ITEMS, TAKEN_CARE_OF, DEAL_AGENT].map((name) => isFeatureEnabledOrThrow(name, user)))).every(Boolean);
 
 class DealError extends Error {
   constructor(status, code, message, more = {}) {
@@ -29,6 +37,7 @@ class DealError extends Error {
 const OFF = {
   scope: () => new DealError(404, 'GIG_SCOPE_OFF', 'Not found'),
   deals: () => new DealError(404, 'DEALS_OFF', 'Not found'),
+  items: () => new DealError(404, 'ITEMS_OFF', 'Not found'),
 };
 
 /** Wraps a route: only for people with the switch, never cached, and a DealError answered as it says. */
@@ -47,5 +56,6 @@ function dealRoute(isOn, off, handler) {
 }
 const scopeRoute = (handler) => dealRoute(scopeOn, OFF.scope, handler);
 const dealsRoute = (handler) => dealRoute(dealsOn, OFF.deals, handler);
+const itemsRoute = (handler) => dealRoute(itemsOn, OFF.items, handler);
 
-module.exports = { GIG_SCOPE, DEAL_AGENT, scopeOn, dealsOn, dealsOnOrThrow, DealError, OFF, scopeRoute, dealsRoute };
+module.exports = { GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, DealError, OFF, scopeRoute, dealsRoute, itemsRoute };
