@@ -160,6 +160,10 @@ private struct UnlistedStatusControl: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.Color.warning)
             }
+            if let notice = vm.notice, notice.brokerId == broker.id {
+                PlaceInlineNotice(message: notice.message, isError: notice.isError, clear: vm.clearNotice)
+                    .accessibilityIdentifier("place.unlisted.toast")
+            }
         }
         .padding(.top, 2)
         .accessibilityIdentifier("place.unlisted.broker.\(broker.id).status")

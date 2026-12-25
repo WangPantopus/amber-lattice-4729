@@ -21,7 +21,6 @@ struct PlaceSectionDisplayConfig {
     let icon: PantopusIcon
     let title: String
     var inline: Bool = false
-    var sparkline: Bool = false
 }
 
 /// One section's derived reading (value / chip / caption / status dot).
@@ -37,52 +36,27 @@ enum PlacePresentation {
 
     static func money(_ n: Double?) -> String? {
         guard let n, n.isFinite else { return nil }
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        f.maximumFractionDigits = 0
-        let s = f.string(from: NSNumber(value: Int(n.rounded()))) ?? "\(Int(n.rounded()))"
-        return "$\(s)"
+        return "$\(grouped(Int(n.rounded())))"
     }
 
     static func grouped(_ n: Int) -> String {
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        return f.string(from: NSNumber(value: n)) ?? "\(n)"
+        PlaceFormatters.whole.string(from: NSNumber(value: n)) ?? "\(n)"
     }
 
     /// Parse an ISO-8601 timestamp the backend emits.
-    private static let isoParsers: [ISO8601DateFormatter] = {
-        let withFractional = ISO8601DateFormatter()
-        withFractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        return [withFractional, plain]
-    }()
-
     static func parseISO(_ iso: String?) -> Date? {
-        guard let iso else { return nil }
-        for p in isoParsers {
-            if let d = p.date(from: iso) { return d }
-        }
-        return nil
+        iso.flatMap(SkyMoment.instant)
     }
 
     /// "9:12 AM" — the freshness clock, on the place's clock when its zone is
     /// known, so every time on Today and Place reads the same.
     static func fmtTime(_ iso: String?, timeZone: TimeZone? = nil) -> String? {
-        guard let d = parseISO(iso) else { return nil }
-        let f = DateFormatter()
-        f.dateFormat = "h:mm a"
-        if let timeZone { f.timeZone = timeZone }
-        return f.string(from: d)
+        parseISO(iso).map { PlaceFormatters.date("h:mm a", timeZone: timeZone).string(from: $0) }
     }
 
     /// "May 2026" — the property as-of stamp.
     static func fmtMonthYear(_ iso: String?) -> String? {
-        guard let d = parseISO(iso) else { return nil }
-        let f = DateFormatter()
-        f.dateFormat = "MMM yyyy"
-        return f.string(from: d)
+        parseISO(iso).map { PlaceFormatters.date("MMM yyyy").string(from: $0) }
     }
 
     /// "Mar 2023" from a bare calendar month ("2023-03"). NEVER routed
@@ -90,17 +64,9 @@ enum PlacePresentation {
     /// US-local zone is the previous day — every US timezone rendered
     /// the user's one entered fact as the WRONG month.
     static func fmtYearMonth(_ yearMonth: String?) -> String? {
-        guard let raw = yearMonth?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
-        let parse = DateFormatter()
-        parse.locale = Locale(identifier: "en_US_POSIX")
-        parse.timeZone = TimeZone(identifier: "UTC")
-        parse.dateFormat = "yyyy-MM"
-        guard let date = parse.date(from: raw) else { return nil }
-        let out = DateFormatter()
-        out.locale = Locale(identifier: "en_US_POSIX")
-        out.timeZone = TimeZone(identifier: "UTC")
-        out.dateFormat = "MMM yyyy"
-        return out.string(from: date)
+        guard let raw = yearMonth?.trimmingCharacters(in: .whitespaces), !raw.isEmpty,
+              let date = PlaceFormatters.date("yyyy-MM", timeZone: PlaceFormatters.utc, fixed: true).date(from: raw) else { return nil }
+        return PlaceFormatters.date("MMM yyyy", timeZone: PlaceFormatters.utc, fixed: true).string(from: date)
     }
 
     /// A calendar day from "2026-11-03" (or a timestamp's date part), at
@@ -108,11 +74,8 @@ enum PlacePresentation {
     /// the internet-date-time parsers reject it outright.
     static func parseCalendarDay(_ raw: String?) -> Date? {
         guard let raw = raw?.trimmingCharacters(in: .whitespaces), raw.count >= 10 else { return nil }
-        let parse = DateFormatter()
-        parse.locale = Locale(identifier: "en_US_POSIX")
-        parse.timeZone = TimeZone(identifier: "UTC")
-        parse.dateFormat = "yyyy-MM-dd'T'HH:mm"
-        return parse.date(from: String(raw.prefix(10)) + "T12:00")
+        return PlaceFormatters.date("yyyy-MM-dd'T'HH:mm", timeZone: PlaceFormatters.utc, fixed: true)
+            .date(from: String(raw.prefix(10)) + "T12:00")
     }
 
     /// The place's calendar: its own time zone when known, else the phone's.
@@ -143,11 +106,7 @@ enum PlacePresentation {
         let calendar = placeCalendar(timeZone)
         guard let key = sunDayKey(iso, calendar: calendar), let day = parseCalendarDay(key) else { return nil }
         if key == SkyNote.dayKey(now, calendar: calendar) { return "today" }
-        let out = DateFormatter()
-        out.locale = Locale(identifier: "en_US_POSIX")
-        out.timeZone = TimeZone(identifier: "UTC")
-        out.dateFormat = "MMM d"
-        return "as of \(out.string(from: day))"
+        return "as of \(PlaceFormatters.date("MMM d", timeZone: PlaceFormatters.utc, fixed: true).string(from: day))"
     }
 
     /// "6:42a" — the compact sun clock. Sunrise and sunset arrive as the
@@ -547,11 +506,8 @@ extension PlacePresentation {
 // MARK: - Today's Pulse derivation (the hero)
 
 struct PlaceDerivedPulse {
-    let variant: PlaceHeroCard.Variant
     let title: String
     let chip: PlaceChipModel
-    let heroIcon: PantopusIcon
-    let nudgeIcon: PantopusIcon
     let nudgeText: String?
 }
 
@@ -579,11 +535,8 @@ extension PlacePresentation {
         let active = (alerts?.status == .ready ? alerts?.alerts?.active : nil) ?? []
         if let a = active.first {
             return PlaceDerivedPulse(
-                variant: .alert,
                 title: a.headline.isEmpty ? a.event : a.headline,
                 chip: PlaceChipModel(tone: .warning, text: a.event.isEmpty ? "Active alert" : a.event, icon: .triangleAlert),
-                heroIcon: .triangleAlert,
-                nudgeIcon: .clock,
                 nudgeText: a.description.isEmpty ? nil : a.description
             )
         }
@@ -592,11 +545,8 @@ extension PlacePresentation {
         let aqiData = aqi?.status == .ready ? aqi?.airQuality : nil
         if let aqiData, badAqi.contains(aqiData.category) {
             return PlaceDerivedPulse(
-                variant: .alert,
                 title: "Air quality is \(aqiData.categoryLabel.lowercased()) right now (\(aqiData.index)).",
                 chip: PlaceChipModel(tone: .warning, text: "Air quality", icon: .wind),
-                heroIcon: .wind,
-                nudgeIcon: .clock,
                 nudgeText: aqiData.healthMessage.isEmpty ? nil : aqiData.healthMessage
             )
         }
@@ -621,22 +571,16 @@ extension PlacePresentation {
         // Alerts that weren't checked are never an all-clear: say what's unknown, in a neutral chip.
         guard alertsKnownClear else {
             return PlaceDerivedPulse(
-                variant: .allClear,
                 title: airSentence.map { "\($0) Weather alerts aren't available right now." }
                     ?? "Air quality and weather alerts aren't available right now.",
                 chip: PlaceChipModel(tone: .neutral, text: "Alerts unavailable"),
-                heroIcon: .cloudOff,
-                nudgeIcon: .lightbulb,
                 nudgeText: nudge
             )
         }
 
         return PlaceDerivedPulse(
-            variant: .allClear,
             title: (["No active weather alerts right now."] + [airSentence].compactMap { $0 }).joined(separator: " "),
             chip: PlaceChipModel(tone: .neutral, text: "No active alerts", icon: .check),
-            heroIcon: .shieldCheck,
-            nudgeIcon: .lightbulb,
             nudgeText: nudge
         )
     }

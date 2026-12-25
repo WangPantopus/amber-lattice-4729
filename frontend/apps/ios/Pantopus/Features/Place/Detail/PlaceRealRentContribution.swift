@@ -178,15 +178,7 @@ private struct RealRentLoadErrorCard: View {
                 Text(message)
                     .font(.system(size: 13.5))
                     .foregroundStyle(Theme.Color.appTextMuted)
-                Button {
-                    Task { await vm.load() }
-                } label: {
-                    Text("Try again")
-                        .font(.system(size: 13, weight: .semibold))
-                        .pointerHighlightsWords()
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Theme.Color.primaryInk)
+                PlaceRetryLink { Task { await vm.load() } }
             }
         }
     }
