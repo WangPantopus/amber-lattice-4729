@@ -4,9 +4,9 @@ import app.pantopus.android.data.api.models.tables.AskTableAgainRequest
 import app.pantopus.android.data.api.models.tables.AskTableRequest
 import app.pantopus.android.data.api.models.tables.CafeAnswerRequest
 import app.pantopus.android.data.api.models.tables.CafeTableDto
-import app.pantopus.android.data.api.models.tables.KeepTableRequest
 import app.pantopus.android.data.api.models.tables.TableActionDto
 import app.pantopus.android.data.api.models.tables.TableAsk
+import app.pantopus.android.data.api.models.tables.TableChangeRequest
 import app.pantopus.android.data.api.models.tables.TableConfirmDto
 import app.pantopus.android.data.api.models.tables.TablePlaceDto
 import app.pantopus.android.data.api.models.tables.TablePreviewDto
@@ -105,19 +105,27 @@ class TableRequestsRepository
 
         suspend fun one(id: String): NetworkResult<TableRequestDto?> = safeApiCall { api.one(id).request }
 
-        /** "Take it", "Let it go" or "Take it back": sent once pressed, also when the page is left. */
+        /**
+         * "Take it", "Let it go" or "Take it back": sent once pressed, also when the page is left. [change] is the button's
+         * own, with "Take it for 10:00 AM": which change of the plan they take it in spite of.
+         */
         suspend fun move(
             id: String,
             kind: String,
-        ): TableMoved<TableRequestDto> = send(id, kind).also { moved -> moved.request?.let(_changed::tryEmit) }
+            change: String? = null,
+        ): TableMoved<TableRequestDto> = send(id, kind, change).also { moved -> moved.request?.let(_changed::tryEmit) }
 
         private suspend fun send(
             id: String,
             kind: String,
+            change: String?,
         ): TableMoved<TableRequestDto> =
             withContext(NonCancellable) {
                 val move = MOVES[kind] ?: return@withContext TableMoved(null, NOT_SENT)
-                when (val result = safeApiCall { api.move(id, move).request }) {
+                val anyway = change?.takeIf { kind == TAKE }
+                val result =
+                    safeApiCall { (if (anyway != null) api.takeAnyway(id, TableChangeRequest(anyway)) else api.move(id, move)).request }
+                when (result) {
                     is NetworkResult.Success -> TableMoved(result.data)
                     is NetworkResult.Failure -> {
                         val error = result.error
@@ -164,7 +172,7 @@ class TableRequestsRepository
         ): TableMoved<TableRequestDto> =
             withContext(NonCancellable) {
                 val moved =
-                    when (val result = safeApiCall { api.keep(id, KeepTableRequest(change)).request }) {
+                    when (val result = safeApiCall { api.keep(id, TableChangeRequest(change)).request }) {
                         is NetworkResult.Success -> TableMoved(result.data)
                         is NetworkResult.Failure -> {
                             val error = result.error
@@ -264,12 +272,13 @@ class TableRequestsRepository
             const val NOT_SENT = "That didn't send. Try again."
             const val MAYBE_SENT = "We don't know yet if that went through. You can try again: it counts once."
             const val KEEP = "table_keep"
+            private const val TAKE = "table_take"
             private const val WANTED_MS = 30 * 60_000L
             private const val OFF_MS = 10 * 60_000L
-            private val MOVES = mapOf("table_take" to "take", "table_let_go" to "let-go", "table_withdraw" to "withdraw")
+            private val MOVES = mapOf(TAKE to "take", "table_let_go" to "let-go", "table_withdraw" to "withdraw")
             private val LEADS_TO =
                 mapOf(
-                    "table_take" to "taken",
+                    TAKE to "taken",
                     "table_let_go" to "let_go",
                     "table_withdraw" to "withdrawn",
                     "hold" to "held",

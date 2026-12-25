@@ -24,13 +24,13 @@ data class TableActionDto(
     /** With `table_elsewhere`: what to ask another café for. */
     val at: String? = null,
     val people: Int? = null,
-    /** With `table_keep`, and with "Keep it" in the question after a plan moved: which change of the plan is meant. */
+    /** With "Keep it" and "Take it for 10:00 AM", for a table whose plan moved: which change of the plan is meant. */
     val change: String? = null,
 )
 
-/** The table stays although its plan changed; [change] exactly as the button has it. */
+/** The table stays, or is taken, although its plan changed; [change] exactly as the button has it. */
 @JsonClass(generateAdapter = true)
-data class KeepTableRequest(
+data class TableChangeRequest(
     val change: String,
 )
 

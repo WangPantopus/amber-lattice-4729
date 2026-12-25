@@ -5,7 +5,7 @@ import app.pantopus.android.data.api.models.tables.AskTableRequest
 import app.pantopus.android.data.api.models.tables.CafeAnswerRequest
 import app.pantopus.android.data.api.models.tables.CafeTableResponse
 import app.pantopus.android.data.api.models.tables.CafeTablesResponse
-import app.pantopus.android.data.api.models.tables.KeepTableRequest
+import app.pantopus.android.data.api.models.tables.TableChangeRequest
 import app.pantopus.android.data.api.models.tables.TablePlacesResponse
 import app.pantopus.android.data.api.models.tables.TablePreviewDto
 import app.pantopus.android.data.api.models.tables.TableRequestResponse
@@ -50,6 +50,13 @@ interface TableRequestsApi {
         @Path("move") move: String,
     ): TableRequestResponse
 
+    /** "Take it for 10:00 AM": taken although the plan has changed, so nobody asks about that change again. */
+    @POST("api/table-requests/{id}/take")
+    suspend fun takeAnyway(
+        @Path("id") id: String,
+        @Body body: TableChangeRequest,
+    ): TableRequestResponse
+
     /** The same café for the plan's new time, and the old table goes back: both or neither. */
     @POST("api/table-requests/{id}/ask-again")
     suspend fun askAgain(
@@ -61,7 +68,7 @@ interface TableRequestsApi {
     @POST("api/table-requests/{id}/keep")
     suspend fun keep(
         @Path("id") id: String,
-        @Body body: KeepTableRequest,
+        @Body body: TableChangeRequest,
     ): TableRequestResponse
 
     @GET("api/businesses/{businessId}/table-requests")

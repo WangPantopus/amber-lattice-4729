@@ -80,7 +80,7 @@ data class AINeedsActionDto(
     /** With `table_elsewhere`: what to ask another café for. */
     val at: String? = null,
     val people: Int? = null,
-    /** With `table_keep`: which change of the plan is meant. */
+    /** With `table_keep`, and with "Take it for 10:00 AM": which change of the plan is meant. */
     val change: String? = null,
 )
 

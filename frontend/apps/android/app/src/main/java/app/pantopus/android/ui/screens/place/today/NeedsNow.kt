@@ -434,7 +434,7 @@ class NeedsNow
             val id = action.requestId ?: return
             var problem: String? = null
             answer(item, action, words = { problem ?: NEEDS_NOT_SAVED }, readsAgain = true) {
-                val moved = tables.move(id, action.kind)
+                val moved = tables.move(id, action.kind, action.change)
                 // When the café was faster its question comes up by itself, over whatever is on show.
                 problem = moved.problem
                 // Another time was taken and the plan still says the old one: the table's own page offers to change it.

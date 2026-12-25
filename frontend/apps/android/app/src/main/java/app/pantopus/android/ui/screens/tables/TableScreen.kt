@@ -132,12 +132,15 @@ class TableViewModel
             read()
         }
 
-        fun press(kind: String) {
+        fun press(
+            kind: String,
+            change: String? = null,
+        ) {
             if (_ui.value.busy != null || !online.value) return
             reading?.cancel()
             _ui.update { it.copy(busy = kind, problem = null, reading = false) }
             viewModelScope.launch {
-                val moved = tables.move(id, kind)
+                val moved = tables.move(id, kind, change)
                 moved.request?.let(::show)
                 _ui.update { it.copy(busy = null, problem = moved.problem.takeUnless { moved.asks }) }
             }
@@ -222,7 +225,7 @@ private fun TableRoutes.follow(
             }
         ASK_AGAIN -> viewModel.askAgain(action)
         TableRequestsRepository.KEEP -> viewModel.keep(action)
-        else -> viewModel.press(action.kind)
+        else -> viewModel.press(action.kind, action.change)
     }
 }
 

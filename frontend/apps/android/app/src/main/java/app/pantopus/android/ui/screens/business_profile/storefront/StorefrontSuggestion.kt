@@ -84,6 +84,18 @@ private fun notAvailable(item: StorefrontItem?): String = "${item?.name ?: "That
 /** The place it was found at, while the shop still offers it for pickup. */
 internal fun StorefrontContent.placeOf(suggested: SuggestedOrder?): String? = places.places.firstOrNull { it.id == suggested?.placeId }?.id
 
+/**
+ * The place [thing] goes into the bag with: the one the suggestion was about, for what it named, and for anything when it
+ * named nothing ("Order from them"). Null: the shop's own first place.
+ */
+internal fun StorefrontContent.placeFor(
+    thing: StorefrontItem,
+    opening: StorefrontOpening,
+): String? {
+    val wanted = opening.wantedIds()
+    return placeOf(opening.suggested).takeIf { wanted.isEmpty() || wanted.any { it.equals(thing.id, ignoreCase = true) } }
+}
+
 /** What they had in the bag stays unless they say so. */
 @Composable
 internal fun ReplaceBagDialog(
