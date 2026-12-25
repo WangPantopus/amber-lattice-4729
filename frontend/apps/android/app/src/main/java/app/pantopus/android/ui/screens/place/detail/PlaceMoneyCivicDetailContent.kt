@@ -1,7 +1,5 @@
 package app.pantopus.android.ui.screens.place.detail
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -23,12 +22,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -177,6 +177,7 @@ private fun OwnerTools(
         )
     }
     PlaceSourceNote("Freddie Mac Primary Mortgage Market Survey", "weekly")
+    Spacer(modifier = Modifier.height(Spacing.s3))
     PlaceComingSoonRow(PantopusIcon.Landmark, "Deed & lien alerts", "Know within days if anyone records against your home")
 
     PlaceDetailSectionLabel("Property tax")
@@ -220,7 +221,7 @@ private fun RateWatchSection(viewModel: PlaceDetailViewModel) {
 
 @Composable
 private fun RateWatchForm(viewModel: PlaceDetailViewModel) {
-    var month by remember { mutableStateOf("") }
+    val drafts = viewModel.drafts
     val isSaving by viewModel.isSavingWatch.collectAsStateWithLifecycle()
     // A rejected save (typo month, out-of-range) keeps the form — with
     // the typed month — and reports here, instead of collapsing the
@@ -242,8 +243,8 @@ private fun RateWatchForm(viewModel: PlaceDetailViewModel) {
                 color = PantopusColors.appTextSecondary,
             )
             OutlinedTextField(
-                value = month,
-                onValueChange = { month = it },
+                value = drafts.loanMonth,
+                onValueChange = { drafts.loanMonth = it },
                 placeholder = { Text("2023-03") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -254,8 +255,8 @@ private fun RateWatchForm(viewModel: PlaceDetailViewModel) {
             PrimaryButton(
                 title = if (isSaving) "Saving…" else "Start watching",
                 isLoading = isSaving,
-                isEnabled = month.isNotBlank(),
-                onClick = { viewModel.setRateWatch(month) },
+                isEnabled = drafts.loanMonth.isNotBlank(),
+                onClick = { viewModel.setRateWatch(drafts.loanMonth) },
             )
             Text(
                 "We compare Freddie Mac's weekly 30-year survey average with the average for your " +
@@ -275,6 +276,8 @@ private fun RateWatchCard(
 ) {
     val monthLabel = PlacePresentation.fmtYearMonth(watch.loanRecordedMonth) ?: watch.loanRecordedMonth
     val ev = watch.evaluation
+    val isSaving by viewModel.isSavingWatch.collectAsStateWithLifecycle()
+    val saveError by viewModel.watchSaveError.collectAsStateWithLifecycle()
     PlaceDetailCard {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -308,12 +311,13 @@ private fun RateWatchCard(
                 lineHeight = 17.sp,
                 color = PantopusColors.appTextMuted,
             )
+            saveError?.let { Text(it, fontSize = 12.5.sp, color = PantopusColors.error) }
             Text(
                 "Remove watch",
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = PantopusColors.error,
-                modifier = Modifier.clickable { viewModel.removeRateWatch() },
+                color = if (isSaving) PantopusColors.appTextMuted else PantopusColors.error,
+                modifier = Modifier.clickable(enabled = !isSaving) { viewModel.removeRateWatch() },
             )
         }
     }
@@ -626,7 +630,7 @@ private fun RentBandCard(data: PlaceRentBandData) {
 
 @Composable
 fun PlaceCivicDetailContent(intel: PlaceIntelligence) {
-    var governmentsOpen by remember { mutableStateOf(false) }
+    var governmentsOpen by rememberSaveable { mutableStateOf(false) }
     intel.section(PlaceSectionId.CIVIC_DISTRICTS)?.let { env ->
         val data = env.civicDistricts
         PlaceDetailSectionLabel("Your districts")
@@ -779,26 +783,14 @@ private fun RepRow(rep: PlaceCivicRepresentative) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 rep.phone?.let {
-                    contactButton(PantopusIcon.Bell) {
-                        context.startActivity(
-                            Intent(
-                                Intent.ACTION_DIAL,
-                                Uri.parse(
-                                    "tel:${it.filter {
-                                            c ->
-                                        c.isDigit()
-                                    }}",
-                                ),
-                            ),
-                        )
-                    }
+                    contactButton(PantopusIcon.Phone, "Call ${rep.name}") { ExternalLinks.dial(context, it.filter(Char::isDigit)) }
                 }
                 rep.email?.let {
-                    contactButton(
-                        PantopusIcon.Mail,
-                    ) { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$it"))) }
+                    contactButton(PantopusIcon.Mail, "Email ${rep.name}") { ExternalLinks.email(context, it) }
                 }
-                rep.website?.takeIf(ExternalLinks::isWeb)?.let { contactButton(PantopusIcon.MapPin) { ExternalLinks.open(context, it) } }
+                rep.website?.takeIf(ExternalLinks::isWeb)?.let {
+                    contactButton(PantopusIcon.Globe, "Visit ${rep.name}'s website") { ExternalLinks.open(context, it) }
+                }
             }
         }
     }
@@ -807,13 +799,19 @@ private fun RepRow(rep: PlaceCivicRepresentative) {
 @Composable
 private fun contactButton(
     icon: PantopusIcon,
+    label: String,
     onClick: () -> Unit,
 ) {
     Box(
-        modifier = Modifier.size(30.dp).clip(CircleShape).background(PantopusColors.primary100).clickable(onClick = onClick),
+        modifier =
+            Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(PantopusColors.primary100)
+                .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        PantopusIconImage(icon, null, size = 15.dp, strokeWidth = 2f, tint = PantopusColors.primary600)
+        PantopusIconImage(icon, label, size = 15.dp, strokeWidth = 2f, tint = PantopusColors.primary600)
     }
 }
 
@@ -822,11 +820,14 @@ private fun ElectionCard(data: PlaceCivicElectionData) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PlaceDetailCard {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                // The date tile grows with the text, so a two-digit day stays on one line.
                 Column(
                     modifier =
-                        Modifier.width(
-                            54.dp,
-                        ).clip(RoundedCornerShape(12.dp)).background(PantopusColors.homeBg).padding(vertical = 8.dp),
+                        Modifier
+                            .width(with(LocalDensity.current) { 54.sp.toDp() })
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(PantopusColors.homeBg)
+                            .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(monthAbbrev(data.date), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PantopusColors.home)

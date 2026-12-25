@@ -2,7 +2,6 @@ package app.pantopus.android.ui.screens.place.detail
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,23 +11,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.place.PlaceFloodNfipData
 import app.pantopus.android.data.api.models.place.PlaceHeatColdData
 import app.pantopus.android.data.api.models.place.PlaceIntelligence
@@ -36,7 +34,6 @@ import app.pantopus.android.data.api.models.place.PlaceSectionEnvelope
 import app.pantopus.android.data.api.models.place.PlaceSectionId
 import app.pantopus.android.data.api.models.place.PlaceSectionStatus
 import app.pantopus.android.data.api.models.place.PlaceTier
-import app.pantopus.android.ui.components.RefreshOnStoreChange
 import app.pantopus.android.ui.screens.place.LocalPlaceZone
 import app.pantopus.android.ui.screens.place.PlacePresentation
 import app.pantopus.android.ui.screens.place.components.PlaceChip
@@ -47,6 +44,10 @@ import app.pantopus.android.ui.screens.place.components.PlaceLockedCard
 import app.pantopus.android.ui.screens.place.components.PlaceTileTone
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusTextStyle
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
 
 /** NWS HeatRisk runs 0-4; 3 is where it turns from caution to danger. */
 private const val PEAK_LEVEL_SEVERE = 3
@@ -105,7 +106,7 @@ fun PlaceRiskDetailContent(
 
     if (viewModel.savedPlaceId == null) {
         PlaceDetailSectionLabel("Emergency plan")
-        EmergencyChecklist()
+        EmergencyChecklist(ready = viewModel.emergencyReady.collectAsStateWithLifecycle().value, onToggle = viewModel::toggleEmergencyItem)
         PlaceSourceNote("Ready.gov · American Red Cross")
 
         PlaceDetailSectionLabel("Fridge card")
@@ -118,7 +119,6 @@ fun PlaceRiskDetailContent(
                 viewModel.loadFridgeCards()
                 onPauseOrDispose { }
             }
-            RefreshOnStoreChange(viewModel::loadFridgeCards)
             PlaceFridgeCardSection(viewModel)
         } else {
             PlaceLockedCard(
@@ -169,6 +169,7 @@ private fun HeatColdCard(data: PlaceHeatColdData) {
             Text(data.guidance, fontSize = 13.5.sp, color = PantopusColors.appTextStrong)
         }
         Spacer(modifier = Modifier.height(10.dp))
+        val today = LocalDate.now(LocalPlaceZone.current ?: ZoneId.systemDefault()).toString()
         if (data.heatCovered && data.heatDays.isNotEmpty()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -182,7 +183,7 @@ private fun HeatColdCard(data: PlaceHeatColdData) {
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            if (i == 0) "Today" else weekdayLabel(day.date),
+                            if (day.date.startsWith(today)) "Today" else weekdayLabel(day.date),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = PantopusColors.appTextSecondary,
@@ -221,10 +222,10 @@ private fun weekdayLabel(date: String): String {
     val parts = date.split("-")
     if (parts.size != ISO_DATE_PARTS) return ""
     return runCatching {
-        java.time.LocalDate
+        LocalDate
             .of(parts[0].toInt(), parts[1].toInt(), parts[2].toInt())
             .dayOfWeek
-            .getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.US)
+            .getDisplayName(java.time.format.TextStyle.SHORT, Locale.US)
     }.getOrDefault("")
 }
 
@@ -368,7 +369,9 @@ private fun HealthCard(
                                 color = PantopusColors.appTextStrong,
                                 modifier = Modifier.weight(1f),
                             )
-                            f.distanceMi?.let { Text("%.1f mi".format(it), fontSize = 12.sp, color = PantopusColors.appTextMuted) }
+                            f.distanceMi?.let {
+                                Text(String.format(Locale.US, "%.1f mi", it), fontSize = 12.sp, color = PantopusColors.appTextMuted)
+                            }
                         }
                     }
                 }
@@ -398,8 +401,10 @@ private val EMERGENCY_GROUPS =
     )
 
 @Composable
-private fun EmergencyChecklist() {
-    var checked by remember { mutableStateOf(setOf<String>()) }
+private fun EmergencyChecklist(
+    ready: Set<String>,
+    onToggle: (String) -> Unit,
+) {
     val total = EMERGENCY_GROUPS.sumOf { it.items.size }
     PlaceDetailCard {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -411,14 +416,19 @@ private fun EmergencyChecklist() {
                     color = PantopusColors.appText,
                     modifier = Modifier.weight(1f),
                 )
-                Text("${checked.size} of $total ready", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.home)
+                Text("${ready.size} of $total ready", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.home)
             }
+            Text(
+                "Saved on this device for this home · not shared with household members",
+                style = PantopusTextStyle.small,
+                color = PantopusColors.appTextMuted,
+            )
             androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(6.dp)) {
                 Box(modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(PantopusColors.appSurfaceSunken))
                 Box(
                     modifier =
                         Modifier.width(
-                            maxWidth * (if (total == 0) 0f else checked.size.toFloat() / total),
+                            maxWidth * (if (total == 0) 0f else ready.size.toFloat() / total),
                         ).height(6.dp).clip(CircleShape).background(PantopusColors.home),
                 )
             }
@@ -434,9 +444,7 @@ private fun EmergencyChecklist() {
                     group.items.forEach { item ->
                         Row(
                             modifier =
-                                Modifier.fillMaxWidth().clickable {
-                                    checked = if (item in checked) checked - item else checked + item
-                                },
+                                Modifier.fillMaxWidth().toggleable(value = item in ready, role = Role.Checkbox) { onToggle(item) },
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -447,11 +455,11 @@ private fun EmergencyChecklist() {
                                     ).clip(
                                         CircleShape,
                                     ).background(
-                                        if (item in checked) PantopusColors.home else PantopusColors.appSurface,
-                                    ).border(2.dp, if (item in checked) PantopusColors.home else PantopusColors.appBorder, CircleShape),
+                                        if (item in ready) PantopusColors.home else PantopusColors.appSurface,
+                                    ).border(2.dp, if (item in ready) PantopusColors.home else PantopusColors.appBorder, CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (item in checked) {
+                                if (item in ready) {
                                     app.pantopus.android.ui.theme.PantopusIconImage(
                                         PantopusIcon.Check,
                                         null,

@@ -1,6 +1,7 @@
 package app.pantopus.android.data.store
 
 import app.pantopus.android.data.api.models.homes.showsCopyBeforeRecheck
+import app.pantopus.android.data.api.models.saved_places.placeRootOf
 import app.pantopus.android.data.auth.TokenStorage
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -46,6 +47,12 @@ class SavedCopyReadAhead
                     launch { store.readAhead(StoreKeys.today(home.id), account) }
                     launch { store.readAhead(StoreKeys.homeAround(home.id), account) }
                     store.readAhead(StoreKeys.place(home.id), account)
+                }
+                // No Home entries: Place lands on a claim in review, else on the saved address and what's public about it.
+                if (homes.homes.isEmpty()) {
+                    launch { store.readAhead(StoreKeys.myClaims, account) }
+                    val saved = store.readAhead(StoreKeys.savedPlaces, account)?.savedPlaces.orEmpty()
+                    placeRootOf(saved)?.let { store.readAhead(StoreKeys.savedPlacePreview(it.id), account) }
                 }
             }
         }

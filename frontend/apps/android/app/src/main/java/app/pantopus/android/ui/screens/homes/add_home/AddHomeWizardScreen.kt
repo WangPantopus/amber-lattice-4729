@@ -78,6 +78,7 @@ import app.pantopus.android.ui.components.AddressSuggestionList
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.rememberAddressSuggestions
+import app.pantopus.android.ui.screens.mailbox.cards.activity
 import app.pantopus.android.ui.screens.shared.wizard.WizardChrome
 import app.pantopus.android.ui.screens.shared.wizard.WizardLeadingControl
 import app.pantopus.android.ui.screens.shared.wizard.WizardModel
@@ -219,12 +220,19 @@ fun AddHomeWizardScreen(
 @Composable
 private fun ObserveHomeCreationLifecycle(viewModel: AddHomeWizardViewModel) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val activity = LocalContext.current.activity()
     DisposableEffect(lifecycle, viewModel) {
+        // Only leaving the app or the wizard retires a checked address: not a permission question over it, the Wi-Fi
+        // scanner or the phone being turned (as on iPhone).
+        val leaveAddress = {
+            val stays = activity?.isChangingConfigurations == true || viewModel.state.value.scannerTargetItemId != null
+            if (!stays) viewModel.suspendAddressEntry()
+        }
         val observer =
             LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                     viewModel.suspendCreation()
-                    viewModel.suspendAddressEntry()
+                    if (event == Lifecycle.Event.ON_STOP) leaveAddress()
                 } else if (event == Lifecycle.Event.ON_RESUME) {
                     viewModel.resumeCreation()
                 }
@@ -233,7 +241,7 @@ private fun ObserveHomeCreationLifecycle(viewModel: AddHomeWizardViewModel) {
         onDispose {
             lifecycle.removeObserver(observer)
             viewModel.suspendCreation()
-            viewModel.suspendAddressEntry()
+            leaveAddress()
         }
     }
 }
