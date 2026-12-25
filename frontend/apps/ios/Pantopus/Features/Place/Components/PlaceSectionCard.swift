@@ -38,7 +38,6 @@ struct PlaceSectionCard: View {
     var chip: PlaceChipModel?
     /// Small colored dot before the inline value (status reading).
     var statusDot: Color?
-    var sparkline: Bool = false
     /// Renders as the value, sky tap-through (e.g. "Set up your plan").
     var actionLabel: String?
     /// Compact single-line layout (denser rhythm, Today group).
@@ -199,32 +198,27 @@ struct PlaceSectionCard: View {
             }
 
         case .loaded, .stale:
-            HStack(alignment: sparkline ? .bottom : .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 0) {
-                    if let actionLabel {
-                        PlaceTextButton(title: actionLabel) { onAction?() }
-                    } else if let value {
-                        Text(value)
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(Theme.Color.appText)
-                            .lineSpacing(2)
-                    }
-                    if let chip {
-                        PlaceChip(model: chip)
-                            .padding(.top, 8)
-                    }
-                    if let caption {
-                        Text(caption)
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(Theme.Color.appTextMuted)
-                            .padding(.top, 6)
-                    }
+            VStack(alignment: .leading, spacing: 0) {
+                if let actionLabel {
+                    PlaceTextButton(title: actionLabel) { onAction?() }
+                } else if let value {
+                    Text(value)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Theme.Color.appText)
+                        .lineSpacing(2)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if sparkline {
-                    PlaceSparkline()
+                if let chip {
+                    PlaceChip(model: chip)
+                        .padding(.top, 8)
+                }
+                if let caption {
+                    Text(caption)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Theme.Color.appTextMuted)
+                        .padding(.top, 6)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -243,7 +237,7 @@ struct PlaceSectionCard: View {
                 caption: "AirNow · EPA",
                 chip: PlaceChipModel(tone: .success, text: "Good", icon: .check)
             )
-            PlaceSectionCard(icon: .home, title: "Your home", state: .loaded, value: "Built 1979 · 1,840 sqft · ~$612k", sparkline: true)
+            PlaceSectionCard(icon: .home, title: "Your home", state: .loaded, value: "Built 1979 · 1,840 sqft · ~$612k")
             PlaceSectionCard(icon: .wind, title: "Air quality", state: .loading)
             PlaceSectionCard(icon: .droplets, title: "Water", state: .empty)
             PlaceSectionCard(icon: .landmark, title: "Civic", state: .unavailable)

@@ -57,9 +57,16 @@ final class PlaceUnlistedViewModel {
     private(set) var state: State = .loading
     private(set) var progress: UnlistedRemovalProgress = .notApplicable
     private(set) var savingBrokerId: String?
-    /// (message, isError) — a failed save must never render as a
-    /// confirmation; the resident would believe a step was recorded.
-    private(set) var toast: (message: String, isError: Bool)?
+    /// What became of the last step saved, shown in that site's own row.
+    /// A failed save must never render as a confirmation; the resident
+    /// would believe a step was recorded.
+    private(set) var notice: SaveNotice?
+
+    struct SaveNotice: Equatable {
+        let brokerId: String
+        let message: String
+        let isError: Bool
+    }
 
     /// Steps saved since the last load. They win over `progress` so a
     /// row the person just set reads back correctly even when the read
@@ -91,10 +98,11 @@ final class PlaceUnlistedViewModel {
             state = .loaded(response.unlisted)
             progress = response.unlisted.removals
             recentEdits = [:]
-        } catch let error as APIError {
-            state = .error(message: error.errorDescription ?? "Couldn't load your removal list.")
         } catch {
-            state = .error(message: "Couldn't load your removal list.")
+            // Left before the answer, or a re-read that failed: what shows stays.
+            if Task.isCancelled { return }
+            if case .loaded = state { return }
+            state = .error(message: (error as? APIError)?.errorDescription ?? "Couldn't load your removal list.")
         }
     }
 
@@ -107,6 +115,7 @@ final class PlaceUnlistedViewModel {
     func setStatus(brokerId: String, to status: UnlistedRemovalStatus) async {
         guard status != .unknown else { return }
         savingBrokerId = brokerId
+        notice = nil
         defer { savingBrokerId = nil }
         do {
             let response: UnlistedRemovalResponse = try await api.request(
@@ -117,15 +126,18 @@ final class PlaceUnlistedViewModel {
             let echoed = response.removal.status
             if echoed == .unknown {
                 recentEdits[brokerId] = .unknown
-                toast = ("Saved, but this app can't show that step yet — update to see it.", false)
+                notice = SaveNotice(
+                    brokerId: brokerId,
+                    message: "Saved, but this app can't show that step yet — update to see it.",
+                    isError: false
+                )
             } else {
                 recentEdits[brokerId] = .status(echoed)
-                toast = ("Saved. Only you can see this.", false)
+                notice = SaveNotice(brokerId: brokerId, message: "Saved. Only you can see this.", isError: false)
             }
-        } catch let error as APIError {
-            toast = (Self.saveFailureMessage(error), true)
         } catch {
-            toast = ("Couldn't save that step.", true)
+            let message = (error as? APIError).map(Self.saveFailureMessage) ?? "Couldn't save that step."
+            notice = SaveNotice(brokerId: brokerId, message: message, isError: true)
         }
     }
 
@@ -155,8 +167,8 @@ final class PlaceUnlistedViewModel {
         progress == .unavailable
     }
 
-    func clearToast() {
-        toast = nil
+    func clearNotice() {
+        notice = nil
     }
 
     static func saveFailureMessage(_ error: APIError) -> String {
@@ -207,16 +219,6 @@ struct PlaceUnlistedSection: View {
                 }
                 UnlistedFooterNote()
             }
-            if let toast = vm.toast {
-                Text(toast.message)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(toast.isError ? Theme.Color.error : Theme.Color.success)
-                    .accessibilityIdentifier("place.unlisted.toast")
-                    .task {
-                        try? await Task.sleep(for: .seconds(3))
-                        vm.clearToast()
-                    }
-            }
         }
         .accessibilityIdentifier("place.unlisted")
     }
@@ -231,16 +233,8 @@ struct PlaceUnlistedSection: View {
                     .font(.system(size: 13))
                     .lineSpacing(2)
                     .foregroundStyle(Theme.Color.appTextSecondary)
-                Button {
-                    Task { await vm.refresh() }
-                } label: {
-                    Text("Try again")
-                        .font(.system(size: 13, weight: .semibold))
-                        .pointerHighlightsWords()
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Theme.Color.primaryInk)
-                .accessibilityIdentifier("place.unlisted.retry")
+                PlaceRetryLink { Task { await vm.refresh() } }
+                    .accessibilityIdentifier("place.unlisted.retry")
             }
         }
         .accessibilityIdentifier("place.unlisted.error")
@@ -461,15 +455,6 @@ private struct UnlistedFooterNote: View {
 /// routing a bare day through a US-local zone renders the previous day.
 /// Returns nil rather than inventing a stamp we cannot parse.
 func unlistedFormatDay(_ isoDay: String?) -> String? {
-    guard let raw = isoDay?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
-    let parse = DateFormatter()
-    parse.locale = Locale(identifier: "en_US_POSIX")
-    parse.timeZone = TimeZone(identifier: "UTC")
-    parse.dateFormat = "yyyy-MM-dd"
-    guard let date = parse.date(from: String(raw.prefix(10))) else { return nil }
-    let out = DateFormatter()
-    out.locale = Locale(identifier: "en_US_POSIX")
-    out.timeZone = TimeZone(identifier: "UTC")
-    out.dateFormat = "MMM d, yyyy"
-    return out.string(from: date)
+    PlacePresentation.parseCalendarDay(isoDay)
+        .map { PlaceFormatters.date("MMM d, yyyy", timeZone: PlaceFormatters.utc, fixed: true).string(from: $0) }
 }

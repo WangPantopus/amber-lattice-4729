@@ -40,22 +40,25 @@ final class PlaceResidencyPassViewModel {
         self.api = api
     }
 
-    func load() async {
+    /// `keepsShown`: a re-read that fails leaves the passes on screen; after a change they would be the old ones.
+    func load(keepsShown: Bool = true) async {
         do {
             let response: ResidencyClaimsResponse = try await api.request(
                 ResidencyClaimsEndpoints.list(homeId: homeId)
             )
             state = .loaded(response.claims)
-        } catch let error as APIError {
-            state = .error(message: error.errorDescription ?? "Couldn't load your claims.")
         } catch {
-            state = .error(message: "Couldn't load your claims.")
+            // Left before the answer: the next showing asks again.
+            if Task.isCancelled { return }
+            if keepsShown, case .loaded = state { return }
+            state = .error(message: (error as? APIError)?.errorDescription ?? "Couldn't load your claims.")
         }
     }
 
     func issue() async {
         guard !isIssuing else { return }
         isIssuing = true
+        toast = nil
         defer { isIssuing = false }
         let draft = IssueResidencyClaimRequest(scope: scope, expiresInDays: expiresInDays)
         if pendingIssue?.draft != draft {
@@ -75,7 +78,7 @@ final class PlaceResidencyPassViewModel {
             pendingIssue = nil
             SensitivePasteboard.copy(response.claim.verifyUrl)
             toast = ("Claim issued — verification link copied.", false)
-            await load()
+            await load(keepsShown: false)
         } catch let error as APIError {
             toast = (error.errorDescription ?? "Couldn't issue the claim.", true)
         } catch {
@@ -91,12 +94,13 @@ final class PlaceResidencyPassViewModel {
     }
 
     func revoke(_ claimId: String) async {
+        toast = nil
         do {
             _ = try await api.request(
                 ResidencyClaimsEndpoints.revoke(homeId: homeId, claimId: claimId)
             ) as ResidencyClaimResponse
             toast = ("Claim revoked — its link no longer checks out as valid.", false)
-            await load()
+            await load(keepsShown: false)
         } catch let error as APIError {
             // Revocation is a promise. A failure that says nothing lets
             // the resident believe a live claim carrying their name and
@@ -141,13 +145,7 @@ struct PlaceResidencyPassSection: View {
             }
             claimsList
             if let toast = vm.toast {
-                Text(toast.message)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(toast.isError ? Theme.Color.error : Theme.Color.success)
-                    .task {
-                        try? await Task.sleep(for: .seconds(3))
-                        vm.clearToast()
-                    }
+                PlaceInlineNotice(message: toast.message, isError: toast.isError, clear: vm.clearToast)
             }
         }
     }
@@ -217,6 +215,7 @@ struct PlaceResidencyPassSection: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
+            .contentShape(Rectangle())
             .pointerRowHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
@@ -269,15 +268,7 @@ struct PlaceResidencyPassSection: View {
                     Text(message)
                         .font(.system(size: 13.5))
                         .foregroundStyle(Theme.Color.appTextMuted)
-                    Button {
-                        Task { await vm.load() }
-                    } label: {
-                        Text("Try again")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.Color.primaryInk)
-                            .pointerHighlightsWords()
-                    }
-                    .buttonStyle(.plain)
+                    PlaceRetryLink { Task { await vm.load() } }
                 }
             }
         case let .loaded(claims):
