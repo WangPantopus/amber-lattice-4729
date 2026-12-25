@@ -13,6 +13,7 @@ import app.pantopus.android.ui.screens.contentdetail.InvoiceDetailViewModel
 import app.pantopus.android.ui.screens.shared.list_of_rows.BannerConfig
 import app.pantopus.android.ui.screens.shared.list_of_rows.BannerCtaTint
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsUiState
+import app.pantopus.android.ui.screens.shared.list_of_rows.RowBodyEmphasis
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowHighlight
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowLeading
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowModel
@@ -204,7 +205,8 @@ class ReceivedInvoicesViewModel
                 id = invoice.id,
                 title = invoice.askerName,
                 subtitle = whatFor?.let { "$it · ${projection.subtitle}" } ?: projection.subtitle,
-                note = invoice.refundNote,
+                body = invoice.refundNote,
+                bodyEmphasis = RowBodyEmphasis.Primary,
                 template = RowTemplate.StatusChip,
                 leading =
                     if (invoice.isPersonRequest) {
