@@ -41,12 +41,15 @@ final class AskForTableModel {
         didSet {
             guard planId != oldValue else { return }
             problem = nil
-            if let plan { people = min(Self.most, max(Self.fewest, plan.goingCount + 1)) }
+            if let plan, !hasChosenPeople { people = min(Self.most, max(Self.fewest, plan.goingCount + 1)) }
         }
     }
 
     var placeId: String {
-        didSet { problem = nil }
+        didSet {
+            problem = nil
+            keepTime(from: oldValue)
+        }
     }
 
     var at: Date {
@@ -56,8 +59,17 @@ final class AskForTableModel {
         }
     }
 
-    var people = AskForTableModel.fewest {
+    private(set) var people = AskForTableModel.fewest {
         didSet { problem = nil }
+    }
+
+    /// The number set by hand: it stays, whichever plan is picked or comes in later.
+    var chosenPeople: Int {
+        get { people }
+        set {
+            people = newValue
+            hasChosenPeople = true
+        }
     }
 
     private(set) var step: Step?
@@ -68,6 +80,7 @@ final class AskForTableModel {
     /// The request, once it was asked: its page opens.
     private(set) var asked: TableRequestDTO?
     @ObservationIgnored private var hasChosenTime = false
+    @ObservationIgnored private var hasChosenPeople = false
     @ObservationIgnored private var movedAt = Date.distantPast
     @ObservationIgnored private let api: APIClient
 
@@ -88,9 +101,23 @@ final class AskForTableModel {
 
     /// The café's own clock: every time on this sheet is by it.
     var calendar: Calendar {
+        Self.calendar(of: place)
+    }
+
+    private static func calendar(of place: TablePlacesResponse.Place?) -> Calendar {
         var calendar = Calendar.current
         if let zone = place.flatMap({ TimeZone(identifier: $0.timeZone) }) { calendar.timeZone = zone }
         return calendar
+    }
+
+    /// Another of the café's places, by another clock: 6:00 PM stays 6:00 PM.
+    private func keepTime(from oldPlace: String) {
+        let before = Self.calendar(of: target.places.first { $0.id == oldPlace })
+        guard before.timeZone != calendar.timeZone else { return }
+        let parts = before.dateComponents([.year, .month, .day, .hour, .minute], from: at)
+        let wasChosen = hasChosenTime
+        if let same = calendar.date(from: parts) { at = same }
+        hasChosenTime = wasChosen
     }
 
     var hasOtherClock: Bool {
@@ -177,13 +204,14 @@ final class AskForTableModel {
             WantedTable.forget()
             PlansStoreReads.changed(planId: step.ask.planId)
             asked = answer.request
-        } catch let failure as StorefrontFailure where failure.refusal != nil {
+        } catch let failure as StorefrontFailure where failure.isPlainNo {
             // A clear no: back to the day and the time.
             isUnsure = false
             self.step = nil
             problem = failure.message(or: TableWords.didNotSend)
         } catch {
             isUnsure = true
+            TableAsks.keep(self)
         }
     }
 
@@ -227,9 +255,11 @@ enum TableAsks {
 
     static func model(for target: TableAskTarget) -> AskForTableModel {
         if let kept = unsure[target.id], kept.isUnsure { return kept }
-        let model = AskForTableModel(target: target)
-        unsure[target.id] = model
-        return model
+        return AskForTableModel(target: target)
+    }
+
+    static func keep(_ model: AskForTableModel) {
+        unsure[model.target.id] = model
     }
 
     static func signedOut() {

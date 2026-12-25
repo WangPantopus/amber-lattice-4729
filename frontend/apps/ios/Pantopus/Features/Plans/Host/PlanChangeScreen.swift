@@ -89,7 +89,7 @@ struct PlanChangeScreen: View {
         .tellsPlanPages(unsaved: opened != nil && opened != fields)
         .task { await load() }
         .modifier(AsksAboutTable(question: $tableQuestion) { words in
-            PlansNavigator.shared.toast = words
+            PlansNavigator.shared.said = words.map { .init(planId: planId, words: $0) }
             onBack()
         })
         .sheet(item: $placeDraft) { draft in
@@ -457,6 +457,8 @@ extension PlanChangeScreen {
         if !times.isPicking, let better = ask.start {
             end = better.addingTimeInterval(end.timeIntervalSince(start))
             start = better
+            // A weekly plan's day goes along, as when the day is picked by hand.
+            repeating?.follow(start: better)
         }
         guard ask.atPlaces, !card.isOnline, card.placeKind != .home else { return }
         // Whatever led here closes first.

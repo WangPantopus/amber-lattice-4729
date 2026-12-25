@@ -26,7 +26,8 @@ enum TableMoves {
             // Somebody was faster, the time is over, or only the answer was lost: what is so now decides.
             let now = await read(id, api: api)
             if let now { changed(now) }
-            let refusal = (error as? StorefrontFailure)?.refusal
+            let failure = error as? StorefrontFailure
+            let refusal = failure?.isPlainNo == true ? failure?.refusal : nil
             if let now, now.known == move.leadsTo, refusal == nil || refusal?.status == 409 { return Outcome(request: now, problem: nil) }
             if let refusal { return Outcome(request: now, problem: refusal.message ?? TableWords.didNotSend) }
             return Outcome(request: now, problem: now == nil ? TableWords.unsure : TableWords.didNotSend)

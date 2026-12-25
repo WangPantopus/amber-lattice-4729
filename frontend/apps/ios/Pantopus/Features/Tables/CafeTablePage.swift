@@ -11,6 +11,8 @@ import SwiftUI
 struct CafeTablePage: View {
     let model: CafeTablesModel
     let id: String
+    /// Somebody began to answer: a page that opened by itself is theirs now.
+    var onTouched: () -> Void = {}
     let onBack: () -> Void
 
     var body: some View {
@@ -19,7 +21,7 @@ struct CafeTablePage: View {
             ScrollView {
                 Group {
                     if let request = model.request(id) {
-                        CafeTableAnswers(model: model, request: request)
+                        CafeTableAnswers(model: model, request: request, onTouched: onTouched)
                     } else if model.requests != nil {
                         Text("This request has ended.")
                             .scaledFont(16)
@@ -44,6 +46,7 @@ struct CafeTablePage: View {
 private struct CafeTableAnswers: View {
     let model: CafeTablesModel
     let request: CafeTableDTO
+    let onTouched: () -> Void
     /// "Offer another time", with the time chosen.
     @State private var offered: Date?
     /// The café's own end of the hold, once it is changed.
@@ -105,6 +108,8 @@ private struct CafeTableAnswers: View {
                 if let line = line(question) { Text(line) }
             }
         )
+        .onChange(of: offered) { _, now in if now != nil { onTouched() } }
+        .onChange(of: until) { _, now in if now != nil { onTouched() } }
         .onChange(of: request.state) { _, _ in
             offered = nil
             until = nil
@@ -114,7 +119,7 @@ private struct CafeTableAnswers: View {
     // MARK: What it says
 
     private var decision: Decision {
-        let words = isOnline ? model.problem : TableWords.offline
+        let words = isOnline ? model.problem(for: request.id) : TableWords.offline
         let note = words.map { Decision.Note(words: $0, tone: .warning, icon: isOnline ? .alertCircle : .wifiOff) }
         if offered != nil {
             return Decision(
@@ -128,14 +133,14 @@ private struct CafeTableAnswers: View {
                 side: .business
             )
         }
-        var facts = [Decision.Fact(icon: .users, title: request.from)]
+        var facts = request.noteNamesThem ? [] : [Decision.Fact(icon: .users, title: request.from)]
         if let line = request.note { facts.append(Decision.Fact(icon: .info, title: line)) }
         if request.isAsked, let line = request.answerLine { facts.append(Decision.Fact(icon: .clock, title: line)) }
         return Decision(
             id: "cafeTable.\(request.state)",
             look: .cafeTable,
             title: request.title,
-            subtitle: request.line,
+            subtitle: request.whenAndWhere,
             facts: facts,
             note: note,
             acts: acts,
@@ -161,7 +166,7 @@ private struct CafeTableAnswers: View {
         style: Decision.Act.Style = .filled,
         fits: Bool = true
     ) -> Decision.Act {
-        let isBusy = kind != nil && model.busy == kind?.rawValue
+        let isBusy = kind != nil && model.busy(for: request.id) == kind?.rawValue
         return Decision.Act(
             id: id,
             title: isBusy ? "Saving\u{2026}" : title,
@@ -263,7 +268,7 @@ private struct CafeTableAnswers: View {
         if let stop = request.action(.stop) {
             DecisionButton(act: Decision.Act(
                 id: "stop",
-                title: model.busy == stop.kind ? "Saving\u{2026}" : stop.label,
+                title: model.busy(for: request.id) == stop.kind ? "Saving\u{2026}" : stop.label,
                 style: .quiet,
                 isEnabled: model.busy == nil && isOnline
             )) { asking = .stop }

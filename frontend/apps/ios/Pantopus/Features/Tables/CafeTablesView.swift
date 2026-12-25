@@ -11,8 +11,13 @@ import SwiftUI
 struct CafeTablesView: View {
     @State private var model: CafeTablesModel
     @State private var opened: String?
+    /// Opened by itself, so the side isn't empty: a narrower screen goes back to the list.
+    @State private var openedItself = false
+    /// Over the list, on a phone.
+    @State private var over: String?
     private let onBack: () -> Void
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(businessId: String, onBack: @escaping () -> Void) {
         _model = State(initialValue: CafeTablesModel(businessId: businessId))
@@ -21,7 +26,7 @@ struct CafeTablesView: View {
 
     var body: some View {
         ListBesideDetail(
-            opened: $opened,
+            opened: Binding(get: { opened }, set: { open($0) }),
             hasRows: !(model.requests ?? []).isEmpty,
             isNew: model.requests == nil,
             onItemChanged: { Task { await model.load() } },
@@ -35,9 +40,11 @@ struct CafeTablesView: View {
                             .padding(.bottom, Spacing.s10)
                     }
                     .refreshable { await model.load() }
+                    .onChange(of: isBeside, initial: true) { _, isBeside in fillSide(isBeside) }
+                    .onChange(of: model.requests) { _, _ in fillSide(isBeside) }
                 }
             },
-            detail: { id in CafeTablePage(model: model, id: id) { opened = nil } },
+            detail: { id in CafeTablePage(model: model, id: id, onTouched: { openedItself = false }, onBack: { open(nil) }) },
             placeholder: { Color.clear }
         )
         .background(Theme.Color.appBg)
@@ -45,8 +52,35 @@ struct CafeTablesView: View {
         .task { await model.follow() }
         .refreshesOnStoreChange { await model.load() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.load() } } }
+        .navigationDestination(item: $over) { id in
+            CafeTablePage(model: model, id: id) { over = nil }
+                .readableColumn()
+                .toolbar(.hidden, for: .navigationBar)
+                // Unfolded, or the window made wide, with the request open: it goes beside the list.
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                    guard WideLayout.isBigScreen, !typeSize.isAccessibilitySize,
+                          width >= ListBesideDetailWidth.minimumScreenWidth, over != nil else { return }
+                    open(id)
+                    over = nil
+                }
+        }
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityIdentifier("cafeTables.screen")
+    }
+
+    private func open(_ id: String?) {
+        opened = id
+        openedItself = false
+    }
+
+    /// What waits longest opens beside the list by itself.
+    private func fillSide(_ isBeside: Bool) {
+        if !isBeside {
+            if openedItself { open(nil) }
+        } else if opened == nil, let first = model.requests?.first(where: \.isAsked) ?? model.requests?.first {
+            opened = first.id
+            openedItself = true
+        }
     }
 
     @ViewBuilder
@@ -68,6 +102,11 @@ struct CafeTablesView: View {
         }
     }
 
+    private func line(_ row: CafeTableDTO) -> String {
+        if row.noteNamesThem, let note = row.note { return [note, row.place].compactMap(\.self).joined(separator: "\n") }
+        return "\(row.whenAndWhere)\n\(row.isAsked ? row.answerLine ?? row.from : row.note ?? row.from)"
+    }
+
     @ViewBuilder
     private func section(_ title: String, _ rows: [CafeTableDTO], isBeside: Bool) -> some View {
         if !rows.isEmpty {
@@ -79,10 +118,10 @@ struct CafeTablesView: View {
                         TakenCareRow(
                             look: .cafeTable,
                             title: row.title,
-                            line: [row.line, row.isAsked ? row.answerLine ?? row.from : row.note ?? row.from].joined(separator: "\n"),
+                            line: line(row),
                             isOpen: isBeside && opened == row.id,
                             identifier: "cafeTables.row.\(row.state)"
-                        ) { opened = row.id }
+                        ) { if isBeside { open(row.id) } else { over = row.id } }
                     }
                 }
             }

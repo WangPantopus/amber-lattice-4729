@@ -43,6 +43,8 @@ final class PlanTellModel {
     /// "Sent to 6 people", with who that was.
     private(set) var sent: (title: String, line: String?)?
     private var unsure: Message?
+    /// The server's words as they stood when "Edit the message" was tapped.
+    @ObservationIgnored private var copied: String?
     @ObservationIgnored private var movedAt = Date.distantPast
     @ObservationIgnored private var reads = 0
     @ObservationIgnored private let api: APIClient
@@ -64,19 +66,28 @@ final class PlanTellModel {
 
     /// Opened: read afresh, for a message's id is good for one message only. The host's own words are still there.
     func open() async {
-        guard !isSending else { return }
-        sent = nil
+        // Also from a second screen, while "Sent to 6 people" still shows: nothing to send again.
+        guard !isSending, sent == nil else { return }
+        // Not one word of them was changed: the message is the server's still, as it is now.
+        if words == copied {
+            words = ""
+            isEditing = false
+        }
+        copied = nil
         gone = nil
         couldNotRead = false
         page = nil
         reads += 1
         let mine = reads
+        // What comes takes the place of what stands here now: a tap meant for that does nothing.
+        movedAt = Date()
+        defer { if mine == reads { movedAt = Date() } }
         do {
             let fresh: PlanTellDTO = try await StorefrontAPI.send(PlansEndpoints.tell(ask), api: api)
             guard mine == reads else { return }
             page = fresh
             // With no forecast to speak of the words are the host's from the first letter.
-            if fresh.text.isEmpty, unsure == nil { isEditing = true }
+            if words.isEmpty, unsure == nil { isEditing = fresh.text.isEmpty }
         } catch {
             guard mine == reads, !Task.isCancelled else { return }
             let refusal = (error as? StorefrontFailure)?.refusal
@@ -88,19 +99,28 @@ final class PlanTellModel {
         }
     }
 
+    /// The sheet is closed: "Sent to 6 people" was read.
+    func closed() {
+        if !isSending { sent = nil }
+    }
+
     /// A second tap meant for what stood there before does nothing.
     var hasJustMoved: Bool {
         Date().timeIntervalSince(movedAt) < 0.5
     }
 
     func edit() {
-        if words.isEmpty { words = page?.text ?? "" }
+        if words.isEmpty {
+            words = page?.text ?? ""
+            copied = words
+        }
         isEditing = true
         movedAt = Date()
     }
 
     func send() async {
         guard !isSending, let page, let send = page.send, let roomId = send.roomId, let messageId = send.clientMessageId else { return }
+        let mayHaveArrived = unsure != nil
         let message = unsure ?? Message(text: text.trimmingCharacters(in: .whitespacesAndNewlines), roomId: roomId, id: messageId)
         guard !message.text.isEmpty else { return }
         isSending = true
@@ -121,8 +141,9 @@ final class PlanTellModel {
                 line: [page.goesTo?.names, page.notReached?.line].compactMap(\.self).joined(separator: ". ").nilIfEmpty
             )
             PlansStoreReads.changed(planId: ask.planId)
-        } catch let failure as StorefrontFailure where failure.refusal.map({ (400..<500).contains($0.status) && $0.status != 408 }) == true {
-            unsure = nil
+        } catch let failure as StorefrontFailure where failure.isPlainNo {
+            // A no to the second try says nothing about the first, which may have arrived.
+            if !mayHaveArrived { unsure = nil }
             problem = failure.message(or: PlanTellWords.didNotSend)
         } catch {
             problem = PlanTellWords.unsure
@@ -133,6 +154,7 @@ final class PlanTellModel {
         unsure = nil
         words = ""
         isEditing = false
+        copied = nil
         problem = nil
     }
 }
@@ -161,6 +183,8 @@ enum PlanTellWords {
     static let didNotSend = "That didn\u{2019}t send. Try again."
     static let unsure = "We don\u{2019}t know yet if that was sent. Try again: it can\u{2019}t arrive twice."
     static let offline = "You\u{2019}re offline. Nothing is sent, now or later, until you press the button again."
+    static let offlineUnsure = "You\u{2019}re offline. We don\u{2019}t know yet if your message was sent."
+    static let unreadUnsure = "We don\u{2019}t know yet if your message was sent. Try again in a while."
     static let nobody = "Nobody is in yet, so there is no one to tell."
     static let over = "There is no one to tell now"
 }
