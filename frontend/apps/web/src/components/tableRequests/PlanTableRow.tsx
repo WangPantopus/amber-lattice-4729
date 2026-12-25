@@ -8,9 +8,10 @@ import { webPathForAppLink } from '@/lib/appLinks';
 import { AskAt } from './AskForTable';
 
 /** On the host's own plan (contract 15, 6.7): ask the café there for a table, or how it stands. The server sends it to nobody else. */
-export default function PlanTableRow({ row: sent }: { row: tableRequests.PlanTableRow | null | undefined }) {
+export default function PlanTableRow({ row: sent, onAsking }: { row: tableRequests.PlanTableRow | null | undefined; /** Whether the sheet is open. */ onAsking?: (open: boolean) => void }) {
   // The plan is read again every half minute, and the row can be missing from a slow answer: what is being filled in stays.
   const [asking, setAsking] = useState(false);
+  useEffect(() => { onAsking?.(asking); }, [asking, onAsking]);
   const last = useRef(sent);
   useEffect(() => { if (!asking) last.current = sent; }, [asking, sent]);
   const row = asking ? last.current : sent;

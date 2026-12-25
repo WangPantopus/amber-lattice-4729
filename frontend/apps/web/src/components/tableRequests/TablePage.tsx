@@ -65,9 +65,12 @@ export default function TablePage({ id }: { id: string }) {
   const request = read.data;
   useEnd(request?.ends_at, again);
   const gone = statusOf(read.error) === 404;
+  // An answer that comes after they have left doesn't bring them back.
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
   // The request that took this one's place is another page; the old one isn't gone back to.
   const follow = (answer: Moved) => {
-    if (answer.request && answer.request.id !== id) {
+    if (here.current && answer.request && answer.request.id !== id) {
       arriving = answer.request.id;
       router.replace(`${TABLES_PATH}/${answer.request.id}`);
     }
@@ -113,7 +116,7 @@ export function Stands({ request, onMove, onAskAgain }: { request: tableRequests
     // What came of it is known now.
     setProblem((words) => (words === MAYBE_SENT ? null : words));
     // Only after their own tap: an answer that comes in while they read doesn't move the keyboard.
-    if (mine.current) document.getElementById(HEADING)?.focus({ preventScroll: true });
+    if (mine.current && !document.querySelector('[role="alertdialog"]')) document.getElementById(HEADING)?.focus({ preventScroll: true });
     mine.current = false;
   }, [said]);
 
@@ -128,6 +131,8 @@ export function Stands({ request, onMove, onAskAgain }: { request: tableRequests
     setBusy(null);
     setProblem(words);
     if (words) mine.current = false;
+    // A question over it gives the keyboard back to a button that may say something else by now: to where it stands instead.
+    else setTimeout(() => document.getElementById(HEADING)?.focus({ preventScroll: true }), 60);
   };
   const again = async (at: string) => {
     if (busy || !onAskAgain) return;

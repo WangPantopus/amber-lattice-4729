@@ -99,7 +99,7 @@ export function AskAt({ businessId, name, places, className = '', start, trigger
     if (busy || waiting) return;
     const at = plan ? plan.starts_at : zonedIso(wanted.date, wanted.time, place.time_zone);
     if (!at) { setProblem('Choose a day and a time.'); return; }
-    const ask: tableRequests.TableAsk = { business_id: businessId, location_id: place.id, at, people: wanted.people, ...(plan ? { plan_id: plan.id } : mine.isError && typed.planId ? { plan_id: typed.planId } : {}) };
+    const ask: tableRequests.TableAsk = { business_id: businessId, location_id: place.id, at, people: wanted.people, ...(plan ? { plan_id: plan.id } : typed.planId && (mine.isError || (typed.planId === start?.planId && Date.parse(at) === Date.parse(start.at))) ? { plan_id: typed.planId } : {}) };
     setBusy(true);
     setProblem(null);
     try {

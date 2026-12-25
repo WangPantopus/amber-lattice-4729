@@ -13,7 +13,7 @@ import { InkGlyph } from './ink';
 import CreditsField, { type QueuedCredit } from './CreditsField';
 import { toast } from '@/components/ui/toast-store';
 import { overline } from './blocks';
-import { askBeforeLeaving, askFirst } from '@/components/takenCareOf/useSettling';
+import { askBeforeLeaving } from '@/components/takenCareOf/useSettling';
 
 /** What the editor opens on: a new piece, one started from a job or plan Pantopus saw, or a piece to change. */
 export type PieceEditorStart = { kind: 'new' } | { kind: 'offer'; offer: ProfilePieceOffer } | { kind: 'edit'; piece: Piece };
@@ -456,7 +456,7 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
     if (placeRead.error) { setError(placeRead.error); return; }
     if (uploading) { setError(WAITING); return; }
     if (!editing && draft && queued.length > 0
-      && !(await askFirst({ title: 'Save it as a draft?', description: 'The people you named are asked only once the piece is on your Work, so they aren’t kept with a draft.', confirmLabel: 'Save as a draft', cancelLabel: 'Not now', givesUp: true }))) return;
+      && !(await askBeforeLeaving({ title: 'Save it as a draft?', description: 'The people you named are asked only once the piece is on your Work, so they aren’t kept with a draft.', confirmLabel: 'Save as a draft', cancelLabel: 'Not now', givesUp: true }))) return;
     setSaving(draft ? 'draft' : 'work');
     setError(null);
     try {
@@ -484,7 +484,7 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
     if (!editing) return;
     // Only a piece with people named on it says they come off (no credits, no word about them).
     const named = Array.isArray(editing.credits) && editing.credits.length > 0;
-    if (!(await askFirst({ title: `Remove “${editing.title}” from your Work?`, description: `It goes from your page${named ? ', and anyone named on it comes off' : ''}.`, confirmLabel: 'Remove', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
+    if (!(await askBeforeLeaving({ title: `Remove “${editing.title}” from your Work?`, description: `It goes from your page${named ? ', and anyone named on it comes off' : ''}.`, confirmLabel: 'Remove', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
     setSaving('remove');
     setError(null);
     try {

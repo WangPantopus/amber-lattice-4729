@@ -33,6 +33,7 @@ import { PlanPaymentReturn } from '@/components/plans/PlanPayment';
 import { buildPlanShareUrl } from '@pantopus/utils';
 import ShareButton from '@/components/chat/send/ShareButton';
 import PlanTableRow from '@/components/tableRequests/PlanTableRow';
+import { isRefusal } from '@/components/tableRequests/moves';
 import { askFirst } from '@/components/takenCareOf/useSettling';
 import RefundNote from '@/components/money/RefundNote';
 
@@ -61,7 +62,9 @@ export default function PlanPage() {
     refetchOnWindowFocus: 'always',
     refetchInterval: 30_000,
   });
-  const plan = detail.isError ? undefined : detail.data;
+  // A read that didn't arrive leaves what they are filling in for the café; a no from the server ends it.
+  const [askingTable, setAskingTable] = useState(false);
+  const plan = detail.isError && !(askingTable && !isRefusal(detail.error)) ? undefined : detail.data;
   const refresh = useCallback(() => {
     void client.invalidateQueries({ queryKey: ['plans'] });
   }, [client]);
@@ -263,7 +266,7 @@ export default function PlanPage() {
             {plan.place.note && <p className="whitespace-pre-wrap break-words text-sm">{plan.place.note}</p>}
           </section>
         )}
-      {isHost && <PlanTableRow row={plan.table_row} />}
+      {isHost && <PlanTableRow row={plan.table_row} onAsking={setAskingTable} />}
       {isIn && active && !plan.dates && plan.starts_at && (
         <div className="flex flex-wrap gap-2">
           <button

@@ -7,7 +7,7 @@ import type { ProfileRoleFields, ProfileRoleLine } from '@pantopus/api';
 import { extractApiError } from '@/lib/auth-utils';
 import Screen from './Screen';
 import Picture from './Picture';
-import { askBeforeLeaving, askFirst } from '@/components/takenCareOf/useSettling';
+import { askBeforeLeaving } from '@/components/takenCareOf/useSettling';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const TITLE_MAX = 40;
@@ -126,7 +126,7 @@ function Editor({ role, onClose, onSaved }: { role: ProfileRoleLine | null; onCl
 
   const remove = async () => {
     if (!role) return;
-    if (!(await askFirst({ title: `Remove “${role.title}” from your Work?`, confirmLabel: 'Remove', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
+    if (!(await askBeforeLeaving({ title: `Remove “${role.title}” from your Work?`, confirmLabel: 'Remove', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
     setSaving('remove');
     setError(null);
     try {
