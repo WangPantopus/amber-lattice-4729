@@ -5,7 +5,7 @@ import { get, post } from '../client';
 
 const QUIET = { suppressDevErrorOverlay: true };
 /** This device's clock: where the café's differs from it, the words name the day and say "their time". */
-function deviceZone(): { device_time_zone?: string } {
+export function deviceZone(): { device_time_zone?: string } {
   try {
     return { device_time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone };
   } catch {
@@ -44,6 +44,8 @@ export interface TableRequest {
   plan_id: string | null;
   /** With "other_time": the time they offer. */
   offered_at?: string;
+  /** With "let_go": nobody answered before the hold ended. The words say so already. */
+  ran_out?: boolean;
   /** When what is waited for, or held, ends. */
   ends_at: string | null;
   /** The plan goes on at another time than the table's. `note`: what asking again does to the old table, or why the café can't be asked. */
@@ -77,11 +79,11 @@ export async function getTablePlaces(businessId: string): Promise<{ places: Tabl
 
 /** Sends nothing. */
 export async function previewTable(ask: TableAsk): Promise<TablePreview> {
-  return get<TablePreview>('/api/table-requests/preview', { ...ask }, QUIET);
+  return get<TablePreview>('/api/table-requests/preview', { ...ask, ...deviceZone() }, QUIET);
 }
 /** The same `requestId` twice asks once. */
 export async function askForTable(ask: TableAsk, requestId: string): Promise<TableRequest> {
-  return (await post<{ request: TableRequest }>('/api/table-requests', { ...ask, client_request_id: requestId }, QUIET)).request;
+  return (await post<{ request: TableRequest }>('/api/table-requests', { ...ask, client_request_id: requestId }, { ...QUIET, params: deviceZone() })).request;
 }
 const one = (id: string) => `/api/table-requests/${encodeURIComponent(id)}`;
 export async function getTable(id: string): Promise<TableRequest> {

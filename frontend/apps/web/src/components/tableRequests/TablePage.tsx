@@ -44,6 +44,9 @@ export function useEnd(endsAt: string | null | undefined, onEnd: () => void) {
   }, [endsAt, onEnd]);
 }
 
+/** The request that has just taken another's place: its page is a new one, and the keyboard goes on there. */
+let arriving: string | null = null;
+
 export default function TablePage({ id }: { id: string }) {
   const router = useRouter();
   const client = useQueryClient();
@@ -64,7 +67,10 @@ export default function TablePage({ id }: { id: string }) {
   const gone = statusOf(read.error) === 404;
   // The request that took this one's place is another page; the old one isn't gone back to.
   const follow = (answer: Moved) => {
-    if (answer.request && answer.request.id !== id) router.replace(`${TABLES_PATH}/${answer.request.id}`);
+    if (answer.request && answer.request.id !== id) {
+      arriving = answer.request.id;
+      router.replace(`${TABLES_PATH}/${answer.request.id}`);
+    }
     return answer;
   };
 
@@ -88,7 +94,11 @@ export function Stands({ request, onMove, onAskAgain }: { request: tableRequests
   const over = useCallback(() => setEnded(true), []);
   useEnd(request.ends_at, over);
   useEffect(() => { setEnded(hasEnded(request)); }, [request]);
-  useEffect(() => { setBusy(null); }, [request.id]);
+  useEffect(() => {
+    setBusy(null);
+    if (arriving === request.id) document.getElementById(HEADING)?.focus({ preventScroll: true });
+    arriving = null;
+  }, [request.id]);
   const [problem, setProblem] = useState<string | null>(null);
   const [telling, setTelling] = useState<Tell | null>(null);
   const acted = useRef(false);
