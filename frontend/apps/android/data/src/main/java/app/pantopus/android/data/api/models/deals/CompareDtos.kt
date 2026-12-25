@@ -60,6 +60,8 @@ data class RecommendationDto(
 data class ComparedBidDto(
     val id: String,
     @Json(name = "user_id") val userId: String? = null,
+    /** `pending`, `countered` or `pending_payment`. */
+    val status: String? = null,
     @Json(name = "updated_at") val updatedAt: String? = null,
     @Json(name = "amount_cents") val amountCents: Int = 0,
     val person: ComparedPersonDto = ComparedPersonDto(),
@@ -86,7 +88,7 @@ data class ComparedBidDto(
     val isComplete: Boolean get() = scopeState == "complete"
 
     /** Its payment was begun and not finished: "Finish $85 booking". */
-    val isBegun: Boolean get() = review.label.startsWith("Finish")
+    val isBegun: Boolean get() = status == "pending_payment"
 
     val expected: ExpectedBidDto get() = ExpectedBidDto(amountCents, updatedAt)
 }

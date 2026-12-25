@@ -97,3 +97,49 @@ answers with "Negotiate for me" on both sides: nothing of the other person's ins
 - Not checked: the payment behind "Review $85 booking" (no Stripe keys locally), a real screen reader, browsers other than Chrome, and a business's managers.
 - An offer that is being written is lost when the sheet closes. It is never kept, so that it can't be sent late.
 - Pantopus answers after about five minutes. The page doesn't say so while it waits.
+
+# Phase 4A: buying and selling items
+
+Seen on December 25, 2026 at 1280 and 390 wide with up to four people, on a local backend with the jobs that act for Pantopus run by
+hand. Built from [the contract](./07-items-contract.md) and [the drawings](./12-eight-screens.html). Behind `deal_items`, with `deal_agent`,
+`deal_negotiation` and `deal_auto_accept` for their parts, all off.
+
+| Line | Where on the web | Seen |
+|---|---|---|
+| 05.1, 05.2 | `/app/deals/find-item`, from the Marketplace, Saved, Taken care of and Settings; "Start looking" and "Save search only" | ✓ |
+| 05.3 | `/app/deals/{id}`: "$230 delivered …", with "Electric and working, confirmed by the seller", $215, $15, $0 and $230, "The $200 desk is pickup only.", "Review offer", and "Review agreement" for terms from a discussion | ✓ |
+| 05.4, 05.8 | A saved search starts nothing. Nothing offers to raise the total or the distance; "Change search" is the only way | ✓ |
+| 05.5, 05.6 | "Nothing fits yet." with "Change search" first; the pickup-only desk is in neither list when it has to be delivered | ✓ |
+| 05.7 | The listing changed between the review and the send: nothing was sent, both hours stand side by side, and the time is chosen again | ✓ |
+| 06.1 | "Sell with Pantopus" over the listing form, "Review listing", "Save draft" | ✓ |
+| 06.2 | Suggestions beside their questions, never chosen. Everything is a public listing in this phase | ✓ ("From your photos" needs an AI key: not seen) |
+| 06.3, 06.4 | `/app/marketplace/{id}/ask`: "Two people want to know", the box unchecked, "What they'll see", "Answer once", "Unsure", "Skip" | ✓ |
+| 06.5, 07.1 | The offer form, its review with "You'll need help loading.", and "Look at your offer again" | ✓ |
+| 07.2, 07.3 | `/app/marketplace/{id}/offers/{offer}`: the same offer for the seller, with what they receive. The buyer's answers hold no minimum, order, reason or other offer | ✓ |
+| 07.4 | After a yes the others are let go; the seller reads the payment's state, the buyer "I have it. Pay $230" while their card is held | ✓ up to the charge, which needs Stripe |
+| 07.5 | No address in the form, the listing's hours, an offer or a discussion | ✓ |
+| 16.4 | "Prices around here" in the server's words | ✓ ("Not enough local evidence.") |
+| 20.3 | The three strategies, and "It means $353 or more for the item, paid by card." for $300 after fees | ✓ |
+| 20.4 | "Say yes for me": off at first, its sentence marked above the button, one yes through the job, not at once, with its receipt | ✓ |
+| 31.1 to 31.3 | The design's four turns by hand and with "Negotiate for me" on both sides: $330, $410, $370 or $380 with loading, $385, settled | ✓ |
+
+## Decided on the web
+
+| Decision | Why |
+|---|---|
+| A buyer's offer is a sheet over the listing, without an address of its own | It is never kept to send later |
+| The day of an offer starts with the seller's first free hour | An hour is what is agreed on inside their longer one |
+| "Take it back" stands beside a confirmed answer on the form | A second press on a chosen answer isn't something people try |
+| Facts and hours are taken from the listing's older draft, which this browser keeps for whoever sits there. "Save draft" keeps the form under the seller's account | The hours say when somebody is at home |
+| The words of a Marketplace search are handed to "Find it for me" in memory | They don't belong in an address |
+| "Ask Jamie to confirm" and "They paid me another way" are two buttons while a card is held | Only the buyer's yes charges it, and the other one charges nobody |
+| "I have it. Pay $230" shows on the buyer's listing page whenever the server asks it, also with every switch off | A card sale can't end without it (contract, 5.1) |
+| `/app/listing-offers?listingId=` leads to the new list while the switch is on | Older addresses keep working |
+
+## Not checked, and still weak
+
+- Not checked: the charge of a held card and the checkout itself (no Stripe keys), a listing from photos (no AI key), the assistant's
+  answer that offers "Find it for me", a real screen reader, browsers other than Chrome.
+- The website has no card checkout for the Marketplace, as before: a buyer who agreed is told that paying by card is in the app.
+- A discussion about an item is read again once a minute and when the window comes back, not at once as a task's: the server sends no
+  live message for listings.

@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { dealItems } from '@pantopus/api';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { FILLED_BUTTON } from '@/components/takenCareOf/parts';
+import { toast } from '@/components/ui/toast-store';
 import { Choice, InfoCard } from '../parts';
 import { NOT_CONFIRMED, OFFLINE_NOT_SENT, isRefusal, reasonOf } from '../words';
 
@@ -32,7 +33,15 @@ export default function AskCard({ listingId, item, onChanged }: { listingId: str
       const { answers } = await dealItems.askSeller(listingId, ticked);
       setTold(Object.fromEntries(answers.map((one) => [one.key, one]))); setTicked([]);
     } catch (error) {
-      setProblem(isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED);
+      // Only the answer may have got lost: the listing as it is now says whether they were asked.
+      const now = isRefusal(error) ? null : await dealItems.getItem(listingId).catch(() => null);
+      if (now && ticked.every((key) => now.missing.find((one) => one.key === key)?.asked !== null)) setTicked([]);
+      else {
+        const words = isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED;
+        setProblem(words);
+        // This part goes when nothing can be asked any more: said where it stays in sight.
+        if (isRefusal(error)) toast.error(words);
+      }
     } finally {
       await onChanged().catch(() => { /* what they were told stands */ });
       setWorking(false);

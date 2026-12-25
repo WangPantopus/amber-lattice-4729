@@ -20,7 +20,7 @@ export default function HaveIt({ listingId, offer, onChanged }: { listingId: str
     if (busy || !(await askFirst({ title: confirm.title, description: confirm.body, confirmLabel: confirm.yes, cancelLabel: confirm.no }))) return;
     setBusy(true); setProblem(null);
     try {
-      await listings.completeTransaction(listingId, offer.id, { totalCents: confirm.total_cents });
+      await listings.completeTransaction(listingId, offer.id, { confirm });
       toast.success(`Paid ${dollarsOf(confirm.total_cents)}. It’s yours.`);
     } catch (error) {
       const now = isRefusal(error) ? null : await listings.getListingOffers(listingId).then((list) => list.offers.find((one) => one.id === offer.id) ?? null, () => null);

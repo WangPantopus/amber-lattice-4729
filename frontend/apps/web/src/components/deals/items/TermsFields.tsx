@@ -56,7 +56,7 @@ export default function TermsFields({ choices, draft, onChange, free, asking, an
       {draft.when && draft.when !== 'any' ? (
         <div className="rounded-xl border border-app-border bg-app-surface px-3.5 py-3">
           <div role="group" aria-label="Hours" className="flex flex-wrap items-center gap-2">
-            {draft.when === 'other' ? <input type="date" aria-label="Day" value={draft.day} onChange={(event) => onChange({ day: event.target.value })} className={`basis-full ${FIELD}`} data-testid={`${testId}.day`} /> : null}
+            {draft.when === 'other' ? <input type="date" aria-label="Day" value={draft.day} onChange={(event) => onChange({ day: event.target.value })} className={`w-full min-w-0 basis-full max-[260px]:!px-1.5 max-[260px]:!text-[14px] ${FIELD}`} data-testid={`${testId}.day`} /> : null}
             <input type="time" aria-label="From" value={draft.from} onChange={(event) => onChange({ from: event.target.value })} className={HOUR} data-testid={`${testId}.from`} /><span aria-hidden className="text-app-text-secondary">–</span>
             <input type="time" aria-label="Until" value={draft.to} onChange={(event) => onChange({ to: event.target.value })} className={HOUR} data-testid={`${testId}.to`} />
           </div>

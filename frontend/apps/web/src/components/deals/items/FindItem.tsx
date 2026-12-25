@@ -17,6 +17,7 @@ import { CouldNotLoad, FILLED_BUTTON, PageFrame, QUIET_BUTTON, RowsWaiting, TEXT
 import { toast } from '@/components/ui/toast-store';
 import { TAKEN_CARE_OF_PATH, useItemDeals } from '@/lib/takenCareOf';
 import { useDealPage } from '../guard';
+import ClockNote from '../ClockNote';
 import { DEAL_KEY } from '../keys';
 import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OneOf, OpenRow, Segments, centsOf } from '../parts';
 import { dealPath } from '../paths';
@@ -35,7 +36,7 @@ function Dollars({ id, value, onChange, placeholder = 'None', testId }: { id: st
   return <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={id} inputMode="decimal" autoComplete="off" placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value.replace(/[^\d.]/g, '').slice(0, 8))} className={`w-24 text-right ${FIELD}`} data-testid={testId} /></span>;
 }
 
-function FindForm({ start, saved, onDone, onReload }: { start: FindDraft; saved: Saved | null; onDone: (id: string) => void; onReload: () => void }) {
+function FindForm({ start, saved, zone, onDone, onReload }: { start: FindDraft; saved: Saved | null; /** The clock at their home. */ zone: string | null; onDone: (id: string) => void; onReload: () => void }) {
   const client = useQueryClient();
   const router = useRouter();
   const offline = !useOnlineStatus().isOnline;
@@ -53,7 +54,7 @@ function FindForm({ start, saved, onDone, onReload }: { start: FindDraft; saved:
   const must = facts ? mustsOf(draft, facts) : wanted && understood.kind ? null : [];
   const wrong = findWrong(draft);
   const readable = !Object.keys(wrong).length && !!must;
-  const terms = findTerms(draft, must ?? []);
+  const terms = findTerms(draft, must ?? [], zone);
   const back = useReadBack(readable ? JSON.stringify([terms, saved]) : null, () => dealItems.previewFind(terms, saved));
   const [kind, category] = [back.read?.terms.kind ?? null, back.read?.terms.category ?? null];
   const wordsKnown = !!back.read;
@@ -155,9 +156,10 @@ function FindForm({ start, saved, onDone, onReload }: { start: FindDraft; saved:
           {(id) => <Dollars id={id} value={draft.limit} onChange={(limit) => change({ limit })} testId="findItem.limit" />}
         </FieldRow>
         <FieldRow label="Stop looking" hint={hint(said('until'))}>
-          {(id) => <input id={id} type="datetime-local" value={draft.until || toField(back.read?.terms.until)} onChange={(event) => change({ until: event.target.value })} className={`max-w-full ${FIELD}`} data-testid="findItem.until" />}
+          {(id) => <input id={id} type="datetime-local" value={draft.until || toField(back.read?.terms.until, zone)} onChange={(event) => change({ until: event.target.value })} className={`max-w-full ${FIELD}`} data-testid="findItem.until" />}
         </FieldRow>
       </div>
+      <ClockNote zone={zone} where="at your home" />
       <Segments label="Priority" options={[...PRIORITIES]} value={draft.priority} onChange={(priority) => change({ priority })} testId="findItem.priority" />
       {offered || negotiating ? (
         <>
@@ -193,6 +195,7 @@ function FindForm({ start, saved, onDone, onReload }: { start: FindDraft; saved:
       <div className="space-y-1.5">
         <button type="submit" disabled={working !== null || offline || noHome || !readable || !back.settled} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="findItem.start">{working === 'start' ? 'Saving…' : saved ? 'Use these instructions' : 'Start looking'}</button>
         {saved ? null : <button type="button" onClick={() => { void saveOnly(); }} disabled={working !== null || offline} className={`w-full ${QUIET_BUTTON}`} data-testid="findItem.saveOnly">{working === 'save' ? 'Saving…' : 'Save search only'}</button>}
+        {saved ? null : <p className="px-1 text-center text-[14px] leading-5 text-app-text-secondary">{draft.searchId ? 'Then it stays the alert it is.' : 'An alert keeps the words, the kind of thing, the price and the distance. It doesn’t know what it must have, or by when.'}</p>}
       </div>
     </form>
   );
@@ -205,7 +208,7 @@ export default function FindItem({ id = null }: { id?: string | null }) {
   const pathname = usePathname();
   const search = useSearchParams().get('search');
   const allowed = useDealPage(useItemDeals(), pathname, '/app/marketplace');
-  const [read, setRead] = useState<{ start: FindDraft; saved: Saved | null } | null>(null);
+  const [read, setRead] = useState<{ start: FindDraft; saved: Saved | null; zone: string | null } | null>(null);
   const [failed, setFailed] = useState(false);
   const [refused, setRefused] = useState<{ words: string; full: boolean } | null>(null);
   const [round, setRound] = useState(0);
@@ -219,7 +222,7 @@ export default function FindItem({ id = null }: { id?: string | null }) {
       const handed = now || search ? null : takeHanded();
       // What the server would fill in: its defaults, a saved search's own words, or what runs now. It gives no permission.
       const first = await dealItems.previewFind(now ? now.terms : search ? { saved_search_id: search } : handed ?? {}, now ? { id: now.id, revision: now.revision } : null);
-      if (current) setRead({ start: findDraft(first.terms, !!now), saved: now ? { id: now.id, revision: now.revision } : null });
+      if (current) setRead({ zone: first.terms.zone ?? null, start: findDraft(first.terms, !!now, first.terms.zone ?? null), saved: now ? { id: now.id, revision: now.revision } : null });
     })().catch((error) => {
       if (!current) return;
       if (codeOf(error) === 'DEALS_OFF') void client.invalidateQueries({ queryKey: ['featureFlag', 'deal_agent'] });
