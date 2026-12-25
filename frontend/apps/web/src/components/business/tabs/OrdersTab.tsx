@@ -14,6 +14,7 @@ import OrderingSettings from '../orders/OrderingSettings';
 import OrderTicket, { type TicketChange } from '../orders/OrderTicket';
 import PauseMenu from '../orders/PauseMenu';
 import QuickStock from '../orders/QuickStock';
+import OrderableNotice, { OrderableDrawer } from '../orders/WhatPeopleCanOrder';
 import RefundSheet from '../orders/RefundSheet';
 import { useActiveQueue, useClosedQueue, useRefundAsksQueue, useScheduledQueue, type useBusinessOrdersLive } from '../orders/useOrderQueue';
 
@@ -30,7 +31,7 @@ const VIEWS: { key: View; label: string; empty: [string, string] }[] = [
 const viewOf = (order: QueueOrder): View => (order.status === 'placed' ? 'new' : order.status === 'ready' ? 'ready' : order.scheduled_hold ? 'scheduled' : order.status === 'accepted' || order.status === 'preparing' ? 'progress' : 'completed');
 
 /** The counter: every order as it comes in, and what to do with it next (orders.manage). */
-export default function OrdersTab({ businessId, username, settings: seen, onSettings, live, isOwner, payoutsHref, openOrderId, openRefunds = false, onOrderClosed }: {
+export default function OrdersTab({ businessId, username, settings: seen, onSettings, live, isOwner, canEditItems, payoutsHref, openOrderId, openRefunds = false, onOrderClosed }: {
   businessId: string;
   username?: string | null;
   settings: CommerceSettings | null;
@@ -38,6 +39,8 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   onSettings?: (settings: CommerceSettings) => void;
   live: ReturnType<typeof useBusinessOrdersLive>;
   isOwner: boolean;
+  /** May choose what people can order (catalog.edit). */
+  canEditItems: boolean;
   /** Where card payments are set up; null for someone who can't. */
   payoutsHref: string | null;
   /** An order a notice links to. */
@@ -58,7 +61,7 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   const newest = changed ?? (queue.isSuccess && queue.isFetchedAfterMount ? queue.data.commerce_settings : null) ?? null;
   const settings = newest ?? seen;
   useEffect(() => { if (newest) onSettings?.(newest); }, [newest, onSettings]);
-  const [panel, setPanel] = useState<'stock' | 'settings' | null>(null);
+  const [panel, setPanel] = useState<'stock' | 'settings' | 'items' | null>(null);
   const [declining, setDeclining] = useState<QueueOrder | null>(null);
   const [refunding, setRefunding] = useState<{ order: QueueOrder; askId?: string } | null>(null);
   const [offerCards, setOfferCards] = useState(false);
@@ -109,6 +112,8 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   );
   const quiet = 'inline-flex h-10 items-center gap-1.5 rounded-lg border border-app-border-strong px-3 text-sm font-medium text-app-text hover:bg-app-hover';
   const empty = VIEWS.find((row) => row.key === shownView)!.empty;
+  // Ordering is on and nothing on the page can be ordered: that is not taking orders.
+  const nothingToOrder = settings?.ordering_enabled === true && settings.orderable_items === 0;
 
   return (
     <div className="space-y-4" data-testid="orders-tab">
@@ -116,8 +121,8 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
         <div>
           <h2 className="text-lg font-semibold text-app-text">Orders</h2>
           {settings && (
-            <p className={`text-sm ${settings.paused ? 'text-amber-700' : settings.ordering_enabled ? 'text-green-700' : 'text-app-text-secondary'}`} data-testid="orders-state">
-              {!settings.ordering_enabled ? 'Not taking orders' : settings.paused ? `New orders are paused${clockTime(settings.pause_orders_until) ? ` until ${clockTime(settings.pause_orders_until)}` : ''}` : 'Taking orders'}
+            <p className={`text-sm ${settings.paused || nothingToOrder ? 'text-amber-700' : settings.ordering_enabled ? 'text-green-700' : 'text-app-text-secondary'}`} data-testid="orders-state">
+              {!settings.ordering_enabled ? 'Not taking orders' : nothingToOrder ? 'Nothing can be ordered yet' : settings.paused ? `New orders are paused${clockTime(settings.pause_orders_until) ? ` until ${clockTime(settings.pause_orders_until)}` : ''}` : 'Taking orders'}
             </p>
           )}
         </div>
@@ -140,6 +145,8 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
           </div>
         </section>
       )}
+
+      <OrderableNotice settings={settings} canChoose={canEditItems} onChoose={() => setPanel('items')} />
 
       {offerCards && payoutsHref && (
         <section className="relative rounded-2xl border border-green-200 bg-green-50 p-5 pr-12" data-testid="card-payments-offer">
@@ -190,7 +197,16 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
         </Drawer>
       )}
       {panel === 'stock' && <QuickStock businessId={businessId} onClose={() => setPanel(null)} />}
-      {panel === 'settings' && settings && <OrderingSettings businessId={businessId} settings={settings} payoutsHref={payoutsHref} onClose={() => setPanel(null)} onChanged={(next) => { setChanged(next); refresh(); }} />}
+      {panel === 'items' && <OrderableDrawer businessId={businessId} onClose={() => setPanel(null)} onSettings={(next) => { setChanged(next); refresh(); }} />}
+      {panel === 'settings' && settings && (
+        <OrderingSettings businessId={businessId} settings={settings} payoutsHref={payoutsHref} onClose={() => setPanel((now) => (now === 'settings' ? null : now))}
+          onChanged={(next) => {
+            setChanged(next);
+            refresh();
+            // Just turned on with nothing to order: which items, straight away.
+            if (!settings.ordering_enabled && next.ordering_enabled && next.orderable_items === 0 && next.items_to_turn_on && canEditItems) setPanel('items');
+          }} />
+      )}
       {declining && <DeclineSheet businessId={businessId} order={declining} onClose={() => setDeclining(null)} onStale={refresh} onDone={(order) => { setDeclining(null); onChanged({ order }); }} />}
       {refunding && <RefundSheet businessId={businessId} order={refunding.order} askId={refunding.askId} onStale={refresh} onClose={() => setRefunding(null)} onDone={(order) => { setRefunding(null); onChanged({ order }); }} />}
     </div>

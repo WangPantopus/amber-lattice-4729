@@ -395,6 +395,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   if (catalog.length > 0) {
     tabs.push({ key: 'catalog', label: catalogLabel(catalog) });
   }
+  const catalogTab = tabs.find((tab) => tab.key === 'catalog');
   // Add custom published pages (non-default)
   for (const page of pages) {
     if (!page.is_default && page.show_in_nav) {
@@ -665,7 +666,9 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
             {(!defaultPage?.blocks || defaultPage.blocks.length === 0) && !profile.description && (
               <div className="rounded-xl border border-app-border bg-app-surface p-8 text-center text-app-text-muted">
                 <div className="text-3xl mb-2">🏢</div>
-                <p className="text-sm">This business hasn&apos;t added content yet.</p>
+                {catalogTab ? (
+                  <button type="button" onClick={() => setActiveTab('catalog')} className="text-sm font-semibold text-violet-700 hover:underline">See the {catalogTab.label.toLowerCase()}</button>
+                ) : <p className="text-sm">This business hasn&apos;t added content yet.</p>}
               </div>
             )}
 

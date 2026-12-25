@@ -35,6 +35,7 @@ const shared = require('../businessMoney/shared');
 const guestCheckout = require('../guestCheckout');
 const accountPhone = require('../accountPhone');
 const settingsOf = require('./settings');
+const orderableItems = require('./orderableItems');
 const pricing = require('./pricing');
 const payments = require('./orderPayments');
 const views = require('./orderViews');
@@ -1352,7 +1353,7 @@ async function listForBusiness(businessUserId, { status = 'active', cursor = nul
     counts,
     pending_orders_count: counts.placed,
     next_cursor: found.next_cursor,
-    commerce_settings: settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings || {} }),
+    commerce_settings: await orderableItems.withCounts(businessUserId, settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings || {} })),
     server_time: new Date().toISOString(),
   };
 }
@@ -1422,7 +1423,7 @@ async function pickupSlots(businessUserId, { locationId = null, days = null, pre
 /** The dashboard's Wave D keys (wire contract 3.2). `perms`: { orders, settings: { manage, money, pause } }. */
 async function dashboardKeys(businessUserId, perms = {}) {
   const read = await settingsOf.read(businessUserId);
-  const out = { commerce_settings: settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings || {} }) };
+  const out = { commerce_settings: await orderableItems.withCounts(businessUserId, settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings || {} })) };
   if (perms.orders) out.pending_orders_count = await events.pendingCount(businessUserId);
   // "1 refund asked for", for staff who may refund (orderHelp.js); nothing while none is.
   if (perms.orders && perms.settings?.money) {

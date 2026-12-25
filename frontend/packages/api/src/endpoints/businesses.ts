@@ -931,6 +931,8 @@ export interface DiscoverySearchResult {
   founding_badge: boolean;
   address_verified: boolean;
   catalog_preview: CatalogPreviewItem[];
+  /** People can order from it: it takes orders and something on its page can be ordered. Absent from an older server, or when it couldn't be read: then nothing promises "Order". */
+  takes_orders?: boolean;
   matched_items?: MatchedItem[];
 }
 

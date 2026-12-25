@@ -14,6 +14,7 @@ import { launchFeatures, webFeatureFlags } from '@/lib/featureFlags';
 import { useArchivedItems, useBusinessCatalog, useStockSwitch } from '../shared/useBusinessCatalog';
 import ItemList, { type ItemRow } from '../catalog/ItemList';
 import ItemOrder from '../catalog/ItemOrder';
+import OrderableNotice, { OrderableDrawer } from '../orders/WhatPeopleCanOrder';
 import { keptImport, LanePicker } from '../catalog/ImportCatalog';
 import type { Lane } from '../catalog/importWords';
 import type { PosReturn } from '../catalog/PosPanel';
@@ -38,6 +39,8 @@ interface CatalogTabProps {
   canManage: boolean;
   /** How the business takes orders (Wave D); null from an older server, and then nothing of ordering or importing shows. */
   commerce?: CommerceSettings | null;
+  /** The settings as they are by now, after items were switched on here. */
+  onCommerce?: (settings: CommerceSettings) => void;
   /** May mark an item sold out: the counter's staff may, without changing the catalog. */
   canStock?: boolean;
   /** Null from a server that connects no registers: that way of importing isn't offered. */
@@ -55,7 +58,7 @@ interface CatalogTabProps {
   onLinkRead?: () => void;
 }
 
-export default function CatalogTab({ catalog: initialCatalog, businessId, onUpdate, canEdit, canManage, commerce = null, canStock = false, posConnections = null, website, firstKind = 'service', pageHref = null, payoutsHref = null, startImport = null, readNow = false, posReturn = null, onLinkRead }: CatalogTabProps) {
+export default function CatalogTab({ catalog: initialCatalog, businessId, onUpdate, canEdit, canManage, commerce = null, onCommerce, canStock = false, posConnections = null, website, firstKind = 'service', pageHref = null, payoutsHref = null, startImport = null, readNow = false, posReturn = null, onLinkRead }: CatalogTabProps) {
   const [showAdd, setShowAdd] = useState(false);
   const [showCategories, setShowCategories] = useState(false);
   const [addForm, setAddForm] = useState(() => catalogItemForm({ kind: firstKind as CatalogItem['kind'] }));
@@ -85,7 +88,9 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
     const kinds = new Map<string, number>();
     for (const item of items) kinds.set(item.kind, (kinds.get(item.kind) || 0) + 1);
     const [most] = [...kinds].sort((a, b) => b[1] - a[1]);
-    return catalogItemForm({ kind: (most?.[0] || firstKind) as CatalogItem['kind'] });
+    const form = catalogItemForm({ kind: (most?.[0] || firstKind) as CatalogItem['kind'] });
+    // Where people order, what is added can be ordered: the box starts ticked, and counts once there is one price.
+    return commerce?.ordering_enabled ? { ...form, is_orderable: true, orderable_auto: true } : form;
   };
 
   const readAgain = () => { void list.refetch(); if (showArchived) void archived.refetch(); onUpdate(); };
@@ -107,6 +112,7 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
   // Putting the items in order: moved on a list of its own, saved together with Done.
   const [ordering, setOrdering] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const addPanel = useRef<HTMLDivElement>(null);
   const duplicate = (item: ItemRow) => {
     setAddForm(catalogItemCopy(item));
@@ -161,6 +167,7 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
         </div>
       </div>
 
+      {canEdit && !ordering && <OrderableNotice settings={commerce} canChoose onChoose={() => setChoosing(true)} />}
       {importOn && !ordering && unfinished && !importing && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-violet-200 bg-violet-50 p-4" data-testid="import-unfinished">
           <p className="text-sm font-semibold text-app">You have an import to check and publish.</p>
@@ -215,6 +222,7 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
           stock={commerce && (canStock || canEdit) ? { saving: stock.saving, toggle: (item, inStock) => void stock.toggle(item, inStock) } : null}
           booking={bookable ? { offered: (item) => BOOKABLE.has(item.kind), open: (item) => setBookingFor({ id: item.id, name: item.name }) } : null} />
       )}
+      {choosing && <OrderableDrawer businessId={businessId} onClose={() => setChoosing(false)} onSettings={(next) => onCommerce?.(next)} />}
       {bookingFor && (
         <ServiceBookingSheet businessId={businessId} item={bookingFor} onClose={() => setBookingFor(null)} onChanged={() => { void list.refetch(); }} />
       )}

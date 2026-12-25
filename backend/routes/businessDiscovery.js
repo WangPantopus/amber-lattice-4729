@@ -872,9 +872,9 @@ router.get('/search', verifyToken, async (req, res) => {
     const formattedResults = pageResults.map((row) => formatSearchResult(row, searchKThresholdFor(row)));
 
     // 9–10. What each result shows beside itself, read together: its top 2 catalog items, whether its address was
-    // verified, and its endorsements within the viewer's radius (Phase 7; non-critical).
+    // verified, its endorsements within the viewer's radius (Phase 7; non-critical), and whether it can be ordered from.
     const businessIds = pageResults.map(r => r.business_user_id);
-    const [{ data: catalogItems }, { data: verifiedLocs }, { data: endorseRows }] = businessIds.length > 0 ? await Promise.all([
+    const [{ data: catalogItems }, { data: verifiedLocs }, { data: endorseRows }, takingOrders] = businessIds.length > 0 ? await Promise.all([
       supabaseAdmin
         .from('BusinessCatalogItem')
         .select('business_user_id, name, price_cents, price_unit, currency, kind')
@@ -897,7 +897,11 @@ router.get('/search', verifyToken, async (req, res) => {
         logger.warn('Batch endorsement count failed (non-critical)', { error: endorseErr.message });
         return { data: null };
       }) : { data: null },
-    ]) : [{ data: null }, { data: null }, { data: null }];
+      storefrontItems.takingOrders(businessIds).catch((err) => {
+        logger.warn('Business search: who takes orders was not read', { error: err.message });
+        return null;
+      }),
+    ]) : [{ data: null }, { data: null }, { data: null }, null];
     let catalogMap = {};
     if (businessIds.length > 0) {
       for (const item of (catalogItems || [])) {
@@ -924,6 +928,8 @@ router.get('/search', verifyToken, async (req, res) => {
     for (const result of formattedResults) {
       result.catalog_preview = catalogMap[result.business_user_id] || [];
       result.address_verified = searchVerifiedSet.has(result.business_user_id);
+      // Left out when it couldn't be read: the apps promise "Order" only on a yes.
+      if (takingOrders) result.takes_orders = takingOrders.has(String(result.business_user_id));
       if (matchedItems) result.matched_items = matchedItems.get(String(result.business_user_id)) || [];
     }
 

@@ -1,9 +1,10 @@
 import type { DiscoverySearchResult, ItemSearchResult } from '@pantopus/api';
 
 // "Order, Book & Shop" (navigation simplification, spec 2.1b): four one-tap intents over the business results and the
-// action each business card leads with. Read only from what the search already answers for each business: the items the
-// words matched (whether each can be ordered, is in stock, can be booked), its featured catalog items' kinds, its
-// categories and whether it takes tasks. "Open now" is the server's own filter. Nothing here is a new read.
+// action each business card leads with. Read only from what the search already answers for each business: whether it can be
+// ordered from, the items the words matched (whether each can be ordered, is in stock, can be booked), its featured
+// catalog items' kinds, its categories and whether it takes tasks. "Open now" is the server's own filter. Nothing here is
+// a new read.
 
 export type DoorwayIntent = 'order' | 'book' | 'quote' | 'open';
 
@@ -14,10 +15,7 @@ export const DOORWAY_INTENTS: { key: DoorwayIntent; label: string }[] = [
   { key: 'open', label: 'Open now' },
 ];
 
-const ORDER_KINDS = new Set(['menu_item', 'product']);
 const BOOK_KINDS = new Set(['service', 'class', 'membership']);
-// "deli" and "market" as whole words: "Delivery & errands", "remodeling" and "marketing" are none of them.
-const ORDER_WORDS = /food|bakery|baker|cafe|café|coffee|restaurant|grocery|catering|pizza|goods|retail|shop|store|(?:^|[^a-z])(?:delis?|(?:super)?markets?)(?![a-z])/i;
 const BOOK_WORDS = /beauty|salon|barber|hair|nail|fitness|gym|yoga|massage|spa|tutor|lesson|photograph|pet|groom|child|clean|personal/i;
 const QUOTE_WORDS = /plumb|electric|handyman|lawn|landscap|moving|mover|home_services|home services|roof|paint|repair|contractor|hvac|construction|remodel|tech/i;
 
@@ -29,10 +27,9 @@ function categoryText(result: DiscoverySearchResult): string {
   return [...(result.categories ?? []), result.business_type ?? ''].join(' ');
 }
 
+/** Only where the server says so: a bakery that takes no orders is still a bakery. No answer is a no. */
 export function canOrder(result: DiscoverySearchResult): boolean {
-  return (result.matched_items ?? []).some((item) => item.is_orderable)
-    || kinds(result).some((kind) => ORDER_KINDS.has(kind))
-    || ORDER_WORDS.test(categoryText(result));
+  return result.takes_orders === true || (result.matched_items ?? []).some((item) => item.is_orderable);
 }
 
 export function canBook(result: DiscoverySearchResult): boolean {
