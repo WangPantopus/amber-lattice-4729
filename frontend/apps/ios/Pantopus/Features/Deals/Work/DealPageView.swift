@@ -17,6 +17,7 @@ struct DealPageView: View {
         case bids(String)
         case profile(String)
         case talk(gigId: String, id: String)
+        case item(ItemPlace)
     }
 
     @State private var model: DealPageModel
@@ -24,6 +25,10 @@ struct DealPageView: View {
     @State private var changing: FindWorkModel?
     @State private var instructing: LetPantopusModel?
     @State private var reviewing: DealReviewModel?
+    /// "Change search" and "Change instructions" for an item.
+    @State private var finding: FindItemModel?
+    @State private var selling: SellModel?
+    @State private var offering: ItemOfferModel?
     /// An offer or a question Pantopus would have sent, for the poster to send.
     @State private var beginning: GigTalkBeginning?
     @State private var begun: GigTalkBegun?
@@ -63,7 +68,7 @@ struct DealPageView: View {
         .onChange(of: known) { Task { await model.read() } }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.read() } } }
         // Changed on another device, or an answer that got lost: the page behind a sheet is read again when it closes.
-        .onChange(of: changing == nil && instructing == nil && reviewing == nil) { _, closed in
+        .onChange(of: changing == nil && instructing == nil && reviewing == nil && isItemClosed) { _, closed in
             if closed { Task { await model.read() } }
         }
         .modifier(DealPageSheets(
@@ -72,6 +77,13 @@ struct DealPageView: View {
             reviewing: $reviewing,
             onDone: { changed() },
             onChange: { edit() }
+        ))
+        .modifier(ItemGoalSheets(
+            finding: $finding,
+            selling: $selling,
+            offering: $offering,
+            onDone: { changed() },
+            onSaid: { model.toast = ToastMessage(text: $0, kind: $1) }
         ))
         .modifier(BeginsGigTalk(
             beginning: $beginning,
@@ -122,6 +134,8 @@ struct DealPageView: View {
             CompareBidsScreen(gigId: id, onBack: { over = nil }, onOpenProfile: { open("pantopus://user/\($0)") })
         case let .profile(id):
             PublicProfileView(userId: id) { over = nil }
+        case let .item(place):
+            ItemPlaceView(place: place) { over = nil }
         case let .talk(gigId, id):
             GigTalkScreen(
                 gigId: gigId,
@@ -206,8 +220,27 @@ struct DealPageView: View {
                 DealWouldOffer(items: page.wouldOffer, gigId: gigId) { beginning = $0 }
             }
             if page.isHelpers, page.state == "on" { DealJobs(page: page) { over = .gig($0) } }
+            if let item = page.item { found(page, item) }
         }
         .padding(.bottom, Spacing.s3)
+    }
+
+    @ViewBuilder
+    private func found(_ page: DealPageResponse, _ item: ItemGoalPage) -> some View {
+        if page.isBuyers {
+            BuyerGoalSections(
+                page: page,
+                item: item,
+                asking: model.askingAbout,
+                onOpen: { over = .item($0) },
+                onTalk: { listingId, _ in over = .item(.listing(listingId)) },
+                onReview: { offering = ItemOfferModel(reviewing: $0) },
+                onReviewProposal: { offering = ItemOfferModel(reviewing: $0, among: item.matches) },
+                onAsk: { match in Task { await model.ask(about: match) } }
+            )
+        } else {
+            SellerGoalSections(page: page, item: item) { over = .item($0) }
+        }
     }
 
     /// The discussions this one instruction speaks in.
@@ -219,37 +252,6 @@ struct DealPageView: View {
         }
     }
 
-    /// The person's own terms, what it promises, and what it did.
-    private func terms(_ page: DealPageResponse) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            DealOverline(text: page.isHelpers ? "Your search" : page.isKnown ? "Only you see this" : "What you set")
-            DealRowGroup(rows: rows(page), identifier: "deal.terms")
-            if let words = clock(page) { DealNote(text: words).accessibilityIdentifier("deal.clock") }
-            if page.isHelpers, page.state == "on", page.level == .assist {
-                DealNote(text: "I never widen the distance or lower your minimum by myself.")
-            }
-            if !page.isHelpers, let promise = page.promise { DealNote(text: promise) }
-            if page.isKnown, page.state == "on" { DealNote(text: DealWords.promise).accessibilityIdentifier("deal.promise") }
-            if !page.isKnown { DealNote(text: DealWords.newer).accessibilityIdentifier("deal.newer") }
-            DealHistory(page: page)
-            otherButtons(page)
-        }
-    }
-
-    /// A comparison's times are the task's; a search's hours are those at the helper's home.
-    private func clock(_ page: DealPageResponse) -> String? {
-        switch page.terms {
-        case let .poster(terms): DealTimes.note(zone: terms.zone)
-        case let .helper(terms): DealTimes.note(zone: terms.zone, place: "your home")
-        default: nil
-        }
-    }
-
-    /// The person's own terms, without how they are written down.
-    private func rows(_ page: DealPageResponse) -> [DealRowDTO] {
-        page.summary.isEmpty || !page.isKnown ? page.rows : page.summary
-    }
-
     // MARK: Its buttons
 
     /// The filled one and the quiet one at the bottom: with nothing that fits, changing the search comes first.
@@ -257,7 +259,9 @@ struct DealPageView: View {
         if !page.isKnown { return [.dealPause] }
         if page.none != nil { return [.dealEdit, .dealEnd] }
         if model.control(.dealPause) != nil, page.level == .negotiate { return [.dealPause, .dealEdit] }
-        if model.control(.dealPause) != nil { return page.isHelpers ? [.dealPause, .dealEdit] : [.dealOpen, .dealPause] }
+        if model.control(.dealPause) != nil {
+            return page.isHelpers || page.item != nil ? [.dealPause, .dealEdit] : [.dealOpen, .dealPause]
+        }
         if model.control(.dealResume) != nil { return [.dealResume, .dealEdit] }
         return []
     }
@@ -280,7 +284,7 @@ struct DealPageView: View {
         let rest = page.controls.filter { control in
             guard let kind = control.known, !main.contains(kind) else { return false }
             // The page it would open is this one, and so are its discussions.
-            return kind != .dealTalk && !(kind == .dealOpen && page.isHelpers)
+            return kind != .dealTalk && !(kind == .dealOpen && (page.isHelpers || page.item != nil))
         }
         if !rest.isEmpty {
             VStack(spacing: 10) {
@@ -323,6 +327,10 @@ struct DealPageView: View {
             reviewing = DealReviewModel(page: page, onlyLooks: true)
         } else if page.isHelpers {
             changing = FindWorkModel(changing: page)
+        } else if page.isBuyers {
+            finding = FindItemModel(changing: page)
+        } else if page.isSellers {
+            selling = page.item?.listingId.map { SellModel(listingId: $0, title: page.title) }
         } else if let gigId = page.gigId {
             instructing = LetPantopusModel(gigId: gigId, ruleId: page.id)
         }
@@ -338,5 +346,58 @@ struct DealPageView: View {
 
     private func changed() {
         onChanged()
+    }
+}
+
+// MARK: - What the person set
+
+private extension DealPageView {
+    /// None of an item's sheets is open.
+    var isItemClosed: Bool {
+        finding == nil && selling == nil && offering == nil
+    }
+
+    /// The person's own terms, what it promises, and what it did.
+    func terms(_ page: DealPageResponse) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            DealOverline(text: overline(page))
+            DealRowGroup(rows: rows(page), identifier: "deal.terms")
+            if let words = clock(page) { DealNote(text: words).accessibilityIdentifier("deal.clock") }
+            if page.isHelpers, page.state == "on", page.level == .assist {
+                DealNote(text: "I never widen the distance or lower your minimum by myself.")
+            }
+            if !page.isHelpers, let promise = page.promise {
+                DealNote(text: page.isBuyers ? "\(promise) Nobody sees your limit." : promise)
+            }
+            if page.isKnown, page.state == "on" { DealNote(text: DealWords.promise).accessibilityIdentifier("deal.promise") }
+            if !page.isKnown { DealNote(text: DealWords.newer).accessibilityIdentifier("deal.newer") }
+            DealHistory(page: page)
+            otherButtons(page)
+        }
+    }
+
+    func overline(_ page: DealPageResponse) -> String {
+        switch page.role {
+        case "helper": "Your search"
+        case "buyer": "What I\u{2019}m looking for"
+        case "seller": "Your instructions"
+        default: page.isKnown ? "Only you see this" : "What you set"
+        }
+    }
+
+    /// A comparison's times are the task's; a search's hours are those at the helper's home.
+    func clock(_ page: DealPageResponse) -> String? {
+        switch page.terms {
+        case let .poster(terms): DealTimes.note(zone: terms.zone)
+        case let .helper(terms): DealTimes.note(zone: terms.zone, place: "your home")
+        case let .buyer(terms): DealTimes.note(zone: terms.zone, place: "your home")
+        case let .seller(terms): DealTimes.note(zone: terms.zone, place: "the item")
+        default: nil
+        }
+    }
+
+    /// The person's own terms, without how they are written down.
+    func rows(_ page: DealPageResponse) -> [DealRowDTO] {
+        page.summary.isEmpty || !page.isKnown ? page.rows : page.summary
     }
 }

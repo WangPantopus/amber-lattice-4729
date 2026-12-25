@@ -52,6 +52,26 @@ final class DealPageModel {
         }
     }
 
+    /// The listing whose seller is being asked.
+    private(set) var askingAbout: String?
+
+    /// Asks a seller what their listing doesn't say about what this search needs. Who asked is never said.
+    func ask(about match: ItemMatch) async {
+        guard askingAbout == nil, let listingId = match.listingId, !match.missing.isEmpty else { return }
+        askingAbout = match.id
+        defer { askingAbout = nil }
+        do {
+            let answer: ItemAskResponse = try await api.request(
+                ListingItemEndpoints.ask(listingId: listingId, keys: match.missing.map(\.key))
+            )
+            let only = answer.answers.count == 1 ? answer.answers.first?.line : nil
+            toast = ToastMessage(text: only ?? "Asked. You\u{2019}ll hear when the seller answers.", kind: .success)
+        } catch {
+            toast = ToastMessage(text: DealWords.words(for: error), kind: .error)
+        }
+        await read()
+    }
+
     func control(_ kind: AITakenCareRowDTO.Control.Kind) -> AITakenCareRowDTO.Control? {
         page?.controls.first { $0.known == kind }
     }
@@ -154,6 +174,9 @@ final class DealReviewModel: Identifiable {
             switch terms {
             case let .helper(terms): try await take(preview("helper", terms, subject: nil))
             case let .poster(terms): try await take(preview("poster", terms, subject: page?.gigId.map { .init(type: "gig", id: $0) }))
+            case let .buyer(terms): try await take(preview("buyer", terms, subject: nil))
+            case let .seller(terms):
+                try await take(preview("seller", terms, subject: page?.item?.listingId.map { .init(type: "listing", id: $0) }))
             }
             stage = .ready
         } catch {

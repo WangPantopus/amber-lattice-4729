@@ -75,6 +75,25 @@ final class ItemOfferModel: Identifiable {
         self.api = api
     }
 
+    /// From a search's page: the seller's own price and hour, straight to the review. What the page said stands beside a change.
+    convenience init?(reviewing match: ItemMatch) {
+        guard let listingId = match.listingId, let terms = match.terms else { return nil }
+        self.init(listingId: listingId, title: match.title, known: Self.known(terms, match), given: terms)
+    }
+
+    convenience init?(reviewing proposal: ItemProposal, among matches: [ItemMatch]) {
+        guard let listingId = proposal.listingId, let terms = proposal.terms else { return nil }
+        let match = matches.first { $0.listingId == listingId }
+        self.init(listingId: listingId, title: proposal.name, known: Self.known(terms, match), given: terms)
+    }
+
+    private static func known(_ terms: ItemTerms, _ match: ItemMatch?) -> [String: String] {
+        var known = Dictionary((match?.has ?? []).map { ($0.key, $0.line) }, uniquingKeysWith: { first, _ in first })
+        known["price"] = "They asked \(DealMoney.text(cents: terms.itemCents))."
+        if let condition = match?.condition { known["condition"] = condition }
+        return known
+    }
+
     var isTouched: Bool {
         !note.isEmpty || until != nil || form.map { $0.draft != opened } == true
     }
@@ -198,7 +217,7 @@ final class ItemOfferModel: Identifiable {
             rows: changes.map { change in
                 let before: DealRowDTO? = switch change.key {
                 case "handoff": (time ?? known["handoff"]).map { DealRowDTO(label: time == nil ? "You read" : "You chose", value: $0) }
-                case "price": asking.map { DealRowDTO(label: "You read", value: $0) }
+                case "price": (known["price"] ?? asking).map { DealRowDTO(label: "You read", value: $0) }
                 default: known[change.key].map { DealRowDTO(label: "You read", value: $0) }
                 }
                 return Changed.Row(id: change.key, before: before, now: change.line)

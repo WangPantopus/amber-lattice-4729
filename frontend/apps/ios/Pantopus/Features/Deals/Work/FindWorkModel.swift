@@ -295,7 +295,7 @@ final class FindWorkModel: Identifiable {
                 refusal = words
             }
             if case let APIError.clientError(_, body) = error, DealWords.code(of: error) == "DEAL_EXISTS" {
-                existing = Self.ruleId(in: body)
+                existing = DealWords.ruleId(in: body)
             }
             if DealWords.code(of: error) == "DEAL_CHANGED" {
                 refusal = nil
@@ -334,11 +334,5 @@ final class FindWorkModel: Identifiable {
             if let field = problem.field, Self.rows.contains(field) { problems[field] = problem.line } else { refusal = problem.line }
         }
         if problems["categories"] != nil { open = .categories } else if problems["covers"] != nil { open = .covers }
-    }
-
-    private static func ruleId(in body: String?) -> String? {
-        guard let data = body?.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return json["rule_id"] as? String
     }
 }

@@ -59,6 +59,7 @@ public struct DealPreviewBody<Terms: Encodable & Sendable>: Encodable, Sendable 
         private let type: String
         private let id: String?
         private let draft: DealTaskDraft?
+        private var listing: ItemListingDraft?
 
         public init(type: String, id: String) {
             self.type = type
@@ -73,12 +74,21 @@ public struct DealPreviewBody<Terms: Encodable & Sendable>: Encodable, Sendable 
             self.draft = draft
         }
 
+        /// A listing that isn't posted, as its form has it: the same.
+        public init(listing: ItemListingDraft) {
+            type = "listing_draft"
+            id = nil
+            draft = nil
+            self.listing = listing
+        }
+
         private enum CodingKeys: String, CodingKey {
             case type, id
         }
 
         public func encode(to encoder: any Encoder) throws {
             try draft?.encode(to: encoder)
+            try listing?.encode(to: encoder)
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(type, forKey: .type)
             try container.encodeIfPresent(id, forKey: .id)
@@ -164,9 +174,14 @@ public struct DealPreviewResponse<Terms: Decodable & Sendable & Hashable>: Decod
     public let levels: [DealLevelDTO]?
     public let typical: DealTypicalDTO?
     public let coversOptions: [DealCoversDTO]?
+    /// For a seller: what each strategy means, what the minimum means as a price, and one automatic yes.
+    public let strategies: [ItemStrategy]?
+    public let grossCents: Int?
+    public let automatic: ItemAutomatic?
 
     private enum CodingKeys: String, CodingKey {
-        case revision, title, terms, summary, allowed, never, problems, levels, typical
+        case revision, title, terms, summary, allowed, never, problems, levels, typical, strategies, automatic
+        case grossCents = "gross_cents"
         case coversOptions = "covers_options"
         case cardId = "card_id"
         case ruleId = "rule_id"
@@ -265,6 +280,8 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
     public enum Terms: Sendable, Hashable {
         case poster(PosterTerms)
         case helper(HelperTerms)
+        case buyer(BuyerTerms)
+        case seller(SellerTerms)
     }
 
     public let id: String
@@ -295,22 +312,36 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
     /// The discussions it speaks in, newest first.
     public let talks: [GigTalkItem]
     public let wouldOffer: [WouldOffer]
+    /// What a buyer's or a seller's has beside all this.
+    public let item: ItemGoalPage?
 
     public var isHelpers: Bool {
         role == "helper"
     }
 
-    /// Later versions have more ("buyer", "seller"). One this app doesn't know is shown, paused and stopped here, and never
-    /// read back or changed as if it were one of these two.
-    public var isKnown: Bool {
-        isHelpers || role == "poster"
+    public var isBuyers: Bool {
+        role == "buyer"
     }
+
+    public var isSellers: Bool {
+        role == "seller"
+    }
+
+    /// Later versions may have more. One this app doesn't know is shown, paused and stopped here, and never read back or changed
+    /// as if it were one of these.
+    public var isKnown: Bool {
+        Self.known.contains(role)
+    }
+
+    private static let known = ["helper", "poster", "buyer", "seller"]
 
     /// How much Pantopus does here; nil for a level of a later version, which is read here and not changed.
     public var level: DealLevel? {
         switch terms {
         case let .poster(terms): DealLevel(rawValue: terms.level)
         case let .helper(terms): DealLevel(rawValue: terms.level ?? DealLevel.assist.rawValue)
+        case let .buyer(terms): DealLevel(rawValue: terms.level)
+        case let .seller(terms): DealLevel(rawValue: terms.level)
         default: nil
         }
     }
@@ -347,8 +378,10 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
         summary = try container.decodeIfPresent([DealRowDTO].self, forKey: .summary) ?? []
         promise = try container.decodeIfPresent(String.self, forKey: .promise)
         // What fits a goal of another kind isn't a job: it would be read wrongly, or not at all, and take the page with it.
-        let isKnown = role == "helper" || role == "poster"
-        matches = isKnown ? try container.decodeIfPresent([Match].self, forKey: .matches) ?? [] : []
+        let isKnown = Self.known.contains(role)
+        let isWork = role == "helper" || role == "poster"
+        item = isKnown && !isWork ? try ItemGoalPage(from: decoder) : nil
+        matches = isWork ? try container.decodeIfPresent([Match].self, forKey: .matches) ?? [] : []
         matchesLine = try container.decodeIfPresent(String.self, forKey: .matchesLine)
         matchesNote = try container.decodeIfPresent(String.self, forKey: .matchesNote)
         none = isKnown ? try container.decodeIfPresent(Nothing.self, forKey: .none) : nil
@@ -356,12 +389,14 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
         controls = isKnown ? given : given.filter { control in control.known.map(Self.always.contains) == true }
         history = try container.decodeIfPresent([Time].self, forKey: .history) ?? []
         link = try container.decodeIfPresent(String.self, forKey: .link)
-        talks = isKnown ? try container.decodeIfPresent([GigTalkItem].self, forKey: .talks) ?? [] : []
-        wouldOffer = isKnown ? try container.decodeIfPresent([WouldOffer].self, forKey: .wouldOffer) ?? [] : []
+        talks = isWork ? try container.decodeIfPresent([GigTalkItem].self, forKey: .talks) ?? [] : []
+        wouldOffer = isWork ? try container.decodeIfPresent([WouldOffer].self, forKey: .wouldOffer) ?? [] : []
         gigId = try? container.nestedContainer(keyedBy: TermsKeys.self, forKey: .terms).decodeIfPresent(String.self, forKey: .gigId)
         terms = switch role {
         case "helper": try container.decodeIfPresent(HelperTerms.self, forKey: .terms).map(Terms.helper)
         case "poster": try container.decodeIfPresent(PosterTerms.self, forKey: .terms).map(Terms.poster)
+        case "buyer": try container.decodeIfPresent(BuyerTerms.self, forKey: .terms).map(Terms.buyer)
+        case "seller": try container.decodeIfPresent(SellerTerms.self, forKey: .terms).map(Terms.seller)
         default: nil
         }
     }

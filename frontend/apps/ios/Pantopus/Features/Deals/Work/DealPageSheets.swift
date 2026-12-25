@@ -95,7 +95,22 @@ struct DealReviewSheet: View {
 
     private var title: String {
         guard model.onlyLooks else { return "Review and start again" }
-        return model.page?.isHelpers == true ? "Your search" : "Your instructions"
+        return isSearch ? "Your search" : "Your instructions"
+    }
+
+    private var isSearch: Bool {
+        model.page?.isHelpers == true || model.page?.isBuyers == true
+    }
+
+    /// What stays theirs to do.
+    private var yours: String {
+        let negotiates = model.page?.level == .negotiate
+        return switch model.page?.role {
+        case "helper": negotiates ? "You send every bid yourself." : "I\u{2019}ll find matches. You choose which bids to send."
+        case "buyer": negotiates ? "You approve before I buy." : "You make every offer."
+        case "seller": "You accept."
+        default: "You\u{2019}ll pick and pay."
+        }
     }
 
     private var buttons: some View {
@@ -113,7 +128,7 @@ struct DealReviewSheet: View {
 
     private var change: DealAct {
         DealAct(
-            title: model.page?.isHelpers == true ? "Change search" : "Change instructions",
+            title: isSearch ? "Change search" : "Change instructions",
             identifier: "dealReview.change",
             run: onChange
         )
@@ -126,12 +141,7 @@ struct DealReviewSheet: View {
     private var terms: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             DealHeading(text: model.title)
-            DealNote(
-                text: model.page?.isHelpers != true ? "You\u{2019}ll pick and pay."
-                    : model.page?.level == .negotiate ? "You send every bid yourself."
-                    : "I\u{2019}ll find matches. You choose which bids to send."
-            )
-            .accessibilityIdentifier("dealReview.level")
+            DealNote(text: yours).accessibilityIdentifier("dealReview.level")
             if let words = model.refusal ?? model.problem {
                 DealCard(title: words, tone: .warning, identifier: "dealReview.problem")
             }

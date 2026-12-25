@@ -1512,6 +1512,7 @@ public struct YouTabRoot: View {
                 },
                 onBack: { Task { @MainActor in pop() } }
             )
+            .pushedPage("marketplace")
         case let .listingDetail(listingId):
             ListingDetailView(
                 viewModel: ListingDetailViewModel(listingId: listingId),
@@ -1557,6 +1558,7 @@ public struct YouTabRoot: View {
                     }
                 }
             )
+            .pushedPage(listingId)
         case let .listingOffers(listingId, titleHint):
             ListingOffersView(
                 viewModel: ListingOffersViewModel(
@@ -1586,6 +1588,7 @@ public struct YouTabRoot: View {
                     }
                 )
             )
+            .pushedPage(listingId)
         case .composeListing:
             ListingComposeWizardView { listingId in
                 path.removeAll { $0 == .composeListing }
@@ -2123,6 +2126,7 @@ public struct YouTabRoot: View {
                 onCompose: { Task { @MainActor in path.append(.composeListing) } },
                 onBack: { Task { @MainActor in pop() } }
             )
+            .pushedPage(search)
         case .savedPlaces:
             SavedPlacesView(
                 viewModel: SavedPlacesViewModel(

@@ -141,7 +141,7 @@ public struct ListingComposeWizardView: View {
         case .price: ListingComposePriceStep(viewModel: viewModel)
         case .location: ListingComposeLocationStep(viewModel: viewModel)
         case .review: ListingComposeReviewStep(viewModel: viewModel)
-        case .success: ListingComposeSuccessStep()
+        case .success: ListingComposeSuccessStep(sellingLine: viewModel.sellingLine)
         }
     }
 

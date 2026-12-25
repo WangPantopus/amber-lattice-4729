@@ -17,8 +17,12 @@ public struct ListingOffersView: View {
     @Environment(\.openBeside) private var openBeside
     @Environment(\.dismiss) private var dismiss
 
-    public init(viewModel: ListingOffersViewModel) {
+    /// The offer a link named (`deal_items`).
+    private let opens: String?
+
+    public init(viewModel: ListingOffersViewModel, opens: String? = nil) {
         _viewModel = State(initialValue: viewModel)
+        self.opens = opens
     }
 
     public var body: some View {
@@ -42,6 +46,7 @@ public struct ListingOffersView: View {
     private var itemOffers: some View {
         ItemOffersView(
             listingId: viewModel.listingId,
+            opens: opens,
             places: ItemOffersPlaces(
                 onBack: { dismiss() },
                 onOpenProfile: { viewModel.openBuyer(of: $0.asListingOffer) },

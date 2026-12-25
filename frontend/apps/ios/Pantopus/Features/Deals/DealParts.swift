@@ -317,6 +317,8 @@ struct DealAct {
 struct DealQuietButton: View {
     let act: DealAct
     var rests = false
+    /// As wide as its words, on one line: beside another one.
+    var isTight = false
 
     var body: some View {
         Group {
@@ -342,10 +344,10 @@ struct DealQuietButton: View {
                 .scaledFont(16, weight: .semibold)
                 .foregroundStyle(rests ? Theme.Color.appTextMuted : act.isDestructive ? Theme.Color.error : Theme.Color.primaryInk)
                 .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+                .fixedSize(horizontal: isTight, vertical: true)
         }
         .padding(.horizontal, Spacing.s3)
-        .frame(maxWidth: .infinity, minHeight: 44)
+        .frame(maxWidth: isTight ? nil : .infinity, minHeight: 44)
         .contentShape(Rectangle())
         .pointerHighlight(cornerRadius: Radii.md)
     }
@@ -401,8 +403,8 @@ struct DealBottomBar: View {
             }
             if let quiet, let last {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Spacing.s2) { answers(quiet, last) }
-                    VStack(spacing: Spacing.s1) { answers(quiet, last) }
+                    HStack(spacing: Spacing.s5) { answers(quiet, last, isTight: true) }
+                    VStack(spacing: Spacing.s1) { answers(quiet, last, isTight: false) }
                 }
             } else if let quiet {
                 DealQuietButton(act: quiet, rests: isOff(quiet, beside: primary))
@@ -411,9 +413,9 @@ struct DealBottomBar: View {
     }
 
     @ViewBuilder
-    private func answers(_ quiet: DealAct, _ last: DealAct) -> some View {
-        DealQuietButton(act: quiet, rests: isOff(quiet, beside: primary) || last.isBusy)
-        DealQuietButton(act: last, rests: isOff(last, beside: primary) || quiet.isBusy)
+    private func answers(_ quiet: DealAct, _ last: DealAct, isTight: Bool) -> some View {
+        DealQuietButton(act: quiet, rests: isOff(quiet, beside: primary) || last.isBusy, isTight: isTight)
+        DealQuietButton(act: last, rests: isOff(last, beside: primary) || quiet.isBusy, isTight: isTight)
     }
 
     /// Off by itself, on its way, or while the other one is.

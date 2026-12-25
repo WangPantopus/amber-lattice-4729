@@ -31,6 +31,9 @@ public struct ListingDetailView: View {
     @State private var offering = ItemOffering()
     @State private var asking = ItemAskModel()
     @State private var waiting = WaitingQuestionsModel()
+    /// "Sell with Pantopus", and what it runs.
+    @State private var selling: SellModel?
+    @State private var openedDeal: String?
     @Environment(\.besideList) private var besideList
     private let onBack: @MainActor () -> Void
     private let onMessage: (@MainActor (ListingDTO) -> Void)?
@@ -42,8 +45,12 @@ public struct ListingDetailView: View {
     /// A sold listing's "Find similar": the host opens the marketplace.
     private let onFindSimilar: (@MainActor () -> Void)?
 
+    /// What people want to know opens over the listing, at one question where it is named.
+    private let opensQuestion: String??
+
     public init(
         viewModel: ListingDetailViewModel,
+        opensQuestion: String?? = nil,
         onBack: @escaping @MainActor () -> Void = {},
         onMessage: (@MainActor (ListingDTO) -> Void)? = nil,
         onOpenInbox: (@MainActor () -> Void)? = nil,
@@ -52,6 +59,7 @@ public struct ListingDetailView: View {
         onFindSimilar: (@MainActor () -> Void)? = nil
     ) {
         _viewModel = State(initialValue: viewModel)
+        self.opensQuestion = opensQuestion
         self.onBack = onBack
         self.onMessage = onMessage
         self.onOpenInbox = onOpenInbox
@@ -116,32 +124,17 @@ public struct ListingDetailView: View {
             model: waiting,
             listing: viewModel.rawListing,
             isMine: viewModel.isOwnedByMe,
+            opens: opensQuestion,
             onChanged: { Task { await viewModel.refresh() } }
         ))
+        .modifier(SellsItem(selling: $selling, deal: $openedDeal) { words in
+            if let words { toast = ToastMessage(text: words, kind: .success) }
+            Task { await waiting.read(viewModel.rawListing) }
+        })
         .onChange(of: listedFacts) { old, new in
             if old != nil, new != nil { besideList?.itemChanged() }
         }
         .overlay(alignment: .bottom) { toastOverlay }
-    }
-
-    /// What My listings shows of this one: a change here (edited, an offer accepted) reads the rows beside it again.
-    private var listedFacts: [String?]? {
-        viewModel.rawListing.map { listing in
-            [listing.title, listing.status, listing.price.map { String($0) }, listing.isFree.map { String($0) }]
-        }
-    }
-
-    @ViewBuilder private var toastOverlay: some View {
-        if let toast {
-            ToastView(message: toast, action: toastOpensSaved ? SavedDoor.toastAction("items") : nil)
-                .padding(.bottom, Spacing.s8)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .dismissToast(after: toast, minimum: toastOpensSaved ? 6 : 2.5) {
-                    self.toast = nil
-                    toastOpensSaved = false
-                }
-                .accessibilityIdentifier("listing-detail-toast")
-        }
     }
 
     private var listingIsFree: Bool {
@@ -354,6 +347,33 @@ public struct ListingDetailView: View {
 // MARK: - The item, and offers on it
 
 private extension ListingDetailView {
+    /// What My listings shows of this one: a change here (edited, an offer accepted) reads the rows beside it again.
+    var listedFacts: [String?]? {
+        viewModel.rawListing.map { listing in
+            [listing.title, listing.status, listing.price.map { String($0) }, listing.isFree.map { String($0) }]
+        }
+    }
+
+    @ViewBuilder var toastOverlay: some View {
+        if let toast {
+            ToastView(message: toast, action: toastOpensSaved ? SavedDoor.toastAction("items") : nil)
+                // Over the page's buttons, not on them.
+                .padding(.bottom, DealItemsFlags.shared.isOn ? 104 : Spacing.s8)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .dismissToast(after: toast, minimum: toastOpensSaved ? 6 : 2.5) {
+                    self.toast = nil
+                    toastOpensSaved = false
+                }
+                .accessibilityIdentifier("listing-detail-toast")
+        }
+    }
+
+    func sell(_ listing: ListingDTO) {
+        selling = SellModel(
+            listingId: listing.id, title: listing.title ?? "", kept: SellingHandover.terms(for: listing.id)
+        )
+    }
+
     @ViewBuilder var itemSections: some View {
         if DealItemsFlags.shared.isOn, let listing = viewModel.rawListing, let block = listing.item {
             ListingItemSections(
@@ -385,8 +405,20 @@ private extension ListingDetailView {
                 onOpen: { offering.showOwn(viewModel.ownOffer) },
                 onMessage: handleMessage
             )
-        } else if DealItemsFlags.shared.isOn, !waiting.questions.isEmpty, let listing = viewModel.rawListing {
-            WaitingQuestions(questions: waiting.questions) { waiting.answer($0, listingId: listing.id) }
+        } else if DealItemsFlags.shared.isOn, let listing = viewModel.rawListing {
+            if !waiting.questions.isEmpty {
+                WaitingQuestions(questions: waiting.questions) { waiting.answer($0, listingId: listing.id) }
+            }
+            if waiting.offersToSell {
+                SellCard(
+                    deal: waiting.inbox?.deal,
+                    isKept: SellingHandover.terms(for: listing.id) != nil,
+                    onOpenDeal: { openedDeal = $0 },
+                    onSell: { sell(listing) }
+                )
+                .padding(.horizontal, Spacing.s5)
+                .padding(.top, Spacing.s4)
+            }
         }
     }
 }

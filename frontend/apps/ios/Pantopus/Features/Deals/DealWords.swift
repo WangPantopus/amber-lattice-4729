@@ -100,6 +100,13 @@ enum DealWords {
         code(of: error) == "DEAL_LIMIT"
     }
 
+    /// The instructions a refusal is about.
+    static func ruleId(in body: String?) -> String? {
+        guard let data = body?.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return json["rule_id"] as? String
+    }
+
     /// The server's machine word for a refusal, where it gave one.
     static func code(of error: any Error) -> String? {
         if case let APIError.clientError(_, body) = error { return APIError.code(in: body) }

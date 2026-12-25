@@ -96,5 +96,6 @@ struct ListingOfferCards: View {
         card
             .padding(.horizontal, Spacing.s5)
             .padding(.top, Spacing.s4)
+            .padding(.bottom, Spacing.s2)
     }
 }

@@ -70,6 +70,13 @@ final class ItemOffersModel {
         page?.recommendation.flatMap { offer($0.offerId) }
     }
 
+    /// "Sell with Pantopus", or what runs. Something free has no minimum to keep.
+    var offersToSell: Bool {
+        guard ItemDealsFlags.shared.isOn, let page else { return false }
+        if let deal = page.deal, deal.state != "over" { return true }
+        return page.status == "active" && page.askingLine != nil
+    }
+
     /// "Three offers", "You accepted $365".
     var heading: String {
         guard let taken else { return page?.countLine ?? "Offers" }

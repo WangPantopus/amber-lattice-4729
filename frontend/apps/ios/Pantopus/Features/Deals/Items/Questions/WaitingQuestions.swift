@@ -13,6 +13,8 @@ import SwiftUI
 @MainActor
 final class WaitingQuestionsModel {
     private(set) var questions: [ItemQuestion] = []
+    /// What Pantopus does with its offers, or nil where nothing can be set up.
+    private(set) var inbox: ItemInbox?
     /// The page that answers them, over the listing.
     var answering: ItemQuestionsModel?
     @ObservationIgnored private let api: APIClient
@@ -24,11 +26,19 @@ final class WaitingQuestionsModel {
     /// What can't be read isn't drawn: Needs you and the notice lead there too.
     func read(_ listing: ListingDTO?) async {
         guard let listing, listing.item != nil, DealItemsFlags.shared.isOn else {
-            questions = []
+            (questions, inbox) = ([], nil)
             return
         }
+        if ItemDealsFlags.shared.isOn { inbox = try? await api.request(ListingItemEndpoints.inbox(listingId: listing.id)) }
         guard let page: ItemQuestions = try? await api.request(ListingItemEndpoints.questions(listingId: listing.id)) else { return }
         questions = page.questions
+    }
+
+    /// Something free has no minimum to keep.
+    var offersToSell: Bool {
+        guard ItemDealsFlags.shared.isOn, let inbox else { return false }
+        if let deal = inbox.deal, deal.state != "over" { return true }
+        return inbox.status == "active" && inbox.askingLine != nil
     }
 
     func answer(_ key: String?, listingId: String) {
@@ -82,12 +92,21 @@ struct AnswersQuestions: ViewModifier {
     @Bindable var model: WaitingQuestionsModel
     let listing: ListingDTO?
     let isMine: Bool
+    /// From a notice: the page that answers opens by itself, once.
+    let opens: String??
     /// The listing says something else now.
     let onChanged: () -> Void
+    @State private var hasOpened = false
 
     func body(content: Content) -> some View {
         content
-            .task(id: isMine ? listing?.item : nil) { await model.read(isMine ? listing : nil) }
+            .task(id: isMine ? listing?.item : nil) {
+                if let opens, !hasOpened, isMine, let listing {
+                    hasOpened = true
+                    model.answer(opens, listingId: listing.id)
+                }
+                await model.read(isMine ? listing : nil)
+            }
             .sheet(item: $model.answering) { questions in
                 ItemQuestionsSheet(
                     model: questions,

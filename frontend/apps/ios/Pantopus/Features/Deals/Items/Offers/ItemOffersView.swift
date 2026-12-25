@@ -25,6 +25,8 @@ struct ItemOffersView: View {
     @State private var countering: ItemInboxOffer?
     @State private var highlighted: String?
     @State private var hasOpenedAsked = false
+    @State private var selling: SellModel?
+    @State private var openedDeal: String?
     /// A link to one offer opens it.
     private let opens: String?
     private let places: ItemOffersPlaces
@@ -57,6 +59,7 @@ struct ItemOffersView: View {
             }
         )
         .background(Theme.Color.appBg)
+        .toolbar(.hidden, for: .navigationBar)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await model.read() }
         .task { await model.follow() }
@@ -70,6 +73,10 @@ struct ItemOffersView: View {
                 .modifier(CountersItemOffer(model: model, offer: $countering))
                 .pushedPage(id)
         }
+        .modifier(SellsItem(selling: $selling, deal: $openedDeal) { words in
+            if let words { model.toast = ToastMessage(text: words, kind: .success) }
+            Task { await model.read() }
+        })
         // Under a pushed offer the list asks nothing: its own page does.
         .modifier(AsksAboutItemOffer(model: model, rests: pushed != nil))
         .modifier(CountersItemOffer(model: model, offer: $countering, rests: pushed != nil))
@@ -145,6 +152,13 @@ struct ItemOffersView: View {
                     }
                     if let words = page.noPick { DealCard(title: words, tone: .warning, identifier: "itemOffers.noPick") }
                     rows(page, isBeside: isBeside)
+                    if model.offersToSell {
+                        SellCard(
+                            deal: page.deal,
+                            onOpenDeal: { openedDeal = $0 },
+                            onSell: { selling = SellModel(listingId: page.listingId, title: page.title) }
+                        )
+                    }
                     if let line = page.evidence?.line, page.askingLine != nil {
                         DealOverline(text: "Prices around here")
                         DealNote(text: line).accessibilityIdentifier("itemOffers.evidence")

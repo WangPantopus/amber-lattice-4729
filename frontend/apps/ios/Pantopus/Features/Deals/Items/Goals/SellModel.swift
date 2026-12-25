@@ -1,0 +1,272 @@
+//
+//  SellModel.swift
+//  Pantopus
+//
+//  "Sell with Pantopus" (`docs/product/deal-agent/07-items-contract.md`, sections 8 and 10): the least after fees, by when it is gone,
+//  who loads and what counts most; and, where the server offers it, one automatic yes. The minimum is the seller's own: it isn't kept
+//  with the listing's draft, nor anywhere on this phone.
+//
+
+import Observation
+import SwiftUI
+
+/// What was read on the form of a listing that isn't posted, to turn on once it is there.
+struct Selling: Equatable {
+    let terms: SellerTerms
+    let shown: DealPermission
+    let summary: [DealRowDTO]
+
+    /// "Who can see it" and the asking price stand on the listing's own review.
+    var own: [DealRowDTO] {
+        summary.filter { !["Who can see it", "Asking price"].contains($0.label) }
+    }
+}
+
+@Observable
+@MainActor
+final class SellModel: Identifiable {
+    enum Stage: Equatable {
+        case reading, ready, unread(String), full(String)
+    }
+
+    enum Row: Hashable {
+        case by, until
+    }
+
+    private(set) var stage = Stage.reading
+    var terms = SellerTerms() {
+        didSet {
+            guard terms != oldValue else { return }
+            reader.edited()
+            hasTried = false
+        }
+    }
+
+    var minimum = "" {
+        didSet { if minimum != oldValue { terms.minNetCents = DealMoney.cents(typed: minimum) } }
+    }
+
+    var target = "" {
+        didSet { if target != oldValue { terms.targetCents = DealMoney.cents(typed: target) } }
+    }
+
+    var last = "" {
+        didSet { if last != oldValue { terms.lastCents = DealMoney.cents(typed: last) } }
+    }
+
+    /// "Say yes for me", and from which price for the item.
+    var saysYes = false {
+        didSet { if saysYes != oldValue { setAutomatic() } }
+    }
+
+    var yesFrom = "" {
+        didSet { if yesFrom != oldValue { setAutomatic() } }
+    }
+
+    var open: Row?
+    private(set) var hasTried = false
+    private(set) var stoppedAt: DealProblemPlace?
+    private(set) var changedElsewhere: String?
+    let title: String
+    /// Nil while the listing is still in its form.
+    let listingId: String?
+    let reader: ItemGoalReader<SellerTerms>
+    /// Chosen before it was posted, when it couldn't be turned on with the same tap.
+    private let kept: SellerTerms?
+    /// "Good condition", where the form was filled from photos.
+    let photos: String?
+    @ObservationIgnored private var opened: SellerTerms?
+    @ObservationIgnored private let api: APIClient
+
+    nonisolated var id: ObjectIdentifier {
+        ObjectIdentifier(self)
+    }
+
+    /// A listing that is up.
+    init(listingId: String, title: String, kept: SellerTerms? = nil, api: APIClient = .shared) {
+        self.listingId = listingId
+        self.title = title
+        self.kept = kept
+        photos = nil
+        self.api = api
+        reader = ItemGoalReader(role: "seller", subject: .init(type: "listing", id: listingId), api: api)
+    }
+
+    /// One that isn't posted. `chosen`: what was set on this form before.
+    init(draft: ItemListingDraft, photos: String? = nil, chosen: SellerTerms? = nil, api: APIClient = .shared) {
+        listingId = nil
+        title = draft.title
+        kept = chosen
+        self.photos = photos
+        self.api = api
+        reader = ItemGoalReader(role: "seller", subject: .init(listing: draft), api: api)
+        // Who loads was said on the form already.
+        terms.loading = draft.handoff?.loading
+    }
+
+    var isDraft: Bool {
+        listingId == nil
+    }
+
+    var isChange: Bool {
+        reader.rule != nil
+    }
+
+    var isTouched: Bool {
+        opened != nil && terms != opened
+    }
+
+    var level: DealLevel {
+        get { DealLevel(rawValue: terms.level) ?? .assist }
+        set { terms.level = newValue.rawValue }
+    }
+
+    var levels: [DealLevelChoice] {
+        DealLevelChoice.from(reader.seen?.levels).filter { $0.isOffered || $0.id == level }
+    }
+
+    var automatic: ItemAutomatic? {
+        reader.seen?.automatic.flatMap { $0.offered ? $0 : nil }
+    }
+
+    /// The clock where the item is.
+    var zone: TimeZone {
+        reader.seen?.terms.zone.flatMap(TimeZone.init(identifier:)) ?? .current
+    }
+
+    var until: Date? {
+        DealTimes.date(terms.until ?? reader.seen?.terms.until)
+    }
+
+    private func setAutomatic() {
+        guard saysYes, let cents = DealMoney.cents(typed: yesFrom) else {
+            terms.auto = nil
+            return
+        }
+        terms.auto = SellerTerms.Automatic(fromCents: cents)
+    }
+
+    // MARK: Reading
+
+    func read() async {
+        guard stage != .ready else { return }
+        stage = .reading
+        do {
+            // What runs for it now, or the usual values. It gives no permission.
+            let seen = try await reader.preview(terms)
+            if !isDraft, let id = reader.rule?.id ?? seen.ruleId {
+                let page: DealPageResponse = try await api.request(DealEndpoints.page(id: id))
+                if page.state != "over", case let .seller(now)? = page.terms {
+                    reader.rule = (page.id, page.revision)
+                    fill(now, isRunning: true)
+                }
+            }
+            if opened == nil { fill(kept ?? seen.terms, isRunning: kept != nil) }
+            reader.begin(seen)
+            stage = .ready
+        } catch {
+            guard !Task.isCancelled else { return }
+            if case APIError.notFound = error { await ItemDealsFlags.shared.recheck() }
+            stage = DealWords.isFull(error) ? .full(DealWords.reading(error)) : .unread(DealWords.reading(error))
+        }
+    }
+
+    private func fill(_ given: SellerTerms, isRunning: Bool) {
+        var given = given
+        // Until someone picks one, the server's own end moves with what they choose; a new permission starts without a yes.
+        if !isRunning { (given.until, given.auto) = (nil, nil) }
+        minimum = DealMoney.typed(cents: given.minNetCents)
+        target = DealMoney.typed(cents: given.targetCents)
+        last = DealMoney.typed(cents: given.lastCents)
+        yesFrom = DealMoney.typed(cents: given.auto?.fromCents)
+        saysYes = given.auto != nil
+        terms = given
+        opened = given
+    }
+
+    /// Changed or paused elsewhere: what it says now is read before anything is saved over it.
+    private func readChanged(_ words: String) async {
+        (opened, stage) = (nil, .reading)
+        reader.edited()
+        await read()
+        changedElsewhere = words
+        stoppedAt = .changed(words, after: stoppedAt)
+    }
+
+    // MARK: Turning it on
+
+    static let rows = ["min_net_cents", "by", "until", "target_cents", "last_cents", "auto"]
+
+    /// What is missing is said once they tried; what can't be, at once.
+    func problem(_ field: String) -> String? {
+        if field == "auto", saysYes, terms.auto == nil {
+            return yesFrom.isEmpty ? hasTried ? "Say from which price." : nil : "Check this amount."
+        }
+        guard let line = reader.problem(field) else { return nil }
+        return field == "target_cents" && !hasTried && target.isEmpty ? nil : line
+    }
+
+    var otherProblems: [String] {
+        (reader.seen?.problems ?? []).filter { problem in problem.field.map(Self.rows.contains) != true }.map(\.line)
+    }
+
+    /// True when nothing stands in its way; else the first row that does comes into sight.
+    private func isRight() -> Bool {
+        hasTried = true
+        guard reader.isRead(terms) else { return false }
+        if let row = Self.rows.first(where: { problem($0) != nil }), let words = problem(row) {
+            stoppedAt = DealProblemPlace(id: "sell.at.\(row)", words: words, tries: (stoppedAt?.tries ?? 0) + 1)
+            return false
+        }
+        return otherProblems.isEmpty
+    }
+
+    /// On a listing that is up. True once it is on.
+    func save() async -> Bool {
+        guard isRight() else { return false }
+        if await reader.start(terms) != nil {
+            opened = terms
+            return true
+        }
+        if reader.isStale { await readChanged(reader.refusal ?? DealWords.unsure) }
+        return false
+    }
+
+    /// On the form: kept until the listing is posted.
+    func chosen() -> Selling? {
+        guard isRight(), let seen = reader.seen else { return nil }
+        return Selling(terms: terms, shown: DealPermission(seen), summary: seen.summary)
+    }
+
+    // MARK: With the listing
+
+    /// Turns on what was read on the form, once the listing is there: with the same tap, and only if the server says exactly the
+    /// same about the listing as it is now. Anything else is shown first.
+    static func start(_ selling: Selling, listingId: String, api: APIClient) async -> Bool {
+        let reader = ItemGoalReader<SellerTerms>(role: "seller", subject: .init(type: "listing", id: listingId), api: api)
+        guard let now = try? await reader.preview(selling.terms), let card = now.cardId, DealPermission(now).isSame(as: selling.shown) else {
+            return false
+        }
+        let saved: DealRuleResponse? = try? await api.request(DealEndpoints.confirm(cardId: card))
+        return saved != nil
+    }
+}
+
+/// Instructions that couldn't be turned on with their listing: its page opens with them. Handed over in memory alone.
+@MainActor
+enum SellingHandover {
+    private static var kept: (listingId: String, terms: SellerTerms, at: Date)?
+
+    static func keep(_ terms: SellerTerms, for listingId: String) {
+        kept = (listingId, terms, Date())
+    }
+
+    static func terms(for listingId: String) -> SellerTerms? {
+        guard let kept, kept.listingId == listingId, Date().timeIntervalSince(kept.at) < 600 else { return nil }
+        return kept.terms
+    }
+
+    static func forget() {
+        kept = nil
+    }
+}

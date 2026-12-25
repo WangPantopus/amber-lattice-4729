@@ -10,6 +10,7 @@ import SwiftUI
 
 struct ItemQuestionsSheet: View {
     @State private var model: ItemQuestionsModel
+    @State private var asksToSkip = false
     /// The listing says something else now.
     private let onChanged: () -> Void
     private let onClose: () -> Void
@@ -113,6 +114,7 @@ struct ItemQuestionsSheet: View {
                 identifier: "itemQuestions.answer",
                 about: question.question
             ) { ["yes": "Yes", "no": "No"][$0] ?? question.unsure.label }
+                .dealBox()
         } else {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 if question.type == "count" {
@@ -175,7 +177,8 @@ struct ItemQuestionsSheet: View {
             identifier: "itemQuestions.once"
         ) { send(.once) }
         let skip = DealAct(title: question.skip.label, isEnabled: mayTap, isBusy: model.busy == .skip, identifier: "itemQuestions.skip") {
-            send(.skip)
+            Keyboard.close()
+            asksToSkip = true
         }
         let publish = DealAct(
             title: question.publish.button,
@@ -190,11 +193,15 @@ struct ItemQuestionsSheet: View {
                 DealBottomBar(
                     primary: once,
                     quiet: skip,
-                    why: !isOnline ? DealWords.offline : model.answer == nil ? question.skip.line : nil,
+                    why: !isOnline ? DealWords.offline : model.answer == nil ? "Choose an answer first." : nil,
                     isNextStep: isOnline
                 )
             }
         }
+        .alert("Skip this question?", isPresented: $asksToSkip) {
+            Button(question.skip.label) { send(.skip) }
+            Button("Not now", role: .cancel) {}
+        } message: { Text(question.skip.line) }
     }
 
     private func send(_ step: ItemQuestionsModel.Step) {

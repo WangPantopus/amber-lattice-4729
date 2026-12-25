@@ -214,6 +214,16 @@ extension ListingDetailViewModel {
         return summary.canContinue && ["ready", "retry", "pending"].contains(summary.state)
     }
 
+    /// While their yes is on its way, the dock says so and can't be tapped again.
+    func whileConfirming<Went>(_ step: () async -> Went) async -> Went {
+        isCheckingOut = true
+        rebuild()
+        let went = await step()
+        isCheckingOut = false
+        rebuild()
+        return went
+    }
+
     private var isAwaitingConfirmation: Bool {
         checkout.isListingConfirmationPending(userId: currentUserId(), listingId: listingId)
     }

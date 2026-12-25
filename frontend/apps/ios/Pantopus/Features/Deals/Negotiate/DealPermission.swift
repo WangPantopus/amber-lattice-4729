@@ -22,6 +22,11 @@ struct DealPermission: Equatable {
         othersSee = seen.othersSee
         endsLine = seen.endsLine
     }
+
+    /// Nothing else would be allowed than what was read.
+    func isSame(as other: DealPermission) -> Bool {
+        (allowed, never, othersSee) == (other.allowed, other.never, other.othersSee)
+    }
 }
 
 /// One of the ways to be helped, as the sheet shows it.

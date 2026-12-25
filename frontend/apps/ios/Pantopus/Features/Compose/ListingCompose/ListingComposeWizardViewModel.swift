@@ -78,10 +78,14 @@ final class ListingComposeWizardViewModel: WizardModel {
 
     /// What the list of facts was last read for.
     @ObservationIgnored var itemReadFor: ItemKey?
+    /// "Sell with Pantopus": its sheet, what was chosen on it, and what came of it once the listing was posted.
+    var sellModel: SellModel?
+    var selling: Selling?
+    var sellingLine: String?
 
     // MARK: - Private dependencies
 
-    private let api: APIClient
+    let api: APIClient
     private let uploader: MultipartUploader
     private let isOnlineProvider: @MainActor () -> Bool
     private let mode: ListingComposeMode
@@ -563,6 +567,7 @@ final class ListingComposeWizardViewModel: WizardModel {
                 )
                 createdListingId = response.listing.id
                 let photosUploaded = await uploadLocalPhotos(listingId: response.listing.id)
+                await startSelling(listingId: response.listing.id)
                 transition(to: .success)
                 if !photosUploaded {
                     errorMessage = "Your listing is live, but some photos didn't upload. Edit the listing to add them."

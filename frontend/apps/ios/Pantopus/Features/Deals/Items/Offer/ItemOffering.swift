@@ -22,6 +22,8 @@ final class ItemOffering {
     var own: ListingOfferDTO?
     /// The question asked over the listing itself: "Do you have it?".
     var confirming: MyItemOfferModel.Question?
+    /// Why it couldn't be: about money, so it stays until it was read.
+    var refused: String?
     @ObservationIgnored var next: Next?
 
     func make(_ listing: ListingDTO, given: ItemTerms? = nil) {
@@ -50,9 +52,17 @@ struct OffersOnItem: ViewModifier {
     let onSaid: (String, ToastKind) -> Void
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
     @State private var steps: MyItemOfferModel?
+    @Environment(\.scenePhase) private var phase
 
     func body(content: Content) -> some View {
         content
+            // The seller may have answered or corrected something meanwhile.
+            .onChange(of: phase) { _, now in if now == .active { readAgain() } }
+            .onChange(of: offering.own?.id) { _, id in if id != nil { readAgain() } }
+            .alert(
+                offering.refused ?? "",
+                isPresented: Binding(get: { offering.refused != nil }, set: { if !$0 { offering.refused = nil } })
+            ) { Button("OK", role: .cancel) {} }
             .sheet(item: $offering.making) { model in
                 ItemOfferSheet(
                     model: model,
@@ -74,6 +84,11 @@ struct OffersOnItem: ViewModifier {
                 Button(question.yes) { Task { await confirm() } }
                 Button(question.no, role: .cancel) {}
             } message: { Text($0.body) }
+    }
+
+    private func readAgain() {
+        guard DealItemsFlags.shared.isOn, listing.rawListing?.item != nil else { return }
+        Task { await listing.refresh() }
     }
 
     private func ends(_ words: String, _ kind: ToastKind) {
@@ -136,11 +151,11 @@ struct OffersOnItem: ViewModifier {
     private func confirm() async {
         guard let offer = listing.acceptedOffer else { return }
         let model = MyItemOfferModel(listingId: listing.rawListing?.id ?? offer.listingId ?? "")
-        let went = await model.run(.haveIt, on: offer)
+        let went = await listing.whileConfirming { await model.run(.haveIt, on: offer) }
         await listing.refresh()
         switch went {
         case let .done(words): onSaid(words, .success)
-        case .stays: onSaid(model.problem ?? DealWords.unsure, .error)
+        case .stays: offering.refused = model.problem ?? DealWords.unsure
         }
     }
 }
