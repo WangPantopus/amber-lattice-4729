@@ -48,14 +48,14 @@ function dropEntry(): Promise<void> {
  */
 export function useBackAsks(unsaved: boolean, close: () => void): () => Promise<void> {
   // The entry that stands for this screen: Back lands behind it, and the page itself hasn't moved.
-  const entry = useRef<{ id: string; href: string } | null>(null);
+  const entry = useRef<{ id: string; path: string } | null>(null);
   const latest = useRef({ unsaved, close });
   useLayoutEffect(() => { latest.current = { unsaved, close }; });
   const push = (id: string) => window.history.pushState({ ...window.history.state, unsaved: id }, '');
   const onEntry = () => (window.history.state as { unsaved?: string } | null)?.unsaved === entry.current?.id;
   useEffect(() => {
     if (!unsaved || entry.current) return;
-    entry.current = { id: crypto.randomUUID(), href: window.location.href };
+    entry.current = { id: crypto.randomUUID(), path: window.location.pathname };
     push(entry.current.id);
   }, [unsaved]);
   useEffect(() => {
@@ -63,13 +63,21 @@ export function useBackAsks(unsaved: boolean, close: () => void): () => Promise<
       const here = entry.current;
       // Back on a question over this screen comes to this entry: that one is answered already.
       if (!here || onEntry()) return;
-      if (window.location.href !== here.href) { entry.current = null; return; }
+      // Another page: this screen goes with the one behind it. Another address of the same page leaves it open, and guarded.
+      if (window.location.pathname !== here.path) { entry.current = null; return; }
       if (latest.current.unsaved) push(here.id); else entry.current = null;
       latest.current.close();
     };
     window.addEventListener('popstate', back);
     return () => window.removeEventListener('popstate', back);
   }, []);
+  // Chrome may pass over entries made without a tap in between (Back pressed twice), and then leaves the whole page: the browser asks there.
+  useEffect(() => {
+    if (!unsaved) return;
+    const leaving = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener('beforeunload', leaving);
+    return () => window.removeEventListener('beforeunload', leaving);
+  }, [unsaved]);
   return useCallback(async () => {
     const mine = !!entry.current && onEntry();
     entry.current = null;
