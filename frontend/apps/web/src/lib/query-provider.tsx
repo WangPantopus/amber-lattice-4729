@@ -17,6 +17,7 @@ import { clearChatDevice, deleteRetiredChatSnapshots, establishVerifiedChatSessi
 import { setChatShell } from '@/lib/chatShell';
 import type { ConversationsReply } from '@/lib/conversation-storage';
 import { queryKeys } from '@/lib/query-keys';
+import { forgetAnswers } from '@/components/findingThings/keptAnswers';
 
 // Queries pause while offline. React Query's own detection believes the
 // browser's offline event, which can be wrong while requests still work.
@@ -186,6 +187,7 @@ export default function QueryProvider({ children }: { children: React.ReactNode 
       suspendChatSession();
       if (getAuthToken() === null) void clearChatDevice().catch(() => {});
       try { window.sessionStorage.removeItem('pantopus_pending_withdrawal'); } catch {}
+      forgetAnswers();
       // Retire both cached queries and component-local state belonging to the
       // previous account. A fresh client cannot accept an old pending result.
       queryClient.clear();

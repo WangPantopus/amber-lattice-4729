@@ -10,7 +10,7 @@ import type { IdeaAnswer, IdeaPlace, IdeaWant } from '@pantopus/types';
 import { WORDS } from '@/lib/findingThings';
 import { isOnline } from '@/lib/connectivity';
 import { readRoundedLocation } from '@/lib/todayArea';
-import { keepAnswer, keptAnswer, type Ask } from './keptAnswers';
+import { keepAnswer, keptAnswer, signInNow, type Ask } from './keptAnswers';
 
 /** What this website opens (contract, section 4). */
 export const OPENS = ['plan', 'post', 'task', 'business', 'assistant', 'start_plan'];
@@ -186,12 +186,13 @@ export function useIdeas({ first: given = null, card = false, onOff, keepAs = nu
     setReadAt(back.readAt);
     return true;
   }, []);
+  const [asWho] = useState(signInNow);
   const latest = useRef({ keepAs, answer, readAt });
   useEffect(() => { latest.current = { keepAs, answer, readAt }; });
   useEffect(() => () => {
     const { keepAs: name, answer: shown, readAt: at } = latest.current;
-    if (name && shown) keepAnswer(name, { answer: shown, readAt: at, asked: asked.current, place: place.current });
-  }, []);
+    if (name && shown) keepAnswer(name, { answer: shown, readAt: at, asked: asked.current, place: place.current }, asWho);
+  }, [asWho]);
   const placeNow = useCallback(() => place.current, []);
   const another = useCallback(() => {
     if (!asked.current || running.current || performance.now() < settled.current) return;

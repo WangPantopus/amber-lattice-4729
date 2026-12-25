@@ -19,15 +19,15 @@ function hasBeenHere(accountId: string): boolean {
   const key = `pantopus.firstVisit:${accountId}`;
   try {
     const first = Number(localStorage.getItem(key));
-    if (first) return Date.now() - first >= VISIT_MS;
-    if (opens < 2) localStorage.setItem(key, String(Date.now()));
+    if (first && Date.now() - first < VISIT_MS) return false;
+    if (!first && opens < 2) localStorage.setItem(key, String(Date.now()));
   } catch {
     // Storage refused: the count of this page is all there is.
   }
   return opens >= 2;
 }
-/** One of Today's questions, or its answer, is open: also beside the page, where it covers nothing. */
-const askingNow = () => pageIsBusy() || choiceInAddress() !== null || !!document.querySelector('[data-testid="decision.beside"]');
+/** One of Today's questions, or its answer, is open: also beside the page, or in Ask Pantopus, where it covers nothing. */
+const askingNow = () => pageIsBusy() || choiceInAddress() !== null || !!document.querySelector('[data-testid="decision.beside"], [data-testid="whereAreYou"], [data-testid="whichPlace"]');
 
 /** `gentle` (the simpler Today): never on the first visit, and never over something that is open. */
 export default function BriefingNotice({ accountId, gentle = false }: { accountId: string; gentle?: boolean }) {

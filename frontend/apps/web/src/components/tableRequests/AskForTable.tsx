@@ -66,6 +66,8 @@ export function AskAt({ businessId, name, places, className = '', start, trigger
   });
 
   const [typed, setTyped] = useState<Partial<Wanted>>({});
+  /** They changed something in the form themselves. */
+  const [own, setOwn] = useState(false);
   // One that was brought along from another café is among them, however far down it is.
   const [broughtId, setBroughtId] = useState<string | null>(null);
   const brought = upcoming.find((one) => one.id === broughtId);
@@ -89,14 +91,14 @@ export function AskAt({ businessId, name, places, className = '', start, trigger
 
   const show = () => {
     // After another café's no: the same day, time and group, unless something was typed here already.
-    const same = Object.keys(typed).length ? null : start ?? wantedTable();
+    const same = start ? (own ? null : start) : Object.keys(typed).length ? null : wantedTable();
     if (same) {
       setBroughtId(same.planId);
       const { date, time } = wallTime(new Date(same.at), places[0].time_zone);
       setTyped({ people: same.people, planId: same.planId, date, time });
     }
     setOpen(true);
-    if (start && !step && !Object.keys(typed).length) {
+    if (start && !step && !own) {
       setStraight(true);
       void check({ business_id: businessId, location_id: places[0].id, at: start.at, people: start.people, ...(start.planId ? { plan_id: start.planId } : {}) }).finally(() => setStraight(false));
     }
@@ -130,6 +132,7 @@ export function AskAt({ businessId, name, places, className = '', start, trigger
       setOpen(false);
       setStep(null);
       setMaybe(false);
+      setOwn(false);
       setTyped({});
       forgetWanted();
       void client.invalidateQueries({ queryKey: ['plans'] });
@@ -152,7 +155,7 @@ export function AskAt({ businessId, name, places, className = '', start, trigger
     nothing: maybe || busy ? undefined : step.page.nothing_line,
   } } : { kind: 'other', name: 'when', body: (heading) => (
     <When heading={heading} name={name} places={places} place={place} hosted={hosted} plan={plan} wanted={wanted} busy={busy || waiting} offline={!isOnline} problem={problem}
-      onChange={(change) => { setTyped((was) => ({ ...was, ...change })); setProblem(null); }} onNext={() => { void look(); }} />
+      onChange={(change) => { setOwn(true); setTyped((was) => ({ ...was, ...change })); setProblem(null); }} onNext={() => { void look(); }} />
   ) };
   return (
     <>

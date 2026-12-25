@@ -55,21 +55,26 @@ function wentThrough(page: ai.TakenCareOf, { kind, id }: ai.TakenCareControl, wa
   return !mine.some((control) => control.kind === kind);
 }
 
-function useControls(onGone: () => void, forecasts = false, page?: ai.TakenCareOf) {
+function useControls(onGone: (rowId: string | undefined) => void, forecasts = false, page: ai.TakenCareOf | undefined = undefined, readAt = 0) {
   const client = useQueryClient();
   const router = useRouter();
   const setPage = useSetTakingCare();
   /** What is being done now: "pause", "resume", or a control's kind and id. */
   const [busy, setBusy] = useState<string | null>(null);
   const [telling, setTelling] = useState<Tell | null>(null);
-  /** When a change got no answer, and the page couldn't be read either (ms). */
-  const [unsureAt, setUnsureAt] = useState<number | null>(null);
-  /** What is so now, after a lost answer; null when that can't be read either. */
-  const readNow = async (): Promise<ai.TakenCareOf | null> => {
+  /** A change got no answer, and the page couldn't be read either: the next one that can be says what came of it. */
+  const [doubt, setDoubt] = useState<{ at: number; settle: (now: ai.TakenCareOf) => void } | null>(null);
+  /** After a lost answer, what the page says now decides. */
+  const decide = async (settle: (now: ai.TakenCareOf) => void): Promise<ai.TakenCareOf | null> => {
     const now = await ai.getTakenCareOf().catch(() => null);
-    if (now) setPage(now); else setUnsureAt(Date.now());
+    if (now) { setPage(now); settle(now); } else setDoubt({ at: Date.now(), settle });
     return now;
   };
+  useEffect(() => {
+    if (!doubt || !page || readAt <= doubt.at) return;
+    setDoubt(null);
+    doubt.settle(page);
+  }, [doubt, page, readAt]);
   const readAgain = () => Promise.all([
     client.invalidateQueries({ queryKey: ['assistant'] }),
     client.invalidateQueries({ queryKey: NEEDS_YOU_KEY }),
@@ -83,11 +88,13 @@ function useControls(onGone: () => void, forecasts = false, page?: ai.TakenCareO
       confirmLabel: 'Pause all', cancelLabel: 'Not now',
     }))) return;
     setBusy(paused ? 'pause' : 'resume');
-    setUnsureAt(null);
+    setDoubt(null);
+    const settle = (now: ai.TakenCareOf) => {
+      if (!!now.paused !== paused) toast.error(DID_NOT_SAVE);
+      else if (!paused) toast.success('Everything is back on. Nothing is sent late.');
+    };
     try {
-      const now = await ai.pauseTakenCareOf(paused).then((page) => { setPage(page); return page; }, (error) => { if (isRefusal(error)) throw error; return readNow(); });
-      if (now && !!now.paused !== paused) toast.error(DID_NOT_SAVE);
-      else if (now && !paused) toast.success('Everything is back on. Nothing is sent late.');
+      await ai.pauseTakenCareOf(paused).then((now) => { setPage(now); settle(now); }, async (error) => { if (isRefusal(error)) throw error; await decide(settle); });
       void client.invalidateQueries({ queryKey: NEEDS_YOU_KEY });
     } catch (error) {
       toast.error(reasonOf(error));
@@ -99,6 +106,8 @@ function useControls(onGone: () => void, forecasts = false, page?: ai.TakenCareO
   const run = async (control: ai.TakenCareControl) => {
     const { id, kind, confirm } = control;
     if (busy || !id) return;
+    const mine = rowWith(page, id);
+    const rowId = mine?.id;
     if (isTableMove(kind)) {
       if (!(await mayMove(kind, /^no\b/i.test(control.label)))) return;
       setBusy(`${kind}:${id}`);
@@ -107,19 +116,19 @@ function useControls(onGone: () => void, forecasts = false, page?: ai.TakenCareO
       // The plan still says the old time: the table's own page offers to move it.
       // And one that was exchanged meanwhile: the request that took its place.
       if (!problem && request && (request.id !== id || request.actions.some((next) => next.kind === 'plan_change'))) router.push(`${TABLES_PATH}/${request.id}`);
-      else if (!problem) onGone();
+      else if (!problem) onGone(rowId);
       await readAgain();
       setBusy(null);
       return;
     }
     if (confirm && !(await askFirst({ title: confirm.title, description: confirm.body, confirmLabel: confirm.yes, cancelLabel: confirm.no, variant: 'destructive' }))) return;
     setBusy(`${kind}:${id}`);
-    setUnsureAt(null);
+    setDoubt(null);
     let waits = false;
     const words: Record<string, string> = { pause: 'Off', turn_on: 'On', extend: 'Extended for 12 weeks', cancel_check_back: 'Cancelled', take_back_refund: 'Taken back', take_back_ask: 'Yours again' };
     const said = words[kind] ?? 'Deleted';
     const stays = ['pause', 'turn_on', 'extend'].includes(kind);
-    const was = rowWith(page, id)?.detail.sentence;
+    const was = mine?.detail.sentence;
     try {
       if (kind === 'pause') await ai.changeRule(id, { enabled: false });
       else if (kind === 'turn_on') waits = (await ai.changeRule(id, { enabled: true })).paused === true;
@@ -133,27 +142,28 @@ function useControls(onGone: () => void, forecasts = false, page?: ai.TakenCareO
         // Until the shop has answered; the order says what is so after that.
         else if (kind === 'take_back_refund') await storefrontOrders.takeBackOrderHelp(id);
         else if (kind === 'take_back_ask') await chatItems.act(id, 'cancel').catch(gone);
-        onGone();
+        onGone(rowId);
       }
       // The words the phone apps say.
       if (!waits) toast.success(said);
       await readAgain();
     } catch (error) {
       // Gone already, on another device: back to the list.
-      if (statusOf(error) === 404) { toast.info(GONE); onGone(); await readAgain(); }
+      if (statusOf(error) === 404) { toast.info(GONE); onGone(rowId); await readAgain(); }
       else if (isRefusal(error)) {
         toast.error(reasonOf(error));
         // Answered at the same moment: the page as it is now.
         if (statusOf(error) === 409) await readAgain();
       } else {
         // Only the answer may have been lost: what the page says now decides.
-        const now = await readNow();
-        if (now && stays && !rowWith(now, id)) { toast.info(GONE); onGone(); }
-        else if (now && wentThrough(now, control, was)) {
-          if (!stays) onGone();
-          waits = kind === 'turn_on' && !!now.paused;
-          if (!waits) toast.success(said);
-        } else if (now) toast.error(DID_NOT_SAVE);
+        const now = await decide((page) => {
+          if (stays && !rowWith(page, id)) { toast.info(GONE); onGone(rowId); }
+          else if (wentThrough(page, control, was)) {
+            if (!stays) onGone(rowId);
+            if (kind !== 'turn_on' || !page.paused) toast.success(said);
+          } else toast.error(DID_NOT_SAVE);
+        });
+        waits = kind === 'turn_on' && !!now?.paused && wentThrough(now, control, was);
         void client.invalidateQueries({ queryKey: NEEDS_YOU_KEY });
       }
     } finally {
@@ -161,7 +171,7 @@ function useControls(onGone: () => void, forecasts = false, page?: ai.TakenCareO
     }
     if (waits && await askFirst({ title: 'Everything is paused', description: 'This is on, but it won’t start until you resume.', confirmLabel: 'Resume everything', cancelLabel: 'Not now' })) await pauseAll(false);
   };
-  return { busy, pauseAll, run, telling, setTelling, unsureAt };
+  return { busy, pauseAll, run, telling, setTelling, unsure: doubt !== null };
 }
 type Held = ReturnType<typeof useControls>;
 export type Controls = Pick<Held, 'busy' | 'pauseAll' | 'run'> & Partial<Pick<Held, 'setTelling'>>;
@@ -346,7 +356,7 @@ export default function TakenCareOf() {
   /** The one that was deleted, or done with, here: its going isn't news. */
   const left = useRef<string | null>(null);
   const toList = () => (fromList ? router.back() : isOnline() ? router.replace(TAKEN_CARE_OF_PATH) : window.history.replaceState(null, '', TAKEN_CARE_OF_PATH));
-  const controls = useControls(() => { if (!named) return; left.current = named; router.replace(TAKEN_CARE_OF_PATH); }, usePlanMessages(allowed).on, page);
+  const controls = useControls((rowId) => { if (!named || rowId !== named) return; left.current = named; router.replace(TAKEN_CARE_OF_PATH); }, usePlanMessages(allowed).on, page, read.dataUpdatedAt);
   const open = page && named && named !== EARLIER ? [...page.coming_up, ...page.off].find((row) => row.id === named) ?? null : null;
   // The switch went off while the page was open.
   const refused = statusOf(read.error) === 404;
@@ -362,7 +372,7 @@ export default function TakenCareOf() {
   // A table's own page, also from an older address of this one.
   const table = open ? tablePage(open) : null;
   useEffect(() => { if (table) router.replace(table); }, [table, router]);
-  const unsure = controls.unsureAt !== null && read.dataUpdatedAt <= controls.unsureAt
+  const unsure = controls.unsure
     ? <Unsure trying={read.isFetching} onCheck={() => { void read.refetch(); }} /> : null;
   const beside = named === EARLIER || !!open || (!!named && !page);
   // On a narrow window the opened thing takes the list's place: a screen reader starts at its name.
