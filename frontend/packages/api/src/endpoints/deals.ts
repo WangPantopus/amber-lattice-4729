@@ -74,6 +74,8 @@ export interface ScopedBid extends GigBid {
   scope_outdated?: boolean;
   /** What a waiting counter-offer also asks for. */
   counter_include?: { key: string; label: string }[];
+  /** Pantopus said yes, or sent it, for the helper. Gone once they rewrote it themselves. */
+  by_pantopus?: boolean;
 }
 
 export interface Trip { minutes: number; miles: number; cents_per_mile: number; other_minutes: number }
@@ -98,7 +100,9 @@ export async function previewBid(gigId: string, terms: BidTerms, trip?: Trip | n
 }
 
 /** The caller's own newest bid on a task. */
-export async function getMyBid(gigId: string): Promise<{ bid: ScopedBid | null; price_suggested?: boolean }> {
+/** For a helper who is reserved: until when, and that nothing is booked. `state`: "reserved" or "paying". */
+export interface ReservedForMe { state: string; until: string; title: string; line: string }
+export async function getMyBid(gigId: string): Promise<{ bid: ScopedBid | null; price_suggested?: boolean; /** Absent with `deal_reserve` off. */ reservation?: ReservedForMe | null }> {
   return get(`/api/gigs/${encodeURIComponent(gigId)}/my-bid`, undefined, QUIET);
 }
 
@@ -131,6 +135,26 @@ export interface ComparedBid {
   propose?: { label: string; form?: TalkForm | null; can_ask?: AskItem[] } | null;
   /** The discussion there is about this bid. */
   talk?: { id: string; state: string; waiting_on: string | null; line: string; link: string } | null;
+  /** Who wrote it, where it wasn't the helper: "Pantopus, for Alex". */
+  by_pantopus?: boolean;
+  by_line?: string;
+  /** With `deal_reserve`: keep them for a while before paying. null: they can't be (any more). */
+  reserve?: { label: string; line: string; amount_cents: number; until: string } | null;
+}
+/** One bid the poster keeps before paying (contract 09, section 4). `state`: "reserved", or "paying" while the payment is open. */
+export interface Reservation {
+  bid_id: string;
+  state: string;
+  until: string;
+  title: string;
+  lead: string;
+  line: string;
+  rows: { label: string; value: string }[];
+  what_happens: { title: string; line: string };
+  pay: { label: string };
+  /** null while the payment is open. */
+  cancel: { label: string } | null;
+  others_see: { title: string; line: string };
 }
 export interface Compare {
   gig_id: string;
@@ -150,9 +174,25 @@ export interface Compare {
   review_by: string | null;
   profiles_label: string | null;
   empty: { title: string; line: string } | null;
+  /** Who is reserved, above the list. Absent with `deal_reserve` off. */
+  reservation?: Reservation | null;
 }
 export async function compareBids(gigId: string): Promise<Compare> {
   return get<Compare>(`/api/gigs/${encodeURIComponent(gigId)}/compare`, undefined, QUIET);
+}
+
+const reserveOf = (gigId: string, bidId: string) => `/api/gigs/${encodeURIComponent(gigId)}/bids/${encodeURIComponent(bidId)}`;
+/** Keeps one offer until `reservation.until`. Nothing is paid and nobody is booked; the same `request_id` again changes nothing. */
+export async function reserveBid(gigId: string, bidId: string, body: { amount_cents: number; request_id: string }): Promise<Reservation> {
+  return (await post<{ reservation: Reservation }>(`${reserveOf(gigId, bidId)}/reserve`, body, QUIET)).reservation;
+}
+export async function cancelReservation(gigId: string, bidId: string): Promise<void> {
+  await post(`${reserveOf(gigId, bidId)}/reserve/cancel`, {}, QUIET);
+}
+/** `state`: "reserved", "paying", "booked" or "ended". For the poster alone, also once it is over. */
+export interface ReservationReceipt { bid_id: string; state: string; rows: { label: string; value: string }[] }
+export async function getReservationReceipt(gigId: string, bidId: string): Promise<ReservationReceipt> {
+  return (await get<{ receipt: ReservationReceipt }>(`${reserveOf(gigId, bidId)}/reservation`, undefined, QUIET)).receipt;
 }
 
 export interface ChangeDraft {
@@ -355,6 +395,8 @@ export interface HelperTerms {
   cents_per_mile: number;
   buffer_minutes: number;
   until: string | null;
+  /** "Handle everything": Pantopus says yes to so many jobs by itself. null: the helper answers each one (contract 09, section 3). */
+  auto?: { most_jobs: number } | null;
 }
 type Known<T> = T & { zone?: string; gig_id?: string };
 
@@ -381,6 +423,8 @@ interface PreviewOf<T> {
   typical?: { low_cents: number; high_cents: number; line: string } | null;
   /** For a helper: what they can say they do, by category. */
   covers_options?: { category: string; items: { key: string; label: string; kind: string }[] }[];
+  /** For a helper: "Handle everything", where it is offered. */
+  automatic?: { title: string; line: string; offered: boolean; why: string | null; most: number };
 }
 export type PosterPreview = PreviewOf<PosterTerms>;
 export type HelperPreview = PreviewOf<HelperTerms>;
@@ -415,7 +459,7 @@ export async function previewDraft(task: DraftSubject, terms: Partial<PosterTerm
 export async function previewSearch(terms: Partial<HelperTerms>, rule?: Changing | null): Promise<HelperPreview> {
   return post<HelperPreview>('/api/ai/deals/preview', { role: 'helper', subject: null, terms, ...changing(rule), ...deviceZone() }, QUIET);
 }
-export interface DealRule { id: string; kind: string; role: string; revision: number; state: string; enabled: boolean; ends_at: string }
+export interface DealRule { id: string; kind: string; role: string; revision: number; state: string; enabled: boolean; ends_at: string; /** A buyer’s search: whether others at home can see it now. */ home_shared?: boolean }
 /** Turns on, or changes, exactly what the preview showed. The same card twice is one deal. */
 export async function startDeal(cardId: string): Promise<DealRule> {
   return (await post<{ rule: DealRule }>('/api/ai/rules', { card_id: cardId }, QUIET)).rule;
@@ -434,6 +478,8 @@ export interface DealMatch {
   link: string;
 }
 export interface DealControl { kind: string; label: string; style: string; id: string | null; link: string | null; on_row: boolean; confirm: { title: string; body: string; yes: string; no: string } | null }
+/** A job Pantopus said yes to for a helper. `state`: "waiting", "asked" (the poster wants a change) or "booked". */
+export interface DealYes { gig_id: string; bid_id: string; title: string; line: string; state: string; state_line: string; link: string }
 export interface Deal {
   id: string;
   role: 'helper' | 'poster';
@@ -452,6 +498,8 @@ export interface Deal {
   rows: { label: string; value: string }[];
   /** null once it is over. */
   promise: string | null;
+  /** A helper's: what Pantopus said yes to, newest first, also once the search is paused or over. */
+  yeses?: DealYes[];
   matches: DealMatch[];
   matches_line: string | null;
   /** Under the list, while the search runs. */
@@ -464,8 +512,9 @@ export interface Deal {
   /** A poster's: Compare bids. */
   link: string | null;
 }
-export async function getDeal(id: string): Promise<Deal> {
-  return get<Deal>(`/api/ai/deals/${encodeURIComponent(id)}`, undefined, QUIET);
+/** `drawsPrivate`: the page shows private matches too (08-private-matches-contract.md, section 3). */
+export async function getDeal(id: string, { drawsPrivate = false }: { drawsPrivate?: boolean } = {}): Promise<Deal> {
+  return get<Deal>(`/api/ai/deals/${encodeURIComponent(id)}`, drawsPrivate ? { private: 1 } : undefined, QUIET);
 }
 export async function endDeal(id: string): Promise<void> {
   await post(`/api/ai/deals/${encodeURIComponent(id)}/end`, {}, QUIET);
