@@ -1503,7 +1503,7 @@ You said "Build it" on December 25. Typing "my receipts", "garbage day" or "invi
 
 - [ ] **Yours, on staging:** type ten things in your own words, in 🔍 and in the search under More, and write down any that find nothing. New words are added on the server, without a new app.
 - The walk as a new person is done (December 25). It found eight faults and you said "Fix all eight". On the server and the website: a co-admin partner can open the home's tasks ([#7276](https://github.com/WangPantopus/amber-lattice-4729/pull/7276)); "Order", "Book" and "Ask for a quote" show only where people can ([#7275](https://github.com/WangPantopus/amber-lattice-4729/pull/7275), [#7280](https://github.com/WangPantopus/amber-lattice-4729/pull/7280)); posting from Today, the pickup link, the homepage's plan and the assistant's post ([#7279](https://github.com/WangPantopus/amber-lattice-4729/pull/7279)); and a guest's words reach the plan's host. The iPhone and Android parts follow in their own pull requests and need new store builds.
-- [ ] **Yours:** a partner invited as co-admin before this reaches production needs the invitation sent again to get the tasks.
+- Partners who already accepted get the tasks with the release. A co-admin invitation still unanswered then has to be sent again.
 - Next, as agreed: your ten-person test, then one round of fixes for what it finds.
 - Left as it is: "Find a plumber" and the like go to the businesses the search already finds. A few searches ("sell something", "group chat", "property tax comparison") show their row only where that feature is on for the person.
 
