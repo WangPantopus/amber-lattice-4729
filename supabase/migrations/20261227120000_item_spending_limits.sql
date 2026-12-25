@@ -1,7 +1,7 @@
 -- NOT FOR THE BRANCH YET: it needs Autopilot's tables (20261225191842_autopilot_v2_foundation_restore.sql), which are on dev only. It gets its real date
 -- when the deal agent's steps are renumbered after the big update (docs/product/deal-agent/13-spending-rules.md, section 13).
 --
--- Backwards compatible: yes. Four columns, guards that only look at them, one switch that is off and can't be turned on for everybody, and functions
+-- Backwards compatible: yes. Five columns, guards that only look at them, one switch that is off and can't be turned on for everybody, and functions
 -- that only the new backend calls. reserve_mandate_spend stays as it is and never pays a private seller.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -15,6 +15,8 @@ ALTER TABLE public."AgentSpendMandate" ADD COLUMN IF NOT EXISTS seller_scope tex
 ALTER TABLE public."AgentWatch" ADD COLUMN IF NOT EXISTS permission jsonb CHECK (permission IS NULL OR jsonb_typeof(permission) = 'object');
 -- What happened, each with its time: only ever longer.
 ALTER TABLE public."AgentAttempt" ADD COLUMN IF NOT EXISTS events jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(events) = 'array');
+-- The search that made this offer for its owner. An offer somebody made by hand never leads to a hold that nobody tapped for.
+ALTER TABLE public."ListingOffer" ADD COLUMN IF NOT EXISTS sent_by_rule uuid REFERENCES public."AgentRule"(id) ON DELETE SET NULL;
 -- Apart from `config`, which services read freely: this one has people's ids in it. { opened_at, ever: [uuid], looks_after: uuid, per_purchase_cents,
 -- month_cents, total_cents, stopped_at, stopped_why }
 ALTER TABLE public."FeatureFlag" ADD COLUMN IF NOT EXISTS limits jsonb CHECK (limits IS NULL OR jsonb_typeof(limits) = 'object');
@@ -134,7 +136,7 @@ $$;
  moment, under one lock after the other: the switch, the person's row with the pause, the search, the mandate, the permission, the attempt, then listing and
  offer in the order every other step uses. Whoever retries asks everything again (`p_key`: the same attempt).
  Answers { ok: true, attempt, again } or { ok: false, code, … }: SWITCH_OFF, TRIAL_OVER, TRIAL_FULL, PROBLEM_OVERDUE, PAUSED, SEARCH_CHANGED, MANDATE_OFF,
- PERMISSION_OVER, ONE_OPEN, RESTING, HOURS (with `next`), NOT_ACCEPTED, NOT_FOR_SALE, CHANGED, NO_TIME, TOO_SOON, NOT_A_MATCH, OVER_PURCHASE, OVER_SEARCH,
+ PERMISSION_OVER, ONE_OPEN, RESTING, HOURS (with `next`), NOT_ACCEPTED, NOT_OURS (made by hand, or by another search), NOT_FOR_SALE, SELLER_NOT_PAYABLE, CHANGED, NO_TIME, TOO_SOON, NOT_A_MATCH, OVER_PURCHASE, OVER_SEARCH,
  OVER_MONTH (with `left`), CARD_CHANGED, CARD_TOO_SHORT (with `from`), SENT.
 */
 CREATE FUNCTION public.reserve_item_hold(p_watch_id uuid, p_offer_id uuid, p_total_cents integer, p_key text) RETURNS jsonb
@@ -171,7 +173,9 @@ BEGIN
  SELECT * INTO o FROM public."ListingOffer" WHERE id = p_offer_id FOR UPDATE;
  -- The seller has said yes to exactly this, and nothing has ended it.
  IF o.id IS NULL OR o.buyer_id <> person OR o.status <> 'accepted' OR o.ending IS NOT NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_ACCEPTED'); END IF;
+ IF o.sent_by_rule IS DISTINCT FROM r.id THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_OURS'); END IF;
  IF l.status::text <> 'pending_pickup' OR EXISTS (SELECT FROM public."UserBlock" WHERE (blocker_user_id = person AND blocked_user_id = l.user_id) OR (blocker_user_id = l.user_id AND blocked_user_id = person)) THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOR_SALE'); END IF;
+ IF l.user_id <> o.seller_id OR l.is_wanted OR NOT EXISTS (SELECT FROM public."StripeAccount" WHERE user_id = l.user_id AND stripe_account_id IS NOT NULL) THEN RETURN jsonb_build_object('ok', false, 'code', 'SELLER_NOT_PAYABLE'); END IF;
  -- Twice late in thirty days, on either side: by itself Pantopus rests for thirty days.
  IF (SELECT count(*) FROM public."AgentAttempt" t JOIN public."ListingOffer" x ON x.id::text = t.provider_ref WHERE t.provider_kind = 'pantopus_native' AND t.spend_category = 'shopping' AND x.ending_note->>'late' = 'true' AND x.ending_at > at - interval '30 days'
    AND x.buyer_id = person AND x.ending_note->>'by' = 'buyer') >= 2 THEN RETURN jsonb_build_object('ok', false, 'code', 'RESTING', 'who', 'buyer'); END IF;
@@ -181,8 +185,9 @@ BEGIN
  starts := (o.terms->'window'->>'start')::timestamptz; ends := (o.terms->'window'->>'end')::timestamptz;
  IF starts IS NULL OR ends IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NO_TIME'); END IF;
  IF starts < at + interval '1 hour' THEN RETURN jsonb_build_object('ok', false, 'code', 'TOO_SOON'); END IF;
- -- Everything they need, said by the seller for this version. Nothing "probably".
- IF l.item_facts->>'kind' IS DISTINCT FROM r.config->>'kind' OR NOT public.item_meets_needs(l.item_facts, r.config->'must') OR (r.config->>'by' IS NOT NULL AND ends > (r.config->>'by')::timestamptz) THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_MATCH'); END IF;
+ -- Everything they need, said by the seller for this version: the kind, each fact, the condition, the way and the day. Nothing "probably".
+ IF r.config->>'kind' IS NULL OR l.item_facts->>'kind' IS DISTINCT FROM r.config->>'kind' OR (coalesce(r.config->>'handoff', 'either') <> 'either' AND o.terms->>'handoff' IS DISTINCT FROM r.config->>'handoff')
+  OR (r.config->>'condition' IS NOT NULL AND coalesce(l.condition > (r.config->>'condition')::public.listing_condition, true)) OR NOT public.item_meets_needs(l.item_facts, r.config->'must') OR (r.config->>'by' IS NOT NULL AND ends > (r.config->>'by')::timestamptz) THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_MATCH'); END IF;
  -- What the person chose, never more than the trial allows, whatever is written anywhere.
  most := least((per->>'per_purchase_cents')::integer, m.per_tx_cap_cents, coalesce((s.limits->>'per_purchase_cents')::integer, 25000), 25000);
  IF p_total_cents <= 0 OR p_total_cents > most THEN RETURN jsonb_build_object('ok', false, 'code', 'OVER_PURCHASE', 'most', most); END IF;
