@@ -1,7 +1,8 @@
 'use strict';
 // Overture Maps places (theme=places/type=place), the rows of the United States and its territories, every field, as
-// Parquet: the raw copy the rest of the build reads. CDLA Permissive 2.0, with Apache 2.0 for its Foursquare part and CC0 for its AllThePlaces
-// part (docs/product/business-graph/07-data-design.md, 2.1). Overture's places theme has no OpenStreetMap data.
+// Parquet: the raw copy the rest of the build reads. CDLA Permissive 2.0, with Apache 2.0 for its Foursquare part and CC0
+// for its AllThePlaces part (docs/product/business-graph/07-data-design.md, 2.1). Overture's places theme has no
+// OpenStreetMap data.
 // Read from Overture's public bucket with DuckDB, as scripts/property-index/sources/address/overture.cjs reads its
 // addresses. A regional build reads only the row groups inside its states' box.
 

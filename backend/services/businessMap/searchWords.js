@@ -414,7 +414,7 @@ function withoutFiller(raw) {
   return kept.length && kept.length < words.length ? kept.join(' ') : null;
 }
 
-const STREET_WORD = /\b(?:calle|avenida|carretera|st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|ct|court|way|pkwy|parkway|cir|circle|pl|place|hwy|highway)\b/;
+const STREET_WORD = /\b(?:st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|ct|court|way|pkwy|parkway|cir|circle|pl|place|hwy|highway)\b/;
 
 /** Does the typed text read as a street address ("316 NE Dallas St", "1700 main")? A name that begins with a number ("7 eleven") doesn't. */
 function readsAsAddress(raw) {

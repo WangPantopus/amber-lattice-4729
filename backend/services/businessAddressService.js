@@ -368,7 +368,7 @@ async function findHouseholdAtAddress(hash, normalized) {
     // unit matches its street address with any unit, so typing "Suite 1" at
     // someone's house can't walk past this probe. A home in another unit of
     // the same building is still a different premises.
-    const wantedWithoutUnit = streetKey(normalized.line1, '', normalized);
+    const wantedWithoutUnit = `${streetKey(normalized.line1, '', normalized).split('|')[0]}|`;
     const fieldMatches = near.rows.filter((h) => {
       if (!sameLocality(normalized, { city: h.city, state: h.state, zip: h.zipcode })) return false;
       const at = { line1: h.address, state: h.state, zip: h.zipcode };
