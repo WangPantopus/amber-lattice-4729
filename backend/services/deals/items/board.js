@@ -1,0 +1,292 @@
+'use strict';
+
+/**
+ * A buyer's and a seller's goal on the pages people already have (docs/product/deal-agent/07-items-contract.md, section 10): their row and receipts on
+ * Taken care of, their own page, what waits in Needs you, and what the job does with them. Only the owner ever gets one of these.
+ */
+
+const supabaseAdmin = require('../../../config/supabaseAdmin');
+const logger = require('../../../utils/logger');
+const pauses = require('../../ai/pauses');
+const standing = require('../../ai/rules');
+const { clip } = require('../../ai/assistantKit');
+const store = require('../store');
+const words = require('../words');
+const { itemsOn, itemDealsOn } = require('../switches');
+const facts = require('./facts');
+const offers = require('./offers');
+const goals = require('./goals');
+const find = require('./find');
+const inbox = require('./inbox');
+const evidence = require('./evidence');
+const questions = require('./questions');
+
+const LOOK_MS = 30 * 60 * 1000;
+const TELL_EVERY_MS = 3 * 60 * 60 * 1000;
+const BEFORE_END_MS = 3 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const ASKS_A_RUN = 3;
+const ROLES = ['buyer', 'seller'];
+const isItemRole = (row) => ROLES.includes(row.config?.role);
+const RUN_KINDS = ['deal_item_found', 'deal_item_asked', 'deal_offers_compared', 'deal_item_ended'];
+const dealLink = (row) => `pantopus://deals/${row.id}`;
+const offersLink = (listingId) => `pantopus://listings/${listingId}/offers`;
+const control = (kind, label, more = {}) => ({ kind, label, style: 'plain', id: null, link: null, on_row: false, confirm: null, ...more });
+
+/** The items these goals are about, and their open offers, read once: { listingOf, count, heldBy }. */
+async function readFor(rows) {
+  const ids = [...new Set(rows.filter((row) => row.config.role === 'seller').map((row) => row.config.listing_id))];
+  if (!ids.length) return { listingOf: new Map(), offersOf: () => [] };
+  const [listings, open] = await Promise.all([
+    supabaseAdmin.from('Listing').select(find.FIELDS).in('id', ids), supabaseAdmin.from('ListingOffer').select('id, listing_id, buyer_id, status, expires_at').in('listing_id', ids).in('status', ['pending', 'accepted']).limit(1000),
+  ]);
+  if (listings.error || open.error) throw new Error(`Items of deals read failed: ${(listings.error || open.error).message}`);
+  const own = new Map(rows.map((row) => [row.config.listing_id, row.user_id]));
+  return {
+    listingOf: new Map((listings.data || []).filter((listing) => listing.user_id === own.get(listing.id)).map((listing) => [listing.id, listing])),
+    offersOf: (id, status) => (open.data || []).filter((offer) => offer.listing_id === id && offer.status === status && (status !== 'pending' || Date.parse(offer.expires_at) > Date.now())),
+  };
+}
+
+/** Whether what a goal works on is over, though the job hasn't looked yet: 'fulfilled', 'closed', 'ended' or null. */
+function overNow(row, listing, now) {
+  if (!row.enabled && store.OVER.includes(row.paused_reason)) return row.paused_reason;
+  if (row.config.role === 'seller') {
+    if (listing?.status === 'sold') return 'fulfilled';
+    if (!listing || !['active', 'pending_pickup'].includes(listing.status)) return 'closed';
+  }
+  return Date.parse(row.ends_at) <= now ? 'ended' : null;
+}
+
+const NOUNS = { buyer: 'search', seller: 'comparison' };
+/** One row of Taken care of, with what its page shows about it. */
+function view(row, read, { now: at, paused }) {
+  const { config } = row;
+  const now = at.setZone(config.zone);
+  const buyer = config.role === 'buyer';
+  const listing = buyer ? null : read.listingOf.get(config.listing_id);
+  const over = overNow(row, listing, now.toMillis());
+  const withAll = paused && !over && row.paused_reason === 'review';
+  const state = over ? 'off' : withAll ? 'paused' : row.enabled ? 'on' : 'off';
+  const until = words.at(config.until, config.zone);
+  const title = buyer ? goals.buyerTitle(config) : clip(listing?.title, 80) || 'Something you sell';
+  const waiting = buyer ? [] : read.offersOf(config.listing_id, 'pending');
+  const held = buyer ? config.agreed : read.offersOf(config.listing_id, 'accepted').length > 0;
+  let line;
+  if (over === 'fulfilled') line = buyer ? 'You bought one. I stopped looking.' : 'Sold.';
+  else if (over === 'closed') line = 'It isn’t for sale any more.';
+  else if (over) line = `${buyer ? 'Search ended' : 'Ended'} ${words.shortWhen(words.at(Date.parse(row.ends_at) <= now.toMillis() ? row.ends_at : row.updated_at, config.zone), now)}.`;
+  else if (withAll) line = 'Paused with everything else';
+  else if (!row.enabled) line = row.paused_reason !== 'review' ? 'You paused it.' : 'Paused. Review it to start again.';
+  else if (buyer && held) line = 'You agreed on one, so I’m not looking for others. Tell me when it’s yours.';
+  else if (buyer) line = config.found ? `${words.numberWord(config.found)} ${words.plural(config.found, 'fits', 'fit')} within ${config.radius_miles} ${words.plural(config.radius_miles, 'mile')}. You make the offer.` : `Nothing fits yet. I’ll keep looking until ${words.shortWhen(until, now)}.`;
+  else if (held) line = 'You accepted an offer. If it falls through, I go on comparing.';
+  else line = waiting.length ? `${waiting.length === 1 ? 'One offer so far' : `Comparing ${words.numberWord(waiting.length).toLowerCase()} offers`}. Ends ${words.shortWhen(until, now)}. You accept.` : `No offers yet. Ends ${words.shortWhen(until, now)}.`;
+  const noun = config.level === 'negotiate' ? 'negotiation' : NOUNS[config.role];
+  const said = buyer ? goals.buyerWords(config, now) : listing ? goals.sellerWords(listing, config, now) : null;
+  const controls = over ? [
+    control('delete_rule', 'Delete', { style: 'destructive', id: row.id, confirm: { title: 'Delete this?', body: 'Pantopus forgets what it did here. Your offers, sales and payments stay.', yes: 'Delete', no: 'Keep it' } }),
+  ] : [
+    control('deal_open', buyer ? 'See what fits' : 'Compare offers', { link: buyer ? dealLink(row) : offersLink(config.listing_id) }),
+    ...(row.enabled ? [control('deal_pause', `Pause this ${noun}`, { style: 'filled', id: row.id })] : withAll ? [] : [control('deal_resume', 'Review and start again', { style: 'filled', id: row.id, on_row: true })]),
+    control('deal_edit', buyer ? 'Change search' : 'Change instructions', { id: row.id }),
+    control('deal_end', buyer ? 'Stop looking' : 'Stop comparing', { style: 'destructive', id: row.id, confirm: { title: buyer ? 'Stop looking?' : 'Stop comparing?', body: buyer ? 'Pantopus stops this search. Offers you made stay.' : 'The offers stay on your listing. You can still compare them yourself.', yes: 'Stop', no: 'Keep it' } }),
+  ];
+  return {
+    id: `deal:${row.id}`, kind: buyer ? 'deal_buy' : 'deal_sell', title, line, state, next_at: state === 'on' ? until.toUTC().toISO() : null, why: state === 'off' ? over || (row.paused_reason === 'review' ? 'review' : 'you') : null, level: config.level, deal_id: row.id, revision: row.revision, link: dealLink(row),
+    detail: {
+      sentence: said ? said.sentence : 'The item this was about is gone.', next: state === 'on' ? `Ends ${words.shortWhen(until, now)}` : null,
+      note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : buyer ? 'You approve before anything is bought. Nobody sees your limit.' : 'You accept. Nobody sees your minimum.',
+    },
+    lately: [], controls,
+  };
+}
+
+/** For Taken care of: this person's rows, or none without the switches. */
+async function rowsOf(user, rows, { now, paused }) {
+  const mine = rows.filter(isItemRole);
+  if (!mine.length || !(await itemDealsOn(user))) return [];
+  const read = await readFor(mine);
+  return mine.map((row) => view(row, read, { now, paused }));
+}
+
+/** A run as a receipt. `time`: when it was, already in words. */
+function receiptOf(run, time) {
+  const about = clip(run.outcome?.about, 80) || 'your search';
+  const link = run.outcome?.listing_id ? `pantopus://listings/${run.outcome.listing_id}` : run.rule_id ? `pantopus://deals/${run.rule_id}` : null;
+  if (run.kind === 'deal_item_found') return { kind: 'deal', title: `Found ${run.outcome?.count === 1 ? 'one that fits' : `${words.numberWord(run.outcome?.count || 0).toLowerCase()} that fit`}`, line: `${about} · ${time}`, link: run.rule_id ? `pantopus://deals/${run.rule_id}` : null };
+  if (run.kind === 'deal_item_asked') return { kind: 'deal', title: `Asked a seller: ${about}`, line: time, link };
+  if (run.kind === 'deal_offers_compared') return { kind: 'deal', title: `Compared ${words.numberWord(run.outcome?.count || 2).toLowerCase()} ${words.plural(run.outcome?.count || 2, 'offer')}: ${about}`, line: time, link: run.outcome?.listing_id ? offersLink(run.outcome.listing_id) : null };
+  return { kind: 'deal', title: `${run.outcome?.role === 'seller' ? 'Comparison' : 'Search'} ended: ${about}`, line: time, link: run.rule_id ? `pantopus://deals/${run.rule_id}` : null };
+}
+
+// ─── Its own page ──────────────────────────────────────────────────────────
+
+const STATUS = { buyer: { on: 'SEARCH IN PROGRESS', paused: 'PAUSED', over: 'ENDED' }, seller: { on: 'COMPARING OFFERS', paused: 'PAUSED', over: 'ENDED' } };
+
+/** GET /api/ai/deals/:id for one of these two. `history`: what it did, from instructions.js. */
+async function page(user, row, { at, history }) {
+  const { config } = row;
+  const buyer = config.role === 'buyer';
+  const now = words.at(at, config.zone);
+  const paused = await pauses.isPaused(user.id);
+  const read = await readFor([row]);
+  const shown = view(row, read, { now, paused });
+  const over = store.isOver(row) || ['ended', 'fulfilled', 'closed'].includes(shown.why);
+  const listing = buyer ? null : read.listingOf.get(config.listing_id) || null;
+  const live = row.enabled && !paused && !over;
+  const said = buyer ? goals.buyerWords(config, now) : listing ? goals.sellerWords(listing, config, now) : null;
+  const state = over ? 'over' : shown.state === 'paused' ? 'paused' : store.stateOf(row);
+  const rest = buyer ? await buyerPart(row, { now, at, live }) : await sellerPart(row, listing, { at, live });
+  return {
+    id: row.id, role: config.role, level: config.level, state, revision: row.revision, title: shown.title, status_line: STATUS[config.role][state], line: shown.line, sentence: said ? said.sentence : shown.detail.sentence,
+    rows: said ? said.summary : [], promise: over ? null : buyer ? 'You approve before I buy.' : 'You accept. Your minimum stays private.', terms: { ...config, card_id: undefined, agreed: undefined, fresh: undefined, told: undefined, found: undefined }, summary: said ? said.summary : [],
+    controls: shown.controls, history, talks: [], ...rest,
+  };
+}
+
+async function buyerPart(row, { now, at, live }) {
+  const { config } = row;
+  const until = words.at(config.until, config.zone);
+  const found = live ? await find.matchesFor(row, { now: at.getTime() }) : null;
+  // Seen: Needs you stops saying so. Not a change of the terms, so the revision stays.
+  if (found && config.fresh) {
+    const { error } = await supabaseAdmin.from('AgentRule').update({ config: { ...config, fresh: null }, updated_at: new Date().toISOString() }).eq('id', row.id).eq('updated_at', row.updated_at);
+    if (error) logger.warn('deals.seen_not_saved', { ruleId: row.id, error: error.message });
+  }
+  const best = found?.fits[0] || null;
+  const prices = found && config.kind ? await evidence.about({ kind: config.kind, condition: config.condition || best?.listing.condition || null, point: found.home, except: { sellerId: row.user_id } }, at.getTime()) : null;
+  const keep = `I’ll keep looking until ${words.longWhen(until, now)}.`;
+  return {
+    proposal: best ? find.proposalView(best, found, config, now, { evidenceLine: prices?.line || null }) : null, matches: (found?.fits || []).map((item) => find.matchView(item, config, now)), ask: (found?.ask || []).map((item) => find.matchView(item, config, now)),
+    matches_line: found?.fits.length ? `${words.numberWord(found.fits.length)} ${words.plural(found.fits.length, 'fits', 'fit')}` : null, matches_note: best ? keep : null,
+    none: found && !best ? { title: found.noHome ? 'Add your home to search near it.' : 'Nothing fits yet.', line: keep, actions: ['Change search', 'Stop'] } : null,
+    offers: (found?.mine || []).map((offer) => ({ id: offer.id, listing_id: offer.listing_id, title: offer.listing.title, status: offer.status, line: offers.buyerTitle(offers.termsOf(offer), now), link: `pantopus://listings/${offer.listing_id}` })), evidence: prices, link: null,
+  };
+}
+async function sellerPart(row, listing, { at, live }) {
+  const board = live && listing ? await inbox.page(listing, { deal: { id: row.id, state: 'on', revision: row.revision, terms: row.config }, at }) : null;
+  return {
+    listing_id: row.config.listing_id, count_line: board?.count_line || null, recommendation: board?.recommendation || null, no_pick: board?.no_pick || null, best: board?.recommendation ? board.offers.find((offer) => offer.id === board.recommendation.offer_id) : null,
+    none: board && !board.offers.length ? board.empty : null, evidence: board?.evidence || null, link: listing ? offersLink(listing.id) : null,
+  };
+}
+
+/** The seller's own instruction for one item, for the inbox: { id, state, revision, terms } or null. */
+async function dealFor(user, listingId) {
+  const row = await itemDealsOn(user) ? await store.forListing(user.id, listingId) : null;
+  if (!row) return null;
+  const ended = store.isOver(row);
+  const runs = row.enabled && !ended && !(await pauses.isPaused(user.id));
+  return { id: row.id, state: runs ? 'on' : ended ? 'over' : 'paused', revision: row.revision, terms: row.config };
+}
+
+// ─── What waits ────────────────────────────────────────────────────────────
+
+/** For Needs you: offers to compare, new ones that fit, and this person's own offers on items that changed: plain facts. */
+async function waitingFor(user, now = Date.now()) {
+  const out = { offers: [], matches: [], outdated: [] };
+  if (!(await itemsOn(user))) return out;
+  if (await itemDealsOn(user)) {
+    const rows = (await store.mine(user.id)).filter((row) => isItemRole(row) && row.enabled);
+    const read = await readFor(rows);
+    for (const row of rows) {
+      const listing = row.config.role === 'seller' ? read.listingOf.get(row.config.listing_id) : null;
+      if (overNow(row, listing, now)) continue;
+      const waiting = listing?.status === 'active' ? read.offersOf(listing.id, 'pending') : [];
+      if (waiting.length) out.offers.push({ deal_id: row.id, listing_id: listing.id, title: listing.title, count: waiting.length, until: new Date(Math.min(Date.parse(row.config.until), ...waiting.map((offer) => Date.parse(offer.expires_at)))).toISOString(), link: offersLink(listing.id) });
+      if (row.config.role === 'buyer' && row.config.fresh && !row.config.agreed) out.matches.push({ deal_id: row.id, count: row.config.fresh, title: goals.buyerTitle(row.config), link: dealLink(row) });
+    }
+  }
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, listing_id, status, expires_at, accepted_until, facts_version, listing:listing_id!inner(id, title, condition, item_facts, facts_version, facts_changed)').eq('buyer_id', user.id).in('status', ['pending', 'countered', 'accepted']).not('facts_version', 'is', null).limit(100);
+  if (error) throw new Error(`Own offers read failed: ${error.message}`);
+  for (const offer of data || []) {
+    const until = offer.status === 'accepted' ? offer.accepted_until : offer.expires_at;
+    if (Date.parse(until) > now && facts.isOutdated(offer.listing, offer)) out.outdated.push({ offer_id: offer.id, listing_id: offer.listing_id, title: offer.listing.title, until, link: `pantopus://listings/${offer.listing_id}` });
+  }
+  return out;
+}
+
+// ─── The job ───────────────────────────────────────────────────────────────
+
+/** What this goal has told its owner about: { ids, lastAt }. */
+async function told(row) {
+  const { data, error } = await supabaseAdmin.from('AgentRequest').select('outcome, closed_at').eq('rule_id', row.id).eq('kind', 'deal_item_found').order('closed_at', { ascending: false }).limit(60);
+  if (error) throw new Error(`Deal runs read failed: ${error.message}`);
+  return { ids: new Set((data || []).flatMap((run) => run.outcome?.listing_ids || [])), lastAt: data?.[0] ? Date.parse(data[0].closed_at) : 0 };
+}
+
+/** Asks the sellers of items that would fit what their listing doesn't say, a few at a time. Whoever can't be asked is left out. */
+async function askFor(row, found, { runRecord, stillOn }) {
+  if (!row.config.ask) return;
+  let left = ASKS_A_RUN;
+  for (const item of found.ask.filter((one) => one.why === 'facts' && !one.asked)) {
+    if (left <= 0 || !(await stillOn(row))) return;
+    try {
+      if (!(await questions.reachable(item.listing, row.user_id))) continue;
+      await questions.ask({ id: row.user_id }, item.listing.id, item.open);
+      await runRecord(row, 'deal_item_asked', 'Asked a seller', { about: item.listing.title, listing_id: item.listing.id, keys: item.open });
+      left -= 1;
+    } catch (err) {
+      if (err.code === 'TOO_MANY_QUESTIONS') return;
+      if (!err.status) throw err;
+    }
+  }
+}
+
+async function runBuyer(row, now, kit) {
+  const nextMs = Math.min(now + LOOK_MS, Date.parse(row.ends_at));
+  const found = await find.matchesFor(row, { now });
+  if (found.mine.some((offer) => offer.status === 'completed')) return finish(row, 'fulfilled', kit);
+  // Agreed on one: nothing more is looked for, asked or told while that stands.
+  const agreed = found.mine.some((offer) => offer.status === 'accepted');
+  if (agreed) { await kit.moveOn(row, { nextMs, config: { agreed: true, fresh: null } }, now); return undefined; }
+  await askFor(row, found, kit);
+  const before = await told(row);
+  const fresh = found.fits.filter((item) => !before.ids.has(item.listing.id));
+  const quiet = { found: found.fits.length, agreed: false, fresh: Math.min(row.config.fresh || 0, found.fits.length) || null };
+  if (!fresh.length || now - before.lastAt < TELL_EVERY_MS) { await kit.moveOn(row, { nextMs, config: quiet }, now); return undefined; }
+  if (!(await kit.stillOn(row))) return undefined;
+  // Recorded before it is said: a stop in between costs one notice, never a second one.
+  await kit.runRecord(row, 'deal_item_found', `Found ${fresh.length} that ${words.plural(fresh.length, 'fits', 'fit')}`, { count: fresh.length, about: goals.buyerTitle(row.config), listing_ids: fresh.map((item) => item.listing.id) });
+  if (!(await kit.moveOn(row, { nextMs, config: { ...quiet, fresh: fresh.length }, ran: true }, now))) return undefined;
+  const one = fresh.length === 1 ? find.matchView(fresh[0], row.config, words.at(now, row.config.zone)) : null;
+  await standing.notify(row.user_id, {
+    title: one ? one.headline : `${words.numberWord(fresh.length)} fit your search`, body: one ? `${one.title} fits what you’re looking for.` : `${goals.buyerTitle(row.config)}. Open it to see each full price.`, link: dealLink(row),
+    key: `deal:${row.id}:found:${new Date(now).toISOString().slice(0, 13)}`, ruleId: row.id, kind: 'deal_item_found', expiresAt: Math.min(now + DAY_MS, Date.parse(row.ends_at)),
+  });
+  return 'told';
+}
+
+async function runSeller(row, now, kit) {
+  const read = await readFor([row]);
+  const listing = read.listingOf.get(row.config.listing_id);
+  const over = overNow(row, listing, now);
+  if (over) return finish(row, over, kit, listing?.title);
+  const ends = Date.parse(row.ends_at);
+  const remindAt = ends - BEFORE_END_MS;
+  const count = listing.status === 'active' ? read.offersOf(listing.id, 'pending').length : 0;
+  if (now >= remindAt && count && !row.config.told && (await kit.stillOn(row))) {
+    await kit.runRecord(row, 'deal_offers_compared', `Compared ${count} ${words.plural(count, 'offer')}`, { count, about: listing.title, listing_id: listing.id });
+    if (!(await kit.moveOn(row, { nextMs: ends, config: { told: true }, ran: true }, now))) return undefined;
+    await standing.notify(row.user_id, { title: `${words.numberWord(count)} ${words.plural(count, 'offer')} to compare`, body: listing.title, link: offersLink(listing.id), key: `deal:${row.id}:compare:${row.revision}`, ruleId: row.id, kind: 'deal_offers_compared', expiresAt: ends });
+    return 'told';
+  }
+  await kit.moveOn(row, { nextMs: Math.min(now < remindAt ? remindAt : ends, now + LOOK_MS) }, now);
+  return undefined;
+}
+
+async function finish(row, reason, kit, about = null) {
+  const done = await store.finish(row, reason);
+  if (!done) return undefined;
+  if (reason === 'ended') await kit.runRecord(row, 'deal_item_ended', 'Ended', { about: about || (row.config.role === 'buyer' ? goals.buyerTitle(row.config) : 'Something you sell'), role: row.config.role });
+  return 'finished';
+}
+
+/** One due goal, from services/deals/job.js, which holds its lease. */
+async function run(row, now, kit) {
+  if (Date.parse(row.ends_at) <= now) return finish(row, 'ended', kit);
+  return row.config.role === 'buyer' ? runBuyer(row, now, kit) : runSeller(row, now, kit);
+}
+
+module.exports = { ROLES, RUN_KINDS, isItemRole, rowsOf, receiptOf, page, dealFor, waitingFor, run, view, readFor, overNow };

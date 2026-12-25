@@ -14,7 +14,7 @@ const logger = require('../../utils/logger');
 const { isUuid, clip } = require('../ai/assistantKit');
 const pauses = require('../ai/pauses');
 const { hasPermission } = require('../../utils/businessPermissions');
-const { DealError, dealsOn, OFF } = require('./switches');
+const { DealError, dealsOn, itemDealsOn, OFF } = require('./switches');
 const store = require('./store');
 const terms = require('./terms');
 const words = require('./words');
@@ -25,6 +25,16 @@ const gigEligibility = require('../gigEligibility');
 const scope = require('./scope');
 const { canonicalGigCategory } = require('../magicTaskService');
 const talks = () => require('./talk/talks');
+// Buying and selling items (docs/product/deal-agent/07-items-contract.md): the same preview, confirmation and stop, with terms of their own.
+const goals = require('./items/goals');
+const board = () => require('./items/board');
+const ITEM_ROLES = ['buyer', 'seller'];
+const isItem = (role) => ITEM_ROLES.includes(role);
+const SCHEMAS = { poster: terms.posterSchema, helper: terms.helperSchema, buyer: goals.buyerSchema, seller: goals.sellerSchema };
+/** Whether this person has the switches for this side. */
+const roleOn = (user, role) => (isItem(role) ? itemDealsOn(user) : dealsOn(user));
+/** The one thing a poster's or a seller's deal is about; a search has none. */
+const subjectOf = (config) => config.gig_id || config.listing_id || null;
 
 const CARD = 'deal_save';
 const CARD_MS = 30 * 60 * 1000;
@@ -45,6 +55,7 @@ async function gigFor(userId, gigId) {
 
 /** Terms read again for the person: what the sheet shows, with every default filled in. */
 async function understood(user, { role, subject, given, draft = null }, now) {
+  if (isItem(role)) return goals.understood(user, { role, subject, given }, now, { negotiation: false });
   const negotiation = await talks().talkOn(user);
   if (draft) return { ...terms.forPoster(draft, given, now, { negotiation }), gig: draft };
   if (role === 'poster') {
@@ -62,7 +73,8 @@ const sameSearch = (a, b) => searchKey(a) === searchKey(b);
 /** Whether a new one may start: not the same search twice, and at most five. Asked at the preview and again when it is turned on. */
 async function roomFor(userId, wanted) {
   const rows = (await store.mine(userId)).filter((one) => !store.isOver(one));
-  const same = wanted.role === 'helper' && rows.find((one) => one.config.role === 'helper' && sameSearch(one.config, wanted));
+  const same = wanted.role === 'helper' ? rows.find((one) => one.config.role === 'helper' && sameSearch(one.config, wanted))
+    : wanted.role === 'buyer' && rows.find((one) => one.config.role === 'buyer' && goals.sameGoal(one.config, wanted));
   if (same) throw new DealError(409, 'DEAL_EXISTS', 'You already have this search.', { rule_id: same.id });
   if (rows.length >= store.LIMIT) throw new DealError(409, 'DEAL_LIMIT', `Pantopus can handle ${store.LIMIT} at a time. Stop one first.`);
 }
@@ -106,8 +118,9 @@ async function previewDraft(user, { subject, terms: raw = {}, device_time_zone: 
 }
 
 async function preview(user, { role, subject = null, terms: raw = {}, rule_id: ruleId = null, revision = null, device_time_zone: deviceZone = null }, now = new Date()) {
+  if (!(await roleOn(user, role))) throw OFF.deals();
   if (subject?.type === 'draft') return previewDraft(user, { subject, terms: raw, device_time_zone: deviceZone }, now);
-  const { value: given, error } = (role === 'poster' ? terms.posterSchema : terms.helperSchema).validate(raw || {}, { abortEarly: true, stripUnknown: true });
+  const { value: given, error } = SCHEMAS[role].validate(raw || {}, { abortEarly: true, stripUnknown: true });
   if (error) throw new DealError(400, 'TERMS_INVALID', 'Something in these instructions isn’t right. Check them again.', { field: error.details[0]?.path?.[0] ?? null });
   let row = null;
   if (ruleId) {
@@ -115,7 +128,8 @@ async function preview(user, { role, subject = null, terms: raw = {}, rule_id: r
     if (!row || row.config.role !== role) throw notFound();
     if (revision != null && row.revision !== revision) throw changed();
   } else if (role === 'poster') row = await store.forGig(user.id, subject?.id);
-  const read = await understood(user, { role, subject: role === 'poster' ? { id: row?.config.gig_id || subject?.id } : null, given }, now);
+  else if (role === 'seller') row = await store.forListing(user.id, subject?.id);
+  const read = await understood(user, { role, subject: ['poster', 'seller'].includes(role) ? { id: (row && subjectOf(row.config)) || subject?.id } : null, given }, now);
   if (!row) await roomFor(user.id, read.terms);
   await oneVoice(user.id, read.terms);
   const next = row ? row.revision + 1 : 1;
@@ -128,6 +142,7 @@ async function preview(user, { role, subject = null, terms: raw = {}, rule_id: r
     card_id: cardId, expires_at: cardId ? expiresAt : null, rule_id: row?.id || null, revision: next, title: read.title,
     terms: read.terms, summary: read.summary, allowed: read.allowed, never: read.never, others_see: read.others_see, ends_line: read.ends_line, problems: read.problems,
     levels: read.levels, ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(read.gig ? { typical: await typicalFor(read.gig) } : {}),
+    ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents } : {}),
   };
 }
 
@@ -163,8 +178,9 @@ const nextRun = (now) => new Date(now.getTime() + FIRST_RUN_MS).toISOString();
 
 /** POST /api/ai/rules with a deal's card: turns it on, or changes it, exactly as it was shown. */
 async function confirm(user, card, now = new Date()) {
-  if (!(await dealsOn(user))) throw OFF.deals();
   const { deal, id: cardId } = card.payload;
+  // A card that was used keeps only which deal it made.
+  if (!(await (deal.terms ? roleOn(user, deal.terms.role) : dealsOn(user).then((on) => on || itemDealsOn(user))))) throw OFF.deals();
   const targetId = card.result?.ref || deal.rule_id || cardId;
   const row = await store.find(user.id, targetId);
   // The same tap again: what it did the first time, as it stands now. It never switches anything back on.
@@ -173,12 +189,13 @@ async function confirm(user, card, now = new Date()) {
   if (Date.parse(card.payload.expires_at) <= now.getTime()) throw new DealError(410, 'CARD_EXPIRED', 'These instructions are a while old. Read them once more.');
   if (await pauses.isPaused(user.id)) throw new DealError(409, 'PAUSED_ALL', 'Everything is paused. Resume first, then start this again.');
   // The task or the home may have changed since the preview.
-  const again = await understood(user, { role: deal.terms.role, subject: { id: deal.terms.gig_id }, given: deal.terms }, now);
+  const again = await understood(user, { role: deal.terms.role, subject: { id: subjectOf(deal.terms) }, given: isItem(deal.terms.role) ? SCHEMAS[deal.terms.role].validate(deal.terms, { stripUnknown: true }).value : deal.terms }, now);
   if (again.problems.length) throw new DealError(409, 'TERMS_CHANGED', again.problems[0].line);
   if (!deal.rule_id) await roomFor(user.id, deal.terms);
   await oneVoice(user.id, deal.terms);
   // Reviewed for the task as it was: one that asks for something else since is read again.
   if (again.gig && compare.changedSince(deal.terms, again.gig)) throw new DealError(409, 'TERMS_CHANGED', 'The task changed. Read the instructions once more.');
+  if (again.listing && (again.terms.ask_cents !== deal.terms.ask_cents || again.terms.item_key !== deal.terms.item_key)) throw new DealError(409, 'TERMS_CHANGED', 'The listing changed. Read the instructions once more.');
   const fields = {
     summary: deal.summary, config: { ...deal.terms, card_id: cardId }, home_id: deal.home_id, enabled: true, paused_reason: null, ends_at: deal.ends_at, next_run_at: nextRun(now), updated_at: now.toISOString(),
   };
@@ -256,6 +273,8 @@ const STATUS = { on: 'SEARCH IN PROGRESS', paused: 'PAUSED', over: 'ENDED' };
 async function page(user, id, at = new Date()) {
   const row = await store.find(user.id, id);
   if (!row) throw notFound();
+  if (!(await roleOn(user, row.config.role))) throw OFF.deals();
+  if (isItem(row.config.role)) return board().page(user, row, { at, history: await historyOf(row, words.at(at, row.config.zone)) });
   const rows = require('./rows');
   const config = row.config;
   const now = words.at(at, config.zone);
