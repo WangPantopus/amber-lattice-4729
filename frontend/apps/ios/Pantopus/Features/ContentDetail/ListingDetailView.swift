@@ -29,6 +29,8 @@ public struct ListingDetailView: View {
     @State private var changingItem: ListingItemEditing?
     /// An offer with its day, hour and loading, and one's own (`deal_items`).
     @State private var offering = ItemOffering()
+    @State private var asking = ItemAskModel()
+    @State private var waiting = WaitingQuestionsModel()
     @Environment(\.besideList) private var besideList
     private let onBack: @MainActor () -> Void
     private let onMessage: (@MainActor (ListingDTO) -> Void)?
@@ -109,6 +111,12 @@ public struct ListingDetailView: View {
             onMessage: handleMessage,
             onPay: { Task { await pay() } },
             onSaid: { toast = ToastMessage(text: $0, kind: $1) }
+        ))
+        .modifier(AnswersQuestions(
+            model: waiting,
+            listing: viewModel.rawListing,
+            isMine: viewModel.isOwnedByMe,
+            onChanged: { Task { await viewModel.refresh() } }
         ))
         .onChange(of: listedFacts) { old, new in
             if old != nil, new != nil { besideList?.itemChanged() }
@@ -348,16 +356,23 @@ public struct ListingDetailView: View {
 private extension ListingDetailView {
     @ViewBuilder var itemSections: some View {
         if DealItemsFlags.shared.isOn, let listing = viewModel.rawListing, let block = listing.item {
-            ListingItemSections(block: block, isMine: viewModel.isOwnedByMe) { fact in
-                changingItem = ListingItemEditing(
-                    listingId: listing.id,
-                    category: listing.category ?? "",
-                    title: listing.title ?? "",
-                    isFree: listing.isFree == true,
-                    block: block,
-                    fact: fact
-                )
-            }
+            ListingItemSections(
+                block: block,
+                listingId: listing.id,
+                isMine: viewModel.isOwnedByMe,
+                asking: asking,
+                onChange: { fact in
+                    changingItem = ListingItemEditing(
+                        listingId: listing.id,
+                        category: listing.category ?? "",
+                        title: listing.title ?? "",
+                        isFree: listing.isFree == true,
+                        block: block,
+                        fact: fact
+                    )
+                },
+                onAsked: { await viewModel.refresh() }
+            )
         }
     }
 
@@ -370,6 +385,8 @@ private extension ListingDetailView {
                 onOpen: { offering.showOwn(viewModel.ownOffer) },
                 onMessage: handleMessage
             )
+        } else if DealItemsFlags.shared.isOn, !waiting.questions.isEmpty, let listing = viewModel.rawListing {
+            WaitingQuestions(questions: waiting.questions) { waiting.answer($0, listingId: listing.id) }
         }
     }
 }

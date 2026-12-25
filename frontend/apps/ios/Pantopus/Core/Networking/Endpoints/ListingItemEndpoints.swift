@@ -46,4 +46,24 @@ public enum ListingItemEndpoints {
     public static func inbox(listingId: String) -> Endpoint {
         Endpoint(method: .get, path: "/api/listings/\(listingId)/inbox")
     }
+
+    /// `POST /api/listings/:id/ask` — a buyer asks what the listing doesn't say. Route `backend/routes/listingItems.js:63`.
+    public static func ask(listingId: String, keys: [String]) -> Endpoint {
+        Endpoint(method: .post, path: "/api/listings/\(listingId)/ask", body: ItemAskBody(keys: keys))
+    }
+
+    /// `GET /api/listings/:id/ask` — what waits for its seller. Route `backend/routes/listingItems.js:66`.
+    public static func questions(listingId: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/listings/\(listingId)/ask")
+    }
+
+    /// `POST /api/listings/:id/ask/:key/answer` — to those who asked, or as a fact of the listing too.
+    public static func answer(listingId: String, key: String, body: ItemAnswerBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/listings/\(listingId)/ask/\(key)/answer", body: body)
+    }
+
+    /// `POST /api/listings/:id/ask/:key/skip` — it isn't asked again, and nobody is told.
+    public static func skip(listingId: String, key: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/listings/\(listingId)/ask/\(key)/skip")
+    }
 }

@@ -201,18 +201,25 @@ final class ListingItemModel {
         case "yes_no":
             return .success(draft.choices[fact.key].map(ItemFactValue.choice))
         case "count":
-            let (least, most) = (fact.min ?? 1, fact.max ?? 999)
-            guard let number = Int(draft.typed[fact.key] ?? ""), number >= least, number <= most else {
-                return .failure(ItemFactProblem(words: "From \(least) to \(most)."))
-            }
-            return .success(.count(number))
+            return Self.number(draft.typed[fact.key] ?? "", least: fact.min ?? 1, most: fact.max ?? 999).map(Optional.some)
         default:
-            let most = Double(fact.max ?? 240)
-            let sides = Side.allCases.compactMap { Double(draft.typed["\(fact.key).\($0.rawValue)"] ?? "") }.filter { $0 > 0 && $0 <= most }
-            guard sides.count == 3 else { return .failure(ItemFactProblem(words: "Fill in all three, up to \(Int(most)) inches each.")) }
-            let tenths = sides.map { ($0 * 10).rounded() / 10 }
-            return .success(.size(ItemSize(wide: tenths[0], deep: tenths[1], tall: tenths[2])))
+            let sides = Side.allCases.map { draft.typed["\(fact.key).\($0.rawValue)"] ?? "" }
+            return Self.size(sides, most: Double(fact.max ?? 240)).map(Optional.some)
         }
+    }
+
+    static func number(_ typed: String, least: Int, most: Int) -> Result<ItemFactValue, ItemFactProblem> {
+        guard let number = Int(typed), number >= least, number <= most else {
+            return .failure(ItemFactProblem(words: "From \(least) to \(most)."))
+        }
+        return .success(.count(number))
+    }
+
+    /// Wide, deep and tall, to a tenth of an inch.
+    static func size(_ typed: [String], most: Double) -> Result<ItemFactValue, ItemFactProblem> {
+        let sides = typed.compactMap(Double.init).filter { $0 > 0 && $0 <= most }.map { ($0 * 10).rounded() / 10 }
+        guard sides.count == 3 else { return .failure(ItemFactProblem(words: "Fill in all three, up to \(Int(most)) inches each.")) }
+        return .success(.size(ItemSize(wide: sides[0], deep: sides[1], tall: sides[2])))
     }
 
     /// True when it can go out. What is wrong stands at its row; `isTrying`: and the first of them comes into sight.
