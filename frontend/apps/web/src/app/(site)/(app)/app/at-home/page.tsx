@@ -4,6 +4,9 @@ import AwayPage from '@/components/homeAway/AwayPage';
 
 export const metadata = { title: 'At home', robots: { index: false, follow: false } };
 
-export default function Page() {
-  return <AwayPage />;
+export default async function Page({ searchParams }: { searchParams: Promise<{ id?: string | string[] }> }) {
+  const { id } = await searchParams;
+  // One page for each trip: nothing of one is ever on the other's.
+  const trip = typeof id === 'string' ? id : null;
+  return <AwayPage key={trip ?? ''} trip={trip} />;
 }
