@@ -928,6 +928,12 @@ router.post('/deals/preview', verifyToken, validate(dealPreviewSchema, { hide: [
   res.json(await deals.preview(req.user, req.body));
 }));
 
+// A private look back at a week or a month (services/deals/recap.js), by the clock where this person lives.
+router.get('/deals/recap', verifyToken, dealsRoute(async (req, res) => {
+  const zone = await require('../services/ai/chatContext').userTimeZone(req.user.id);
+  res.json(await require('../services/deals/recap').recapFor(req.user, { period: req.query.period, of: typeof req.query.of === 'string' ? req.query.of : null }, require('luxon').DateTime.now().setZone(zone || 'America/Los_Angeles')));
+}));
+
 // "Adjust preferences" on a card of the assistant's: the sheet, with what the card had.
 router.get('/deals/cards/:id', verifyToken, dealsRoute(async (req, res) => {
   res.json(await deals.behindCard(req.user, req.params.id));

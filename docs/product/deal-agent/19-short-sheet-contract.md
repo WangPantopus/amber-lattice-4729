@@ -1,6 +1,6 @@
-# The short sheet, progress and one filled card: what the server gives
+# The short sheet, progress, one filled card and the recap: what the server gives
 
-**For:** the web, iPhone (with iPad and the open Duo) and Android. **The rules:** [17-founder-review.md](./17-founder-review.md), 2.1, 3.1 and 3.2; drawings 77, 78 and 84. **Server code:** `backend/services/deals/sheet.js`, `progress.js`.
+**For:** the web, iPhone (with iPad and the open Duo) and Android. **The rules:** [17-founder-review.md](./17-founder-review.md), 2.1 and 3.1 to 3.3; drawings 77, 78, 84 and 86. **Server code:** `backend/services/deals/sheet.js`, `progress.js` and `recap.js`, `backend/services/ai/dealTools.js`.
 
 ## 1. What fills the short sheet
 
@@ -66,4 +66,21 @@ It is an action card (`card: "deal_start"`) like the others, with one field more
 - **"Adjust preferences"** opens the short sheet. `GET /api/ai/deals/cards/{card_id}` answers `{ card_id, role, subject, terms, said, expires_at }`: send `role`, `subject`, `terms` and `said` in the sheet's first preview. `410 CARD_EXPIRED` once it was used or is over.
 - What is needed and missing is asked in the chat, one thing at a time. There is no card then.
 - For a task that isn't posted yet the assistant drafts the task first; its bids are compared once it is up.
+
+## 4. The recap
+
+`GET /api/ai/deals/recap?period=month&of=2026-12-01` (`period`: `month` or `week`; `of`: any day in it, left out for now):
+
+```json
+{ "period": "month", "of": "2026-12-01", "recap": { "title": "Your December with Pantopus", "note": "Only you see this.",
+  "facts": [ { "key": "bought", "text": "2 purchases completed" }, { "key": "sold", "text": "1 thing sold" }, { "key": "received", "text": "$344.25 received from your sale" }, { "key": "arranged", "text": "1 job done for you" } ],
+  "happened": [ { "at": "…", "kind": "bought", "badge": { "key": "completed", … }, "title": "Standing desk · $230", "line": "Asked $275 with delivery, agreed on $230", "link": "pantopus://listings/…" } ] } }
+```
+
+- **`recap: null`**: nothing was completed. Draw no card, no zero and no "nothing yet".
+- `GET /api/ai/taken-care-of` has `recap: { title: "Your December", link }` in the month after, when something was completed in it. One quiet row, without a notice, a dot or a count.
+- Two buttons, "This week" and "This month", read it again. It is worked out each time: keep nothing of it, and put it in no share card, widget or log.
+- In it is what is over and stands. Something that is canceled, given back, disputed or looked at isn't.
+- `line` may be `null`. "Asked … agreed on …" comes only where the other side's own offer for the same way of handing over is on record. Never work out a difference, and never write "saved".
+- Not there: buyers' questions that a confirmed fact answered by itself. Nothing writes those down today.
 
