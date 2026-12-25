@@ -573,7 +573,7 @@ const ACCEPT_REFUSED = {
   NOT_FOUND: () => refusal(404, 'OFFER_NOT_FOUND', 'Offer not found'),
   // Said to whoever can't say yes now: a counter is the buyer's to answer, anything else the seller's.
   // One that is over, or went to someone else a moment ago, is nobody's to accept any more.
-  NOT_YOURS: (status) => (!['pending', 'countered'].includes(status) ? refusal(409, 'OFFER_OVER', 'This offer isn’t open any more.')
+  NOT_YOURS: (status) => (!['pending', 'countered'].includes(status) ? refusal(409, 'OFFER_OVER', ['accepted', 'completed'].includes(status) ? 'This offer has been accepted already.' : 'This offer isn’t open any more.')
     : refusal(403, 'NOT_YOURS_TO_ACCEPT', status === 'countered' ? 'Only the buyer can accept a counter-offer' : 'Only the seller can accept a pending offer')),
   EXPIRED: () => refusal(409, 'OFFER_EXPIRED', 'This offer has expired'),
   UNAVAILABLE: () => refusal(409, 'LISTING_UNAVAILABLE', 'Listing is no longer available'),

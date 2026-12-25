@@ -53,7 +53,8 @@ router.post('/:id/offer-preview', verifyToken, validate(Joi.object({ terms: Joi.
 // A seller's offers, ranked by their own strategy (section 8). Theirs alone.
 router.get('/:id/inbox', verifyToken, itemsRoute(async (req, res) => {
   const listing = await items.mine(req.user.id, req.params.id);
-  res.json(await inbox.page(listing, { deal: await board.dealFor(req.user, listing.id) }));
+  const [deal, on] = await Promise.all([board.dealFor(req.user, listing.id), talks.talkOn(req.user)]);
+  res.json(await inbox.page(listing, { deal, on }));
 }));
 
 // One question for everyone who wants to know (section 6). Who asked is in none of these answers.

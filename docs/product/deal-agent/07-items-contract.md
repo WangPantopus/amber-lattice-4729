@@ -174,6 +174,7 @@ Contract 05 with a seller for the poster and a buyer for the helper, and these d
 | The page | `you` is `buyer` or `seller`; `steps[].offer` has `price_line`, `rows` and `changes` ("$40 less", "You load it"); `form` has `ways` and `loading` |
 | `send` | For the buyer once terms are settled: `{ method, path, body, review }`. Show `review` first, then send `body` as it is |
 | Controls | `talk_agree`, `talk_edit`, `talk_send_offer` ("Send $385 offer"), `talk_accept` for the seller (today's accept, with `offer_id`), `talk_take_over`, `talk_pass` |
+| *Switch off, discussion open* | As in contract 05: `controls` has only `talk_pass`, `form` is `null`, `waiting_on` isn't `you`, and `turns.line` says why. What was settled can still be sent, while `deal_items` is on, and accepted |
 | `state: "committed"` | `status.label` is AGREED, then SOLD |
 | Codes | Also `SALE_BEGUN`, `OFFER_STANDS`, `OFFER_CHANGED`, `LISTING_CHANGED`, `UNSAID`, as written |
 

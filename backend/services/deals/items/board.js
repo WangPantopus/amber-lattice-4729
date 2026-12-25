@@ -250,6 +250,8 @@ async function waitingFor(user, now = Date.now()) {
 /** Offers for discussion to answer, settled terms to send, a sent one to accept. What this person's own instruction is about to answer isn't there. */
 async function talksWaiting(user, now) {
   const { talks, store: talkStore, view: talkView, tell } = talk();
+  // What can't be answered while the switch is off isn't asked for. What was settled is.
+  const on = await talks.talkOn(user);
   const { data, error } = await supabaseAdmin.from('DealThread').select(talkStore.THREAD).eq('subject_kind', 'listing').or(`opener_id.eq.${user.id},responder_id.eq.${user.id}`).in('state', ['open', 'agreed']).gt('expires_at', new Date(now).toISOString()).order('expires_at', { ascending: true }).limit(50);
   if (error) throw new Error(`Negotiations read failed: ${error.message}`);
   if (!data?.length) return [];
@@ -259,7 +261,7 @@ async function talksWaiting(user, now) {
   return (await Promise.all(data.map(async (thread) => {
     const role = talkStore.personOn(thread, 'seller') === user.id ? 'seller' : 'buyer';
     const last = steps.get(thread.id).at(-1);
-    if (!last || (thread.state === 'open' ? last.side === role || Date.parse(last.expires_at) <= now : (role === 'buyer') === sent.has(thread.id))) return null;
+    if (!last || (thread.state === 'open' ? !on || last.side === role || Date.parse(last.expires_at) <= now : (role === 'buyer') === sent.has(thread.id))) return null;
     const listing = await read(thread.subject_id).catch(() => null);
     if (!listing) return null;
     if (thread.state === 'open') {

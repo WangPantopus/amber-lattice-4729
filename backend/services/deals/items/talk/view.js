@@ -67,7 +67,7 @@ const ENDED = {
 };
 
 /** { label, line } for the top. `sent`: the buyer's offer that says what was settled, or null. */
-function standing(listing, thread, steps, { role, name, now, sent }) {
+function standing(listing, thread, steps, { role, name, now, sent, on = true }) {
   const until = (iso) => words.shortWhen(words.at(iso, now.zoneName), now);
   if (thread.state === 'committed') return sent && ['accepted', 'completed'].includes(sent.status) ? { label: sent.status === 'completed' ? 'SOLD' : 'AGREED', line: role === 'seller' ? `You accepted ${name}’s offer on these terms.` : `${name} accepted your offer on these terms.` } : { label: 'ENDED', line: 'That sale has ended.' };
   if (!isLive(thread, now)) {
@@ -84,12 +84,12 @@ function standing(listing, thread, steps, { role, name, now, sent }) {
   if (moved(listing, lastOffer(steps))) return { label: 'FOR DISCUSSION', line: 'The listing changed after this offer. It needs a new one.' };
   const over = Date.parse(last.expires_at) <= now.toMillis();
   if (last.side === role) return { label: 'FOR DISCUSSION', line: over ? `${name} hasn’t answered, and the time you gave is up.` : `Waiting for ${name}. Open until ${until(last.expires_at)}.` };
-  if (over) return { label: 'FOR DISCUSSION', line: turnsLeft(steps, role) > 0 ? 'This offer’s time is up. You can still send one of your own.' : 'This offer’s time is up.' };
-  return { label: 'FOR DISCUSSION', line: `Your answer. Open until ${until(last.expires_at)}.` };
+  if (over) return { label: 'FOR DISCUSSION', line: on && turnsLeft(steps, role) > 0 ? 'This offer’s time is up. You can still send one of your own.' : 'This offer’s time is up.' };
+  return { label: 'FOR DISCUSSION', line: `${on ? 'Your answer. ' : ''}Open until ${until(last.expires_at)}.` };
 }
 
 /** What this person can do now, in order; the first one filled. Each is asked again by the server when it is tapped. */
-function controls(listing, thread, steps, { role, name, now, sent, agent }) {
+function controls(listing, thread, steps, { role, name, now, sent, agent, on = true, sends = true }) {
   if (!isLive(thread, now)) return [];
   const settled = thread.state === 'agreed';
   const pass = control('talk_pass', settled ? 'Call it off' : 'Pass', { style: 'destructive', confirm: {
@@ -99,10 +99,12 @@ function controls(listing, thread, steps, { role, name, now, sent, agent }) {
   const out = [];
   if (settled) {
     const price = words.dollars(steps.find((step) => step.revision === thread.agreed_revision).terms.total_cents);
-    if (role === 'buyer' && !sent) out.push(control('talk_send_offer', `Send ${price} offer`, { style: 'filled', enabled: current, why: current ? null : 'The listing changed after this. Make a new offer instead.' }));
+    if (role === 'buyer' && !sent && sends) out.push(control('talk_send_offer', `Send ${price} offer`, { style: 'filled', enabled: current, why: current ? null : 'The listing changed after this. Make a new offer instead.' }));
     if (role === 'seller' && sent) out.push(control('talk_accept', `Accept ${price} offer`, { style: 'filled', offer_id: sent.id }));
     return [...out, pass];
   }
+  // With the switch off nothing new can be said here; ending it always can.
+  if (!on) return [pass];
   if (waitingOn(thread, steps, role) === 'you') {
     const open = Date.parse(steps[steps.length - 1].expires_at) > now.toMillis();
     out.push(control('talk_agree', 'I like these terms', { style: 'filled', enabled: open && current && Boolean(table.terms.window), why: !current ? 'The listing changed after this offer.' : !open ? 'This offer’s time is up.' : table.terms.window ? null : 'These terms don’t say when.' }));
@@ -159,8 +161,18 @@ async function sentFor(threads, steps) {
   return out;
 }
 
-/** GET /api/listings/:id/talks/:talkId, for one of its two sides. `agent`: this person's own instruction here, or null. */
-async function page({ listing, thread, steps, role, agent, why = [], at = new Date() }) {
+const OFF = 'New offers and answers are off right now. You can still read this, or pass.';
+/** Whose turn it is, as it is shown: an answer that can't be given while the switch is off isn't asked for. What was settled goes on. */
+const turnOf = (thread, steps, role, { live, on }) => {
+  const turn = live ? waitingOn(thread, steps, role) : null;
+  return turn === 'you' && !on ? null : turn;
+};
+
+/**
+ * GET /api/listings/:id/talks/:talkId, for one of its two sides. `agent`: this person's own instruction here, or null. `on`: this person can
+ * still discuss, `sends`: and still make offers with terms (the switches).
+ */
+async function page({ listing, thread, steps, role, agent, why = [], on = true, sends = true, at = new Date() }) {
   const zone = handoff.zoneOf(listing);
   const now = words.at(at, zone);
   const them = (await peopleOf([personOn(thread, other(role))])).get(personOn(thread, other(role))) || NOBODY;
@@ -171,26 +183,26 @@ async function page({ listing, thread, steps, role, agent, why = [], at = new Da
   const table = agreed || lastOffer(steps);
   const left = turnsLeft(steps, role);
   return {
-    id: thread.id, listing_id: listing.id, title: listing.title, you: role, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision, status: standing(listing, thread, steps, { role, name, now, sent }),
-    waiting_on: live ? waitingOn(thread, steps, role) : null, answer_by: live ? new Date(thread.state === 'agreed' ? thread.expires_at : steps[steps.length - 1].expires_at).toISOString() : null, steps: stepViews(listing, steps, { role, name, now }), on_table: table.revision,
-    turns: { yours_left: left, line: thread.state !== 'open' || !live ? null : left === 0 ? 'You’ve made both your offers. You can still say yes or pass.' : left === 1 ? 'You can make one more offer.' : 'Each side can make two offers.' },
+    id: thread.id, listing_id: listing.id, title: listing.title, you: role, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision, status: standing(listing, thread, steps, { role, name, now, sent, on }),
+    waiting_on: turnOf(thread, steps, role, { live, on }), answer_by: live ? new Date(thread.state === 'agreed' ? thread.expires_at : steps[steps.length - 1].expires_at).toISOString() : null, steps: stepViews(listing, steps, { role, name, now }), on_table: table.revision,
+    turns: { yours_left: left, line: thread.state !== 'open' || !live ? null : !on ? OFF : left === 0 ? 'You’ve made both your offers. You can still say yes or pass.' : left === 1 ? 'You can make one more offer.' : 'Each side can make two offers.' },
     note: live ? `For discussion. Nothing is sold until ${role === 'buyer' ? 'you send an offer and they accept it' : `${name} sends an offer and you accept it`}.` : null,
     // From here on, the reader's own.
-    money: live ? await moneyFor(listing, table.terms, { role, deal: agent?.rule }) : null, form: live && thread.state === 'open' && left > 0 ? formFor(listing, lastOffer(steps).terms, { role, at }) : null,
-    send: live && role === 'buyer' && agreed && !sent ? { method: 'POST', path: `/api/listings/${listing.id}/offers`, body: { talk: { id: thread.id, revision: thread.agreed_revision } }, review: { title: offers.buyerTitle(agreed.terms, now), rows: offers.rowsOf(listing, agreed.terms, { reader: 'buyer', now }), note: 'If accepted, you agree to these terms. Payment is a separate step.' } } : null,
+    money: live ? await moneyFor(listing, table.terms, { role, deal: agent?.rule }) : null, form: live && on && thread.state === 'open' && left > 0 ? formFor(listing, lastOffer(steps).terms, { role, at }) : null,
+    send: live && sends && role === 'buyer' && agreed && !sent ? { method: 'POST', path: `/api/listings/${listing.id}/offers`, body: { talk: { id: thread.id, revision: thread.agreed_revision } }, review: { title: offers.buyerTitle(agreed.terms, now), rows: offers.rowsOf(listing, agreed.terms, { reader: 'buyer', now }), note: 'If accepted, you agree to these terms. Payment is a separate step.' } } : null,
     agent: agent ? { deal_id: agent.rule.id, on: agent.on && live && thread.state === 'open', line: !live ? null : thread.state === 'agreed' ? 'The rest is yours. Pantopus never buys or accepts.' : agent.on ? 'Pantopus is handling this one inside your instructions.' : store.manualAt(thread, role) ? 'You’re doing this one by hand.' : 'Pantopus isn’t acting here now.', why } : null,
-    controls: controls(listing, thread, steps, { role, name, now, sent, agent }), link: link(thread), time_zone: zone,
+    controls: controls(listing, thread, steps, { role, name, now, sent, agent, on, sends }), link: link(thread), time_zone: zone,
   };
 }
 
 /** One line for a list: who, the newest offer, whose turn. */
-function listItem(listing, thread, steps, { role, them, sent = null, at }) {
+function listItem(listing, thread, steps, { role, them, sent = null, on = true, at }) {
   const now = words.at(at, handoff.zoneOf(listing));
   const { first: name, ...card } = them || NOBODY;
   const live = isLive(thread, now);
   return {
-    id: thread.id, listing_id: listing.id, title: listing.title, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision, waiting_on: live ? waitingOn(thread, steps, role) : null,
-    line: `${words.dollars(lastOffer(steps).terms.total_cents)} ${thread.state === 'agreed' ? 'settled' : 'on the table'}`, status_line: standing(listing, thread, steps, { role, name, now, sent }).line, link: link(thread),
+    id: thread.id, listing_id: listing.id, title: listing.title, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision, waiting_on: turnOf(thread, steps, role, { live, on }),
+    line: `${words.dollars(lastOffer(steps).terms.total_cents)} ${thread.state === 'agreed' ? 'settled' : 'on the table'}`, status_line: standing(listing, thread, steps, { role, name, now, sent, on }).line, link: link(thread),
   };
 }
 

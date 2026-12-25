@@ -53,7 +53,13 @@ function differences(before, after, { reader, now }) {
   const out = [];
   if (more) out.push(`${words.dollars(Math.abs(more))} ${more > 0 ? 'more' : 'less'}`);
   if (after.handoff !== before.handoff) out.push(after.handoff === 'delivery' ? 'Delivered instead of picked up' : 'Picked up instead of delivered');
-  if (!sameTime(before, after)) out.push(after.window ? (before.window ? `${offers.whenText(after, now)} instead of ${offers.whenText(before, now)}` : offers.whenText(after, now)) : 'No set time');
+  if (!sameTime(before, after)) {
+    // On the same day only the hours moved, and the day stands with the offer.
+    const at = (terms) => offers.localWindow(terms);
+    const sameDay = after.window && before.window && at(after)[0].hasSame(at(before)[0], 'day');
+    const said = (terms) => (sameDay ? words.range(...at(terms)) : offers.whenText(terms, now));
+    out.push(after.window ? (before.window ? `${said(after)} instead of ${said(before)}` : said(after)) : 'No set time');
+  }
   if (after.loading !== before.loading && after.handoff === 'pickup') out.push(after.loading === null ? 'Loading left open' : after.loading === reader ? 'You load it' : reader === 'buyer' ? 'The seller helps load' : 'The buyer loads it');
   return out;
 }

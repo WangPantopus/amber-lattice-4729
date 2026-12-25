@@ -69,8 +69,8 @@ async function whyOf(agent, thread) {
   return (data || []).filter((run) => run.outcome.line).map((run) => ({ revision: run.outcome.revision ?? null, at: new Date(run.closed_at).toISOString(), line: run.outcome.line }));
 }
 async function pageOf(ctx) {
-  const agent = await agentOf(ctx);
-  return view.page({ ...ctx, agent, why: await whyOf(agent, ctx.thread) });
+  const [agent, on, sends] = await Promise.all([agentOf(ctx), talkOn(ctx.user), itemsOn(ctx.user)]);
+  return view.page({ ...ctx, on, sends, agent, why: await whyOf(agent, ctx.thread) });
 }
 /** GET /api/listings/:id/talks/:talkId */
 const read = async (user, listingId, talkId) => pageOf(await open(user, listingId, talkId));
@@ -82,12 +82,12 @@ async function list(user, listingId, at = new Date()) {
   const on = await talkOn(user);
   if (!on && !threads.length) throw off();
   if (role === 'buyer' && !threads.length) await items().readFor(user.id, listing.id);
-  return { listing_id: listing.id, you: role, talks: await listed(listing, threads, role, at), start: role === 'buyer' && on && !threads.length ? await startOf(listing, sender, at) : null };
+  return { listing_id: listing.id, you: role, talks: await listed(listing, threads, role, at, { on }), start: role === 'buyer' && on && !threads.length ? await startOf(listing, sender, at) : null };
 }
-async function listed(listing, threads, role, at) {
+async function listed(listing, threads, role, at, { on = true } = {}) {
   const steps = await store.stepsOf(threads);
   const [people, sent] = await Promise.all([view.peopleOf(threads.map((thread) => store.personOn(thread, store.other(role)))), view.sentFor(threads, steps)]);
-  return threads.filter((thread) => steps.get(thread.id).length).map((thread) => view.listItem(listing, thread, steps.get(thread.id), { role, them: people.get(store.personOn(thread, store.other(role))), sent: sent.get(thread.id) || null, at }));
+  return threads.filter((thread) => steps.get(thread.id).length).map((thread) => view.listItem(listing, thread, steps.get(thread.id), { role, them: people.get(store.personOn(thread, store.other(role))), sent: sent.get(thread.id) || null, on, at }));
 }
 
 /** Whether these two can discuss this item now: for sale at a price, neither blocked, the switch on both sides. */
@@ -268,10 +268,10 @@ async function settledFor(user, listing, talk, now = Date.now()) {
 }
 
 /** For the seller's inbox: each negotiation as a list item, by buyer: Map(buyer id → item). */
-async function forInbox(listing, at = new Date()) {
+async function forInbox(listing, at = new Date(), { on = true } = {}) {
   const threads = await store.ofListing(listing.id);
   if (!threads.length) return new Map();
-  const list = await listed(listing, threads, 'seller', at);
+  const list = await listed(listing, threads, 'seller', at, { on });
   const byId = new Map(list.map((one) => [one.id, one]));
   return new Map(threads.filter((thread) => byId.has(thread.id)).map((thread) => [store.personOn(thread, 'buyer'), byId.get(thread.id)]));
 }

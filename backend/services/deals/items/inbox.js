@@ -97,7 +97,7 @@ async function buyersOf(list) {
  * GET /api/listings/:id/inbox, for its seller. `deal`: their own instruction for this item, { id, state, revision, terms } or null; its order and its
  * reasons only count while it runs.
  */
-async function page(listing, { deal = null, at = new Date() } = {}) {
+async function page(listing, { deal = null, on = true, at = new Date() } = {}) {
   const zone = handoff.zoneOf(listing);
   const now = words.at(at, zone);
   const terms = deal?.state === 'on' ? deal.terms : null;
@@ -112,7 +112,7 @@ async function page(listing, { deal = null, at = new Date() } = {}) {
   const count = waiting.length;
   const why = found?.why || null;
   // Discussions on the item (section 9): beside the offer of the same buyer, or by themselves.
-  const talking = await require('./talk/talks').forInbox(listing, at);
+  const talking = await require('./talk/talks').forInbox(listing, at, { on });
   const offered = new Set(ranked.map((one) => one.offer.buyer_id));
   return {
     as_of: at.toISOString(), listing_id: listing.id, title: listing.title, status: listing.status, count_line: count ? `${words.numberWord(count)} ${words.plural(count, 'offer')}` : null, asking_line: listing.price ? `You ask ${words.dollars(Number(listing.price) * 100)}` : null,
