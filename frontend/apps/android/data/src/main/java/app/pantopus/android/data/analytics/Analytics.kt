@@ -286,8 +286,6 @@ enum class AnalyticsResult(
 object Analytics {
     @Volatile private var observability: Observability? = null
 
-    @Volatile private var vendor: AnalyticsVendor? = null
-
     /**
      * Wire the singleton [Observability] instance into the shim. Call
      * once from `PantopusApplication.onCreate`. Tests can re-bind via
@@ -295,15 +293,6 @@ object Analytics {
      */
     fun bind(observability: Observability) {
         this.observability = observability
-    }
-
-    /**
-     * Wire the product-analytics vendor. Call once from
-     * `PantopusApplication.onCreate` after [PostHogAnalytics.create]
-     * returns a non-null vendor (blank API key → null → stays a no-op).
-     */
-    fun bindVendor(vendor: AnalyticsVendor?) {
-        this.vendor = vendor
     }
 
     /** For test harnesses to swap the bound observability. */
@@ -323,19 +312,12 @@ object Analytics {
             Timber.tag("analytics").i("📊 ${event.eventName}$props")
         }
         observability?.track(event.eventName, event.properties)
-        vendor?.capture(event.eventName, event.properties)
+        UsageSharing.capture(event.eventName, event.properties)
     }
 
     /**
-     * Associate (or, with `null`, clear) the app user id on the analytics
-     * vendor. Mirror of [Observability.identify]; pass the user id only —
-     * never email / name — so the vendor stays pseudonymous.
+     * Who is signed in (`null`: nobody). The vendor runs only for someone who
+     * shares how they use Pantopus ([UsageSharing]).
      */
-    fun identify(userId: String?) {
-        if (userId != null) {
-            vendor?.identify(userId)
-        } else {
-            vendor?.reset()
-        }
-    }
+    fun identify(userId: String?) = UsageSharing.accountChanged(userId)
 }

@@ -13,6 +13,11 @@ import SwiftUI
 
 // MARK: - Pay · Request · Scan QR
 
+/// One of the three, asked for from elsewhere in the app.
+public enum PayWalletAsk: String, Hashable, Sendable {
+    case pay, request, scan
+}
+
 /// The three buttons at the top of Pay & Wallet.
 struct PayWalletTrio: View {
     let onPay: () -> Void

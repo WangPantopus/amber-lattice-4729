@@ -45,8 +45,9 @@ public struct SavedItemDTO: Decodable, Sendable, Hashable, Identifiable {
     /// A coupon's delivery, for its page; or the business that an offer without one, or a product or service, opens.
     public let deliveryId: String?
     public let businessId: String?
-    /// A saved search's words.
+    /// A saved search's words, and for one for items its filters and distance.
     public let query: String?
+    public let filters: ItemSearchFilters?
     /// A saved place's point.
     public let latitude: Double?
     public let longitude: Double?
@@ -56,7 +57,7 @@ public struct SavedItemDTO: Decodable, Sendable, Hashable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case key, kind, category, label, available, over, following, title, subtitle, status, removable, query, latitude, longitude
+        case key, kind, category, label, available, over, following, title, subtitle, status, removable, query, filters, latitude, longitude
         case itemId = "id"
         case savedAt = "saved_at"
         case imageUrl = "image_url"

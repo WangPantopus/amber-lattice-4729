@@ -67,8 +67,12 @@ public struct WalletView: View {
         case business
     }
 
-    public init(
+    /// Which of the three buttons a search asked for ("pay someone"): its own sheet opens with the page, once.
+    @State private var asked: PayWalletAsk?
+
+    init(
         viewModel: WalletViewModel = WalletViewModel(),
+        opening: PayWalletAsk? = nil,
         onBack: @escaping () -> Void = {},
         onOpenHistory: @escaping () -> Void = {},
         onOpenTaxDocs: @escaping () -> Void = {},
@@ -80,6 +84,7 @@ public struct WalletView: View {
         onOpenReceipts: (() -> Void)? = nil
     ) {
         _viewModel = State(initialValue: viewModel)
+        _asked = State(initialValue: opening)
         self.onOpenOrderBookShop = onOpenOrderBookShop
         self.onOpenPaymentMethods = onOpenPaymentMethods
         self.onOpenReceipts = onOpenReceipts
@@ -112,6 +117,7 @@ public struct WalletView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
         .task { await toPay.load() }
+        .task { openAsked() }
         .task { await loadBusinessUpgradePrompt() }
         .onReceive(NotificationCenter.default.publisher(for: .moneyCardsChanged)) { _ in
             Task { await toPay.load() }
@@ -165,6 +171,17 @@ public struct WalletView: View {
         }
         .overlay(alignment: .bottom) { toastOverlay }
         .onChange(of: viewModel.action) { _, newAction in handle(newAction) }
+    }
+
+    /// Behind the passcode, as the buttons are.
+    private func openAsked() {
+        guard let asked else { return }
+        self.asked = nil
+        switch asked {
+        case .pay: picking = .pay
+        case .request: picking = .request
+        case .scan: scanning = true
+        }
     }
 
     /// Pay · Request · Scan QR, then what is owed (spec 2.3).

@@ -355,6 +355,8 @@ public final class RootTabModel {
     var headerAwayScreen: ObjectIdentifier?
     /// The selected tab tapped again, for the drawn bar's container.
     var reselection: RootTabReselection?
+    /// A search asked for one of +'s own ("write a post"): it opens as a tap on its tile does.
+    var createAsked: CreateOrAskTile?
     /// A screen from your own profile's "Your account" list, asked for where
     /// the profile was pushed in another tab: the profile cover opens on it.
     var profileCoverDestination: ProfileOwnerDestination?
@@ -1504,6 +1506,11 @@ extension RootTabView {
         drawnTabs
             // "Create or ask" and what its tiles open, above every tab (spec 2.1).
             .modifier(createOrAskHost)
+            .onChange(of: model.createAsked) { _, tile in
+                guard let tile else { return }
+                model.createAsked = nil
+                openCreated(tile)
+            }
             // What is going on now (Today's Needs you rows, the menu's Active now), for this account.
             .modifier(FollowsActiveNow(account: signedInUserID))
             // The Orders tab's badge follows the queue while Business Mode is on the screen.
