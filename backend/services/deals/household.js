@@ -344,7 +344,8 @@ async function foundFor(user, share_, goal, found) {
   const hidden = found.private && !found.private.unread ? found.private.fits.map((item) => item.listing) : [];
   const [seen, theirs] = await Promise.all([
     applyMuteAndBlockFilters(listings, user.id),
-    hidden.length && await privateOn(user) ? privately().foundAlsoBy(user, share_.home_id, goal.config).catch((err) => { logger.warn('household.private_unread', { error: err.message }); return new Set(); }) : new Set(),
+    // Looked up whether or not there is a private one: the time this takes would tell that somebody they can't see has one.
+    await privateOn(user) ? privately().foundAlsoBy(user, share_.home_id, goal.config).catch((err) => { logger.warn('household.private_unread', { error: err.message }); return new Set(); }) : new Set(),
   ]);
   const shown = [
     ...seen.map((listing) => ({ listing, view: { ref: { type: 'listing', id: listing.id }, audience: 'public', audience_line: null, link: `pantopus://listings/${listing.id}` } })),

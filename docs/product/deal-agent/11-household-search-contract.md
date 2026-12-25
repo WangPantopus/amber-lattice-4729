@@ -4,6 +4,10 @@
 **The founder's rule:** [13-spending-rules.md](./13-spending-rules.md), section 12, approved on December 25, 2026. [13-spending-design.html](./13-spending-design.html) draws the question at home ("A search of the whole home"); [14-private-and-home-screens.html](./14-private-and-home-screens.html) draws it and the others, 46 to 51. **What came before:** [07-items-contract.md](./07-items-contract.md), section 7, and [08-private-matches-contract.md](./08-private-matches-contract.md), whose rules hold here too.
 **Server code:** `backend/services/deals/household.js`.
 
+## Changes
+
+- **December 25, 2026, the founder's review ([17](./17-founder-review.md), 1.7).** "Two fit so far" counts what this person may see, checked with a private match of a neighbor they blocked and with a seller the owner muted: the page and the row in Taken care of are the same to the letter with and without it, no notice tells of it, and the server does the same reads for both, so that the time it takes says nothing either.
+
 ## 1. In short
 
 - Two people at home can each let Pantopus look for a desk. A search is **"Just mine"** or **"Our home's"**, and "Just mine" is chosen when it begins.

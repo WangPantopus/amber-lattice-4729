@@ -2,6 +2,11 @@
 // changed by then, and leaving the form changes nothing.
 
 import type { privateItems } from '@pantopus/api';
+import { codeOf } from '../words';
+
+/** Its switch is off, or went off meanwhile: nothing of the change was begun. */
+export const CHANGE_OFF = 'This can’t be changed right now. Nothing changed.';
+export const isChangeOff = (error: unknown): boolean => ['AUDIENCE_CHANGE_OFF', 'PRIVATE_OFF'].includes(codeOf(error) ?? '');
 
 let handed: { review: privateItems.AudienceReview; at: number } | null = null;
 export const handReplacing = (review: privateItems.AudienceReview) => { handed = { review, at: Date.now() }; };

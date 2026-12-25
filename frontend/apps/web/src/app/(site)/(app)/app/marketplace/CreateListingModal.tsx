@@ -25,8 +25,11 @@ import { dropDraft, readDraft, saveDraft as keepDraft } from '@/components/deals
 import { InfoCard, centsOf } from '@/components/deals/parts';
 import { privatePath } from '@/components/deals/private/handOffer';
 import PrivateReview, { MOST_PRIVATE_PHOTOS, type Begun } from '@/components/deals/private/PrivateReview';
-import { filesOf, takeReplacing } from '@/components/deals/private/replacing';
+import { CHANGE_OFF, filesOf, isChangeOff, takeReplacing } from '@/components/deals/private/replacing';
 import WhoCanSee, { NO_PRIVATE_TERMS, PrivateTermsFields, type PrivateTerms } from '@/components/deals/private/WhoCanSee';
+import { useReadBack } from '@/components/deals/Permission';
+import { usePrivateAgain } from '@/components/deals/private/usePrivate';
+import { askFirst } from '@/components/takenCareOf/useSettling';
 import { windowsProblem } from '@/components/deals/WindowFields';
 import { useCoversFab } from '@/components/fabCover';
 import { useHeld } from '@/components/deals/useHeld';
@@ -136,9 +139,10 @@ export default function CreateListingModal({
   const [replacing, setReplacing] = useState<privateItems.AudienceReview | null>(null);
   const [suggested, setSuggested] = useState<Record<string, dealItems.FactValue>>({});
   const [copying, setCopying] = useState<{ left: number; missing: number } | null>(null);
-  /** "Private match" is chosen, and isn't offered for this any more. */
-  const [blocked, setBlocked] = useState<string | null>(null);
+  /** "Private match" is chosen and can't be had: nothing may be posted (17-founder-review.md, 1.1). */
+  const [stuck, setStuck] = useState(false);
   const begun = useRef<Begun | null>(null);
+  const privateAgain = usePrivateAgain();
   /** What it takes the place of changed while this form was filled in: the server's sentence, over what ends now. */
   const [changedLine, setChangedLine] = useState<string | null>(null);
   /** What ends is something else now: the next press waits until it can have been read. */
@@ -187,7 +191,22 @@ export default function CreateListingModal({
   // Once it is chosen it stays, also when the switch goes off meanwhile: this form never becomes a public one by itself, and the server says why it can't go up.
   const hidden = isThing && audience === 'private';
   const choosesAudience = isThing && !replacing && (hidden || (privateOn && offersItem));
-  const itemWrong = hidden && !replacing && blocked !== null ? `${blocked} Choose who can see it.`.trim() : replacing && !category ? 'Choose a category.' : offersItem ? (hidden ? itemProblem({ ...item, pickup: false, delivery: false }, facts, isFree) ?? windowsProblem(hiddenTerms.windows, 'Add at least one time people can come by.') : itemProblem(item, facts, isFree)) : null;
+  const itemWrong = replacing && !category ? 'Choose a category.' : offersItem ? (hidden ? itemProblem({ ...item, pickup: false, delivery: false }, facts, isFree) ?? windowsProblem(hiddenTerms.windows, 'Add at least one time people can come by.') : itemProblem(item, facts, isFree)) : null;
+  // What is left of the price and of the least offer, by the server alone, while they type.
+  const sums = useReadBack(hidden && !isFree && centsOf(price) ? JSON.stringify([price, hiddenTerms.min]) : null, () => api.privateItems.previewPrivate({
+    title: '', description: '', category: category || 'other', free: false, price_cents: centsOf(price), min_net_cents: hiddenTerms.min.trim() ? centsOf(hiddenTerms.min) : null, photo_file_ids: [], pickup_windows: [],
+  }));
+  /** From private to public on this form: what was confirmed for people it fits is proposed again, never taken along. */
+  const chooseAudience = (next: privateItems.Audience) => {
+    if (next === 'public' && audience === 'private') {
+      // Read from what was answered, not from the questions: this category may have none, and the answers would come back with another one.
+      const said = Object.fromEntries(Object.entries(item.answers).map(([key, value]): [string, dealItems.FactValue] => [key, typeof value === 'object' ? { w: Number(value.w), d: Number(value.d), h: Number(value.h) } : /^\d+$/.test(value) ? Number(value) : value]));
+      setSuggested((was) => ({ ...was, ...said }));
+      setItem((now) => ({ ...now, answers: {} }));
+    }
+    setAudience(next);
+    if (stuck && next === 'public') goTo('title');
+  };
   const photosOnly = files.filter((file) => file.type.startsWith('image/')).slice(0, MOST_PRIVATE_PHOTOS);
 
   // "Save draft" on "Sell with Pantopus": the whole form but its photos, for this account on this device. It opens with it
@@ -301,9 +320,12 @@ export default function CreateListingModal({
     onSnapSellBootstrapConsumed?.();
   }, [snapSellBootstrap, onSnapSellBootstrapConsumed]);
 
-  const handleSelectType = (key: ListingTypeKey) => {
+  const handleSelectType = async (key: ListingTypeKey) => {
+    if (audience === 'private' && key !== 'sell_item' && key !== 'free_item') {
+      if (!(await askFirst({ title: 'This kind is always public', description: 'Anyone looking nearby can find it, with your name on it. Nothing is posted yet.', confirmLabel: 'Go on as public', cancelLabel: 'Go back' }))) return;
+      chooseAudience('public');
+    }
     setSelectedType(key);
-    if (audience === 'private' && key !== 'sell_item' && key !== 'free_item') { setAudience('public'); toast.info('This kind goes up as a public listing.'); }
     // Auto-set category for vehicles
     if (key === 'vehicle_sale' || key === 'vehicle_rent') {
       setCategory('vehicles');
@@ -338,7 +360,8 @@ export default function CreateListingModal({
   };
 
   const handleCreate = async (sell: Selling | null = null) => {
-    if (!title.trim() || !selectedType || foodDetailsMissing || itemWrong) return;
+    // Nothing goes up for everybody from a form that says "Private match".
+    if (!title.trim() || !selectedType || foodDetailsMissing || itemWrong || audience === 'private') return;
     setCreating(true); setChangedLine(null);
     try {
       const locOption = LOCATION_OPTIONS.find(o => o.key === locationMode);
@@ -373,6 +396,7 @@ export default function CreateListingModal({
         openToTrades,
         isNegotiable,
         ...(needsFoodDetails ? { ingredients: ingredientList, bestByDate } : {}),
+        ...(privateOn ? { audience } : {}),
         ...(replacing?.to === 'public' ? { replaces: { id: replacing.from.id, review_key: replacing.review_key } } : {}),
         ...(offersItem ? { item: factsOf(item, facts) ?? undefined, handoff: handoffOf(item, { big: !!facts?.needs_loading, free: isFree }) ?? undefined, deliveryAvailable: item.delivery } : {}),
       } as any;
@@ -420,7 +444,7 @@ export default function CreateListingModal({
         return;
       }
       if (replacing && ['AUDIENCE_CHANGED', 'AUDIENCE_BLOCKED'].includes(codeOf(err) ?? '')) { await readEndsAgain(); setChangedLine(getErrorMessage(err)); return; }
-      toast.error(getErrorMessage(err));
+      toast.error(replacing && isChangeOff(err) ? CHANGE_OFF : getErrorMessage(err));
     } finally {
       setCreating(false);
     }
@@ -575,6 +599,7 @@ export default function CreateListingModal({
                       className="w-full pl-7 pr-3 py-2.5 rounded-lg border border-app-border text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                     />
                   </div>
+                  {hidden && sums.read?.sums?.price && price ? <p role="status" className={`mt-1.5 text-sm font-semibold text-app-text ${sums.settled ? '' : 'opacity-50'}`} data-testid="listing.sum">{sums.read.sums.price}</p> : null}
                   {priceSuggestion && (
                     <p className="text-xs text-app-text-muted mt-1">
                       Suggested: ${priceSuggestion.low}&ndash;${priceSuggestion.high}
@@ -627,11 +652,11 @@ export default function CreateListingModal({
                 </div>
               )}
 
-              {choosesAudience ? <WhoCanSee category={category} free={isFree} value={audience} onChange={setAudience} onBlocked={setBlocked} /> : null}
+              {choosesAudience ? <div data-part="audience"><WhoCanSee category={category} free={isFree} value={audience} onChange={chooseAudience} onStuck={setStuck} onCategory={() => goTo('category')} /></div> : null}
 
               {offersItem ? <div id="facts" data-part="item"><FactFields sees={hidden ? 'Only people it fits will see your answer. It stays a private match.' : undefined} list={facts} draft={item} onChange={changeItem} failed={factList.isError} onRetry={() => { void factList.refetch(); }} /></div> : null}
 
-              {hidden ? <div data-part="min_net_cents floor_cents pickup_windows access_kind"><PrivateTermsFields terms={hiddenTerms} onChange={(part) => setHiddenTerms((now) => ({ ...now, ...part }))} priceCents={isFree ? null : centsOf(price)} /></div> : null}
+              {hidden ? <div data-part="min_net_cents floor_cents pickup_windows access_kind"><PrivateTermsFields terms={hiddenTerms} onChange={(part) => setHiddenTerms((now) => ({ ...now, ...part }))} priceCents={isFree ? null : centsOf(price)} sum={sums.read?.sums?.least ?? null} settled={sums.settled} wrong={sums.settled ? sums.read?.problems.find((one) => one.field === 'min_net_cents')?.line : undefined} /></div> : null}
 
               {/* Meetup preference */}
               {template?.layer === 'goods' && !hidden && (
@@ -777,6 +802,7 @@ export default function CreateListingModal({
                 begun={begun}
                 onStale={readEndsAgain}
                 onFix={goTo}
+                onGone={() => { setReviewing(false); privateAgain(); }}
                 onClose={() => setReviewing(false)}
                 onUp={(id, postLeft) => { clearDraft(); if (!replacing) dropDraft('listing'); if (postLeft) toast.warning('It’s a private match now, but a post where you shared it is still there. Delete it yourself.'); else toast.success(replacing ? 'It’s a private match now.' : 'It’s up. Pantopus tells you when someone wants it.'); onCreated(); onClose(); router.push(privatePath(id)); }}
               />
@@ -803,6 +829,7 @@ export default function CreateListingModal({
             <div className="sticky bottom-0 bg-app-surface border-t border-app-border px-6 py-4 flex flex-wrap gap-3 rounded-b-2xl">
               {replacing?.to === 'public' && (changedLine || replacing.problems.length) ? <div className="basis-full"><InfoCard tone="warn" title={replacing.problems[0]?.line ?? changedLine ?? ''} status testId="listing.changed" /></div> : null}
               {replacing?.to === 'public' ? <div className="basis-full"><InfoCard tone="warn" title="What ends" testId="listing.ends"><ul className="mt-1 space-y-1 text-[14px] leading-5 text-app-text">{replacing.ends.map((line) => <li key={line}>{line}</li>)}</ul></InfoCard></div> : null}
+              {stuck ? <button type="button" onClick={() => goTo('audience')} className="min-h-[44px] basis-full text-left text-[14px] font-semibold leading-5 text-app-warning" data-testid="listing.stuck">It can’t go up as a private match. Choose what to do under “Who can see it” ›</button> : null}
               {itemWrong ? <p role="status" className="basis-full text-[14px] font-semibold leading-5 text-app-warning" data-testid="listing.itemProblem">{itemWrong}</p> : null}
               <button
                 onClick={onClose}
@@ -813,7 +840,7 @@ export default function CreateListingModal({
               <button
                 onClick={() => { if (hidden) setReviewing(true); else void handleCreate(); }}
                 data-testid="listing.create"
-                disabled={!title.trim() || foodDetailsMissing || !!itemWrong || creating || heldForEnds || !!copying?.left || (replacing?.to === 'public' && replacing.problems.length > 0)}
+                disabled={!title.trim() || foodDetailsMissing || !!itemWrong || creating || stuck || heldForEnds || !!copying?.left || (replacing?.to === 'public' && replacing.problems.length > 0)}
                 className="flex-1 px-4 py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {creating ? 'Creating...' : hidden ? 'Review it' : replacing ? 'Make it a public listing' : 'Create Listing'}

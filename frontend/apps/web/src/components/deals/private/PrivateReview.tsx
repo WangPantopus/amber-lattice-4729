@@ -15,6 +15,7 @@ import { useHeld } from '../useHeld';
 import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } from '../words';
 import PrivateLabel from './PrivateLabel';
 import { PRIVATE_KEY } from './usePrivate';
+import { CHANGE_OFF, isChangeOff } from './replacing';
 import { WAYS } from './WhoCanSee';
 
 /** Each picture is added once, however often the review is opened. */
@@ -67,11 +68,13 @@ interface Props {
   onClose: () => void;
   /** What it takes the place of changed: reads again what ends. True when that is something else now. */
   onStale: () => Promise<boolean>;
+  /** The switch is off: back to the form, which says so and what can be done. */
+  onGone: () => void;
   /** To the part of the form a problem is about. */
   onFix: (field: string) => void;
 }
 
-function Body({ id, form, files, begun, busy, onUp, onClose, onStale, onFix }: Props & { id: string; busy: MutableRefObject<boolean> }) {
+function Body({ id, form, files, begun, busy, onUp, onClose, onStale, onGone, onFix }: Props & { id: string; busy: MutableRefObject<boolean> }) {
   const client = useQueryClient();
   const offline = !useOnlineStatus().isOnline;
   /** `of`: what was asked, so that the button never does what an earlier answer said. */
@@ -122,7 +125,11 @@ function Body({ id, form, files, begun, busy, onUp, onClose, onStale, onFix }: P
         const stale = review.problems.find((one) => one.needs === 'review');
         if (stale) { setProblem(stale.line); if (await onStale()) return; }
         if (current) setGot({ of: asked, review });
-      } catch (error) { if (current) setFailed({ words: isRefusal(error) ? reasonOf(error) : NOT_LOADED }); }
+      } catch (error) {
+        if (!current) return;
+        if (isChangeOff(error) && !form.replaces) { onGone(); return; }
+        setFailed({ words: isChangeOff(error) ? CHANGE_OFF : isRefusal(error) ? reasonOf(error) : NOT_LOADED });
+      }
     })();
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the form stands still under this sheet, but for what it replaces
@@ -140,7 +147,7 @@ function Body({ id, form, files, begun, busy, onUp, onClose, onStale, onFix }: P
       await send(publish, now.id);
       finish({ id: now.id, postLeft: await clearPosts(posts, now.id) });
     } catch (error) {
-      setProblem(isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED);
+      setProblem(isChangeOff(error) ? CHANGE_OFF : isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED);
       // A clear no: what it had begun is taken away, and the review is read once more. Without an answer the same press again finishes it.
       if (isRefusal(error)) {
         if (!now.id) begun.current = null;
@@ -163,7 +170,7 @@ function Body({ id, form, files, begun, busy, onUp, onClose, onStale, onFix }: P
           <div aria-busy={!settled} className={`space-y-4 ${settled ? '' : 'opacity-60'}`}>
             {/* What was chosen on the form, beside the server's reading of the rest. */}
             <Lines rows={read.rows.flatMap((row) => (row.label === 'Pickup' ? [row, { label: 'How they get it', value: form.access_kind === 'person_present' ? 'You hand it over' : 'Left on the porch' }] : [row]))} testId="privateReview.rows" />
-            {read.facts.length ? <section aria-label="What you confirmed" className="space-y-2"><Caption>What you confirmed</Caption><Lines rows={read.facts.map((fact) => ({ label: fact.label, value: fact.text }))} /></section> : null}
+            {read.facts.length ? <section aria-label="Confirmed details" className="space-y-2"><Caption>Confirmed details</Caption><Lines rows={read.facts.map((fact) => ({ label: fact.label, value: fact.text }))} /></section> : null}
             <Choice on={runner} title="Someone nearby may collect it for the buyer" line={read.runner_note ?? 'Off: only the buyer collects it.'} disabled={working} onChange={(on) => { setProblem(null); setRunner(on); }} testId="privateReview.runner" />
             <InfoCard title="What others see" line={read.others_see} testId="privateReview.others" />
           </div>

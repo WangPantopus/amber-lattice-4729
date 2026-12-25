@@ -8,10 +8,10 @@ import { useRouter } from 'next/navigation';
 import { privateItems } from '@pantopus/api';
 import DecisionSheet from '@/components/decision/DecisionSheet';
 import { FILLED_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
-import { useDealPrivate } from '@/lib/takenCareOf';
+import { useAudienceChange } from '@/lib/takenCareOf';
 import { Caption, InfoCard, Note, SheetButtons } from '../parts';
 import { NOT_LOADED, isRefusal, reasonOf } from '../words';
-import { handReplacing } from './replacing';
+import { CHANGE_OFF, handReplacing, isChangeOff } from './replacing';
 
 const Part = ({ title, lines, testId }: { title: string; lines: string[]; testId: string }) => (lines.length ? (
   <section aria-label={title} className="space-y-1.5" data-testid={testId}><Caption>{title}</Caption><ul className="space-y-1.5 px-1 text-[15px] leading-6 text-app-text">{lines.map((line) => <li key={line} className="break-words">{line}</li>)}</ul></section>
@@ -25,7 +25,7 @@ function Body({ id, from, to, onClose }: { id: string; from: privateItems.ItemRe
   useEffect(() => {
     let current = true;
     setFailed(null);
-    privateItems.reviewAudience(from, to).then((next) => { if (current) setRead(next); }, (error) => { if (current) setFailed(isRefusal(error) ? reasonOf(error) : NOT_LOADED); });
+    privateItems.reviewAudience(from, to).then((next) => { if (current) setRead(next); }, (error) => { if (current) setFailed(isChangeOff(error) ? CHANGE_OFF : isRefusal(error) ? reasonOf(error) : NOT_LOADED); });
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- by what it is about
   }, [from.type, from.id, to, round]);
@@ -52,7 +52,7 @@ function Body({ id, from, to, onClose }: { id: string; from: privateItems.ItemRe
 }
 
 export default function ChangeAudience({ from, className = '' }: { from: privateItems.ItemRef; className?: string }) {
-  const { on } = useDealPrivate();
+  const { on } = useAudienceChange();
   const [open, setOpen] = useState(false);
   if (!on) return null;
   return (
