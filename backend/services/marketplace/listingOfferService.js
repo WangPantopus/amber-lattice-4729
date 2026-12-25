@@ -538,188 +538,73 @@ async function counterOffer({ offerId, sellerId, counterAmount, counterMessage }
 
 // ─── acceptOffer ─────────────────────────────────────────────
 
+const ACCEPT_REFUSED = {
+  NOT_FOUND: () => refusal(404, 'OFFER_NOT_FOUND', 'Offer not found'),
+  // Said to whoever can't say yes now: a counter is the buyer's to answer, anything else the seller's.
+  NOT_YOURS: (status) => refusal(403, 'NOT_YOURS_TO_ACCEPT', status === 'countered' ? 'Only the buyer can accept a counter-offer' : 'Only the seller can accept a pending offer'),
+  EXPIRED: () => refusal(409, 'OFFER_EXPIRED', 'This offer has expired'),
+  UNAVAILABLE: () => refusal(409, 'LISTING_UNAVAILABLE', 'Listing is no longer available'),
+};
+
+/** Tells these buyers that the item went to someone else, and lets go of whatever one of them had begun to pay. */
+async function letOthersGo(listingId, title, declined) {
+  for (const one of declined) {
+    notificationService.createNotification({
+      userId: one.buyer_id,
+      type: 'listing_offer_declined',
+      title: 'Offer declined',
+      body: `Your offer on ${title} was declined`,
+      icon: '❌',
+      link: `/listing/${listingId}`,
+      metadata: { listingId, offerId: one.id },
+    }).catch((err) => {
+      logger.warn('Decline notification failed (non-blocking)', { error: err.message });
+    });
+  }
+  await releasePaymentsOf(listingId, declined.filter((one) => one.was === 'accepted'));
+}
+
+/** What these offers' buyers had begun to pay, once the offers are no longer accepted. Never stops the seller (releaseCheckouts). */
+async function releasePaymentsOf(listingId, offers) {
+  const found = await Promise.all(offers.map(async (offer) => ({ offer, payments: await checkoutPayments({ id: offer.id, listing_id: listingId }).catch(() => []) })));
+  if (found.length) await releaseCheckouts(listingId, found);
+}
+
+/**
+ * The seller's yes to an offer that waits, or the buyer's to a counter. The database does all of it at once (accept_listing_offer): the
+ * item is held, this offer accepted and every other one declined, or nothing is. Two at once can't both win.
+ */
 async function acceptOffer({ offerId, userId }) {
   const offer = await fetchOffer(offerId);
-
-  // Seller can accept pending offers; buyer can accept countered offers
-  const isSellerAcceptingPending = offer.seller_id === userId && offer.status === 'pending';
-  const isBuyerAcceptingCounter = offer.buyer_id === userId && offer.status === 'countered';
-
-  if (!isSellerAcceptingPending && !isBuyerAcceptingCounter) {
-    const err = new Error(
-      offer.status === 'countered'
-        ? 'Only the buyer can accept a counter-offer'
-        : 'Only the seller can accept a pending offer'
-    );
-    err.status = 403;
-    throw err;
-  }
-
-  if (offer.status !== 'pending' && offer.status !== 'countered') {
-    const err = new Error('Only pending or countered offers can be accepted');
-    err.status = 409;
-    throw err;
-  }
-
-  // An offer (or counter) is open until its expires_at, whether or not the expiry job has marked it yet.
-  if (offer.expires_at && Date.parse(offer.expires_at) <= Date.now()) {
-    const err = new Error('This offer has expired');
-    err.status = 409;
-    throw err;
-  }
-
+  if (![offer.seller_id, offer.buyer_id].includes(userId)) throw ACCEPT_REFUSED.NOT_YOURS(offer.status);
   await assertListingInteractionAllowed(offer.seller_id, offer.buyer_id);
 
-  // 0. Verify listing is still active
-  const { data: offerListing } = await supabaseAdmin
-    .from('Listing')
-    .select('status, active_offer_count')
-    .eq('id', offer.listing_id)
-    .single();
-
-  if (!offerListing || offerListing.status !== 'active') {
-    const err = new Error('Listing is no longer available');
-    err.status = 409;
-    throw err;
+  const { data: done, error } = await supabaseAdmin.rpc('accept_listing_offer', { p_offer_id: offerId, p_actor_id: userId });
+  if (error) {
+    logger.error('Failed to accept offer', { error: error.message, offerId });
+    throw error;
   }
+  if (done.error) throw (ACCEPT_REFUSED[done.error] || ACCEPT_REFUSED.UNAVAILABLE)(done.status);
+  // The same yes again: it did all of this the first time.
+  if (done.reused) return { offer: done.offer };
 
-  // 0b. Hold the listing for this buyer: active -> pending_pickup ("promised to a buyer, awaiting handoff",
-  // which payment and trades look for; never 'reserved'). The update only matches an active listing, so two accepts can't both
-  // win, and a failed write fails the accept instead of leaving the listing on sale.
-  const { data: held, error: holdErr } = await supabaseAdmin
-    .from('Listing')
-    .update({ status: 'pending_pickup', active_offer_count: 0, updated_at: new Date().toISOString() })
-    .eq('id', offer.listing_id)
-    .eq('status', 'active')
-    .select('id');
+  const title = done.title || 'a listing';
+  await letOthersGo(offer.listing_id, title, done.declined);
+  const byBuyer = done.by === 'buyer';
+  const buyerName = byBuyer ? await getUserName(offer.buyer_id) : null;
+  notificationService.createNotification({
+    userId: byBuyer ? offer.seller_id : offer.buyer_id,
+    type: 'listing_offer_accepted',
+    title: byBuyer ? 'Counter offer accepted!' : 'Offer accepted!',
+    body: byBuyer ? `${buyerName} accepted your counter offer${offer.counter_amount != null ? ` ($${offer.counter_amount})` : ''} on ${title}` : `Your offer on ${title} was accepted`,
+    icon: '✅',
+    link: `/listing/${offer.listing_id}`,
+    metadata: { listingId: offer.listing_id, offerId },
+  }).catch((err) => {
+    logger.warn('Accept notification failed (non-blocking)', { error: err.message });
+  });
 
-  if (holdErr) {
-    logger.error('Failed to hold listing for accepted offer', { error: holdErr.message, offerId });
-    throw holdErr;
-  }
-  if (!held || held.length === 0) {
-    const err = new Error('Listing is no longer available');
-    err.status = 409;
-    throw err;
-  }
-
-  // 1. Accept this offer
-  // When buyer accepts a counter-offer, promote the counter_amount to the final amount
-  const updateFields = {
-    status: 'accepted',
-    responded_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  };
-  if (isBuyerAcceptingCounter && offer.counter_amount != null) {
-    updateFields.amount = offer.counter_amount;
-  }
-
-  const { offer: updated, error: updateErr, refused } = await moveOffer(
-    offerId, offer.status, updateFields, 'Only pending or countered offers can be accepted',
-  );
-
-  if (updateErr) {
-    if (!refused) logger.error('Failed to accept offer', { error: updateErr.message, offerId });
-    // Give the listing back so it isn't left on hold for an offer that wasn't accepted.
-    const { error: releaseErr } = await supabaseAdmin
-      .from('Listing')
-      .update({ status: 'active', active_offer_count: offerListing.active_offer_count || 0, updated_at: new Date().toISOString() })
-      .eq('id', offer.listing_id)
-      .eq('status', 'pending_pickup');
-    if (releaseErr) logger.error('Failed to release listing after a failed accept', { error: releaseErr.message, offerId });
-    throw updateErr;
-  }
-
-  // 2. (The listing was held above, with its offer count reset: all other offers are declined next.)
-
-  // 3. Decline all other pending offers on the same listing
-  const { data: otherOffers } = await supabaseAdmin
-    .from('ListingOffer')
-    .select('id, buyer_id')
-    .eq('listing_id', offer.listing_id)
-    .in('status', ['pending', 'countered'])
-    .neq('id', offerId);
-
-  if (otherOffers && otherOffers.length > 0) {
-    const otherIds = otherOffers.map((o) => o.id);
-    const { error: declineErr } = await supabaseAdmin
-      .from('ListingOffer')
-      .update({
-        status: 'declined',
-        responded_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .in('id', otherIds)
-      .in('status', ['pending', 'countered']);
-    if (declineErr) {
-      // The accept stands and the listing is on hold, so these offers can no longer be accepted.
-      logger.error('Failed to decline the other offers after an accept', { error: declineErr.message, offerId });
-    }
-
-    // Fetch listing title for notifications
-    const { data: listing } = await supabaseAdmin
-      .from('Listing')
-      .select('title')
-      .eq('id', offer.listing_id)
-      .single();
-    const listingTitle = listing?.title || 'a listing';
-
-    // Notify each declined buyer
-    for (const declined of otherOffers) {
-      notificationService.createNotification({
-        userId: declined.buyer_id,
-        type: 'listing_offer_declined',
-        title: 'Offer declined',
-        body: `Your offer on ${listingTitle} was declined`,
-        icon: '❌',
-        link: `/listing/${offer.listing_id}`,
-        metadata: { listingId: offer.listing_id, offerId: declined.id },
-      }).catch((err) => {
-        logger.warn('Decline notification failed (non-blocking)', { error: err.message });
-      });
-    }
-  }
-
-  // 4. Notify the other party
-  const { data: acceptedListing } = await supabaseAdmin
-    .from('Listing')
-    .select('title')
-    .eq('id', offer.listing_id)
-    .single();
-
-  const listingTitle = acceptedListing?.title || 'a listing';
-
-  if (isBuyerAcceptingCounter) {
-    // Buyer accepted the seller's counter — notify the seller
-    const buyerName = await getUserName(offer.buyer_id);
-    const acceptedAmount = offer.counter_amount != null ? ` ($${offer.counter_amount})` : '';
-    notificationService.createNotification({
-      userId: offer.seller_id,
-      type: 'listing_offer_accepted',
-      title: 'Counter offer accepted!',
-      body: `${buyerName} accepted your counter offer${acceptedAmount} on ${listingTitle}`,
-      icon: '✅',
-      link: `/listing/${offer.listing_id}`,
-      metadata: { listingId: offer.listing_id, offerId },
-    }).catch((err) => {
-      logger.warn('Accept notification failed (non-blocking)', { error: err.message });
-    });
-  } else {
-    // Seller accepted the buyer's offer — notify the buyer
-    notificationService.createNotification({
-      userId: offer.buyer_id,
-      type: 'listing_offer_accepted',
-      title: 'Offer accepted!',
-      body: `Your offer on ${listingTitle} was accepted`,
-      icon: '✅',
-      link: `/listing/${offer.listing_id}`,
-      metadata: { listingId: offer.listing_id, offerId },
-    }).catch((err) => {
-      logger.warn('Accept notification failed (non-blocking)', { error: err.message });
-    });
-  }
-
-  return { offer: updated };
+  return { offer: done.offer };
 }
 
 // ─── declineOffer ────────────────────────────────────────────
