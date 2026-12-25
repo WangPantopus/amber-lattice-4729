@@ -15,18 +15,31 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.deals.DealSwitches.Need
 import app.pantopus.android.ui.screens.contentdetail.ListingItemRoutes
+import app.pantopus.android.ui.screens.deals.items.FindItemRoutes
+import app.pantopus.android.ui.screens.deals.items.FindItemScreen
+import app.pantopus.android.ui.screens.deals.items.FindItemViewModel
+import app.pantopus.android.ui.screens.deals.items.FindItemWords
+import app.pantopus.android.ui.screens.deals.items.ItemGoalRoutes
+import app.pantopus.android.ui.screens.deals.items.ItemGoalScreen
 import app.pantopus.android.ui.screens.deals.items.ItemOfferScreen
+import app.pantopus.android.ui.screens.deals.items.ItemOfferStart
 import app.pantopus.android.ui.screens.deals.items.ItemOfferViewModel
 import app.pantopus.android.ui.screens.deals.items.ItemQuestionsScreen
 import app.pantopus.android.ui.screens.deals.items.ItemQuestionsViewModel
+import app.pantopus.android.ui.screens.deals.items.ItemTalkRoutes
+import app.pantopus.android.ui.screens.deals.items.ItemTalkScreen
+import app.pantopus.android.ui.screens.deals.items.ItemTalkViewModel
 import app.pantopus.android.ui.screens.deals.items.MyItemOfferRoutes
 import app.pantopus.android.ui.screens.deals.items.MyItemOfferScreen
 import app.pantopus.android.ui.screens.deals.items.OfferInboxRoutes
 import app.pantopus.android.ui.screens.deals.items.OfferInboxScreen
 import app.pantopus.android.ui.screens.deals.items.OfferInboxViewModel
 import app.pantopus.android.ui.screens.deals.items.OfferPageScreen
+import app.pantopus.android.ui.screens.deals.items.SellRoutes
+import app.pantopus.android.ui.screens.deals.items.SellScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** The pages about an item for sale (docs/product/deal-agent/07-items-contract.md), each with an address of its own. */
@@ -34,6 +47,9 @@ object ItemPages {
     private const val LISTING = ItemOfferViewModel.LISTING_KEY
     private const val OFFER = OfferInboxViewModel.OFFER_KEY
     private const val QUESTION = ItemQuestionsViewModel.QUESTION_KEY
+    private const val DEAL = FindItemViewModel.DEAL_KEY
+    private const val TALK_ID = ItemTalkViewModel.TALK_KEY
+    private const val SEARCH = FindItemViewModel.SEARCH_KEY
 
     /** The form for a buyer's offer. */
     const val OFFER_FORM = "listings/{$LISTING}/offer"
@@ -45,7 +61,31 @@ object ItemPages {
     const val OFFER_PAGE = "listings/{$LISTING}/offers/{$OFFER}"
     const val QUESTIONS = "listings/{$LISTING}/ask?$QUESTION={$QUESTION}"
 
+    /** Offers for discussion between two people. */
+    const val TALK = "listings/{$LISTING}/talks/{$TALK_ID}"
+
+    /** "Sell with Pantopus", for an item that is posted. */
+    const val SELL = "listings/{$LISTING}/sell"
+
+    /** "Find it for me", or a search that is changed. */
+    const val FIND_ITEM = "deals/find-item?$DEAL={$DEAL}&$SEARCH={$SEARCH}"
+
     fun offerForm(listingId: String) = "listings/${Uri.encode(listingId)}/offer"
+
+    fun talk(
+        listingId: String,
+        talkId: String,
+    ) = "listings/${Uri.encode(listingId)}/talks/${Uri.encode(talkId)}"
+
+    fun sell(listingId: String) = "listings/${Uri.encode(listingId)}/sell"
+
+    fun findItem(
+        dealId: String? = null,
+        searchId: String? = null,
+    ): String {
+        val said = listOfNotNull(dealId?.let { "$DEAL=${Uri.encode(it)}" }, searchId?.let { "$SEARCH=${Uri.encode(it)}" })
+        return "deals/find-item" + if (said.isEmpty()) "" else said.joinToString("&", prefix = "?")
+    }
 
     fun myOffer(listingId: String) = "listings/${Uri.encode(listingId)}/my-offer"
 
@@ -60,6 +100,16 @@ object ItemPages {
     ) = "listings/${Uri.encode(listingId)}/ask" + key?.let { "?$QUESTION=${Uri.encode(it)}" }.orEmpty()
 }
 
+/** The page of a link about an item, or null for any other link. */
+internal fun DeepLinkRouter.Destination.itemRoute(): String? =
+    when (this) {
+        is DeepLinkRouter.Destination.ListingOffers -> offerId?.let { ItemPages.offer(id, it) } ?: listingOffersRoute(id)
+        is DeepLinkRouter.Destination.ListingQuestions -> ItemPages.questions(id, key)
+        is DeepLinkRouter.Destination.ListingTalk -> ItemPages.talk(id, talkId)
+        DeepLinkRouter.Destination.FindItem -> ItemPages.findItem()
+        else -> null
+    }
+
 /** On the listing under the offer's form: what it says once the form is closed. */
 private const val SAID = "itemOfferSaid"
 
@@ -73,6 +123,9 @@ internal fun rememberListingItemRoutes(nav: NavHostController): ListingItemRoute
             onOffer = { id -> nav.openOnce(ItemPages.offerForm(id)) },
             onMyOffer = { id -> nav.openOnce(ItemPages.myOffer(id)) },
             onQuestion = { id, key -> nav.openOnce(ItemPages.questions(id, key)) },
+            onSell = { id -> nav.openOnce(ItemPages.sell(id)) },
+            onDeal = { id -> nav.openOnce(DealPages.deal(id)) },
+            onTalk = { id, talkId -> nav.openOnce(ItemPages.talk(id, talkId)) },
             said = page?.savedStateHandle?.getStateFlow<String?>(SAID, null) ?: MutableStateFlow(null),
             onSaid = { page?.savedStateHandle?.set<String?>(SAID, null) },
         )
@@ -89,7 +142,56 @@ internal fun OfferInboxOr(
     otherwise: @Composable () -> Unit,
 ) {
     val on by gate.itemsOn.collectAsStateWithLifecycle()
-    if (on) OfferInboxScreen(rememberInboxRoutes(nav, listingId, title)) else otherwise()
+    if (on) OfferInboxScreen(rememberInboxRoutes(nav, listingId, title), sell = rememberSellRoutes(nav, listingId)) else otherwise()
+}
+
+@Composable
+private fun rememberSellRoutes(
+    nav: NavHostController,
+    listingId: String,
+): SellRoutes =
+    remember(nav, listingId) {
+        SellRoutes(onSell = { nav.openOnce(ItemPages.sell(listingId)) }, onDeal = { id -> nav.openOnce(DealPages.deal(id)) })
+    }
+
+/** The way to "Find it for me" from the Marketplace, with the words that stand there; null while it is off. */
+@Composable
+internal fun rememberFindItemOpener(
+    nav: NavHostController,
+    gate: DealGateViewModel = hiltViewModel(),
+): ((query: String, category: String?) -> Unit)? {
+    val on by gate.on(Need.ItemDeals).collectAsStateWithLifecycle()
+    return if (!on) {
+        null
+    } else {
+        { query, category ->
+            FindItemWords.handOver(query, category)
+            nav.openOnce(ItemPages.findItem())
+        }
+    }
+}
+
+/** The page of a goal about an item: what fits a search, or what Pantopus does for a sale. */
+@Composable
+internal fun ItemGoalPage(nav: NavHostController) {
+    val routes =
+        remember(nav) {
+            ItemGoalRoutes(
+                onBack = { nav.popBackStack() },
+                onListing = { id -> nav.openOnce(listingDetailRoute(id)) },
+                onOffers = { id -> nav.openOnce(listingOffersRoute(id)) },
+                onOffer = { id, offerId -> nav.openOnce(ItemPages.offer(id, offerId)) },
+                onReview = { id, terms ->
+                    ItemOfferStart.handOver(id, terms)
+                    nav.openOnce(ItemPages.offerForm(id))
+                },
+                onTalk = { id, talkId -> nav.openOnce(ItemPages.talk(id, talkId)) },
+                onEditFind = { dealId -> nav.openOnce(ItemPages.findItem(dealId)) },
+                onEditSell = { id -> nav.openOnce(ItemPages.sell(id)) },
+                onFindAnother = { nav.openOnce(ItemPages.findItem()) },
+            )
+        }
+    ItemGoalScreen(routes)
 }
 
 @Composable
@@ -105,6 +207,7 @@ private fun rememberInboxRoutes(
             onListing = { nav.toListing(listingId) },
             onMessage = { userId, name -> nav.openOnce(listingChatRoute(userId, name, listingId, title.ifEmpty { "Listing" })) },
             onProfile = { handle -> nav.openOnce(publicProfileRoute(Uri.encode(handle))) },
+            onTalk = { talkId -> nav.openOnce(ItemPages.talk(listingId, talkId)) },
         )
     }
 
@@ -116,7 +219,26 @@ private fun NavHostController.toListing(listingId: String) {
     if (isListing) popBackStack() else openOnce(listingDetailRoute(listingId))
 }
 
+/** It opens for its two people whatever the switches say: one that is there can be read and ended. */
+private fun NavGraphBuilder.itemTalkPage(nav: NavHostController) =
+    composable(ItemPages.TALK, listingArgument() + navArgument(ItemTalkViewModel.TALK_KEY) { type = NavType.StringType }) { entry ->
+        val listingId = entry.arguments?.getString(ItemOfferViewModel.LISTING_KEY).orEmpty()
+        val routes =
+            remember(nav, listingId) {
+                ItemTalkRoutes(
+                    onBack = { nav.popBackStack() },
+                    onListing = { nav.toListing(listingId) },
+                    onOffers = { nav.openOnce(listingOffersRoute(listingId)) },
+                    onProfile = { handle -> nav.openOnce(publicProfileRoute(Uri.encode(handle))) },
+                    onDeal = { id -> nav.openOnce(DealPages.deal(id)) },
+                )
+            }
+        ItemTalkScreen(routes)
+    }
+
 internal fun NavGraphBuilder.itemPages(nav: NavHostController) {
+    goalForms(nav)
+    itemTalkPage(nav)
     val back: () -> Unit = { nav.popBackStack() }
     composable(ItemPages.OFFER_FORM, listingArgument()) {
         WhileDealing(Need.Items, onOff = { nav.popBackStack(ItemPages.OFFER_FORM, inclusive = true) }) {
@@ -168,6 +290,46 @@ internal fun NavGraphBuilder.itemPages(nav: NavHostController) {
         WhileDealing(Need.Items, onOff = { nav.popBackStack(ItemPages.QUESTIONS, inclusive = true) }) {
             ItemQuestionsScreen(onBack = back, onListing = { nav.toListing(listingId) })
         }
+    }
+}
+
+/** Closes a form; the listing under it says what it did. */
+private fun NavHostController.leaveSaying(words: String) {
+    previousBackStackEntry?.savedStateHandle?.set(SAID, words)
+    popBackStack()
+}
+
+private fun NavGraphBuilder.goalForms(nav: NavHostController) {
+    composable(ItemPages.SELL, listingArgument()) {
+        WhileDealing(Need.ItemDeals, onOff = { nav.popBackStack(ItemPages.SELL, inclusive = true) }) {
+            SellScreen(
+                onBack = { nav.popBackStack() },
+                onDone = nav::leaveSaying,
+                onTakenCareOf = { nav.openLink("pantopus://settings/rules") },
+            )
+        }
+    }
+    val optional = { key: String ->
+        navArgument(key) {
+            type = NavType.StringType
+            nullable = true
+            defaultValue = null
+        }
+    }
+    composable(ItemPages.FIND_ITEM, listOf(optional(FindItemViewModel.DEAL_KEY), optional(FindItemViewModel.SEARCH_KEY))) {
+        val routes =
+            remember(nav) {
+                FindItemRoutes(
+                    onBack = { nav.popBackStack() },
+                    onDeal = { id ->
+                        nav.popBackStack(ItemPages.FIND_ITEM, inclusive = true)
+                        if (nav.currentBackStackEntry?.destination?.route != DealPages.DEAL_PAGE) nav.openOnce(DealPages.deal(id))
+                    },
+                    onAddHome = { nav.openOnce(addHomeRoute()) },
+                    onTakenCareOf = { nav.openLink("pantopus://settings/rules") },
+                )
+            }
+        WhileDealing(Need.ItemDeals, onOff = { nav.popBackStack(ItemPages.FIND_ITEM, inclusive = true) }) { FindItemScreen(routes) }
     }
 }
 

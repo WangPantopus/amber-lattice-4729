@@ -1,0 +1,227 @@
+@file:Suppress("PackageNaming")
+
+package app.pantopus.android.ui.screens.deals.items
+
+import app.pantopus.android.data.api.models.common.RawJson
+import app.pantopus.android.data.api.models.deals.DealLevelDto
+import app.pantopus.android.data.api.models.deals.FactRowDto
+import app.pantopus.android.data.api.models.deals.ItemGoalTermsDto
+import app.pantopus.android.data.api.models.deals.ItemMustDto
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * "Find it for me" while it is written (docs/product/deal-agent/07-items-contract.md, section 7). Whatever isn't touched is left
+ * to the server, which says it back: the kind the words mean, and until when to look. A limit is only the buyer's: it survives a
+ * turned phone, and is sent nowhere but to the route that reads the terms back.
+ */
+data class FindItemDraft(
+    val searchId: String? = null,
+    val query: String = "",
+    val category: String? = null,
+    /** Null: what the words mean. */
+    val kind: String? = null,
+    /** What it must have, typed as a listing's own facts are: "yes", at least "3", or at most a size. */
+    val must: ItemDraft = ItemDraft(),
+    val condition: String? = null,
+    /** `delivery`, `pickup` or `either`. */
+    val way: String = EITHER,
+    val by: String? = null,
+    val radius: String = RADIUS,
+    val limit: String = "",
+    /** "Stop looking"; null is as the server fills it in. */
+    val until: String? = null,
+    val priority: String = "best_value",
+    /** Sellers are asked what their listing doesn't say. */
+    val ask: Boolean = true,
+    val negotiates: Boolean = false,
+    val aim: String = "",
+    val last: String = "",
+    /** This much more to have it today. */
+    val sameDay: String = "",
+    val canLoad: Boolean = false,
+    val perDay: Int = PER_DAY,
+) {
+    val radiusProblem: String? get() = "From 1 to 50 miles.".takeIf { radius.toIntOrNull() !in 1..MOST_MILES }
+    val limitProblem: String? get() = amountProblem(limit)
+    val aimProblem: String? get() = amountProblem(aim).takeIf { negotiates }
+    val lastProblem: String? get() = amountProblem(last).takeIf { negotiates }
+    val sameDayProblem: String? get() = amountProblem(sameDay).takeIf { negotiates }
+
+    /** Nothing says yet what they look for. */
+    val isEmpty: Boolean get() = query.isBlank() && kind == null && category == null && searchId == null
+
+    /** What a must can't be, or null. Of a size one side is enough. */
+    fun mustProblem(fact: FactRowDto): String? =
+        if (fact.type == FactRowDto.SIZE) {
+            val most = fact.max ?: MOST_INCHES
+            "Up to $most inches.".takeIf {
+                must.sides(
+                    fact.key,
+                ).any { it.isNotBlank() && (it.toDoubleOrNull() ?: 0.0) !in LEAST..most.toDouble() }
+            }
+        } else {
+            must.problemOf(fact)
+        }
+
+    fun isReadable(facts: List<FactRowDto>): Boolean =
+        listOf(radiusProblem, limitProblem, aimProblem, lastProblem, sameDayProblem).all { it == null } &&
+            facts.all { mustProblem(it) == null }
+
+    /** The musts of the kind that is shown: what was said about another kind isn't sent. */
+    private fun musts(facts: List<FactRowDto>): JSONArray = JSONArray(facts.mapNotNull(::mustOf))
+
+    private fun mustOf(fact: FactRowDto): JSONObject? {
+        val (name, value) =
+            when (fact.type) {
+                FactRowDto.SIZE -> "max" to mostOf(fact)
+                FactRowDto.COUNT -> "min" to must.answerTo(fact)
+                else -> "value" to must.answerTo(fact)
+            }
+        return value?.let { JSONObject().put("key", fact.key).put(name, it) }
+    }
+
+    /** At most a size, by the sides that were typed. */
+    private fun mostOf(fact: FactRowDto): JSONObject? {
+        val typed = SIDES.zip(must.sides(fact.key)).mapNotNull { (side, inches) -> inches.toDoubleOrNull()?.let { side to it } }
+        return if (typed.isEmpty()) null else JSONObject(typed.toMap())
+    }
+
+    /** Everything is said, `null` included: what is left out would stay as it was. */
+    fun terms(facts: List<FactRowDto>): RawJson {
+        val none = JSONObject.NULL
+        val json =
+            JSONObject()
+                .put("level", if (negotiates) DealLevelDto.NEGOTIATE else DealLevelDto.ASSIST)
+                .put("saved_search_id", searchId ?: none)
+                .put("query", query.trim().ifEmpty { null } ?: none)
+                .put("category", category ?: none)
+                .put("kind", kind ?: none)
+                .put("must", musts(facts))
+                .put("condition", condition ?: none)
+                .put("handoff", way)
+                .put("by", by ?: none)
+                .put("radius_miles", radius.toIntOrNull() ?: none)
+                .put("limit_cents", amountJson(limit))
+                .put("priority", priority)
+                .put("until", until ?: none)
+                .put("ask", ask)
+        if (negotiates) {
+            json
+                .put("target_cents", amountJson(aim))
+                .put("last_cents", amountJson(last))
+                .put("same_day_cents", amountJson(sameDay))
+                .put("can_load", canLoad)
+                .put("per_day", perDay)
+        }
+        return RawJson(json.toString())
+    }
+
+    fun toJson(): String =
+        JSONObject()
+            .put("searchId", searchId ?: JSONObject.NULL)
+            .put("query", query)
+            .put("category", category ?: JSONObject.NULL)
+            .put("kind", kind ?: JSONObject.NULL)
+            .put("must", must.toJson())
+            .put("condition", condition ?: JSONObject.NULL)
+            .put("way", way)
+            .put("by", by ?: JSONObject.NULL)
+            .put("radius", radius)
+            .put("limit", limit)
+            .put("until", until ?: JSONObject.NULL)
+            .put("priority", priority)
+            .put("ask", ask)
+            .put("negotiates", negotiates)
+            .put("aim", aim)
+            .put("last", last)
+            .put("sameDay", sameDay)
+            .put("canLoad", canLoad)
+            .put("perDay", perDay)
+            .toString()
+
+    override fun toString(): String = "FindItemDraft"
+
+    companion object {
+        const val DELIVERY = "delivery"
+        const val PICKUP = "pickup"
+        const val EITHER = "either"
+        const val MOST_PER_DAY = 5
+        private const val RADIUS = "10"
+        private const val PER_DAY = 3
+        private const val MOST_MILES = 50
+        private const val MOST_INCHES = 240
+        private const val LEAST = 0.1
+        private val SIDES = listOf("w", "d", "h")
+
+        /** What the form opens with: the words that were typed elsewhere, or a saved search; the rest is the server's to fill in. */
+        fun opening(
+            query: String?,
+            category: String?,
+            searchId: String?,
+        ): RawJson {
+            val json = JSONObject()
+            query?.trim()?.ifEmpty { null }?.let { json.put("query", it) }
+            category?.let { json.put("category", it) }
+            searchId?.let { json.put("saved_search_id", it) }
+            return RawJson(json.toString())
+        }
+
+        /** [saved]: this search runs already, so its end and its kind are its own. */
+        fun from(
+            terms: ItemGoalTermsDto,
+            saved: Boolean,
+        ) = FindItemDraft(
+            searchId = terms.savedSearchId,
+            query = terms.query.orEmpty(),
+            category = terms.category,
+            kind = terms.kind.takeIf { saved },
+            must = ItemDraft(answers = terms.must.associate { it.key to it.typed() }),
+            condition = terms.condition,
+            way = terms.handoff ?: EITHER,
+            by = terms.by,
+            radius = terms.radiusMiles?.toString() ?: RADIUS,
+            limit = terms.limitCents.asTyped(),
+            until = terms.until.takeIf { saved },
+            priority = terms.priority ?: "best_value",
+            ask = terms.ask ?: true,
+            negotiates = terms.level == DealLevelDto.NEGOTIATE,
+            aim = terms.targetCents.asTyped(),
+            last = terms.lastCents.asTyped(),
+            sameDay = terms.sameDayCents.asTyped(),
+            canLoad = terms.canLoad ?: false,
+            perDay = terms.perDay ?: PER_DAY,
+        )
+
+        private fun ItemMustDto.typed(): String = max?.let { ItemDraft.typed(it) } ?: min?.toString() ?: value.orEmpty()
+
+        fun fromJson(text: String?): FindItemDraft? =
+            text?.let {
+                runCatching {
+                    val kept = JSONObject(it)
+                    val said = { key: String -> if (kept.isNull(key)) null else kept.getString(key) }
+                    FindItemDraft(
+                        searchId = said("searchId"),
+                        query = kept.getString("query"),
+                        category = said("category"),
+                        kind = said("kind"),
+                        must = ItemDraft.fromJson(kept.getString("must")) ?: ItemDraft(),
+                        condition = said("condition"),
+                        way = kept.getString("way"),
+                        by = said("by"),
+                        radius = kept.getString("radius"),
+                        limit = kept.getString("limit"),
+                        until = said("until"),
+                        priority = kept.getString("priority"),
+                        ask = kept.getBoolean("ask"),
+                        negotiates = kept.getBoolean("negotiates"),
+                        aim = kept.getString("aim"),
+                        last = kept.getString("last"),
+                        sameDay = kept.getString("sameDay"),
+                        canLoad = kept.getBoolean("canLoad"),
+                        perDay = kept.getInt("perDay"),
+                    )
+                }.getOrNull()
+            }
+    }
+}

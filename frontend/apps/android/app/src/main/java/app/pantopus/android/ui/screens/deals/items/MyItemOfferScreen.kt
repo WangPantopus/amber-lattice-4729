@@ -250,7 +250,7 @@ private fun MyOfferQuestion(
 ) {
     val asking = ui.asking ?: return
     val question = if (asking == MyOfferStep.Finish) offer.haveItQuestion() else offer.takeBackQuestion()
-    question.Dialog(viewModel::yes, viewModel::dontAsk)
+    question.Dialog(viewModel::yes, viewModel::dontAsk, ends = asking == MyOfferStep.TakeBack)
 }
 
 private fun ListingOfferDto.haveItQuestion(): Question =

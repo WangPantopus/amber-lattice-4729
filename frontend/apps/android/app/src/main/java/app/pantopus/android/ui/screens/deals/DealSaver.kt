@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.deals
 
 import app.pantopus.android.data.api.models.deals.DealPreviewResponse
 import app.pantopus.android.data.api.models.deals.DealTermsDto
+import app.pantopus.android.data.api.models.deals.ReadPermission
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealRole
@@ -101,6 +102,6 @@ class DealSaver(
 private const val PERMISSION_CHANGED = "What I may do has changed. Read it once more."
 
 /** What Pantopus may do, never does and shows others, word for word. */
-internal val DealPreviewResponse.permission: List<String> get() = allowed + never + listOfNotNull(othersSee)
+internal val ReadPermission.permission: List<String> get() = allowed + never + listOfNotNull(othersSee)
 
 internal fun DealPreviewResponse.found(): List<TermsProblem> = problems.map { TermsProblem(it.field, it.line) }

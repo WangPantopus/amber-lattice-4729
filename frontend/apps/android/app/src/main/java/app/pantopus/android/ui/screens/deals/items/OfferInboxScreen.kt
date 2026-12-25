@@ -45,9 +45,12 @@ import app.pantopus.android.ui.screens.deals.DealFace
 import app.pantopus.android.ui.screens.deals.DealFooter
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealHeading
+import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealNoteAction
+import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
+import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
 import app.pantopus.android.ui.theme.PantopusColors
@@ -60,6 +63,7 @@ class OfferInboxRoutes(
     /** The chat with a buyer. */
     val onMessage: (userId: String, name: String) -> Unit,
     val onProfile: (handle: String) -> Unit,
+    val onTalk: (talkId: String) -> Unit,
 )
 
 /** Over the page's buttons. */
@@ -69,25 +73,48 @@ private const val OVER_THE_BUTTONS = 132
 @Composable
 fun OfferInboxScreen(
     routes: OfferInboxRoutes,
+    sell: SellRoutes,
     viewModel: OfferInboxViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val inbox = ui.inbox
     val pick = inbox?.offers?.firstOrNull { it.id == inbox.recommendation?.offerId }
+    val taken = inbox?.offers?.firstOrNull { it.isTaken }
     InboxFrame(viewModel) {
         CarePage(
             title = "Offers",
             onBack = routes.onBack,
             modifier = Modifier.testTag("inbox.page"),
             pull = rememberCarePull(ui.loading, viewModel::retry),
-            footer =
-                pick?.let { offer ->
-                    { DealFooter(DealAction("Review ${offer.price} offer", { routes.onOffer(offer.id) }, tag = "inbox.review")) }
-                },
+            footer = inboxFooter(pick, taken, routes),
         ) {
-            if (inbox == null) InboxWaiting(ui, viewModel::retry) else InboxList(inbox, pick, routes)
+            if (inbox == null) {
+                InboxWaiting(ui, viewModel::retry)
+            } else {
+                InboxList(inbox, pick, routes)
+                // After the yes (31B) what comes next stands right here.
+                taken?.let { AfterYes(it, viewModel, routes) }
+                ui.problem?.let { DealSaid(it, Modifier.testTag("inbox.problem")) }
+                if (ui.sells) SellCard(inbox, sell)
+            }
         }
     }
+    InboxQuestion(ui, taken, viewModel)
+}
+
+/** The way on: the pick's review, or the chat with whoever it was accepted from. */
+private fun inboxFooter(
+    pick: InboxOfferDto?,
+    taken: InboxOfferDto?,
+    routes: OfferInboxRoutes,
+): (@Composable () -> Unit)? {
+    val action =
+        when {
+            taken != null -> taken.messages(routes)?.let { DealAction("Message ${taken.name}", it, tag = "inbox.chat") }
+            pick != null -> DealAction("Review ${pick.price} offer", { routes.onOffer(pick.id) }, tag = "inbox.review")
+            else -> null
+        }
+    return action?.let { { DealFooter(it) } }
 }
 
 /** Reading while it is looked at, and what a step said. */
@@ -142,13 +169,14 @@ private fun InboxList(
 ) {
     DealGroup {
         DealHeading(inbox.heading, Modifier.testTag("inbox.count"))
-        DealNoteAction(inbox.askingLine, inbox.title, routes.onListing, Modifier.testTag("inbox.listing"))
+        DealNoteAction(inbox.askingLine?.let { "$it ·" }, inbox.title, routes.onListing, Modifier.testTag("inbox.listing"))
     }
     inbox.empty?.let { DealCard(it.title, it.line, Modifier.testTag("inbox.empty")) }
     inbox.noPick?.let { DealCard(it, null, Modifier.testTag("inbox.noPick"), tone = DealTone.Warn) }
     inbox.offers.forEach { offer ->
         DealGroup {
-            OfferRow(offer, isPick = offer.id == pick?.id) { routes.onOffer(offer.id) }
+            OfferRow(offer, stands = offer.id == pick?.id || offer.isTaken) { routes.onOffer(offer.id) }
+            offer.talk?.let { talk -> ItemTalkLink(talk, named = false) { routes.onTalk(talk.id) } }
             if (offer.id == pick?.id) {
                 inbox.recommendation?.line?.let {
                     DealCard(inbox.recommendation.title, it, Modifier.testTag("inbox.pick"), tone = DealTone.Info)
@@ -156,7 +184,18 @@ private fun InboxList(
             }
         }
     }
-    inbox.evidence?.line?.takeIf { inbox.askingLine != null }?.let { DealNote(it, Modifier.testTag("inbox.evidence")) }
+    if (inbox.talks.isNotEmpty()) {
+        DealGroup(Modifier.testTag("inbox.talks")) {
+            DealLabel(DealWords.FOR_DISCUSSION)
+            inbox.talks.forEach { talk -> ItemTalkLink(talk, named = true) { routes.onTalk(talk.id) } }
+        }
+    }
+    inbox.evidence?.line?.takeIf { inbox.askingLine != null }?.let {
+        DealGroup(Modifier.testTag("inbox.evidence")) {
+            DealLabel("Prices around here")
+            DealNote(it)
+        }
+    }
 }
 
 /** Where one stands that isn't waiting for the seller. */
@@ -173,7 +212,8 @@ internal val InboxOfferDto.standing: String?
 @Composable
 private fun OfferRow(
     offer: InboxOfferDto,
-    isPick: Boolean,
+    /** The pick, or the one that was accepted: it has a frame. */
+    stands: Boolean,
     onOpen: () -> Unit,
 ) = Column(
     modifier =
@@ -181,7 +221,7 @@ private fun OfferRow(
             .fillMaxWidth()
             .clip(CARD)
             .background(PantopusColors.appSurface)
-            .border(if (isPick) 2.dp else 1.dp, if (isPick) PantopusColors.primary600 else PantopusColors.appBorder, CARD)
+            .border(if (stands) 2.dp else 1.dp, if (stands) PantopusColors.primary600 else PantopusColors.appBorder, CARD)
             .clickable(role = Role.Button, onClick = onOpen)
             .semantics(mergeDescendants = true) {}
             .padding(horizontal = 14.dp, vertical = 12.dp)

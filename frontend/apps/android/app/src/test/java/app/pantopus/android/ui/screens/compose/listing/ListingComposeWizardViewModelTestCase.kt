@@ -35,7 +35,11 @@ abstract class ListingComposeWizardViewModelTestCase {
     protected val aiRepo: AIDraftRepository = mockk()
     protected val uploadRepo: UploadRepository = mockk()
     protected val isOnlineFlow = MutableStateFlow(true)
-    private val dealSwitches: DealSwitches = mockk { every { itemsOn } returns MutableStateFlow(false) }
+    private val dealSwitches: DealSwitches =
+        mockk {
+            every { itemsOn } returns MutableStateFlow(false)
+            every { itemDealsOn } returns MutableStateFlow(false)
+        }
     protected val networkMonitor: NetworkMonitor =
         mockk<NetworkMonitor>(relaxed = true).also {
             every { it.isOnline } returns isOnlineFlow
@@ -59,7 +63,7 @@ abstract class ListingComposeWizardViewModelTestCase {
     }
 
     protected fun makeVm(savedStateHandle: SavedStateHandle = SavedStateHandle()) =
-        ListingComposeWizardViewModel(repo, savedStateHandle, networkMonitor, aiRepo, uploadRepo, mockk(), dealSwitches)
+        ListingComposeWizardViewModel(repo, savedStateHandle, networkMonitor, aiRepo, uploadRepo, mockk(), mockk(), dealSwitches)
 
     protected fun makeEditVm(
         listingId: String = "listing_42",
@@ -72,7 +76,16 @@ abstract class ListingComposeWizardViewModelTestCase {
         if (jumpToStep != null) {
             map[ListingComposeWizardViewModel.EDIT_JUMP_TO_STEP_KEY] = jumpToStep.name
         }
-        return ListingComposeWizardViewModel(repo, SavedStateHandle(map), networkMonitor, aiRepo, uploadRepo, mockk(), dealSwitches)
+        return ListingComposeWizardViewModel(
+            repo,
+            SavedStateHandle(map),
+            networkMonitor,
+            aiRepo,
+            uploadRepo,
+            mockk(),
+            mockk(),
+            dealSwitches,
+        )
     }
 
     /** Mirrors the iOS fixture: full draft + comp band from the vision route. */

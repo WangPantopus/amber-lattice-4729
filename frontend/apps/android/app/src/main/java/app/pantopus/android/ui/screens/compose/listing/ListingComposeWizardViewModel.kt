@@ -16,6 +16,7 @@ import app.pantopus.android.data.api.models.listings.ListingDto
 import app.pantopus.android.data.api.models.listings.UpdateListingRequest
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealSwitches
+import app.pantopus.android.data.deals.DealsRepository
 import app.pantopus.android.data.deals.ItemsRepository
 import app.pantopus.android.data.deals.isUnheard
 import app.pantopus.android.data.listings.ListingsRepository
@@ -62,6 +63,7 @@ data class ListingComposeUiState(
     /** What a seller of this category can confirm; null until it is read. */
     val factList: FactListDto? = null,
     val factListFailed: Boolean = false,
+    val sell: ListingSell = ListingSell(),
 )
 
 /**
@@ -84,6 +86,7 @@ open class ListingComposeWizardViewModel
         private val aiDraftRepository: AIDraftRepository,
         private val uploadRepository: UploadRepository,
         items: ItemsRepository,
+        deals: DealsRepository,
         dealSwitches: DealSwitches,
     ) : ViewModel(),
         WizardModel {
@@ -94,6 +97,9 @@ open class ListingComposeWizardViewModel
 
         /** True when editing an existing listing. */
         val isEditMode: Boolean get() = mode.isEdit
+
+        /** The step an edit was opened on, for its own part of it: "Add it" is about the facts, "Change facts and hours" the hours. */
+        val opensOn: ListingComposeStep? get() = (mode as? ListingComposeMode.Edit)?.jumpToStep
 
         /** The listing id being edited, or null in create mode. */
         val editingListingId: String? get() = mode.editingListingId
@@ -145,6 +151,9 @@ open class ListingComposeWizardViewModel
         /** The facts and the hours of the item: read, asked for and saved beside the rest of the form. */
         private val item =
             ListingComposeItem(items, dealSwitches.itemsOn, _state, viewModelScope, isEditMode) { persist() }
+
+        /** "Sell with Pantopus", written with the listing; only for a new one. */
+        internal val sell = ListingComposeSell(items, deals, dealSwitches.itemDealsOn, _state, viewModelScope)
 
         /** One-shot navigation events the screen reacts to. */
         val pendingEvent = MutableStateFlow<ListingComposeOutboundEvent?>(null)
@@ -491,6 +500,7 @@ open class ListingComposeWizardViewModel
                 it.copy(form = it.form.copy(step = step.ordinal0), errorMessage = null)
             }
             persist()
+            if (step == ListingComposeStep.Review) sell.reviewed()
             step.stepNumber?.let { number ->
                 Analytics.track(
                     AnalyticsEvent.ScreenListingComposeWizardStepViewed(
@@ -577,6 +587,7 @@ open class ListingComposeWizardViewModel
         /** Shared create/PATCH success tail — upload local photos, then land on Success. */
         private suspend fun finishSubmit(listingId: String) {
             val photosUploaded = uploadLocalPhotos(listingId)
+            if (!isEditMode) sell.start(listingId)
             applySuccess(listingId, photosUploaded)
         }
 

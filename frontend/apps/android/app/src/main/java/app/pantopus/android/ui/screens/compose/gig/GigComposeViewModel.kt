@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
 import app.pantopus.android.data.api.models.deals.DealPlaceDto
+import app.pantopus.android.data.api.models.deals.DealPreviewResponse
 import app.pantopus.android.data.api.models.deals.DealSubjectDto
 import app.pantopus.android.data.api.models.deals.DealTermsDto
 import app.pantopus.android.data.api.models.deals.RequirementPickDto
@@ -247,7 +248,11 @@ open class GigComposeViewModel
         private var includesFor: Pair<GigComposeCategory, String>? = null
         private val saver = deals?.let(::DealSaver)
         private val readBack =
-            deals?.let { repo -> ReadBack(viewModelScope) { repo.preview(DealRole.Poster, it, draft = draftSubject(), asksAge = false) } }
+            deals?.let { repo ->
+                ReadBack<DealTermsDto, DealPreviewResponse>(viewModelScope) {
+                    repo.preview(DealRole.Poster, it, draft = draftSubject(), asksAge = false)
+                }
+            }
 
         /** The deal that was made for the task just posted: an undo takes it along. */
         private var postedDeal: String? = null

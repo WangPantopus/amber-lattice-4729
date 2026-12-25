@@ -66,6 +66,10 @@ internal val TolerantDeals =
                 ItemMatchDto::class.java,
                 MatchMissingDto::class.java,
                 GoalOfferDto::class.java,
+                ItemTalkDto::class.java,
+                ItemTalkOfferDto::class.java,
+                ItemTalkListDto::class.java,
+                ItemTalkPreviewDto::class.java,
             ),
         // Without them the page still stands: no pick, no instruction known yet, no discussion.
         optionalTypes =
@@ -82,6 +86,8 @@ internal val TolerantDeals =
                 OfferEvidenceDto::class.java,
                 ItemProposalDto::class.java,
                 ItemTalkRefDto::class.java,
+                ItemTalkStartDto::class.java,
+                ItemTalkProposeDto::class.java,
                 // Today's offers stand without what `deal_items` says about them.
                 ListingOfferViewDto::class.java,
                 ListingConfirmDto::class.java,

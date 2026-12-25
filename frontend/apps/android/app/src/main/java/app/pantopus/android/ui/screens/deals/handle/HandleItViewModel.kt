@@ -12,6 +12,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.DealPageResponse
+import app.pantopus.android.data.api.models.deals.DealPreviewResponse
 import app.pantopus.android.data.api.models.deals.DealTermsDto
 import app.pantopus.android.data.api.models.gigs.GigPriceStyle
 import app.pantopus.android.data.api.net.NetworkResult
@@ -70,7 +71,10 @@ class HandleItViewModel
         /** The instructions there are, as they were read: an edit changes only what the sheet shows. */
         private var read: DealTermsDto? = null
         private val saver = DealSaver(deals)
-        private val readBack = ReadBack(viewModelScope) { deals.preview(DealRole.Poster, it, gigId, ruleId, revision, asksAge = false) }
+        private val readBack =
+            ReadBack<DealTermsDto, DealPreviewResponse>(
+                viewModelScope,
+            ) { deals.preview(DealRole.Poster, it, gigId, ruleId, revision, asksAge = false) }
 
         val online: StateFlow<Boolean> = network.isOnline
         private val _ui = MutableStateFlow(HandleItTaskUi())

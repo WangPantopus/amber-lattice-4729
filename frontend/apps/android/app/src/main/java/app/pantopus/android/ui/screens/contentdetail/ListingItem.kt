@@ -7,9 +7,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.deals.ItemTalkItemDto
+import app.pantopus.android.data.api.models.deals.ItemTalkListDto
+import app.pantopus.android.data.api.models.deals.ItemTalkStartDto
 import app.pantopus.android.data.api.models.deals.OfferOutdatedDto
 import app.pantopus.android.data.api.models.listing_offers.ListingOfferDto
 import app.pantopus.android.ui.screens.compose.listing.ListingComposeStep
@@ -18,6 +24,11 @@ import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.items.ItemAskPart
 import app.pantopus.android.ui.screens.deals.items.ItemFactsPart
 import app.pantopus.android.ui.screens.deals.items.ItemHandoffPart
+import app.pantopus.android.ui.screens.deals.items.ItemTalkLink
+import app.pantopus.android.ui.screens.deals.items.ItemTalkWayHost
+import app.pantopus.android.ui.screens.deals.items.ItemTalkWayViewModel
+import app.pantopus.android.ui.screens.deals.items.SellCardHere
+import app.pantopus.android.ui.screens.deals.items.SellRoutes
 import app.pantopus.android.ui.screens.deals.items.WaitingQuestions
 import app.pantopus.android.ui.screens.deals.items.isAccepted
 import app.pantopus.android.ui.screens.deals.items.price
@@ -43,6 +54,10 @@ class ListingItemRoutes(
     val onMyOffer: (listingId: String) -> Unit,
     /** What people want to know, on the seller's own listing. */
     val onQuestion: (listingId: String, key: String) -> Unit,
+    /** "Sell with Pantopus", and the page of what runs already. */
+    val onSell: (listingId: String) -> Unit,
+    val onDeal: (dealId: String) -> Unit,
+    val onTalk: (listingId: String, talkId: String) -> Unit,
     /** What the offer's form left to say once it closed: "Sent. Your $365 offer is with the seller." */
     val said: StateFlow<String?>,
     val onSaid: () -> Unit,
@@ -52,10 +67,14 @@ class ListingItemRoutes(
 @Composable
 internal fun ListingItemNotice(
     viewModel: ListingDetailViewModel,
-    routes: ListingItemRoutes,
+    /** Null in a preview. */
+    routes: ListingItemRoutes?,
+    /** The buyer's own discussion about it. */
+    talk: ItemTalkItemDto?,
 ) {
     val listing = viewModel.listingSnapshot() ?: return
     val item = listing.item ?: return
+    if (routes == null) return
     val mine = viewModel.newestOfferSnapshot()
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s5).padding(top = Spacing.s4),
@@ -63,9 +82,11 @@ internal fun ListingItemNotice(
     ) {
         if (viewModel.isOwnedByMe()) {
             if (listing.status == "active") WaitingQuestions({ routes.onQuestion(listing.id, it) })
+            SellCardHere(SellRoutes(onSell = { routes.onSell(listing.id) }, onDeal = routes.onDeal))
         } else if (mine != null) {
             OwnOfferCard(mine, forSale = item.canOffer) { routes.onMyOffer(listing.id) }
         }
+        talk?.let { ItemTalkLink(it, named = false) { routes.onTalk(listing.id, it.id) } }
     }
 }
 
@@ -138,10 +159,12 @@ private val ListingOfferDto.isRecent: Boolean
 @Composable
 internal fun ListingItemParts(
     viewModel: ListingDetailViewModel,
-    routes: ListingItemRoutes,
+    /** Null in a preview. */
+    routes: ListingItemRoutes?,
 ) {
     val listing = viewModel.listingSnapshot() ?: return
     val item = listing.item ?: return
+    if (routes == null) return
     val own = viewModel.isOwnedByMe()
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s5).padding(top = 22.dp),
@@ -151,6 +174,33 @@ internal fun ListingItemParts(
         if (!own) ItemAskPart(item)
         ItemHandoffPart(item, own, listing.listingType == WANTED) { routes.onEditAt(listing.id, ListingComposeStep.Price) }
     }
+}
+
+/** A buyer's way into a discussion about the item, or the one there is. */
+internal class ListingTalkWay(
+    val list: ItemTalkListDto?,
+    val onSuggest: () -> Unit,
+)
+
+/** Null for the seller, and where the listing hasn't its facts: then nothing is asked for. */
+@Composable
+internal fun listingTalkWay(
+    viewModel: ListingDetailViewModel,
+    items: ListingItemRoutes?,
+    onSay: (String) -> Unit,
+): ListingTalkWay? {
+    val listing = viewModel.listingSnapshot()
+    if (items == null || listing?.item == null || viewModel.isOwnedByMe()) return null
+    val ways = hiltViewModel<ItemTalkWayViewModel>()
+    val list by ways.list.collectAsStateWithLifecycle()
+    ItemTalkWayHost(ways, onTalk = { id -> items.onTalk(listing.id, id) }, onSay = onSay)
+    return ListingTalkWay(list, ways::suggest)
+}
+
+/** "Suggest terms first", under "Make offer" (29A): a buyer's way into a discussion, while none is there. */
+internal fun ContentDetailUiState.suggestingTerms(start: ItemTalkStartDto?): ContentDetailUiState {
+    if (this !is ContentDetailUiState.Loaded || start == null || content.dock.quiet != null) return this
+    return copy(content = content.copy(dock = content.dock.copy(quiet = ContentDetailDockButton(start.label), note = start.line)))
 }
 
 private const val WANTED = "wanted_request"

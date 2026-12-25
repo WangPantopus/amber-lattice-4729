@@ -23,7 +23,6 @@ import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.bid.rangeWords
 import app.pantopus.android.ui.screens.deals.bid.typedDollars
-import app.pantopus.android.ui.screens.deals.handle.dayWords
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
@@ -41,6 +40,8 @@ data class SeenChange(
     val key: String,
     val was: String?,
     val now: String,
+    /** [was] is the day and the hour they had chosen. */
+    val chosen: Boolean = false,
 )
 
 /** Exactly what "Send $365 offer" sends, and how the server reads it. */
@@ -73,6 +74,23 @@ internal data class ItemOfferUi(
     override fun toString(): String = "ItemOfferUi"
 }
 
+/** Terms to begin with, as a search found them: they are reviewed at once. Handed over here, never in an address. */
+object ItemOfferStart {
+    private var start: Triple<String, ItemTermsDto, Long>? = null
+
+    fun handOver(
+        listingId: String,
+        terms: ItemTermsDto,
+    ) {
+        start = Triple(listingId, terms, System.currentTimeMillis())
+    }
+
+    internal fun take(listingId: String): ItemTermsDto? =
+        start?.also { start = null }?.takeIf { it.first == listingId && System.currentTimeMillis() - it.third < SOON }?.second
+
+    private const val SOON = 15_000L
+}
+
 /**
  * A buyer's offer on an item (docs/product/deal-agent/07-items-contract.md, section 5): the form (30A), then the whole of it as
  * the server reads it (05A), then the send. Where the listing changed meanwhile both are shown and nothing goes out (30B). It
@@ -99,6 +117,9 @@ class ItemOfferViewModel
         /** The listing as it was when this opened: what a change is shown beside. */
         private var read: ListingDto? = null
 
+        /** Terms a search found: the review opens with them, before the form. */
+        private var start: ItemTermsDto? = ItemOfferStart.take(listingId)
+
         init {
             load()
         }
@@ -115,8 +136,14 @@ class ItemOfferViewModel
         }
 
         private fun opened(form: OfferFormDto) {
-            val draft = ItemTermsDraft.fromJson(saved[DRAFT]) ?: ItemTermsDraft.from(form)
-            _ui.update { it.copy(loading = false, form = form, draft = draft) }
+            val found = start
+            val draft = ItemTermsDraft.fromJson(saved[DRAFT]) ?: ItemTermsDraft.from(form, found ?: form.terms)
+            // With terms from a search the form isn't drawn first: they are read back at once.
+            _ui.update { it.copy(loading = found != null, form = form, draft = draft) }
+            if (found == null) return
+            start = null
+            saved[DRAFT] = draft.toJson()
+            look(found)
         }
 
         private fun refused(error: NetworkError) {
@@ -135,15 +162,21 @@ class ItemOfferViewModel
             val now = _ui.value
             val form = now.form ?: return
             if (!now.isFree || now.wrong != null) return
-            val terms = now.draft.terms(form, form.free)
+            look(now.draft.terms(form, form.free))
+        }
+
+        private fun look(terms: ItemTermsDto) {
             _ui.update { it.copy(working = true, problem = null) }
             viewModelScope.launch {
                 when (val answer = items.previewOffer(listingId, terms)) {
                     is NetworkResult.Success -> {
-                        _ui.update { it.copy(working = false, seen = SeenOffer(terms, answer.data), changes = null) }
+                        _ui.update { it.copy(loading = false, working = false, seen = SeenOffer(terms, answer.data), changes = null) }
                         hold()
                     }
-                    is NetworkResult.Failure -> said(answer.error, DealWords.NOT_CHECKED)
+                    is NetworkResult.Failure -> {
+                        said(answer.error, DealWords.NOT_CHECKED)
+                        _ui.update { it.copy(loading = false) }
+                    }
                 }
             }
         }
@@ -229,6 +262,7 @@ class ItemOfferViewModel
                 return
             }
             val before = before(was)
+            val hour = was.chosenHour()
             val moved = changes.any { it.key == HANDOFF }
             val draft = was.draft
             val kept =
@@ -238,34 +272,36 @@ class ItemOfferViewModel
                     else -> draft
                 }
             change(kept)
-            _ui.update {
-                it.copy(
-                    working = false,
-                    seen = null,
-                    form = next,
-                    changes =
-                        changes.map {
-                                one ->
-                            SeenChange(one.key, before[one.key], one.line)
-                        },
-                )
-            }
+            val said =
+                changes.map { one ->
+                    // Beside other hours stands the hour they chose; without one, the hours they read.
+                    if (one.key == HANDOFF && hour != null) {
+                        SeenChange(one.key, hour, one.line, chosen = true)
+                    } else {
+                        SeenChange(one.key, before[one.key], one.line)
+                    }
+                }
+            _ui.update { it.copy(working = false, seen = null, form = next, changes = said) }
             hold()
         }
 
-        /** What they had read or chosen, by what it is about. */
+        private fun ItemOfferUi.chosenHour(): String? {
+            val start = form?.let(draft::start) ?: return null
+            val end = form.let(draft::end) ?: return null
+            return "${nearDay(start)} · ${rangeWords(start, end)}"
+        }
+
+        /** What they had read, by what it is about. */
         private fun before(was: ItemOfferUi): Map<String, String> {
-            val form = was.form
-            val start = form?.let(was.draft::start)
-            val end = form?.let(was.draft::end)
-            val chose = if (start != null && end != null) "You chose ${dayWords(start)} · ${rangeWords(start, end)}" else null
             val hand = read?.item?.handoff
-            val hours = listOfNotNull(hand?.pickup?.line, hand?.delivery?.let { "${it.line}, ${it.whenLine}" }).joinToString("; ")
             return buildMap {
                 read?.item?.facts.orEmpty().forEach { put(it.key, it.text) }
-                form?.askingLine?.let { put("price", it) }
+                was.form?.askingLine?.let { put("price", it) }
                 read?.condition?.let { put("condition", "Condition: ${it.replace('_', ' ')}") }
-                listOfNotNull(hours.ifEmpty { null }, chose).joinToString(". ").ifEmpty { null }?.let { put(HANDOFF, it) }
+                listOfNotNull(hand?.pickup?.line, hand?.delivery?.let { "${it.line}, ${it.whenLine}" })
+                    .joinToString("; ")
+                    .ifEmpty { null }
+                    ?.let { put(HANDOFF, it) }
             }
         }
 

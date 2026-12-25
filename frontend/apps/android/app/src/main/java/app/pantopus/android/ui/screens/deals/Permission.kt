@@ -2,20 +2,23 @@
 
 package app.pantopus.android.ui.screens.deals
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.deals.DealLevelDto
-import app.pantopus.android.data.api.models.deals.DealPreviewResponse
+import app.pantopus.android.data.api.models.deals.ReadPermission
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -48,13 +51,15 @@ private const val NOT_OFFERED = 0.55f
  */
 @Composable
 fun DealPermission(
-    words: DealPreviewResponse,
+    words: ReadPermission,
     settled: Boolean,
     /** "What helpers see" */
     others: String,
+    /** A line that promises something without another tap stands out. */
+    promises: (String) -> Boolean = { false },
 ) = DealGroup(Modifier.alpha(if (settled) 1f else OLDER).testTag("deal.permission")) {
     DealLabel("What I may do")
-    words.allowed.forEach { PermissionLine(it, may = true) }
+    words.allowed.forEach { PermissionLine(it, may = true, stands = promises(it)) }
     DealLabel("What I never do", Modifier.padding(top = 4.dp))
     words.never.forEach { PermissionLine(it, may = false) }
     words.othersSee?.takeIf { it.isNotBlank() }?.let {
@@ -69,8 +74,14 @@ private const val OLDER = 0.6f
 private fun PermissionLine(
     line: String,
     may: Boolean,
+    stands: Boolean = false,
 ) = Row(
-    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).semantics(mergeDescendants = true) {},
+    modifier =
+        Modifier
+            .fillMaxWidth()
+            .then(if (stands) Modifier.clip(RoundedCornerShape(8.dp)).background(PantopusColors.warningBg) else Modifier)
+            .padding(horizontal = if (stands) 8.dp else 2.dp, vertical = if (stands) 6.dp else 0.dp)
+            .semantics(mergeDescendants = true) {},
     horizontalArrangement = Arrangement.spacedBy(10.dp),
 ) {
     PantopusIconImage(

@@ -155,6 +155,9 @@ data class TalkControlDto(
     val link: String? = null,
     /** The question to ask first. */
     val confirm: AICareConfirmDto? = null,
+    /** About an item: the buyer's offer a seller's yes is for, and what was read of it. */
+    @Json(name = "offer_id") val offerId: String? = null,
+    @Json(name = "terms_key") val termsKey: String? = null,
 )
 
 /** Settled terms as today's bid: sent exactly as it is. */

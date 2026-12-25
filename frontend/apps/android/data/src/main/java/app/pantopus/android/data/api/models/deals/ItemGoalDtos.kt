@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.ai.AICareRunDto
 import app.pantopus.android.data.api.models.common.RawJson
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
+import java.time.OffsetDateTime
 
 /*
  * "Find it for me" and "Sell with Pantopus" (docs/product/deal-agent/07-items-contract.md, sections 7 and 8), behind
@@ -109,6 +110,10 @@ data class ItemPreviewResponse(
     @Json(name = "private_line") val privateLine: String? = null,
     @Json(name = "linked_line") val linkedLine: String? = null,
 ) : ReadPermission {
+    /** Its card can still be turned on, with a minute to spare. */
+    val isFresh: Boolean
+        get() = runCatching { OffsetDateTime.parse(expiresAt) }.getOrNull()?.isAfter(OffsetDateTime.now().plusMinutes(1)) == true
+
     override fun toString(): String = "ItemPreviewAnswer"
 }
 
@@ -178,6 +183,15 @@ data class GoalOfferDto(
     val line: String = "",
 )
 
+/** Only what kind of goal it is: the page for it reads the rest. */
+@JsonClass(generateAdapter = true)
+data class GoalRoleDto(
+    val id: String,
+    val role: String = "",
+) {
+    val isAboutItem: Boolean get() = role == ItemGoalDto.BUYER || role == ItemGoalDto.SELLER
+}
+
 /** `GET /api/ai/deals/{id}` for a goal about an item: the same address as a task's or a search for work. */
 @JsonClass(generateAdapter = true)
 data class ItemGoalDto(
@@ -194,6 +208,8 @@ data class ItemGoalDto(
     val terms: ItemGoalTermsDto = ItemGoalTermsDto(),
     val controls: List<AICareControlDto> = emptyList(),
     val history: List<AICareRunDto> = emptyList(),
+    /** The discussions it speaks in, or about the item it sells. */
+    val talks: List<ItemTalkItemDto> = emptyList(),
     val none: DealNoneDto? = null,
     val evidence: OfferEvidenceDto? = null,
     // A buyer's.

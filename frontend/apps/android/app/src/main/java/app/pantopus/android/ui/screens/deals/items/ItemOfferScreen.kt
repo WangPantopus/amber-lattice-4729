@@ -47,7 +47,6 @@ import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.bid.otherClock
 import app.pantopus.android.ui.screens.deals.bid.zoned
-import app.pantopus.android.ui.screens.deals.handle.dayWords
 import app.pantopus.android.ui.screens.deals.handle.hourWords
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.theme.PantopusColors
@@ -74,7 +73,7 @@ fun ItemOfferScreen(
     val form = ui.form
     val seen = ui.seen
     when {
-        ui.closed != null || form == null -> OfferWaiting(ui, onBack, viewModel::load)
+        ui.closed != null || form == null || ui.loading -> OfferWaiting(ui, onBack, viewModel::load)
         seen != null -> ReviewItemOffer(ui, form, seen, online, viewModel, onAddHome)
         else -> WriteItemOffer(ui, form, online, viewModel, onBack, onAddHome)
     }
@@ -165,10 +164,10 @@ private fun WhatChanged(changes: List<SeenChange>) =
         )
         changes.forEach { change ->
             val before: (@Composable (Modifier) -> Unit)? =
-                change.was?.let { was -> { place -> DealCard("Before", was, place) } }
+                change.was?.let { was -> { place -> DealCard(if (change.chosen) "You chose" else "You read", was, place) } }
             val now: @Composable (
                 Modifier,
-            ) -> Unit = { place -> DealCard("The seller changed it", change.now, place, tone = DealTone.Warn) }
+            ) -> Unit = { place -> DealCard("The seller changed", change.now, place, tone = DealTone.Warn) }
             when {
                 before == null -> now(Modifier)
                 largestText ->
@@ -204,7 +203,7 @@ private fun OpenUntil(
                 listOf {
                     DealRow(
                         "Offer open until",
-                        "${dayWords(until ?: longest)} · ${hourWords(until ?: longest)}",
+                        "${nearDay(until ?: longest)} · ${hourWords(until ?: longest)}",
                         Modifier.testTag("itemOffer.until"),
                         onClick = { open = true },
                     )

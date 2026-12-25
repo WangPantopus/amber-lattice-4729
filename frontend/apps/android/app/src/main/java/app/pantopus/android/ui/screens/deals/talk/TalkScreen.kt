@@ -317,7 +317,7 @@ private fun WhyNot(line: String) =
 
 /** "I'll do this one by hand", and in red "Pass". */
 @Composable
-private fun SmallButton(
+internal fun SmallButton(
     control: TalkControlDto,
     enabled: Boolean,
     onClick: () -> Unit,

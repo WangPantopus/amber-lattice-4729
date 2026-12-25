@@ -29,7 +29,6 @@ import app.pantopus.android.ui.screens.deals.bid.cleanDollars
 import app.pantopus.android.ui.screens.deals.bid.otherClock
 import app.pantopus.android.ui.screens.deals.bid.rangeWords
 import app.pantopus.android.ui.screens.deals.bid.zoned
-import app.pantopus.android.ui.screens.deals.handle.dayWords
 import app.pantopus.android.ui.screens.deals.handle.hourWords
 import app.pantopus.android.ui.screens.deals.talk.startingAt
 import java.time.LocalTime
@@ -181,7 +180,7 @@ private fun TimeRows(
                     add {
                         DealRow(
                             "Day",
-                            time.day?.let { dayWords(it.atTime(NOON).atZone(choices.clock)) } ?: "Choose",
+                            time.day?.let { nearDay(it.atTime(NOON).atZone(choices.clock)) } ?: "Choose",
                             Modifier.testTag("itemTerms.day"),
                             onClick = { picking = DAY },
                         )

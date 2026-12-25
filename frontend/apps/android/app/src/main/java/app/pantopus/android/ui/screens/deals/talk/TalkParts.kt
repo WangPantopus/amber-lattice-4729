@@ -108,6 +108,7 @@ internal fun OwnReason(line: String) =
  * reader says what changed before the total, which is drawn above it.
  */
 @Composable
+@Suppress("LongParameterList")
 internal fun OfferCard(
     by: String,
     offer: TalkOfferDto,
@@ -117,6 +118,8 @@ internal fun OfferCard(
     /** "Alex answered", over the offer as it stands then. */
     title: String? = null,
     why: List<String> = emptyList(),
+    /** Its own rows, in place of a task's time and list. */
+    inside: (@Composable ColumnScope.() -> Unit)? = null,
 ) = Column(
     modifier =
         modifier
@@ -159,7 +162,7 @@ internal fun OfferCard(
                 isTraversalGroup = true
                 traversalIndex = AFTER_THE_TOTAL
             },
-    ) { WhatIsIn(offer) }
+    ) { if (inside == null) WhatIsIn(offer) else inside() }
 }
 
 @Composable

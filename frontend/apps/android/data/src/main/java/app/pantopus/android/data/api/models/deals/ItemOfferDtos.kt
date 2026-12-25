@@ -244,6 +244,10 @@ data class InboxOfferDto(
     /** `you` or `pantopus`, once it is accepted. */
     @Json(name = "accepted_by") val acceptedBy: String? = null,
     @Json(name = "held_line") val heldLine: String? = null,
+    /** The discussion there is about it. */
+    val talk: ItemTalkItemDto? = null,
+    /** The seller's first offer for discussion about it; null where it can't be discussed. */
+    val propose: ItemTalkProposeDto? = null,
 ) {
     val isWaiting: Boolean get() = status == PENDING || status == COUNTERED
     val isTaken: Boolean get() = status == ACCEPTED || status == COMPLETED
@@ -270,11 +274,15 @@ data class OfferInboxDto(
     /** "You ask $450" */
     @Json(name = "asking_line") val askingLine: String? = null,
     val offers: List<InboxOfferDto> = emptyList(),
+    /** Discussions with people who have no offer. */
+    val talks: List<ItemTalkItemDto> = emptyList(),
     val recommendation: OfferPickDto? = null,
     /** "Nothing reaches your $350 minimum after fees yet." */
     @Json(name = "no_pick") val noPick: String? = null,
     val evidence: OfferEvidenceDto? = null,
     val empty: OfferEmptyDto? = null,
+    /** What Pantopus does with these offers, once it was asked to. */
+    val deal: InboxDealDto? = null,
 ) {
     override fun toString(): String = "OfferInbox"
 }
@@ -288,6 +296,13 @@ data class OfferPickDto(
 ) {
     override fun toString(): String = "OfferPick"
 }
+
+@JsonClass(generateAdapter = true)
+data class InboxDealDto(
+    val id: String,
+    /** As [DealPageResponse.state]. */
+    val state: String = "",
+)
 
 @JsonClass(generateAdapter = true)
 data class OfferEvidenceDto(

@@ -318,6 +318,8 @@ internal fun OnOffCard(
     tag: String,
     /** Under the rest, from edge to edge. */
     rows: @Composable () -> Unit = {},
+    /** [line] says what it does, and stays while it is on. */
+    keepsLine: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) = Column(
     modifier =
@@ -340,7 +342,14 @@ internal fun OnOffCard(
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
-            line?.takeIf { !on }?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary) }
+            line?.takeIf { !on || keepsLine }?.let {
+                Text(
+                    it,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = PantopusColors.appTextSecondary,
+                )
+            }
         }
         OnOffPill(on)
     }

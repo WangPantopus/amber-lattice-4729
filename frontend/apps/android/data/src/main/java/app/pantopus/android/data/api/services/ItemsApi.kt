@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.common.RawJson
 import app.pantopus.android.data.api.models.deals.AskSellerBody
 import app.pantopus.android.data.api.models.deals.AskSellerResponse
 import app.pantopus.android.data.api.models.deals.FactListDto
+import app.pantopus.android.data.api.models.deals.GoalRoleDto
 import app.pantopus.android.data.api.models.deals.ItemBlockDto
 import app.pantopus.android.data.api.models.deals.ItemGoalDto
 import app.pantopus.android.data.api.models.deals.ItemPreviewBody
@@ -127,4 +128,9 @@ interface ItemsApi {
     suspend fun goal(
         @Path("id") id: String,
     ): ItemGoalDto
+
+    @GET("api/ai/deals/{id}")
+    suspend fun goalRole(
+        @Path("id") id: String,
+    ): GoalRoleDto
 }

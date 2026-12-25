@@ -447,7 +447,7 @@ private val AICareRowDto.rowControl: AICareControlDto?
     get() = controls.firstOrNull { it.onRow && it.isKnown && (dealId == null || kind in DEALS || it.kind !in NEEDS_TERMS) }
 
 /** The deals this build can read the terms of. Another kind keeps its row, and only what needs none of them. */
-private val DEALS = setOf("deal_work", "deal_bids")
+private val DEALS = setOf("deal_work", "deal_bids", "deal_buy", "deal_sell")
 private val NEEDS_TERMS = setOf(DealControls.EDIT, DealControls.RESUME)
 
 private fun AITakenCareResponse.toUi(
@@ -540,6 +540,8 @@ internal fun careIcon(
         "table" -> PantopusIcon.Store
         "deal_work" -> PantopusIcon.Wrench
         "deal_bids" -> PantopusIcon.Copy
+        "deal_buy" -> PantopusIcon.Search
+        "deal_sell" -> PantopusIcon.HandCoins
         else -> PantopusIcon.Sparkles
     }
 

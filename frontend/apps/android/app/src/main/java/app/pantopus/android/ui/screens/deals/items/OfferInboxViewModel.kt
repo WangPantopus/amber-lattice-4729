@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.deals.OfferInboxDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealSwitches
+import app.pantopus.android.data.deals.ItemTalksRepository
 import app.pantopus.android.data.deals.ItemsRepository
 import app.pantopus.android.data.deals.dealCode
 import app.pantopus.android.data.listing_offers.ListingOffersRepository
@@ -45,6 +46,10 @@ data class OfferInboxUi(
     val held: Boolean = false,
     val problem: String? = null,
     val asking: InboxAsk? = null,
+    /** "Sell with Pantopus" is there (`deal_agent`). */
+    val sells: Boolean = false,
+    /** The discussion that was just begun: its page opens. */
+    val openTalk: String? = null,
     /** "Ask for another price", as it is typed; null while it is closed. */
     val counter: String? = null,
 ) {
@@ -73,6 +78,7 @@ class OfferInboxViewModel
     constructor(
         private val items: ItemsRepository,
         private val offers: ListingOffersRepository,
+        talks: ItemTalksRepository,
         private val switches: DealSwitches,
         private val saved: SavedStateHandle,
         network: NetworkMonitor,
@@ -90,6 +96,30 @@ class OfferInboxViewModel
         val toast: StateFlow<ToastMessage?> = _toast.asStateFlow()
 
         private var following: Job? = null
+
+        /** "Suggest a change" on a waiting offer: the first offer for discussion about it. */
+        internal val beginner =
+            ItemTalkBeginner(
+                listingId,
+                talks,
+                saved,
+                viewModelScope,
+                find = { id ->
+                    when (val now = items.inbox(listingId)) {
+                        is NetworkResult.Success -> NetworkResult.Success(now.data.offers.firstOrNull { it.id == id }?.talk?.id)
+                        is NetworkResult.Failure -> now
+                    }
+                },
+                onOpen = { id -> _ui.update { it.copy(openTalk = id) } },
+                onStale = { words ->
+                    _ui.update { it.copy(problem = words) }
+                    viewModelScope.launch { read() }
+                },
+            )
+
+        init {
+            viewModelScope.launch { switches.itemDealsOn.collect { on -> _ui.update { it.copy(sells = on) } } }
+        }
 
         /** Read when it opens, when the person comes back, and once a minute while it is looked at: offers run out. */
         fun follow() {
@@ -116,6 +146,8 @@ class OfferInboxViewModel
             when (val answer = items.inbox(listingId)) {
                 is NetworkResult.Success -> {
                     _ui.update { it.copy(loading = false, failed = false, hidden = false, inbox = answer.data) }
+                    // The app was put away with "Suggest a change" open.
+                    current()?.takeIf { beginner.writer.waiting == ItemTalkBeginner.OFFER + it.id }?.let(::propose)
                     answer.data
                 }
                 is NetworkResult.Failure -> {
@@ -127,7 +159,9 @@ class OfferInboxViewModel
                 }
             }
 
-        private fun current(): InboxOfferDto? = _ui.value.inbox?.offers?.firstOrNull { it.id == offerId }
+        /** The one that is open; on the list, the one that was accepted. */
+        private fun current(): InboxOfferDto? =
+            _ui.value.inbox?.offers?.firstOrNull { if (offerId == null) it.isTaken else it.id == offerId }
 
         /** Somebody else is waiting for an answer too. */
         val othersWait: Boolean get() = _ui.value.inbox?.offers.orEmpty().any { it.id != offerId && it.isWaiting }
@@ -174,6 +208,15 @@ class OfferInboxViewModel
             }
         }
 
+        // ---- a discussion ----
+
+        fun propose(offer: InboxOfferDto) {
+            val form = offer.propose?.form ?: return
+            if (beginner.writer.ui.value.writing == null) beginner.offer(offer.id, offer.name, form, offer.title)
+        }
+
+        fun talkOpened() = _ui.update { it.copy(openTalk = null) }
+
         // ---- another price ----
 
         fun openCounter() = setCounter("")
@@ -210,11 +253,12 @@ class OfferInboxViewModel
         ) {
             if (!_ui.value.isFree) return
             _ui.update { it.copy(busy = what, asking = null, problem = null) }
+            val about = current()?.id
             viewModelScope.launch {
                 val error = (send() as? NetworkResult.Failure)?.error
                 val now = read()
                 val refused = error is NetworkError.ClientError || error is NetworkError.Forbidden || error == NetworkError.NotFound
-                val done = error == null || (!refused && now != null && went(now.offers.firstOrNull { it.id == offerId }))
+                val done = error == null || (!refused && now != null && went(now.offers.firstOrNull { it.id == about }))
                 when {
                     done -> {
                         if (what == InboxStep.Counter) setCounter(null)

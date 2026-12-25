@@ -160,6 +160,9 @@ class ItemsRepository
 
         suspend fun goal(id: String): NetworkResult<ItemGoalDto> = safeApiCall { api.goal(id) }
 
+        /** Which kind of goal it is: a task's and an item's share an address. */
+        suspend fun isAboutItem(id: String): NetworkResult<Boolean> = safeApiCall { api.goalRole(id).isAboutItem }
+
         /** What changed about the listing, where the refusal says so. */
         fun changesIn(error: NetworkError): List<ItemChangeDto> =
             (error as? NetworkError.ClientError)

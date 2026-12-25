@@ -766,6 +766,9 @@ internal fun listingDetailPattern(): String = ChildRoutes.LISTING_DETAIL
 
 internal fun listingDetailRoute(listingId: String): String = ChildRoutes.listingDetail(listingId)
 
+/** A seller's offers on an item. */
+internal fun listingOffersRoute(listingId: String): String = ChildRoutes.listingOffers(listingId)
+
 /** A listing's own form, on one of its steps. */
 internal fun editListingRoute(
     listingId: String,
@@ -4045,6 +4048,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             -> {
                 if (LaunchFeatures.openGigs) tabFirst(PantopusRoute.Tasks)
                 pending.dealRoute()?.let(navController::openOnce)
+                DeepLinkRouter.consume()
+            }
+            // About an item: each page leaves by itself when its switch is off.
+            is DeepLinkRouter.Destination.ListingOffers, is DeepLinkRouter.Destination.ListingQuestions,
+            is DeepLinkRouter.Destination.ListingTalk, DeepLinkRouter.Destination.FindItem,
+            -> {
+                tabFirst(PantopusRoute.Marketplace)
+                pending.itemRoute()?.let(navController::openOnce)
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.Listing -> {
@@ -8400,6 +8411,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenListing = { listingId -> navController.navigate(ChildRoutes.listingDetail(listingId)) },
                         onCompose = { navController.navigate(ChildRoutes.COMPOSE_LISTING) },
                         onBack = { navController.popBackStack() },
+                        onFindItem = rememberFindItemOpener(navController),
                         opensOn = ItemSearchRoute.search(entry.arguments),
                     )
                 }
@@ -8410,6 +8422,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenListing = { listingId -> navController.navigate(ChildRoutes.listingDetail(listingId)) },
                         onCompose = { navController.navigate(ChildRoutes.COMPOSE_LISTING) },
                         onBack = { navController.popBackStack() },
+                        onFindItem = rememberFindItemOpener(navController),
                     )
                 }
                 composable(

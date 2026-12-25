@@ -2,15 +2,14 @@
 
 package app.pantopus.android.ui.screens.deals.items
 
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import app.pantopus.android.data.api.models.deals.InboxOfferDto
 import app.pantopus.android.data.api.models.deals.OfferControlDto
 import app.pantopus.android.ui.screens.deals.DealAction
@@ -30,6 +29,7 @@ import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.bid.cleanDollars
 import app.pantopus.android.ui.screens.settings.rules.CarePage
+import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
 
 /** One offer with everything it says, what it leaves the seller, and the way on (05B, 32B). */
@@ -64,6 +64,13 @@ fun OfferPageScreen(
         }
     }
     InboxQuestion(ui, offer, viewModel)
+    ItemTermsSheet(viewModel.beginner.writer, online)
+    LaunchedEffect(ui.openTalk) {
+        ui.openTalk?.let {
+            viewModel.talkOpened()
+            routes.onTalk(it)
+        }
+    }
 }
 
 @Composable
@@ -83,15 +90,7 @@ private fun OfferBody(
     offer.standing?.let {
         DealCard(it, null, Modifier.testTag("offer.standing"), tone = if (offer.isTaken) DealTone.Good else DealTone.Plain)
     }
-    val lead = offer.lead?.takeIf { it.isNotBlank() }
-    if (lead != null || !offer.line.isNullOrBlank()) {
-        DealCard(
-            lead ?: offer.line.orEmpty(),
-            offer.line.takeIf { lead != null },
-            Modifier.testTag("offer.lead"),
-            tone = if (lead?.startsWith("Buyer") == true) DealTone.Good else DealTone.Plain,
-        )
-    }
+    HowAndWhen(offer)
     offer.outdated?.let { outdated ->
         DealGroup {
             DealCard(outdated.line, null, Modifier.testTag("offer.outdated"), tone = DealTone.Warn)
@@ -105,11 +104,25 @@ private fun OfferBody(
     } else {
         OfferMoney(offer)
     }
+    offer.talk?.let { talk -> ItemTalkLink(talk, named = false) { routes.onTalk(talk.id) } }
     offer.why?.let { DealCard("Why I’d accept", it, Modifier.testTag("offer.why"), tone = DealTone.Info) }
     offer.noteLine?.let { DealCard(it, null, tone = DealTone.Warn) }
     offer.note?.let { DealNote(it, Modifier.testTag("offer.note")) }
     ui.counter?.let { CounterFields(offer, it, viewModel) }
     ui.problem?.let { DealSaid(it, Modifier.testTag("offer.problem")) }
+}
+
+/** "Buyer handles all loading", and when and how. */
+@Composable
+private fun HowAndWhen(offer: InboxOfferDto) {
+    val lead = offer.lead?.takeIf { it.isNotBlank() }
+    if (lead == null && offer.line.isNullOrBlank()) return
+    DealCard(
+        lead ?: offer.line.orEmpty(),
+        offer.line.takeIf { lead != null },
+        Modifier.testTag("offer.lead"),
+        tone = if (lead?.startsWith("Buyer") == true) DealTone.Good else DealTone.Plain,
+    )
 }
 
 /** What they are left with is the seller's alone. */
@@ -265,10 +278,22 @@ private fun OfferFooter(
                 },
                 decline?.let { DealAction(it.label, { viewModel.ask(InboxAsk.Pass) }, enabled = can, tag = "offer.pass") },
                 offline ?: accept?.why,
-                second =
-                    DealAction("Ask for another price", viewModel::openCounter, enabled = can, tag = "offer.ask")
-                        .takeIf { decline != null && offer.totalCents > 0 },
+                second = offer.otherWay(viewModel, can).takeIf { decline != null },
             )
+    }
+}
+
+/** Beside a yes and a no: terms to discuss, or another price for the whole where it isn't discussed. */
+private fun InboxOfferDto.otherWay(
+    viewModel: OfferInboxViewModel,
+    can: Boolean,
+): DealAction? {
+    val change = propose
+    return when {
+        change != null -> DealAction(change.label, { viewModel.propose(this) }, enabled = can, tag = "offer.propose")
+        totalCents > 0 && talk?.isLive != true ->
+            DealAction("Ask for another price", viewModel::openCounter, enabled = can, tag = "offer.ask")
+        else -> null
     }
 }
 
@@ -280,7 +305,12 @@ internal fun InboxQuestion(
     viewModel: OfferInboxViewModel,
 ) {
     val asking = ui.asking ?: return
-    questionOf(asking, offer ?: return, viewModel.othersWait, ui.counterCents ?: 0).Dialog(viewModel::yes, viewModel::dontAsk)
+    questionOf(
+        asking,
+        offer ?: return,
+        viewModel.othersWait,
+        ui.counterCents ?: 0,
+    ).Dialog(viewModel::yes, viewModel::dontAsk, ends = asking == InboxAsk.Pass)
 }
 
 internal class Question(
@@ -293,13 +323,9 @@ internal class Question(
     fun Dialog(
         onYes: () -> Unit,
         onNo: () -> Unit,
-    ) = AlertDialog(
-        onDismissRequest = onNo,
-        title = { Text(title) },
-        text = { Text(body) },
-        confirmButton = { TextButton(onClick = onYes, modifier = Modifier.testTag("question.yes")) { Text(yes) } },
-        dismissButton = { TextButton(onClick = onNo) { Text(no) } },
-    )
+        /** The yes ends something. */
+        ends: Boolean = false,
+    ) = CareQuestion(AICareConfirmDto(title, body, yes, no), onYes = onYes, onNo = onNo, destructive = ends)
 }
 
 private fun questionOf(

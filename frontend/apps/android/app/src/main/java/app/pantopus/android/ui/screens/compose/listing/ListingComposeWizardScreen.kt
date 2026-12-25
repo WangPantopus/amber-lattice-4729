@@ -17,6 +17,7 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,6 +38,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -53,6 +56,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -147,6 +151,10 @@ fun ListingComposeWizardScreen(
         onListingUpdated = onListingUpdated,
     )
     ListingComposeInitialLoadEffect(state = state, viewModel = viewModel)
+    if (state.sell.isOpen) {
+        SellOverForm(state, viewModel)
+        return
+    }
 
     val screenTag = if (viewModel.isEditMode) LISTING_EDIT_SCREEN_TAG else LISTING_COMPOSE_SCREEN_TAG
     WizardShell(
@@ -295,8 +303,8 @@ private fun ListingComposeStepContent(
         ListingComposeStep.ConditionDescription -> ConditionDescriptionStep(state, viewModel)
         ListingComposeStep.Price -> PriceStep(state, viewModel)
         ListingComposeStep.Location -> LocationStep(state, viewModel)
-        ListingComposeStep.Review -> ReviewStep(state)
-        ListingComposeStep.Success -> SuccessStep()
+        ListingComposeStep.Review -> ReviewStep(state, viewModel)
+        ListingComposeStep.Success -> SuccessStep(state.sell)
     }
 }
 
@@ -1039,6 +1047,7 @@ private fun SnapReviewStep(
     if (state.asksItem) {
         ItemFacts(state, vm)
         ItemHandoff(state, vm)
+        SellWithPantopus(state, vm)
     } else {
         PickupDeliveryPanel(state = state, vm = vm)
     }
@@ -1049,14 +1058,36 @@ private fun SnapReviewStep(
 private fun ItemFacts(
     state: ListingComposeUiState,
     vm: ListingComposeWizardViewModel,
-) = FactFields(state.factList, state.form.item, vm::setItem, state.factListFailed, vm::readFactList)
+) = ComesIntoView(vm.opensOn == ListingComposeStep.ConditionDescription && state.factList != null) {
+    FactFields(state.factList, state.form.item, vm::setItem, state.factListFailed, vm::readFactList)
+}
 
 /** When it can be picked up or brought (28B), in place of "Fulfillment". */
 @Composable
 private fun ItemHandoff(
     state: ListingComposeUiState,
     vm: ListingComposeWizardViewModel,
-) = HandoffFields(state.form.item, vm::setItem, loads = state.factList?.needsLoading == true, free = state.form.isFree)
+) = ComesIntoView(vm.opensOn == ListingComposeStep.Price) {
+    HandoffFields(state.form.item, vm::setItem, loads = state.factList?.needsLoading == true, free = state.form.isFree)
+}
+
+/** Once, as soon as it is [there]: the step was opened for this part of it. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ComesIntoView(
+    there: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val place = remember { BringIntoViewRequester() }
+    var came by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(there) {
+        if (there && !came) {
+            came = true
+            place.bringIntoView()
+        }
+    }
+    Box(modifier = Modifier.bringIntoViewRequester(place)) { content() }
+}
 
 /**
  * Shimmer surface shown while the vision draft is in flight — mirrors
@@ -2037,11 +2068,15 @@ private fun LocationStep(
 // MARK: - Step 6: Review
 
 @Composable
-private fun ReviewStep(state: ListingComposeUiState) {
+private fun ReviewStep(
+    state: ListingComposeUiState,
+    vm: ListingComposeWizardViewModel?,
+) {
     HeadlineBlock("Review & list")
     SubcopyBlock("Take one last look — you can edit after listing.")
     val rows = buildReviewRows(state)
     ReviewSummaryBlock(rows = rows)
+    if (vm != null) SellWithPantopus(state, vm)
 }
 
 private fun buildReviewRows(state: ListingComposeUiState): List<ReviewSummaryRow> {
@@ -2103,10 +2138,15 @@ private fun locationSummary(form: ListingComposeFormState): String {
 // MARK: - Success
 
 @Composable
-private fun SuccessStep() {
+private fun SuccessStep(sell: ListingSell) {
     SuccessHeroBlock(
         headline = "Your listing is live",
-        subcopy = "People near you can find it in Marketplace now. We'll notify you when an offer comes in.",
+        subcopy =
+            when (sell.started) {
+                null -> "People near you can find it in Marketplace now. We'll notify you when an offer comes in."
+                true -> "I compare its offers, and ${if (sell.accepts) "accept only what you allowed" else "you accept"}."
+                false -> "“Sell with Pantopus” isn’t on yet. Look at your instructions once more on the listing."
+            },
     )
 }
 
@@ -2233,8 +2273,8 @@ internal fun ListingComposeStepPreview(
             ListingComposeStep.ConditionDescription -> ConditionDescriptionStepPreview(state)
             ListingComposeStep.Price -> PriceStepPreview(state)
             ListingComposeStep.Location -> LocationStepPreview(state)
-            ListingComposeStep.Review -> ReviewStep(state)
-            ListingComposeStep.Success -> SuccessStep()
+            ListingComposeStep.Review -> ReviewStep(state, null)
+            ListingComposeStep.Success -> SuccessStep(state.sell)
         }
         state.errorMessage?.let { ErrorBanner(it) }
     }

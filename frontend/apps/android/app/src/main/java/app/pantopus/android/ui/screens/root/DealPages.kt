@@ -31,6 +31,7 @@ import app.pantopus.android.ui.screens.deals.compare.CompareBidsViewModel
 import app.pantopus.android.ui.screens.deals.compare.CompareRoutes
 import app.pantopus.android.ui.screens.deals.handle.HandleItTaskSheet
 import app.pantopus.android.ui.screens.deals.handle.HandleItViewModel
+import app.pantopus.android.ui.screens.deals.items.GoalPage
 import app.pantopus.android.ui.screens.deals.talk.TalkRoutes
 import app.pantopus.android.ui.screens.deals.talk.TalkScreen
 import app.pantopus.android.ui.screens.deals.talk.TalkViewModel
@@ -274,7 +275,9 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
                     onPayouts = { nav.openOnce(settingsPaymentsRoute()) },
                 )
             }
-        WhileDealing(Need.AnyDeal, onOff = { nav.popBackStack(DealPages.DEAL_PAGE, inclusive = true) }) { DealScreen(routes) }
+        WhileDealing(Need.AnyDeal, onOff = { nav.popBackStack(DealPages.DEAL_PAGE, inclusive = true) }) {
+            GoalPage(back, task = { DealScreen(routes) }, item = { ItemGoalPage(nav) })
+        }
     }
     composable(
         route = DealPages.FIND_WORK,

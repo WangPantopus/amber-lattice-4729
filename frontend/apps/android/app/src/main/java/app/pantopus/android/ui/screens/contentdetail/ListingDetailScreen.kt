@@ -15,11 +15,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,7 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
-import app.pantopus.android.data.api.models.listing_offers.ListingConfirmDto
+import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.ToastKind
@@ -53,6 +51,7 @@ import app.pantopus.android.ui.screens.deals.items.stands
 import app.pantopus.android.ui.screens.inbox.items.SendInChat
 import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
+import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
@@ -156,8 +155,11 @@ fun ListingDetailScreen(
             )
         }.orEmpty()
 
+    val talks = listingTalkWay(viewModel, items, onSay = showCheckoutError)
+
     ContentDetailShell(
-        state = state,
+        state = state.suggestingTerms(talks?.list?.start),
+        onQuietAction = { talks?.onSuggest?.invoke() },
         onBack = onBack,
         onPrimaryAction = {
             onListingPrimaryAction(
@@ -185,8 +187,8 @@ fun ListingDetailScreen(
             }
         },
         activeGlassActions = setOfNotNull(PantopusIcon.Bookmark.takeIf { saved }),
-        notice = { items?.let { ListingItemNotice(viewModel, it) } },
-        scrollFooter = { items?.let { ListingItemParts(viewModel, it) } },
+        notice = { ListingItemNotice(viewModel, items, talks?.list?.talks?.firstOrNull()) },
+        scrollFooter = { ListingItemParts(viewModel, items) },
     )
 
     if (sheetVisible) {
@@ -307,8 +309,9 @@ private fun HaveIt(
     onClose: () -> Unit,
 ) {
     val confirm = viewModel.confirmSnapshot() ?: return
-    HaveItDialog(
-        confirm = confirm,
+    // The server's own question before the held card is charged.
+    CareQuestion(
+        AICareConfirmDto(confirm.title, confirm.body, confirm.yes, confirm.no.ifBlank { "Not yet" }),
         onYes = {
             onClose()
             viewModel.confirmReceived(
@@ -320,20 +323,6 @@ private fun HaveIt(
         onNo = onClose,
     )
 }
-
-/** The server's own question before the buyer's held card is charged. */
-@Composable
-private fun HaveItDialog(
-    confirm: ListingConfirmDto,
-    onYes: () -> Unit,
-    onNo: () -> Unit,
-) = AlertDialog(
-    onDismissRequest = onNo,
-    title = { Text(confirm.title) },
-    text = confirm.body?.let { body -> { Text(body) } },
-    confirmButton = { TextButton(onClick = onYes, modifier = Modifier.testTag("listingDetail.haveIt.yes")) { Text(confirm.yes) } },
-    dismissButton = { TextButton(onClick = onNo) { Text(confirm.no.ifBlank { "Not yet" }) } },
-)
 
 /**
  * The dock's primary button: checkout once an offer is accepted, "Find similar" on a sold listing, the seller's

@@ -110,7 +110,7 @@ internal data class ItemTermsDraft(
         val at = until.zoned(choices.clock) ?: return null
         val last = longest(choices, mostHours, now)
         return when {
-            at > last -> "Not later than ${dayWords(last)} at ${hourWords(last)}."
+            at > last -> "Not later than ${nearDay(last)} at ${hourWords(last)}."
             at < now.plusMinutes(SOON) -> "Give them a little longer to answer."
             else -> null
         }
@@ -202,3 +202,14 @@ internal data class ItemTermsDraft(
 
 /** Any day and hour, on the clock where the item is. */
 internal val ItemChoices.anyWindow: TaskWindow get() = TaskWindow(null, null, clock)
+
+/** "Today", "Tomorrow", "Sun", or with its date when it is more than six days away. */
+internal fun nearDay(
+    at: ZonedDateTime,
+    now: ZonedDateTime = ZonedDateTime.now(at.zone),
+): String =
+    when (at.toLocalDate()) {
+        now.toLocalDate() -> "Today"
+        now.toLocalDate().plusDays(1) -> "Tomorrow"
+        else -> dayWords(at, now)
+    }

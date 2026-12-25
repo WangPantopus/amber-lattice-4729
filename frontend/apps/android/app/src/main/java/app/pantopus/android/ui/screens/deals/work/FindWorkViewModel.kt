@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.deals.DealPageResponse
+import app.pantopus.android.data.api.models.deals.DealPreviewResponse
 import app.pantopus.android.data.api.models.deals.DealTermsDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealRole
@@ -95,7 +96,9 @@ class FindWorkViewModel
         private var read: DealTermsDto? = null
         private val saver = DealSaver(deals)
         private val readBack =
-            ReadBack(viewModelScope) { deals.preview(DealRole.Helper, it, ruleId = dealId, revision = revision, asksAge = false) }
+            ReadBack<DealTermsDto, DealPreviewResponse>(viewModelScope) {
+                deals.preview(DealRole.Helper, it, ruleId = dealId, revision = revision, asksAge = false)
+            }
 
         val online: StateFlow<Boolean> = network.isOnline
         private val _ui = MutableStateFlow(FindWorkUi(dealId = dealId))
