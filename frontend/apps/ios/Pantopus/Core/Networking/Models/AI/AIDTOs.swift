@@ -324,6 +324,8 @@ public struct AIListingVisionResponse: Decodable, Sendable {
     public let draft: AIListingDraftDTO
     public let confidence: Double?
     public let priceSuggestion: AIPriceSuggestionDTO?
+    /// What the photos suggest about the item, for the seller to check; only while `deal_items` is on.
+    public var item: ItemFactList?
 }
 
 /// Body for `POST /api/ai/draft/post`. `text` is the free-text prompt

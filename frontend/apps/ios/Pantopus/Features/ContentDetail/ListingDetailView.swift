@@ -25,6 +25,8 @@ public struct ListingDetailView: View {
     /// The toast is "Saved.": it has the way to Saved.
     @State private var toastOpensSaved = false
     @State private var shareSheetVisible = false
+    /// The seller changes what they confirmed, or when it changes hands (`deal_items`).
+    @State private var changingItem: ListingItemEditing?
     @Environment(\.besideList) private var besideList
     private let onBack: @MainActor () -> Void
     private let onMessage: (@MainActor (ListingDTO) -> Void)?
@@ -64,7 +66,8 @@ public struct ListingDetailView: View {
             onPrimaryAction: { handlePrimaryAction() },
             onSecondaryAction: { handleMessage() },
             onRetry: { Task { await viewModel.load() } },
-            onMessageCounterparty: { handleMessage() }
+            onMessageCounterparty: { handleMessage() },
+            scrollFooter: { itemSections }
         )
         // From the photo's Share button: on an iPad the share list points at it.
         .buttonDialogs(glass: photoDialogs)
@@ -86,10 +89,32 @@ public struct ListingDetailView: View {
                 myOfferSheet(offer)
             }
         }
+        .sheet(item: $changingItem) { editing in
+            ListingItemSheet(editing: editing, onSaved: {
+                changingItem = nil
+                toast = ToastMessage(text: "Saved.", kind: .success)
+                Task { await viewModel.refresh() }
+            }, onClose: { changingItem = nil })
+        }
         .onChange(of: listedFacts) { old, new in
             if old != nil, new != nil { besideList?.itemChanged() }
         }
         .overlay(alignment: .bottom) { toastOverlay }
+    }
+
+    @ViewBuilder private var itemSections: some View {
+        if DealItemsFlags.shared.isOn, let listing = viewModel.rawListing, let block = listing.item {
+            ListingItemSections(block: block, isMine: viewModel.isOwnedByMe) { fact in
+                changingItem = ListingItemEditing(
+                    listingId: listing.id,
+                    category: listing.category ?? "",
+                    title: listing.title ?? "",
+                    isFree: listing.isFree == true,
+                    block: block,
+                    fact: fact
+                )
+            }
+        }
     }
 
     /// What My listings shows of this one: a change here (edited, an offer accepted) reads the rows beside it again.

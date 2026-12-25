@@ -40,7 +40,7 @@ final class ListingComposeWizardViewModel: WizardModel {
 
     /// User-facing error message attached to the active step. Cleared
     /// on any successful step transition.
-    private(set) var errorMessage: String?
+    var errorMessage: String?
 
     /// Set once the user reaches the success step, holds the new
     /// listing's id so the "View listing" CTA can route to its detail.
@@ -72,6 +72,12 @@ final class ListingComposeWizardViewModel: WizardModel {
 
     /// One-shot navigation events the host view consumes.
     var pendingEvent: ListingComposeOutboundEvent?
+
+    /// What the seller confirms about it, and when it changes hands (`deal_items`).
+    let item = ListingItemModel()
+
+    /// What the list of facts was last read for.
+    @ObservationIgnored var itemReadFor: ItemKey?
 
     // MARK: - Private dependencies
 
@@ -141,6 +147,7 @@ final class ListingComposeWizardViewModel: WizardModel {
             let response: ListingDetailResponse = try await api.request(
                 ListingsEndpoints.detail(id: listingId)
             )
+            if let block = response.listing.item { item.open(block, category: response.listing.category ?? "") }
             form = Self.project(from: response.listing, jumpToStep: jumpToStep)
         } catch {
             errorMessage = (error as? APIError)?.errorDescription
@@ -321,6 +328,7 @@ final class ListingComposeWizardViewModel: WizardModel {
         if let delivery = draft.deliveryAvailable {
             form.deliveryEnabled = delivery
         }
+        takeFacts(fromPhotos: response.item)
         aiDraftApplied = true
     }
 
@@ -451,6 +459,7 @@ final class ListingComposeWizardViewModel: WizardModel {
     // MARK: - State transitions
 
     private func advance() async {
+        guard itemIsRight() else { return }
         switch currentStep {
         case .photos:
             transition(to: .titleCategory)
@@ -522,7 +531,7 @@ final class ListingComposeWizardViewModel: WizardModel {
         let ingredients = needsFoodDetails && !ingredientList.isEmpty ? ingredientList : nil
         let bestByDate = needsFoodDetails ? form.bestByDay : nil
         let locationName: String? = form.locationLabel.isEmpty ? nil : form.locationLabel
-        let deliveryAvailable = form.deliveryEnabled || form.fulfillment == .delivery
+        let deliveryAvailable = asksItem ? item.draft.delivers : form.deliveryEnabled || form.fulfillment == .delivery
 
         switch mode {
         case .create:
@@ -544,7 +553,9 @@ final class ListingComposeWizardViewModel: WizardModel {
                 deliveryAvailable: deliveryAvailable,
                 isWanted: category.isWanted,
                 ingredients: ingredients,
-                bestByDate: bestByDate
+                bestByDate: bestByDate,
+                item: asksItem ? item.itemBody : nil,
+                handoff: asksItem ? item.handoff : nil
             )
             do {
                 let response: CreateListingResponse = try await api.request(
@@ -561,6 +572,7 @@ final class ListingComposeWizardViewModel: WizardModel {
                     ?? "Couldn't list your item. Please try again."
             }
         case let .edit(listingId, _):
+            guard await saveItem(listingId: listingId, category: backendCategory) else { return }
             let request = UpdateListingRequest(
                 title: trimmedTitle,
                 description: trimmedDescription,
@@ -576,7 +588,9 @@ final class ListingComposeWizardViewModel: WizardModel {
                 deliveryAvailable: deliveryAvailable,
                 isWanted: category.isWanted,
                 ingredients: ingredients,
-                bestByDate: bestByDate
+                bestByDate: bestByDate,
+                item: movesItem(to: backendCategory) ? item.itemBody : nil,
+                handoff: movesItem(to: backendCategory) ? item.handoff : nil
             )
             do {
                 let response: UpdateListingResponse = try await api.request(
