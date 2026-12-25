@@ -25,7 +25,12 @@ const RADII: mailCampaigns.CampaignRadiusMiles[] = [0.5, 1, 2, 3, 5];
 const RADIUS_WORDS: Record<number, string> = { 0.5: 'walkable', 1: 'around the corner', 2: 'the neighborhood', 3: 'this side of town', 5: 'town-wide' };
 /** What these take off depends on what is on the counter, so the server takes them in store only. */
 const IN_STORE_TYPES = new Set<Form['discountType']>(['free_item', 'bogo']);
+// What a server from before the area's own budgets offered (its estimate names no choices).
 const BUDGET_PRESETS = [5000, 10000, 20000];
+const BUDGET_MIN = 2500;
+const BUDGET_FLOOR = 500;
+const BUDGET_MAX = 500000;
+const wholeDollars = (cents: number) => formatCents(cents).replace(/\.00$/, '');
 const STEPS = ['Format', 'Offer', 'Audience', 'Budget & delivery'] as const;
 const NOTE_STEPS = ['Format', 'Your note', 'Who gets it', 'Delivery'] as const;
 
@@ -306,7 +311,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
         business_location_id: form.locationId,
         ...(form.audienceMode === 'radius' ? { radius_miles: form.radius } : { zipcodes: zips.slice(0, 5) }),
         audience_segment: form.segment,
-        ...(step >= 3 && form.budgetCents >= 2500 ? { budget_total_cents: form.budgetCents } : {}),
+        ...(step >= 3 && form.budgetCents >= BUDGET_FLOOR ? { budget_total_cents: form.budgetCents } : {}),
       })
         .then(({ estimate }) => { if (!cancelled) { setReach(estimate); setReachError(''); } })
         .catch((e) => { if (!cancelled) { setReach(null); setReachError(apiError(e).message); } });
@@ -314,6 +319,21 @@ export default function CampaignComposer({ businessId, business, verified, locat
     return () => { cancelled = true; clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [businessId, note, step, form.audienceMode, form.locationId, form.radius, zipKey, form.segment, form.budgetCents]);
+
+  // ---- the budgets this area can be sent for ----
+  // A small town is offered what its homes can cost, never a $25 it couldn't spend (the server's own numbers).
+  const neighborhood = reach && reach.audience_mode !== 'own_customers' ? reach : null;
+  const area = neighborhood && !neighborhood.below_floor ? neighborhood.pantopus : null;
+  const budgetChoices = area?.budget_choices_cents?.length ? area.budget_choices_cents : BUDGET_PRESETS;
+  const budgetMin = area?.min_budget_cents ?? BUDGET_MIN;
+  // Until they choose one, a small area starts at the budget that covers every home in it.
+  const budgetTouched = useRef(Boolean(draft?.budget_total_cents));
+  const coversArea = area?.budget_choices_cents?.length && area.max_budget_cents < BUDGET_PRESETS[0]
+    ? Math.max(area.max_budget_cents, budgetMin) : null;
+  useEffect(() => {
+    if (budgetTouched.current || locked || coversArea === null) return;
+    setForm((f) => (f.budgetCents === coversArea ? f : { ...f, budgetCents: coversArea, customBudget: '' }));
+  }, [coversArea, locked]);
 
   // ---- saving the draft ----
   const savedRef = useRef(saved);
@@ -430,7 +450,6 @@ export default function CampaignComposer({ businessId, business, verified, locat
   const terms = [minCents ? `${formatCents(minCents)} minimum` : 'No minimum', days ? `${days} days` : form.expiresOn ? `Through ${new Date(`${form.expiresOn}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : null, '1 per home'].filter(Boolean).join(' · ');
   const offWords = pill === 'BOGO' ? 'BOGO' : pill.toLowerCase();
   const arrives = morningText(saved?.deliver_at, form.deliverOn);
-  const neighborhood = reach && reach.audience_mode !== 'own_customers' ? reach : null;
   const own = reach && reach.audience_mode === 'own_customers' ? reach : null;
 
   if (done) {
@@ -750,18 +769,19 @@ export default function CampaignComposer({ businessId, business, verified, locat
                 <div>
                   <span className={label}>Budget cap · {formatCents(neighborhood && !neighborhood.below_floor ? neighborhood.pantopus.price_per_read_cents : 20)} for each verified read</span>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Budget">
-                    {BUDGET_PRESETS.map((cents) => (
+                    {budgetChoices.map((cents) => (
                       <button key={cents} type="button" role="radio" aria-checked={form.budgetCents === cents && !form.customBudget}
-                        onClick={() => { setForm((f) => ({ ...f, budgetCents: cents, customBudget: '' })); setError(''); }}
+                        onClick={() => { budgetTouched.current = true; setForm((f) => ({ ...f, budgetCents: cents, customBudget: '' })); setError(''); }}
                         className={`min-h-[48px] rounded-lg border px-2 text-sm font-bold tabular-nums ${form.budgetCents === cents && !form.customBudget ? 'border-violet-600 bg-violet-600 text-white' : 'border-app-border bg-app-surface text-app-text hover:bg-app-hover'}`}>
                         {formatCents(cents).replace(/\.00$/, '')}
                       </button>
                     ))}
-                    <input inputMode="decimal" value={form.customBudget} placeholder="Other ($25–$5,000)" aria-label="Another budget, $25 to $5,000"
+                    <input inputMode="decimal" value={form.customBudget} placeholder={`Other (${wholeDollars(budgetMin)}–$5,000)`} aria-label={`Another budget, ${wholeDollars(budgetMin)} to $5,000`}
                       onChange={(e) => {
                         const text = e.target.value;
                         const cents = parseDollars(text);
-                        setForm((f) => ({ ...f, customBudget: text, budgetCents: cents !== null && cents >= 2500 && cents <= 500000 ? cents : f.budgetCents }));
+                        budgetTouched.current = true;
+                        setForm((f) => ({ ...f, customBudget: text, budgetCents: cents !== null && cents >= budgetMin && cents <= BUDGET_MAX ? cents : f.budgetCents }));
                         setError('');
                       }}
                       className={`${field} min-h-[48px]`} />
@@ -838,7 +858,7 @@ export default function CampaignComposer({ businessId, business, verified, locat
               ) : note ? (
                 <button type="button" onClick={() => void sendNote()} disabled={saving || !canLaunch} className={primaryButton}>Send the free note</button>
               ) : (
-                <button type="button" onClick={() => void pay()} disabled={saving || !canLaunch || (Boolean(form.customBudget) && parseDollars(form.customBudget) !== form.budgetCents)} className={primaryButton}>
+                <button type="button" onClick={() => void pay()} disabled={saving || !canLaunch || form.budgetCents < budgetMin || (Boolean(form.customBudget) && parseDollars(form.customBudget) !== form.budgetCents)} className={primaryButton}>
                   Pay {formatCents(form.budgetCents)} and schedule
                 </button>
               )}

@@ -45,11 +45,14 @@ const BAR_TONES: Record<string, string> = {
   delivered: 'bg-violet-600', opened: 'bg-violet-500', verified_read: 'bg-violet-400', clipped: 'bg-amber-500', redeemed: 'bg-emerald-600',
 };
 
-/** A count the server withheld (fewer than `k` homes behind it): said calmly, never as a zero or an error. */
+/**
+ * A count the server withheld: it, or one you could work out from it, covers fewer than `k` homes. So it can be more than
+ * `k` itself. Said calmly, never as a zero or an error.
+ */
 function Withheld({ k }: { k: number }) {
   return (
-    <span className="inline-flex items-center gap-1 text-xs font-medium text-app-text-secondary" title={`Shown once at least ${k} homes are behind it, so no single household can be told apart.`}>
-      <EyeOff className="h-3 w-3" aria-hidden="true" /> Fewer than {k} · kept private
+    <span className="inline-flex items-center gap-1 text-xs font-medium text-app-text-secondary" title={`This number, or one you could work out from it, covers fewer than ${k} homes.`}>
+      <EyeOff className="h-3 w-3" aria-hidden="true" /> Kept private
     </span>
   );
 }
@@ -93,10 +96,12 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
   const act = async (what: 'pause' | 'resume' | 'end') => {
     if (what === 'end') {
       const refundable = metrics?.budget ? formatCents(metrics.budget.refundable_cents) : null;
+      // A free note has no budget: nothing goes back to a card.
+      const free = metrics?.campaign.format === 'customer_note';
       const yes = await confirmStore.open({
-        title: 'End this campaign now?',
-        description: `Residents who clipped the coupon keep it until its last day. ${refundable ? `About ${refundable} of unused budget goes back to your card 48 hours after it ends.` : 'Unused budget goes back to your card 48 hours after it ends.'} This can't be undone.`,
-        confirmLabel: 'End and refund unused', cancelLabel: 'Keep it running', variant: 'destructive',
+        title: free ? 'End this note now?' : 'End this campaign now?',
+        description: free ? "It leaves everyone's Mail now. This can't be undone." : `Residents who clipped the coupon keep it until its last day. ${refundable ? `About ${refundable} of unused budget goes back to your card 48 hours after it ends.` : 'Unused budget goes back to your card 48 hours after it ends.'} This can't be undone.`,
+        confirmLabel: free ? 'End note' : 'End and refund unused', cancelLabel: 'Keep it running', variant: 'destructive',
       });
       if (!yes) return;
     }
@@ -126,6 +131,8 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
 
   const { campaign, budget, funnel, k_anonymity_min: k } = metrics;
   const note = campaign.format === 'customer_note';
+  // Only a coupon brings recorded sales. A postcard still has its comparison with paper.
+  const coupon = !note && !metrics.sales.suppressed;
   const delivered = funnel.find((f) => f.key === 'delivered');
   const spentPct = budget && budget.funded_cents > 0 ? Math.min(100, Math.round((budget.spent_cents / budget.funded_cents) * 100)) : 0;
 
@@ -145,7 +152,7 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
               <button type="button" onClick={() => void act('resume')} disabled={busy !== null} className={control}><Play className="h-4 w-4" aria-hidden="true" /> {busy === 'resume' ? 'Resuming…' : 'Resume'}</button>
             ) : null}
             {campaign.can_end ? (
-              <button type="button" onClick={() => void act('end')} disabled={busy !== null} className={control}><Square className="h-4 w-4" aria-hidden="true" /> {busy === 'end' ? 'Ending…' : 'End & refund unused'}</button>
+              <button type="button" onClick={() => void act('end')} disabled={busy !== null} className={control}><Square className="h-4 w-4" aria-hidden="true" /> {busy === 'end' ? 'Ending…' : note ? 'End note' : 'End & refund unused'}</button>
             ) : null}
           </div>
         ) : null}
@@ -215,14 +222,16 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
 
       {/* What it brought */}
       {!note ? (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Kpi label="Attributed sales" value={metrics.sales.suppressed ? null : metrics.sales.attributed_text} k={k} sub="Orders and scans that used the coupon" />
-          <Kpi label="Return on ad spend" value={metrics.sales.suppressed || metrics.sales.roas == null ? (metrics.sales.suppressed ? null : '—') : `${metrics.sales.roas}x`} k={k} tone="good"
-            sub={metrics.sales.cost_per_customer_cents != null ? `${formatCents(metrics.sales.cost_per_customer_cents)} for each customer` : 'Sales for each dollar spent'} />
+        <div className={`grid grid-cols-1 gap-3 ${coupon ? 'sm:grid-cols-3' : ''}`}>
+          {coupon ? <Kpi label="Attributed sales" value={metrics.sales.attributed_text ?? '—'} k={k} sub="Orders and scans that used the coupon" /> : null}
+          {coupon ? <Kpi label="Return on ad spend" value={metrics.sales.roas == null ? '—' : `${metrics.sales.roas}x`} k={k} tone="good"
+            sub={metrics.sales.cost_per_customer_cents != null ? `${formatCents(metrics.sales.cost_per_customer_cents)} for each customer` : 'Sales for each dollar spent'} /> : null}
           <Kpi label="Saved vs. paper" value={metrics.paper_comparison.suppressed ? null : metrics.paper_comparison.saved_text} k={k} tone="accent"
             sub={metrics.paper_comparison.paper_cost_text ? `Paper would cost about ${metrics.paper_comparison.paper_cost_text}` : `${formatCents(metrics.paper_comparison.per_home_cents)} a home by post`} />
         </div>
       ) : null}
+
+      {coupon && metrics.sales.note ? <p className="text-sm text-app-text-secondary" data-testid="sales-note">{metrics.sales.note}</p> : null}
 
       {!note && !metrics.paper_comparison.suppressed && metrics.paper_comparison.paper_cost_text && delivered?.count ? (
         <p className="rounded-xl border border-app-border bg-app-surface-sunken p-4 text-sm leading-6 text-app-text" data-testid="paper-callout">
@@ -239,7 +248,7 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
 
       <p className="text-xs text-app-text-secondary">
         {metrics.updated_at ? `Counted ${new Date(metrics.updated_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}. ` : ''}
-        Counts under {k} are kept private so no household can be told apart.
+        {metrics.privacy_note ?? `Counts under ${k} are kept private so no household can be told apart.`}
       </p>
     </div>
   );

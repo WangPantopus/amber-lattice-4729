@@ -221,7 +221,8 @@ async function burnCouponOfBooking(booking) {
   if (!used) return true;
   const outcome = await coupons().burnCaptured({
     redemptionId: used.redemptionId, paymentId: used.paymentId, payerId: used.payerId,
-    // The sale is the whole service at its price less the coupon, whether or not a deposit was all that was taken now.
+    // What was booked: the whole service at its price less the coupon, whether or not a deposit was all that was taken
+    // now. What has come in is counted from the booking's payments (mail_campaign_counts).
     orderTotalCents: booking.policy_snapshot.total_cents ?? booking.policy_snapshot.price_cents ?? null, discountCents: used.discountCents,
   });
   return outcome !== 'retry';
