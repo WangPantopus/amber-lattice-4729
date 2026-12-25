@@ -238,8 +238,9 @@ struct TodayNowUpdates: ViewModifier {
                 if before == .week { model.homeChanged() }
                 Task { await model.load(.shown) }
             }
-            .task(id: opensWeek) { await openWeek() }
-            .task(id: opensAway) { await openAway() }
+            // Not `task(id:)`: covered by another page of its own, Today starts none.
+            .onChange(of: opensWeek, initial: true) { _, opens in if opens { Task { await openWeek() } } }
+            .onChange(of: opensAway, initial: true) { _, opens in if opens { Task { await openAway() } } }
             .onChange(of: tabs.selected) { _, tab in
                 if tab != .today { model.settle() }
             }
