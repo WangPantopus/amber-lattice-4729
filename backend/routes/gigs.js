@@ -1443,7 +1443,8 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
       browseCache.invalidateNear(location.latitude, location.longitude);
       // P6 — saved-search alerts. Fire-and-forget: a fan-out failure
       // must never fail the post.
-      alertMatchingSavedSearches(gig, location).catch(() => {});
+      const shownAs = { location_precision: gigData.location_precision, reveal_policy: gigData.reveal_policy };
+      alertMatchingSavedSearches({ ...gig, ...shownAs }, location).catch(() => {});
     }
 
     res.status(conversion?.replayed ? 200 : 201).json({
