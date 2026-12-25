@@ -15,10 +15,16 @@ const supply = (key, label, short, bring, owner, says) => ({ key, kind: 'supply'
 const work = (key, label, short, noun, says) => ({ key, kind: 'work', label, short, noun, says });
 const fee = (key, label, short, noun, says) => ({ key, kind: 'fee', label, short, noun, says });
 
+// "Take all the bags away", "take away the old faucet", "cart it to the dump". Only things that are carried off stand between the two words, so
+// "take care of the plants while I'm away" isn't one of them.
+const THING = String.raw`(?:it|them|this|that|those|these|the|all|any|every|of|my|our|your|full|filled|bagged|yard|garden|leaf|old [\w-]+|everything|stuff|rest|mess|bags?|leaves|branches|brush|clippings|trimmings|cuttings|debris|waste|trash|junk|rubble|piles?|packaging|boxes|dirt|sod|fixture|one|unit|parts)`;
+const CARRIED = String.raw`\b(?:take|taking|cart|carting|carry|carrying|haul|hauling)\b(?: ${THING}){1,7} (?:away|with you|to the (?:dump|landfill|transfer station))\b|\b(?:take|taking|cart|carting|carry|carrying) away\b|\bget rid of(?: ${THING}){0,4} (?:bags|debris|clippings|branches|packaging|old [\w-]+)\b`;
+const away = (more) => new RegExp(`\\bhaul|${CARRIED}|${more}`, 'i');
+
 const CLEANUP = work('cleanup', 'Clean up when the work is done', 'Cleanup', 'cleanup', /\bclean(?:ed|s|ing)?[ -]?up (?:after|afterwards)\b/i);
 const trade = (materials) => [
   fee('trade_materials', `Include ${materials}`, 'Materials', 'materials', /\b(?:materials|parts|supplies)\b/i),
-  work('trade_haul', 'Haul away what comes out', 'Haul-away', 'haul-away', /\bhaul|\bdebris\b|\bremove the old\b/i),
+  work('trade_haul', 'Haul away what comes out', 'Haul-away', 'haul-away', away(String.raw`\bdebris\b|\bremove the old\b`)),
   fee('trade_permit', 'Include the permit, if one is needed', 'Permit', 'the permit', /\bpermit/i),
   CLEANUP,
   work('trade_warranty', 'Give a written warranty', 'Warranty', 'a warranty', /\bwarranty|\bguarantee/i),
@@ -34,7 +40,7 @@ const REQUIREMENTS = {
   Gardening: [
     supply('yard_tools', 'Bring a rake and bags', 'Rake and bags', 'a rake and bags', 'I have a rake and bags', /\brake|\bbags?\b/i),
     { ...work('yard_collect', 'Collect and bag leaves', 'Bagging', 'bagging', /\b(?:leaf|leaves)\b/i), core: true },
-    work('yard_haul', 'Haul away all bags', 'Haul-away', 'haul-away', /\bhaul|\btake (?:it|them|the bags|everything) away\b|\bremoval\b/i),
+    work('yard_haul', 'Haul away all bags', 'Haul-away', 'haul-away', away(String.raw`\bremoval\b`)),
     { ...fee('yard_dump', 'Include disposal fees', 'Disposal', 'disposal', /\bdisposal|\bdump\b/i), with: 'yard_haul' },
     supply('yard_mower', 'Bring a mower', 'Mower', 'a mower', 'I have a mower', /\bmow/i),
     work('yard_trim', 'Trim bushes and low branches', 'Trimming', 'trimming', /\btrim|\bprun|\bhedge/i),
@@ -54,7 +60,7 @@ const REQUIREMENTS = {
     fee('fix_parts', 'Include screws, anchors and small parts', 'Small parts', 'small parts', /\bparts|\banchors?|\bscrews?/i),
     supply('fix_ladder', 'Bring a ladder', 'Ladder', 'a ladder', 'I have a ladder', /\bladder|\bceiling|\bgutter/i),
     work('fix_patch', 'Patch old holes', 'Patching', 'patching', /\bpatch|\bholes?\b/i),
-    work('fix_haul', 'Take away the old item or packaging', 'Haul-away', 'haul-away', /\bhaul|\bpackaging|\bold (?:one|item)\b/i),
+    work('fix_haul', 'Take away the old item or packaging', 'Haul-away', 'haul-away', away(String.raw`\bpackaging|\bold (?:one|item)\b`)),
     CLEANUP,
   ],
   Moving: [
@@ -129,7 +135,7 @@ const REQUIREMENTS = {
   ],
   'Landscaping Pro': [
     fee('land_plants', 'Include plants and materials', 'Plants and materials', 'plants and materials', /\bplants?|\bmaterials|\bmulch/i),
-    work('land_haul', 'Haul away debris', 'Haul-away', 'haul-away', /\bhaul|\bdebris/i),
+    work('land_haul', 'Haul away debris', 'Haul-away', 'haul-away', away(String.raw`\bdebris`)),
     { ...fee('land_dump', 'Include disposal fees', 'Disposal', 'disposal', /\bdisposal|\bdump/i), with: 'land_haul' },
     supply('land_machines', 'Bring machines', 'Machines', 'machines', 'I have the machines', /\bexcavator|\bmachin/i),
     CLEANUP,

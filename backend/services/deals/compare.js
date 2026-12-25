@@ -320,7 +320,7 @@ async function page(gig, { terms = null, deal = null, discussing = false, now: a
     deal,
     recommendation: found?.bid ? recommendationWords(gig, found, terms) : null,
     no_pick: found && !found.bid && count ? noPickWords(gig, bids, found, terms) : null,
-    review_line: due ? `Review by ${words.longWhen(words.at(due, zone), now)}.` : null,
+    review_line: due ? `Review by ${words.dueWhen(words.at(due, zone), now)}.` : null,
     review_by: due ? new Date(due).toISOString() : null,
     profiles_label: count === 1 ? 'See their profile' : count === 2 ? 'See both profiles' : count ? `See all ${count} profiles` : null,
     empty: count || gone.length ? null : { title: gigPriceRules.priceStyle(gig) === 'set_price' ? 'Nobody has said yes yet' : 'No bids yet', line: gigPriceRules.priceStyle(gig) === 'set_price' ? 'You’ll get a notification when someone says yes.' : 'You’ll get a notification when someone names a price.' },
@@ -346,6 +346,9 @@ async function typicalPrice(gig) {
   return { low_cents: low, high_cents: high, local, line: `${local ? 'Neighbors paid' : 'Typical:'} ${words.dollars(low)} to ${words.dollars(high)} for ${words.lengthText(typical.duration_hours)}. ${local ? 'For the work alone.' : 'Our estimate, for the work alone.'}` };
 }
 
+/** Whether a bid has more in it than the typical price is for, which is the work alone: something to bring, a cost, haul-away beside the bagging. */
+const coversMore = (gig, bid) => scope.asked(gig).some((item) => !item.core && scope.answerOf(bid, item.key) === 'included') || (bid.scope?.extras || []).length > 0;
+
 /** GET /api/gigs/:id/bids/:bidId/counter-draft. `terms` only says which rows are a must; its limit is not read. */
 async function counterDraft(gig, bidId, { must = null, now: at = new Date() } = {}) {
   if (gigPriceRules.priceStyle(gig) === 'set_price') throw new DealError(409, 'NO_COUNTER', 'On a set price you can accept their price or pass.');
@@ -365,7 +368,7 @@ async function counterDraft(gig, bidId, { must = null, now: at = new Date() } = 
   const whole = [...(complete || [])].sort((a, b) => totalOf(a) - totalOf(b))[0] || null;
   const capped = Boolean(whole) && totalOf(whole) < typical.high_cents;
   const top = typical ? (capped ? centsOf(whole) : typical.high_cents) : null;
-  const helps = top && (missing.length ? top > centsOf(bid) : top < centsOf(bid));
+  const helps = top && (missing.length ? top > centsOf(bid) : top < centsOf(bid) && !coversMore(gig, bid));
   const due = reviewBy(gig, [bid], { now: at.getTime() });
   const { from, to } = words.taskTimes(gig, zone);
   const when = !from ? '' : `, ${words.longDay(from, now)}${to ? ` between ${words.hour(from)} and ${words.hour(to)}` : ''}`;
@@ -377,8 +380,8 @@ async function counterDraft(gig, bidId, { must = null, now: at = new Date() } = 
     include: missing.map((item) => ({ key: item.key, label: item.label })),
     message: missing.length ? `Could you also include ${words.listed(missing.map((item) => (item.kind === 'supply' ? item.bring : item.noun)))}${when}?` : null,
     after: `${name} can say yes or no. You still pick and pay yourself.`,
-    expires_line: due ? `Their bid is open until ${words.shortWhen(words.at(due, zone), now)}.` : null,
+    expires_line: due ? `Their bid is open until ${words.at(due, zone).hasSame(now, 'day') ? words.dueWhen(words.at(due, zone), now) : words.shortWhen(words.at(due, zone), now)}.` : null,
   };
 }
 
-module.exports = { reviewBy, taskKey, changedSince, typicalPrice, GIG_FIELDS, PRIORITIES, POSTER_FEE_CENTS, ORDERS, readGig, page, pick, counterDraft, firstName, whyNot, totalOf, shown, countWords, scopeWords, mustKeys, person, hiredBefore, unavailable };
+module.exports = { coversMore, reviewBy, taskKey, changedSince, typicalPrice, GIG_FIELDS, PRIORITIES, POSTER_FEE_CENTS, ORDERS, readGig, page, pick, counterDraft, firstName, whyNot, totalOf, shown, countWords, scopeWords, mustKeys, person, hiredBefore, unavailable };
