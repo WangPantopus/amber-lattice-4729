@@ -256,7 +256,9 @@ async function notice({ homeId, claimId, userId }) {
   // A claim that was withdrawn or decided keeps no wait to answer.
   if (!claim || claim.home_id !== homeId || !claim.owner_check_state || !others.includes(userId)) throw failure('OWNER_NOTICE_NOT_FOUND');
   const open = require('../homeClaimRoutingService').isOpenForReview(claim);
-  const state = !open ? 'closed' : claim.owner_check_state === 'waiting' ? 'waiting' : claim.owner_check_objected_at ? 'objected' : 'closed';
+  // 'objected' is the contract's name for "a person has it now", for whatever reason: it must not tell someone else at the home that
+  // there was an objection, or they would know whose.
+  const state = !open ? 'closed' : claim.owner_check_state === 'waiting' ? 'waiting' : 'objected';
   return { state, opens_at: state === 'waiting' ? claim.owner_check_opens_at : null };
 }
 

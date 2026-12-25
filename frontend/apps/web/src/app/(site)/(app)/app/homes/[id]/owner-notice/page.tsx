@@ -78,7 +78,7 @@ export default function OwnerNoticePage() {
       <>
         <div role="status" className="flex items-start gap-3 rounded-2xl border border-app-border bg-app-surface p-5">
           <CheckCircle2 size={22} strokeWidth={2.25} aria-hidden className="mt-0.5 shrink-0 text-app-home" />
-          <p className="text-[16px] leading-[23px]">{sent ? NOTICE_WORDS.after : NOTICE_WORDS.stopped}</p>
+          <p className="text-[16px] leading-[23px]">{sent ? NOTICE_WORDS.after : NOTICE_WORDS.withPerson}</p>
         </div>
         <Link href={place} className={`${primaryButton} flex items-center justify-center`}>Go to your Place</Link>
       </>,
