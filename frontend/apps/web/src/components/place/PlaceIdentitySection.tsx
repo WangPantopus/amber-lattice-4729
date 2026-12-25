@@ -25,6 +25,8 @@ import { Group, HIT_AREA, SectionCard, placeHomeQuery } from '@/components/arche
 import Chip from '@/components/archetypes/primitives/Chip';
 import { launchFeatures } from '@/lib/featureFlags';
 import { FAST_VERIFY_WORDS, verifiedByFromOptions } from './fastVerify/fastVerifyWords';
+import { isVersion2 } from './fastVerify/version2';
+import OwnerRow from './fastVerify/OwnerRow';
 
 export function IdentityGroup({ homeId, linkHomeId = null, verifyOptions = null, offersLetter = true }: {
   homeId?: string;
@@ -41,7 +43,7 @@ export function IdentityGroup({ homeId, linkHomeId = null, verifyOptions = null,
   // Letters are made on Place's own Identity page, whatever the Identity Center shows.
   const goLetter = () => router.push(placeIdentity);
   const byLine = verifiedByFromOptions(verifyOptions);
-  if (verifyOptions?.level === 'fast' && homeId) return <FastIdentityGroup homeId={homeId} linkHomeId={linkHomeId} byLine={byLine} />;
+  if (verifyOptions?.level === 'fast' && homeId) return <FastIdentityGroup homeId={homeId} linkHomeId={linkHomeId} byLine={byLine} verifyOptions={verifyOptions} />;
   return (
     <Group label="Identity">
       {verifyOptions?.level === 'proven' && byLine ? (
@@ -77,8 +79,10 @@ export function IdentityGroup({ homeId, linkHomeId = null, verifyOptions = null,
   );
 }
 
-function FastIdentityGroup({ homeId, linkHomeId, byLine }: { homeId: string; linkHomeId: string | null; byLine: string | null }) {
+function FastIdentityGroup({ homeId, linkHomeId, byLine, verifyOptions }: { homeId: string; linkHomeId: string | null; byLine: string | null; verifyOptions: VerifyOptions }) {
   const router = useRouter();
+  // VERIFY2: someone who owns the home can go on to the owner's own check.
+  const owner = isVersion2(verifyOptions) && verifyOptions.owner?.state !== 'confirmed' ? verifyOptions.owner : null;
   return (
     <Group label="Identity">
       <div className="bg-app-surface border border-app-border rounded-2xl shadow-sm p-4" data-testid="place.fastVerified">
@@ -108,6 +112,11 @@ function FastIdentityGroup({ homeId, linkHomeId, byLine }: { homeId: string; lin
           </p>
         </div>
       </div>
+      {owner ? (
+        <div className="bg-app-surface border border-app-border rounded-2xl shadow-sm overflow-hidden">
+          <OwnerRow homeId={homeId} owner={owner} onOpen={(href) => router.push(href)} />
+        </div>
+      ) : null}
     </Group>
   );
 }
