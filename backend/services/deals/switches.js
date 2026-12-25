@@ -18,6 +18,8 @@ const DEAL_ITEMS = 'deal_items';
 // own gates decide what they may see and do there. It never changes who can see anything.
 const DEAL_PRIVATE = 'deal_private';
 const DISPATCH = 'real_world_dispatch';
+// What a person let Pantopus remember from their own choices, repeating, and the weekend plan (10-learning-contract.md). Never without the instructions it is for.
+const DEAL_LEARNING = 'deal_learning';
 
 const scopeOn = (user) => isFeatureEnabled(GIG_SCOPE, user);
 const dealsOn = async (user) => (await Promise.all([GIG_SCOPE, TAKEN_CARE_OF, DEAL_AGENT].map((name) => isFeatureEnabled(name, user)))).every(Boolean);
@@ -32,6 +34,8 @@ const itemDealsOnOrThrow = async (user) => isLaunchFeatureEnabled('marketplace')
 const privateOn = async (user) => await itemsOn(user) && (await Promise.all([DEAL_PRIVATE, DISPATCH].map((name) => isFeatureEnabled(name, user)))).every(Boolean);
 /** For a job: unread is not "off", or a goal would go on looking beside a private agreement it can't see. */
 const privateOnOrThrow = async (user) => await itemsOn(user) && (await Promise.all([DEAL_PRIVATE, DISPATCH].map((name) => isFeatureEnabledOrThrow(name, user)))).every(Boolean);
+const learningOn = async (user) => await isFeatureEnabled(DEAL_LEARNING, user) && (await dealsOn(user) || itemDealsOn(user));
+const learningOnOrThrow = async (user) => await isFeatureEnabledOrThrow(DEAL_LEARNING, user) && (await dealsOnOrThrow(user) || itemDealsOnOrThrow(user));
 
 class DealError extends Error {
   constructor(status, code, message, more = {}) {
@@ -47,6 +51,7 @@ const OFF = {
   deals: () => new DealError(404, 'DEALS_OFF', 'Not found'),
   items: () => new DealError(404, 'ITEMS_OFF', 'Not found'),
   private: () => new DealError(404, 'PRIVATE_OFF', 'Not found'),
+  learning: () => new DealError(404, 'LEARNING_OFF', 'Not found'),
 };
 
 /** Wraps a route: only for people with the switch, never cached, and a DealError answered as it says. */
@@ -67,4 +72,4 @@ const scopeRoute = (handler) => dealRoute(scopeOn, OFF.scope, handler);
 const itemsRoute = (handler) => dealRoute(itemsOn, OFF.items, handler);
 const privateRoute = (handler) => dealRoute(privateOn, OFF.private, handler);
 
-module.exports = { GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, DEAL_PRIVATE, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, privateOn, privateOnOrThrow, DealError, OFF, dealRoute, scopeRoute, itemsRoute, privateRoute };
+module.exports = { GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, DEAL_PRIVATE, DEAL_LEARNING, learningOn, learningOnOrThrow, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, privateOn, privateOnOrThrow, DealError, OFF, dealRoute, scopeRoute, itemsRoute, privateRoute };
