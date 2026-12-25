@@ -1,6 +1,6 @@
-# The checklist on the web: phases 1 and 2
+# The checklist on the web: phases 1 to 3
 
-Every line of [the checklist](./01-checklist.md) that the website builds in phases 1 and 2, ticked after it was seen in a real browser
+Phase 3 is the last part of this page. First, every line of [the checklist](./01-checklist.md) that the website builds in phases 1 and 2, ticked after it was seen in a real browser
 against a local backend and database (December 25, 2026), at 1280 and 390 wide, with two people. Two fresh critics then compared the
 running pages with the design; what they found is repaired. It is a file of its own so that the
 sessions for the web, iPhone and Android don't edit the same rows. Everything is behind `gig_scope` and `deal_agent`, both off.
@@ -36,7 +36,6 @@ sessions for the web, iPhone and Android don't edit the same rows. Everything is
 | "What must the job include?" is a part of each composer's one page, with "Skip this", instead of a step with "Next" | Both composers are one page already |
 | The list under Compare bids on a task's page stays, with its Reject and Counter. Its Accept opens the bid on Compare bids, and it calls none "Best Match" | Nothing existing is removed, Compare bids has no "Pass", and there is one recommendation, not two |
 | The payment step that Compare bids opens says whose bid it is, when, and what it includes, and comes into sight | On a phone it was two screens down and named nobody |
-| While one bid is being paid for, the others are gray and say so | Taking another ends in a refusal |
 | The + button isn't on these pages while the switch is on | It covered the words and the ticks |
 | "Hire help" in the + button opens the quick composer's page while `gig_scope` is on | Its small window has no room for the list, the sheet and the review |
 | "Use my estimates" can be turned off: then travel isn't counted | The design draws it as a choice |
@@ -54,3 +53,37 @@ sessions for the web, iPhone and Android don't edit the same rows. Everything is
 - A poster whose device is in another time zone than the task types times on their own clock. A helper's times are on the task's.
 - A bid being typed is lost when the switch goes off while the form is open.
 - At the largest text on a phone (195 px) the older parts of a task's page still scroll sideways.
+
+# Phase 3: offers for discussion and "Negotiate for me"
+
+Seen on December 25, 2026 at 1280 and 390 wide with two people, on a local backend with the job that answers for Pantopus run by hand.
+Built from [the contract](./05-negotiation-contract.md) and [the drawings](./06-six-screens.html). Behind `deal_negotiation`, off.
+
+| Line | Where on the web | Seen |
+|---|---|---|
+| 02.3, 03.4 | "Negotiate for me" beside "Assist me" on the one sheet, from both composers, a task's page, Compare bids and a deal; never chosen at first; what it may do and never does stand above the button | ✓ |
+| 02.13 | "I'll do this one by hand" on a discussion: Pantopus sends nothing more there | ✓ |
+| 10.5 | An offer's time is on the clock at the task, inside its window | ✓ |
+| 12.4 | A discussion that ended elsewhere says so in the server's words, and offers nothing | ✓ (reading "Already taken" itself: only on the server) |
+| 15.7 | The privacy page and Settings say that Pantopus can send offers and questions for someone who turned this on, what the other person sees, and what they never see | ✓ |
+| 19.1 | "For discussion" on every page, row and preview; both people can do all of it by hand | ✓ |
+| 19.5 | Every offer says who made it, with a mark when Pantopus wrote it, when it runs out and what changed; the yes stands under the whole offer | ✓ |
+| 19.6 | A yes to an older offer, a second device, a lost answer, a pass, a block, taking over, a stranger: one step each, and nothing of the other person's instruction in what the browser got | ✓ |
+| 23.2 to 23.4 | Reload, keyboard alone, dark mode, the largest text, offline; with the switch off no new request, no new button, and a link to a discussion under way still opens, can be read and passed | ✓ |
+| 30.1 | A poster's discussion beside the bids from 1,024 px; arrow keys through both lists; Back returns to the row | ✓ |
+
+## Decided on the web
+
+| Decision | Why |
+|---|---|
+| While a discussion is open and there is no bid yet, the bid form stands behind "Send a bid without it", which says that it ends the discussion | Two forms for one price side by side, and one quietly ends the other |
+| The terms are read back 0.7 seconds after the last change, and only the reading on the screen can be turned on | The permission has to be the one that was read, and the route has a limit |
+| A sheet that is open while the other person answers closes, and the page says so | What was being written was about an older offer |
+| When a step's answer got lost, the page is read before anything is said: it is there, or "We couldn't send this. Try again.", or nobody knows yet | An offer uses a turn. A second try carries the same number, so it can't count twice |
+| Deals, discussions and take-home pay are left whole out of the development log | A list of private fields is out of date with the next field |
+
+## Not checked, and still weak
+
+- Not checked: the payment behind "Review $85 booking" (no Stripe keys locally), a real screen reader, browsers other than Chrome, and a business's managers.
+- An offer that is being written is lost when the sheet closes. It is never kept, so that it can't be sent late.
+- Pantopus answers after about five minutes. The page doesn't say so while it waits.

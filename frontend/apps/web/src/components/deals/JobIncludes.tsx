@@ -20,7 +20,7 @@ export const tapsOf = (rows: deals.RequirementRow[]): JobTaps => ({
 });
 
 /** One row the helper is asked for. */
-export interface Asked { key: string; label: string; short?: string; core?: boolean }
+export interface Asked { key: string; label: string; short?: string; core?: boolean; /** "supply", "work" or "fee". */ kind?: string; /** Inside a sentence: "haul-away". */ noun?: string }
 
 export interface JobIncludesState {
   /** There is a list for this kind of job. */
@@ -79,7 +79,7 @@ export function useJobIncludes({ on, category, text, taps, onTaps, own = false }
   const isMine = useCallback((item: deals.JobItem) => item.kind === 'supply' && !!taps.mine[item.key], [taps]);
   const chosen = useMemo(() => (mine && !taps.skipped ? mine.items.filter(isOn) : []), [mine, taps.skipped, isOn]);
   const requirements = useMemo(() => (mine?.items.length ? chosen.map((item): deals.Requirement => ({ key: item.key, by: isMine(item) ? 'poster' : 'helper' })) : undefined), [mine, chosen, isMine]);
-  const asked = useMemo(() => chosen.filter((item) => !isMine(item)).map(({ key, label, short, core }): Asked => ({ key, label, short, core })), [chosen, isMine]);
+  const asked = useMemo(() => chosen.filter((item) => !isMine(item)).map(({ key, label, short, core, kind, noun }): Asked => ({ key, label, short, core, kind, noun })), [chosen, isMine]);
   const rows = useMemo(() => chosen.map((item) => (isMine(item) ? `The poster has: ${(item.short ?? item.label).toLowerCase()}` : item.label)), [chosen, isMine]);
   return {
     shown: !!wanted && (mine ? mine.items.length > 0 : failed),

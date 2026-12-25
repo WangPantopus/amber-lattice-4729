@@ -22,6 +22,8 @@ const places = require('./places');
 const compare = require('./compare');
 const work = require('./work');
 const gigEligibility = require('../gigEligibility');
+const scope = require('./scope');
+const { canonicalGigCategory } = require('../magicTaskService');
 const talks = () => require('./talk/talks');
 // Buying and selling items (docs/product/deal-agent/07-items-contract.md): the same preview, confirmation and stop, with terms of their own.
 const goals = require('./items/goals');
@@ -52,9 +54,10 @@ async function gigFor(userId, gigId) {
 }
 
 /** Terms read again for the person: what the sheet shows, with every default filled in. */
-async function understood(user, { role, subject, given }, now) {
+async function understood(user, { role, subject, given, draft = null }, now) {
   if (isItem(role)) return goals.understood(user, { role, subject, given }, now, { negotiation: await require('./items/talk/talks').talkOn(user) });
   const negotiation = await talks().talkOn(user);
+  if (draft) return { ...terms.forPoster(draft, given, now, { negotiation }), gig: draft };
   if (role === 'poster') {
     const gig = await gigFor(user.id, subject?.id);
     return { ...terms.forPoster(gig, given, now, { negotiation }), gig };
@@ -85,8 +88,38 @@ async function oneVoice(userId, wanted) {
 }
 
 /** POST /api/ai/deals/preview */
-async function preview(user, { role, subject = null, terms: raw = {}, rule_id: ruleId = null, revision = null }, now = new Date()) {
+/**
+ * A task as the composer has it, before it is posted: enough to say what an instruction would mean, never stored. Its place only picks the
+ * clock and the typical price.
+ */
+function draftGig(user, { title, category, requirements, location, device_zone: deviceZone, ...rest }) {
+  const name = canonicalGigCategory(category) || category;
+  return {
+    ...rest, id: null, user_id: user.id, status: 'open', title: clip(title, 80) || 'Your task', category: name, scope_version: 1,
+    requirements: scope.cleanRequirements(requirements ?? [], name), engagement_mode: rest.engagement_mode || 'quotes', pay_type: rest.pay_type || 'offers',
+    ...(location ? { exact_location: `POINT(${location.longitude} ${location.latitude})` } : {}), draft_zone: deviceZone,
+  };
+}
+
+/** The same preview for a draft. It never has a card, so it can't be turned on: that takes a task that is there. */
+async function previewDraft(user, { subject, terms: raw = {}, device_time_zone: deviceZone = null }, now = new Date()) {
+  const { value: given, error } = terms.posterSchema.validate(raw || {}, { abortEarly: true, stripUnknown: true });
+  if (error) throw new DealError(400, 'TERMS_INVALID', 'Something in these instructions isn’t right. Check them again.', { field: error.details[0]?.path?.[0] ?? null });
+  const { type: _type, ...task } = subject;
+  const gig = draftGig(user, { ...task, device_zone: deviceZone });
+  const read = await understood(user, { role: 'poster', given, draft: gig }, now);
+  await roomFor(user.id, read.terms);
+  // What only a posted task has.
+  const { gig_id: _id, scope_version: _version, task_key: _key, ...shown } = read.terms;
+  return {
+    card_id: null, expires_at: null, rule_id: null, revision: null, draft: true, title: read.title, terms: shown, summary: read.summary, allowed: read.allowed, never: read.never,
+    others_see: read.others_see, ends_line: read.ends_line, problems: read.problems, levels: read.levels, typical: await typicalFor(gig),
+  };
+}
+
+async function preview(user, { role, subject = null, terms: raw = {}, rule_id: ruleId = null, revision = null, device_time_zone: deviceZone = null }, now = new Date()) {
   if (!(await roleOn(user, role))) throw OFF.deals();
+  if (subject?.type === 'draft') return previewDraft(user, { subject, terms: raw, device_time_zone: deviceZone }, now);
   const { value: given, error } = SCHEMAS[role].validate(raw || {}, { abortEarly: true, stripUnknown: true });
   if (error) throw new DealError(400, 'TERMS_INVALID', 'Something in these instructions isn’t right. Check them again.', { field: error.details[0]?.path?.[0] ?? null });
   let row = null;
