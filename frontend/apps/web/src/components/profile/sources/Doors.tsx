@@ -13,6 +13,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import Screen from './Screen';
 import { CircleFace } from './CircleView';
 import { card, overline } from './blocks';
+import { askFirst } from '@/components/takenCareOf/useSettling';
 
 /** "November 24" (or "November 24, 2025" another year) from a YYYY-MM-DD day. */
 export function dayText(value: string | null | undefined): string {
@@ -383,9 +384,9 @@ export function DoorsEditor({ firstName, onClose, onSaved }: { firstName: string
     return () => { live = false; };
   }, [round]);
   const changed = JSON.stringify(rows) !== initial.current;
-  const close = () => {
+  const close = async () => {
     if (saving) return;
-    if (changed && !window.confirm('Leave without saving your doors?')) return;
+    if (changed && !(await askFirst({ title: 'Leave without saving your doors?', confirmLabel: 'Leave without saving', cancelLabel: 'Keep changing', variant: 'destructive' }))) return;
     onClose();
   };
   const toggle = (key: string, on: boolean) => {
@@ -429,7 +430,7 @@ export function DoorsEditor({ firstName, onClose, onSaved }: { firstName: string
   return (
     <Screen
       open
-      onClose={close}
+      onClose={() => { void close(); }}
       close="close"
       z="z-[60]"
       title="Your doors"

@@ -6,6 +6,7 @@ import { useDebouncedText } from '@/hooks/useDebouncedText';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
 import { searchFailedText } from '@/lib/searchText';
 import { buttonClass, fieldClass, secondaryClass } from './PlansWorkspace';
+import { askFirst } from '@/components/takenCareOf/useSettling';
 
 const stateName: Record<string, string> = {
   invited: 'Invited',
@@ -352,8 +353,16 @@ function Invitations({ plan, previousId }: { plan: plans.Detail; previousId?: st
                       type="button"
                       className={secondaryClass}
                       disabled={busy}
-                      onClick={() => {
-                        if (window.confirm('Replace the shared link? The previous link will stop working.'))
+                      onClick={async () => {
+                        if (
+                          await askFirst({
+                            title: 'Replace the shared link?',
+                            description: 'The previous link will stop working.',
+                            confirmLabel: 'Replace link',
+                            cancelLabel: 'Not now',
+                            givesUp: true,
+                          })
+                        )
                           send((home) => plans.openLink(id, openLink.host_says_yes_first, home, true));
                       }}
                     >
@@ -363,8 +372,15 @@ function Invitations({ plan, previousId }: { plan: plans.Detail; previousId?: st
                       type="button"
                       className={secondaryClass}
                       disabled={busy}
-                      onClick={() => {
-                        if (window.confirm('Turn off this shared link?'))
+                      onClick={async () => {
+                        if (
+                          await askFirst({
+                            title: 'Turn off this shared link?',
+                            confirmLabel: 'Turn off link',
+                            cancelLabel: 'Not now',
+                            variant: 'destructive',
+                          })
+                        )
                           action.mutate(() => plans.closeLink(id));
                       }}
                     >
@@ -418,13 +434,16 @@ function Invitations({ plan, previousId }: { plan: plans.Detail; previousId?: st
                 <button
                   className={secondaryClass}
                   disabled={busy}
-                  onClick={() => {
+                  onClick={async () => {
                     if (
-                      window.confirm(
-                        removeGuest
+                      await askFirst({
+                        title: removeGuest
                           ? 'Remove this guest from the plan and revoke their meeting details?'
                           : 'Take back this invitation?',
-                      )
+                        confirmLabel: removeGuest ? 'Remove guest' : 'Take back invitation',
+                        cancelLabel: 'Not now',
+                        variant: 'destructive',
+                      })
                     )
                       action.mutate(() => plans.revokeInvite(id, row.id));
                   }}

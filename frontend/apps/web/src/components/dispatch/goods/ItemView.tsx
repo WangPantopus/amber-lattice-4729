@@ -13,6 +13,7 @@ import { toast } from '@/components/ui/toast-store';
 import { apiError, formatCents, parseDollars, requestId } from '@/components/money/money';
 import { CLOSED_STATUSES, dispatchKeys, dispatchPath, putRefusalDispatch, windowText } from '@/lib/dispatch';
 import { CARD, FIELD, ItemSummary, PRIMARY, QUIET, usePhotoPicker } from './itemParts';
+import { askFirst } from '@/components/takenCareOf/useSettling';
 
 const PayWithStripe = dynamic(() => import('@/components/money/PayWithStripe'), { ssr: false });
 
@@ -263,7 +264,7 @@ function OwnerPart({ value }: { value: Item }) {
         {actions.refund ? (
           <button type="button" data-testid="item.refund" disabled={!!busy}
             onClick={async () => {
-              if (!(await confirmStore.open({ title: 'Refund in full?', description: 'They get all of it back.', confirmLabel: 'Refund', cancelLabel: 'Back' }))) return;
+              if (!(await confirmStore.open({ title: 'Refund in full?', description: 'They get all of it back.', confirmLabel: 'Refund', cancelLabel: 'Back', givesUp: true }))) return;
               await run('refund', () => api.dispatchGoods.refund(value.id, requestId()), 'Refunded.');
             }}
             className={`${QUIET} w-full`}>Refund</button>
@@ -380,10 +381,9 @@ function CloseButtons({ value, busy, run, owner = false }: { value: Item; busy: 
       {actions.cancel ? (
         <button type="button" data-testid="item.cancel" disabled={!!busy}
           onClick={async () => {
-            const relist = owner && scheduled ? await confirmStore.open({ title: 'Call it off?', description: 'Any hold on their card is released in full. List it again for others?', confirmLabel: 'Call off and relist', cancelLabel: 'Just call it off' }) : false;
-            if (!owner || !scheduled) {
-              if (!(await confirmStore.open({ title: 'Call it off?', description: 'Any hold on a card is released in full.', confirmLabel: 'Call it off', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
-            }
+            const theirs = owner && scheduled;
+            if (!(await askFirst({ title: 'Call it off?', description: `Any hold on ${theirs ? 'their' : 'a'} card is released in full.`, confirmLabel: 'Call it off', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
+            const relist = theirs ? await askFirst({ title: 'List it again for others?', confirmLabel: 'List it again', cancelLabel: 'Don’t list it' }) : false;
             await run('cancel', () => api.dispatchGoods.cancel(value.id, { ...(owner ? { relist } : {}), client_request_id: requestId() }), 'Called off.');
           }}
           className="min-h-[44px] flex-1 rounded-xl px-4 text-[15px] font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60 dark:hover:bg-red-950/30">Call it off</button>
