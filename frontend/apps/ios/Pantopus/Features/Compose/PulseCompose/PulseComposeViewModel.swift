@@ -484,11 +484,32 @@ public final class PulseComposeViewModel {
     /// GPS-freshness gate passes even when drafting takes a while.
     private var freshGPSFix: UserCoordinate?
 
-    /// Step 1 target — set when entering via the three-step flow.
-    public let postingTarget: PulsePostingTarget?
+    /// Step 1 target — set when entering via the three-step flow. The short Post opens without one and gets it as the
+    /// place is found or picked (`retarget`).
+    public private(set) var postingTarget: PulsePostingTarget?
 
     /// Step 2 purpose — nil for connections-only posts.
     public private(set) var composePurpose: PulseComposePurpose?
+
+    /// "Pulse, made simple", step 2 (`PulseComposeViewModel+Short`): the new Pulse's + opened the composer on the words.
+    /// True for the draft's life, the whole form included.
+    let opensOnWords: Bool
+    /// The words, a photo, who sees it, its kind and the place; "More options" ends it for good.
+    var isShort: Bool
+    /// The kind picked for people nearby, kept while the post goes to connections, which has none.
+    var nearbyPurpose: PulseComposePurpose = .localUpdate
+    /// A kind with fields of its own opened the whole form, not "More options": another kind puts it away again.
+    @ObservationIgnored var openedByKind = false
+    /// Post was pressed with no place yet: "Where is this?" stands over the words.
+    var asksWhere = false
+    /// How often it was asked: each time the form shows its top, and VoiceOver says the question.
+    private(set) var timesAskedWhere = 0
+    /// Why the device's place couldn't be used, under "Where is this?".
+    var placeError: String?
+    /// The device's place and the person's homes, for who sees a short Post.
+    let places: PulsePostTargetPickerViewModel
+    /// The place was looked for as the composer opened: a screen rebuilt by a fold or a turn doesn't look again.
+    @ObservationIgnored var lookedForPlace = false
 
     /// C2 — when non-nil the create submit goes to
     /// `POST /api/businesses/:businessId/posts` instead of `POST /api/posts`,
@@ -518,6 +539,7 @@ public final class PulseComposeViewModel {
         prefillBody: String? = nil,
         prefillDraft: PulseComposeDraft? = nil,
         quote: PulseComposeQuote? = nil,
+        opensOnWords: Bool = false,
         api: APIClient = .shared,
         multipartUploader: MultipartUploader = .shared,
         locationProvider: any LocationProviding = DeviceLocationProvider.shared
@@ -525,7 +547,10 @@ public final class PulseComposeViewModel {
         self.taskShare = taskShare
         self.quote = postId == nil ? quote : nil
         // "Repost with your words" opens with the keyboard in the text box, ready for the words.
-        if postId == nil, quote != nil { keyboardField = .body }
+        if postId == nil, quote != nil || opensOnWords { keyboardField = .body }
+        self.opensOnWords = opensOnWords
+        isShort = opensOnWords
+        places = PulsePostTargetPickerViewModel(api: api, locationProvider: locationProvider)
         self.businessAuthorId = businessAuthorId
         self.locationProvider = locationProvider
         // A Connections post is stored as "general" (effectivePostType), so a new one starts on the
@@ -579,6 +604,11 @@ public final class PulseComposeViewModel {
         baselineVisibility = visibility
         baselineDealExpiresAt = dealExpiresAt
         baselineSafetyAlertKind = safetyAlertKind
+        // The short Post never showed a question's category: none goes with it unless it is picked in the whole form.
+        if opensOnWords {
+            askCategory = nil
+            baselineAskCategory = nil
+        }
     }
 
     /// A Pantopus AI post card's other fields, as current values like its
@@ -610,7 +640,24 @@ public final class PulseComposeViewModel {
 
     /// True when the draft screen was reached via target/purpose pickers.
     public var isFlowMode: Bool {
-        postingTarget != nil
+        postingTarget != nil || opensOnWords
+    }
+
+    /// Where a post that opened on its words goes, and its kind. What is written, picked and attached stays.
+    func retarget(_ target: PulsePostingTarget?, purpose: PulseComposePurpose?) {
+        if target != postingTarget {
+            identity = target.flatMap { PulseComposeIdentity(rawValue: $0.postAs) } ?? .personal
+            visibility = target?.isNetworkTarget == true ? .connections : .neighbors
+            baselineIdentity = identity
+            baselineVisibility = visibility
+            // What was said about the last place ("You're posting as a visitor") isn't about this one.
+            precheckDone = false
+            isVisitorPost = false
+        }
+        postingTarget = target
+        composePurpose = purpose
+        activeIntent = purpose?.legacyIntent ?? .announce
+        scheduleEarlierAnswers()
     }
 
     /// True iff this view-model is wired to edit an existing post.
@@ -776,6 +823,8 @@ public final class PulseComposeViewModel {
 
     public func selectPlaceTag(_ tag: PostPlaceTag) {
         selectedPlaceTag = tag
+        // A place answers "Where is this?" as well; Post asks again only if this person may not post there.
+        asksWhere = false
     }
 
     public func clearPlaceTag() {
@@ -850,7 +899,8 @@ public final class PulseComposeViewModel {
     private func requiredFieldValidator(for field: PulseComposeField) -> FormValidator {
         switch field {
         case .title:
-            if titleOptional {
+            // A post that opened on its words needs no headline, in the whole form too.
+            if titleOptional || (opensOnWords && composePurpose?.hasOwnFields != true) {
                 .maxLength(FieldLimits.title)
             } else {
                 .all([.required("Title"), .maxLength(FieldLimits.title)])
@@ -1045,6 +1095,13 @@ public final class PulseComposeViewModel {
                 intent: activeIntent.rawValue,
                 field: invalidField.rawValue
             ))
+            return false
+        }
+        if needsPlace {
+            refusal = .place
+            placeError = nil
+            asksWhere = true
+            timesAskedWhere += 1
             return false
         }
         if !NetworkMonitor.shared.isOnline {

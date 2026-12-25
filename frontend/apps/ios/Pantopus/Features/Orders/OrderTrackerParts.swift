@@ -57,26 +57,32 @@ struct OrderSteps: View {
     }
 }
 
+extension StorefrontOrderCore {
+    /// "$1.75 of $6.25"; nil unless a part was refunded, and where this copy of the order doesn't say how much.
+    var partlyRefunded: String? {
+        guard paymentState == .partiallyRefunded, refundedCents > 0 else { return nil }
+        return "\(BusinessMoneyFormat.money(refundedCents)) of \(totalText)"
+    }
+}
+
 /// Where an order's money stands, in the server's words.
 @MainActor
 struct StorefrontPaymentChip: View {
     let order: StorefrontOrderCore
-    /// The amount after the words, for the business's ticket ("Paid · $24.50").
+    /// The amount after the words, for the business's ticket ("Paid · $24.50"). What was refunded in part is said to both
+    /// sides: the whole amount never stands alone beside "refunded".
     var showsTotal = false
     /// The buyer's bank sent a refund back: how it stands is no success, whatever the payment itself is.
     var isRefundBack = false
 
     var body: some View {
-        StatusChip(showsTotal ? withTotal : words, variant: variant)
+        StatusChip(text, variant: variant)
     }
 
-    private var withTotal: String {
-        // The whole amount never stands alone beside "refunded".
-        if order.paymentState == .partiallyRefunded {
-            // Staff who don't see refunds aren't told how much.
-            guard order.refundedCents > 0 else { return words }
-            return "\(words) \u{00B7} \(BusinessMoneyFormat.money(order.refundedCents)) of \(order.totalText)"
-        }
+    private var text: String {
+        if let refunded = order.partlyRefunded { return "\(words) \u{00B7} \(refunded)" }
+        // Staff who don't see refunds aren't told how much.
+        guard showsTotal, order.paymentState != .partiallyRefunded else { return words }
         return "\(words) \u{00B7} \(order.totalText)"
     }
 
