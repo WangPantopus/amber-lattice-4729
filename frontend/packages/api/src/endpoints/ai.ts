@@ -410,6 +410,8 @@ export interface NeedAction {
   /** With "booking_new_time_yes" and "booking_new_time_no": the time that was on the screen. */
   booking_id?: string;
   start_at?: string;
+  /** With "table_keep", and with "table_take" beside a plan that has moved: which change of the plan they do it in spite of. */
+  change?: string;
 }
 
 /** One thing that needs the person. Its words and its place in the order are the server's. */
@@ -541,6 +543,8 @@ export interface Week {
   house: { title: string; rows: WeekRow[]; seen_by: string | null; added: WeekAdded | null } | null;
   questions: WeekQuestion[];
   questions_line: string | null;
+  /** Who was asked in this week and hasn't answered yet, also when the page is opened again. */
+  asked?: { id: string; title: string; line: string | null; link: string | null }[];
   /** Not everything could be checked. */
   problem?: { title: string; line: string | null } | null;
   end: { title: string; line: string | null } | null;

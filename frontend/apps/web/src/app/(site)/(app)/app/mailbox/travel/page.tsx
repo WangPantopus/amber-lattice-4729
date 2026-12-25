@@ -7,6 +7,9 @@ import { mailLoadMessage } from '@/components/mailbox/mailLoadMessage';
 import ErrorState from '@/components/ui/ErrorState';
 import { toast } from '@/components/ui/toast-store';
 import AwayDoor from '@/components/homeAway/AwayDoor';
+import { homeLine, useMyHomesForDates, WhichHome } from '@/components/homeAway/AwayDates';
+import { openedFor } from '@/lib/openedFor';
+import { useHomeWhileAway } from '@/lib/takenCareOf';
 // The user's Home; the page sent a hard-coded 'home_1'.
 import useHomeProfile from '../_components/useMailboxHome';
 
@@ -125,6 +128,15 @@ export default function HoldMailPage() {
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
+  // With Home while you're away on, the dates are also about a home: it is named, and can be another.
+  const { on, known } = useHomeWhileAway();
+  const away = on;
+  const { homes, shown, known: homesKnown } = useMyHomesForDates(away);
+  const [pickedHome, setPickedHome] = useState<string | null>(null);
+  const homeId = away ? pickedHome ?? shown?.id ?? '' : home.homeId;
+  // Not before the home stands there: the dates never go out for one nobody has named.
+  const ready = known && (!away || homesKnown);
+  const [forAway] = useState(() => openedFor('/app/mailbox/travel', 'away'));
 
   // The person's own calendar day (toISOString is the UTC day).
   const today = useMemo(() => {
@@ -137,19 +149,20 @@ export default function HoldMailPage() {
     if (!end) { setProblem('Choose the day you’re back home.'); return; }
     if (start < today) { setProblem('Choose a day from today on for when you leave.'); return; }
     if (end < start) { setProblem('Your return date must be on or after the day you leave.'); return; }
-    if (!home.homeId) { setProblem('Add your home before holding your mail.'); return; }
+    if (!homeId) { setProblem('Add your home before holding your mail.'); return; }
     setProblem(null);
     create.mutate(
       // The server keeps the person's own mail; these older fields are stored only.
-      { homeId: home.homeId, startDate: start, endDate: end, holdAction: 'hold_in_vault', packageAction: 'hold_at_carrier', autoNeighborRequest: false },
+      { homeId, startDate: start, endDate: end, holdAction: 'hold_in_vault', packageAction: 'hold_at_carrier', autoNeighborRequest: false },
       {
         onSuccess: () => { void refetch(); toast.success(`Holding your mail, ${shortDay(start)} to ${shortDay(end)}`); },
         onError: (err) => setProblem(`Couldn't hold your mail: ${mailLoadMessage(err)}`),
       },
     );
-  }, [start, end, today, home.homeId, create, refetch]);
+  }, [start, end, today, homeId, create, refetch]);
 
   const inEffect = hold && (hold.status === 'active' || hold.status === 'scheduled') ? hold : null;
+  const namedHome = inEffect?.home_id ? homes.find((one) => one.id === inEffect.home_id) : homes[0];
 
   return (
     <div className="mx-auto w-full max-w-xl pb-10 md:h-full md:overflow-y-auto">
@@ -158,6 +171,7 @@ export default function HoldMailPage() {
         <p className="mt-1 text-sm leading-5 text-app-text-secondary">
           Deliveries pause while you&apos;re away. Everything that comes waits for you and arrives as one bundle the morning you&apos;re back.
         </p>
+        {away && (inEffect || homes.length === 1) && homeLine(namedHome) ? <p className="mt-1 text-[15px] font-semibold text-app-text" data-testid="travel.address">{homeLine(namedHome)}</p> : null}
       </div>
       <HoldDrawings />
 
@@ -179,6 +193,8 @@ export default function HoldMailPage() {
           </>
         ) : (
           <form onSubmit={(event) => { event.preventDefault(); submit(); }} noValidate className="space-y-4">
+            {away && forAway ? <p className="text-[15px] leading-6 text-app-text" data-testid="travel.why">These days are also used for Home while you’re away. Your letters wait until you’re back.</p> : null}
+            {away && homes.length > 1 ? <WhichHome homes={homes} picked={homeId} onPick={setPickedHome} disabled={create.isPending} /> : null}
             <section aria-label="Dates" className="overflow-hidden rounded-2xl border border-app-border bg-app-surface">
               <label className="flex min-h-[56px] items-center justify-between gap-3 border-b border-app-border-subtle px-4">
                 <span className="text-sm font-semibold text-app-text">Starts</span>
@@ -195,7 +211,7 @@ export default function HoldMailPage() {
             <p className="text-sm text-app-text-secondary">Special deliveries still come right away, and Home mail keeps coming for your household.</p>
             {home.isError ? <p role="alert" className="text-sm text-red-700">Couldn&apos;t load your home. {mailLoadMessage(null)}</p> : null}
             {problem ? <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{problem}</p> : null}
-            <button type="submit" disabled={create.isPending} className="min-h-[48px] w-full rounded-xl bg-primary-600 px-4 text-base font-semibold text-white hover:bg-primary-700 disabled:opacity-60">
+            <button type="submit" disabled={create.isPending || !ready} className="min-h-[48px] w-full rounded-xl bg-primary-600 px-4 text-base font-semibold text-white hover:bg-primary-700 disabled:opacity-60">
               {create.isPending ? 'Holding your mail…' : start && end && end >= start ? `Hold my mail, ${shortDay(start)} to ${shortDay(end)}` : 'Hold my mail'}
             </button>
           </form>

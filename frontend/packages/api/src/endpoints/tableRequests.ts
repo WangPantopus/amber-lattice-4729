@@ -27,6 +27,8 @@ export interface TableAction {
   /** With "table_elsewhere": what to ask another café for. */
   at?: string;
   people?: number;
+  /** With "table_keep", and with "table_take" beside a plan that has moved: which change of the plan they do it in spite of. */
+  change?: string;
 }
 
 /** One request, as the person who asked reads it. */
@@ -91,14 +93,20 @@ export async function getTable(id: string): Promise<TableRequest> {
 }
 /** Each answers with the request as it stands. A 409 (REQUEST_MOVED_ON) carries it as `data.request`, or null when nothing is left of it for the café. */
 export type TableMove = 'take' | 'let-go' | 'withdraw';
-export async function moveTable(id: string, move: TableMove): Promise<TableRequest> {
-  return (await post<{ request: TableRequest }>(`${one(id)}/${move}`, {}, { ...QUIET, params: deviceZone() })).request;
+/** `change`: with "take", the plan's change that stood on the button ("Take it for 10:00 AM"), so nobody asks about it again. */
+export async function moveTable(id: string, move: TableMove, change?: string): Promise<TableRequest> {
+  return (await post<{ request: TableRequest }>(`${one(id)}/${move}`, change ? { change } : {}, { ...QUIET, params: deviceZone() })).request;
 }
 /** Asked first, in these words: the café said yes while the person took the request back. */
 export interface TableConfirm { title: string; line: string | null; yes: string; no: string }
 /** The same café at the plan's new time, and the old table goes back, in one step: answers with the new request. The same `requestId` twice asks once. 409 CANT_ASK_NOW: nothing changed. */
 export async function askTableAgain(id: string, at: string, requestId: string): Promise<TableRequest> {
   return (await post<{ request: TableRequest }>(`${one(id)}/ask-again`, { at, client_request_id: requestId }, { ...QUIET, params: deviceZone() })).request;
+}
+
+/** The plan has changed, and they keep the table all the same: nobody asks about this change again. Twice is once. */
+export async function keepTable(id: string, change: string): Promise<TableRequest> {
+  return (await post<{ request: TableRequest }>(`${one(id)}/keep`, { change }, { ...QUIET, params: deviceZone() })).request;
 }
 
 /** The one quiet row on the plan's own page, for its host. */

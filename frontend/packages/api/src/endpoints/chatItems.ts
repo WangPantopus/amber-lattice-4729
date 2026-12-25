@@ -12,6 +12,8 @@ export interface ChatItemAction {
   label: string;
   style: 'primary' | 'plain';
   needs?: 'home' | 'location' | 'business' | 'time' | 'quote';
+  /** Asked first, in these words; sent only after the yes. */
+  confirm?: { title: string; body: string | null; yes: string; no: string } | null;
 }
 
 export interface ChatItemCard {
