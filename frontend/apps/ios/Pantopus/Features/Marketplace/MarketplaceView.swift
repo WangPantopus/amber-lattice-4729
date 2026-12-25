@@ -52,7 +52,13 @@ public struct MarketplaceView: View {
                 topBar
                 bars
                 if !isInitialLoading, let search = viewModel.search, let area = viewModel.area {
-                    SaveSearchRow(search: search, area: area, radiusMiles: viewModel.radiusMiles, searches: viewModel.savedSearches)
+                    SaveSearchRow(
+                        search: search,
+                        area: area,
+                        radiusMiles: viewModel.radiusMiles,
+                        searches: viewModel.savedSearches,
+                        above: barsInRow ? Spacing.s3 : Spacing.s0
+                    )
                 }
                 content
             }

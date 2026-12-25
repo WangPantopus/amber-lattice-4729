@@ -14,6 +14,8 @@ struct SaveSearchRow: View {
     let area: SearchArea
     let radiusMiles: Double
     let searches: SavedItemSearches
+    /// The room over the button: the chips leave their own where they are above it.
+    let above: CGFloat
     @State private var isOpen = false
 
     private var saved: SavedItemSearchDTO? {
@@ -44,6 +46,7 @@ struct SaveSearchRow: View {
         .accessibilityIdentifier("marketplaceSaveSearch")
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Spacing.s4)
+        .padding(.top, above)
         .padding(.bottom, Spacing.s2)
         .task { await searches.read() }
         .hearsSaved { change in
@@ -88,7 +91,7 @@ private struct SaveSearchSheet: View {
                     alerts
                     if let problem = searches.problem {
                         Text(problem)
-                            .pantopusTextStyle(.small)
+                            .scaledFont(PantopusTextStyle.small.size)
                             .foregroundStyle(Theme.Color.error)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("saveSearchProblem")
@@ -110,11 +113,11 @@ private struct SaveSearchSheet: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(saved == nil ? "Save this search" : "Saved search")
-                    .pantopusTextStyle(.h3)
+                    .scaledFont(PantopusTextStyle.h3.size, weight: .semibold)
                     .foregroundStyle(Theme.Color.appText)
                     .accessibilityAddTraits(.isHeader)
                 Text(search.inWords)
-                    .pantopusTextStyle(.small)
+                    .scaledFont(PantopusTextStyle.small.size)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("saveSearchWords")
@@ -142,7 +145,7 @@ private struct SaveSearchSheet: View {
         let shown = offered.contains(miles) ? offered : (offered + [miles]).sorted()
         return VStack(alignment: .leading, spacing: Spacing.s1) {
             Text("How far to look")
-                .font(.system(size: 15, weight: .semibold))
+                .scaledFont(15, weight: .semibold)
                 .foregroundStyle(Theme.Color.appText)
             ChipPicker(
                 options: shown.map { ChipPicker.Option(id: SearchDistance.words($0), label: "\(SearchDistance.words($0)) mi") },
@@ -154,7 +157,7 @@ private struct SaveSearchSheet: View {
                 identifier: "saveSearchDistance"
             )
             Text(areaInWords)
-                .pantopusTextStyle(.small)
+                .scaledFont(PantopusTextStyle.small.size)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("saveSearchArea")
@@ -171,10 +174,10 @@ private struct SaveSearchSheet: View {
         Toggle(isOn: $tells) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Tell me about new items")
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(15, weight: .semibold)
                     .foregroundStyle(Theme.Color.appText)
                 Text("A notification when somebody posts a match in this distance.")
-                    .pantopusTextStyle(.small)
+                    .scaledFont(PantopusTextStyle.small.size)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -194,7 +197,7 @@ private struct SaveSearchSheet: View {
                     Task { if await searches.delete(saved.id) { dismiss() } }
                 } label: {
                     Text("Delete this search")
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledFont(15, weight: .semibold)
                         .foregroundStyle(Theme.Color.error)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
