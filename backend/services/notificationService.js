@@ -245,6 +245,8 @@ const HOME_TYPES = new Set([
   'home_removal_vote_opened', 'home_removal_vote_about_you', 'home_removal_vote_ended',
   // Someone who proved the address said a past tenant moved out; Pantopus decides (services/homeMovedOutService.js).
   'home_moved_out_report', 'home_moved_out_decided',
+  // An owner confirmed by ID and the county record, and the question after a recorded sale (VERIFY2; home_verify_v2 only).
+  'home_owner_waiting', 'home_owner_check_person', 'home_sale_question',
   // Tasks
   'task_assigned', 'task_completed',
   'bill_reminder', 'home_update',

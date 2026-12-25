@@ -22,6 +22,8 @@
 //   - nearbyNudges               → hourly at :27 (AI assistant phase 2)
 //   - assistantPickupRules       → hourly at :12 (AI assistant phase 3 standing rules)
 //   - processQuorumActions       → hourly at :33 (owner votes nobody opened)
+//   - homeVerifyV2OwnerChecks    → hourly at :27 (VERIFY2, home_verify_v2 only: owner checks whose 7 days are over)
+//   - homeVerifyV2SaleQuestions  → daily at 18:10 UTC (VERIFY2, home_verify_v2 only: "do you still live here?" after a sale)
 //   - fastCheckLocationLapse     → hourly at :17 (FASTVERIFY: a location check that missed its second match, told once)
 //   - momentsCleanup             → every 10 minutes (Moments: checks left behind, files 7 days after the end)
 //   - pulseStrands               → every 10 minutes (Pulse, reinvented: strands, "went because of you")
@@ -154,6 +156,7 @@ const pulseConvergence = require('./pulseConvergence');
 const pulseSearchIndex = require('./pulseSearchIndex');
 const pulseBeams = require('./pulseBeams');
 const fastCheckLocationLapse = require('./fastCheckLocationLapse');
+const homeVerifyV2 = require('./homeVerifyV2');
 const momentsShareLater = require('./momentsShareLater');
 const cardMediaCleanup = require('./cardMediaCleanup');
 // The catalog importer's week-old reviews
@@ -1024,6 +1027,15 @@ function startJobs(options = {}) {
   // ─── Faster home verification ───
   // Hourly at :17: tell once each person whose location check missed its second match (FASTVERIFY).
   scheduleCron('17 * * * *', wrapJob('fastCheckLocationLapse', fastCheckLocationLapse), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+  // Hourly at :27 and daily at 18:10 UTC (VERIFY2; home_verify_v2 only).
+  scheduleCron('27 * * * *', wrapJob('homeVerifyV2OwnerChecks', homeVerifyV2.ownerChecks), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+  scheduleCron('10 18 * * *', wrapJob('homeVerifyV2SaleQuestions', homeVerifyV2.saleQuestions), {
     scheduled: true,
     timezone: 'UTC',
   });

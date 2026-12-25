@@ -254,8 +254,11 @@ router.get('/my-ownership-claims', verifyToken, async (req, res) => {
   try {
     if (!requireExpectedSessionScope(req, res)) return;
     const maskedClaims = await listOwnClaims(req.user.id);
+    // VERIFY2: where each owner claim's check stands, only with home_verify_v2 on for them.
+    const owners = await require('../services/ownerCheck').forClaims({ user: req.user, claimIds: maskedClaims.map((claim) => claim.id) });
     res.set('Cache-Control', 'private, no-store');
-    res.json({ claims: maskedClaims, upload_session: getRequestSessionScope(req) });
+    res.json({ claims: owners.size ? maskedClaims.map((claim) => (owners.has(claim.id) ? { ...claim, owner: owners.get(claim.id) } : claim)) : maskedClaims,
+      upload_session: getRequestSessionScope(req) });
   } catch (err) {
     logger.error('Failed to fetch ownership claims', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch claims' });
@@ -638,7 +641,9 @@ router.get('/:id/ownership-claims/:claimId/identity-check', verifyToken, identit
   try {
     res.set('Cache-Control', 'private, no-store');
     const approval = await homeClaimIdentityService.refresh({ homeId: req.params.id, claimId: req.params.claimId, userId: req.user.id });
-    res.json({ approval });
+    // VERIFY2: where an owner's check stands, only with home_verify_v2 on for them.
+    const owner = await require('../services/ownerCheck').afterIdentity({ claimId: req.params.claimId, user: req.user });
+    res.json(owner ? { approval, owner } : { approval });
   } catch (error) { homeClaimIdentityService.sendError(res, error); }
 });
 
