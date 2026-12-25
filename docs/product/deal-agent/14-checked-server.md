@@ -12,7 +12,7 @@ Repaired:
 2. **Somebody who had blocked the other could be booked.** Bidding, countering and reserving asked; picking and paying didn't. Older than the deal agent.
 3. **"Negotiate for me" switched off and on again** answered everything that had come due meanwhile, and a switch that was off for less than half an hour was never noticed. Now each such instruction waits for its owner.
 4. **With Gigs itself closed,** Pantopus went on making offers for tasks.
-5. **For "Saturday, 9 AM"** a bid for Monday was taken, recommended, and settled by Pantopus.
+5. **For "Saturday, 9 AM"** a bid for Monday was taken and recommended, and by the code Pantopus could have settled on it (read, not played).
 6. **A bid whose hours had passed** could still be booked, and "Reschedule" left the helper's hours on the old day, so that Pantopus could promise the new ones to somebody else.
 7. **Settled terms stood** after the task asked for something else, after the item's facts were corrected, and an old bid after the task had moved 37 miles.
 8. **Pantopus wrote to people its owner had already answered by hand:** it asked for $80 after a yes to its owner's own $84.
@@ -48,7 +48,7 @@ Repaired:
 | 15 | "Expire them with the goal unless separately saved" | Now so, after 30 days |
 | 15 | "Keep deletion and account export paths aligned" | Deletion is; there is no export (6 above) |
 | 16 | "Stop after fulfillment" | Now so, also for a saved search |
-| 17 | "Inventory data sources" | `docs/compliance/privacy-data-inventory.md` has phase 6 and the home's search, and nothing of phases 1 to 5 |
+| 17 | "Inventory data sources" | Now so: `docs/compliance/privacy-data-inventory.md` had nothing of phases 1 to 5 |
 | 23 | "Disable the affected capability, reconcile every open attempt and review before restart" | By hand only |
 | 31 | "Show the owner the latest terms and alternatives" | Now told, with a link to the last terms |
 | 32 | "Confirm the deployed schema through an authorized read-only comparison" | Open; only the founder can |
