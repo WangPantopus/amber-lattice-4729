@@ -254,7 +254,7 @@ async function understood(user, { role, subject, given }, now, { negotiation }) 
   }
   const read = forBuyer(home, given, now, { negotiation, saved: saved || linked });
   const line = await privately().lineOf(user, home?.id || null, read.terms.radius_miles);
-  return { ...read, home, private: { line, linked_line: linked ? `Your quiet heads-up for “${linked.query}” stays silent while I look, and ends when you’ve found one.` : null } };
+  return { ...read, home, private: { line, linked_line: linked ? `Your quiet heads-up for “${linked.query}” leaves this to me while I look, and ends when you’ve found one.` : null } };
 }
 
 const searchKey = (one) => JSON.stringify([one.kind, one.category, (one.query || '').toLowerCase()]);

@@ -44,8 +44,8 @@
 On the page of a heads-up ("Pantopus is keeping an eye out"), with the switches on: **"Let Pantopus handle it"** opens the sheet of contract 07, section 7, with `watch_id` in `terms`. Its words, category, price and distance are filled in where the field is left out, as with `saved_search_id`.
 
 - **It stays a heads-up until its owner does this.** Nothing turns one into a goal by itself.
-- The preview has `linked_line` ("Your quiet heads-up for “walnut bookcase” stays silent while I look, and ends when you’ve found one.") and `private_line`. Show both under "What I may do".
-- While the goal looks, only the goal tells. When it ends without a find, or is paused, the heads-up tells again. When it is met, the heads-up ends as "Found", and so does any other of theirs for the same thing.
+- The preview has `linked_line` ("Your quiet heads-up for “walnut bookcase” leaves this to me while I look, and ends when you’ve found one.") and `private_line`. Show both under "What I may do".
+- While the goal looks, the goal tells what fits. The heads-up still speaks for a thing the goal can't be sure of, which stands under "would fit, but" with its `why` ("The owner hasn’t said what kind of thing it is. Look at it first."). When it ends without a find, or is paused, the heads-up tells again. When it is met, the heads-up ends as "Found", and so does any other of theirs for the same thing.
 - `404 WATCH_NOT_FOUND`: "This heads-up isn’t here any more."
 
 ## 5. One inbox

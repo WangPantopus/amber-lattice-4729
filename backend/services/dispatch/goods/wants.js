@@ -363,9 +363,9 @@ async function tellWatchers(item) {
   const wants = await watching(item.origin_user_id, itemPlace?.point);
   if (!wants.length) return 0;
   const places = await people.placesOf([item.home_id, ...wants.map((want) => want.home_id)]);
-  // One that its owner gave to a goal ("Find it for me") is told from there, once.
+  // What a goal ("Find it for me") tells of isn't told again by the watch it was given.
   // eslint-disable-next-line global-require
-  const looked = await require('../../deals/items/private/watches').lookedAfter(wants);
+  const looked = await require('../../deals/items/private/watches').lookedAfter(wants, item, places);
   let told = 0;
   for (const want of wants) {
     if (looked.has(want.id)) continue;
