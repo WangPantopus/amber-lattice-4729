@@ -609,10 +609,18 @@ async function dealItems(read) {
         link, subject: { type: 'gig', id: item.gig_id }, actions: [open('Check it', link)],
       };
     }),
+    // Reserved for two hours at most, and nobody is booked before it is paid.
+    ...(found.reserved || []).map((item) => {
+      const until = inZone(item.until, read.timeZone);
+      return {
+        id: `bid_reserved:${item.bid_id}`, type: 'bid_reserved', step: STEP.closing, closes: true, title: `Pay to book ${item.name}: ${item.title}`, subtitle: null, line: `Reserved until ${dealWords.near(until, read.now)}`, deadline: until, hideAfter: until,
+        link: item.link, subject: { type: 'gig', id: item.gig_id }, actions: [open('See it', item.link)],
+      };
+    }),
     ...found.matches.map((item) => {
       const link = `pantopus://deals/${item.deal_id}`;
       return {
-        id: `deal_matches:${item.deal_id}`, type: 'deal_matches', step: STEP.optional, closes: false, title: `${count(item.count, 'job fits', 'jobs fit')} your ${item.title === 'Weekend work' ? 'weekend' : 'search'}`, subtitle: null, line: null,
+        id: `deal_matches:${item.deal_id}`, type: 'deal_matches', step: STEP.optional, closes: false, title: `${count(item.count, 'job fits', 'jobs fit')} your ${['Weekend work', 'Weekend plan'].includes(item.title) ? 'weekend' : 'search'}`, subtitle: null, line: null,
         deadline: null, hideAfter: null, link, subject: { type: 'deal', id: item.deal_id }, actions: [open('See them', link)],
       };
     }),
@@ -624,7 +632,7 @@ async function dealItems(read) {
  * on items that changed, and what people want to know about something they sell: how many, never who. Nothing for people without that switch.
  */
 async function itemItems(read) {
-  const [asked, found] = await Promise.all([require('../deals/items/questions').waitingFor(read.account), require('../deals/items/board').waitingFor(read.account, read.now.toMillis())]);
+  const [asked, privately, found] = await Promise.all([require('../deals/items/questions').waitingFor(read.account), require('../deals/items/private/asks').waitingFor(read.account), require('../deals/items/board').waitingFor(read.account, read.now.toMillis())]);
   const at = (value) => inZone(value, read.timeZone);
   return [...found.talks.map((item) => {
     const [title, line, button] = {
@@ -643,6 +651,10 @@ async function itemItems(read) {
   })), ...asked.map((item) => ({
     id: `listing_ask:${item.listing_id}:${item.key}`, type: 'listing_ask', step: STEP.waiting, closes: false, title: item.question, subtitle: item.title, line: item.line, deadline: null, hideAfter: null,
     link: item.link, subject: { type: 'listing', id: item.listing_id }, actions: [open('Answer it', item.link)],
+  })), ...privately.map((item) => ({
+    // About something only people it fits can see (08-private-matches-contract.md, section 6).
+    id: `private_ask:${item.id}:${item.key}`, type: 'listing_ask', step: STEP.waiting, closes: false, title: item.question, subtitle: item.title, line: item.line, deadline: null, hideAfter: null,
+    link: item.link, subject: { type: 'dispatch', id: item.id }, actions: [open('Answer it', item.link)],
   }))];
 }
 

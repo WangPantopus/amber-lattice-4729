@@ -195,3 +195,58 @@ Run on December 25, 2026 against a real local database (Postgres 17) and the loc
 Two fresh reviews read the whole of it afterwards. They found three serious faults (a later change hid a correction; the buyer's page kept proposing the full price beside settled terms; a seller could find a buyer's home by trying distances) and some thirty smaller ones, among them that a held card could be charged after a correction. They are repaired, and the ones that could go wrong for a person were played again. Two stay as they are: the seller sees on the offer that the buyer's card is held but gets no notice of it, and after going back to an older server a question about a fact would stand among the open ones, without who asked or what was answered.
 
 **Not part of it:** real Stripe, a hosted database, phone notifications, many people at once, and the apps.
+
+## 8. What phase 5 stores (5A and 5B)
+
+No new table. `GigBid.sent_by_rule` says which instruction sent a bid, for counting; no route gives it out. A reservation is the claim on the task that was there already, with four columns: its end, the total, the most the poster allowed, and whether both were told that it ended. An item that is held needs nothing new.
+
+Played on December 25, 2026 against a local database and server, with a stand-in for Stripe:
+
+| What | Should | Seen |
+|---|---|---|
+| Three passes of the job at once, with two searches of one helper and three jobs at the same hour | One yes | One |
+| The helper's own tap and the job at once | One bid | One |
+| A poster asks $25, then $70, then posts anew at $90 | No automatic yes, and the helper is shown the jobs | None |
+| Pause all, the switch off and on, an end that passes in between | Nothing is promised | Nothing |
+| The server stops right after a yes is written | Said by the next pass, once | Once |
+| The whole job, again and again, while a yes waits | The hours stay kept | At first they were let go within minutes, and two posters were promised the same hours: the clean-up knew only bids that are booked. Repaired before merging |
+| Two devices reserve two offers at once | One is reserved | One |
+| One device reserves while another books somebody else | One holds the task | One |
+| Letting go in the moment it ends, with the job twice | Over once, told once | Once |
+| A checkout that is left before the end, and after it | Reserved until the same end; over | As it should |
+| "I have it" and "Cancel for free" at once, for an item with a held card | Sold and charged, or let go and nothing charged | Always one of the two |
+
+**Not part of it:** real Stripe, a hosted database, phone notifications, many people at once, and the apps.
+
+## 9. Phase 4B: what private matches add
+
+No new table and no new column: one switch and one index. What belongs to a private thing stays in its own row in Dispatch.
+
+| Where | What | Why there |
+|---|---|---|
+| `Dispatch.scope_packet` | `item_facts` (what the owner confirmed), `asks` (who wants to know what), `moved_from`, `moved_to` (the listing it was, or became) | The server's own notes on a thing, beside the ones Dispatch keeps there. Every view is built key by key, so none of them is ever answered by itself. `asks` goes when the thing is gone or promised |
+| `AgentRule` | A buyer's goal: `watch_id`, `agreed_in`, `before`. A seller's: `private_id`, one for each thing by an index | The pilot's standing rule |
+| `Listing` | Nothing. A listing that became private goes to `draft` | |
+
+Writes to `scope_packet` go only over what was read, and are tried again when something else wrote meanwhile.
+
+Run on December 25, 2026 against a real local database (Postgres 17) and the local backend, with a stand-in for Stripe, a seller, two buyers, somebody the seller blocked and a stranger without a home:
+
+| Case | Expected | Seen |
+|---|---|---|
+| A private desk and a public one that look alike | Two rows, each with its own reference | Two, the cheaper first |
+| The blocked viewer and the stranger, by search and by every address | Nothing | Only the public one; `404` at each address |
+| Browse, search, suggestions, similar things, the seller's profile, sitemaps | Nothing private | Nothing |
+| A goal with only a category | No board | No private match |
+| An offer taken back | The owner has none | None, and "No offers yet" |
+| Two people want to know the same | One question, no number | One notice, "Someone wants to know" |
+| A fact is saved, corrected, and the thing made public | It never goes along | Only suggested; the listing has what was confirmed anew |
+| Two taps on "make it public" | One listing | One `201`, one `409` |
+| A stop after the old one closed, in both directions | The same tap finishes it | It did |
+| A new offer between the review and the tap | Nothing changes until it is read again | `409 AUDIENCE_CHANGED`, the listing still on sale |
+| A listing that became private, put on sale again by hand | Refused, whatever the switches say | `409 PRIVATE_NOW` with every switch off |
+| The private switch goes off between the yes and the payment | Paid, booked, collected; phase 4A works | As expected; the goal goes on resting |
+| The address | The buyer alone, in the pickup's hours, until the handoff | As expected |
+| A private sale, paid by card | No price evidence | The comparison is the same before and after |
+
+**Not part of it:** real Stripe, a hosted database, phone notifications, many people at once, and the apps.

@@ -173,15 +173,22 @@ async function makeOffer({ user, dispatchId, amountCents = null, window = null, 
 
   if (row.route_mode === 'item_sale') {
     const ask = Number(row.scope_packet.terms?.ask_cents) || 0;
-    const rule = await floor.readFloor(row.id);
+    let rule = await floor.readFloor(row.id);
     if (wanted.amountCents < ask) {
       // After an offer was turned away (by the floor, or by the owner), another under the asking price waits a while:
       // the floor cannot be found by trying.
       const declinedByOwner = earlier?.status === 'declined' && (row.scope_packet.owner_declined || []).some((id) => same(id, earlier.id));
       const waits = [floor.offerAgainAt(rule, user.id),
+        // Nor by going down: after one they took back themself, a lower one waits as long.
+        earlier?.status === 'declined' && !declinedByOwner && wanted.amountCents < Number(earlier.quote_cents) && earlier.responded_at
+          ? new Date(Date.parse(earlier.responded_at) + LIMITS.retry_under_ask_hours * HOUR).toISOString() : null,
         declinedByOwner && earlier.responded_at ? new Date(Date.parse(earlier.responded_at) + LIMITS.owner_decline_wait_hours * HOUR).toISOString() : null]
         .filter((at) => at && Date.parse(at) > Date.now()).sort();
       if (waits.length) throw tooSoon(waits[waits.length - 1], row.id);
+      // One price at a time, noted before it is judged.
+      rule = rule && await floor.takeTurn(rule, user.id);
+      if (!rule) throw fail(409, 'OFFER_TOO_SOON', 'One offer at a time. Try again in a few seconds.', { dispatchId: row.id, details: { retry_at: new Date(Date.now() + 5000).toISOString() } });
+      if (floor.offerAgainAt(rule, user.id)) throw tooSoon(floor.offerAgainAt(rule, user.id), row.id);
     }
     if (wanted.amountCents < floor.floorCents(rule, ask)) {
       await floor.noteTurnedAway(rule, user.id);
@@ -210,6 +217,12 @@ async function makeOffer({ user, dispatchId, amountCents = null, window = null, 
     throw err;
   }
   let saved = moved.dispatch;
+  // The owner changed it between the read and the write: this offer is for something that isn't so any more, and nobody could accept it.
+  if (saved.scope_packet?.terms?.version !== row.scope_packet.terms?.version) {
+    await endInvite(invite, 'expired');
+    await settle((await store.readDispatch(row.id)) || saved);
+    throw fail(409, 'TERMS_CHANGED', 'The owner just changed something about it. Look at it again before you offer.', { dispatchId: row.id });
+  }
   // An offer made again on the same invite is a new offer: the owner's earlier "no" no longer describes it (else
   // taking this one back would read as the owner's, and hold a day's wait against the buyer's own withdrawal).
   if ((saved.scope_packet?.owner_declined || []).some((id) => same(id, invite.id))) {
@@ -312,6 +325,25 @@ async function endOpenOffers(row, why) {
   return ended;
 }
 
+/** Whether an offer was made on the item as it stands now: its digest is the one these terms give. */
+const madeOn = (row, invite) => sameDigest(invite.terms_digest, itemTermsDigest({
+  dispatchId: row.id, routeMode: row.route_mode, version: row.scope_packet.terms?.version, payerId: invite.candidate_id, payeeId: row.origin_user_id,
+  amountCents: feeOf(row.route_mode, invite.quote_cents, invite.deposit_cents), depositCents: invite.deposit_cents || 0,
+  startAt: invite.proposed_window?.start_at, endAt: invite.proposed_window?.end_at,
+}));
+
+/** After a change: the offers made on terms that don't stand any more end, with an approval of one. → the invites that were ended */
+async function endStaleOffers(row, why) {
+  const ended = [];
+  for (const invite of (await store.invitesOf([row.id])).filter((one) => one.candidate_type === 'person' && one.status === 'quoted' && !madeOn(row, one))) {
+    const done = await endInvite(invite, 'expired');
+    if (done) ended.push(done);
+  }
+  const now = (await store.readDispatch(row.id)) || row;
+  if (ended.some((invite) => same(invite.id, now.scope_packet?.deal?.invite_id)) && !now.accepted_fulfiller_id) await clearDeal(now, why);
+  return ended;
+}
+
 // ── The owner's one tap ──────────────────────────────────────
 
 /** When the address and the note are open: from 12 hours before the pickup starts to 2 hours after it ends (or 12 after the day it is due back). */
@@ -361,7 +393,8 @@ async function book(row, invite, access, patch = {}) {
     throw store.refusalOf(data, row.id);
   }
   // The approval's own note is done with: the booking is the row's fulfiller now.
-  const { deal: _deal, ...packet } = data.dispatch.scope_packet || {};
+  // (And so is what others wanted to know about it.)
+  const { deal: _deal, asks: _asks, ...packet } = data.dispatch.scope_packet || {};
   const moved = await store.transition(row.id, ['offers_ready'], 'scheduled', { actor: 'system', scope_packet: packet, ...(access || {}), ...patch });
   const booked = moved.dispatch;
   if (!data.replayed) {
@@ -397,12 +430,7 @@ async function approve({ user, dispatchId, offerId, termsDigest, accessKind = nu
   if (!OPEN.includes(row.status) || row.accepted_fulfiller_id) throw invalidState(row.id);
   if (invite.status !== 'quoted' || lapsed(invite)) throw offerNotOpen(row.id);
   // The digest they were shown is this offer's, and this offer was made on the item as it stands now.
-  const current = itemTermsDigest({
-    dispatchId: row.id, routeMode: row.route_mode, version: row.scope_packet.terms?.version, payerId: invite.candidate_id, payeeId: row.origin_user_id,
-    amountCents: feeOf(row.route_mode, invite.quote_cents, invite.deposit_cents), depositCents: invite.deposit_cents || 0,
-    startAt: invite.proposed_window?.start_at, endAt: invite.proposed_window?.end_at,
-  });
-  if (!sameDigest(termsDigest, invite.terms_digest) || !sameDigest(invite.terms_digest, current)) throw termsChanged(row.id);
+  if (!sameDigest(termsDigest, invite.terms_digest) || !madeOn(row, invite)) throw termsChanged(row.id);
   if (await people.blocked(user.id, invite.candidate_id)) throw offerNotOpen(row.id);
   if (Date.parse(invite.proposed_window?.end_at) <= Date.now()) throw offerNotOpen(row.id);
 
@@ -431,6 +459,6 @@ async function approve({ user, dispatchId, offerId, termsDigest, accessKind = nu
 }
 
 module.exports = {
-  OPEN, makeOffer, withdraw, decline, approve, book, clearDeal, endOpenOffers, endInvite, openOffers, settle, rewrite,
+  OPEN, makeOffer, withdraw, decline, approve, book, clearDeal, endOpenOffers, endStaleOffers, endInvite, openOffers, settle, rewrite,
   accessWindow, accessFor, lapsed, standing, notOpen, offerNotOpen, termsChanged,
 };

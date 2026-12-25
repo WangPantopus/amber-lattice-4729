@@ -16,6 +16,7 @@ const words = require('./words');
 const places = require('./places');
 const takeHome = require('./takeHome');
 const { DateTime } = require('luxon');
+const weekend = () => require('./learn/weekend');
 
 const SHOWN = 20;
 const PER_CATEGORY = 100;
@@ -74,6 +75,20 @@ async function openNearby(userId, home, terms) {
   return (gigs || []).filter((gig) => !answered.has(gig.id));
 }
 
+/**
+ * When a task can be done, as { opens, closes } in ms. Without an end of its own a task with a start is that start and its length; one without a
+ * day is any day of the search.
+ */
+function spanOf(gig, minutes, terms, now) {
+  const from = Date.parse(gig.time_window_start || gig.scheduled_start || '');
+  const windowEnd = Date.parse(gig.time_window_end || '');
+  const deadline = Date.parse(gig.deadline || '');
+  return {
+    opens: Number.isFinite(from) ? from : now,
+    closes: Number.isFinite(windowEnd) ? windowEnd : Number.isFinite(from) ? from + (minutes || 60) * 60000 : Math.min(Date.parse(terms.until), Number.isFinite(deadline) ? deadline : Infinity),
+  };
+}
+
 /** One task against the search: { gig, fit: 'yes' | 'ask', miles, perHour, least, start, why } or null when it doesn't fit. */
 function judge(gig, { home, terms, booked, feePct, now }) {
   const point = places.shownPoint(gig);
@@ -81,18 +96,13 @@ function judge(gig, { home, terms, booked, feePct, now }) {
   if (straight == null || straight > terms.radius_miles) return null;
   if (Date.parse(gig.deadline || '') <= now) return null;
   const zone = places.gigZone(gig, terms.zone);
-  const from = Date.parse(gig.time_window_start || gig.scheduled_start || '');
-  const until = Date.parse(terms.until);
-  const opens = Number.isFinite(from) ? from : now;
   const hours = Number(gig.estimated_duration) > 0 ? Number(gig.estimated_duration) : null;
   const minutes = hours ? Math.round(hours * 60) : null;
-  const windowEnd = Date.parse(gig.time_window_end || '');
-  const deadline = Date.parse(gig.deadline || '');
-  // Without an end of its own a task with a start is that start and its length; one without a day is any day of the search.
-  const closes = Number.isFinite(windowEnd) ? windowEnd : Number.isFinite(from) ? from + (minutes || 60) * 60000 : Math.min(until, Number.isFinite(deadline) ? deadline : Infinity);
-  const start = firstRoom({ opens, closes, minutes: minutes || 60, windows: terms.windows, booked, bufferMs: terms.buffer_minutes * 60000, zone: terms.zone, now });
+  const { opens, closes } = spanOf(gig, minutes, terms, now);
+  // A weekend plan looks at that weekend only, and leaves room for the way there and back.
+  const start = firstRoom({ opens, closes, minutes: minutes || 60, windows: terms.windows, booked, bufferMs: weekend().gapMs(terms), zone: terms.zone, now: Math.max(now, weekend().beginsAt(terms)) });
   if (start == null) return null;
-  const trip = { minutes: terms.trip_minutes, miles: Math.ceil(straight * 2 * 2) / 2, cents_per_mile: terms.cents_per_mile, other_minutes: 0 };
+  const trip = { minutes: terms.trip_minutes, miles: Math.ceil(straight * 2 * 2) / 2, cents_per_mile: terms.cents_per_mile, other_minutes: terms.other_minutes || 0 };
   const base = { gig, zone, miles: places.wholeMiles(straight), start };
   if (!minutes) return { ...base, fit: 'ask', why: 'They don’t say how long it takes.' };
   const style = gigPriceRules.priceStyle(gig);
@@ -101,24 +111,31 @@ function judge(gig, { home, terms, booked, feePct, now }) {
   if (!priced) return { ...base, fit: 'yes', least: takeHome.leastFor(terms.min_net_cents_per_hour, given) };
   const found = takeHome.sums({ ...given, totalCents: Math.round(Number(gig.price) * 100) });
   if (found.net <= 0 || !takeHome.reaches(found, terms.min_net_cents_per_hour)) return null;
-  return { ...base, fit: 'yes', perHour: found.perHour };
+  return { ...base, fit: 'yes', perHour: found.perHour, sums: found };
 }
 
 const value = (item) => (item.perHour ?? -1);
 const bestFirst = (a, b) => value(b) - value(a) || a.start - b.start || (a.gig.id < b.gig.id ? -1 : 1);
 
-/** Everything that fits this search now: { fits, ask }, best first. Rules alone. */
-async function matchesFor(row, { now = Date.now() } = {}) {
+/** What a search is judged with: { near, home, booked, feePct }, or { noHome } or { adult } when it can't find anything. */
+async function gather(row) {
   const terms = row.config;
   const home = await places.homeOf(row.user_id);
-  if (!home) return { fits: [], ask: [], noHome: true };
+  if (!home) return { noHome: true };
   // The same for every task, so asked once: old enough for any, and a verified home for Need now.
   const [adult, verified] = await Promise.all([gigEligibility.adultRefusal(row.user_id, 'take tasks'), gigPriceRules.needNowRefusal(row.user_id)]);
   if (adult?.status === 503 || verified?.status === 503) throw new Error('Eligibility could not be checked');
-  if (adult) return { fits: [], ask: [], adult: adult.body };
+  if (adult) return { adult: adult.body };
   const [near, booked, feePct] = await Promise.all([openNearby(row.user_id, home, terms), places.bookedOf(row.user_id), stripeService.getEffectiveFeeRate(row.user_id)]);
-  const gigs = verified ? near.filter((gig) => gigPriceRules.priceStyle(gig) !== 'need_now') : near;
-  const judged = gigs.map((gig) => judge(gig, { home, terms, booked, feePct, now })).filter(Boolean).sort(bestFirst);
+  return { near: verified ? near.filter((gig) => gigPriceRules.priceStyle(gig) !== 'need_now') : near, home, booked, feePct };
+}
+
+/** Everything that fits this search now: { fits, ask }, best first. Rules alone. */
+async function matchesFor(row, { now = Date.now() } = {}) {
+  const terms = row.config;
+  const { near, home, booked, feePct, ...without } = await gather(row);
+  if (!near) return { fits: [], ask: [], ...without };
+  const judged = near.map((gig) => judge(gig, { home, terms, booked, feePct, now })).filter(Boolean).sort(bestFirst);
   // The licence last: it is read for each task, and only for the ones that would be shown.
   const allowed = [];
   for (const item of judged) {
@@ -127,7 +144,11 @@ async function matchesFor(row, { now = Date.now() } = {}) {
     if (refusal?.status === 503) throw new Error('Eligibility could not be checked');
     if (!refusal && !(await onBusinessSide(item.gig.user_id, row.user_id))) allowed.push(item);
   }
-  return { fits: allowed.filter((item) => item.fit === 'yes'), ask: allowed.filter((item) => item.fit === 'ask') };
+  const found = { fits: allowed.filter((item) => item.fit === 'yes'), ask: allowed.filter((item) => item.fit === 'ask') };
+  if (!terms.plan) return found;
+  // Enough is booked: nothing more is looked for, until something falls through.
+  const schedule = await weekend().build(row, found, { now });
+  return { ...(schedule.stopped ? { fits: [], ask: [] } : found), schedule };
 }
 
 /** A match as the page shows it. */
@@ -148,4 +169,4 @@ function matchView(item, terms, now) {
   };
 }
 
-module.exports = { matchesFor, matchView, judge, firstRoom, hoursOn, SHOWN };
+module.exports = { gather, matchesFor, matchView, judge, spanOf, bestFirst, firstRoom, hoursOn, SHOWN };
