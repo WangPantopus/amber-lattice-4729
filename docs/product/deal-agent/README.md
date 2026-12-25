@@ -86,10 +86,16 @@ Where the design left something open, or the app already does it another way.
 | 56 | "Say yes for me" is off each time the sheet opens for a new permission | "Start unchecked" (6), and one yes is one decision (43) |
 | 57 | All eight drawings play on Wednesday, December 30, 2026 | The first ones had days that didn't agree with each other |
 | 58 | A held card is charged when its owner says they have the item, with the total in their yes. The seller can ask, or say they were paid another way | The seller alone could start it. "I can’t confirm delivery for you" (25), and nothing is charged because time passed (13) |
+| 91 | Pantopus may hold a buyer's card for one item by itself, by the rules of [13](./13-spending-rules.md): $250 a purchase, $500 a month, $10,000 for the trial, 20 people, 30 days | The founder, December 25, 2026. Built switched off, items only. Hiring needs a page and a yes of its own |
+| 92 | Either side can cancel until the handover: free and without a reason for 30 minutes, then with one. This replaces "only an uncanceled order … becomes firm" (13) | The founder: nobody's money is held against their will, when the hold would end a day later anyway |
+| 93 | The buyer's own tap is the main way to confirm; a code of six digits is only the fallback | The founder. A seller who asks for a code early gets nothing |
+| 94 | Holds only from 8 AM to 9 PM with all 30 minutes inside; looking and negotiating go on | The founder. Nobody sleeps through their time to cancel |
+| 95 | Only credit cards for automatic holds in the trial | The lead, from two ways the founder left open: a hold on a debit card locks money in the account |
 
 ## Kept for later phases
 
 - **Before this goes into `dev`: renumber the migrations.** All of them are dated in the future (`20261226020000` and those after it). Give them the real time to the second, in the same order, after the newest one on `dev`, or a release would refuse a later one from another session.
+- **Automatic card holds** ([13](./13-spending-rules.md)): what only the founder can do before a real card is in its section 16. Its step in the database needs Autopilot's tables, so it goes in when ours are renumbered.
 - **A card hold lasts about a week**, and the app cancels an unstarted task when its hold is about to end. A bid taken for a day further away needs its hold placed later, as Need now does. To settle before Gigs is switched on.
 - **Before the Marketplace goes on, every app needs the buyer's "I have it. Pay $230"** (contract 07, section 5.1): since December 25, 2026 nothing else charges a held card, and no app has the button yet.
 - **An item with a limited place on a home's list** that goes from on hold to sold or put away never gives that place back. An older fault, seen in phase 4A and left alone.
