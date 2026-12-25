@@ -14,6 +14,7 @@ Pantopus AI as each person's own agent for hiring, finding work, buying and sell
 | [05-negotiation-contract.md](./05-negotiation-contract.md) | Phase 3: offers for discussion and "Negotiate for me", the server's fields and the apps' words |
 | [06-six-screens.html](./06-six-screens.html) | Phase 3's screens the design describes but doesn't draw |
 | [07-items-contract.md](./07-items-contract.md) | Phase 4A: buying and selling items, the server's fields and the apps' words |
+| [09-commitment-contract.md](./09-commitment-contract.md) | Phase 5, parts 5A and 5B: a helper lets Pantopus accept work, and reserving by hand |
 | [12-eight-screens.html](./12-eight-screens.html) | Phase 4A's screens the design describes but doesn't draw (drawings 28 to 36) |
 
 ## How it is built
@@ -86,6 +87,10 @@ Where the design left something open, or the app already does it another way.
 | 56 | "Say yes for me" is off each time the sheet opens for a new permission | "Start unchecked" (6), and one yes is one decision (43) |
 | 57 | All eight drawings play on Wednesday, December 30, 2026 | The first ones had days that didn't agree with each other |
 | 58 | A held card is charged when its owner says they have the item, with the total in their yes. The seller can ask, or say they were paid another way | The seller alone could start it. "I can’t confirm delivery for you" (25), and nothing is charged because time passed (13) |
+| 59 | A helper's automatic yes is an ordinary bid that waits. It can be taken back until the poster picks | The poster picks and pays (21, 5A). Nobody is held to something they never saw |
+| 60 | One yes for one poster in one search, and none for a week to a poster who asked for less than the minimum. The helper is shown those jobs instead | By trying one price after another a poster could find where the yes begins (9) |
+| 61 | It never answers a job that asks for something in words alone, a job for a child, or a poster without a verified home | "Any … uncertain fact" stops it (2). What a rule can't read, a person reads |
+| 62 | A booked job counts among the most jobs the helper allowed. When one is called off, the permission ends | The number is what they can take on. Something went wrong that they should look at first (2) |
 
 ## Kept for later phases
 
