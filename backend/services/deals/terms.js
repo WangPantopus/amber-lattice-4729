@@ -16,6 +16,7 @@ const scope = require('./scope');
 const places = require('./places');
 const compare = require('./compare');
 const use = () => require('./learn/use');
+const weekend = () => require('./learn/weekend');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -81,6 +82,7 @@ const allDays = (windows) => [...new Set(windows.flatMap((window) => window.days
 const dayName = (day, short) => DateTime.fromObject({ weekYear: 2026, weekNumber: 1, weekday: day }).toFormat(short ? 'ccc' : 'cccc');
 /** "Weekend work", "Weekday work", "Saturday work", "Work near you" */
 function helperTitle(terms) {
+  if (terms.plan) return 'Weekend plan';
   const days = allDays(terms.windows);
   if (days.length === 1) return `${dayName(days[0])} work`;
   if (days.every((day) => WEEKEND.includes(day))) return 'Weekend work';
@@ -249,13 +251,19 @@ function forHelper(home, given, now, { adult = null, negotiation = false, live =
   const local = words.at(now, zone);
   const categories = [...new Set(filled.categories.map((name) => canonicalGigCategory(name)).filter((name) => GIG_CATEGORIES.includes(name)))];
   const latest = local.plus({ days: HELPER_DAYS_MOST });
-  const until = given.until ? words.at(given.until, zone) : local.plus({ days: HELPER_DAYS }).set({ hour: 21, minute: 0, second: 0, millisecond: 0 });
+  // "Plan my weekend": its own hours and its own end.
+  const planned = given.plan ? weekend().prepare(given, raw, local) : null;
+  if (planned) problems.push(...planned.problems);
+  const until = planned ? planned.until : given.until ? words.at(given.until, zone) : local.plus({ days: HELPER_DAYS }).set({ hour: 21, minute: 0, second: 0, millisecond: 0 });
   if (!home) problems.push({ field: 'radius_miles', line: 'Add your home to search near it.' });
   if (!categories.length) problems.push({ field: 'categories', line: 'Choose at least one kind of job.' });
-  const windows = given.windows.map((window) => ({ days: [...window.days].sort((a, b) => a - b), from: window.from, to: window.to }));
+  const windows = (planned ? planned.windows : given.windows).map((window) => ({ days: [...window.days].sort((a, b) => a - b), from: window.from, to: window.to }));
   if (!windows.length) problems.push({ field: 'windows', line: 'Say when you’re available.' });
   if (windows.some((window) => window.from >= window.to)) problems.push({ field: 'windows', line: 'A day has to end after it starts. For a night, add two times.' });
-  if (until <= local) problems.push({ field: 'until', line: 'That day has passed. Choose a later one.' });
+  if (planned) {
+    const line = clockProblem(windows, zone, words.at(planned.from.toMillis(), zone), until);
+    if (line) problems.push({ field: 'windows', line });
+  } else if (until <= local) problems.push({ field: 'until', line: 'That day has passed. Choose a later one.' });
   else if (until > latest) problems.push({ field: 'until', line: `Choose a day before ${latest.toFormat('LLL d')}.` });
   else {
     const line = clockProblem(windows, zone, local, until);
@@ -275,7 +283,7 @@ function forHelper(home, given, now, { adult = null, negotiation = false, live =
   else if (last && target && last > target) problems.push({ field: 'last_cents_per_hour', line: 'Your last offer can’t be more than what you aim for.' });
   else if (last && rate && last < rate) problems.push({ field: 'last_cents_per_hour', line: `That’s under your ${words.dollars(rate)} minimum.` });
   const more = { target_cents_per_hour: target ?? null, last_cents_per_hour: last ?? null, covers, other_minutes: given.other_minutes ?? 0, start_talks: given.start_talks ?? true, per_day: given.per_day ?? 3 };
-  const terms = { role: 'helper', level, ...more, categories, radius_miles: radius, windows, min_net_cents_per_hour: rate, trip_minutes: trip, cents_per_mile: perMile, buffer_minutes: buffer, until: until.toUTC().toISO(), zone, ...(live ? { learned: filled.learned } : {}) };
+  const terms = { role: 'helper', level, ...more, categories, radius_miles: radius, windows, min_net_cents_per_hour: rate, trip_minutes: trip, cents_per_mile: perMile, buffer_minutes: buffer, until: until.toUTC().toISO(), zone, ...(live ? { learned: filled.learned } : {}), ...(planned ? { plan: planned.plan } : {}) };
   return { terms, problems, levels: helperLevels(negotiation), covers_options: options, title: helperTitle(terms), ends: until, local, ...helperWords(terms, local) };
 }
 
@@ -283,6 +291,7 @@ function forHelper(home, given, now, { adult = null, negotiation = false, live =
 const coversOptions = (categories) => categories.map((category) => ({ category, items: scope.catalogue(category).items.map(({ key, label, kind }) => ({ key, label, kind })) })).filter((group) => group.items.length);
 
 function helperWords(terms, now) {
+  if (terms.plan) return weekend().sheetWords(terms, now);
   const until = words.at(terms.until, terms.zone);
   const miles = `${terms.radius_miles} ${words.plural(terms.radius_miles, 'mile')}`;
   const said = terms.windows.map(windowText);

@@ -16,6 +16,7 @@ const words = require('./words');
 const places = require('./places');
 const takeHome = require('./takeHome');
 const { DateTime } = require('luxon');
+const weekend = () => require('./learn/weekend');
 
 const SHOWN = 20;
 const PER_CATEGORY = 100;
@@ -74,6 +75,20 @@ async function openNearby(userId, home, terms) {
   return (gigs || []).filter((gig) => !answered.has(gig.id));
 }
 
+/**
+ * When a task can be done, as { opens, closes } in ms. Without an end of its own a task with a start is that start and its length; one without a
+ * day is any day of the search.
+ */
+function spanOf(gig, minutes, terms, now) {
+  const from = Date.parse(gig.time_window_start || gig.scheduled_start || '');
+  const windowEnd = Date.parse(gig.time_window_end || '');
+  const deadline = Date.parse(gig.deadline || '');
+  return {
+    opens: Number.isFinite(from) ? from : now,
+    closes: Number.isFinite(windowEnd) ? windowEnd : Number.isFinite(from) ? from + (minutes || 60) * 60000 : Math.min(Date.parse(terms.until), Number.isFinite(deadline) ? deadline : Infinity),
+  };
+}
+
 /** One task against the search: { gig, fit: 'yes' | 'ask', miles, perHour, least, start, why } or null when it doesn't fit. */
 function judge(gig, { home, terms, booked, feePct, now }) {
   const point = places.shownPoint(gig);
@@ -81,16 +96,11 @@ function judge(gig, { home, terms, booked, feePct, now }) {
   if (straight == null || straight > terms.radius_miles) return null;
   if (Date.parse(gig.deadline || '') <= now) return null;
   const zone = places.gigZone(gig, terms.zone);
-  const from = Date.parse(gig.time_window_start || gig.scheduled_start || '');
-  const until = Date.parse(terms.until);
-  const opens = Number.isFinite(from) ? from : now;
   const hours = Number(gig.estimated_duration) > 0 ? Number(gig.estimated_duration) : null;
   const minutes = hours ? Math.round(hours * 60) : null;
-  const windowEnd = Date.parse(gig.time_window_end || '');
-  const deadline = Date.parse(gig.deadline || '');
-  // Without an end of its own a task with a start is that start and its length; one without a day is any day of the search.
-  const closes = Number.isFinite(windowEnd) ? windowEnd : Number.isFinite(from) ? from + (minutes || 60) * 60000 : Math.min(until, Number.isFinite(deadline) ? deadline : Infinity);
-  const start = firstRoom({ opens, closes, minutes: minutes || 60, windows: terms.windows, booked, bufferMs: terms.buffer_minutes * 60000, zone: terms.zone, now });
+  const { opens, closes } = spanOf(gig, minutes, terms, now);
+  // A weekend plan looks at that weekend only, and leaves room for the way there and back.
+  const start = firstRoom({ opens, closes, minutes: minutes || 60, windows: terms.windows, booked, bufferMs: weekend().gapMs(terms), zone: terms.zone, now: Math.max(now, weekend().beginsAt(terms)) });
   if (start == null) return null;
   const trip = { minutes: terms.trip_minutes, miles: Math.ceil(straight * 2 * 2) / 2, cents_per_mile: terms.cents_per_mile, other_minutes: 0 };
   const base = { gig, zone, miles: places.wholeMiles(straight), start };
@@ -127,7 +137,11 @@ async function matchesFor(row, { now = Date.now() } = {}) {
     if (refusal?.status === 503) throw new Error('Eligibility could not be checked');
     if (!refusal && !(await onBusinessSide(item.gig.user_id, row.user_id))) allowed.push(item);
   }
-  return { fits: allowed.filter((item) => item.fit === 'yes'), ask: allowed.filter((item) => item.fit === 'ask') };
+  const found = { fits: allowed.filter((item) => item.fit === 'yes'), ask: allowed.filter((item) => item.fit === 'ask') };
+  if (!terms.plan) return found;
+  // Enough is booked: nothing more is looked for, until something falls through.
+  const schedule = await weekend().build(row, found, { now });
+  return { ...(schedule.stopped ? { fits: [], ask: [] } : found), schedule };
 }
 
 /** A match as the page shows it. */
@@ -148,4 +162,4 @@ function matchView(item, terms, now) {
   };
 }
 
-module.exports = { matchesFor, matchView, judge, firstRoom, hoursOn, SHOWN };
+module.exports = { matchesFor, matchView, judge, spanOf, firstRoom, hoursOn, SHOWN };
