@@ -365,7 +365,7 @@ struct CancelRefundSheet: View {
                                 .accessibilityIdentifier("scheduling.cancel.refundText")
                         }
                     }
-                    .closesSheetAtCorner()
+                    .closesSheetAtCorner(waits: viewModel.submitting)
                     // Refund-failed banner sits directly under the header (E5 frame 7).
                     if viewModel.refundFailed, let error = viewModel.error { inlineError(error) }
                     reasonSection($viewModel.reason, otherDetail: $viewModel.otherDetail)

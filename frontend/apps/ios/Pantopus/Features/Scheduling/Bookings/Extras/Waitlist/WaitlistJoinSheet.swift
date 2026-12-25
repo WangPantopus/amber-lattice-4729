@@ -44,7 +44,8 @@ struct WaitlistJoinSheet: View {
         .background(Theme.Color.appSurface)
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
         .dismissesOnEscape(enabled: !holdsWords && !viewModel.isJoining)
-        .keepsTypedWords(holdsWords)
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(holdsWords, isBusy: viewModel.isJoining)
         .accessibilityIdentifier("scheduling.waitlistJoin")
     }
 
@@ -60,7 +61,7 @@ struct WaitlistJoinSheet: View {
         @Bindable var viewModel = viewModel
         return ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                fullyBookedPill.closesSheetAtCorner()
+                fullyBookedPill.closesSheetAtCorner(waits: viewModel.isJoining)
                 Text(viewModel.windowLabel)
                     .font(.system(size: 16.5, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)

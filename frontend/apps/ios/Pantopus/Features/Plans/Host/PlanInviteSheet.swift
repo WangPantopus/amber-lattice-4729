@@ -68,7 +68,8 @@ struct PlanInviteSheet: View {
         .presentationSizingPageOnIPad()
         .presentationCornerRadius(26)
         .presentationBackground(Theme.Color.appSurface)
-        .keepsTypedWords(holdsChoice)
+        // While invitations are on their way it stays, on a phone too: only it says who wasn't invited.
+        .keepsTypedWords(holdsChoice, isBusy: viewModel.isSending)
         .task { await viewModel.load() }
         .task { await pastPeople.loadPlans(opening: samePeopleFrom) }
         .task(id: viewModel.searchText) {
@@ -117,6 +118,7 @@ struct PlanInviteSheet: View {
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
+            .disabled(viewModel.isSending)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("planInviteClose")
             .closesOnEscape(enabled: !holdsChoice) { dismiss() }

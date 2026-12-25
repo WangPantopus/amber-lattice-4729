@@ -32,7 +32,8 @@ struct SendNudgeSheet: View {
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
         .sendsOnCommandReturn(enabled: viewModel.canSend && !viewModel.didSend) { Task { await viewModel.send() } }
         .dismissesOnEscape(enabled: viewModel.message.isEmpty && !viewModel.isSending)
-        .keepsTypedWords(!viewModel.message.isEmpty && !viewModel.didSend)
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(!viewModel.message.isEmpty && !viewModel.didSend, isBusy: viewModel.isSending)
         .accessibilityIdentifier("scheduling.sendNudge")
         .task(id: viewModel.didSend) {
             guard viewModel.didSend else { return }
@@ -46,7 +47,7 @@ struct SendNudgeSheet: View {
             ExtrasSheetGrabber()
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
-                    header.closesSheetAtCorner()
+                    header.closesSheetAtCorner(waits: viewModel.isSending)
                     composer
                     audienceSection
                     channels

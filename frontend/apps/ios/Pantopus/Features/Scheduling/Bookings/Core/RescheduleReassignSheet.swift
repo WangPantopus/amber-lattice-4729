@@ -58,6 +58,8 @@ struct RescheduleReassignSheet: View {
                 .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
             .dismissesOnEscape(enabled: !viewModel.submitting)
+            // While it is being sent it stays, on a phone too: only it says when that failed.
+            .keepsTypedWords(false, isBusy: viewModel.submitting)
             .accessibilityIdentifier("scheduling.rescheduleSheet")
     }
 
@@ -93,7 +95,7 @@ struct RescheduleReassignSheet: View {
                 .padding(.bottom, Spacing.s4)
                 // In the sheet's corner, in one column (after the title) and in two (after the time zone).
                 .overlay(alignment: .topTrailing) {
-                    if WideLayout.isBigScreen { BookingSheetCloseButton().padding(Spacing.s4) }
+                    if WideLayout.isBigScreen { BookingSheetCloseButton().disabled(viewModel.submitting).padding(Spacing.s4) }
                 }
             }
             footer

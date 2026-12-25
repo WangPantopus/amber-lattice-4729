@@ -267,7 +267,13 @@ struct GigNamedPriceSheet: View {
                         .accessibilityIdentifier("gigDetail.priceSheet.error")
                 }
                 HStack(spacing: Spacing.s2) {
-                    SheetButton(title: "Cancel", style: .ghost, identifier: "gigDetail.priceSheet.cancel", action: onDismiss)
+                    SheetButton(
+                        title: "Cancel",
+                        style: .ghost,
+                        enabled: !isSending,
+                        identifier: "gigDetail.priceSheet.cancel",
+                        action: onDismiss
+                    )
                     SheetButton(
                         title: isSending ? "Sending…" : purpose.sendLabel,
                         style: .primary,
@@ -279,6 +285,8 @@ struct GigNamedPriceSheet: View {
             .padding(Spacing.s5)
         }
         .presentationDetentsFittingContentOnIPad([.medium, .large])
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(false, isBusy: isSending)
         .accessibilityIdentifier("gigDetail.priceSheet")
     }
 

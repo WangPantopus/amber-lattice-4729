@@ -33,7 +33,8 @@ struct PlanSendCheckSheet: View {
             PlanNavBar(
                 title: "Send a check",
                 leading: .close,
-                escapeCloses: !holdsAmount && !isSending
+                escapeCloses: !holdsAmount && !isSending,
+                leadingWaits: isSending
             ) { dismiss() }
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -75,7 +76,8 @@ struct PlanSendCheckSheet: View {
                 .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
-        .keepsTypedWords(holdsAmount || isSending)
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(holdsAmount, isBusy: isSending)
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planSendCheckSheet")

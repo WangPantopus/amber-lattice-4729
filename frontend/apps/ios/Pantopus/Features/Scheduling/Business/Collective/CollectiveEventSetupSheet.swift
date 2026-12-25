@@ -28,7 +28,8 @@ struct CollectiveEventSetupSheet: View {
             BizSheetHeader(
                 title: "Collective booking",
                 subhead: "Every required member must be free at the same time.",
-                escCloses: !holdsChanges,
+                escCloses: !holdsChanges && !model.isSaving,
+                closeWaits: model.isSaving,
                 onClose: onClose
             )
             content
@@ -46,7 +47,8 @@ struct CollectiveEventSetupSheet: View {
         .background(Theme.Color.appBg)
         // A page's width on an iPad, so the members stand beside the rules; as tall as what it holds.
         .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
-        .keepsTypedWords(holdsChanges)
+        // While it is being saved it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(holdsChanges, isBusy: model.isSaving)
         .task { await model.load() }
     }
 
