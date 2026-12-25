@@ -30,6 +30,8 @@ public struct OwnershipClaimDTO: Decodable, Sendable, Hashable, Identifiable {
     public var approval: ClaimApprovalProgressDTO?
     /// What a Pantopus reviewer asked for while the claim waits (Request info); nil when nothing is asked.
     public var infoRequest: ClaimInfoRequestDTO?
+    /// VERIFY2: where an owner's ID check and its 7 days stand; nil unless the newer screens are on for them.
+    public var owner: HomeOwnerProgress?
 
     /// The claimed Home's address lines.
     public struct ClaimedHome: Decodable, Sendable, Hashable {
@@ -83,6 +85,7 @@ public struct OwnershipClaimDTO: Decodable, Sendable, Hashable, Identifiable {
         case hasEvidence = "has_evidence"
         case approval
         case infoRequest = "info_request"
+        case owner
     }
 }
 
@@ -150,6 +153,18 @@ public struct ClaimIdentityCheckStartResponse: Decodable, Sendable, Hashable {
 /// Reply to `GET …/identity-check`.
 public struct ClaimIdentityCheckResponse: Decodable, Sendable, Hashable {
     public let approval: ClaimApprovalProgressDTO?
+    /// VERIFY2: where the person stands as the owner; nil unless the newer screens are on for them.
+    public let owner: HomeOwnerProgress?
+
+    private enum CodingKeys: String, CodingKey {
+        case approval, owner
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        approval = try c.decodeIfPresent(ClaimApprovalProgressDTO.self, forKey: .approval)
+        owner = try? c.decodeIfPresent(HomeOwnerProgress.self, forKey: .owner)
+    }
 }
 
 /// Envelope for `GET /api/homes/my-ownership-claims`.

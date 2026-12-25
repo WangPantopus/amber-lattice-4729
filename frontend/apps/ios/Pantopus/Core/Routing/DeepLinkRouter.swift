@@ -255,6 +255,9 @@ final class DeepLinkRouter {
         case businessOrders(businessId: String, orderId: String?)
         /// `pantopus://homes/:id/waiting-room` — A18.4 persistent waiting room.
         case waitingRoom(id: String)
+        /// `/homes/:id/owner-notice?claim=<claimId>` (a `home_owner_waiting` notice): someone confirmed they own the
+        /// home, for the other people there.
+        case homeOwnerNotice(id: String, claimId: String)
         /// `/app/dispatch/:id` (`pantopus://dispatch/:id`): a "What do you need?" request, for the person who asked (its
         /// quotes, status and buttons). Track A dispatch, addendum `ta-core` K/L.
         case dispatch(id: String)
@@ -1179,6 +1182,11 @@ final class DeepLinkRouter {
         // B1.6 — `pantopus://homes/:id/waiting-room` opens the A18.4 room.
         if trailing.first == "waiting-room" || trailing.first == "waiting_room" {
             return .waitingRoom(id: id)
+        }
+        if trailing == ["owner-notice"], UUID(uuidString: id) != nil,
+           let claim = queryValue("claim", in: URLComponents(url: url, resolvingAgainstBaseURL: false)),
+           UUID(uuidString: claim) != nil {
+            return .homeOwnerNotice(id: id.lowercased(), claimId: claim.lowercased())
         }
         return .homeDetail(id: id)
     }

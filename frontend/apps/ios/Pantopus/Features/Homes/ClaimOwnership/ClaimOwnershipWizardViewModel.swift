@@ -5,7 +5,7 @@
 //  Private manual evidence is uploaded once under its immutable retry identity.
 //  Saving a document never approves a claim.
 //
-// swiftlint:disable cyclomatic_complexity file_length type_body_length
+// swiftlint:disable file_length type_body_length
 
 import Foundation
 import Observation
@@ -19,10 +19,14 @@ public enum ClaimOwnershipOutboundEvent: Sendable, Equatable {
     /// request to join instead. Mirrors RN
     /// `claim-owner/evidence.tsx:210` (`router.replace('/homes/find')`).
     case openFindHome
+    /// Back from Stripe's page (VERIFY2): where the claim stands is the waiting room's to say.
+    case openWaitingRoom
 }
 
 /// The manual document path and the separate request to a verified owner.
 public enum ClaimStartMethod: String, Sendable, CaseIterable {
+    /// VERIFY2: "Confirm with your ID", compared with the county's owner of record. Offered only with the newer screens.
+    case confirmWithID
     case verifyOwnership
     case askVerifiedOwner
 }
@@ -34,6 +38,8 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
     // MARK: - Published state
 
     private(set) var currentStep: ClaimOwnershipStep = .start
+    /// This run's steps: the variant's own, without the start where a document is all an open claim still needs (VERIFY2).
+    private(set) var steps: [ClaimOwnershipStep] = []
     /// Which verification this run is performing. Drives the slot set,
     /// the wizard copy, and the `claim_type` sent on submit.
     let verificationType: ClaimVerificationType
@@ -65,12 +71,89 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
     private(set) var hasVerifiedOwner: Bool = false
     private(set) var isMember: Bool = false
     /// Only render the "ask a verified owner" option when the home has a
-    /// verified owner AND the viewer is not already a member.
+    /// verified owner AND the viewer is not already a member. Never with the
+    /// newer screens: it would say that someone here is verified.
     var showsAskVerifiedOwner: Bool {
-        hasVerifiedOwner && !isMember
+        hasVerifiedOwner && !isMember && !saysNothingOfOthers
+    }
+
+    /// VERIFY2, as on Android: the claim says nothing of whether anyone else owns or claims this home.
+    private var saysNothingOfOthers: Bool {
+        ownerOptions != nil
     }
 
     var selectedStartMethod: ClaimStartMethod = .verifyOwnership
+
+    // MARK: - Confirm with your ID (VERIFY2)
+
+    /// The server's answer for this Home while it wants the newer screens; nil keeps the start step as it was.
+    private(set) var ownerOptions: HomeVerifyOptions?
+    /// The person picked a way themselves: an answer that comes later doesn't change it.
+    private var pickedStartMethod = false
+    /// Why the ID check couldn't start, shown on the start step.
+    private(set) var idStartError: String?
+    /// Opens Stripe's page in an in-app browser, as the waiting room does.
+    private let webPresenter: any ConnectWebPresenting
+
+    /// "Confirm with your ID" comes before the document. Someone the server doesn't know as an owner yet says so by
+    /// claiming the home here; once the ID is done, only the document is left.
+    var offersID: Bool {
+        guard verificationType == .owner, let ownerOptions else { return false }
+        guard let owner = ownerOptions.owner else { return true }
+        return owner.idCheckAvailable && (owner.state == .canStart || owner.state == .idNeeded)
+    }
+
+    private func take(_ options: HomeVerifyOptions?) {
+        ownerOptions = options?.isV2 == true ? options : nil
+        guard currentStep == .start, !isSubmitting else { return }
+        if !showsAskVerifiedOwner, selectedStartMethod == .askVerifiedOwner { selectedStartMethod = .verifyOwnership }
+        if offersID {
+            if !pickedStartMethod { selectedStartMethod = .confirmWithID }
+        } else if selectedStartMethod == .confirmWithID {
+            selectedStartMethod = .verifyOwnership
+        }
+    }
+
+    private func loadOwnerOptions() async {
+        guard verificationType == .owner else { return }
+        await take(HomeVerifyOptionsStore.shared.load(homeId: homeId))
+    }
+
+    /// "Continue to Stripe": files the claim if none is open, opens Stripe's page, then the claim's waiting room.
+    func confirmWithID() async {
+        guard canPick, offersID else { return }
+        guard isOnlineProvider() else {
+            idStartError = "You're offline. Try again when you're back online."
+            return
+        }
+        let client = evidenceClient
+        isSubmitting = true
+        idStartError = nil
+        defer { isSubmitting = false }
+        do {
+            guard let claimId = try await openClaim(client) else { return }
+            let started: ClaimIdentityCheckStartResponse = try await api.request(
+                HomesEndpoints.startClaimIdentityCheck(homeId: homeId, claimId: claimId)
+            )
+            if let url = StripeIdentityPage.url(started.verificationUrl) { await webPresenter.present(url: url) }
+            HomeVerifyOptionsStore.shared.changed(homeId: homeId)
+            pendingEvent = .openWaitingRoom
+        } catch {
+            if client.isCurrent, Self.isBlockedByOtherClaim(error) {
+                blockedByOtherClaimPrompt = blockedByOtherClaimCopy
+            } else {
+                idStartError = Self.idStartMessage(error)
+            }
+        }
+    }
+
+    /// The server's own words for a refusal; it never names another person.
+    private static func idStartMessage(_ error: any Error) -> String {
+        if case .transport = error as? APIError { return "Can't reach Pantopus. Check your connection." }
+        if error is APIError { return WaitingRoomViewModel.identityFailureMessage(error) }
+        return HomeClaimReviewError.message(for: error)
+    }
+
     /// True while `POST /:id/request-household-from-owner` is in flight.
     private(set) var isSendingAskRequest: Bool = false
     /// Success copy shown in a confirm alert; dismissing it closes the wizard.
@@ -99,6 +182,9 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
     /// "Bill check": the residency upload as a photo of a bill, read at once by the server, while the server offers
     /// the bill check here (`verify-options`, `home_fast_verify_document`). Off: today's upload, unchanged.
     let isBillCheck: Bool
+    /// VERIFY2, from "Keeping your address private": only a person at Pantopus reads this document, so it is today's
+    /// upload even where a bill would be read at once.
+    let readByPerson: Bool
     /// The server's read of the uploaded bill: `verified`, `needs_review` or `unreadable`.
     private(set) var billResult: String?
 
@@ -192,6 +278,7 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
         appearances += 1
         guard appearances == 1 else { return }
         Task { await load() }
+        Task { await loadOwnerOptions() }
     }
 
     func disappeared() {
@@ -227,27 +314,39 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
         uploader: MultipartUploader = .shared,
         startContent: ClaimOwnershipStartContent? = nil,
         verificationType: ClaimVerificationType = .owner,
+        readByPerson: Bool = false,
         // Defaults to the live monitor in production. Tests inject a fixed
         // value so CI simulator reachability does not gate stubbed requests.
         evidenceClient: PrivateClaimEvidenceClient? = nil,
         makeUploadId: @escaping () -> String = { UUID().uuidString.lowercased() },
+        webPresenter: (any ConnectWebPresenting)? = nil,
         isOnlineProvider: @escaping @MainActor () -> Bool = { NetworkMonitor.shared.isOnline }
     ) {
         self.homeId = homeId
         self.api = api
         self.evidenceClient = evidenceClient ?? PrivateClaimEvidenceClient(api: api, uploader: uploader)
         self.makeUploadId = makeUploadId
+        self.webPresenter = webPresenter ?? ConnectWebPresenter()
         self.verificationType = verificationType
         self.isOnlineProvider = isOnlineProvider
-        isBillCheck = verificationType == .residency
+        self.readByPerson = readByPerson
+        isBillCheck = verificationType == .residency && !readByPerson
             && HomeVerifyOptionsStore.shared.cached(homeId: homeId)?.option(.document).map { $0.available && $0.fast == true } == true
         self.startContent = startContent ?? ClaimOwnershipStartContent(homeLabel: "This home", contestedClaim: nil)
         for slot in ClaimEvidenceSlot.allCases {
             storedSlots[slot] = .empty
         }
-        currentStep = verificationType.steps.first ?? .start
+        steps = verificationType.steps
+        currentStep = steps.first ?? .start
         // Residency requires an explicit document choice; ownership defaults to a deed. A bill check is a bill.
         selectedDocumentType = verificationType == .owner ? "deed" : (isBillCheck ? "utility_bill" : nil)
+        if verificationType == .owner {
+            take(HomeVerifyOptionsStore.shared.cached(homeId: homeId))
+            if ownerOptions?.owner?.needsDocument == true {
+                steps.removeAll { $0 == .start }
+                currentStep = .upload
+            }
+        }
     }
 
     /// Slots this run requires — `verificationType.slots`.
@@ -284,11 +383,24 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
 
     /// 1-indexed position of `currentStep` inside the variant's step list.
     private var stepIndex: Int {
-        (verificationType.steps.firstIndex(of: currentStep) ?? 0) + 1
+        (steps.firstIndex(of: currentStep) ?? 0) + 1
     }
 
     private var stepTotal: Int {
-        verificationType.steps.count
+        confirmsWithID ? 2 : steps.count
+    }
+
+    private var startLabel: String {
+        switch selectedStartMethod {
+        case .askVerifiedOwner: "Send request"
+        case .confirmWithID: HomeVerifyWords.continueToStripe
+        case .verifyOwnership: "Start claim"
+        }
+    }
+
+    /// The start step with "Confirm with your ID" picked: Stripe's page comes next, not a document.
+    private var confirmsWithID: Bool {
+        currentStep == .start && selectedStartMethod == .confirmWithID
     }
 
     var chrome: WizardChrome {
@@ -299,12 +411,10 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
                 progressLabel: .stepOf(current: stepIndex, total: stepTotal),
                 progressFraction: Double(stepIndex) / Double(stepTotal),
                 leading: .close,
-                primaryCTALabel: selectedStartMethod == .askVerifiedOwner
-                    ? "Send request"
-                    : "Start claim",
+                primaryCTALabel: startLabel,
                 primaryCTAEnabled: canPick && !isSendingAskRequest,
                 secondaryCTA: nil,
-                isSubmitting: isSendingAskRequest,
+                isSubmitting: isSendingAskRequest || isSubmitting,
                 // Once the user has filled any slot or typed a note on the
                 // upload step, going back to Start must still surface the
                 // discard-confirm so an X tap doesn't dump the in-memory
@@ -317,9 +427,9 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
                 title: isBillCheck ? "Bill check" : verificationType.wizardTitle,
                 progressLabel: .stepOf(current: stepIndex, total: stepTotal),
                 progressFraction: Double(stepIndex) / Double(stepTotal),
-                // Residency starts on Upload, so there is nothing to go
+                // A run that starts on Upload (residency) has nothing to go
                 // back to — the leading control closes the wizard.
-                leading: verificationType.steps.first == .upload ? .close : .back,
+                leading: steps.first == .upload ? .close : .back,
                 primaryCTALabel: isBillCheck ? "Use this photo" : (verificationType == .residency ? "Submit" : "Submit claim"),
                 primaryCTAEnabled: canSubmit && !isSubmitting && !isLoadingPhoto,
                 secondaryCTA: isBillCheck && anySlotHasFile && !isSubmitting
@@ -351,8 +461,8 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
             pendingEvent = .dismiss
         case .upload:
             // Residency has no preceding step — close instead of popping
-            // into a step this variant never renders.
-            if verificationType.steps.first == .upload {
+            // into a step this run never renders.
+            if steps.first == .upload {
                 pendingEvent = .dismiss
             } else {
                 currentStep = .start
@@ -369,10 +479,10 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
     func primaryTapped() {
         switch currentStep {
         case .start:
-            if selectedStartMethod == .askVerifiedOwner {
-                Task { await sendHouseholdRequest() }
-            } else {
-                currentStep = .upload
+            switch selectedStartMethod {
+            case .askVerifiedOwner: Task { await sendHouseholdRequest() }
+            case .confirmWithID: Task { await confirmWithID() }
+            case .verifyOwnership: currentStep = .upload
             }
         case .upload:
             Task { await submit() }
@@ -384,7 +494,10 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
     // MARK: - Start step
 
     func selectStartMethod(_ method: ClaimStartMethod) {
-        guard method != .askVerifiedOwner || showsAskVerifiedOwner else { return }
+        guard method != .askVerifiedOwner || showsAskVerifiedOwner, method != .confirmWithID || offersID else { return }
+        guard !isSubmitting else { return }
+        pickedStartMethod = true
+        idStartError = nil
         selectedStartMethod = method
     }
 
@@ -553,36 +666,7 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
         submitError = nil
         defer { isSubmitting = false }
         do {
-            let claims = try await client.claims().claims
-            if pendingClaimId == nil {
-                // A closed page or lost create reply can rediscover the exact
-                // user's existing open claim instead of duplicating it.
-                let existing = claims
-                    .filter { $0.homeId == homeId && $0.claimType == verificationType.claimType && $0.status == "under_review" }
-                guard existing.count <= 1 else { throw HomeClaimReviewError.snapshotChanged }
-                pendingClaimId = existing.first?.id
-            }
-            if pendingClaimId == nil {
-                let result = try await client.submit(homeId: homeId, type: verificationType.claimType)
-                // No claim id is the server's opaque refusal (another verification in progress, a rental Home):
-                // nothing was created, so say so as Android does rather than "the claim changed".
-                guard let id = result.claim.id else {
-                    blockedByOtherClaimPrompt = blockedByOtherClaimCopy
-                    Analytics.track(.ctaClaimOwnershipSubmit(result: .error))
-                    return
-                }
-                guard UUID(uuidString: id) != nil else { throw HomeClaimReviewError.snapshotChanged }
-                pendingClaimId = id
-                routingClassification = result.claim.routingClassification
-            }
-            guard let claimId = pendingClaimId else { throw APIError.invalidResponse }
-            // As on Android: say who else has a claim here, or owns it, before the document goes up;
-            // Continue resumes this same claim (`acknowledgeRoutingWarning`).
-            if verificationType != .residency, !acknowledgedRoutingWarning,
-               let warning = Self.routingWarning(for: routingClassification) {
-                routingWarning = warning
-                return
-            }
+            guard let claimId = try await openClaim(client) else { return }
             for slot in activeSlots {
                 if case .uploaded = storedSlots[slot] { continue }
                 guard let file = storedSlots[slot]?.pickedFile else { throw APIError.invalidResponse }
@@ -596,7 +680,8 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
                         claimId: claimId,
                         uploadId: uploadId,
                         type: evidenceType(for: slot),
-                        file: file
+                        file: file,
+                        readByPerson: readByPerson
                     )
                     try client.requireCurrent()
                     storedSlots[slot] = .uploaded(file: file, fileURL: record.id)
@@ -629,6 +714,42 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
         }
     }
 
+    /// The claim this run is for: the person's open one here, or a new one. Nil when it stopped to say something first
+    /// (someone else's verification blocks this home, or a warning to acknowledge).
+    private func openClaim(_ client: PrivateClaimEvidenceClient) async throws -> String? {
+        let claims = try await client.claims().claims
+        if pendingClaimId == nil {
+            // A closed page or lost create reply can rediscover the exact
+            // user's existing open claim instead of duplicating it.
+            let existing = claims
+                .filter { $0.homeId == homeId && $0.claimType == verificationType.claimType && $0.status == "under_review" }
+            guard existing.count <= 1 else { throw HomeClaimReviewError.snapshotChanged }
+            pendingClaimId = existing.first?.id
+        }
+        if pendingClaimId == nil {
+            let result = try await client.submit(homeId: homeId, type: verificationType.claimType)
+            // No claim id is the server's opaque refusal (another verification in progress, a rental Home):
+            // nothing was created, so say so as Android does rather than "the claim changed".
+            guard let id = result.claim.id else {
+                blockedByOtherClaimPrompt = blockedByOtherClaimCopy
+                Analytics.track(.ctaClaimOwnershipSubmit(result: .error))
+                return nil
+            }
+            guard UUID(uuidString: id) != nil else { throw HomeClaimReviewError.snapshotChanged }
+            pendingClaimId = id
+            routingClassification = result.claim.routingClassification
+        }
+        guard let claimId = pendingClaimId else { throw APIError.invalidResponse }
+        // As on Android: say who else has a claim here, or owns it, before the document goes up;
+        // Continue resumes this same claim (`acknowledgeRoutingWarning`).
+        if verificationType != .residency, !saysNothingOfOthers, !acknowledgedRoutingWarning,
+           let warning = Self.routingWarning(for: routingClassification) {
+            routingWarning = warning
+            return nil
+        }
+        return claimId
+    }
+
     /// The claim POST's 409 when another person's verification already holds this home. It gets the
     /// same "Unable to submit / Search homes" prompt as the opaque refusal, as on Android.
     private static func isBlockedByOtherClaim(_ error: any Error) -> Bool {
@@ -644,7 +765,7 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
         guard routingWarning != nil else { return }
         routingWarning = nil
         acknowledgedRoutingWarning = true
-        Task { await submit() }
+        Task { if confirmsWithID { await confirmWithID() } else { await submit() } }
     }
 
     func acknowledgePendingEvent() {
@@ -656,7 +777,7 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
     /// An ownership claim on a Home that already has an owner. The server says so when it files the claim; a claim
     /// picked up again carries no classification, so the Home's own preview answers.
     private var claimsOwnedHome: Bool {
-        guard verificationType == .owner else { return false }
+        guard verificationType == .owner, !saysNothingOfOthers else { return false }
         return routingClassification.map { $0 == SubmitClaimResponse.RoutingClassification.challengeClaim } ?? hasVerifiedOwner
     }
 
@@ -696,7 +817,8 @@ public struct ClaimRoutingWarning: Sendable, Equatable {
 extension ClaimOwnershipWizardViewModel: WizardStepNaming {
     /// The steps' short names, listed down the left of the wizard on a big screen (`WizardShell`).
     var stepNames: [String] {
-        verificationType.steps.map { step in
+        if confirmsWithID { return ["Your home", "Your ID"] }
+        return steps.map { step in
             switch step {
             case .start: "Your home"
             case .upload: isBillCheck ? "Your bill" : "Your document"

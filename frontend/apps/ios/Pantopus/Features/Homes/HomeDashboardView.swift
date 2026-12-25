@@ -123,6 +123,11 @@ struct HomeDashboardView: View {
     private let onOpenRecord: ((String) -> Void)?
     /// "Residency status", for someone who can't open this home yet: what happens next with their request.
     private let onOpenResidencyStatus: ((String) -> Void)?
+    /// After a recorded sale (VERIFY2): the leave-this-home step, and the verify sheet. Without both, the question isn't
+    /// asked here.
+    private let onMovedOut: ((String) -> Void)?
+    private let onConfirmHome: ((String) -> Void)?
+    @State private var sale: SaleQuestionModel
 
     init(
         homeId: String,
@@ -151,7 +156,9 @@ struct HomeDashboardView: View {
         onSendMail: ((String) -> Void)? = nil,
         onOpenOwnership: ((String) -> Void)? = nil,
         onOpenRecord: ((String) -> Void)? = nil,
-        onOpenResidencyStatus: ((String) -> Void)? = nil
+        onOpenResidencyStatus: ((String) -> Void)? = nil,
+        onMovedOut: ((String) -> Void)? = nil,
+        onConfirmHome: ((String) -> Void)? = nil
     ) {
         _viewModel = State(initialValue: HomeDashboardViewModel(homeId: homeId))
         self.homeId = homeId
@@ -181,6 +188,9 @@ struct HomeDashboardView: View {
         self.onOpenOwnership = onOpenOwnership
         self.onOpenRecord = onOpenRecord
         self.onOpenResidencyStatus = onOpenResidencyStatus
+        self.onMovedOut = onMovedOut
+        self.onConfirmHome = onConfirmHome
+        _sale = State(initialValue: SaleQuestionModel(homeId: homeId))
     }
 
     /// Current signed-in user's email; used by the Invite Owner form
@@ -214,6 +224,11 @@ struct HomeDashboardView: View {
             Analytics.track(.screenHomeDashboardViewed)
         }
         .task { await viewModel.activate(ifCurrent: viewModel.activationRevision) }
+        // The notice about a recorded sale opens this page.
+        .task {
+            guard onMovedOut != nil, onConfirmHome != nil else { return }
+            await sale.follow(HomeVerifyOptionsStore.shared.load(homeId: homeId))
+        }
         .onDisappear { isVisible = false
             showsInviteOwner = false
             // A sub-screen on top: an owner's or household member's dashboard
@@ -351,6 +366,11 @@ struct HomeDashboardView: View {
             },
             body: {
                 VStack(spacing: Spacing.s4) {
+                    if sale.stage != .none {
+                        SaleQuestionCard(model: sale, onMovedOut: { onMovedOut?(homeId) }, onConfirm: { onConfirmHome?(homeId) })
+                            .padding(.horizontal, Spacing.s4)
+                            .besideFold()
+                    }
                     recordEntry
                     if let notice = viewModel.staleNotice {
                         RefreshNotice(text: notice) { Task { await viewModel.refresh() } }
