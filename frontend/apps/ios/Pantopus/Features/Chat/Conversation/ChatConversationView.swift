@@ -198,8 +198,7 @@ public struct ChatConversationView: View {
                 // People call as themselves, so not from a business's inbox.
                 callUserId: mode == .dm && !viewModel.isBusinessReply ? viewModel.profileUserId : nil,
                 groupLine: viewModel.group?.groupLine,
-                // Someone who left keeps what was said, not who is in it now.
-                onOpenGroup: viewModel.group?.group?.role == nil ? nil : { viewModel.isShowingGroup = true }
+                onOpenGroup: openGroup
             )
             if isSelecting {
                 ChatSelectionTopBar(count: selectedMessageIds.count, onCancel: exitSelection)
@@ -459,27 +458,7 @@ public struct ChatConversationView: View {
             )
             .modifier(DetailsSheetSizing(inPanel: inPanel))
         }
-        // A group's page: beside the conversation where there is room, else a sheet, as a chat's details.
-        .panelBesideOrSheet(isPresented: $viewModel.isShowingGroup, idealWidth: 360) { inPanel in
-            if let room = viewModel.group, let rights = room.group, let details = viewModel.groupDetails {
-                GroupDetailsView(
-                    viewModel: details,
-                    room: room,
-                    rights: rights,
-                    currentUserId: viewModel.currentUserId,
-                    onOpenProfile: { userId in
-                        if !inPanel { viewModel.isShowingGroup = false }
-                        onOpenProfile(userId)
-                    },
-                    onLeft: {
-                        viewModel.isShowingGroup = false
-                        if viewModel.isOnScreen { onBack() }
-                    },
-                    onClose: { viewModel.isShowingGroup = false }
-                )
-                .modifier(DetailsSheetSizing(inPanel: inPanel))
-            }
-        }
+        .modifier(GroupPage(viewModel: viewModel, onOpenProfile: onOpenProfile, onLeft: onBack))
         // A one-to-one chat with a person: may a Christmas card go to them (TABCARD)?
         .task(id: "\(cardRecipientId ?? "")|\(HolidayCardDoors.shared.isOpen)") {
             guard let id = cardRecipientId else {
@@ -732,6 +711,12 @@ public struct ChatConversationView: View {
 
     private var isCreatorQuotaLocked: Bool {
         mode == .creatorThread && (resolvedCreatorContext.quota?.isMaxed ?? false)
+    }
+
+    /// Opens a group's page. Nil for someone who left: they keep what was said, not who is in it now.
+    private var openGroup: (@MainActor () -> Void)? {
+        guard viewModel.group?.group?.role != nil else { return nil }
+        return { viewModel.isShowingGroup = true }
     }
 
     /// What Esc puts away here, one thing at a time: the emoji, the messages picked, the reply or the edit (its words stay
