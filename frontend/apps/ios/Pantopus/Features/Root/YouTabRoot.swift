@@ -1363,6 +1363,13 @@ public struct YouTabRoot: View {
                         return false
                     }
                     path.append(.findHome)
+                },
+                onOpenWaitingRoom: {
+                    path.removeAll { route in
+                        if case .claimOwnership = route { return true }
+                        return false
+                    }
+                    if path.last != .waitingRoom(homeId: homeId) { path.append(.waitingRoom(homeId: homeId)) }
                 }
             )
         case let .residencyStatus(homeId):

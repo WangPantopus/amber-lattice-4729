@@ -146,6 +146,7 @@ export const NEED_LOOK: Record<string, { icon: LucideIcon; tile: string }> = {
   away_ready: { icon: Home, tile: 'bg-app-home-bg text-app-home' },
   away_back: { icon: Home, tile: 'bg-app-home-bg text-app-home' },
   table_answer: { icon: Store, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' },
+  table_unfit: { icon: Store, tile: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' },
   table_no: { icon: Store, tile: 'bg-app-surface-sunken text-app-text-secondary' },
   table_lost: { icon: Users, tile: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' },
   table_request: { icon: Store, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' },

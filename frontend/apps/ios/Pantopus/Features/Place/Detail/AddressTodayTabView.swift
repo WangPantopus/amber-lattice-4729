@@ -886,7 +886,7 @@ private struct AddressTodayLoaded: View {
                 // My homes' words for what the claim waits on; its Waiting Room has the steps.
                 PlaceVerifyBanner(
                     icon: .clock,
-                    message: "Your claim is in review. \(claim.waitingLabel).",
+                    message: claim.reviewSentence,
                     action: "Check claim status",
                     identifier: "today.claimBanner"
                 ) { openClaimStatus(claim) }

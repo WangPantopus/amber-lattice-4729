@@ -11,7 +11,7 @@ import StripeProvider from '@/components/payments/StripeProvider';
 import TipPicker, { type TipChoice } from '@/components/money/TipPicker';
 import QuoteLines from '@/components/money/QuoteLines';
 import { apiError, refundState } from '@/components/money/money';
-import RefundNote from '@/components/money/RefundNote';
+import RefundNote, { REFUND_CAME_BACK } from '@/components/money/RefundNote';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { moneyCardKey } from '@/components/chat/MoneyRequestCard';
@@ -204,12 +204,12 @@ function InvoiceContent() {
         <p className="text-xs text-app-text-muted mb-1">From</p>
         <p className="text-base font-semibold text-app-text">{card?.from?.name || invoice.from?.name || invoice.business?.name || invoice.business?.username || (isRequest ? 'Someone' : 'Business')}</p>
 
-        <div className="flex items-center justify-between mt-4">
-          <div>
+        <div className="flex items-center justify-between gap-3 mt-4">
+          <div className="shrink-0">
             <p className="text-xs text-app-text-muted">{canPay ? 'Amount Due' : 'Invoice Amount'}</p>
             <p className="text-3xl font-extrabold text-app-text">{formatCents(invoice.total_cents)}</p>
           </div>
-          <span className={`text-xs font-semibold px-3 py-1 rounded-full ${sc.bg} ${sc.color}`}>{(invoice.refund_note && invoice.label) || sc.label}</span>
+          <span className={`text-xs font-semibold px-3 py-1 rounded-full ${invoice.refund_note ? 'bg-app-surface-sunken text-app-text-secondary' : `${sc.bg} ${sc.color}`}`}>{(invoice.refund_note && invoice.label) || sc.label}</span>
         </div>
 
         {canPay && invoice.due_date && (
@@ -339,13 +339,12 @@ function InvoiceContent() {
       )}
 
       {/* Paid banner */}
-      {invoice.status === 'paid' && !refunded && (
+      {invoice.status === 'paid' && !refunded && !invoice.refund_note && (
         <div className="flex items-center gap-3 bg-green-50 border border-green-200 rounded-xl p-4 mb-4">
           <CheckCircle className="w-6 h-6 text-green-600 flex-shrink-0" />
           <div>
             <p className="text-sm font-semibold text-green-800">{refund ? 'Partly refunded' : 'Paid'}</p>
             {refund && <p className="text-xs text-green-600" data-testid="invoice-partly-refunded">{formatCents(invoice.refunded_cents)} of {formatCents(invoice.total_cents)} was refunded</p>}
-            <RefundNote note={invoice.refund_note} />
             {invoice.paid_at && <p className="text-xs text-green-600">Paid on {new Date(invoice.paid_at).toLocaleDateString()}</p>}
           </div>
         </div>
@@ -365,14 +364,14 @@ function InvoiceContent() {
         </div>
       )}
 
-      {refunded && (
+      {(refunded || invoice.refund_note) && (
         <div className="flex items-center gap-3 bg-app-surface border border-app-border rounded-xl p-4 mb-4" data-testid="invoice-refunded">
           <RotateCcw className="w-6 h-6 text-app-text-secondary flex-shrink-0" />
           <div>
             {/* Once a bank sent it back, only what reached them is called refunded. */}
-            {!invoice.refund_note ? <p className="text-sm font-semibold text-app-text">{formatCents(invoice.total_cents)} was refunded in full</p>
-              : invoice.refunded_cents > 0 ? <p className="text-sm font-semibold text-app-text">{formatCents(invoice.refunded_cents)} of {formatCents(invoice.total_cents)} was refunded</p> : null}
-            <RefundNote note={invoice.refund_note} className="text-sm" />
+            <p className="text-sm font-semibold text-app-text">{!invoice.refund_note ? `${formatCents(invoice.total_cents)} was refunded in full`
+              : invoice.refunded_cents > 0 ? `${formatCents(invoice.refunded_cents)} of ${formatCents(invoice.total_cents)} was refunded` : invoice.label || REFUND_CAME_BACK}</p>
+            <RefundNote note={invoice.refund_note} className="text-sm" plain />
             {invoice.paid_at && <p className="text-xs text-app-text-secondary">Paid on {new Date(invoice.paid_at).toLocaleDateString()}</p>}
           </div>
         </div>

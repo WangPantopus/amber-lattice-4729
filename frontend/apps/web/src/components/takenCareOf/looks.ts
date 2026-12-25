@@ -1,4 +1,4 @@
-import { Backpack, CalendarClock, CalendarSync, Check, CloudSun, Coffee, CreditCard, Flag, PauseCircle, Sparkles, Store, Trash2, Users } from 'lucide-react';
+import { Backpack, CalendarClock, CalendarDays, CalendarSync, Check, CloudRain, CloudSun, Coffee, CreditCard, Flag, PauseCircle, Sparkles, Store, Sun, Trash2, Users } from 'lucide-react';
 import type { Look } from './parts';
 
 const VIOLET = 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300';
@@ -23,6 +23,9 @@ const LOOKS: Record<string, Look> = {
 const MUTED = 'bg-app-surface-sunken text-app-text-muted';
 
 export const kindLook = (kind: string): Look => LOOKS[kind] ?? { icon: Sparkles, tile: VIOLET };
+/** A plan's row: the sun, the cloud with rain, or the calendar, as the server says (`weather`); never from the words. */
+export const rowLook = (row: { kind: string; weather?: string | null }): Look => (row.weather === 'dry' ? { icon: Sun, tile: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' }
+  : row.weather === 'likely' ? { icon: CloudRain, tile: BLUE } : row.weather === null && row.kind === 'plan_weather' ? { icon: CalendarDays, tile: BLUE } : kindLook(row.kind));
 /** Off, or paused with everything else. */
 export const pausedLook: Look = { icon: PauseCircle, tile: MUTED };
-export const restingLook = (kind: string): Look => ({ icon: kindLook(kind).icon, tile: MUTED });
+export const restingLook = (row: { kind: string; weather?: string | null }): Look => ({ icon: rowLook(row).icon, tile: MUTED });

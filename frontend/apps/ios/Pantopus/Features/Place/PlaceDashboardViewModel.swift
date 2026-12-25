@@ -109,6 +109,10 @@ final class PlaceDashboardViewModel {
     let onOpenHomeShortcut: (PlaceHomeShortcut) -> Void
     /// The header bell opens the notifications list.
     let onOpenNotifications: () -> Void
+    /// "I moved out", after a recorded sale: the existing leave-this-home step.
+    let onMovedOut: () -> Void
+    /// "Do you still live here?" after the county recorded a sale (VERIFY2).
+    let sale: SaleQuestionModel
 
     init(
         homeId: String,
@@ -128,7 +132,8 @@ final class PlaceDashboardViewModel {
         onOpenMailDay: @escaping () -> Void = {},
         onOpenHubHome: @escaping () -> Void = {},
         onOpenHomeShortcut: @escaping (PlaceHomeShortcut) -> Void = { _ in },
-        onOpenNotifications: @escaping () -> Void = {}
+        onOpenNotifications: @escaping () -> Void = {},
+        onMovedOut: @escaping () -> Void = {}
     ) {
         self.homeId = homeId
         self.api = api
@@ -148,7 +153,10 @@ final class PlaceDashboardViewModel {
         self.onOpenHubHome = onOpenHubHome
         self.onOpenHomeShortcut = onOpenHomeShortcut
         self.onOpenNotifications = onOpenNotifications
+        self.onMovedOut = onMovedOut
+        sale = SaleQuestionModel(homeId: homeId, api: api)
         verifyOptions = HomeVerifyOptionsStore.shared.cached(homeId: homeId)
+        sale.follow(verifyOptions)
         // An owner's or household member's last copy is the first frame, as a
         // Home's is; `load()` re-checks it when the screen activates.
         if let copy = PlaceStoreReads.peek(homeId: homeId) {
@@ -346,31 +354,6 @@ final class PlaceDashboardViewModel {
         return true
     }
 
-    /// The server's verify-options answer (FASTVERIFY); the verify sheet reads the same copy.
-    private func refreshVerifyOptions(force: Bool) async {
-        guard force || !stands(.options) else { return }
-        answered[.options] = Date()
-        verifyOptions = await HomeVerifyOptionsStore.shared.load(homeId: homeId)
-        // A location check waiting for its second day is checked again quietly, when location is already allowed.
-        if let options = verifyOptions {
-            let id = homeId
-            Task { [weak self] in
-                guard await LocationRecheck.runIfDue(options, homeId: id) else { return }
-                self?.verifyOptions = await HomeVerifyOptionsStore.shared.load(homeId: id)
-            }
-        }
-        guard verifyOptions != nil else {
-            hasPendingPostcard = false
-            return
-        }
-        // Only while the switch is on: today's Place never reads the card's status.
-        if let raw: JSONValue = try? await api.request(Endpoint(
-            method: .get, path: "/api/homes/\(homeId)/postcard-status", cachePolicy: .reloadIgnoringLocalCacheData
-        )) {
-            hasPendingPostcard = HomePostalStatus(value: raw).canVerify
-        }
-    }
-
     private func fetch(force: Bool) async {
         discardTemporaryCopy()
         let revision = copyRevision
@@ -453,5 +436,36 @@ private extension PlaceDashboardViewModel {
             .sorted { $0.due < $1.due }
         overdueTasks = dated.filter { $0.due < today }.map(\.task)
         tasksDueToday = dated.filter { $0.due >= today && $0.due < tomorrow }.map(\.task)
+    }
+}
+
+// MARK: - The ways to verify
+
+private extension PlaceDashboardViewModel {
+    /// The server's verify-options answer (FASTVERIFY); the verify sheet reads the same copy.
+    func refreshVerifyOptions(force: Bool) async {
+        guard force || !stands(.options) else { return }
+        answered[.options] = Date()
+        verifyOptions = await HomeVerifyOptionsStore.shared.load(homeId: homeId)
+        sale.follow(verifyOptions)
+        // A location check waiting for its second day is checked again quietly, when location is already allowed.
+        if let options = verifyOptions {
+            let id = homeId
+            Task { [weak self] in
+                guard await LocationRecheck.runIfDue(options, homeId: id) else { return }
+                self?.verifyOptions = await HomeVerifyOptionsStore.shared.load(homeId: id)
+                self?.sale.follow(self?.verifyOptions)
+            }
+        }
+        guard verifyOptions != nil else {
+            hasPendingPostcard = false
+            return
+        }
+        // Only while the switch is on: today's Place never reads the card's status.
+        if let raw: JSONValue = try? await api.request(Endpoint(
+            method: .get, path: "/api/homes/\(homeId)/postcard-status", cachePolicy: .reloadIgnoringLocalCacheData
+        )) {
+            hasPendingPostcard = HomePostalStatus(value: raw).canVerify
+        }
     }
 }

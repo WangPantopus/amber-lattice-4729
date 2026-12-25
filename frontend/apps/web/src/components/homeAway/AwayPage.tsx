@@ -24,7 +24,9 @@ import { askFirst, useSettling } from '@/components/takenCareOf/useSettling';
 import { toast } from '@/components/ui/toast-store';
 import { useSocketEvent } from '@/hooks/useSocket';
 import { webPathForAppLink } from '@/lib/appLinks';
+import { openFor } from '@/lib/openedFor';
 import { AWAY_PATH } from '@/lib/takenCareOf';
+import { homeLine, useMyHomesForDates } from './AwayDates';
 
 /** The words the app holds (contract, section 11). */
 const DID_NOT_SAVE = 'That didn’t save. Try again.';
@@ -53,6 +55,9 @@ export default function AwayPage() {
   useSocketEvent('notification:new', () => { void refetch(); });
   const page = off ? undefined : read.data;
   const { isOnline } = useOnlineStatus();
+  // Which home it is about, by its address.
+  const { homes } = useMyHomesForDates(allowed);
+  const about = page?.home ? homeLine(homes.find((home) => home.id === page.home?.id)) ?? page.home.name : null;
   const box = useRef<HTMLDivElement>(null);
   useKeyboardKept(box, TITLE);
   // Once they have left, an answer still on its way isn't kept.
@@ -60,7 +65,7 @@ export default function AwayPage() {
   useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
   return (
     <PageFrame titleId={TITLE} title={page?.title ?? 'At home'} back="/app/today" testId="away.screen"
-      note={page?.line ? <span className="flex items-start gap-1.5">{page.state === 'none' ? null : <Lock aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />}<span>{page.line}</span></span> : null}>
+      note={page?.line ? <>{about ? <span className="block font-semibold text-app-text" data-testid="away.home">{about}</span> : null}<span className="flex items-start gap-1.5">{page.state === 'none' ? null : <Lock aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />}<span>{page.line}</span></span></> : null}>
       <AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching && !!page} />
       {page && read.isError && isOnline ? <NotChecked readAt={read.dataUpdatedAt} trying={read.isFetching} onRetry={() => { void refetch(); }} /> : null}
       <div ref={box}>
@@ -241,7 +246,7 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
           <button type="button" onClick={() => { void run('done', () => homeAway.leaveOff(turnOn.id ?? id)); }} disabled={!isOnline || busy !== null} className={`mt-1 ${TEXT_BUTTON}`}>{busy === 'done' ? 'Saving…' : 'Leave them off'}</button>
         </Section>
       ) : null}
-      {bare ? links.map((link) => <Link key={link.href} href={link.href} className={`w-full sm:w-auto ${FILLED_BUTTON}`}>{link.label}</Link>) : (
+      {bare ? links.map((link) => <Link key={link.href} href={link.href} onClick={() => openFor(link.href, 'away')} className={`w-full sm:w-auto ${FILLED_BUTTON}`}>{link.label}</Link>) : (
         <>
           {page.problem ? (
             <div role="status" className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border border-app-border bg-app-surface p-4" data-testid="away.problem">

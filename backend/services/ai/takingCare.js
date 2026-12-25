@@ -72,13 +72,17 @@ async function facts(userId, now, reader = null) {
     pauses.pausedAt(userId), rules.readRules(userId), followUps.listWaiting(userId), planSeries.waitingOf(userId), alertsOf(userId),
     homeAsks.mine(userId, new Date(now)), orderHelp.waitingOf(userId, now), planTell.watched(userId, now), planTell.isOn(userId), tables.mine({ id: userId, role: null }, { now, reader, asking: false }),
   ]);
+  const on = ruleRows.filter((rule) => rule.enabled);
+  // A plan on its last date has nothing left to post.
+  const series = plans.map((plan) => ({ plan, next: planSeries.nextTimes(plan, now) })).filter(({ next }) => next);
+  // One plan is one thing: the forecast for the next date of a weekly or repeating one belongs to its own row.
+  const own = new Set([...on.map((rule) => (rule.kind === 'plan_repeat' ? rule.config?.latest_plan_id : null)), ...series.map(({ plan }) => plan.post_id)].filter(Boolean));
   return {
     paused,
-    on: ruleRows.filter((rule) => rule.enabled),
+    on,
     off: ruleRows.filter((rule) => !rule.enabled),
     waiting,
-    // A plan on its last date has nothing left to post.
-    series: plans.map((plan) => ({ plan, next: planSeries.nextTimes(plan, now) })).filter(({ next }) => next),
+    series,
     alerts: alerts.off ? [] : alerts.alerts,
     alertsOff: alerts.off ? alerts.alerts : [],
     alertsWhy: alerts.off,
@@ -86,8 +90,9 @@ async function facts(userId, now, reader = null) {
     asks: asks.filter((ask) => ['asked', 'accepted'].includes(ask.state)),
     // Asked of a shop, until it answers or the time is over.
     refunds,
-    // Their outdoor plans whose forecast is checked, and whether this page lists those at all.
-    forecasts, checks,
+    // Their outdoor plans whose forecast is checked: those that are a row by it alone, and those that have one of their own. `checks`:
+    // whether this page lists forecasts at all.
+    forecasts: forecasts.filter((plan) => !own.has(plan.post_id)), forecastsOfRows: forecasts.filter((plan) => own.has(plan.post_id)), checks,
     // Asked of a café, held or set, until its day is over.
     tables: tableRows.filter(({ state }) => TABLE_STATES.includes(state)),
   };
@@ -111,11 +116,14 @@ async function summary(userId, now = new Date()) {
 const control = (kind, label, { style = 'plain', id = null, link = null, onRow = false, confirm = null } = {}) => ({ kind, label, style, id, link, on_row: onRow, confirm });
 const remove = (kind, id, body) => control(kind, 'Delete', { style: 'destructive', id, confirm: { title: 'Delete this?', body, yes: 'Delete', no: 'Keep it' } });
 
+// The rows of a plan, whose picture is the weather's once there is some (contract 10, section 4).
+const PLAN_KINDS = ['weekly_plan', 'repeating_plan', 'plan_weather'];
+
 /** `line` and `next` are for a row that runs; a paused one says so instead, and an off one says why. */
-function row({ id, kind, title, line, at = null, sentence: said, next = null, note = null, lately = [], controls }, { state = 'on', why = null, pausedLine = PAUSED_ROW } = {}) {
+function row({ id, kind, title, line, at = null, sentence: said, next = null, note = null, lately = [], controls, weather = null }, { state = 'on', why = null, pausedLine = PAUSED_ROW } = {}) {
   const on = state === 'on';
   return {
-    id, kind, title, line: state === 'paused' ? pausedLine : line, next_at: on ? iso(at) : null, state, why,
+    id, kind, title, line: state === 'paused' ? pausedLine : line, next_at: on ? iso(at) : null, state, why, ...(PLAN_KINDS.includes(kind) ? { weather: on ? weather : null } : {}),
     detail: { sentence: said, next: on ? next : null, note: state === 'paused' ? PAUSED_NOTE : note }, lately, controls,
   };
 }
@@ -163,10 +171,14 @@ function latelyOf(kind, runs, now) {
   });
 }
 
-/** "Keep it going until June 3": the last date it would have, turned on for 12 weeks more from now (rules.js, changeRule). */
-function keepsOn(rule, now) {
+/**
+ * "Keep it going until June 3": the last date it would have, turned on for 12 weeks more from now (rules.js, changeRule). Null when it
+ * goes on until then already. `ends`: its last date now.
+ */
+function keepsOn(rule, now, ends) {
   const last = rules.extendedTo(rule.config, now.toMillis());
-  return last ? `Keep it going until ${monthDay(inZone(last, now.zoneName), now)}` : 'Keep it going 12 more weeks';
+  if (!last) return 'Keep it going 12 more weeks';
+  return ends && last <= ends.toMillis() ? null : `Keep it going until ${monthDay(inZone(last, now.zoneName), now)}`;
 }
 
 function weeklyRow(rule, { plan, runs, now, state }) {
@@ -177,6 +189,7 @@ function weeklyRow(rule, { plan, runs, now, state }) {
   // Its next date would start after its last one: the coming run ends it (rules.js).
   const last = at && ends && rules.occurrenceAfter(rule.config, at.toMillis() + rules.NOTICE_AHEAD_MS).toMillis() > Date.parse(rule.ends_at);
   const when = soon ? 'in a few minutes' : at && dayAndTime(at, now);
+  const keepOn = keepsOn(rule, now, ends);
   return row({
     id: `rule:${rule.id}`, kind: 'weekly_plan', title, at: last ? null : rule.next_run_at,
     line: last ? `Its last week. It ends ${dayWords(at, now)}` : `Posts again ${when}`,
@@ -186,7 +199,7 @@ function weeklyRow(rule, { plan, runs, now, state }) {
     lately: latelyOf(rule.kind, runs, now),
     controls: [
       ...(state === 'off' ? [control('turn_on', 'Turn on', { id: rule.id, onRow: true })]
-        : [control('pause', 'Pause', { id: rule.id }), control('extend', keepsOn(rule, now), { id: rule.id })]),
+        : [control('pause', 'Pause', { id: rule.id }), ...(keepOn ? [control('extend', keepOn, { id: rule.id })] : [])]),
       remove('delete_rule', rule.id, 'Pantopus stops posting it and forgets what it did here. Plans already posted stay up.'),
     ],
   }, { state });
@@ -310,15 +323,32 @@ function tableRow({ row: request, state, view }, { now }) {
   });
 }
 
+const tellControl = (planId) => ({ ...control('plan_tell_open', 'Tell the group', { id: planId }), plan_id: planId, about: 'weather' });
+
 /** "Saturday walk": the forecast Pantopus checks for a plan of theirs (services/plans/planTell.js). */
 function forecastRow({ plan, words }, { now, state }) {
   const at = inZone(plan.post.event_date, now.zoneName);
-  const row1 = row({
+  return row({
     id: `plan_weather:${plan.post_id}`, kind: 'plan_weather', title: words.title, at: words.at, line: words.line, sentence: words.sentence, next: `The plan starts ${dayAndTime(at, now)}`,
-    note: 'Only you see these suggestions. Nobody else is told anything.', controls: [control('open', 'Open the plan', { link: linkFor('plan', plan.post_id) })],
+    note: 'Only you see these suggestions. Nobody else is told anything.', weather: words.weather,
+    controls: [control('open', 'Open the plan', { link: linkFor('plan', plan.post_id) }), ...(words.tell && state === 'on' ? [tellControl(plan.post_id)] : [])],
   }, { state });
-  if (words.tell && state === 'on') row1.controls.push({ ...control('plan_tell_open', 'Tell the group', { id: plan.post_id }), plan_id: plan.post_id, about: 'weather' });
-  return row1;
+}
+
+/**
+ * The row of a weekly or repeating plan with the forecast for its next date: while that says something, it is the row's line, and the
+ * page about it has both. The row stays the plan's own, with its buttons.
+ */
+function withForecast(one, found) {
+  if (!found || one.state !== 'on') return one;
+  const { plan, words } = found;
+  const { detail } = one;
+  const note = `${detail.note} Pantopus also checks the forecast in the last two days before each one. Only you see that.`;
+  if (!words.says) return { ...one, detail: { ...detail, note } };
+  return {
+    ...one, line: words.line, weather: words.weather, next_at: iso(Math.min(Date.parse(one.next_at) || Infinity, Date.parse(words.at))),
+    detail: { sentence: `${words.says} ${detail.sentence}`, next: one.line, note }, controls: [...(words.tell ? [tellControl(plan.post_id)] : []), ...one.controls],
+  };
 }
 
 // ─── What was done ─────────────────────────────────────────────────────────
@@ -456,22 +486,27 @@ const byNext = (a, b) => (Date.parse(a.next_at) || Infinity) - (Date.parse(b.nex
 async function rowsNow(user, now, { weather = true } = {}) {
   const found = await facts(user.id, now.toMillis(), now.zoneName);
   const both = [...found.on, ...found.off];
-  const [runs, plans, nameFor, pickups, forecasts] = await Promise.all([
+  // A paused one says only that.
+  const said = (list) => Promise.all(list.map(async (plan) => ({ plan, words: await planTell.watchedWords(plan, now, { read: weather && !found.paused }) })));
+  const [runs, plans, nameFor, pickups, forecasts, ofRows] = await Promise.all([
     both.length ? rules.runDetails(both) : new Map(),
     planService.loadPlanRows(both.map((rule) => rule.config?.latest_plan_id).filter(isUuid)),
     memberNames(both),
     Promise.all(found.on.map(async (rule) => [rule.id, rule.kind === 'pickup_reminder' && !found.paused ? await nextPickup(rule, now) : null])),
-    // A paused one says only that.
-    Promise.all(found.forecasts.map(async (plan) => ({ plan, words: await planTell.watchedWords(plan, now.toMillis(), { read: weather && !found.paused }) }))),
+    said(found.forecasts),
+    weather ? said(found.forecastsOfRows) : [],
   ]);
   const planOf = new Map(plans.map((plan) => [plan.post_id, plan]));
   const pickupOf = new Map(pickups);
   const state = found.paused ? 'paused' : 'on';
+  const forecastOf = new Map(ofRows.map((one) => [one.plan.post_id, one]));
+  // A plan that is weekly and set to repeat has two rows until one of them ends: the forecast stands on the first.
+  const weekly = new Set(found.on.map((rule) => rule.config?.latest_plan_id));
   const ruleRow = (rule, as) => (rule.kind === 'plan_repeat'
-    ? weeklyRow(rule, { plan: planOf.get(rule.config?.latest_plan_id), runs: runs.get(rule.id), now, state: as })
+    ? withForecast(weeklyRow(rule, { plan: planOf.get(rule.config?.latest_plan_id), runs: runs.get(rule.id), now, state: as }), forecastOf.get(rule.config?.latest_plan_id))
     : pickupRow(rule, { name: nameFor(rule), next: pickupOf.get(rule.id), runs: runs.get(rule.id), now, state: as }));
   const comingUp = [
-    ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map((item) => checkBackRow(item, { now, state })), ...found.series.map((one) => seriesRow(one, { now, state })), ...found.asks.map((ask) => askRow(ask, { now })),
+    ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map((item) => checkBackRow(item, { now, state })), ...found.series.map((one) => withForecast(seriesRow(one, { now, state }), weekly.has(one.plan.post_id) ? null : forecastOf.get(one.plan.post_id))), ...found.asks.map((ask) => askRow(ask, { now })),
       ...found.refunds.map((one) => refundRow(one, { now })), ...forecasts.map((one) => forecastRow(one, { now, state })),
       ...found.tables.map((one) => tableRow(one, { now }))].sort(byNext),
     ...found.alerts.map((alert) => alertRow(alert, { now, state })),

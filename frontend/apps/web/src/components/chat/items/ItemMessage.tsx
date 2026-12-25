@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { chatItems, geo } from '@pantopus/api';
 import { useQuoteDialogs } from '@/components/quotes/QuoteContext';
 import { apiError } from '@/components/money/money';
 import { chatPersonName } from '../../../hooks/useChatMessages';
 import type { ChatMessageView } from '../messages/types';
 import ItemCard, { itemIcon } from './ItemCard';
+import { askFirst } from '@/components/takenCareOf/useSettling';
 import { putCard, readCard, useItemCard } from './itemCards';
 import { ChatDialog, HomeChoice, ItemSearch, SmallForm, TimeField, firstTime, timeZone } from './ItemPickers';
 
@@ -31,6 +32,14 @@ export default function ItemMessage({ view }: { view: ChatMessageView }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [time, setTime] = useState('');
+  // Answered after all, or by now: the line about failing goes with the buttons it was about.
+  const stands = card ? `${card.title}|${card.detail ?? ''}|${card.note ?? ''}|${card.actions.map((action) => action.id).join()}` : null;
+  const standsNow = useRef(stands);
+  useEffect(() => {
+    if (standsNow.current === stands) return;
+    standsNow.current = stands;
+    setProblem(null);
+  }, [stands]);
 
   if (card === undefined) {
     const Icon = itemIcon('');
@@ -46,6 +55,7 @@ export default function ItemMessage({ view }: { view: ChatMessageView }) {
   }
 
   const answer = async (action: Action, input?: Record<string, unknown>) => {
+    const at = standsNow.current;
     setBusy(action.id);
     setProblem(null);
     try {
@@ -53,15 +63,19 @@ export default function ItemMessage({ view }: { view: ChatMessageView }) {
       putCard(msg.id, now);
       setAsking(null);
     } catch (error) {
-      setProblem(apiError(error).message);
-      // Answered, taken back or closed meanwhile: the card says how it stands now.
-      if ((error as { statusCode?: number } | null)?.statusCode === 409) readCard(msg.id);
+      const status = (error as { statusCode?: number } | null)?.statusCode;
+      // The card may have been faster than the answer: then it says itself how it stands.
+      if (standsNow.current === at) setProblem(apiError(error).message);
+      // Answered, taken back or closed meanwhile, or only the answer was lost: the card says how it stands now.
+      if (!status || status >= 500 || status === 408 || status === 409) readCard(msg.id);
     } finally {
       setBusy(null);
     }
   };
-  const press = (action: Action) => {
+  const press = async (action: Action) => {
     setProblem(null);
+    const { confirm } = action;
+    if (confirm && !(await askFirst({ title: confirm.title, description: confirm.body ?? undefined, confirmLabel: confirm.yes, cancelLabel: confirm.no, givesUp: true }))) return;
     if (action.needs === 'location') {
       setBusy(action.id);
       whereIAm().then((input) => answer(action, input)).catch((error: Error) => { setBusy(null); setProblem(error.message); });
@@ -77,7 +91,7 @@ export default function ItemMessage({ view }: { view: ChatMessageView }) {
   return (
     <>
       <div className={`flex ${isMine ? 'justify-end' : ''} ${msg._optimistic ? 'opacity-60' : ''}`}>
-        <ItemCard card={card} isMine={isMine} busy={busy} problem={asking ? null : problem} onAction={msg._optimistic || msg._failed ? undefined : press} />
+        <ItemCard card={card} isMine={isMine} busy={busy} problem={asking ? null : problem} onAction={msg._optimistic || msg._failed ? undefined : (action) => { void press(action); }} />
       </div>
       {asking && (
         <ChatDialog title={asking.needs === 'home' ? 'Which address?' : asking.needs === 'business' ? 'Recommend a business' : 'Change the time'} onClose={() => setAsking(null)}>

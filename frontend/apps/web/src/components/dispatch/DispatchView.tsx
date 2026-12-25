@@ -23,7 +23,7 @@ import { CrewQuoteSheet } from './help/CrewDay';
 import ItemView from './goods/ItemView';
 import WantView from './goods/WantView';
 import RunnerPickup from './goods/RunnerPickup';
-import RefundNote, { REFUND_SENT } from '@/components/money/RefundNote';
+import RefundNote, { REFUND_CAME_BACK } from '@/components/money/RefundNote';
 
 const QuoteForms = dynamic(() => import('@/components/quotes/QuoteForms'), { ssr: false });
 
@@ -336,7 +336,7 @@ function JobCard({ value }: { value: dispatch.DispatchDTO }) {
       {fulfiller && value.customer ? <p className="flex items-center gap-2 text-[15px] font-semibold text-app-text"><User aria-hidden className="h-4 w-4 text-app-text-secondary" />{value.customer.name}</p> : null}
       <ul className="mt-3 space-y-2 text-[15px] text-app-text">
         {value.price_text ? <li className="font-semibold tabular-nums">{value.price_text}{value.deposit_text ? <span className="font-normal text-app-text-secondary">{` · ${value.deposit_text} deposit`}</span> : null}</li> : null}
-        {payment?.state && HOLD_WORDS[payment.state] ? <li data-testid="dispatch.paymentState" className="text-sm text-app-text-secondary">{payment.refund_note ? REFUND_SENT : HOLD_WORDS[payment.state]}{fulfiller && payment.payee_gets_text && PAYEE_GETS.has(payment.state) ? ` · you get ${payment.payee_gets_text}` : ''}</li> : null}
+        {payment?.state && HOLD_WORDS[payment.state] ? <li data-testid="dispatch.paymentState" className="text-sm text-app-text-secondary">{payment.refund_note ? REFUND_CAME_BACK : HOLD_WORDS[payment.state]}{fulfiller && payment.payee_gets_text && PAYEE_GETS.has(payment.state) ? ` · you get ${payment.payee_gets_text}` : ''}</li> : null}
         {payment?.refund_note ? <li><RefundNote note={payment.refund_note} className="text-sm" /></li> : null}
         {when ? <li className="flex items-start gap-2"><CalendarDays aria-hidden className="mt-1 h-4 w-4 shrink-0 text-app-text-secondary" />{when}</li> : null}
         {address && !closed ? <li data-testid="dispatch.address" className="flex items-start gap-2"><MapPin aria-hidden className="mt-1 h-4 w-4 shrink-0 text-app-text-secondary" />{address}</li> : null}

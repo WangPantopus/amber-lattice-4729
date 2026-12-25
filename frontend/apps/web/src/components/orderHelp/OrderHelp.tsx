@@ -14,6 +14,7 @@ import type { Opened } from '@/components/decision/WithDecision';
 import type { DecisionButton, DecisionView } from '@/components/decision/types';
 import { LOOKS } from '@/components/dayHelp/looks';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
+import { clockTime } from '@/components/storefront/storeWords';
 import { SOFT_BUTTON, Tile } from '@/components/takenCareOf/parts';
 import { useSettling } from '@/components/takenCareOf/useSettling';
 
@@ -62,6 +63,10 @@ export default function OrderHelp({ order, onOrder, onAgain }: { order: BuyerOrd
 
   const can = (kind: string) => help.actions.find((action) => action.kind === kind);
   const letterTo = can('write_to_pantopus');
+  // The thing itself, then the question once.
+  const [one, ...more] = order.items;
+  const thing = !one ? `Order ${order.order_number}` : `${one.name}${more.length ? ` and ${more.length} more` : ''}`;
+  const pickedUp = order.status === 'completed' ? clockTime(order.completed_at) : null;
   const about = letterTo?.about ?? `Order ${order.order_number}`;
   const close = () => { setStep(null); setProblem(null); };
   /** One tap on the order. A lost answer isn't a no: the order as it is now says whether it went through. */
@@ -126,7 +131,7 @@ export default function OrderHelp({ order, onOrder, onAgain }: { order: BuyerOrd
     // It was answered, or the money is on its way, while the sheet was open.
     if (!CHOOSING.has(help.state)) return null;
     if (step.at === 'why') return { kind: 'decision', view: {
-      look: LOOKS.money, title: 'Something was wrong', line: `${shop}, order ${order.order_number}`,
+      look: LOOKS.money, title: thing, line: [pickedUp ? `Picked up at ${pickedUp}` : `${shop}, order ${order.order_number}`, order.total_text].join(' · '),
       steps: { title: 'Was something wrong?', list: help.reasons.map(({ key, label }) => ({ label, onPress: () => setStep({ at: 'words', reason: key }) })) },
       others: [...(letterTo ? [{ label: letterTo.label, disabled: busy !== null, onPress: () => toTeam(step) }] : []), back(null)],
     } };

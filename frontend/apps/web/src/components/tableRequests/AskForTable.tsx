@@ -66,6 +66,8 @@ export function AskAt({ businessId, name, places, className = '', start, trigger
   });
 
   const [typed, setTyped] = useState<Partial<Wanted>>({});
+  /** They changed something in the form themselves. */
+  const [own, setOwn] = useState(false);
   // One that was brought along from another café is among them, however far down it is.
   const [broughtId, setBroughtId] = useState<string | null>(null);
   const brought = upcoming.find((one) => one.id === broughtId);
@@ -81,25 +83,35 @@ export function AskAt({ businessId, name, places, className = '', start, trigger
   };
   const [step, setStep] = useState<{ ask: tableRequests.TableAsk; requestId: string; page: tableRequests.TablePreview } | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The plan's row says it all: what the café sees comes first, without the form. */
+  const [straight, setStraight] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   /** It may have arrived: until that is known, only the same request can go again, also after closing the sheet. */
   const [maybe, setMaybe] = useState(false);
 
   const show = () => {
     // After another café's no: the same day, time and group, unless something was typed here already.
-    const same = Object.keys(typed).length ? null : start ?? wantedTable();
+    const same = start ? (own ? null : start) : Object.keys(typed).length ? null : wantedTable();
     if (same) {
       setBroughtId(same.planId);
       const { date, time } = wallTime(new Date(same.at), places[0].time_zone);
       setTyped({ people: same.people, planId: same.planId, date, time });
     }
     setOpen(true);
+    if (start && !step && !own) {
+      setStraight(true);
+      void check({ business_id: businessId, location_id: places[0].id, at: start.at, people: start.people, ...(start.planId ? { plan_id: start.planId } : {}) }).finally(() => setStraight(false));
+    }
   };
   const look = async () => {
     if (busy || waiting) return;
     const at = plan ? plan.starts_at : zonedIso(wanted.date, wanted.time, place.time_zone);
     if (!at) { setProblem('Choose a day and a time.'); return; }
     const ask: tableRequests.TableAsk = { business_id: businessId, location_id: place.id, at, people: wanted.people, ...(plan ? { plan_id: plan.id } : typed.planId && (mine.isError || (typed.planId === start?.planId && Date.parse(at) === Date.parse(start.at))) ? { plan_id: typed.planId } : {}) };
+    await check(ask);
+  };
+  /** What the café will see, and until when it answers. A no, or no answer: the form, with why. */
+  const check = async (ask: tableRequests.TableAsk) => {
     setBusy(true);
     setProblem(null);
     try {
@@ -120,6 +132,7 @@ export function AskAt({ businessId, name, places, className = '', start, trigger
       setOpen(false);
       setStep(null);
       setMaybe(false);
+      setOwn(false);
       setTyped({});
       forgetWanted();
       void client.invalidateQueries({ queryKey: ['plans'] });
@@ -133,22 +146,31 @@ export function AskAt({ businessId, name, places, className = '', start, trigger
     }
   };
 
-  const opened: Opened = !open ? null : step ? { kind: 'decision', view: {
+  const opened: Opened = !open ? null : straight ? { kind: 'other', name: 'checking', body: (heading) => <Checking heading={heading} name={name} /> } : step ? { kind: 'decision', view: {
     look: LOOKS.shop, title: step.page.title, line: step.page.line,
     facts: [{ icon: Eye, title: step.page.sees_line }, { icon: Clock, title: step.page.answer_line, line: step.page.then_line }],
     warning: !isOnline ? 'You’re offline. No one is asked.' : maybe && !busy ? MAYBE_ASKED : undefined,
     yes: { label: `Ask ${name}`, disabled: !isOnline, working: busy ? 'Asking…' : undefined, onPress: () => { void send(); } },
-    others: [{ label: 'Change the time', disabled: busy || maybe, onPress: () => { setProblem(null); setStep(null); } }],
+    others: [{ label: start ? 'Change the time or the number' : 'Change the time', disabled: busy || maybe, onPress: () => { setProblem(null); setStep(null); } }],
     nothing: maybe || busy ? undefined : step.page.nothing_line,
   } } : { kind: 'other', name: 'when', body: (heading) => (
     <When heading={heading} name={name} places={places} place={place} hosted={hosted} plan={plan} wanted={wanted} busy={busy || waiting} offline={!isOnline} problem={problem}
-      onChange={(change) => { setTyped((was) => ({ ...was, ...change })); setProblem(null); }} onNext={() => { void look(); }} />
+      onChange={(change) => { setOwn(true); setTyped((was) => ({ ...was, ...change })); setProblem(null); }} onNext={() => { void look(); }} />
   ) };
   return (
     <>
       {trigger ? trigger(show) : <button type="button" onClick={show} className={className} data-testid="business-ask-table">Ask for a table</button>}
       <DecisionSheet opened={opened} onClose={() => { setOpen(false); setProblem(null); if (!maybe && !busy) setStep(null); }} />
     </>
+  );
+}
+
+function Checking({ heading, name }: { heading: string; name: string }) {
+  return (
+    <div role="status" className="space-y-4" data-testid="askTable.checking">
+      <h2 id={heading} tabIndex={-1} className="break-words pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">Ask {name} for a table</h2>
+      <div aria-hidden className="animate-pulse space-y-4 motion-reduce:animate-none"><div className="h-4 w-3/5 rounded bg-app-border" /><div className="h-20 rounded-2xl bg-app-border" /><div className="h-[52px] rounded-xl bg-app-border" /></div>
+    </div>
   );
 }
 

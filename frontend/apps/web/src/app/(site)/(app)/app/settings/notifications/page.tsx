@@ -166,7 +166,7 @@ export default function NotificationPreferencesPage() {
         {/* Plan alerts on Taken care of wait for this one, and that page sends the person here to turn it on. */}
         {takenCareOf && prefs.suggestions_enabled !== undefined && <Section title="Suggestions">
           <ToggleRow icon={<Sparkles className="w-5 h-5" />}
-            title="Suggestions from Pantopus" subtitle="A morning brief with buttons, and at most two nudges a day, never during quiet hours."
+            title="Suggestions from Pantopus" subtitle="A morning brief with buttons, and at most two suggestions a day, never during quiet hours."
             value={prefs.suggestions_enabled === true} onChange={(v) => update({ suggestions_enabled: v })} last />
         </Section>}
 
