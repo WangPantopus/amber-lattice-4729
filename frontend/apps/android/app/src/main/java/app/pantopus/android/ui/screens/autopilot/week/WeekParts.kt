@@ -244,7 +244,10 @@ internal fun WeekAsked(
         sent = question.message?.text,
         choose =
             if (home && question.people.size > 1) {
-                { WhoToAsk(question.people, person, enabled = !state.holds) { viewModel.choose(question.id, it.userId) } }
+                {
+                    val people = question.people.map { it.userId to it.name }
+                    WhoToAsk("Who to ask", people, person?.userId, enabled = !state.holds) { viewModel.choose(question.id, it) }
+                }
             } else {
                 null
             },
@@ -278,34 +281,36 @@ private fun String.forPerson(
 /** Whom to ask, when more than one person at home could do it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WhoToAsk(
-    people: List<WeekPersonDto>,
-    chosen: WeekPersonDto?,
+internal fun WhoToAsk(
+    label: String,
+    /** Each one's id and name. */
+    people: List<Pair<String, String>>,
+    chosen: String?,
     enabled: Boolean,
-    onChoose: (WeekPersonDto) -> Unit,
+    onChoose: (String) -> Unit,
 ) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Text("Who to ask", fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appTextSecondary)
+    Text(label, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appTextSecondary)
     FlowRow(
         modifier = Modifier.selectableGroup().testTag("week.who"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        people.forEach { person ->
-            val on = person.userId == chosen?.userId
+        people.forEach { (id, name) ->
+            val on = id == chosen
             Row(
                 modifier =
                     Modifier
                         .clip(CircleShape)
                         .background(if (on) PantopusColors.primary50 else PantopusColors.appSurface)
                         .border(1.dp, if (on) PantopusColors.primary600 else PantopusColors.appBorderStrong, CircleShape)
-                        .selectable(selected = on, enabled = enabled, role = Role.RadioButton) { onChoose(person) }
+                        .selectable(selected = on, enabled = enabled, role = Role.RadioButton) { onChoose(id) }
                         .heightIn(min = 48.dp)
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (on) PantopusIconImage(PantopusIcon.Check, null, size = 16.dp, strokeWidth = 2.5f, tint = PantopusColors.primary600)
-                Text(person.name, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+                Text(name, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
             }
         }
     }

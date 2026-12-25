@@ -53,6 +53,7 @@ import app.pantopus.android.data.api.services.AdminApi
 import app.pantopus.android.data.api.services.AroundYouApi
 import app.pantopus.android.data.api.services.AudienceProfileApi
 import app.pantopus.android.data.api.services.AuthApi
+import app.pantopus.android.data.api.services.AwayApi
 import app.pantopus.android.data.api.services.BeaconProfileApi
 import app.pantopus.android.data.api.services.BlockFoundersApi
 import app.pantopus.android.data.api.services.BlocksApi
@@ -828,6 +829,10 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideWeekApi(retrofit: Retrofit): WeekApi = retrofit.create(WeekApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideAwayApi(retrofit: Retrofit): AwayApi = retrofit.create(AwayApi::class.java)
 
     @Provides
     @Singleton
