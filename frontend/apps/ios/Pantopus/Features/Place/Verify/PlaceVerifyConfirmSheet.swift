@@ -60,9 +60,7 @@ extension PlaceVerifySheet {
                         }
                     }
                     if let owner = options.owner { ownerWay(owner) }
-                    PlaceTextButton(title: HomeVerifyWords.privateLink, arrow: false, minHeight: 44) { showsPrivateAddress = true }
-                        .padding(.horizontal, 2)
-                        .accessibilityIdentifier("place.verifySheet.private")
+                    privateLink
                 }
                 .padding(.bottom, 16)
             }
@@ -71,6 +69,23 @@ extension PlaceVerifySheet {
         // Keeps the rows' own identifiers under the page's.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("place.verifySheet.confirmSheet")
+    }
+
+    /// Grows with the text size: the person it is for has to find it.
+    private var privateLink: some View {
+        Button { showsPrivateAddress = true } label: {
+            Text(HomeVerifyWords.privateLink)
+                .scaledFont(14, weight: .semibold)
+                .foregroundStyle(Theme.Color.primaryInk)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                .pointerHighlightsWords()
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 2)
+        .accessibilityIdentifier("place.verifySheet.private")
     }
 
     private func waysTitle(_ text: String) -> some View {
