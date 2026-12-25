@@ -33,6 +33,8 @@ const PAYMENT = {
   none: 'Not paid yet. Wait for confirmation before handoff.', pending: 'Not paid yet. Wait for confirmation before handoff.', authorized: 'The card is held. It’s charged when the pickup is confirmed.', capture_pending: 'The payment is going through.', captured: 'Paid.',
   released: 'The card isn’t held any more. Wait for confirmation before handoff.', refunded: 'The payment was given back.', refunded_part: 'Part of the payment was given back.', disputed: 'The payment is disputed.', frozen: 'The payment waits until the problem is settled.',
 };
+/** The automatic yes only ever answers offers on a public listing (../auto.js), so whoever said yes to a private one is its owner. */
+const YES_BY = 'you';
 const zoneOf = (row) => row.scope_packet?.tz || people.FALLBACK_ZONE;
 const priceLine = (cents, free) => (free ? 'Free' : cents ? `You ask ${words.dollars(cents)}` : null);
 
@@ -52,7 +54,7 @@ function offerView(row, invite, view, now) {
   const price = words.dollars(total);
   const until = words.at(waiting ? invite.expires_at : view.pay_by || invite.expires_at, zoneOf(row));
   return {
-    id: invite.id, audience: 'private', status: waiting ? 'pending' : 'accepted', buyer: null, who_line: `A verified neighbor${view.from.distance_text ? ` · ${view.from.distance_text}` : ''}`, message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: view.made_at,
+    id: invite.id, audience: 'private', status: waiting ? 'pending' : 'accepted', accepted_by: waiting ? null : YES_BY, buyer: null, who_line: `A verified neighbor${view.from.distance_text ? ` · ${view.from.distance_text}` : ''}`, message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: view.made_at,
     title: offers.sellerTitle(terms, now), total_cents: total, terms, facts_version: null, terms_key: null,
     rows: [{ label: 'Payment total', value: free ? 'Free' : price, strong: true }, { label: 'Pickup', value: offers.whenText(terms, now) }, ...(waiting ? [{ label: 'Offer expires', value: `${words.nearDay(until, now)} · ${words.hour(until)}` }] : [])],
     outdated: null, lead: null, line: at ? `Pickup ${offers.dayIn(at[0], now)} ${words.fromTo(at[0], at[1])}.` : null,
@@ -74,7 +76,7 @@ function bookedView(row, invite, dispatch, now) {
   const terms = { total_cents: total, item_cents: total, delivery_cents: 0, handoff: 'pickup', window: window?.start_at ? { start: window.start_at, end: window.end_at, zone: zoneOf(row) } : null, loading: null };
   const paid = (dispatch.payments || []).find((one) => one.role === 'price');
   return {
-    id: invite.id, audience: 'private', status: goodsViews.CLOSED.includes(row.status) ? 'completed' : 'accepted', buyer: null, who_line: dispatch.other_party?.name || 'A verified neighbor', message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: dispatch.updated_at,
+    id: invite.id, audience: 'private', status: goodsViews.CLOSED.includes(row.status) ? 'completed' : 'accepted', accepted_by: YES_BY, buyer: null, who_line: dispatch.other_party?.name || 'A verified neighbor', message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: dispatch.updated_at,
     title: offers.sellerTitle(terms, now), total_cents: total, terms, facts_version: null, terms_key: null, rows: [{ label: 'Payment total', value: free ? 'Free' : words.dollars(total), strong: true }, { label: 'Pickup', value: offers.whenText(terms, now) }],
     outdated: null, lead: null, line: `${dispatch.status_text}${/[.!?]$/.test(dispatch.status_text) ? '' : '.'}`, money: null, why: null, payment: free ? null : { state: paid?.state || 'none', confirmed: ['authorized', 'captured'].includes(paid?.state), line: PAYMENT[paid?.state] || PAYMENT.none },
     note: null, controls: [], talk: null, propose: null, note_line: null,
