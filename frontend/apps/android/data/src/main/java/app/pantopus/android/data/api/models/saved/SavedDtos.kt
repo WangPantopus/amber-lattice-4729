@@ -2,6 +2,7 @@
 
 package app.pantopus.android.data.api.models.saved
 
+import app.pantopus.android.data.api.models.listings.ItemSearchFiltersDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -42,8 +43,9 @@ data class SavedItemDto(
     /** A coupon's delivery, for its page; or the business that an offer without one, or a product or service, opens. */
     @Json(name = "delivery_id") val deliveryId: String? = null,
     @Json(name = "business_id") val businessId: String? = null,
-    /** A saved search's words. */
+    /** A saved search's words, and for one for items its filters and distance. */
     val query: String? = null,
+    val filters: ItemSearchFiltersDto? = null,
     /** A saved place's point. */
     val latitude: Double? = null,
     val longitude: Double? = null,

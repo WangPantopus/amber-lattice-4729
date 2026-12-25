@@ -84,8 +84,8 @@ fun MarketplaceScreen(
     onOpenListing: (String) -> Unit = {},
     onCompose: () -> Unit = {},
     onBack: (() -> Unit)? = null,
-    /** A saved search's words, searched for as the page opens. */
-    startsWith: String? = null,
+    /** A saved search, looked for as the page opens. */
+    opensOn: ItemSearch? = null,
     viewModel: MarketplaceViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -96,14 +96,7 @@ fun MarketplaceScreen(
 
     // Re-fires when popping back from the compose wizard or a listing
     // detail — refresh so a just-posted listing appears (iOS onAppear).
-    LaunchedEffect(Unit) {
-        if (!startsWith.isNullOrBlank() && viewModel.searchText.value.isBlank()) {
-            viewModel.setSearchText(startsWith)
-            viewModel.submitSearch()
-        } else {
-            viewModel.load()
-        }
-    }
+    LaunchedEffect(Unit) { viewModel.load(opensOn) }
 
     val pullState = rememberPullRefreshState(refreshing = isRefreshing, onRefresh = viewModel::refresh)
     // Cold first load shimmers the whole chrome (A08 loading frame);
@@ -127,7 +120,14 @@ fun MarketplaceScreen(
                     onTextChange = viewModel::setSearchText,
                     onSubmit = viewModel::submitSearch,
                 )
-                MarketCategoryChips(active = activeCategory, onSelect = viewModel::selectCategory)
+                val extras by viewModel.extras.collectAsStateWithLifecycle()
+                MarketCategoryChips(
+                    active = activeCategory,
+                    onSelect = viewModel::selectCategory,
+                    extras = extras.inWords().joinToString(" · "),
+                    onClearExtras = viewModel::clearExtras,
+                )
+                SaveSearchRow(viewModel)
             }
             // While typing in the search box, the first tap on the listings only puts the keyboard away.
             Box(modifier = Modifier.fillMaxSize().firstTapClosesKeyboard().pullRefresh(pullState)) {
@@ -165,6 +165,7 @@ fun MarketplaceScreen(
                     .padding(end = Spacing.s4, bottom = Spacing.s10)
                     .testTag("marketplaceComposeFAB"),
         )
+        SavedSearchToast(viewModel.savedSearches, modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -289,6 +290,9 @@ private fun MarketSearchBar(
 internal fun MarketCategoryChips(
     active: MarketplaceCategory,
     onSelect: (MarketplaceCategory) -> Unit,
+    /** What a saved search is narrowed by that has no chip here ("Furniture · Under $25"): one chip that takes it off. */
+    extras: String = "",
+    onClearExtras: () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
     Row(
@@ -301,6 +305,7 @@ internal fun MarketCategoryChips(
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (extras.isNotEmpty()) ExtrasChip(text = extras, onClear = onClearExtras)
         MarketplaceCategory.entries.forEach { category ->
             val selected = category == active
             Box(
