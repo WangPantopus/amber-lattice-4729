@@ -7,6 +7,8 @@
 ## Changes
 
 - **December 25, 2026:** a card sale is charged only when the buyer confirms it (section 5.1). `checkout.confirm` is new, `complete` takes `total_cents`, the codes `BUYER_CONFIRMS` and `CONFIRM_TOTAL` are new, `BUYER_CARD_HELD` has `confirmed` and another sentence, the seller's `payment` line for a held card changed, and there is one more notification, `listing_offer_confirm`. **Live, without a switch of its own:** it holds as soon as the Marketplace is on.
+- **December 25, 2026, a seller's way into a discussion:** each offer in the inbox has `propose`: `{ label: "Suggest a change", form }`, `form` as in a discussion (`terms` from the offer, `ways`, `loading`, `time_zone`), or `null` where it can't be discussed: it only names a price, doesn't wait any more, was corrected since, there was a discussion with that buyer already, or a switch is off on either side. Send `{ request_id, offer_id, terms }` to `POST /api/listings/{id}/talks`; keep "Ask for another price" where it is `null`. And a buyer's answers no longer hold `final_fee_cents`: what a sale cost the seller is the seller's alone.
+- **December 25, 2026, three points from the website. Fields are added:** something whose price alone is over the buyer's total is never under "would fit", also when its seller hasn't said any hours; an accepted offer in the inbox has `accepted_until` and `held_line` ("It’s held for them until Friday, January 1 at 11 AM."), `null` otherwise; `GET /api/listings/{id}/ask` has `facts_version`, to send back with an answer.
 
 ## 1. In short
 
@@ -116,9 +118,9 @@ Every change of a fact, the handoff, the price or the condition raises `facts_ve
 
 Until December 25, 2026 the seller alone could start the charge of a held card. Now only its owner can, for this offer and this total.
 
-- While the buyer's card is held, their own offer in `GET /api/listings/{id}/offers` has `checkout: { state: "authorized", confirm: { total_cents: 23000, title: "Do you have it?", body: "Look it over first. Your card is charged $230 when you confirm.", yes: "I have it. Pay $230", no: "Not yet" } }`. **No app had this button. Without it a card sale can't be finished, so it has to be in every app before the Marketplace goes on**: on the buyer's listing page, and where the notice below leads.
-- The yes is `POST /api/listings/{id}/offers/{o}/complete` with `{ "total_cents": 23000 }`, from `confirm`. It charges the card, marks it sold and answers `{ offer, payment: { state, amount_cents } }`. After it the screen says "Paid", never before.
-- The seller's own `complete`, and marking the listing sold with `paid_another_way: false`, ask the buyer (one notice a day) and answer `409 BUYER_CONFIRMS`. That isn't a failure: show its sentence, and leave the listing as it is. `BUYER_CARD_HELD` has `confirmed`: `true` only when the buyer had said yes before and the charge didn't go through; then the seller may finish it.
+- While the buyer's card is held, their own offer in `GET /api/listings/{id}/offers` has `checkout: { state: "authorized", confirm: { total_cents: 23000, terms_key: "9f2c…", title: "Do you have it?", body: "Look it over first. Your card is charged $230 when you confirm.", yes: "I have it. Pay $230", no: "Not yet" } }`. **No app had this button. Without it a card sale can't be finished, so it has to be in every app before the Marketplace goes on**: on the buyer's listing page, and where the notice below leads.
+- The yes is `POST /api/listings/{id}/offers/{o}/complete` with `{ "total_cents": 23000, "terms_key": "9f2c…" }`, both from `confirm`. The yes counts for this offer, this total and these terms only: any change of them needs another one. It charges the card, marks it sold and answers `{ offer, payment: { state, amount_cents } }`. After it the screen says "Paid", never before.
+- The seller's own `complete`, and marking the listing sold with `paid_another_way: false`, ask the buyer (one notice a day) and answer `409 BUYER_CONFIRMS`. That isn't a failure: show its sentence, and leave the listing as it is. `BUYER_CARD_HELD` has `confirmed`: `true` only while a charge the buyer said yes to has begun and isn't finished; then the seller may finish it. A yes whose charge didn't go through isn't kept: the buyer is asked again.
 - `paid_another_way: true` lets the hold go and charges nobody, as today. A sale without a card is marked done by either, as today.
 - Nothing is charged because time passed. A day before the bank lets the hold go, both get a notice (`listing_offer_confirm`): the buyer "Do you have …?", the seller "You haven’t been paid for …".
 
@@ -203,7 +205,7 @@ Contract 05 with a seller for the poster and a buyer for the helper, and these d
 |---|---|
 | Routes | `/api/listings/{id}/talks`, `…/preview`, `…/{t}`, `…/{t}/offer`, `/agree`, `/pass`, `/take-over`. There is no `ask` and no `answer`: questions are section 6 |
 | `terms` | Section 5's, without `expires_at` |
-| To begin | A buyer from `start` in `GET …/talks` ("Suggest terms first"); a seller by answering a waiting offer that has terms: `{ request_id, offer_id, terms }`. `409 ONLY_A_PRICE` for one that only names a price: counter it |
+| To begin | A buyer from `start` in `GET …/talks` ("Suggest terms first"); a seller by answering a waiting offer that has terms, from its `propose` in the inbox: `{ request_id, offer_id, terms }`. `409 ONLY_A_PRICE` for one that only names a price: counter it |
 | The page | `you` is `buyer` or `seller`; `steps[].offer` has `price_line`, `rows` and `changes` ("$40 less", "You load it"); `form` has `terms`, and `ways`, `loading` and `time_zone` as in section 5. `with` has no stars or badges, and there is no `question` and no `can_ask`. To a seller who suggests a delivery nobody says whether it reaches the buyer; the buyer reads it (`OUT_OF_REACH`, `HOME_NEEDED`) when they say yes |
 | `send` | For the buyer once terms are settled: `{ method, path, body, review }`. Show `review` first, then send `body` as it is |
 | Controls | `talk_agree`, `talk_edit`, `talk_send_offer` ("Send $385 offer"), `talk_accept` for the seller (today's accept, with `offer_id`), `talk_take_over`, `talk_pass` |

@@ -141,7 +141,7 @@ async function waiting(listings) {
 /** GET /api/listings/:id/ask, for its seller. */
 async function list(user, listingId) {
   const listing = await items().mine(user.id, listingId);
-  return { listing_id: listing.id, title: listing.title, questions: (await waiting([listing])).map((one) => card(one.listing, one.fact, one.count)) };
+  return { listing_id: listing.id, title: listing.title, facts_version: listing.facts_version, questions: (await waiting([listing])).map((one) => card(one.listing, one.fact, one.count)) };
 }
 
 /** Closes what waits on one fact (`from`: those states) and tells each person who asked. Marked first, so nobody is told twice. */

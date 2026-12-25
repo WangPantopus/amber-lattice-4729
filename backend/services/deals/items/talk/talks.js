@@ -290,4 +290,16 @@ async function forInbox(listing, at = new Date(), { on = true } = {}) {
   return new Map(threads.filter((thread) => byId.has(thread.id)).map((thread) => [store.personOn(thread, 'buyer'), byId.get(thread.id)]));
 }
 
-module.exports = { talkOn, talkOnOrThrow, off, sideOf, open, read, list, listed, start, add, settle, takeOver, preview, settledFor, forInbox, reachable, checked, write, say, agentOf, offerToAnswer };
+/**
+ * "Suggest a change", for a seller on each waiting offer: Map(offer id → { label, form }). Only where `start` would take it: an offer with terms that
+ * waits, from somebody who can answer, and no discussion with them before (one for two people and an item, also when it is over).
+ */
+async function proposalsFor(listing, list, talking, at = new Date()) {
+  if (!view.talkable(listing)) return new Map();
+  const waiting = list.filter((offer) => offer.status === 'pending' && offer.terms && Date.parse(offer.expires_at) > at.getTime() && !facts.isOutdated(listing, offer));
+  const had = new Set((await store.ofListing(listing.id)).map((thread) => store.personOn(thread, 'buyer')));
+  const open = await Promise.all(waiting.map(async (offer) => !talking.has(offer.buyer_id) && !had.has(offer.buyer_id) && reachable(listing, offer.buyer_id)));
+  return new Map(waiting.filter((_offer, i) => open[i]).map((offer) => [offer.id, { label: 'Suggest a change', form: view.formFor(listing, packet.wrap(offer.terms), { role: 'seller', at }) }]));
+}
+
+module.exports = { proposalsFor, talkOn, talkOnOrThrow, off, sideOf, open, read, list, listed, start, add, settle, takeOver, preview, settledFor, forInbox, reachable, checked, write, say, agentOf, offerToAnswer };

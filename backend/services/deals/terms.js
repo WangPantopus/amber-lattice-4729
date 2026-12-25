@@ -63,6 +63,8 @@ const helperSchema = Joi.object({
   cents_per_mile: Joi.number().integer().min(0).max(1000).default(0),
   buffer_minutes: Joi.number().integer().min(0).max(480).default(30),
   until: Joi.date().iso().allow(null).default(null),
+  // "Handle everything": how many jobs it may say yes to by itself, on a switch of its own (accept.js).
+  auto: Joi.object({ most_jobs: Joi.number().integer().min(1).max(5).required() }).allow(null).default(null),
 });
 
 /** 4 PM the day before the job; an hour before it when that is less than three hours away; two days from now without a day. */
@@ -241,8 +243,10 @@ function negotiationRows(gig, terms) {
   ];
 }
 
+// A weekend plan is put together with its helper, job by job (learn/weekend.js).
+const ASKS_FIRST = 'A weekend plan asks before each job.';
 /** The helper's search: from their home, in its zone. */
-function forHelper(home, given, now, { adult = null, negotiation = false, live = null, raw = null } = {}) {
+function forHelper(home, given, now, { adult = null, negotiation = false, automatic = false, paid = true, live = null, raw = null } = {}) {
   const filled = live ? use().kinds(raw, given, live) : { categories: given.categories };
   const problems = [];
   // Asked once, the way a first bid asks; a search for someone who can't take a task would only ever find nothing.
@@ -282,13 +286,37 @@ function forHelper(home, given, now, { adult = null, negotiation = false, live =
   if (target && rate && target < rate) problems.push({ field: 'target_cents_per_hour', line: `That’s under your ${words.dollars(rate)} minimum.` });
   else if (last && target && last > target) problems.push({ field: 'last_cents_per_hour', line: 'Your last offer can’t be more than what you aim for.' });
   else if (last && rate && last < rate) problems.push({ field: 'last_cents_per_hour', line: `That’s under your ${words.dollars(rate)} minimum.` });
+  if (given.auto) {
+    if (planned) problems.push({ field: 'auto', line: ASKS_FIRST });
+    else if (!automatic) problems.push({ field: 'auto', line: 'This isn’t available right now.' });
+    if (!rate) problems.push({ field: 'min_net_cents_per_hour', line: 'Say the least you work for by the hour. I never go under it.' });
+    if (level !== 'negotiate' && known.size && !covers.length) problems.push({ field: 'covers', line: 'Say what you can do and bring. I never promise anything else.' });
+    if (!trip && !perMile) problems.push({ field: 'trip_minutes', line: 'Say how long you’d travel, or what a mile costs you, so that I count it.' });
+    if (!paid) problems.push({ field: 'auto', code: 'payout_onboarding_required', line: 'Set up how you get paid first. Open your Wallet to do it.' });
+  }
   const more = { target_cents_per_hour: target ?? null, last_cents_per_hour: last ?? null, covers, other_minutes: given.other_minutes ?? 0, start_talks: given.start_talks ?? true, per_day: given.per_day ?? 3 };
-  const terms = { role: 'helper', level, ...more, categories, radius_miles: radius, windows, min_net_cents_per_hour: rate, trip_minutes: trip, cents_per_mile: perMile, buffer_minutes: buffer, until: until.toUTC().toISO(), zone, ...(live ? { learned: filled.learned } : {}), ...(planned ? { plan: planned.plan } : {}) };
-  return { terms, problems, levels: helperLevels(negotiation), covers_options: options, title: helperTitle(terms), ends: until, local, ...helperWords(terms, local) };
+  const terms = { role: 'helper', level, ...more, categories, radius_miles: radius, windows, min_net_cents_per_hour: rate, trip_minutes: trip, cents_per_mile: perMile, buffer_minutes: buffer, until: until.toUTC().toISO(), zone, auto: given.auto ? { most_jobs: given.auto.most_jobs } : null, ...(live ? { learned: filled.learned } : {}), ...(planned ? { plan: planned.plan } : {}) };
+  return { terms, problems, levels: helperLevels(negotiation), automatic: { title: 'Handle everything', line: 'Say yes to jobs that fit, as many as you choose. The poster still picks and pays.', offered: automatic && !planned, why: planned ? ASKS_FIRST : automatic ? null : 'This isn’t available right now.', most: 5 }, covers_options: options, title: helperTitle(terms), ends: until, local, ...helperWords(terms, local) };
 }
 
 /** What a helper can say they do and bring, for the kinds of work they chose: [{ category, items: [{ key, label }] }]. */
 const coversOptions = (categories) => categories.map((category) => ({ category, items: scope.catalogue(category).items.map(({ key, label, kind }) => ({ key, label, kind })) })).filter((group) => group.items.length);
+
+const jobsText = (count) => `${words.numberWord(count).toLowerCase()} ${words.plural(count, 'job')}`;
+/** What the helper reads before they allow it to say yes. */
+function automaticWords(terms, until) {
+  const talks = terms.level === 'negotiate';
+  const rate = terms.min_net_cents_per_hour ? `${words.dollars(terms.min_net_cents_per_hour)} an hour` : 'your minimum';
+  return {
+    allowed: [
+      'Look for open tasks that fit', `Say yes to a posted price that leaves you ${rate} or more after the fee and your travel`,
+      ...(talks ? ['Discuss terms, and send the bid once they are settled'] : []), `Keep your hours free for up to ${jobsText(terms.auto.most_jobs)}, with ${terms.buffer_minutes ? words.minutesText(terms.buffer_minutes) : 'no time'} between them`,
+    ],
+    never: ['Take a Need now, licensed or open-ended job, or look after a child', 'Promise work you haven’t said you do', 'Charge or pay anyone', 'Share your minimum, your address or your travel numbers'],
+    others_see: 'The poster sees your yes, marked as from Pantopus for you, and picks. Nobody sees your minimum or your travel numbers.',
+    ends_line: `I’ll look until ${until.toFormat('LLL d')} and say yes to up to ${jobsText(terms.auto.most_jobs)}. You hear of each at once, and can take it back until they pick.`,
+  };
+}
 
 function helperWords(terms, now) {
   if (terms.plan) return weekend().sheetWords(terms, now);
@@ -305,6 +333,7 @@ function helperWords(terms, now) {
       { label: 'Cost per mile', value: words.dollars(terms.cents_per_mile, { always: true }) },
       { label: 'Time between jobs', value: words.minutesText(terms.buffer_minutes) },
       { label: 'Search ends', value: words.shortDay(until, now) },
+      ...(terms.auto ? [{ label: 'Say yes for me', value: `Up to ${jobsText(terms.auto.most_jobs)}` }, ...(terms.level === 'negotiate' ? [] : [{ label: 'What you do and bring', value: `${words.numberWord((terms.covers || []).length)} ${words.plural((terms.covers || []).length, 'thing')}` }])] : []),
       ...(terms.level === 'negotiate' ? [
         { label: 'Aim for', value: terms.target_cents_per_hour ? `${words.dollars(terms.target_cents_per_hour)} / hour` : 'Not said' },
         { label: 'Last offer', value: terms.last_cents_per_hour ? `${words.dollars(terms.last_cents_per_hour)} / hour` : 'None' },
@@ -312,7 +341,7 @@ function helperWords(terms, now) {
         { label: 'New discussions a day', value: terms.start_talks ? `Up to ${terms.per_day}` : 'None. I only find jobs.' },
       ] : []),
     ],
-    ...(terms.level === 'negotiate' ? {
+    ...(terms.auto ? automaticWords(terms, until) : terms.level === 'negotiate' ? {
       allowed: ['Look for open tasks that fit', ...(terms.start_talks ? [`Suggest terms on up to ${terms.per_day} of them a day, for discussion`] : []), 'Answer offers there with one more of your own, a yes or a pass'],
       never: ['Send a bid or take a job', 'Promise work you haven’t said you do', 'Share your minimum, your address or your travel numbers'],
       others_see: 'The poster sees each offer I send, marked as from Pantopus for you. Nobody sees your minimum, your aim or your travel numbers.',
