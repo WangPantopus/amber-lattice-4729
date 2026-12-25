@@ -10,9 +10,9 @@
  *  - `on()`: whether it exists here at all (launch-cut features stay behind their flags);
  *  - `read(ids, viewer)`: Map id → { title, detail, note, tone, image_url, starts_at, href } for the ones this viewer
  *    may open now. Leave the rest out: they read as "isn't available". `href` is the web path, which both apps open too;
- *  - `mine(viewer, like, otherId, toInvite)`: ids of the viewer's own, newest first, for the search in the + menu. `like` is an
- *    ilike pattern or null; `otherId` the other person in a one-to-one chat. Left out: a thing sent only from its own
- *    screen;
+ *  - `mine(viewer, typed, otherId, toInvite)`: ids of the viewer's own, newest first, for the search in the + menu. `typed`:
+ *    the words to find, in any order (utils/typedWords.js), or null; `otherId`: the other person in a one-to-one chat.
+ *    Left out: a thing sent only from its own screen;
  *  - `anyChat`: may go to someone the sender isn't connected to, as tasks and listings always could;
  *  - `act({ id, action, viewer })`: carries out a button its card gave this viewer;
  *  - `ownLink`: the address is this viewer's own way in, so the message's words carry no link;
@@ -26,6 +26,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 const { loadChatPeople } = require('../chatPeople');
+const { holdingWords, holdsWord, namesHold } = require('../../utils/typedWords');
 const { UUID, rowsBy, line, join, dollars, cents, picture } = require('./shape');
 
 const LIMIT = 30;
@@ -66,10 +67,10 @@ const post = {
       })];
     }));
   },
-  async mine(viewer, like) {
+  async mine(viewer, typed) {
     let query = supabaseAdmin.from('Post').select('id').eq('user_id', viewer.id).eq('is_story', false).is('archived_at', null)
       .is('post_metadata->plan', null).order('created_at', { ascending: false }).limit(LIMIT);
-    if (like) query = query.or(`title.ilike.${like},content.ilike.${like}`);
+    if (typed) query = holdingWords(query, typed, ['title', 'content']);
     return idsOf(query);
   },
   linkId: ([first, id]) => (['posts', 'post'].includes(first) ? uuidAt(id) : null),
@@ -88,8 +89,8 @@ const moment = {
       href: `/app/moments/${one.id}`,
     })]));
   },
-  async mine(viewer, like) {
-    if (like) return [];
+  async mine(viewer, typed) {
+    if (typed) return [];
     return (await require('../moments/momentStore').ownMoments(viewer.id)).slice(0, LIMIT).map((one) => String(one.id));
   },
   linkId: (segments) => {
@@ -147,10 +148,9 @@ const plan = {
     if (action === 'join') await require('../plans/planActions').askToJoin(await viewer.user(), id, {});
     else if (action === 'decline') await require('../plans/planInvites').declineInvite(await viewer.user(), id);
   },
-  async mine(viewer, like, otherId, toInvite) {
+  async mine(viewer, typed, otherId, toInvite) {
     const { hosting, going, asked } = await require('../plans/planService').listMine(await viewer.plans());
-    const wanted = like ? like.replace(/%/g, '').toLowerCase() : null;
-    return (toInvite ? hosting : [...hosting, ...going, ...asked]).filter((one) => !wanted || String(one.title || '').toLowerCase().includes(wanted))
+    return (toInvite ? hosting : [...hosting, ...going, ...asked]).filter((one) => !typed || typed.every((word) => holdsWord([one.title], word)))
       .slice(0, LIMIT).map((one) => String(one.id));
   },
   linkId: ([first, id]) => (['plans', 'plan', 'plan-link'].includes(first) ? uuidAt(id) : null),
@@ -185,10 +185,10 @@ const business = {
     })]));
   },
   /** The ones they run or follow; typing looks through every published business. */
-  async mine(viewer, like) {
-    if (like) {
-      return idsOf(supabaseAdmin.from('BusinessProfile').select('business_user_id, account:business_user_id!inner(name)')
-        .eq('is_published', true).ilike('account.name', like).limit(LIMIT), 'business_user_id');
+  async mine(viewer, typed) {
+    if (typed) {
+      return idsOf(holdingWords(supabaseAdmin.from('BusinessProfile').select('business_user_id, account:business_user_id!inner(name)')
+        .eq('is_published', true), typed, ['name'], 'account').limit(LIMIT), 'business_user_id');
     }
     const [team, followed] = await Promise.all([
       idsOf(supabaseAdmin.from('BusinessTeam').select('business_user_id').eq('user_id', viewer.id).eq('is_active', true).limit(LIMIT), 'business_user_id'),
@@ -227,12 +227,12 @@ const catalogItem = {
     }
     return open;
   },
-  async mine(viewer, like) {
+  async mine(viewer, typed) {
     const team = await idsOf(supabaseAdmin.from('BusinessTeam').select('business_user_id').eq('user_id', viewer.id).eq('is_active', true).limit(LIMIT), 'business_user_id');
     if (!team.length) return [];
     let query = supabaseAdmin.from('BusinessCatalogItem').select('id').in('business_user_id', team).eq('status', 'active')
       .order('created_at', { ascending: false }).limit(LIMIT);
-    if (like) query = query.ilike('name', like);
+    if (typed) query = holdingWords(query, typed, ['name']);
     return idsOf(query);
   },
   linkId: ([first], query) => (first === 'b' ? uuidAt(query.get('item')) : null),
@@ -254,9 +254,9 @@ const bookingPage = {
         href: `/book/${encodeURIComponent(page.slug)}`,
       })]));
   },
-  async mine(viewer, like) {
+  async mine(viewer, typed) {
     let query = supabaseAdmin.from('BookingPage').select('id').eq('owner_user_id', viewer.id).eq('is_live', true).limit(LIMIT);
-    if (like) query = query.ilike('title', like);
+    if (typed) query = holdingWords(query, typed, ['title']);
     return idsOf(query);
   },
   linkName: ([first, slug, more]) => (first === 'book' && slug && slug !== 'o' && !more ? slug : null),
@@ -285,11 +285,11 @@ const supportTrain = {
     }
     return open;
   },
-  async mine(viewer, like) {
+  async mine(viewer, typed) {
     let query = supabaseAdmin.from('SupportTrain').select('id, activity:activity_id!inner(title)')
       .or(`organizer_user_id.eq.${viewer.id},recipient_user_id.eq.${viewer.id}`).in('status', ['published', 'active'])
       .order('created_at', { ascending: false }).limit(LIMIT);
-    if (like) query = query.ilike('activity.title', like);
+    if (typed) query = holdingWords(query, typed, ['title'], 'activity');
     return idsOf(query);
   },
   linkId: ([first, id]) => (first === 'support-trains' ? uuidAt(id) : null),
@@ -313,12 +313,12 @@ const task = {
     })]));
   },
   /** Their own; typing also looks through every open task, as the task picker did. */
-  async mine(viewer, like) {
+  async mine(viewer, typed) {
     const own = supabaseAdmin.from('Gig').select('id').eq('user_id', viewer.id).neq('status', 'cancelled')
       .order('created_at', { ascending: false }).limit(LIMIT);
-    if (!like) return idsOf(own);
-    const [mine, open] = await Promise.all([idsOf(own.ilike('title', like)), idsOf(supabaseAdmin.from('Gig').select('id')
-      .eq('status', 'open').neq('user_id', viewer.id).ilike('title', like).order('created_at', { ascending: false }).limit(LIMIT))]);
+    if (!typed) return idsOf(own);
+    const [mine, open] = await Promise.all([idsOf(holdingWords(own, typed, ['title'])), idsOf(holdingWords(supabaseAdmin.from('Gig').select('id')
+      .eq('status', 'open').neq('user_id', viewer.id), typed, ['title']).order('created_at', { ascending: false }).limit(LIMIT))]);
     return [...mine, ...open];
   },
   linkId: (segments) => {
@@ -344,12 +344,12 @@ const listing = {
       })]));
   },
   /** Their own and the other person's; typing also looks through every listing, as the listing picker did. */
-  async mine(viewer, like, otherId) {
+  async mine(viewer, typed, otherId) {
     const active = () => {
       const query = supabaseAdmin.from('Listing').select('id').eq('status', 'active').order('created_at', { ascending: false }).limit(LIMIT);
-      return like ? query.ilike('title', like) : query;
+      return typed ? holdingWords(query, typed, ['title']) : query;
     };
-    const lists = await Promise.all([idsOf(active().eq('user_id', viewer.id)), otherId ? idsOf(active().eq('user_id', otherId)) : [], like ? idsOf(active()) : []]);
+    const lists = await Promise.all([idsOf(active().eq('user_id', viewer.id)), otherId ? idsOf(active().eq('user_id', otherId)) : [], typed ? idsOf(active()) : []]);
     return [...new Set(lists.flat())];
   },
   linkId: (segments) => {
@@ -377,16 +377,17 @@ const person = {
     }));
   },
   /** Themselves, then the people they are connected to; not the one they are talking to. */
-  async mine(viewer, like, otherId) {
+  async mine(viewer, typed, otherId) {
     const { data, error } = await supabaseAdmin.from('Relationship').select('requester_id, addressee_id').eq('status', 'accepted')
       .or(`requester_id.eq.${viewer.id},addressee_id.eq.${viewer.id}`).limit(500);
     if (error) throw error;
     const ids = [viewer.id, ...(data || []).map((row) => (String(row.requester_id) === viewer.id ? row.addressee_id : row.requester_id))].map(String)
       .filter((id) => id !== String(otherId || ''));
-    if (!like) return ids.slice(0, LIMIT);
+    if (!typed) return ids.slice(0, LIMIT);
     const people = await loadChatPeople(ids);
-    const wanted = like.replace(/%/g, '').toLowerCase();
-    return ids.filter((id) => String(nameOf(people, id) || '').toLowerCase().includes(wanted)).slice(0, LIMIT);
+    // Typed words come without their underscores (utils/typedWords.js), so the handle does too.
+    const named = (id) => [nameOf(people, id), people.get(id)?.handle && `@${people.get(id).handle.replace(/_/g, '')}`];
+    return ids.filter((id) => namesHold(named(id), typed.join(' '))).slice(0, LIMIT);
   },
   linkName: ([first, name, more]) => (first === 'u' && name && !more ? name : null),
 };
@@ -405,9 +406,9 @@ const beacon = {
       href: `/persona/${encodeURIComponent(row.handle)}`,
     })]));
   },
-  async mine(viewer, like) {
+  async mine(viewer, typed) {
     let query = supabaseAdmin.from('PublicPersona').select('id').eq('user_id', viewer.id).eq('status', 'active').limit(LIMIT);
-    if (like) query = query.ilike('display_name', like);
+    if (typed) query = holdingWords(query, typed, ['display_name']);
     return idsOf(query);
   },
   linkName: ([first, handle, more]) => (first === 'persona' && handle && !more ? handle : null),
@@ -441,10 +442,10 @@ const poll = {
       href: `/poll/${id}`,
     })]));
   },
-  async mine(viewer, like) {
+  async mine(viewer, typed) {
     let query = supabaseAdmin.from('SchedulingPoll').select('id').eq('created_by', viewer.id).eq('status', 'open')
       .order('created_at', { ascending: false }).limit(LIMIT);
-    if (like) query = query.ilike('title', like);
+    if (typed) query = holdingWords(query, typed, ['title']);
     return idsOf(query);
   },
   linkId: ([first, id]) => (first === 'poll' ? uuidAt(id) : null),
@@ -482,8 +483,8 @@ const order = {
     }
     return open;
   },
-  async mine(viewer, like) {
-    if (like) return [];
+  async mine(viewer, typed) {
+    if (typed) return [];
     return idsOf(supabaseAdmin.from('BusinessOrder').select('id').eq('customer_user_id', viewer.id)
       .order('created_at', { ascending: false }).limit(10));
   },
@@ -514,8 +515,8 @@ const booking = {
     }
     return open;
   },
-  async mine(viewer, like) {
-    if (like) return [];
+  async mine(viewer, typed) {
+    if (typed) return [];
     return idsOf(supabaseAdmin.from('Booking').select('id').or(`invitee_user_id.eq.${viewer.id},host_user_id.eq.${viewer.id}`)
       .in('status', ['pending', 'confirmed']).gte('end_at', new Date().toISOString()).order('start_at').limit(10));
   },

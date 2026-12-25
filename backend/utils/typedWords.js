@@ -26,10 +26,14 @@ function typedWords(text) {
   return (telling.length ? telling : words).slice(0, MAX_WORDS);
 }
 
-/** `query` with only the rows that hold every one of `words` in one of `fields` (text columns, or `json->>key`). */
-function holdingWords(query, words, fields) {
+/**
+ * `query` with only the rows that hold every one of `words` in one of `fields` (text columns, or `json->>key`). With
+ * `joined`, the fields are that joined table's (join it with !inner).
+ */
+function holdingWords(query, words, fields, joined) {
   return words.reduce((asked, word) => asked.or(fields.flatMap((field) => [
-    `${field}.ilike.${ilikeContains(word)}`, `${field}.wfts(english).${quoteFilterValue(word)}`]).join(',')), query);
+    `${field}.ilike.${ilikeContains(word)}`, `${field}.wfts(english).${quoteFilterValue(word)}`]).join(','),
+  joined ? { referencedTable: joined } : {}), query);
 }
 
 /** Whether one of these texts holds the word, by the same rule: for rows whose shown text differs from the stored one. */

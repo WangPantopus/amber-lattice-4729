@@ -77,31 +77,59 @@ public struct ChatSearchResult: Identifiable, Hashable, Sendable {
 /// rendering. Kept free of view state so the matching rules are unit
 /// testable and mirror 1:1 with the Android `ChatSearchText` helper.
 public enum ChatSearchText {
-    /// Case/diacritic-insensitive containment — the single matching rule
-    /// used everywhere (names + bodies + the highlight scan) so search and
-    /// highlight never disagree about what counts as a hit.
+    /// Whether anything in `haystack` is marked for `query`.
     public static func matches(_ haystack: String, query: String) -> Bool {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return false }
-        return haystack.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        !places(of: query, in: haystack).isEmpty
     }
 
-    /// Build a snippet centred on the first match. Short bodies are
+    /// Left out beside other words, as on the server (backend/utils/typedWords.js).
+    private static let filler: Set = ["a", "an", "and", "at", "by", "for", "from", "in", "my", "of", "on", "or", "the", "to", "with"]
+
+    /// Where `query` is in `text`, in order: as typed or, where its words are in another order, each of them. Case,
+    /// accents and the kind of apostrophe don't matter, as in the search itself.
+    private static func places(of query: String, in text: String) -> [Range<Int>] {
+        let said = SearchWords.withOneApostrophe(text)
+        let typed = SearchWords.withOneApostrophe(query).trimmingCharacters(in: .whitespacesAndNewlines)
+        let whole = places(ofEach: [typed], in: said)
+        guard whole.isEmpty else { return whole }
+        let words = typed.split(whereSeparator: \.isWhitespace).map { $0.trimmingCharacters(in: .punctuationCharacters) }
+        let telling = words.filter { !filler.contains($0.lowercased()) }
+        return places(ofEach: telling.contains { !$0.isEmpty } ? telling : words, in: said)
+    }
+
+    private static func places(ofEach words: [String], in text: String) -> [Range<Int>] {
+        var found: [Range<Int>] = []
+        for word in words where !word.isEmpty {
+            var rest = text.startIndex..<text.endIndex
+            while let place = text.range(of: word, options: [.caseInsensitive, .diacriticInsensitive], range: rest) {
+                let start = text.distance(from: text.startIndex, to: place.lowerBound)
+                found.append(start..<start + text.distance(from: place.lowerBound, to: place.upperBound))
+                rest = place.upperBound..<text.endIndex
+            }
+        }
+        // Two words can share letters ("rage" in "garage"): one place.
+        return found.sorted { $0.lowerBound < $1.lowerBound }.reduce(into: []) { places, next in
+            if let last = places.last, next.lowerBound <= last.upperBound {
+                places[places.count - 1] = last.lowerBound..<max(last.upperBound, next.upperBound)
+            } else {
+                places.append(next)
+            }
+        }
+    }
+
+    /// Build a snippet around the match, or the longest of its words. Short bodies are
     /// returned whole; long bodies are windowed with leading/trailing
     /// ellipses so the matched term stays visible in the row's two lines.
     public static func snippet(from body: String, matching query: String, maxLength: Int = 90) -> String {
         let collapsed = body
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "\n", with: " ")
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard collapsed.count > maxLength, !q.isEmpty,
-              let match = collapsed.range(of: q, options: [.caseInsensitive, .diacriticInsensitive])
-        else {
-            return collapsed.count > maxLength ? String(collapsed.prefix(maxLength)) + "…" : collapsed
+        guard collapsed.count > maxLength else { return collapsed }
+        guard let match = places(of: query, in: collapsed).max(by: { $0.count < $1.count }) else {
+            return String(collapsed.prefix(maxLength)) + "…"
         }
         let lead = 24
-        let matchStart = collapsed.distance(from: collapsed.startIndex, to: match.lowerBound)
-        let startOffset = max(0, matchStart - lead)
+        let startOffset = max(0, match.lowerBound - lead)
         let start = collapsed.index(collapsed.startIndex, offsetBy: startOffset)
         let window = collapsed[start...]
         let truncated = window.prefix(maxLength)
@@ -110,22 +138,23 @@ public enum ChatSearchText {
         return prefix + String(truncated) + suffix
     }
 
-    /// Render `text` as an `AttributedString` with every case-insensitive
-    /// occurrence of `query` emphasized. Built as escaped inline Markdown
+    /// Render `text` as an `AttributedString` with `query`, or each of its
+    /// words, emphasized. Built as escaped inline Markdown
     /// so Swift 6 strict concurrency does not emit key-path Sendable
     /// warnings for direct `AttributedString` attribute writes.
     public static func highlighted(_ text: String, query: String) -> AttributedString {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return AttributedString(text) }
+        let marks = places(of: query, in: text)
+        guard !marks.isEmpty else { return AttributedString(text) }
 
+        let letters = Array(text)
         var markdown = ""
-        var remainder = Substring(text)
-        while let range = remainder.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) {
-            markdown += escapedMarkdown(String(remainder[remainder.startIndex..<range.lowerBound]))
-            markdown += "**\(escapedMarkdown(String(remainder[range])))**"
-            remainder = remainder[range.upperBound...]
+        var done = 0
+        for mark in marks {
+            markdown += escapedMarkdown(String(letters[done..<mark.lowerBound]))
+            markdown += "**\(escapedMarkdown(String(letters[mark])))**"
+            done = mark.upperBound
         }
-        markdown += escapedMarkdown(String(remainder))
+        markdown += escapedMarkdown(String(letters[done...]))
         return (try? AttributedString(
             markdown: markdown,
             options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)

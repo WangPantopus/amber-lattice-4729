@@ -41,6 +41,7 @@ struct ChatItemSearchList<Header: View>: View {
         }
         .chatPickList()
         .searchable(text: $typed, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(prompt))
+        .autocorrectionDisabled()
         .task(id: "\(search ?? "")|\(attempt)|\(isReady)") { await load() }
     }
 
