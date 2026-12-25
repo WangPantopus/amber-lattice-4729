@@ -97,12 +97,15 @@ public struct PulseComposeView: View {
             onCommit: {
                 Task { await viewModel.submit() }
             },
+            // "Where is this?" stands at the top, whatever was scrolled to in a long post.
+            scrollsToTopOnChange: viewModel.timesAskedWhere == 0 ? nil : viewModel.timesAskedWhere,
             content: {
                 shellContent
             },
             // With "Post as" the button names the one the post will carry ("Post as Night Gardener"), with the
             // place's warning above it.
-            stickyBottom: viewModel.offersPostAs ? { AnyView(postAsBottomBar) } : nil
+            // The short Post goes out under the person's own name: the made-up one is in the whole form.
+            stickyBottom: viewModel.offersPostAs && !viewModel.isShort ? { AnyView(postAsBottomBar) } : nil
         )
         // The post as Pulse will show it, beside the fields where the window holds both.
         .showingPost(of: viewModel, isShown: $showsPost)
@@ -189,6 +192,11 @@ public struct PulseComposeView: View {
                 await viewModel.loadForEdit()
             }
         }
+        .onChange(of: viewModel.timesAskedWhere) { _, _ in
+            AccessibilityNotification.Announcement(PulseShortPostWhere.question).post()
+        }
+        // The new Pulse's Post opens on the words: its place is found meanwhile.
+        .task { await viewModel.findPlace() }
         // The Place check runs on open and again when the tagged place, the attachments' capture points or the
         // audience change; a newer key cancels the older check.
         .task(id: viewModel.placeEligibilityKey) {
@@ -286,7 +294,7 @@ public struct PulseComposeView: View {
         case .ready:
             PulseComposeContent(
                 state: fields,
-                actions: actions.withPostLayers(of: viewModel),
+                actions: actions.withPostLayers(of: viewModel).withShortPost(of: viewModel),
                 returnsToField: viewModel.returnsToField
             )
             // Words the AI suggested are checked before they go out under the person's name.
