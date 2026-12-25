@@ -64,6 +64,8 @@ final class DeepLinkRouter {
         case homeDetail(id: String)
         case homeDashboard(id: String)
         case homeTask(homeId: String, taskId: String, openDueDateEdit: Bool = false)
+        /// `pantopus://homes/:id/tasks`: the household's tasks.
+        case homeTasks(homeId: String)
         case homeMemberRequests(id: String)
         /// `pantopus://homes/:id/members` — the Members list on its default tab
         /// (`challenge_window_opened`, `member_moved_out`, and
@@ -1122,6 +1124,7 @@ final class DeepLinkRouter {
     private func homeDestination(url: URL, segments: [String], tabQuery: String?) -> Destination {
         guard let id = segments.dropFirst().first else { return .unknown(url) }
         let trailing = Array(segments.dropFirst(2))
+        if trailing == ["tasks"], UUID(uuidString: id) != nil { return .homeTasks(homeId: id.lowercased()) }
         if trailing.first == "tasks" {
             guard trailing.count == 2, UUID(uuidString: id) != nil,
                   let taskId = trailing.last, UUID(uuidString: taskId) != nil else { return .unknown(url) }

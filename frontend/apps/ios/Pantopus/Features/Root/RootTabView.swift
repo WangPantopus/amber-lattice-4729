@@ -736,7 +736,7 @@ extension RootTabView {
             model.selected = LaunchFeatures.mailbox ? .mail : .place
         case .supportTrain, .supportTrainManage, .user, .beaconProfile,
              .connections, .beacons, .discoverHub,
-             .homeDetail, .homeDashboard, .homeTask, .homeMemberRequests, .homeResidency,
+             .homeDetail, .homeDashboard, .homeTask, .homeTasks, .homeMemberRequests, .homeResidency,
              .homeMembers, .homeOwners, .homeClaimReview,
              .homeOwnersTransfer,
              .verifyLandlord, .postcardVerification, .homeRecord, .homeClaimOwnership, .homeVerifyResidency,

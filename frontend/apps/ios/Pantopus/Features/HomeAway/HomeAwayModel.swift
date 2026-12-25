@@ -26,6 +26,8 @@ final class HomeAwayModel {
     /// The last read failed. What was there still shows, with its time.
     private(set) var couldNotRead = false
     private(set) var isReading = false
+    /// The page is read again and it takes a while: what shows is from before.
+    private(set) var isSlow = false
     /// The switch is off for this person, and nothing of theirs is left here.
     private(set) var isOff = false
     /// The tap on its way.
@@ -65,16 +67,29 @@ final class HomeAwayModel {
 
     // MARK: Reading
 
+    /// True when the page is now as the server just said.
     @discardableResult
     func load() async -> Bool {
         guard !isShown else { return true }
         reads += 1
         let mine = reads
         isReading = true
-        defer { if mine == reads { isReading = false } }
+        let slow = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard let self, !Task.isCancelled, mine == reads, page != nil else { return }
+            isSlow = true
+        }
+        defer {
+            slow.cancel()
+            if mine == reads {
+                isReading = false
+                isSlow = false
+            }
+        }
         do {
             let fresh: HomeAwayDTO = try await StorefrontAPI.send(HomeAwayEndpoints.page(), api: api)
-            guard mine == reads else { return true }
+            // A newer read or a tap overtook it: what shows isn't this one's.
+            guard mine == reads else { return false }
             show(fresh)
             return true
         } catch {
@@ -252,7 +267,12 @@ final class HomeAwayModel {
         isReading = false
         defer { busy = nil }
         do {
-            if let next = try await act() { show(next) } else { await load() }
+            let next = try await act()
+            // Nor may a read that began meanwhile.
+            reads += 1
+            isReading = false
+            isSlow = false
+            if let next { show(next) } else { await load() }
             if rowId != nil { asking = nil }
             settle()
             return true
@@ -278,7 +298,8 @@ final class HomeAwayModel {
                 return
             }
         }
-        let words = (isNo ? refusal?.message : nil) ?? HomeAwaySentences.didNotSave
+        let words = isNo ? refusal?.message ?? HomeAwaySentences.didNotSave
+            : couldRead ? HomeAwaySentences.didNotSave : HomeAwaySentences.unsureTap
         let hasChanged = isNo && [404, 409].contains(refusal?.status ?? 0)
         if rowId != nil, !hasChanged {
             problem = words

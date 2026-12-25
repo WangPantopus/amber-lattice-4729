@@ -134,7 +134,7 @@ struct TodayNowSection: View {
             // Whose times they are, beside the times.
             if let clock = now.model.answer?.homeClock { TodayHomeClock(clock: clock) }
             NeedsYouNowCard(model: now.model, saysAllSet: saysAllSet, onOpen: now.open, onAct: now.act) { now.show(.needsYou) }
-            if let away = now.model.answer?.away { TodayAtHome(words: away) { now.show(.away) } }
+            if let away = now.model.away { TodayAtHome(words: away) { now.show(.away) } }
             if let answer = now.model.answer, let words = answer.takingCare {
                 if twoColumns, answer.takingCareCount > 0, screenSpace?.height ?? 0 >= TakingCareList.minimumHeight {
                     TakingCareList(words: words, readAt: now.model.readAt, isPaused: answer.isPaused, viewModel: care) { row in

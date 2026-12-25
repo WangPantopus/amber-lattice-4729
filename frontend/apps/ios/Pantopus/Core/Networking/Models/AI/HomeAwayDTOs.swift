@@ -92,7 +92,7 @@ public struct HomeAwayDTO: Decodable, Sendable, Hashable {
             day = try c.decode(String.self, forKey: .day)
             who = try c.decode(String.self, forKey: .who)
             state = try c.decode(String.self, forKey: .state)
-            actions = try c.decodeIfPresent([Action].self, forKey: .actions) ?? []
+            actions = c.lossyList(Action.self, forKey: .actions)
         }
 
         private enum CodingKeys: String, CodingKey {
@@ -143,6 +143,10 @@ public struct HomeAwayDTO: Decodable, Sendable, Hashable {
     /// A part couldn't be read.
     public let problem: Words?
     public let actions: [Action]
+    /// Something on the list couldn't be read by this app: without it the list would look whole.
+    public let isMissingSome: Bool
+
+    private struct Anything: Decodable, Sendable {}
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -150,16 +154,18 @@ public struct HomeAwayDTO: Decodable, Sendable, Hashable {
         id = try c.decodeIfPresent(String.self, forKey: .id)
         title = try c.decode(String.self, forKey: .title)
         line = try c.decodeIfPresent(String.self, forKey: .line)
-        rows = try c.decodeIfPresent([Row].self, forKey: .rows) ?? []
-        askedLine = try c.decodeIfPresent(String.self, forKey: .askedLine)
-        mailLine = try c.decodeIfPresent(String.self, forKey: .mailLine)
-        plans = try c.decodeIfPresent([Plan].self, forKey: .plans) ?? []
-        goesOn = try c.decodeIfPresent([AITakenCareRowDTO].self, forKey: .goesOn) ?? []
-        turnOn = try c.decodeIfPresent(TurnOn.self, forKey: .turnOn)
-        nothingLine = try c.decodeIfPresent(String.self, forKey: .nothingLine)
-        alone = try c.decodeIfPresent(Alone.self, forKey: .alone)
-        problem = try c.decodeIfPresent(Words.self, forKey: .problem)
-        actions = try c.decodeIfPresent([Action].self, forKey: .actions) ?? []
+        rows = c.lossyList(Row.self, forKey: .rows)
+        askedLine = c.lenient(String.self, forKey: .askedLine)
+        mailLine = c.lenient(String.self, forKey: .mailLine)
+        plans = c.lossyList(Plan.self, forKey: .plans)
+        goesOn = c.lossyList(AITakenCareRowDTO.self, forKey: .goesOn)
+        turnOn = c.lenient(TurnOn.self, forKey: .turnOn)
+        nothingLine = c.lenient(String.self, forKey: .nothingLine)
+        alone = c.lenient(Alone.self, forKey: .alone)
+        problem = c.lenient(Words.self, forKey: .problem)
+        actions = c.lossyList(Action.self, forKey: .actions)
+        isMissingSome = c.lossyList(Anything.self, forKey: .rows).count > rows.count
+            || c.lossyList(Anything.self, forKey: .goesOn).count > goesOn.count
     }
 
     private enum CodingKeys: String, CodingKey {

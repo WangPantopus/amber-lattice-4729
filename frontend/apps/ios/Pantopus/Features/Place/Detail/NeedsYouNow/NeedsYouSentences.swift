@@ -39,7 +39,7 @@ enum NeedsYouSentences {
     }
 
     /// "8:02 AM", with its day when that isn't today: "Tuesday, 8:02 AM".
-    private static func time(_ date: Date) -> String {
+    static func time(_ date: Date) -> String {
         let time = date.formatted(date: .omitted, time: .shortened)
         return Calendar.current.isDateInToday(date) ? time : "\(date.formatted(.dateTime.weekday(.wide))), \(time)"
     }

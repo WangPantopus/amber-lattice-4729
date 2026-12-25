@@ -50,15 +50,17 @@ final class Observability {
             options.sendDefaultPii = false
             options.beforeSend = { event in
                 // A link the server couldn't preview answers 502, which is routine.
-                if Self.isLinkPreview(event.request?.url) { return nil }
+                if Self.isLinkPreview(event.request?.url) || Self.tellsOfAbsence(event.request?.url) { return nil }
                 Self.scrubPII(from: event)
                 return event
             }
             options.beforeBreadcrumb = { breadcrumb in
+                if Self.tellsOfAbsence(breadcrumb.data?["url"] as? String) || Self.tellsOfAbsence(breadcrumb.message) { return nil }
                 Self.scrubPII(from: breadcrumb)
                 return breadcrumb
             }
             options.beforeSendSpan = { span in
+                if Self.tellsOfAbsence(span.spanDescription) || Self.tellsOfAbsence(span.data["url"] as? String) { return nil }
                 Self.urlQueryKeys.forEach { span.removeData(key: $0) }
                 // An HTTP span names its request in the description and `url`.
                 span.spanDescription = span.spanDescription.map(Self.redactBearerPaths)
@@ -116,6 +118,13 @@ final class Observability {
     /// `GET /api/link-preview?url=` answers 502 for a link that won't load.
     private nonisolated static func isLinkPreview(_ url: String?) -> Bool {
         url?.split(separator: "?").first?.hasSuffix("/api/link-preview") == true
+    }
+
+    /// "Home while you're away" and the travel dates: with the person's id beside it, a request to either says that their home
+    /// is empty. Neither is sent anywhere, not as an address alone (contract 16, section 2; the server leaves them out too).
+    private nonisolated static func tellsOfAbsence(_ text: String?) -> Bool {
+        guard let text else { return false }
+        return text.contains("/api/ai/away") || text.contains("/p3/vacation/")
     }
 
     /// Routes whose last segment is the credential itself: a home invite, a
