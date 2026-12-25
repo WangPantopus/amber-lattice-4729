@@ -17,7 +17,6 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { PANTOPUS_VERIFIED_STATUSES } = require('../../utils/businessConstants');
 const { MILES_TO_METERS } = require('../../utils/discoveryScoring');
-const { money } = require('../businessMoney/shared');
 const { ASKABLE_KINDS } = require('../quotes/askForQuote');
 const storefrontItems = require('../storefrontItems');
 const { insideActiveWindow } = require('./publicSearch');
@@ -125,7 +124,7 @@ async function searchItems({
       description: item.description || null,
       kind: item.kind,
       price_cents: item.price_cents ?? null,
-      price_text: item.price_cents != null ? money(item.price_cents) : null,
+      price_text: storefrontItems.priceText(item),
       image_url: item.image_url || null,
       is_orderable: orderable,
       in_stock: item.in_stock !== false,
