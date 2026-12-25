@@ -10,6 +10,7 @@ import { plural } from '@/components/business/insights/insightsFormat';
 import { STATUS_TONE } from '@/components/storefront/orderWords';
 import { clockTime, orderProblem } from '@/components/storefront/storeWords';
 import RefundAsk from '@/components/orderHelp/RefundAsk';
+import { refundedOf } from '@/components/money/money';
 
 const PREP = [10, 15, 20, 30];
 const WORDS: Record<string, string> = {
@@ -43,7 +44,9 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, onCha
   const prepaid = order.payment_mode === 'prepaid';
   // While the customer asks for it, the refund's own button is in what they ask.
   const mayRefund = may('refund') && !order.refund_ask?.actions.some(({ kind }) => kind === 'refund');
-  const paymentText = `${order.payment_state_text || (prepaid ? 'Paid by card' : 'Pay at pickup')} · ${order.total_text}`;
+  // Who may not refund isn't told how much went back: then no amount stands there at all.
+  const amountText = order.payment_state !== 'partially_refunded' ? order.total_text : order.refunded_cents ? refundedOf(order.refunded_cents, order.total_cents) : null;
+  const paymentText = [order.payment_state_text || (prepaid ? 'Paid by card' : 'Pay at pickup'), amountText].filter(Boolean).join(' · ');
   const settled = ['authorized', 'paid', 'collected_at_pickup'].includes(order.payment_state ?? '') || (prepaid && !order.payment_state);
 
   const deadline = order.accept_deadline_at ? Date.parse(order.accept_deadline_at) : null;

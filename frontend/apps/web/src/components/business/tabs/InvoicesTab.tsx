@@ -8,7 +8,7 @@ import type { BusinessInvoice, InvoiceLineItem, InvoiceRecipient } from '@pantop
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { chosenUsername } from '@pantopus/utils';
-import { apiError, refundState } from '@/components/money/money';
+import { apiError, refundedOf, refundState } from '@/components/money/money';
 import InvoiceForm, { type InvoiceStart } from '@/components/business/money/InvoiceForm';
 import { takeChatInvoicePerson } from '@/components/business/money/invoiceFromChat';
 import { bookingHref, LINK_FOR_BOOKING } from '@/components/business/money/payLinkForBooking';
@@ -277,7 +277,7 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
                   <div className="text-right flex-shrink-0">
                     <p className="text-lg font-bold text-app-text">{formatCents(inv.total_cents)}</p>
                     <span className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded-full mt-1 ${sc.bg} ${sc.text}`}>
-                      {status.replace('_', ' ').toUpperCase()}
+                      {status.replace('_', ' ').toUpperCase()}{refund === 'partly_refunded' ? ` · ${refundedOf(refundedCents, inv.total_cents)}` : ''}
                     </span>
                   </div>
                 </div>
