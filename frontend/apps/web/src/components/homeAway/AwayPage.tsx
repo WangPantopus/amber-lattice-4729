@@ -166,7 +166,7 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
   };
   const buttonFor = (row: homeAway.AwayRow, action: homeAway.AwayAction, i: number) => {
     const name = `${row.id}:${action.kind}`;
-    const look = action.style === 'filled' || i === 0 ? SOFT_BUTTON : TEXT_BUTTON;
+    const look = action.style === 'filled' || (i === 0 && !row.ask_line) ? SOFT_BUTTON : TEXT_BUTTON;
     const about = <span className="sr-only">: {row.title}, {row.day}</span>;
     const button = (onPress: () => void) => <button key={action.kind} type="button" onClick={onPress} disabled={!isOnline || busy !== null} className={look} data-testid={`away.action.${action.kind}`}>{busy === name ? 'Saving…' : action.label}{about}</button>;
     switch (action.kind) {
