@@ -27,7 +27,9 @@ The most important framing:
 
 Every client ends up with a WebSocket straight to the API.
 
-- **The phone apps** hold their access token and present it in the connection's sign-in data (`handshake.auth.token`).
+- **The phone apps** hold their access token and present it in the connection's sign-in data (`handshake.auth.token`). iPhones
+  start with requests and switch to the open connection a moment later. Until December 24, 2026 the server refused that switch,
+  because the app's library names the server's own `wss://` address as its Origin, and they stayed on requests.
 - **The web** can't: its token is in an httpOnly cookie, which scripts never see and the browser sends only to the web's own
   address. That address (Vercel) passes requests on but not WebSockets, so until December 24, 2026 the web lived on repeated
   requests. Now the page asks its own address for a **pass** with that cookie and presents the pass to the API.

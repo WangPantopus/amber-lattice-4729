@@ -52,6 +52,32 @@ function besides(listings, businesses) {
   return known.length ? listings.filter((listing) => !known.some((one) => sameBusiness(one, ofListing(listing)))) : listings;
 }
 
+// A cell of this grid is at least SAME_PLACE_M high and wide everywhere in the country, so a twin is in the same or the next one.
+const GRID = 1 / 250;
+
+/** The map's pins without those of the businesses whose own marker is in view: the same name at the same place. */
+function pinsBeside(pins, markers) {
+  const near = new Map();
+  for (const { name, username, latitude: lat, longitude: lng } of markers) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    const cell = `${Math.floor(lat / GRID)}:${Math.floor(lng / GRID)}`;
+    if (!near.has(cell)) near.set(cell, []);
+    near.get(cell).push({ name: name || username, lat, lng });
+  }
+  if (!near.size) return pins;
+  return pins.filter((pin) => {
+    const [y, x] = [Math.floor(pin.lat / GRID), Math.floor(pin.lng / GRID)];
+    for (let dy = -1; dy <= 1; dy += 1) {
+      for (let dx = -1; dx <= 1; dx += 1) {
+        const twin = (near.get(`${y + dy}:${x + dx}`) || [])
+          .some((one) => metres(one.lat, one.lng, pin.lat, pin.lng) <= SAME_PLACE_M && namesAgree(one.name, pin.name));
+        if (twin) return false;
+      }
+    }
+    return true;
+  });
+}
+
 /** A listing as the search has it (CONTRACT.md §7): what only helps to order it is left out. */
 const shown = ({ id, name, group, category, city, lat, lng, serves_area, open_now, distance_m }) => ({
   id, name, group, category, city, lat, lng, serves_area, open_now, distance_m,
@@ -92,4 +118,4 @@ async function closestMatches({ q, center, businesses = [], listingsToo = true, 
   };
 }
 
-module.exports = { closestMatches, sameBusiness, besides, shown };
+module.exports = { closestMatches, sameBusiness, besides, pinsBeside, shown };

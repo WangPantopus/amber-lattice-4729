@@ -121,7 +121,8 @@ async function detail(quoteId, userId) {
   const { tax_cents: tax, subtotal_cents: subtotal } = row.quote;
   // The customer, deciding: what is due now and what later. Afterwards, and for the business, what each part is.
   const deciding = role === 'customer' && card.state === 'sent';
-  const depositLabel = { paid: 'Deposit paid', refunded: 'Deposit refunded' }[card.deposit_state] || (deciding ? 'Deposit now' : 'Deposit');
+  // One their bank sent back is in the card's own words.
+  const depositLabel = { paid: 'Deposit paid', refunded: role === 'customer' && row.deposit?.returned?.made < row.deposit?.returned?.cents ? 'Deposit' : 'Deposit refunded' }[card.deposit_state] || (deciding ? 'Deposit now' : 'Deposit');
   const rows = [
     ...(tax > 0 ? [{ key: 'subtotal', label: 'Subtotal', cents: subtotal, text: money(subtotal) }, { key: 'tax', label: 'Sales tax', cents: tax, text: money(tax) }] : []),
     { key: 'total', label: 'Total', cents: card.total_cents, text: card.total_text },

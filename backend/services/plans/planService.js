@@ -360,7 +360,10 @@ async function loadCardContext(plans, viewer, { withPeople = false } = {}) {
         .select('id, payment_id, unit_price_cents, paid_cents, refunded_cents, refund_until, hold_expires_at, fee_basis, deal_used_at, payment:Payment(metadata)')
         .in('post_id', onIds).not('unit_price_cents', 'is', null);
       if (moneyError) throw new Error(`Failed to load plan details: ${moneyError.message}`);
-      for (const row of money || []) ctx.moneyByRequest.set(row.id, row);
+      // Their own refund that their bank sent back: how it stands.
+      const mine = (money || []).filter((row) => row.refunded_cents > 0 && [...ctx.myRequestByPlan.values()].some((own) => own.id === row.id));
+      const returned = mine.length ? await require('../returnedRefunds').shownFor(mine.map((row) => row.payment_id)) : new Map();
+      for (const row of money || []) ctx.moneyByRequest.set(row.id, { ...row, returned: returned.get(row.payment_id) || null });
     }
     // One person pays for the group (the extras), with `extras=1`: read only when a buyer or a claimer looks.
     if (viewer.extras) {
@@ -944,7 +947,7 @@ function addBusinessFields(card, plan, viewer, ctx) {
     const buyer = money && myRequest.spots_bought ? { ...myRequest, ...money, status: myRequest.status } : null;
     const paid = money ? require('./planPaid').paidView(plan, { ...money, status: myRequest.status,
       reconfirm_requested_at: myRequest.reconfirm_requested_at, reconfirmed: myRequest.reconfirmed }, money.payment?.metadata?.receipt_mail_id || null,
-    { keep: buyer ? groupPay.keptCents(plan, buyer, planRequests) : 0 }) : null;
+    { keep: buyer ? groupPay.keptCents(plan, buyer, planRequests) : 0, returned: money.returned }) : null;
     if (paid && myRequest.status === 'accepted') card.paid = paid;
     // The buyer's leave line names the spots coming back and the people staying in (08-extras section 7).
     const groupLeave = buyer && paid ? groupPay.leaveText(plan, buyer, planRequests, paid.leave_back_cents) : null;

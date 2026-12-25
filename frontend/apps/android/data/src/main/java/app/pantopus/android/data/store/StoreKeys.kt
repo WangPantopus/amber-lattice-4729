@@ -507,7 +507,15 @@ object StoreKeys {
         StoreKey<AITakenCareResponse>(
             "api/ai/taken-care-of",
             kind = StoreKind.NOTIFICATIONS,
-            topics = setOf(StoreTopics.NOTIFICATIONS, StoreTopics.TODAY, StoreTopics.HOMES, StoreTopics.TAKEN_CARE, PlanStoreKeys.TOPIC),
+            topics =
+                setOf(
+                    StoreTopics.NOTIFICATIONS,
+                    StoreTopics.TODAY,
+                    StoreTopics.HOMES,
+                    StoreTopics.TAKEN_CARE,
+                    StoreTopics.ORDERS,
+                    PlanStoreKeys.TOPIC,
+                ),
         )
 
     /** Your week for one home (null: the server's own choice), in memory only: it names other people. */

@@ -61,15 +61,51 @@ function Outputs() {
   );
 }
 
+const UNDER_HEADERS = '7.75rem';
+/** The height the ringing panel needs, with a little air. */
+const NEEDS = 170;
+
+/**
+ * Where the panel's top goes: under the page's headers, and always in the part of the page that is in sight. On a phone an open
+ * keyboard covers the page's lower part and slides the rest up to the box being typed in, and the headers go with it.
+ */
+function placeInSight() {
+  const sight = window.visualViewport;
+  if (!sight) return UNDER_HEADERS;
+  const top = Math.max(0, Math.round(sight.offsetTop));
+  return `max(${top + 12}px, min(${UNDER_HEADERS}, ${top + Math.round(sight.height) - NEEDS + 12}px))`;
+}
+
+function watchSight(changed: () => void) {
+  const sight = window.visualViewport;
+  sight?.addEventListener('resize', changed);
+  sight?.addEventListener('scroll', changed);
+  return () => {
+    sight?.removeEventListener('resize', changed);
+    sight?.removeEventListener('scroll', changed);
+  };
+}
+
+/** A phone on its side shows next to nothing of the page above its keyboard: the keyboard goes, and what was typed stays. */
+function makeRoomToAnswer() {
+  const sight = window.visualViewport;
+  const box = document.activeElement;
+  if (sight && sight.height * sight.scale < NEEDS && box instanceof HTMLElement) box.blur();
+}
+
 /** The call, over whatever page is open and under its headers: who it is, how it stands, and what can be done about it. */
 export default function CallPanel() {
   const view = useSyncExternalStore(subscribe, current, () => null);
+  const top = useSyncExternalStore(watchSight, placeInSight, () => UNDER_HEADERS);
+  const rings = view?.phase === 'incoming';
+  useEffect(() => { if (rings) makeRoomToAnswer(); }, [rings]);
   if (!view) return null;
   const { other, phase } = view;
   const live = phase === 'connecting' || phase === 'connected' || phase === 'reconnecting';
   return (
     <section aria-label={`Voice call with ${other.name}`} data-testid="call-panel" data-phase={phase}
-      className="fixed inset-x-3 top-[7.75rem] z-[1000] rounded-2xl border border-app-border bg-app-surface p-4 text-app-text shadow-2xl sm:left-auto sm:right-6 sm:w-[22rem]">
+      style={{ top }}
+      className="fixed inset-x-3 z-[1000] rounded-2xl border border-app-border bg-app-surface p-4 text-app-text shadow-2xl sm:left-auto sm:right-6 sm:w-[22rem]">
       <div className="flex items-center gap-3">
         {other.photo_url
           // eslint-disable-next-line @next/next/no-img-element -- drawn outside the page's tree, where next/image has no config

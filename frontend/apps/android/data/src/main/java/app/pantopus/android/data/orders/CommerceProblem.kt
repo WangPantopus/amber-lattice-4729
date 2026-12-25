@@ -43,6 +43,10 @@ object CommerceCode {
     const val REWARD_UNAVAILABLE = "LOYALTY_REWARD_UNAVAILABLE"
     const val GIFT_CARD_INVALID = "GIFT_CARD_INVALID"
     const val GIFT_CARD_CHANGED = "GIFT_CARD_BALANCE_CHANGED"
+    const val ASK_GONE = "ASK_GONE"
+
+    /** Stripe may have made the refund: the same request again finds out. */
+    const val REFUND_UNSURE = "refund_reconciliation_required"
 
     /** The pickup time chosen can't be had any more: another one can. */
     val WINDOW_GONE = setOf(SLOT_UNAVAILABLE, SLOT_FULL)
@@ -59,6 +63,14 @@ data class SoldOutLine(
     val available: Int?,
 )
 
+/** The server's question before a refund whose request is gone: "Maya took this back. Refund anyway?" */
+data class RefundQuestion(
+    val title: String,
+    val line: String?,
+    val yes: String,
+    val no: String,
+)
+
 /** Why the server refused: its code, the words to show, the field it is about, and what came with it. */
 data class CommerceProblem(
     val code: String?,
@@ -73,6 +85,8 @@ data class CommerceProblem(
     val retryAfterSeconds: Int? = null,
     /** Asking again later may answer otherwise (no connection, the server's own trouble). */
     val mayPassLater: Boolean = false,
+    /** With [CommerceCode.ASK_GONE]. */
+    val confirm: RefundQuestion? = null,
 )
 
 /** [this] read as a Wave D refusal; [fallback] when the server sent no words a person can read. */
@@ -104,7 +118,13 @@ fun NetworkError.commerceProblem(fallback: String): CommerceProblem {
         currentStatus = details?.text("current_status"),
         retryAfterSeconds = details?.optInt("retry_after_seconds")?.takeIf { it > 0 },
         mayPassLater = this is NetworkError.Transport || this is NetworkError.Server || this == NetworkError.RetriesExhausted,
+        confirm = json?.optJSONObject("confirm")?.let(::refundQuestion),
     )
+}
+
+private fun refundQuestion(json: JSONObject): RefundQuestion? {
+    val title = json.text("title") ?: return null
+    return RefundQuestion(title, json.text("line"), json.text("yes") ?: "Refund anyway", json.text("no") ?: "Don't refund")
 }
 
 /**
