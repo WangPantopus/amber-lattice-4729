@@ -6,7 +6,7 @@
 import { useEffect, useId } from 'react';
 import type { privateItems } from '@pantopus/api';
 import Link from '@/components/takenCareOf/OnlineLink';
-import { FOCUS, TEXT_BUTTON } from '@/components/takenCareOf/parts';
+import { FILLED_BUTTON, FOCUS, QUIET_BUTTON } from '@/components/takenCareOf/parts';
 import WindowFields, { type DayWindow } from '../WindowFields';
 import { ANOTHER } from '../items/draft';
 import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OneOf, dollarsOf } from '../parts';
@@ -23,19 +23,22 @@ const GONE: privateItems.AudienceBlocked = { title: 'Private matches are off rig
  * the last button here opens the form as a public one, and only that form's own button posts it.
  */
 function StandsStill({ said, onCategory, onPublic }: { said: privateItems.AudienceBlocked; onCategory: () => void; onPublic: () => void }) {
-  const look = `min-h-[44px] w-full justify-center ${TEXT_BUTTON}`;
   return (
-    <InfoCard tone="warn" title={said.title} line={said.line} status testId="audience.blocked">
-      <div className="mt-2 space-y-1">
-        {said.buttons.map(({ kind, label }) => {
+    <div className="space-y-2">
+      <InfoCard tone="warn" title={said.title} line={said.line} status testId="audience.blocked">
+        <div className="mt-2.5 space-y-2">
+        {said.buttons.map(({ kind, label }, i) => {
+          // What keeps it private comes first and is filled (drawing 79).
+          const look = `min-h-[44px] w-full ${i === 0 && kind !== 'public' ? FILLED_BUTTON : QUIET_BUTTON}`;
           if (kind === 'public') return <button key={kind} type="button" onClick={onPublic} className={look} data-testid="audience.asPublic">{label}</button>;
           if (kind === 'category') return <button key={kind} type="button" onClick={onCategory} className={look} data-testid="audience.category">{label}</button>;
           // In another tab: what was typed and the photos stay on this one.
-          return WAYS[kind] ? <a key={kind} href={WAYS[kind].href} target="_blank" rel="noopener" className={`inline-flex items-center ${look}`} data-testid={`audience.${kind}`}>{label}<span className="sr-only"> (opens a new tab)</span></a> : null;
+          return WAYS[kind] ? <a key={kind} href={WAYS[kind].href} target="_blank" rel="noopener" className={look} data-testid={`audience.${kind}`}>{label}<span className="sr-only"> (opens a new tab)</span></a> : null;
         })}
-      </div>
-      <p className="mt-1 text-[14px] leading-5 text-app-text-secondary">{said.note}</p>
-    </InfoCard>
+        </div>
+      </InfoCard>
+      <Note>{said.note}</Note>
+    </div>
   );
 }
 

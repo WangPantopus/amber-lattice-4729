@@ -13,6 +13,7 @@
   - `preview` has `sums: { price, least }`, what is left of each amount after the card fee, and a row "You receive". Both are the server's. Show them right under the two amounts, also while somebody types.
   - "Negotiate for me" and "Say yes for me" aren't drawn for a private match, not even gray (section 8).
   - "Take back your yes" reads "Withdraw acceptance".
+  - A private match has no count of questions anywhere, also not in a row of what Pantopus did or in a recap: its owner reads "Someone wants to know".
 - **December 25, 2026:** a private offer has `accepted_by` too, as an offer on a listing does since that day (contract 07): `"you"` once it was said yes to, before that `null`. It is never `"pantopus"`: the automatic yes isn't offered for something private.
 
 ## 1. In short
