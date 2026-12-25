@@ -93,9 +93,9 @@ export function ReviewBody({ id, offer = false, preview, error, onRetry, onEditT
           <p className="px-1 text-[14px] leading-5 text-app-text-secondary">{preview.note} <button type="button" onClick={onEditTrip} className={`min-h-[28px] rounded font-semibold text-primary-600 hover:underline ${FOCUS}`} data-testid="reviewBid.editTrip">Edit estimate <span aria-hidden>›</span></button></p>
         </>
       )}
-      {failure}
-      {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
       <SheetButtons>
+        {failure}
+        {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
         {preview ? <button type="button" onClick={onSend} disabled={sending || offline} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="reviewBid.send">{sending ? 'Sending…' : preview.button}</button> : null}
         <button type="button" onClick={onEdit} disabled={sending} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="reviewBid.edit">{offer ? 'Change it' : 'Edit bid'}</button>
       </SheetButtons>

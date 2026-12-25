@@ -97,9 +97,9 @@ export default function AskForChange({ gigId, bid, onClose }: { gigId: string; b
             </>
           )}
           {draft && same ? <Note testId="askForChange.same">Nothing is different yet. Change the total, or ask for something to add.</Note> : null}
-          {failure ? <InfoCard tone="warn" title={failure} status testId="askForChange.failure" /> : null}
-          {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
           <SheetButtons>
+            {failure ? <InfoCard tone="warn" title={failure} status testId="askForChange.failure" /> : null}
+            {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
             {draft ? <button type="submit" disabled={!cents || same || sending || offline} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="askForChange.send">{sending ? 'Sending…' : cents ? `Send ${dollarsOf(cents)} to ${name}` : draft.button}</button> : null}
             <button type="button" onClick={onClose} disabled={sending} className={`w-full justify-center ${TEXT_BUTTON}`}>Not now</button>
           </SheetButtons>

@@ -57,6 +57,7 @@ Where the design left something open, or the app already does it another way.
 | 30 | An offer has a second look before it is sent; a question, an answer and a settled bid don't | A changed price or time is easy to get wrong, and an offer uses a turn. The others only say what was tapped |
 | 31 | A poster's discussion opens beside the bids on a wide window. A helper's is a page of its own | The helper has no list to put beside it (30) |
 | 32 | The typical price is a line to read under "Aim for". It fills nothing | It is for the work alone, and an aim has to be the person's own (11.5) |
+| 33 | After a step in a discussion its buttons wait for a second and a half | "Send $85 bid" takes the place of "I like these terms". A second press on the yes sent the bid, seen on the web. "Commitment and payment each require separate consent" (2) |
 
 ## Kept for later phases
 

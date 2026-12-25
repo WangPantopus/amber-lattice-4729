@@ -4,7 +4,7 @@
 // what was offered before, the offer on the table whole, what it comes to for them, then the buttons. The buttons come after
 // all of it and are never pinned over it: a yes is never to a price alone. Nothing is booked here.
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
@@ -29,6 +29,11 @@ import { NOT_CONFIRMED, NOT_SENT, OFFLINE_NOT_SENT, isRefusal } from './words';
 
 /** From this many earlier steps on, they fold into one row. */
 const FOLD_FROM = 3;
+/**
+ * After a step the next button takes the last one's place. For this long none of them answers: a second press on "I like these
+ * terms" is never the tap that sends a bid.
+ */
+const HOLD_MS = 1500;
 const KNOWN = new Set(['talk_agree', 'talk_edit', 'talk_ask', 'talk_answer', 'talk_send_bid', 'talk_book', 'talk_take_over', 'talk_pass']);
 
 export function Face({ person, size = 44 }: { person: Pick<deals.TalkPerson, 'photo_url' | 'initials'>; size?: number }) {
@@ -68,10 +73,29 @@ export default function TalkView({ talk, back }: { talk: deals.Talk; back: { hre
   const [busy, setBusy] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const top = useRef<HTMLDivElement>(null);
+  const [held, setHeld] = useState(false);
+  const drawn = useRef(talk.revision);
+  /** Their own step went through: the keyboard goes to where it stands now, since the button it was on may be gone. */
+  const stepped = useRef(false);
   const whyId = useId();
   const { id, gig_id: gigId, revision } = talk;
   const name = firstOf(talk.with.name);
   const helper = talk.you === 'helper';
+
+  useLayoutEffect(() => {
+    if (drawn.current === revision) return undefined;
+    drawn.current = revision;
+    setHeld(true);
+    const timer = setTimeout(() => setHeld(false), HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [revision]);
+  const said = `${revision}:${talk.state}:${talk.status.line}`;
+  useEffect(() => {
+    if (!stepped.current || busy !== null) return undefined;
+    // After a sheet has closed and given the keyboard back.
+    const timer = setTimeout(() => { stepped.current = false; if (!document.querySelector('[aria-modal="true"]')) top.current?.focus({ preventScroll: true }); }, 60);
+    return () => clearTimeout(timer);
+  }, [said, busy]);
 
   // What was read is what is answered: a sheet that was opened on an older page closes when a newer one comes in.
   const [openedOn, setOpenedOn] = useState(revision);
@@ -88,7 +112,12 @@ export default function TalkView({ talk, back }: { talk: deals.Talk; back: { hre
   const lookUp = () => deals.getTalk(gigId, id);
   const go = async (what: string, body: unknown, send: (requestId: string) => Promise<deals.Talk>): Promise<Went> => {
     setBusy(what); setNotice(null);
-    try { return await step({ what: [what, body], revision, send, lookUp }); } finally { setBusy(null); }
+    try {
+      const went = await step({ what: [what, body], revision, send, lookUp });
+      // One's own step makes the page newer, too: that is no reason to close anything.
+      if (went.talk && !went.words) { setOpenedOn(went.talk.revision); stepped.current = true; }
+      return went;
+    } finally { setBusy(null); }
   };
   const stale = (words: string) => { setOffering(null); setSheet(null); setNotice({ words }); };
   /** A step without a sheet: what came of it is said at the top. */
@@ -102,6 +131,7 @@ export default function TalkView({ talk, back }: { talk: deals.Talk; back: { hre
     setBusy('talk_send_bid'); setNotice(null);
     try {
       await askingAdult(() => deals.sendSettledBid(send));
+      stepped.current = true;
       toast.success('Bid sent.');
       await changed(await lookUp().catch(() => null));
     } catch (error) {
@@ -115,7 +145,7 @@ export default function TalkView({ talk, back }: { talk: deals.Talk; back: { hre
     }
   };
   const press = async (control: deals.TalkControl) => {
-    if (busy) return;
+    if (busy || held) return;
     if (control.confirm && !(await askFirst({ title: control.confirm.title, description: control.confirm.body, confirmLabel: control.confirm.yes, cancelLabel: control.confirm.no, variant: control.style === 'destructive' ? 'destructive' : 'primary' }))) return;
     setNotice(null); setOpenedOn(revision);
     switch (control.kind) {
@@ -133,7 +163,7 @@ export default function TalkView({ talk, back }: { talk: deals.Talk; back: { hre
       case 'talk_send_bid': await sendBid(); break;
       case 'talk_book': { const href = webPathForAppLink(control.link); if (href) router.push(href); break; }
       case 'talk_edit':
-        if (talk.form) setOffering({ form: talk.form, about: { talk_id: id }, title: `Suggest a change to ${name}`, poster: !helper, table: table?.offer ? { label: 'On the table', value: table.offer.price_line.replace(/ total$/, '') } : null });
+        if (talk.form) setOffering({ form: talk.form, about: { talk_id: id }, title: `Suggest a change to ${name}`, poster: !helper, table: table?.offer ? { label: 'On the table', value: [table.offer.price_line.replace(/ total$/, ''), table.offer.time_line ? table.offer.line?.split(' · ')[0] : null].filter(Boolean).join(' · ') } : null });
         break;
       case 'talk_ask': setSheet('ask'); break;
       case 'talk_answer': setSheet('answer'); break;
@@ -144,7 +174,7 @@ export default function TalkView({ talk, back }: { talk: deals.Talk; back: { hre
   const main = controls.find((control) => control.style === 'filled') ?? null;
   const rest = controls.filter((control) => control !== main);
   const working = (control: deals.TalkControl) => (busy === control.kind ? 'Saving…' : control.label);
-  const blocked = busy !== null || offline;
+  const blocked = busy !== null || offline || held;
   const over = !['open', 'agreed'].includes(talk.state);
   const price = table?.offer?.price_line.replace(/ total$/, '') ?? 'This offer';
   return (
@@ -158,7 +188,7 @@ export default function TalkView({ talk, back }: { talk: deals.Talk; back: { hre
         </div>
         {talk.with.handle ? <Link href={`/${encodeURIComponent(talk.with.handle)}`} className={TEXT_BUTTON} data-testid="talk.profile">View profile</Link> : null}
       </div>
-      <div ref={top} className="scroll-mt-20" role="status" data-testid="talk.status">
+      <div ref={top} tabIndex={-1} className="scroll-mt-20 rounded-lg outline-none" role="status" data-testid="talk.status">
         <p className="text-[13px] font-bold uppercase tracking-wide text-app-text-secondary">{talk.status.label}</p>
         <p className="break-words text-[16px] leading-6 text-app-text">{talk.status.line}</p>
       </div>
@@ -172,7 +202,13 @@ export default function TalkView({ talk, back }: { talk: deals.Talk; back: { hre
       ) : null}
       {table?.offer ? <OfferCard by={table.by} automatic={table.automatic} when={table.when_line} title={table.kind === 'answer' ? table.title : undefined} offer={table.offer} why={whyOf(table.revision)} testId="talk.table" /> : null}
       {later.length ? <ol className="space-y-2">{later.map((one) => (one.kind === 'question' && talk.question ? null : <Step key={one.revision} step={one} why={whyOf(one.revision)} />))}</ol> : null}
-      {talk.question ? <InfoCard title={talk.question.line} line={`${name} asks. Your answer completes the offer.`} testId="talk.question" /> : null}
+      {talk.question ? (
+        <div className="rounded-2xl border-2 border-primary-600 bg-primary-50 p-4" data-testid="talk.question">
+          <p className="text-[14px] leading-5 text-app-text-secondary">{name} asks</p>
+          <p className="mt-1 break-words text-[20px] font-bold leading-7 text-app-text">{talk.question.line}</p>
+          <p className="mt-1 text-[14px] leading-5 text-app-text-secondary">Your answer completes the offer.</p>
+        </div>
+      ) : null}
 
       <TalkMoney money={talk.money} />
       {talk.agent?.line || loose.length ? (
@@ -190,7 +226,7 @@ export default function TalkView({ talk, back }: { talk: deals.Talk; back: { hre
         <div className="space-y-2.5 pt-1" data-testid="talk.controls">
           {main ? (
             <div>
-              <button type="button" onClick={() => { void press(main); }} disabled={!main.enabled || blocked} aria-describedby={main.why ? whyId : undefined} data-testid={`talk.control.${main.kind}`}
+              <button key={main.kind} type="button" onClick={() => { void press(main); }} disabled={!main.enabled || blocked} aria-describedby={main.why ? whyId : undefined} data-testid={`talk.control.${main.kind}`}
                 className={main.enabled ? `min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}` : 'inline-flex min-h-[52px] w-full cursor-not-allowed items-center justify-center rounded-xl bg-app-border px-4 py-2 text-[17px] font-semibold text-app-text-secondary'}>{working(main)}</button>
               {main.why ? <p id={whyId} className="px-1 pt-1.5 text-[15px] font-semibold leading-6 text-app-warning" data-testid="talk.why-not">{main.why}</p> : null}
             </div>
@@ -212,7 +248,7 @@ export default function TalkView({ talk, back }: { talk: deals.Talk; back: { hre
         if (!went.words) { setOffering(null); toast.success(`Sent to ${name}.`); }
         return went;
       }} />
-      <AskSheet name={name} line={`${helper ? 'Their' : `${name}’s`} ${price} offer doesn’t say ${talk.can_ask.length === 1 ? 'this' : 'these'} yet.`} items={talk.can_ask} open={sheet === 'ask'} onClose={() => setSheet(null)} onStale={stale} onSend={async (about) => {
+      <AskSheet name={name} line={`${name}’s ${price} offer doesn’t say ${talk.can_ask.length === 1 ? 'this' : 'these'} yet.`} items={talk.can_ask} open={sheet === 'ask'} onClose={() => setSheet(null)} onStale={stale} onSend={async (about) => {
         const went = await go('ask', about, (request_id) => deals.askAbout(gigId, id, { request_id, revision, about }));
         if (!went.words) { setSheet(null); toast.success(`Sent to ${name}.`); }
         return went;

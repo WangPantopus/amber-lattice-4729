@@ -84,8 +84,8 @@ export default function ReviewTask({ open, onClose, task, mine, level = 'assist'
             </>
           ) : null}
           <Note>Nothing is posted until you tap Post task. Helpers see your area, never your address, until you pick one.</Note>
-          {failure ? <InfoCard tone="warn" title={failure} status testId="reviewTask.failure" /> : null}
           <SheetButtons>
+            {failure ? <InfoCard tone="warn" title={failure} status testId="reviewTask.failure" /> : null}
             <button type="button" onClick={onPost} disabled={posting} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="reviewTask.post">{posting ? 'Posting…' : 'Post task'}</button>
             <button type="button" onClick={onSaveDraft} disabled={posting} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="reviewTask.saveDraft">Save draft</button>
           </SheetButtons>

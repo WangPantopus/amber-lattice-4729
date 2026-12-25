@@ -13,6 +13,7 @@ import {
   ImagePlus,
   type LucideIcon,
 } from 'lucide-react';
+import { isDealRoom } from '@/components/deals/paths';
 import { openFeedComposer } from '@/lib/feedComposerEvents';
 import { launchFeatures } from '@/lib/featureFlags';
 import { gigScopeOn } from '@/lib/takenCareOf';
@@ -46,7 +47,7 @@ export const isBusinessChat = (pathname: string) => /^\/app\/business(?:es)?\/[^
 
 /** Whether a quick-actions button (global or page-level) floats over this route. */
 // The deal agent's pages, and the composers and a task's page while they hold its list, sheets and bid form: the button covered their words and ticks.
-const isDealPage = (pathname: string) => /^\/app\/(?:deals|gigs\/[^/]+\/(?:bids|talks))(?:\/|$)/.test(pathname) || (/^\/app\/gigs(?:-v2)?\/(?:new|[0-9a-f-]{36})\/?$/.test(pathname) && gigScopeOn());
+const isDealPage = (pathname: string) => isDealRoom(pathname) || (/^\/app\/gigs(?:-v2)?\/(?:new|[0-9a-f-]{36})\/?$/.test(pathname) && gigScopeOn());
 
 export function routeHasFab(pathname: string): boolean {
   return !isBusinessChat(pathname) && !isDealPage(pathname) && !ROUTES_WITHOUT_FAB.some((r) => pathname === r || pathname.startsWith(`${r}/`));
