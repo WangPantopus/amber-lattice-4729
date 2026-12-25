@@ -73,10 +73,13 @@ Every page, row, offer, bid and receipt of a deal has `badge: { key, label, tone
 
 ### 1.5 The real card fee, and what is left of it (31B, 35A, 39A, 41A, 58)
 
-- **A fee is always the server's number for this seller and this sale.** No drawing, app or test text has its own. Today that is **15% for a public item and for a private match alike** (`getEffectiveFeeRate`), less where a business has its own rate. The $0 in 31, 34 and 36 came from the design's "Example seller fees" and is wrong.
-- **What the rate should be is the founder's decision, still open.** It changes one number on the server.
-- Wherever a seller types or reads what a buyer pays, what they receive stands right under it, live: "Buyer offers at least $380 → You receive $323 after the card fee". In 35A too, so that a minimum **after** fees and an amount **before** fees are never beside each other without the sum.
-- An amount from which Pantopus may accept can't leave less than the minimum after fees. At 15%, $380 leaves $323: with a minimum of $350 the server's own least amount, in whole dollars (`grossFor`), is $412: "At least $412, so that you receive $350."
+- **The fee, decided by the founder on December 25, 2026: 5% + $2.50** of what is paid by card, once for each sale, when a person sells a thing: a public listing and a private match alike. The seller pays it, as today. It was 15%. The $2.50 is for what Stripe takes for each payout and each month, whatever the price.
+- **Not for** tasks (15%), renting something out, or a business, which keeps its own rate. (lead)
+- **A fee is always the server's number for this seller and this sale.** No drawing, app or test text has its own, and none works with a percent: `fee_cents` and `you_receive_cents` come from one function. Rounded down to the cent, as today: $230 → $14, the seller receives $216. A payment that was begun keeps the fee it was begun with.
+- The $0 in 31, 34 and 36 and the 15% in 41 and 58 are wrong.
+- For a small thing it is a lot ($3 of $10), so the seller reads what is left before they post, and before they say yes.
+- Wherever a seller types or reads what a buyer pays, what they receive stands right under it, live: "Buyer offers at least $380 → You receive $358.50 after the card fee". In 35A too, so that a minimum **after** fees and an amount **before** fees are never beside each other without the sum.
+- An amount from which Pantopus may accept can't leave less than the minimum after fees. With a minimum of $350 the server's own least amount, in whole dollars (`grossFor`), is $372: "At least $372, so that you receive $350."
 - Both are for the thing alone. What a buyer pays for delivery is for bringing it and doesn't count toward the minimum.
 - 58A has one way to pay as its button: the card. "Agree on another way in Messages" becomes a quiet row, **Other ways to pay ›**, which says what is missing then: no hold, no code, and Pantopus can't help when something is wrong. No sheet advertises that cash has no fee. (lead)
 - **How long a thing is kept without money** (58A): a week, or a day after the agreed time, whichever is first. The buyer reads what counts: "Hold it on your card before Saturday at 10 AM." The seller: "Not paid yet. Don't set off before this page says Card held." (lead)

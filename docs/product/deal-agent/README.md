@@ -171,6 +171,7 @@ Where the design left something open, or the app already does it another way.
 | 131 | An offer that only names a price, from an app that knows no facts, is told of a correction and stands | That app has no way to look at it again and keep it |
 | 132 | The founder’s review of the drawings: three exclusive levels, one list of statuses, no "Reserve" for a person, the real card fee everywhere, a private match that never turns public by itself, the short sheet, other words ([17](./17-founder-review.md)) | The founder, December 25, 2026. What the lead decided inside it is marked there |
 | 133 | A card held by hand without an agreed hour: canceling and "I didn’t take it" ask the seller from the first minute | The buyer can already be at the door. The 30 minutes without a question are for an hour that is still ahead |
+| 134 | The card fee when a person sells a thing: 5% + $2.50, public and private, in place of 15% ([17](./17-founder-review.md), 1.5) | The founder, December 25, 2026. At 5% alone Pantopus would lose on most sales under about $137, by Stripe’s prices for the card, the payout and the account |
 
 ## Kept for later phases
 
