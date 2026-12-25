@@ -464,7 +464,8 @@ private fun AITakenCareResponse.toUi(
             val control = row.rowControl
             CareRowUi(
                 row.id,
-                PantopusIcon.Pause,
+                // A comparison that ended with someone hired isn't paused.
+                if (row.dealId == null || row.why in PAUSED) PantopusIcon.Pause else careIcon(row.kind, row.weather),
                 CareTone.Muted,
                 row.title,
                 row.line,
@@ -475,6 +476,8 @@ private fun AITakenCareResponse.toUi(
     updating = updating,
     online = online,
 )
+
+private val PAUSED = setOf(null, "you", "review")
 
 private fun AICareReceiptDto.toUi() =
     CareRowUi(id, careIcon(kind), careTone(kind), title, line, opens = link?.let(DeepLinkRouter::canRoute) == true)

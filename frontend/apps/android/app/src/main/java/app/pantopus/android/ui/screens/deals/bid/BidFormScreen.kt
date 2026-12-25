@@ -139,10 +139,7 @@ private fun SendABid(
                         tag = "bidForm.review",
                     ),
                 quiet =
-                    DealAction("Save draft", {
-                        viewModel.saveDraft()
-                        onBack()
-                    }, tag = "bidForm.saveDraft"),
+                    DealAction("Save draft", viewModel::saveDraft, tag = "bidForm.saveDraft"),
                 why = DealWords.OFFLINE.takeIf { !online },
             )
         },

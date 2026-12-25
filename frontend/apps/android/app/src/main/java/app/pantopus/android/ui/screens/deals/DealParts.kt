@@ -43,6 +43,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -402,7 +403,9 @@ fun DealNumberRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.End,
         ) {
-            if (before.isNotEmpty() && (value.isNotEmpty() || typing)) Text(before, style = style)
+            if (before.isNotEmpty() && (value.isNotEmpty() || typing)) {
+                Text(before, style = style, modifier = Modifier.semantics { if (before == "$") contentDescription = "dollars" })
+            }
             BasicTextField(
                 value = typed,
                 onValueChange = {
@@ -615,7 +618,14 @@ fun DealFace(
     modifier = Modifier.size(size.dp).clip(CircleShape).background(PantopusColors.primary100),
     contentAlignment = Alignment.Center,
 ) {
-    Text(initials, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = PantopusColors.primary700)
+    // The name stands beside it: a screen reader says that, not "AD".
+    Text(
+        initials,
+        fontSize = 16.sp,
+        fontWeight = FontWeight.Bold,
+        color = PantopusColors.primary700,
+        modifier = Modifier.clearAndSetSemantics {},
+    )
     if (!photoUrl.isNullOrBlank()) {
         coil.compose.AsyncImage(
             model = photoUrl,

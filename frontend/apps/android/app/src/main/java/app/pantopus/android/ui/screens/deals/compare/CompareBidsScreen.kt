@@ -160,6 +160,9 @@ private fun ComparedBids(
     }
 }
 
+/** How the server begins it, on a bid that has to be confirmed again. */
+private const val TASK_CHANGED = "The task changed"
+
 /** A message stands over the page's two buttons, not on them. */
 private const val OVER_THE_BUTTONS = 124
 
@@ -203,7 +206,7 @@ internal fun BidPerson(
                     fontSize = 14.sp,
                     lineHeight = 19.sp,
                     color = PantopusColors.appTextSecondary,
-                    modifier = Modifier.semantics { contentDescription = it.replace("★", "Rated").replace(" mi", " miles away") },
+                    modifier = Modifier.semantics { contentDescription = it.spoken() },
                 )
             }
             if (person.badges.isNotEmpty()) {
@@ -218,6 +221,10 @@ internal fun BidPerson(
         }
     }
 }
+
+/** "★ 4.9 (28 reviews) · 1 mi", as a screen reader says it. */
+private fun String.spoken(): String =
+    replace("★", "Rated").replace(Regex("""\b1 mi\b"""), "1 mile away").replace(Regex(""" mi\b"""), " miles away")
 
 /** The bid itself: its whole price and what it covers. The one that fits best is outlined; a green tick covers everything. */
 @Composable
@@ -252,8 +259,8 @@ private fun BidCard(
             )
             bid.scopeLine?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary) }
             bid.counterLine?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary) }
-            // What stands in its way is said here too, not only on its own page.
-            bid.review.why?.takeUnless { bid.review.enabled }?.let {
+            // What stands in its way is said here too, not only on its own page; a task that changed is in the line above.
+            bid.review.why?.takeUnless { bid.review.enabled || TASK_CHANGED in bid.scopeLine.orEmpty() }?.let {
                 Text(it, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = PantopusColors.warning)
             }
         }

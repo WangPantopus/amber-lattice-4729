@@ -224,7 +224,7 @@ internal fun ReviewTaskStep(
             listOfNotNull(whenWords(form), form.length?.shortWords, place).joinToString(" · "),
             Modifier.testTag("gigReview.task"),
         )
-        form.description.trim().takeIf { it.isNotEmpty() }?.let { DealNote(it) }
+        form.description.trim().takeIf { it.isNotEmpty() && it != form.title.trim() }?.let { DealNote(it) }
         val included = state.includes?.labels(form.includes).orEmpty()
         DealRowsCard(
             rows =

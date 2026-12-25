@@ -66,7 +66,7 @@ data class BidFormUi(
     val problem: String? = null,
     /** They have to set up how they get paid first. */
     val payoutsFirst: Boolean = false,
-    /** "Bid submitted.", once the server said so: the page closes. */
+    /** "Bid submitted.", once the server said so, or that a draft was saved: the page closes. */
     val sent: String? = null,
 ) {
     /** What the helper is asked for; what the poster has themself isn't. */
@@ -249,7 +249,12 @@ class BidFormViewModel
         ) = change { it.copy(extras = if (extra == null) it.extras - key else it.extras + (key to extra)) }
 
         /** Kept on this phone; it sends and starts nothing. */
-        fun saveDraft() = drafts.save(gigId, _ui.value.form.toJson())
+
+        /** Put aside on this phone: the page closes and says so, and nothing was sent. */
+        fun saveDraft() {
+            drafts.save(gigId, _ui.value.form.toJson())
+            _ui.update { it.copy(sent = "Draft saved on this phone.") }
+        }
 
         // ---- the review ----
 
