@@ -62,7 +62,7 @@ const helperStrategy = (config) => ({ covers: config.covers || [], target_cents_
 /** Whether another waiting bid of the poster's is better than an offer, by their own priority. */
 function beatenBy(gig, bids, config, helperId, now) {
   const { bid: best } = compare.pick(gig, bids.filter((bid) => bid.user_id !== helperId), config, { now });
-  const order = compare.ORDERS[config.priority] || compare.ORDERS.best_value;
+  const order = compare.orderOf(gig, config);
   return (offer) => Boolean(best) && order(best, { id: 'offer', created_at: new Date(now).toISOString(), ...packet.asBid(offer) }) < 0;
 }
 
@@ -276,7 +276,7 @@ async function openings(rule, gig, now, { target = rule.config.target_cents } = 
   const { config } = rule;
   const bids = compare.shown(await gigBidList.load(gig, { whole: true }));
   const had = new Set((await store.ofGig(gig.id)).map((thread) => store.personOn(thread, 'helper')));
-  const order = compare.ORDERS[config.priority] || compare.ORDERS.best_value;
+  const order = compare.orderOf(gig, config);
   const waiting = bids.filter((bid) => bid.status === 'pending' && !had.has(bid.user_id) && !(Date.parse(bid.expires_at) <= now) && !scope.isOutdated(gig, bid));
   const [out, reach] = await Promise.all([compare.unavailable(gig, waiting), talks.reachable(gig, waiting.map((bid) => bid.user_id))]);
   // Five of those who can be answered and need it: nobody is kept waiting by someone who can't.
