@@ -47,12 +47,12 @@ async function suggestionFor(user, only, now, zone) {
   return (await suggestions(user.id, { now, zone, only }))[0] || null;
 }
 
-/** On Taken care of, for people with the switch: one question and one suggestion at most, or null. */
+/** On Taken care of, for people with the switch: one question and one suggestion at most, and the week behind of what repeats; or null. */
 async function forTakenCareOf(user, now) {
   if (!(await learningOn(user))) return null;
   const zone = now.zoneName;
-  const [question, [suggestion = null]] = await Promise.all([again.newest(user.id, now, zone), suggestions(user.id, { now, zone })]);
-  return { again: question, suggestion };
+  const [question, [suggestion = null], week] = await Promise.all([again.newest(user.id, now, zone), suggestions(user.id, { now, zone }), require('./repeatRows').week(user, now)]);
+  return { again: question, suggestion, week };
 }
 
 module.exports = { page, setSource, suggestionFor, forTakenCareOf };

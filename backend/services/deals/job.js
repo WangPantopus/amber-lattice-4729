@@ -17,6 +17,7 @@ const work = require('./work');
 const scope = require('./scope');
 const rows = require('./rows');
 const board = require('./items/board');
+const { quietFor } = require('./learn/clock');
 const { dealsOnOrThrow, itemDealsOnOrThrow } = require('./switches');
 
 const BATCH = 50;
@@ -129,7 +130,8 @@ async function runPoster(row, now) {
 async function finish(row, reason, about) {
   const done = await store.finish(row, reason);
   if (!done) return undefined;
-  if (reason === 'ended') await runRecord(row, 'deal_ended', 'Ended', { about: about || terms.helperTitle(row.config), role: row.config.role });
+  // One of several that repeat ends with its period: that is no news.
+  if (reason === 'ended' && !row.config.repeat_id) await runRecord(row, 'deal_ended', 'Ended', { about: about || terms.helperTitle(row.config), role: row.config.role });
   return 'finished';
 }
 
@@ -138,6 +140,8 @@ async function runDeals({ now = Date.now() } = {}) {
   const done = { claimed: 0, told: 0, finished: 0, suspended: 0 };
   const people = new Map();
   const startedAt = Date.now();
+  // First what repeats, so that one it starts is looked at in the same round or the next.
+  await require('./learn/repeats').runRepeats({ now }).catch((err) => logger.warn('deals.repeats_failed', { error: err.message }));
   // Batch after batch until nothing is due, well inside the lease of the first.
   while (Date.now() - startedAt < RUN_MS) {
     const due = await claimDue(now);
@@ -162,6 +166,9 @@ async function runBatch(due, { now, done, people }) {
       }
       if (!people.get(key)) { await store.suspendAll(row.user_id, item ? board.ROLES : ['poster', 'helper']); done.suspended += 1; continue; }
       if (await pauses.isPaused(row.user_id)) { await store.suspendAll(row.user_id); done.suspended += 1; continue; }
+      // One that a repeating one started keeps that one's quiet hours: it does nothing at all until they are over.
+      const quiet = quietFor(row.config, now);
+      if (quiet && Date.parse(row.ends_at) > now) { await moveOn(row, { nextMs: Math.min(quiet, Date.parse(row.ends_at)) }, now); continue; }
       const what = item ? await board.run(row, now, { moveOn, stillOn, runRecord }) : Date.parse(row.ends_at) <= now && row.config.role === 'helper' ? await finish(row, 'ended') : row.config.role === 'helper' ? await runHelper(row, now) : await runPoster(row, now);
       if (what === 'suspended') done.suspended += 1;
       if (what === 'told') done.told += 1;

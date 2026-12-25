@@ -17,6 +17,8 @@ const logger = require('../../utils/logger');
 const { isUuid } = require('../ai/assistantKit');
 
 const KIND = 'deal';
+// "Repeat this" (services/deals/learn/repeats.js): it starts deals and is paused with them.
+const REPEAT = 'deal_repeat';
 const LIMIT = 5;
 const OVER = ['ended', 'fulfilled', 'closed'];
 // What is over stays in Off this long.
@@ -93,7 +95,7 @@ async function suspendAll(userId, roles = null) {
   let count = 0;
   // One by one, each a new revision; one that changes meanwhile is read again.
   for (let round = 0; round < 5; round += 1) {
-    let running = supabaseAdmin.from('AgentRule').select(FIELDS).eq('user_id', userId).eq('kind', KIND).eq('enabled', true);
+    let running = supabaseAdmin.from('AgentRule').select(FIELDS).eq('user_id', userId).in('kind', [KIND, REPEAT]).eq('enabled', true);
     if (roles) running = running.in('config->>role', roles);
     const { data, error } = await running.limit(60);
     if (error) throw new Error(`Deals not paused: ${error.message}`);

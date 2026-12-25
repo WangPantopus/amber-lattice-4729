@@ -45,7 +45,6 @@ const memory = require('../services/ai/memory');
 const { needsYou } = require('../services/ai/needsYou');
 const { needsYouToday } = require('../services/ai/needsYouToday');
 const deals = require('../services/deals/instructions');
-const dealStore = require('../services/deals/store');
 const { DealError, dealsOn, itemDealsOn, dealRoute, itemsOn, OFF } = require('../services/deals/switches');
 // Either side's switches open these; each asks for its own inside (services/deals/instructions.js).
 const dealsRoute = (handler) => dealRoute(async (user) => await dealsOn(user) || itemDealsOn(user), OFF.deals, handler);
@@ -865,14 +864,14 @@ router.post('/rules', verifyToken, validate(Joi.object({ card_id: Joi.string().u
 const ruleChangeSchema = Joi.object({ enabled: Joi.boolean(), extend: Joi.boolean().valid(true) }).or('enabled', 'extend');
 
 router.patch('/rules/:id', verifyToken, validate(ruleChangeSchema), ruleRoute(async (req, res) => {
-  const deal = await dealStore.find(req.user.id, req.params.id);
+  const deal = await deals.findAny(req.user.id, req.params.id);
   if (deal) return res.json(await deals.change(deal, req.body));
   const changed = await rules.changeRule({ id: req.user.id, role: req.user.role || null }, req.params.id, req.body);
   res.json({ ...changed, ...(req.body.enabled !== false && changed.rule.enabled ? await pauses.pausedNote(req.user) : {}) });
 }));
 
 router.delete('/rules/:id', verifyToken, ruleRoute(async (req, res) => {
-  const deal = await dealStore.find(req.user.id, req.params.id);
+  const deal = await deals.findAny(req.user.id, req.params.id);
   if (deal) {
     await deals.remove(deal);
     return res.status(204).end();
@@ -905,10 +904,12 @@ const dealPreviewSchema = Joi.object({
       type: Joi.string().valid('listing_draft').required(), title: Joi.string().max(255).allow('', null), category: Joi.string().max(100).required(), kind: Joi.string().max(40).allow(null), price: Joi.number().min(0).max(999999.99).required(),
       handoff: Joi.object().unknown(true).allow(null), location: Joi.object({ latitude: Joi.number().min(-90).max(90).required(), longitude: Joi.number().min(-180).max(180).required() }).allow(null),
     }),
-  ).allow(null).when('role', { is: Joi.valid('poster', 'seller'), then: Joi.required().invalid(null), otherwise: Joi.valid(null) })
+  ).allow(null).when('role', { is: Joi.valid('poster', 'seller'), then: Joi.when('/repeat', { is: Joi.object().required(), then: Joi.valid(null), otherwise: Joi.required().invalid(null) }), otherwise: Joi.valid(null) })
     // A task for its poster, an item for its seller: never the one for the other.
     .custom((value, helpers) => { const { role } = helpers.state.ancestors[0]; return !value || value.type.startsWith('listing') === (role === 'seller') ? value : helpers.error('any.invalid'); }),
   terms: Joi.object().unknown(true).default({}),
+  // "Repeat this" (10-learning-contract.md, section 8): its clock and caps, checked where they are read.
+  repeat: Joi.object().unknown(true).allow(null),
   device_time_zone: Joi.string().max(60).allow(null),
   rule_id: Joi.string().uuid().allow(null),
   revision: Joi.number().integer().min(1).allow(null),
