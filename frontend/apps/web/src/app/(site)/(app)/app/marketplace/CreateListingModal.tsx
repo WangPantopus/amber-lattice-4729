@@ -326,7 +326,7 @@ export default function CreateListingModal({
       if (photosUploadFailed) {
         toast.warning('Listing created, but some photos failed to upload. You can add photos by editing the listing.');
       } else {
-        toast.success(sells ? 'Your listing is live. I compare its offers, and you accept.' : sells === false ? 'Your listing is live. Look at your instructions once more.' : 'Your listing is live.');
+        toast.success(sells ? (sell?.terms.auto ? 'Your listing is live. I compare its offers, and accept only what you allowed.' : 'Your listing is live. I compare its offers, and you accept.') : sells === false ? 'Your listing is live. Look at your instructions once more.' : 'Your listing is live.');
       }
       onCreated();
       onClose();

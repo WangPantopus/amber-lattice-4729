@@ -53,6 +53,7 @@ export function termsOf(choices: dealItems.ItemChoices, version: number, draft: 
 /** What has to be right before it can be looked at, or null. */
 export function termsProblem(choices: dealItems.ItemChoices, draft: TermsDraft, { free, anyTime }: { free: boolean; anyTime: boolean }): string | null {
   const cents = centsOf(draft.price);
+  if (!free && draft.price.trim() && centsOf(draft.price) === null) return 'Check the price: dollars and cents, like 350 or 352.50.';
   if (!free && (!cents || cents < 100)) return 'Name a price of $1 or more.';
   if (!wayOf(choices, draft.way)?.enabled) return 'Choose how you get it.';
   if (!draft.when) return anyTime && draft.way === 'pickup' ? 'Choose a time, or “Any time”.' : 'Choose a time first.';

@@ -135,6 +135,19 @@ hand. Built from [the contract](./07-items-contract.md) and [the drawings](./12-
 | "Ask Jamie to confirm" and "They paid me another way" are two buttons while a card is held | Only the buyer's yes charges it, and the other one charges nobody |
 | "I have it. Pay $230" shows on the buyer's listing page whenever the server asks it, also with every switch off | A card sale can't end without it (contract, 5.1) |
 | `/app/listing-offers?listingId=` leads to the new list while the switch is on | Older addresses keep working |
+| Editing a listing sends only the facts and hours that were changed, over the version the form was opened with | A form left open on another device undid a correction |
+| The place's public name is the town, unless the seller chose "Exact address" | A picked home's address was shown to everybody |
+| When the listing changes under an offer, the price, delivery or pickup and who loads stay as chosen. Only the day is chosen again | A delivery had become a pickup without a word |
+| Asking for less than was offered needs a second yes | It goes out at once and can't be taken back |
+| "Mark it done" waits for the buyer to read a correction only while a card is held | What is paid by hand is between the two of them |
+
+## What two fresh looks found
+
+Two review agents that hadn't built it played everything on December 25, 2026, one after the other, against the design and the contract. The first found 24 points, the second 30.
+What was the website's is repaired, and each repair was played again as it was found. What is the server's was sent to its session:
+the design's own "height-adjustable desk" isn't found by "standing desk", the seller's hours reach signed-out people through the
+answer (the page never showed them), a sale paid in cash still lists a fee, a search goes on saying "Nothing fits yet" until its job has
+seen the yes, and some sentences.
 
 ## Not checked, and still weak
 
