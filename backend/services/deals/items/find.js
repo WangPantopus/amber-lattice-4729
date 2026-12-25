@@ -7,6 +7,7 @@
  */
 
 const supabaseAdmin = require('../../../config/supabaseAdmin');
+const logger = require('../../../utils/logger');
 const { typedWords, holdsWord } = require('../../../utils/typedWords');
 const { applyMuteAndBlockFilters } = require('../../marketplace/marketplaceService');
 const { kindMeant } = require('../../../config/itemFacts');
@@ -17,6 +18,7 @@ const handoff = require('./handoff');
 const offers = require('./offers');
 const evidence = require('./evidence');
 const questions = require('./questions');
+const privately = require('./private/find');
 
 const SHOWN = 20;
 const READ = 1000;
@@ -64,15 +66,17 @@ function waysOf(listing, home, terms, now) {
   return { ways: out, why };
 }
 
-/** One item against the goal: { fit: 'yes' | 'ask' | 'no', why, … }. `heard`: what its seller told only this person. */
+/** What they must have against what is confirmed, one by one. `heard`: what the seller told only this person. */
+const mustsOf = (listing, terms, heard) => terms.must.map((must) => {
+  const stands = facts.meets(listing, must);
+  const own = stands === 'unsaid' && heard?.get(must.key);
+  return { must, answer: own?.state === 'answered' ? facts.meets({ item_facts: { kind: terms.kind, facts: { [must.key]: { value: own.value } } } }, must) : stands, own: Boolean(own?.state === 'answered'), asked: own?.state || null };
+});
+/** One item against the goal: { fit: 'yes' | 'ask' | 'no', why, … }. */
 function judge({ listing, miles }, home, terms, heard, now) {
   const base = { listing, miles: places.wholeMiles(miles) };
   if (!facts.conditionReaches(listing, terms.condition)) return { ...base, fit: 'no', why: 'condition' };
-  const said = terms.must.map((must) => {
-    const stands = facts.meets(listing, must);
-    const own = stands === 'unsaid' && heard?.get(must.key);
-    return { must, answer: own?.state === 'answered' ? facts.meets({ item_facts: { kind: terms.kind, facts: { [must.key]: { value: own.value } } } }, must) : stands, own: Boolean(own?.state === 'answered'), asked: own?.state || null };
-  });
+  const said = mustsOf(listing, terms, heard);
   if (said.some((one) => one.answer === 'no')) return { ...base, fit: 'no', why: 'fact' };
   const { ways, why } = waysOf(listing, home, terms, now);
   const free = offers.isFree(listing);
@@ -105,12 +109,18 @@ const ORDERS = {
 
 /**
  * Everything about a goal now: { fits, ask, outside, mine, noHome }, best first. `mine`: this person's own open offers on such items.
- * Rules alone: the same items and the same goal always give the same answer.
+ * Rules alone: the same items and the same goal always give the same answer. All of it is public; what is private stands beside it in
+ * `private` (private/find.js), or null without that switch. `strict`: a job stops when that can't be read; a page does without.
  */
-async function matchesFor(row, { now = Date.now() } = {}) {
+async function matchesFor(row, { now = Date.now(), strict = true } = {}) {
   const terms = row.config;
   const home = await places.homeOf(row.user_id);
-  if (!home) return { fits: [], ask: [], outside: [], mine: [], noHome: true, home: null };
+  const beside = await privately.matchesFor(row, { now, home, mustsOf, strict }).catch((err) => {
+    if (strict) throw err;
+    logger.warn('deals.private_matches_unread', { ruleId: row.id, error: err.message });
+    return { unread: true, fits: [], ask: [], outside: [], mine: [], line: 'Private matches couldn’t be checked right now.' };
+  });
+  if (!home) return { fits: [], ask: [], outside: [], mine: [], noHome: true, home: null, private: beside };
   const near = await nearby(row.user_id, home, terms, now);
   const ids = near.map(({ listing }) => listing.id);
   const [heard, own] = await Promise.all([questions.mineFor(row.user_id, ids), offersOf(row, terms)]);
@@ -118,8 +128,13 @@ async function matchesFor(row, { now = Date.now() } = {}) {
   const judged = near.filter(({ listing }) => !offered.has(listing.id)).map((one) => judge(one, home, terms, heard.get(one.listing.id), now));
   const order = ORDERS[terms.priority] || ORDERS.best_value;
   const of = (fit) => judged.filter((item) => item.fit === fit);
-  return { fits: of('yes').sort(order).slice(0, SHOWN), ask: of('ask').sort((a, b) => (a.total ?? Infinity) - (b.total ?? Infinity) || cameFirst(a, b)).slice(0, SHOWN), outside: of('no'), mine: own, home };
+  return { fits: of('yes').sort(order).slice(0, SHOWN), ask: of('ask').sort((a, b) => (a.total ?? Infinity) - (b.total ?? Infinity) || cameFirst(a, b)).slice(0, SHOWN), outside: of('no'), mine: own, home, private: beside };
 }
+/** Whether this goal has what it looked for: an offer the seller said yes to, or one that is theirs already, public or private. */
+const AGREED = ['accepted', 'completed'];
+const agreedIn = (found, statuses = AGREED) => [...found.mine, ...(found.private?.mine || [])].some((offer) => statuses.includes(offer.status));
+/** Public and private things in one list, by the goal's own order. Two that look alike stay two: nothing here compares them. */
+const together = (found, terms) => (found.private?.fits.length ? [...found.fits, ...found.private.fits].sort(ORDERS[terms.priority] || ORDERS.best_value) : found.fits);
 /** What this person did by themself about such an item since the goal began: open offers, a yes, a purchase. */
 async function offersOf(row, terms) {
   const { data, error } = await supabaseAdmin.from('ListingOffer').select(`id, listing_id, status, amount, terms, facts_version, expires_at, created_at, updated_at, listing:listing_id!inner(${FIELDS})`).eq('buyer_id', row.user_id).in('status', [...OPEN, 'completed']).gte('updated_at', row.created_at).order('updated_at', { ascending: false }).limit(100);
@@ -189,4 +204,4 @@ function talkProposal(listing, thread, step, terms, now, { settled, until, link,
   };
 }
 
-module.exports = { matchesFor, matchView, proposalView, talkProposal, judge, isIt, waysOf, offersOf, termsFor, FIELDS, ORDERS };
+module.exports = { AGREED, matchesFor, agreedIn, together, mustsOf, cheaperLine, matchView, proposalView, talkProposal, judge, isIt, waysOf, offersOf, termsFor, FIELDS, ORDERS };

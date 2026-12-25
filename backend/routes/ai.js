@@ -917,7 +917,8 @@ router.post('/deals/preview', verifyToken, validate(dealPreviewSchema), dealsRou
 }));
 
 router.get('/deals/:id', verifyToken, dealsRoute(async (req, res) => {
-  res.json(await deals.page(req.user, req.params.id));
+  // `private=1`: this app draws private matches (08-private-matches-contract.md, section 3).
+  res.json(await deals.page(req.user, req.params.id, new Date(), { all: req.query.private === '1' }));
 }));
 
 router.post('/deals/:id/end', verifyToken, ruleRoute(async (req, res) => {

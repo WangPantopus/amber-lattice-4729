@@ -16,7 +16,9 @@ const places = require('../places');
 const facts = require('./facts');
 const handoff = require('./handoff');
 const offers = require('./offers');
-const { DealError } = require('../switches');
+const privately = require('./private/find');
+const watches = require('./private/watches');
+const { DealError, privateOn } = require('../switches');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MONEY = Joi.number().integer().min(100).max(offers.MOST_CENTS);
@@ -25,6 +27,8 @@ const PRIORITIES = ['best_value', 'soonest', 'lowest_cost'];
 const buyerSchema = Joi.object({
   level: Joi.string().valid(...LEVELS).default('assist'),
   saved_search_id: Joi.string().uuid().allow(null).default(null),
+  // A quiet heads-up of their own for private things, given to this goal (08-private-matches-contract.md, section 4).
+  watch_id: Joi.string().uuid().allow(null).default(null),
   query: Joi.string().trim().max(100).allow('', null).default(null), category: Joi.string().valid(...LISTING_CATEGORIES).allow(null).default(null), kind: Joi.string().valid(...Object.keys(KINDS)).allow(null).default(null),
   must: Joi.array().max(6).items(Joi.object({ key: Joi.string().max(40).required(), value: Joi.string().valid('yes', 'no'), min: Joi.number().integer(), max: Joi.object({ w: Joi.number(), d: Joi.number(), h: Joi.number() }) })).default([]),
   condition: Joi.string().valid(...LISTING_CONDITIONS).allow(null).default(null),
@@ -100,7 +104,7 @@ function forBuyer(home, given, now, { negotiation = false, saved = null } = {}) 
   else if (last && !target) problems.push({ field: 'target_cents', line: 'Say what to aim for first.' });
   else if (limit && (last || target || 0) + (sameDay || 0) > limit) problems.push({ field: sameDay ? 'same_day_cents' : 'last_cents', line: `${sameDay ? 'With the same day that could pass' : 'That’s over'} your ${words.dollars(limit)} limit. Lower one of them.` });
   const terms = {
-    role: 'buyer', level, saved_search_id: given.saved_search_id, query, category, kind, must, condition: given.condition, handoff: given.handoff, by: by ? by.toUTC().toISO() : null, radius_miles: given.radius_miles ?? saved?.radius_miles ?? 10, limit_cents: limit,
+    role: 'buyer', level, saved_search_id: given.saved_search_id, ...(given.watch_id ? { watch_id: given.watch_id } : {}), query, category, kind, must, condition: given.condition, handoff: given.handoff, by: by ? by.toUTC().toISO() : null, radius_miles: given.radius_miles ?? saved?.radius_miles ?? 10, limit_cents: limit,
     priority: given.priority, until: until.toUTC().toISO(), ask: given.ask, target_cents: target, last_cents: last, same_day_cents: sameDay, can_load: given.can_load, per_day: given.per_day, zone,
   };
   return { terms, problems, title: buyerTitle(terms), ends: until, local, levels: buyerLevels(negotiation), ...buyerWords(terms, local) };
@@ -226,13 +230,19 @@ async function understood(user, { role, subject, given }, now, { negotiation }) 
     const [listing, feePct] = await Promise.all([listingFor(user.id, subject?.id), stripeService.getEffectiveFeeRate(user.id)]);
     return { ...forSeller(listing, given, now, { negotiation, feePct, automatic: await require('./auto').autoOn(user) }), listing };
   }
-  const [home, saved] = await Promise.all([places.homeOf(user.id), given.saved_search_id ? fromSavedSearch(user.id, given.saved_search_id) : null]);
+  const [home, saved, linked] = await Promise.all([places.homeOf(user.id), given.saved_search_id ? fromSavedSearch(user.id, given.saved_search_id) : null, given.watch_id && await privateOn(user) ? watches.termsOf(user.id, given.watch_id) : null]);
   // Taken off Saved since: a goal that says by itself what it looks for goes on without it.
   if (given.saved_search_id && !saved) {
     if (!given.query && !given.kind && !given.category) throw new DealError(404, 'SEARCH_NOT_FOUND', 'This saved search isn’t here any more.');
     given = { ...given, saved_search_id: null };
   }
-  return { ...forBuyer(home, given, now, { negotiation, saved }), home };
+  if (given.watch_id && !linked) {
+    if (!saved && !given.query && !given.kind && !given.category) throw new DealError(404, 'WATCH_NOT_FOUND', 'This heads-up isn’t here any more.');
+    given = { ...given, watch_id: null };
+  }
+  const read = forBuyer(home, given, now, { negotiation, saved: saved || linked });
+  const line = await privately.lineOf(user, home?.id || null, read.terms.radius_miles);
+  return { ...read, home, private: { line, linked_line: linked ? `Your quiet heads-up for “${linked.query}” stays silent while I look, and ends when you’ve found one.` : null } };
 }
 
 const searchKey = (one) => JSON.stringify([one.kind, one.category, (one.query || '').toLowerCase()]);

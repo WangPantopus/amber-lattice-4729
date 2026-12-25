@@ -155,6 +155,8 @@ async function preview(user, { role, subject = null, terms: raw = {}, rule_id: r
     terms: read.terms, summary: read.summary, allowed: read.allowed, never: read.never, others_see: read.others_see, ends_line: read.ends_line, problems: read.problems,
     levels: read.levels, ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(read.gig ? { typical: await typicalFor(read.gig) } : {}),
     ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents, automatic: read.automatic } : {}),
+    // Only for someone with private matches: that this looks there too, and what happens to a heads-up it was given.
+    ...(read.private?.line ? { private_line: read.private.line } : {}), ...(read.private?.linked_line ? { linked_line: read.private.linked_line } : {}),
   };
 }
 
@@ -193,12 +195,23 @@ const nextRun = (now) => new Date(now.getTime() + FIRST_RUN_MS).toISOString();
 async function foundNow(user, config, now) {
   if (!['helper', 'buyer'].includes(config.role)) return {};
   try {
-    if (config.role === 'buyer') return { found: (await require('./items/find').matchesFor({ user_id: user.id, config, created_at: now.toISOString() }, { now: now.getTime() })).fits.length };
+    if (config.role === 'buyer') {
+      const find = require('./items/find');
+      const read = await find.matchesFor({ user_id: user.id, config, created_at: now.toISOString() }, { now: now.getTime(), strict: false });
+      return { found: find.together(read, config).length, found_private: read.private?.fits.length || null };
+    }
     return { found: (await work.matchesFor({ user_id: user.id, config }, { now: now.getTime() })).fits.length };
   } catch (err) {
     logger.warn('deals.first_count_failed', { userId: user.id, error: err.message });
     return {};
   }
+}
+
+/** What a new goal shouldn't take for its own: private things this person had agreed on before (items/private/find.js). An edit keeps the first answer. */
+async function beforeOf(user, config, row) {
+  if (config.role !== 'buyer') return {};
+  const before = row ? row.config.before : await require('./items/private/find').agreedBefore(user, config);
+  return before ? { before } : {};
 }
 
 async function confirm(user, card, now = new Date()) {
@@ -221,7 +234,7 @@ async function confirm(user, card, now = new Date()) {
   if (again.gig && compare.changedSince(deal.terms, again.gig)) throw new DealError(409, 'TERMS_CHANGED', 'The task changed. Read the instructions once more.');
   if (again.listing && (again.terms.ask_cents !== deal.terms.ask_cents || again.terms.item_key !== deal.terms.item_key)) throw new DealError(409, 'TERMS_CHANGED', 'The listing changed. Read the instructions once more.');
   const fields = {
-    summary: deal.summary, config: { ...deal.terms, ...await foundNow(user, deal.terms, now), card_id: cardId }, home_id: deal.home_id, enabled: true, paused_reason: null, ends_at: deal.ends_at, next_run_at: nextRun(now), updated_at: now.toISOString(),
+    summary: deal.summary, config: { ...deal.terms, ...await foundNow(user, deal.terms, now), ...await beforeOf(user, deal.terms, row), card_id: cardId }, home_id: deal.home_id, enabled: true, paused_reason: null, ends_at: deal.ends_at, next_run_at: nextRun(now), updated_at: now.toISOString(),
   };
   let saved;
   if (deal.rule_id) {
@@ -293,11 +306,11 @@ async function historyOf(row, now) {
 
 
 /** GET /api/ai/deals/:id */
-async function page(user, id, at = new Date()) {
+async function page(user, id, at = new Date(), { all = false } = {}) {
   const row = await store.find(user.id, id);
   if (!row) throw notFound();
   if (!(await roleOn(user, row.config.role))) throw OFF.deals();
-  if (isItem(row.config.role)) return board().page(user, row, { at, history: await historyOf(row, words.at(at, row.config.zone)) });
+  if (isItem(row.config.role)) return board().page(user, row, { at, all, history: await historyOf(row, words.at(at, row.config.zone)) });
   const rows = require('./rows');
   const config = row.config;
   const now = words.at(at, config.zone);

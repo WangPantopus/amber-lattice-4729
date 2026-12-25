@@ -9,11 +9,15 @@
 const { isFeatureEnabled, isFeatureEnabledOrThrow } = require('../featureFlagService');
 const { SWITCH: TAKEN_CARE_OF } = require('../ai/pauses');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
+const { FLAG: DISPATCH } = require('../dispatch/flag');
 
 const GIG_SCOPE = 'gig_scope';
 const DEAL_AGENT = 'deal_agent';
 // What an item is and how it changes hands, on the Marketplace (docs/product/deal-agent/07-items-contract.md, section 2). It never works without it.
 const DEAL_ITEMS = 'deal_items';
+// Private matches beside public listings (docs/product/deal-agent/08-private-matches-contract.md, section 2): only for someone who has Dispatch, whose
+// own gates decide what they may see and do there. It never changes who can see anything.
+const DEAL_PRIVATE = 'deal_private';
 
 const scopeOn = (user) => isFeatureEnabled(GIG_SCOPE, user);
 const dealsOn = async (user) => (await Promise.all([GIG_SCOPE, TAKEN_CARE_OF, DEAL_AGENT].map((name) => isFeatureEnabled(name, user)))).every(Boolean);
@@ -24,6 +28,10 @@ const itemsOn = async (user) => isLaunchFeatureEnabled('marketplace') && isFeatu
 /** Goals for buying and selling: with the page where a person sees and stops what runs, and without anything of Gigs. */
 const itemDealsOn = async (user) => isLaunchFeatureEnabled('marketplace') && (await Promise.all([DEAL_ITEMS, TAKEN_CARE_OF, DEAL_AGENT].map((name) => isFeatureEnabled(name, user)))).every(Boolean);
 const itemDealsOnOrThrow = async (user) => isLaunchFeatureEnabled('marketplace') && (await Promise.all([DEAL_ITEMS, TAKEN_CARE_OF, DEAL_AGENT].map((name) => isFeatureEnabledOrThrow(name, user)))).every(Boolean);
+
+const privateOn = async (user) => await itemsOn(user) && (await Promise.all([DEAL_PRIVATE, DISPATCH].map((name) => isFeatureEnabled(name, user)))).every(Boolean);
+/** For a job: unread is not "off", or a goal would go on looking beside a private agreement it can't see. */
+const privateOnOrThrow = async (user) => await itemsOn(user) && (await Promise.all([DEAL_PRIVATE, DISPATCH].map((name) => isFeatureEnabledOrThrow(name, user)))).every(Boolean);
 
 class DealError extends Error {
   constructor(status, code, message, more = {}) {
@@ -38,6 +46,7 @@ const OFF = {
   scope: () => new DealError(404, 'GIG_SCOPE_OFF', 'Not found'),
   deals: () => new DealError(404, 'DEALS_OFF', 'Not found'),
   items: () => new DealError(404, 'ITEMS_OFF', 'Not found'),
+  private: () => new DealError(404, 'PRIVATE_OFF', 'Not found'),
 };
 
 /** Wraps a route: only for people with the switch, never cached, and a DealError answered as it says. */
@@ -56,5 +65,6 @@ function dealRoute(isOn, off, handler) {
 }
 const scopeRoute = (handler) => dealRoute(scopeOn, OFF.scope, handler);
 const itemsRoute = (handler) => dealRoute(itemsOn, OFF.items, handler);
+const privateRoute = (handler) => dealRoute(privateOn, OFF.private, handler);
 
-module.exports = { GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, DealError, OFF, dealRoute, scopeRoute, itemsRoute };
+module.exports = { GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, DEAL_PRIVATE, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, privateOn, privateOnOrThrow, DealError, OFF, dealRoute, scopeRoute, itemsRoute, privateRoute };
