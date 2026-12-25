@@ -205,7 +205,7 @@ async function homeSheet(user, given) {
 async function beside(user, read, live, now, { kind = null, said = [] } = {}) {
   const learned = await learnedBeside(user, read, live, now, { kind });
   // What fills the short sheet (sheet.js): where a value could come from, never one that was put in for them.
-  return { ...learned, ...(await require('./sheet').of(read, { said, uses: learned.uses })) };
+  return { ...learned, ...(await require('./sheet').of(read, { said, uses: learned.uses, userId: user.id })) };
 }
 async function learnedBeside(user, read, live, now, { kind }) {
   if (!live) return {};
