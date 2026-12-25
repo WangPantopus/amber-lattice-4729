@@ -73,6 +73,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessPermission
 import app.pantopus.android.data.api.models.mailbox.CardSheetKind
 import app.pantopus.android.data.api.models.mailbox.CardSheetList
 import app.pantopus.android.data.api.models.saved.SavedItemDto
+import app.pantopus.android.data.api.models.universalsearch.GoToPlaceDto
 import app.pantopus.android.data.businesses.BusinessBeaconSource
 import app.pantopus.android.data.businesses.BusinessWaiting
 import app.pantopus.android.data.businesses.PosReturn
@@ -697,6 +698,7 @@ import app.pantopus.android.ui.screens.support_trains.manage.ManageTrainScreen
 import app.pantopus.android.ui.screens.support_trains.search.SupportTrainsSearchScreen
 import app.pantopus.android.ui.screens.support_trains.start_train.StartSupportTrainWizardScreen
 import app.pantopus.android.ui.screens.token_accept.TokenAcceptScreen
+import app.pantopus.android.ui.screens.universal_search.GoToRoutes
 import app.pantopus.android.ui.screens.universal_search.UniversalSearchDestination
 import app.pantopus.android.ui.screens.universal_search.UniversalSearchScreen
 import app.pantopus.android.ui.screens.wallet.PayWalletActionRoutes
@@ -2419,6 +2421,12 @@ private object ChildRoutes {
      *  Settings → "Payments & payouts" row and the
      *  `pantopus://wallet` deep link. */
     const val WALLET = "wallet"
+
+    /** Pay & Wallet with one of its buttons pressed ("pay", "scan"), asked for by a search. */
+    const val WALLET_ASK_KEY = "ask"
+    const val WALLET_ASK = "wallet/open/{$WALLET_ASK_KEY}"
+
+    fun walletAsk(ask: String): String = "wallet/open/$ask"
 
     /** WS5.1 — full wallet transaction history. */
     const val WALLET_ACTIVITY = "wallet/activity"
@@ -4639,6 +4647,16 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
         navController.navigateToRootTab(PantopusRoute.Plans)
         navController.navigate(PlansRoutes.host())
     }
+    // Where a screen named by a search opens ("my receipts"): over the search, so Back is its results.
+    val goToRoutes =
+        GoToRoutes(
+            opens = { place -> routeForGoTo(place) != null || linkForGoTo(place)?.let(DeepLinkRouter::opensInApp) == true },
+            onOpen = { place ->
+                val route = routeForGoTo(place)
+                if (route != null) navController.navigate(route) else linkForGoTo(place)?.let(DeepLinkRouter::handle)
+            },
+            onAsk = { navController.navigate(askInOwnWordsRoute()) },
+        )
     val cardsForAnyDay by christmasCards.hasSheet.collectAsStateWithLifecycle()
     val sendCard: () -> Unit = { navController.navigate(ChildRoutes.CARD_SHEET) { launchSingleTop = true } }
     // Post a task (Open Gigs, launch cut #4): the composer a `/gigs/new` link opens.
@@ -8501,6 +8519,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 ) { entry ->
                     UniversalSearchScreen(
                         initialWords = entry.arguments?.getString(ChildRoutes.UNIVERSAL_SEARCH_WORDS_KEY).orEmpty(),
+                        goTo = goToRoutes,
                         onOpenCard = { kind, going ->
                             navController.navigate(kind?.let { ChildRoutes.card(it, going) } ?: ChildRoutes.CARD_SHEET)
                         },
@@ -8781,6 +8800,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     if (!LaunchFeatures.businessDirectory) {
                         return@composable UniversalSearchScreen(
                             onOpen = { destination -> navController.navigate(routeForUniversalSearch(destination)) },
+                            goTo = goToRoutes,
                             onOpenCard = { kind, going ->
                                 navController.navigate(kind?.let { ChildRoutes.card(it, going) } ?: ChildRoutes.CARD_SHEET)
                             },
@@ -8822,6 +8842,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 onOpenCard = { kind, going ->
                                     navController.navigate(kind?.let { ChildRoutes.card(it, going) } ?: ChildRoutes.CARD_SHEET)
                                 },
+                                goTo = goToRoutes,
                             ),
                     )
                 }
@@ -9652,47 +9673,50 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onManage = { navController.navigate(ChildRoutes.SETTINGS_NOTIFICATIONS) },
                     )
                 }
-                composable(ChildRoutes.WALLET) {
-                    // Withdraw + payout setup (Block 3C) are handled inside
-                    // WalletScreen via WalletViewModel (Stripe Connect onboarding /
-                    // dashboard / withdraw); only navigation stays as callbacks.
-                    WalletScreen(
-                        onBack = { navController.popBackStack() },
-                        onOpenHistory = { navController.navigate(ChildRoutes.WALLET_ACTIVITY) },
-                        onOpenTaxDocs = {
-                            navController.navigate(ChildRoutes.placeholder("Tax documents"))
-                        },
-                        onSeeAllActivity = { navController.navigate(ChildRoutes.WALLET_ACTIVITY) },
-                        onOpenInvoices = { navController.navigate(ChildRoutes.RECEIVED_INVOICES) },
-                        onCreateBusiness = { navController.navigate(ChildRoutes.CREATE_BUSINESS) },
-                        // Pay & Wallet (nav simplification spec 2.3): paying or asking a person is done in your chat with
-                        // them, so both start by picking the person; To pay is the list of what you owe.
-                        top = {
-                            LifecycleResumeEffect(Unit) {
-                                navSimple.readBills()
-                                onPauseOrDispose { }
-                            }
-                            PayWalletActions(
-                                toPayCount = toPayCount,
-                                bills = navSimple.owed.collectAsStateWithLifecycle().value,
-                                routes =
-                                    PayWalletActionRoutes(
-                                        onPay = { navController.navigate(ChildRoutes.newMessageMoney("pay")) },
-                                        // "A business": the Order, book & shop doorway, where each business's page takes payment.
-                                        onPayBusiness = { navController.navigate(ChildRoutes.ORDER_BOOK_SHOP) },
-                                        onRequest = { navController.navigate(ChildRoutes.newMessageMoney("request")) },
-                                        onOpenToPay = { navController.navigate(ChildRoutes.RECEIVED_INVOICES) },
-                                        onOpenBill = { navController.navigate(ChildRoutes.invoiceDetail(it)) },
-                                    ),
-                            )
-                        },
-                        underBalance = {
-                            PayWalletLinks(
-                                onPaymentMethods = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
-                                onReceipts = { navController.navigate(ChildRoutes.myOrders(ActivitySegment.Receipts)) },
-                            )
-                        },
-                    )
+                listOf(ChildRoutes.WALLET, ChildRoutes.WALLET_ASK).forEach { route ->
+                    composable(route) { entry ->
+                        // Withdraw + payout setup (Block 3C) are handled inside
+                        // WalletScreen via WalletViewModel (Stripe Connect onboarding /
+                        // dashboard / withdraw); only navigation stays as callbacks.
+                        WalletScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenHistory = { navController.navigate(ChildRoutes.WALLET_ACTIVITY) },
+                            onOpenTaxDocs = {
+                                navController.navigate(ChildRoutes.placeholder("Tax documents"))
+                            },
+                            onSeeAllActivity = { navController.navigate(ChildRoutes.WALLET_ACTIVITY) },
+                            onOpenInvoices = { navController.navigate(ChildRoutes.RECEIVED_INVOICES) },
+                            onCreateBusiness = { navController.navigate(ChildRoutes.CREATE_BUSINESS) },
+                            // Pay & Wallet (nav simplification spec 2.3): paying or asking a person is done in your chat with
+                            // them, so both start by picking the person; To pay is the list of what you owe.
+                            top = {
+                                LifecycleResumeEffect(Unit) {
+                                    navSimple.readBills()
+                                    onPauseOrDispose { }
+                                }
+                                PayWalletActions(
+                                    toPayCount = toPayCount,
+                                    opening = entry.arguments?.getString(ChildRoutes.WALLET_ASK_KEY),
+                                    bills = navSimple.owed.collectAsStateWithLifecycle().value,
+                                    routes =
+                                        PayWalletActionRoutes(
+                                            onPay = { navController.navigate(ChildRoutes.newMessageMoney("pay")) },
+                                            // "A business": the Order, book & shop doorway, where each business's page takes payment.
+                                            onPayBusiness = { navController.navigate(ChildRoutes.ORDER_BOOK_SHOP) },
+                                            onRequest = { navController.navigate(ChildRoutes.newMessageMoney("request")) },
+                                            onOpenToPay = { navController.navigate(ChildRoutes.RECEIVED_INVOICES) },
+                                            onOpenBill = { navController.navigate(ChildRoutes.invoiceDetail(it)) },
+                                        ),
+                                )
+                            },
+                            underBalance = {
+                                PayWalletLinks(
+                                    onPaymentMethods = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
+                                    onReceipts = { navController.navigate(ChildRoutes.myOrders(ActivitySegment.Receipts)) },
+                                )
+                            },
+                        )
+                    }
                 }
                 composable(ChildRoutes.WALLET_ACTIVITY) {
                     // Opened straight from a saved stack, this asks as Wallet does.
@@ -11636,6 +11660,118 @@ private fun businessRouteForDrawer(
         else -> ChildRoutes.businessOwner(businessId)
     }
 }
+
+/** A screen a search named ("my receipts"), over the search; null for a tab, Business Mode or a feature this build has off. */
+private fun routeForGoTo(place: GoToPlaceDto): String? =
+    if (place.homeId != null) {
+        homeRouteForGoTo(place.key, place.homeId.orEmpty())
+    } else {
+        moneyRouteForGoTo(place.key) ?: accountRouteForGoTo(place.key) ?: otherRouteForGoTo(place.key)
+    }
+
+private fun moneyRouteForGoTo(key: String): String? =
+    when (key) {
+        "pay" -> ChildRoutes.walletAsk("pay")
+        "request_money" -> ChildRoutes.newMessageMoney("request")
+        "scan_qr" -> ChildRoutes.walletAsk("scan")
+        "wallet" -> ChildRoutes.WALLET
+        "payment_methods" -> ChildRoutes.SETTINGS_PAYMENTS
+        "bills_to_pay" -> ChildRoutes.myOrders(ActivitySegment.Active)
+        "receipts" -> ChildRoutes.myOrders(ActivitySegment.Receipts)
+        "orders" -> ChildRoutes.myOrders(ActivitySegment.Orders)
+        "bookings" -> ChildRoutes.myOrders(ActivitySegment.Bookings).takeIf { LaunchFeatures.publicScheduling }
+        "rewards" -> ChildRoutes.myOrders(ActivitySegment.Rewards)
+        "activity" -> ChildRoutes.myOrders(null)
+        "shop" -> ChildRoutes.ORDER_BOOK_SHOP
+        else -> null
+    }
+
+private fun accountRouteForGoTo(key: String): String? =
+    when (key) {
+        "profile", "invite_people" -> PantopusRoute.Profile.path
+        "edit_profile" -> ChildRoutes.EDIT_PROFILE
+        "settings" -> ChildRoutes.MENU
+        "notification_settings" -> ChildRoutes.SETTINGS_NOTIFICATIONS
+        "privacy" -> ChildRoutes.SETTINGS_PRIVACY
+        "blocked" -> ChildRoutes.SETTINGS_BLOCKED_USERS
+        "password" -> ChildRoutes.SETTINGS_PASSWORD
+        "delete_account" -> ChildRoutes.SETTINGS_PRIVACY_DELETE
+        "security" -> ChildRoutes.SETTINGS_DEVICES
+        "memory" -> ChildRoutes.SETTINGS_MEMORY
+        "taken_care_of" -> ChildRoutes.SETTINGS_RULES
+        "help" -> ChildRoutes.SETTINGS_HELP
+        else -> null
+    }
+
+@Suppress("CyclomaticComplexMethod")
+private fun otherRouteForGoTo(key: String): String? =
+    when (key) {
+        "new_post" -> ChildRoutes.composePost(PulseIntent.All.key)
+        "new_moment" -> MomentsRoutes.compose()
+        "new_plan" -> PlansRoutes.host()
+        "support_trains" -> ChildRoutes.SUPPORT_TRAINS
+        "support_train_new" -> ChildRoutes.START_SUPPORT_TRAIN
+        "sell" -> ChildRoutes.COMPOSE_LISTING.takeIf { LaunchFeatures.marketplace }
+        "my_listings" -> ChildRoutes.MY_LISTINGS.takeIf { LaunchFeatures.marketplace }
+        "marketplace" -> ChildRoutes.MARKETPLACE.takeIf { LaunchFeatures.marketplace }
+        "post_task" -> ChildRoutes.quickPostGig(GigsCategory.All.key).takeIf { LaunchFeatures.openGigs }
+        "my_tasks" -> ChildRoutes.MY_TASKS.takeIf { LaunchFeatures.openGigs }
+        "messages" -> PantopusRoute.Messages.path
+        "new_message" -> ChildRoutes.NEW_MESSAGE
+        "new_group" -> ChildRoutes.NEW_GROUP
+        "connections" -> ChildRoutes.CONNECTIONS
+        "notifications" -> ChildRoutes.NOTIFICATIONS
+        "saved" -> ChildRoutes.saved(null)
+        "saved_posts" -> ChildRoutes.saved("posts")
+        "my_posts" -> ChildRoutes.MY_POSTS
+        "homes" -> ChildRoutes.MY_HOMES
+        "add_home" -> ChildRoutes.ADD_HOME
+        "businesses" -> ChildRoutes.MY_BUSINESSES
+        "add_business" -> ChildRoutes.CREATE_BUSINESS
+        else -> null
+    }
+
+@Suppress("CyclomaticComplexMethod")
+private fun homeRouteForGoTo(
+    key: String,
+    id: String,
+): String? =
+    when (key) {
+        "home_invite" -> ChildRoutes.homeMembers(id, MembersTab.INVITE)
+        "home_members" -> ChildRoutes.homeMembers(id)
+        "pickup_days" -> ChildRoutes.placeDetail(id, PlaceDetailGroup.TODAY.slug)
+        "home_tasks" -> ChildRoutes.homeTasks(id)
+        "home_calendar" -> ChildRoutes.homeCalendar(id).takeIf { LaunchFeatures.householdExtras }
+        "home_documents" -> ChildRoutes.homeDocs(id)
+        "home_emergency" -> ChildRoutes.homeEmergency(id)
+        "home_access" -> ChildRoutes.accessCodes(id, null)
+        "home_guests" -> ChildRoutes.guestPasses(id)
+        "home_maintenance" -> ChildRoutes.homeMaintenance(id)
+        "home_bills" -> ChildRoutes.homeBills(id).takeIf { LaunchFeatures.householdExtras }
+        "home_packages" -> ChildRoutes.homePackages(id).takeIf { LaunchFeatures.householdExtras }
+        "home_pets" -> ChildRoutes.homePets(id).takeIf { LaunchFeatures.householdExtras }
+        "home_polls" -> ChildRoutes.homePolls(id).takeIf { LaunchFeatures.householdExtras }
+        "property_tax", "home_value" -> ChildRoutes.placeDetail(id, PlaceDetailGroup.MONEY.slug)
+        "home_risk" -> ChildRoutes.placeDetail(id, PlaceDetailGroup.RISK.slug)
+        "home_civic" -> ChildRoutes.placeDetail(id, PlaceDetailGroup.CIVIC.slug)
+        "home_record" -> ChildRoutes.homeRecord(id)
+        "verify_address" -> ChildRoutes.verifyResidency(id)
+        "home_settings" -> ChildRoutes.homeSettings(id)
+        "home_transfer" -> ChildRoutes.homeOwners(id)
+        else -> null
+    }
+
+/** The link that opens it elsewhere: a tab, or a business's screen in Business Mode. */
+private fun linkForGoTo(place: GoToPlaceDto): String? =
+    when (place.key) {
+        "today" -> "/today"
+        "place" -> "/place"
+        "pulse" -> "/feed"
+        "plans" -> "/plans"
+        "mail" -> "/mailbox"
+        "assistant" -> "/assistant"
+        else -> place.path.takeIf { place.businessId != null }
+    }
 
 /**
  * S2 — maps a universal-search result onto the route that opens it.
