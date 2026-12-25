@@ -16,6 +16,9 @@ data class AwayPageDto(
     val id: String? = null,
     val title: String = "",
     val line: String? = null,
+    /** The home the dates are for; null without any. */
+    val home: AwayHomeDto? = null,
+    val others: List<AwayOtherDto> = emptyList(),
     val rows: List<AwayRowDto> = emptyList(),
     @Json(name = "asked_line") val askedLine: String? = null,
     @Json(name = "mail_line") val mailLine: String? = null,
@@ -31,6 +34,29 @@ data class AwayPageDto(
     val actions: List<AwayActionDto> = emptyList(),
 ) {
     override fun toString(): String = "AwayPageDto(hidden)"
+}
+
+@JsonClass(generateAdapter = true)
+data class AwayHomeDto(
+    val id: String,
+    val name: String = "",
+    /** "14 Alder Lane, Camas". */
+    val line: String? = null,
+) {
+    override fun toString(): String = "AwayHomeDto(hidden)"
+}
+
+/** Dates for another home too. */
+@JsonClass(generateAdapter = true)
+data class AwayOtherDto(
+    val id: String,
+    /** "Away December 27 to January 3". */
+    val title: String = "",
+    /** "9 Cedar Way, Camas". */
+    val line: String? = null,
+    val link: String? = null,
+) {
+    override fun toString(): String = "AwayOtherDto(hidden)"
 }
 
 @JsonClass(generateAdapter = true)

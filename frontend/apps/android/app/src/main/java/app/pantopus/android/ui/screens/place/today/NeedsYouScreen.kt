@@ -178,7 +178,8 @@ private fun NeedsYouListRow(
     open: Boolean,
     onToggle: () -> Unit,
 ) {
-    val words = item.line ?: item.subtitle
+    // What it is about, and until when: the way it is said on Today.
+    val words = listOfNotNull(item.subtitle, item.line).filter { it.isNotBlank() }.joinToString("\n").ifEmpty { null }
     // One button that only opens something is the row itself; one that changes something is always a button of its own.
     if (buttons.size < 2 && buttons.none { it.sends }) {
         CareRow(

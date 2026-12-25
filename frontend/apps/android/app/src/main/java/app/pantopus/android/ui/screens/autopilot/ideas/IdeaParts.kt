@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -43,6 +44,7 @@ internal object IdeaWords {
     const val LOOKING = "Looking nearby…"
     const val ANOTHER = "Another idea"
     const val ELSEWHERE = "Use another place"
+    const val CHANGE_PLACE = "Change"
     const val TRY_AGAIN = "Try again"
     const val NOT_TODAY = "Not today"
     const val FIELD = "Town or ZIP code"
@@ -75,6 +77,36 @@ internal object IdeaWords {
     private val AFTERNOON = LocalTime.of(15, 0)
     private val DINNER = LocalTime.of(17, 0)
     private val LATE = LocalTime.of(21, 30)
+}
+
+private val NEAR_LINE_SPARE = 26.dp
+
+/** "Near Camas, WA · Change": where the answer is for, and the way to another place, in one line. */
+@Composable
+internal fun NearLine(
+    label: String?,
+    enabled: Boolean,
+    onChange: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (label == null) return
+    // The button keeps its room for a finger; the line itself takes no more room on the page than its words.
+    val slim =
+        Modifier.layout { measurable, constraints ->
+            val line = measurable.measure(constraints)
+            val spare = (NEAR_LINE_SPARE.roundToPx()).coerceAtMost(line.height / 2)
+            layout(line.width, line.height - spare) { line.place(0, -spare / 2) }
+        }
+    Row(modifier = modifier.then(slim), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "$label ·",
+            fontSize = 14.sp,
+            lineHeight = 19.sp,
+            color = PantopusColors.appTextSecondary,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        CareTextAction(IdeaWords.CHANGE_PLACE, onChange, Modifier.testTag("ideas.elsewhere"), enabled = enabled)
+    }
 }
 
 /** Why there is no answer, in a title and a line. */
@@ -115,7 +147,8 @@ internal class IdeaWays(
         when (action.kind) {
             "directions" -> destination(action)?.let { to -> { context.openMaps(to) } }
             // The shop's own page, with the bag filled: nothing is ordered before the person's own tap in it.
-            "open", "checkout", "choose" -> action.link?.takeIf(DeepLinkRouter::canRoute)?.let { link -> { onOpenLink(link) } }
+            "open", "checkout", "choose", "order_from" ->
+                action.link?.takeIf(DeepLinkRouter::canRoute)?.let { link -> { onOpenLink(link) } }
             "web" -> webPage(action.url)?.let { page -> { context.view(page) } }
             "start_plan" -> onStartPlan
             "ask" -> onAsk?.let { ask -> { ask(action.text) } }

@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavGraphBuilder
@@ -27,6 +28,7 @@ import app.pantopus.android.ui.screens.autopilot.TellKeys
 import app.pantopus.android.ui.screens.autopilot.ideas.IdeaRoutes
 import app.pantopus.android.ui.screens.autopilot.week.YourWeekRoutes
 import app.pantopus.android.ui.screens.autopilot.week.YourWeekScreen
+import app.pantopus.android.ui.screens.away.AWAY_TRIP_KEY
 import app.pantopus.android.ui.screens.away.AwayScreen
 import app.pantopus.android.ui.screens.place.today.NeedsPlanWays
 import app.pantopus.android.ui.screens.place.today.NeedsYouScreen
@@ -59,7 +61,9 @@ object TakenCarePages {
     const val WEEK = "today/week"
 
     /** Home while you're away (`home_while_away`). Its name doesn't say that anybody is. */
-    const val AT_HOME = "today/at-home"
+    const val AT_HOME = "today/at-home?$AWAY_TRIP_KEY={$AWAY_TRIP_KEY}"
+
+    fun atHome(tripId: String? = null): String = "today/at-home?$AWAY_TRIP_KEY=${tripId.orEmpty()}"
 
     /** "Tell the group", over whatever it was asked from. */
     const val TELL =
@@ -109,13 +113,26 @@ fun rememberTakenCareHost(
     // One for as long as the app's root stands, so a new number doesn't make the navigation graph again.
     val host =
         remember(nav, gate) {
-            val seeHome = { nav.openOnce(TakenCarePages.AT_HOME) }
+            val seeHome = { nav.openAway(null) }
             TakenCareHost(on, takingCare, away, seeHome, simplerTodayRoutes(nav), takenCareRoutes(nav))
         }
     LaunchedEffect(menuOpen, host.on) { if (menuOpen && host.on) gate.menuOpened() }
     if (host.on) EverythingPausedQuestion(gate)
     LetTheTableGoQuestion(gate)
     return host
+}
+
+/** The first visit, or a question that is open now: the notices and the tip cards on Today and Place wait. */
+@Composable
+internal fun rememberNoticesHeld(): Boolean {
+    val visit = hiltViewModel<TakenCareGateViewModel>().firstVisit
+    val holds by visit.holds.collectAsStateWithLifecycle()
+    val open by OpenQuestions.open.collectAsStateWithLifecycle()
+    LifecycleStartEffect(visit) {
+        visit.cameBack()
+        onStopOrDispose { visit.left() }
+    }
+    return holds || open > 0
 }
 
 internal fun NavHostController.openOnce(route: String) = navigate(route) { launchSingleTop = true }
@@ -127,13 +144,20 @@ internal fun NavHostController.openOnce(route: String) = navigate(route) { launc
 internal fun NavHostController.openLink(link: String) {
     val to = DeepLinkRouter.resolveString(link)
     if (to is DeepLinkRouter.Destination.Table) return openTable(to.requestId)
+    if (to is DeepLinkRouter.Destination.HomeWhileAway) return openAway(to.tripId)
     val route =
         when (to) {
             DeepLinkRouter.Destination.YourWeek -> TakenCarePages.WEEK
-            DeepLinkRouter.Destination.HomeWhileAway -> TakenCarePages.AT_HOME
             else -> to.planRoute() ?: takenCareLinkRoute(to) ?: listRoute(link)
         }
-    if (route != null) openOnce(route) else DeepLinkRouter.handle(link)
+    if (route != null) openOnce(route) else DeepLinkRouter.handleOver(link)
+}
+
+/** The dates of another home open over the ones on show, so Back returns to them. */
+internal fun NavHostController.openAway(tripId: String?) {
+    val shown = currentBackStackEntry?.takeIf { it.destination.route == TakenCarePages.AT_HOME }
+    val same = shown?.arguments?.getString(AWAY_TRIP_KEY).orEmpty() == tripId.orEmpty()
+    navigate(TakenCarePages.atHome(tripId)) { launchSingleTop = shown != null && same }
 }
 
 /** The household's list of tasks, which has no link of its own anywhere else. */
@@ -224,7 +248,16 @@ fun NavGraphBuilder.takenCarePages(
             },
         )
     }
-    composable(TakenCarePages.AT_HOME) {
+    composable(
+        route = TakenCarePages.AT_HOME,
+        arguments =
+            listOf(
+                navArgument(AWAY_TRIP_KEY) {
+                    type = NavType.StringType
+                    defaultValue = ""
+                },
+            ),
+    ) {
         val leave: () -> Unit = { nav.popBackStack(TakenCarePages.AT_HOME, inclusive = true) }
         WhileOn(host, leave) { AwayScreen(onBack = leave, onOpenLink = nav::openLink) }
     }

@@ -105,6 +105,8 @@ fun VacationHoldScreen(
     onEditEmergency: () -> Unit = {},
     /** "See what's happening at home while you're away" (`home_while_away`); null while it is off. */
     onSeeHome: (() -> Unit)? = null,
+    /** Opened from "Going away?": the page says what else the dates are for. */
+    forAway: Boolean = false,
 ) {
     val mode by viewModel.mode.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
@@ -160,7 +162,8 @@ fun VacationHoldScreen(
                         .verticalScroll(rememberScrollState())
                         .padding(bottom = Spacing.s6),
             ) {
-                HoldIntro()
+                HomeOfTheDates(viewModel)
+                HoldIntro(forAway)
                 if (isLoading) {
                     Box(modifier = Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
@@ -189,7 +192,7 @@ fun VacationHoldScreen(
                                 onEndHold = { showEndHoldConfirm = true },
                             )
                     }
-                    AwayDoor(onSeeHome, Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s4))
+                    AwayDoor(onSeeHome.onceThereAreDates(mode), Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s4))
                 }
             }
         }
@@ -468,7 +471,7 @@ private fun SchedulingBody(
 
 /** What a hold does, in a line under the title, beside the mailbox with its HOLD tag (`R11-Vacation`). */
 @Composable
-private fun HoldIntro() {
+private fun HoldIntro(forAway: Boolean) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(top = Spacing.s4),
         verticalAlignment = Alignment.CenterVertically,
@@ -494,12 +497,77 @@ private fun HoldIntro() {
         }
         Text(
             text =
-                "Deliveries pause while you're away. Everything that comes waits for you and arrives as one bundle the " +
-                    "morning you're back.",
+                if (forAway) {
+                    "These days are also used for Home while you're away. Your letters wait until you're back."
+                } else {
+                    "Deliveries pause while you're away. Everything that comes waits for you and arrives as one bundle the " +
+                        "morning you're back."
+                },
             fontSize = 14.sp,
             lineHeight = 20.sp,
             color = PantopusColors.appTextSecondary,
             modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** Without dates there is nothing to see at home yet: that page would only lead back here. */
+private fun (() -> Unit)?.onceThereAreDates(mode: VacationHoldMode): (() -> Unit)? = takeIf { mode is VacationHoldMode.Active }
+
+/** "14 Alder Lane, Camas"; for somebody with two homes "For 14 Alder Lane", and "Change" while the dates are being given. */
+@Composable
+private fun HomeOfTheDates(viewModel: VacationHoldViewModel) {
+    val homes by viewModel.homes.collectAsStateWithLifecycle()
+    val mode by viewModel.mode.collectAsStateWithLifecycle()
+    val saving by viewModel.mutationInFlight.collectAsStateWithLifecycle()
+    val home = viewModel.home.collectAsStateWithLifecycle().value ?: return
+    var picking by remember { mutableStateOf(false) }
+    val offers = mode is VacationHoldMode.Scheduling && !saving && homes.size > 1 && viewModel.canChooseHome
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(top = Spacing.s2).testTag("vacationHoldHome"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        Text(
+            text = if (homes.size > 1) "For ${home.address}" else home.address,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.appText,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (offers) {
+            TextButton(onClick = { picking = true }, modifier = Modifier.testTag("vacationHoldHomeChange")) {
+                Text("Change", color = PantopusColors.primary600, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+    if (picking && offers) {
+        AlertDialog(
+            onDismissRequest = { picking = false },
+            containerColor = PantopusColors.appSurface,
+            title = { Text("Which home?") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    homes.forEach { one ->
+                        TextButton(
+                            onClick = {
+                                picking = false
+                                viewModel.chooseHome(one)
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("vacationHoldHomeChoice"),
+                        ) {
+                            Text(
+                                if (one.id == home.id) "${one.address} (chosen)" else one.address,
+                                color = PantopusColors.appText,
+                                fontWeight = if (one.id == home.id) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { picking = false }) { Text("Close", color = PantopusColors.primary600) } },
         )
     }
 }
