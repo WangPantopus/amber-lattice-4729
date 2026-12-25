@@ -3,7 +3,7 @@
 // What the deal agent's screens are made of (docs/product/deal-agent): a choice, rows with a label and a value, a card that
 // says something, a small caption. The buttons, the frame and the sheet are the ones Taken care of and every decision use.
 
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Check, ChevronRight } from 'lucide-react';
 import Link from '@/components/takenCareOf/OnlineLink';
 import { FOCUS } from '@/components/takenCareOf/parts';
@@ -24,7 +24,8 @@ export function Choice({ type = 'checkbox', name, on, title, line, onChange, dis
 }) {
   return (
     <div className={`rounded-xl border-2 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary-500 ${on ? 'border-primary-600 bg-primary-50' : 'border-app-border bg-app-surface'} ${disabled ? 'opacity-60' : ''}`} data-testid={testId}>
-      <label className={`flex min-h-[48px] items-center gap-3 px-3.5 py-2.5 ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
+      {/* `relative`: the hidden input stays inside its label, or the sheet would scroll to wherever it is. */}
+      <label className={`relative flex min-h-[48px] items-center gap-3 px-3.5 py-2.5 ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
         <input type={type} name={name} checked={on} disabled={disabled} onChange={(event) => onChange(event.target.checked)} className="sr-only" />
         <span className="min-w-0 flex-1">
           <span className={`block break-words text-[15px] font-semibold leading-5 ${on ? 'text-primary-700' : 'text-app-text'}`}>{title}</span>
@@ -80,14 +81,24 @@ export function OpenRow({ label, value, hint, children, startOpen = false, testI
 export function FieldRow({ label, hint, note, children, id: own }: { label: string; hint?: ReactNode; note?: ReactNode; children: (id: string) => ReactNode; /** To put the keyboard in it from elsewhere. */ id?: string }) {
   const made = useId();
   const id = own ?? made;
+  const [noteId, hintId] = [`${id}-note`, `${id}-hint`];
+  const [hasNote, hasHint] = [!!note, !!hint];
+  // What stands under a field is read out with it. Beside what the field names itself, such as its unit.
+  useLayoutEffect(() => {
+    const field = document.getElementById(id);
+    if (!field) return;
+    const others = (field.getAttribute('aria-describedby') ?? '').split(/\s+/).filter((one) => one && one !== noteId && one !== hintId);
+    const all = [...others, ...(hasNote ? [noteId] : []), ...(hasHint ? [hintId] : [])];
+    if (all.length) field.setAttribute('aria-describedby', all.join(' ')); else field.removeAttribute('aria-describedby');
+  });
   return (
     <div className="px-3.5 py-2">
       <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <label htmlFor={id} className="text-[15px] text-app-text">{label}</label>
         {children(id)}
       </div>
-      {note ? <p className="pb-1 text-[14px] leading-5 text-app-text-secondary">{note}</p> : null}
-      {hint ? <p className="pb-1 text-[14px] leading-5 text-app-warning">{hint}</p> : null}
+      {note ? <p id={noteId} className="pb-1 text-[14px] leading-5 text-app-text-secondary">{note}</p> : null}
+      {hint ? <p id={hintId} role="status" className="pb-1 text-[14px] leading-5 text-app-warning">{hint}</p> : null}
     </div>
   );
 }
@@ -139,7 +150,7 @@ export function Segments<T extends string>({ label, options, value, onChange, te
       <legend className="mb-2 px-1 text-[13px] font-bold uppercase tracking-wide text-app-text-secondary">{label}</legend>
       <div className="flex flex-wrap gap-1 rounded-xl bg-app-surface-sunken p-1 dark:bg-app-surface-raised">
         {options.map((option) => (
-          <label key={option.value} className={`flex min-h-[44px] flex-1 basis-24 cursor-pointer items-center justify-center rounded-lg px-2 text-center text-[14px] font-semibold has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary-500 ${option.value === value ? 'bg-app-surface text-primary-700 shadow-sm' : 'text-app-text'}`}>
+          <label key={option.value} className={`relative flex min-h-[44px] flex-1 basis-24 cursor-pointer items-center justify-center rounded-lg px-2 text-center text-[14px] font-semibold has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary-500 ${option.value === value ? 'bg-app-surface text-primary-700 shadow-sm' : 'text-app-text'}`}>
             <input type="radio" name={name} checked={option.value === value} onChange={() => onChange(option.value)} className="sr-only" />{option.label}
           </label>
         ))}
@@ -156,7 +167,7 @@ export function OneOf<T extends string>({ label, options, value, onChange, testI
       <legend className="float-left mb-1.5 w-full break-words text-[15px] leading-5 text-app-text">{label}</legend>
       <div className="clear-both flex flex-wrap gap-1 rounded-xl bg-app-surface-sunken p-1 dark:bg-app-surface-raised">
         {options.map((option) => (
-          <label key={option.value} className={`flex min-h-[44px] flex-1 basis-20 cursor-pointer items-center justify-center rounded-lg px-1.5 text-center text-[14px] font-semibold leading-5 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary-500 ${option.value === value ? 'bg-app-surface text-primary-700 shadow-sm' : 'text-app-text'}`}>
+          <label key={option.value} className={`relative flex min-h-[44px] flex-1 basis-20 cursor-pointer items-center justify-center rounded-lg px-1.5 text-center text-[14px] font-semibold leading-5 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary-500 ${option.value === value ? 'bg-app-surface text-primary-700 shadow-sm' : 'text-app-text'}`}>
             <input type="radio" name={name} checked={option.value === value} onChange={() => onChange(option.value)} className="sr-only" data-testid={testId ? `${testId}.${option.value}` : undefined} />{option.label}
           </label>
         ))}

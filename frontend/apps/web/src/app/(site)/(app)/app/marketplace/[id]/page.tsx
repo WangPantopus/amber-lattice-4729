@@ -1,11 +1,12 @@
 // @ts-nocheck
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Frown } from 'lucide-react';
 import ReportModal from '@/components/ui/ReportModal';
 import ErrorState from '@/components/ui/ErrorState';
 import { useListingDetail } from './_components/useListingDetail';
+import { CONDITION_LABELS } from './_components/listing-detail.types';
 import ListingGallery from './_components/ListingGallery';
 import ListingInfo from './_components/ListingInfo';
 import PriceContext from './_components/PriceContext';
@@ -25,9 +26,10 @@ import { WaitingQuestions } from '@/components/deals/items/WaitingQuestions';
 import { itemOf } from '@/components/deals/items/draft';
 import ItemOffer from '@/components/deals/items/ItemOffer';
 import HaveIt from '@/components/deals/items/HaveIt';
-import MyOffer, { LookAgainCard } from '@/components/deals/items/MyOffer';
+import MyOffer, { EndedOffer, LookAgainCard, endedWords } from '@/components/deals/items/MyOffer';
 import ItemTalkWay from '@/components/deals/items/ItemTalkWay';
 import { offersPath } from '@/components/deals/items/paths';
+import { InfoCard } from '@/components/deals/parts';
 import { toast } from '@/components/ui/toast-store';
 
 export default function ListingDetailPage() {
@@ -59,6 +61,7 @@ export default function ListingDetailPage() {
     showOfferModal,
     setShowOfferModal,
     existingOffer,
+    lastOffer,
     openOfferCount,
     handleOfferSent,
     refreshOffer,
@@ -79,6 +82,17 @@ export default function ListingDetailPage() {
 
     router,
   } = useListingDetail();
+
+  // Their offer went while its sheet was open: the sheet closes and says so, and never turns into an empty form.
+  const offerId = existingOffer?.id ?? null;
+  const hadOffer = useRef(offerId);
+  useEffect(() => {
+    const gone = hadOffer.current && !offerId;
+    hadOffer.current = offerId;
+    if (!gone || !showOfferModal) return;
+    setShowOfferModal(false);
+    if (lastOffer && !['completed', 'withdrawn'].includes(lastOffer.status)) toast.info(endedWords(lastOffer, itemOf(listing)?.can_offer ?? false));
+  }, [offerId, showOfferModal, setShowOfferModal, lastOffer, listing]);
 
   const [showTradeModal, setShowTradeModal] = useState(false);
   const [showReviewModal, setShowReviewModal] = useState(false);
@@ -137,8 +151,10 @@ export default function ListingDetailPage() {
           Back to Marketplace
         </button>
 
-        {existingOffer && !isOwner ? <HaveIt listingId={listingId} offer={existingOffer} onChanged={refreshOffer} /> : null}
+        {existingOffer && !isOwner && !existingOffer.view?.outdated ? <HaveIt listingId={listingId} offer={existingOffer} onChanged={refreshOffer} /> : null}
         {item && existingOffer ? <LookAgainCard offer={existingOffer} onPress={() => setShowOfferModal(true)} /> : null}
+        {item && !isOwner && !existingOffer && lastOffer ? <EndedOffer offer={lastOffer} forSale={item.can_offer} sellerId={listing.user_id || listing.creator?.id || null} /> : null}
+        {item && isOwner && listing.status === 'sold' ? <div className="mb-6"><InfoCard tone="plain" title="Sold" line="See the offer you accepted." href={offersPath(listingId)} testId="item.soldTo" /></div> : null}
 
         <ListingGallery images={images} title={listing.title} />
 
@@ -184,7 +200,7 @@ export default function ListingDetailPage() {
 
         <SellerSection listing={listing} />
 
-        {item?.handoff || (item && isOwner && !listing.is_wanted) ? <HandoffCard item={item} listingId={listingId} own={isOwner} meetup={listing.meetup_preference} /> : null}
+        {item?.handoff || (item && isOwner && !listing.is_wanted) ? <HandoffCard item={item} listingId={listingId} own={isOwner} meetup={listing.meetup_preference} shown={listing.location_precision === 'exact_place'} /> : null}
         {item?.handoff ? null : (
           <MeetupDeliveryCard
             meetupPreference={listing.meetup_preference}
@@ -258,6 +274,7 @@ export default function ListingDetailPage() {
         <ItemOffer
           listingId={listingId}
           item={item}
+          condition={listing.condition ? CONDITION_LABELS[listing.condition] ?? listing.condition : null}
           open={showOfferModal}
           onClose={() => setShowOfferModal(false)}
           onSent={() => { void refreshOffer(); }}

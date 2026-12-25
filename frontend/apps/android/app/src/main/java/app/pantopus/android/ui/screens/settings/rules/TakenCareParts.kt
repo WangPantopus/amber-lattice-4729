@@ -37,6 +37,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
@@ -102,9 +103,12 @@ fun CarePage(
     action: (@Composable (Modifier) -> Unit)? = null,
     width: Dp = PAGE_WIDTH,
     scroll: ScrollState = rememberScrollState(),
+    /** Stands under the page while it scrolls; at the largest text and on a phone on its side it is the last thing on the page. */
+    footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val large = largestText
+    val inPage = large || LocalConfiguration.current.screenHeightDp < LOW_SCREEN_DP
     val header: @Composable () -> Unit = { CarePageHeader(title, onBack, subtitle = subtitle, withBack = !large, action = action) }
     val page: @Composable () -> Unit = {
         Column(
@@ -122,16 +126,18 @@ fun CarePage(
                 verticalArrangement = Arrangement.spacedBy(22.dp),
                 content = content,
             )
+            if (inPage) footer?.invoke()
         }
     }
     Column(modifier = modifier.fillMaxSize().background(PantopusColors.appBg)) {
         if (large) CareBackBar(onBack) else header()
+        val rest = if (footer != null && !inPage) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxSize()
         if (pull != null) {
             val state = rememberPullToRefreshState()
             PullToRefreshBox(
                 isRefreshing = pull.refreshing,
                 onRefresh = pull.onPull,
-                modifier = Modifier.fillMaxSize(),
+                modifier = rest,
                 state = state,
                 // At rest it isn't on the screen, so a screen reader doesn't stop at "0 percent" either.
                 indicator = {
@@ -140,10 +146,14 @@ fun CarePage(
                 },
             ) { page() }
         } else {
-            page()
+            Box(modifier = rest) { page() }
         }
+        if (!inPage) footer?.invoke()
     }
 }
+
+/** Lower than this, pinned buttons would leave the page a strip to scroll in. */
+private const val LOW_SCREEN_DP = 480
 
 /** "Pause all" or "Turn back on", in the header. */
 @Composable

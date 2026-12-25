@@ -1,0 +1,213 @@
+@file:Suppress("PackageNaming")
+
+package app.pantopus.android.ui.screens.deals.handle
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.deals.DealPageResponse
+import app.pantopus.android.data.api.models.deals.DealTermsDto
+import app.pantopus.android.data.api.models.gigs.GigPriceStyle
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.deals.DealRole
+import app.pantopus.android.data.deals.DealSwitches
+import app.pantopus.android.data.deals.DealsRepository
+import app.pantopus.android.data.deals.standing
+import app.pantopus.android.data.gigs.GigsRepository
+import app.pantopus.android.data.network.NetworkMonitor
+import app.pantopus.android.ui.components.CareTone
+import app.pantopus.android.ui.screens.autopilot.DecisionButton
+import app.pantopus.android.ui.screens.autopilot.DecisionFact
+import app.pantopus.android.ui.screens.autopilot.DecisionSheet
+import app.pantopus.android.ui.screens.autopilot.DecisionUi
+import app.pantopus.android.ui.screens.deals.DealSaved
+import app.pantopus.android.ui.screens.deals.DealSaver
+import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.bid.zone
+import app.pantopus.android.ui.theme.PantopusIcon
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import javax.inject.Inject
+
+data class HandleItTaskUi(
+    val sheet: HandleItUi? = null,
+    val failed: Boolean = false,
+    /** Refused with a reason that a second try doesn't change: "Pantopus can handle 5 at a time. Stop one first." */
+    val refused: String? = null,
+    val loading: Boolean = true,
+    /** Saved, or nothing to do here any more. */
+    val done: Boolean = false,
+)
+
+/** "Let Pantopus handle it" for a task that is posted: its instructions as they run now, or the server's first ones. */
+@HiltViewModel
+class HandleItViewModel
+    @Inject
+    constructor(
+        private val deals: DealsRepository,
+        private val gigs: GigsRepository,
+        private val switches: DealSwitches,
+        private val saved: SavedStateHandle,
+        network: NetworkMonitor,
+    ) : ViewModel() {
+        private var gigId: String = checkNotNull(saved[GIG_KEY])
+        private var ruleId: String? = null
+        private var revision: Int? = null
+
+        /** The instructions there are, as they were read: an edit changes only what the sheet shows. */
+        private var read: DealTermsDto? = null
+        private val saver = DealSaver(deals)
+
+        val online: StateFlow<Boolean> = network.isOnline
+        private val _ui = MutableStateFlow(HandleItTaskUi())
+        val ui: StateFlow<HandleItTaskUi> = _ui.asStateFlow()
+
+        init {
+            load(warning = null)
+        }
+
+        fun load(warning: String? = null) {
+            _ui.update { it.copy(loading = true, failed = false) }
+            viewModelScope.launch {
+                // Empty terms: the server fills in its own, and says when there are instructions for this task already.
+                val first = deals.preview(DealRole.Poster, DealTermsDto(), gigId, asksAge = false)
+                val opening = (first as? NetworkResult.Success)?.data
+                val gig = (gigs.detail(gigId) as? NetworkResult.Success)?.data?.gig
+                val running = opening?.ruleId?.let { (deals.page(it) as? NetworkResult.Success)?.data }
+                // Instructions that are there and can't be read are never written over with the first ones.
+                val unread = opening?.ruleId != null && running == null
+                if (opening == null || gig == null || unread) {
+                    val error = (first as? NetworkResult.Failure)?.error
+                    if (error?.code == NOT_FOUND) switches.refresh()
+                    _ui.update { it.copy(loading = false, failed = true, refused = error?.standing) }
+                    return@launch
+                }
+                ruleId = running?.id
+                revision = running?.revision
+                read = running?.terms
+                val short =
+                    gig.category?.let {
+                        (
+                            deals.requirements(
+                                it,
+                            ) as? NetworkResult.Success
+                        )?.data?.items
+                    }.orEmpty().associateBy { it.key }
+                val asked =
+                    gig.requirements.orEmpty().filter { it.isForHelper }.map { row ->
+                        MustRow(row.key, row.label, short[row.key]?.short, short[row.key]?.core == true)
+                    }
+                val terms = HandleItTerms.fromWords(saved.get<ArrayList<String>>(TYPED)) ?: startingFrom(running, opening.terms)
+                _ui.update {
+                    HandleItTaskUi(
+                        sheet =
+                            HandleItUi(
+                                terms = terms,
+                                asked = asked,
+                                untilShown = opening.terms.until,
+                                zone = gig.zone,
+                                offers = gig.priceStyle == GigPriceStyle.SET_PRICE,
+                                posted = true,
+                                editing = running != null && running.state != DealPageResponse.OVER,
+                                problems = opening.problems.filter { one -> one.field == null }.map { one -> TermsProblem(null, one.line) },
+                                warning = warning,
+                            ),
+                        loading = false,
+                    )
+                }
+            }
+        }
+
+        /** What runs now; what is over is started again with the same instructions, but not with the time that has passed. */
+        private fun startingFrom(
+            running: DealPageResponse?,
+            first: DealTermsDto,
+        ): HandleItTerms {
+            val terms = HandleItTerms.from(running?.terms ?: first)
+            return if (running == null || running.state == DealPageResponse.OVER) terms.copy(until = null) else terms
+        }
+
+        fun change(terms: HandleItTerms) {
+            _ui.update { ui -> ui.copy(sheet = ui.sheet?.copy(terms = terms, problems = emptyList(), warning = null)) }
+            saved[TYPED] = terms.toWords()
+        }
+
+        fun use() {
+            val sheet = _ui.value.sheet ?: return
+            if (sheet.busy) return
+            _ui.update { it.copy(sheet = sheet.copy(busy = true, warning = null, problems = emptyList())) }
+            viewModelScope.launch {
+                withContext(NonCancellable) {
+                    val terms = sheet.terms.toDto(sheet.asked, read ?: DealTermsDto())
+                    when (val result = saver.save(DealRole.Poster, terms, gigId, ruleId, revision)) {
+                        is DealSaved.Done -> _ui.update { it.copy(done = true) }
+                        is DealSaved.Problems -> still { it.copy(problems = result.list) }
+                        is DealSaved.Exists -> still { it.copy(warning = result.words) }
+                        is DealSaved.Refused -> {
+                            if (result.off) switches.refresh()
+                            // Changed on another device: what was typed was about the older ones, and would write over the newer.
+                            if (result.elsewhere) saved.remove<ArrayList<String>>(TYPED)
+                            if (result.changed) load(result.words) else still { it.copy(warning = result.words) }
+                        }
+                    }
+                }
+            }
+        }
+
+        private fun still(edit: (HandleItUi) -> HandleItUi) =
+            _ui.update { ui ->
+                ui.copy(
+                    sheet = ui.sheet?.let { edit(it.copy(busy = false)) },
+                )
+            }
+
+        companion object {
+            const val GIG_KEY = "gigId"
+            private const val NOT_FOUND = 404
+            private const val TYPED = "handle.typed"
+        }
+    }
+
+/** The sheet over whatever it was opened from. */
+@Composable
+fun HandleItTaskSheet(
+    onClose: () -> Unit,
+    viewModel: HandleItViewModel = hiltViewModel(),
+) {
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val online by viewModel.online.collectAsStateWithLifecycle()
+    LaunchedEffect(ui.done) { if (ui.done) onClose() }
+    val sheet = ui.sheet
+    if (sheet != null) {
+        HandleItSheet(sheet.copy(online = online), viewModel::change, viewModel::use, onManual = onClose, onClose = onClose)
+    } else {
+        // Its place while it is read, with the way back when it can't be.
+        DecisionSheet(
+            ui =
+                DecisionUi(
+                    icon = PantopusIcon.Sparkles,
+                    tone = CareTone.Sky,
+                    title = DealWords.HANDLE_IT,
+                    subtitle = "One moment…".takeIf { ui.loading },
+                    warning = DecisionFact(PantopusIcon.AlertCircle, ui.refused ?: DealWords.COULDNT_LOAD).takeIf { ui.failed },
+                    primary =
+                        DecisionButton(DealWords.TRY_AGAIN, "again", busy = ui.loading, enabled = !ui.loading)
+                            .takeIf { ui.failed && ui.refused == null },
+                    quiet = listOf(DecisionButton("Not now", "close")),
+                ),
+            onButton = { if (it.key == "again") viewModel.load() else onClose() },
+            onClose = onClose,
+        )
+    }
+}

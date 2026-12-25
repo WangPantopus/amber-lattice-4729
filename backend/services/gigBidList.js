@@ -18,12 +18,12 @@ const GIG_FIELDS = 'id, user_id, status, category, exact_location, approx_locati
 // weighs bids by.
 function serializeGigBidForViewer(bid) {
   if (!bid) return null;
-  const { bidder, sent_by_rule: rule, ...safe } = bid;
+  const { bidder, sent_by_rule: rule, by_hand_at: byHand, ...safe } = bid;
   const bidderIdentity = serializeTaskPerson(bidder, { counts: true });
   return {
     ...safe,
     // Sent by the helper's own instruction, inside what they confirmed (services/deals/accept.js).
-    ...(rule ? { by_pantopus: true } : {}),
+    ...(rule && !byHand ? { by_pantopus: true } : {}),
     bidder: bidderIdentity ? {
       ...bidderIdentity,
       average_rating: bidder?.average_rating ?? null,
@@ -70,6 +70,7 @@ async function load(gig, { whole = false } = {}) {
       scope_version,
       counter_include,
       sent_by_rule,
+      by_hand_at,
       bidder:user_id (
         id,
         username,

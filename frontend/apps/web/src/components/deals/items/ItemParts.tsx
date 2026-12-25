@@ -46,7 +46,7 @@ export function FactsCard({ item, listingId, own }: { item: dealItems.ItemBlock;
 }
 
 /** When it can be picked up, whether they bring it, who loads. The exact address is never here. */
-export function HandoffCard({ item, listingId, own, meetup = null }: { item: dealItems.ItemBlock; listingId: string; own: boolean; /** Where, as the seller chose it: "porch_pickup". */ meetup?: string | null }) {
+export function HandoffCard({ item, listingId, own, meetup = null, shown = false }: { item: dealItems.ItemBlock; listingId: string; own: boolean; /** Where, as the seller chose it: "porch_pickup". */ meetup?: string | null; /** The seller chose to show the exact place to everybody. */ shown?: boolean }) {
   const { handoff } = item;
   const link = `inline-flex min-h-[44px] items-center rounded-lg text-[15px] font-semibold text-primary-600 hover:underline ${FOCUS}`;
   if (!handoff) return !own ? null : (
@@ -71,7 +71,7 @@ export function HandoffCard({ item, listingId, own, meetup = null }: { item: dea
         ) : null}
       </div>
       <div className="mt-2 [&>p]:!px-0"><ClockNote zone={handoff.zone} where="where it is" /></div>
-      <p className="mt-2 text-[14px] leading-5 text-app-text-secondary">{own ? 'Your exact address isn’t shown here. You share it yourself, after you say yes to an offer.' : 'The seller shares the exact address after saying yes to an offer.'}</p>
+      <p className="mt-2 text-[14px] leading-5 text-app-text-secondary">{shown ? (own ? 'You chose to show the exact place on this listing.' : 'The seller shows the place on this listing.') : own ? 'Your exact address isn’t shown here. You share it yourself, after you say yes to an offer.' : 'The seller shares the exact address after saying yes to an offer.'}</p>
       {own ? <Link href={editPath(listingId, 'handoff')} className={link}>Change days and hours</Link> : null}
     </section>
   );
