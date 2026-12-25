@@ -84,7 +84,7 @@ export function receiptText(r: RefundRequest, returned = false): string {
     if (r.status === 'failed' || r.status === 'canceled') return 'The authorization hold release did not complete.';
     return `${amount} authorization hold release is pending.`;
   }
-  if (r.status === 'succeeded' && returned) return `${amount} refund sent.`;
+  if (r.status === 'succeeded' && returned) return `Refund of ${amount}. How it stands is above.`;
   if (r.status === 'succeeded') return `${amount} refund completed. Your bank may take additional time to show it.`;
   if (r.status === 'requires_action') return `${amount} refund needs additional action. Check its status or contact support.`;
   if (r.status === 'failed' || r.status === 'canceled') return `${amount} refund did not complete.`;
