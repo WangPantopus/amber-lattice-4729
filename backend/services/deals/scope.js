@@ -18,6 +18,15 @@ const bad = (code, message) => new DealError(400, code, message);
 /** What an answer to this task is called: on a set price people say yes or offer, and never bid (docs/product/gigs-set-prices). */
 const offerWord = (gig) => (gigPriceRules.priceStyle(gig) === 'set_price' ? 'offer' : 'bid');
 
+// "No stairs", "no need to haul them away", "you don't need to …", and "haul-away isn't needed".
+const NOT_BEFORE = /(?:\bno|\bwithout|\bno need (?:to|for)|(?:n[’']t|\bnot) (?:need|have)(?: (?:you|anyone|them))? to)(?: (?:the|any|you to|clean|carry))*\s+$/i;
+const NOT_AFTER = /^[\w-]*(?: [\w’'-]+){0,3} (?:(?:is|are) not|isn[’']t|aren[’']t|not) (?:needed|necessary|required)\b/i;
+/** Whether a task's words ask for this. Something to bring is asked for also by who hasn't got it: "I don't have a rake". */
+function names({ kind, says }, text) {
+  if (!says || kind === 'supply') return Boolean(says?.test(text));
+  return [...text.matchAll(new RegExp(says.source, 'gi'))].some((found) => !NOT_BEFORE.test(text.slice(0, found.index)) && !NOT_AFTER.test(text.slice(found.index + found[0].length)));
+}
+
 /** GET /api/gigs/requirements: the category's rows, those the task's words name already picked. */
 function catalogue(category, text = '') {
   const name = canonicalGigCategory(category) || category;
@@ -26,8 +35,8 @@ function catalogue(category, text = '') {
   return {
     category: name,
     max: MAX_REQUIREMENTS,
-    items: requirementsFor(name).map(({ key, kind, label, short, core, noun, owner, says }) => ({
-      key, kind, label, short, core: Boolean(core), noun, excluded_line: `The poster sees “No ${bare(noun)}”.`, poster_label: owner || null, picked: Boolean(words && says?.test(words) && ++picked <= MAX_REQUIREMENTS),
+    items: requirementsFor(name).map((item) => [item, Boolean(words) && names(item, words)]).map(([{ key, kind, label, short, core, noun, owner }, named]) => ({
+      key, kind, label, short, core: Boolean(core), noun, excluded_line: `The poster sees “No ${bare(noun)}”.`, poster_label: owner || null, picked: named && ++picked <= MAX_REQUIREMENTS,
     })),
     extras: extrasFor(name),
   };

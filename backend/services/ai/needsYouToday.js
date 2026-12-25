@@ -588,7 +588,7 @@ async function dealItems(read) {
       const link = `pantopus://gigs/${item.gig_id}/bids`;
       return {
         id: `deal_bids:${item.deal_id}`, type: 'deal_bids', step: STEP.waiting, closes: true, title: `${dealWords.numberWord(item.count)} ${dealWords.plural(item.count, item.word)}: ${item.title}`, subtitle: null,
-        line: `Review by ${dealWords.longWhen(until, read.now)}`, deadline: until, hideAfter: until, link, subject: { type: 'gig', id: item.gig_id }, actions: [open(item.count === 1 ? `See the ${item.word}` : `Compare ${item.word}s`, link)],
+        line: `Review by ${dealWords.dueWhen(until, read.now)}`, deadline: until, hideAfter: until, link, subject: { type: 'gig', id: item.gig_id }, actions: [open(item.count === 1 ? `See the ${item.word}` : `Compare ${item.word}s`, link)],
       };
     }),
     ...found.talks.map((item) => {
@@ -635,7 +635,7 @@ async function itemItems(read) {
     id: `offer_outdated:${item.offer_id}`, type: 'offer_outdated', step: STEP.waiting, closes: true, title: `Look at your offer again: ${item.title}`, subtitle: null, line: 'The seller corrected something', deadline: at(item.until), hideAfter: at(item.until),
     link: item.link, subject: { type: 'listing', id: item.listing_id }, actions: [open('Look at it', item.link)],
   })), ...found.offers.map((item) => ({
-    id: `deal_offers:${item.deal_id}`, type: 'deal_offers', step: STEP.waiting, closes: true, title: `${dealWords.numberWord(item.count)} ${dealWords.plural(item.count, 'offer')}: ${item.title}`, subtitle: null, line: `Review by ${dealWords.longWhen(at(item.until), read.now)}`, deadline: at(item.until), hideAfter: at(item.until),
+    id: `deal_offers:${item.deal_id}`, type: 'deal_offers', step: STEP.waiting, closes: true, title: `${dealWords.numberWord(item.count)} ${dealWords.plural(item.count, 'offer')}: ${item.title}`, subtitle: null, line: `Review by ${dealWords.dueWhen(at(item.until), read.now)}`, deadline: at(item.until), hideAfter: at(item.until),
     link: item.link, subject: { type: 'listing', id: item.listing_id }, actions: [open(item.count === 1 ? 'See the offer' : 'Compare offers', item.link)],
   })), ...found.matches.map((item) => ({
     id: `deal_items:${item.deal_id}`, type: 'deal_items', step: STEP.timely, closes: false, title: `${dealWords.numberWord(item.count)} ${dealWords.plural(item.count, 'fits', 'fit')}: ${dealWords.lower(item.title)}`, subtitle: null, line: null, deadline: null, hideAfter: null,
