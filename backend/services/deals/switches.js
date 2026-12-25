@@ -55,7 +55,6 @@ function dealRoute(isOn, off, handler) {
   };
 }
 const scopeRoute = (handler) => dealRoute(scopeOn, OFF.scope, handler);
-const dealsRoute = (handler) => dealRoute(dealsOn, OFF.deals, handler);
 const itemsRoute = (handler) => dealRoute(itemsOn, OFF.items, handler);
 
-module.exports = { GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, DealError, OFF, scopeRoute, dealsRoute, itemsRoute };
+module.exports = { GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, DealError, OFF, dealRoute, scopeRoute, itemsRoute };

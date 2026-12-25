@@ -15,6 +15,8 @@ const { itemsRoute } = require('../services/deals/switches');
 const facts = require('../services/deals/items/facts');
 const items = require('../services/deals/items/listing');
 const questions = require('../services/deals/items/questions');
+const inbox = require('../services/deals/items/inbox');
+const board = require('../services/deals/items/board');
 
 // The answers and hours themselves are checked against the kind's own list (items/facts.js, items/handoff.js).
 const given = {
@@ -43,6 +45,12 @@ router.get('/:id/offer-form', verifyToken, itemsRoute(async (req, res) => {
 
 router.post('/:id/offer-preview', verifyToken, validate(Joi.object({ terms: Joi.object().unknown(true).required() }), { hide: HIDE }), itemsRoute(async (req, res) => {
   res.json(await items.preview(req.user, req.params.id, req.body.terms));
+}));
+
+// A seller's offers, ranked by their own strategy (section 8). Theirs alone.
+router.get('/:id/inbox', verifyToken, itemsRoute(async (req, res) => {
+  const listing = await items.mine(req.user.id, req.params.id);
+  res.json(await inbox.page(listing, { deal: await board.dealFor(req.user, listing.id) }));
 }));
 
 // One question for everyone who wants to know (section 6). Who asked is in none of these answers.

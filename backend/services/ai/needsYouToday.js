@@ -67,6 +67,7 @@ const LINKS = [
   ['table', /^pantopus:\/\/tables\/[^/]+$/], ['business_tables', /^pantopus:\/\/business\/[^/]+\/tables(?:\/[^/]+)?$/],
   ['away', /^pantopus:\/\/away(?:\?id=[0-9a-f-]{36})?$/],
   ['talk', /^pantopus:\/\/gigs\/[^/?]+\/talks\/[^/?]+$/], ['bid', /^pantopus:\/\/gigs\/[^/?]+\/bids\/[^/?]+$/],
+  ['listing_offers', /^pantopus:\/\/listings\/[^/?]+\/offers$/], ['listing', /^pantopus:\/\/listings\/[^/?]+$/],
   ['listing_ask', /^pantopus:\/\/listings\/[^/?]+\/ask\/[^/?]+$/],
   ['bids', /^pantopus:\/\/gigs\/[^/?]+\/bids$/], ['deal', /^pantopus:\/\/deals\/[^/?]+$/], ['gig', /^pantopus:\/\/gigs\/[^/?]+$/],
 ];
@@ -619,14 +620,25 @@ async function dealItems(read) {
 }
 
 /**
- * What people want to know about something this person sells (docs/product/deal-agent/07-items-contract.md, section 6): how many, never who.
- * Nothing for people without that switch.
+ * Things bought and sold (docs/product/deal-agent/07-items-contract.md, section 10): offers to compare, new items that fit, this person's own offers
+ * on items that changed, and what people want to know about something they sell: how many, never who. Nothing for people without that switch.
  */
 async function itemItems(read) {
-  return (await require('../deals/items/questions').waitingFor(read.account)).map((item) => ({
+  const [asked, found] = await Promise.all([require('../deals/items/questions').waitingFor(read.account), require('../deals/items/board').waitingFor(read.account, read.now.toMillis())]);
+  const at = (value) => inZone(value, read.timeZone);
+  return [...found.outdated.map((item) => ({
+    id: `offer_outdated:${item.offer_id}`, type: 'offer_outdated', step: STEP.waiting, closes: true, title: `Look at your offer again: ${item.title}`, subtitle: null, line: 'The seller corrected something', deadline: at(item.until), hideAfter: at(item.until),
+    link: item.link, subject: { type: 'listing', id: item.listing_id }, actions: [open('Look at it', item.link)],
+  })), ...found.offers.map((item) => ({
+    id: `deal_offers:${item.deal_id}`, type: 'deal_offers', step: STEP.waiting, closes: true, title: `${dealWords.numberWord(item.count)} ${dealWords.plural(item.count, 'offer')}: ${item.title}`, subtitle: null, line: `Review by ${dealWords.longWhen(at(item.until), read.now)}`, deadline: at(item.until), hideAfter: at(item.until),
+    link: item.link, subject: { type: 'listing', id: item.listing_id }, actions: [open(item.count === 1 ? 'See the offer' : 'Compare offers', item.link)],
+  })), ...found.matches.map((item) => ({
+    id: `deal_items:${item.deal_id}`, type: 'deal_items', step: STEP.timely, closes: false, title: `${dealWords.numberWord(item.count)} ${dealWords.plural(item.count, 'fits', 'fit')}: ${dealWords.lower(item.title)}`, subtitle: null, line: null, deadline: null, hideAfter: null,
+    link: item.link, subject: { type: 'deal', id: item.deal_id }, actions: [open('See what fits', item.link)],
+  })), ...asked.map((item) => ({
     id: `listing_ask:${item.listing_id}:${item.key}`, type: 'listing_ask', step: STEP.waiting, closes: false, title: item.question, subtitle: item.title, line: item.line, deadline: null, hideAfter: null,
     link: item.link, subject: { type: 'listing', id: item.listing_id }, actions: [open('Answer it', item.link)],
-  }));
+  }))];
 }
 
 // ─── The order and the words ───────────────────────────────────────────────

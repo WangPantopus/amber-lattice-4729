@@ -46,7 +46,9 @@ const { needsYou } = require('../services/ai/needsYou');
 const { needsYouToday } = require('../services/ai/needsYouToday');
 const deals = require('../services/deals/instructions');
 const dealStore = require('../services/deals/store');
-const { DealError, dealsRoute, itemsOn } = require('../services/deals/switches');
+const { DealError, dealsOn, itemDealsOn, dealRoute, itemsOn, OFF } = require('../services/deals/switches');
+// Either side's switches open these; each asks for its own inside (services/deals/instructions.js).
+const dealsRoute = (handler) => dealRoute(async (user) => await dealsOn(user) || itemDealsOn(user), OFF.deals, handler);
 const itemFacts = require('../services/deals/items/facts');
 const takingCare = require('../services/ai/takingCare');
 const pauses = require('../services/ai/pauses');
@@ -882,8 +884,8 @@ router.delete('/rules/:id', verifyToken, ruleRoute(async (req, res) => {
 // permission; the person turns it on through POST /rules with the card it stored. Stopping works with the switch off, too.
 
 const dealPreviewSchema = Joi.object({
-  role: Joi.string().valid('poster', 'helper').required(),
-  subject: Joi.object({ type: Joi.string().valid('gig').required(), id: Joi.string().uuid().required() }).allow(null).when('role', { is: 'poster', then: Joi.required().invalid(null) }),
+  role: Joi.string().valid('poster', 'helper', 'buyer', 'seller').required(),
+  subject: Joi.object({ type: Joi.string().valid('gig', 'listing').required(), id: Joi.string().uuid().required() }).allow(null).when('role', { is: Joi.valid('poster', 'seller'), then: Joi.required().invalid(null) }),
   terms: Joi.object().unknown(true).default({}),
   device_time_zone: Joi.string().max(60).allow(null),
   rule_id: Joi.string().uuid().allow(null),

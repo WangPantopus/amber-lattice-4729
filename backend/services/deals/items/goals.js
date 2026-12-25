@@ -1,0 +1,216 @@
+'use strict';
+
+/**
+ * "Find it for me" and "Sell with Pantopus": what a buyer or a seller may ask for, checked and completed, and how it is said back
+ * (docs/product/deal-agent/07-items-contract.md, sections 7 and 8). Pure but for reading the item and the home. A problem names its field; nothing
+ * is guessed for a person except the defaults the sheet shows them, and a budget or a distance is never widened.
+ */
+
+const Joi = require('joi');
+const stripeService = require('../../../stripe/stripeService');
+const supabaseAdmin = require('../../../config/supabaseAdmin');
+const { LISTING_CATEGORIES, LISTING_CONDITIONS } = require('../../../constants/marketplace');
+const { KINDS, kindFrom } = require('../../../config/itemFacts');
+const words = require('../words');
+const places = require('../places');
+const facts = require('./facts');
+const handoff = require('./handoff');
+const offers = require('./offers');
+const { DealError } = require('../switches');
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MONEY = Joi.number().integer().min(100).max(offers.MOST_CENTS);
+const LEVELS = ['assist', 'negotiate'];
+const PRIORITIES = ['best_value', 'soonest', 'lowest_cost'];
+const buyerSchema = Joi.object({
+  level: Joi.string().valid(...LEVELS).default('assist'),
+  saved_search_id: Joi.string().uuid().allow(null).default(null),
+  query: Joi.string().trim().max(100).allow('', null).default(null), category: Joi.string().valid(...LISTING_CATEGORIES).allow(null).default(null), kind: Joi.string().valid(...Object.keys(KINDS)).allow(null).default(null),
+  must: Joi.array().max(6).items(Joi.object({ key: Joi.string().max(40).required(), value: Joi.string().valid('yes', 'no'), min: Joi.number().integer(), max: Joi.object({ w: Joi.number(), d: Joi.number(), h: Joi.number() }) })).default([]),
+  condition: Joi.string().valid(...LISTING_CONDITIONS).allow(null).default(null),
+  handoff: Joi.string().valid('delivery', 'pickup', 'either').default('either'), by: Joi.date().iso().allow(null).default(null),
+  radius_miles: Joi.number().integer().min(1).max(50), limit_cents: MONEY.allow(null), priority: Joi.string().valid(...PRIORITIES).default('best_value'), until: Joi.date().iso().allow(null).default(null),
+  // Asking sellers what a listing doesn't say: only rows of the list, and never who asks (section 6).
+  ask: Joi.boolean().default(true),
+  // "Negotiate for me": the first offer, the last one, what the same day is worth, and whether they can load it.
+  target_cents: MONEY.allow(null).default(null), last_cents: MONEY.allow(null).default(null), same_day_cents: Joi.number().integer().min(100).max(offers.MOST_CENTS).allow(null).default(null), can_load: Joi.boolean().default(false),
+  per_day: Joi.number().integer().min(1).max(5).default(3),
+});
+const sellerSchema = Joi.object({
+  level: Joi.string().valid(...LEVELS).default('assist'),
+  min_net_cents: MONEY.allow(null).default(null), by: Joi.date().iso().allow(null).default(null), loading: Joi.string().valid(...handoff.LOADS).allow(null).default(null),
+  strategy: Joi.string().valid('fast', 'balanced', 'top').default('balanced'), until: Joi.date().iso().allow(null).default(null),
+  target_cents: MONEY.allow(null).default(null), last_cents: MONEY.allow(null).default(null),
+});
+
+const dayAt = (time, hour) => time.set({ hour, minute: 0, second: 0, millisecond: 0 });
+const whenText = (time, now) => `${words.shortDay(time, now)} · ${words.hour(time)}`;
+const PRIORITY_WORDS = { best_value: 'Best value', soonest: 'Soonest', lowest_cost: 'Lowest cost' };
+const STRATEGY = {
+  fast: { title: 'Sell fast', line: 'The offer that takes it away first, above your minimum.' }, balanced: { title: 'Balanced', line: 'The most money from someone who collects in time and loads as you asked.' }, top: { title: 'Top price', line: 'The most money, as long as it’s gone in time.' },
+};
+const OFF_LINE = 'This isn’t available right now.';
+
+// ─── Buying ────────────────────────────────────────────────────────────────
+
+/** What a saved search already says, for a goal that starts from it. Only its owner's. */
+async function fromSavedSearch(userId, id) {
+  const { data, error } = await supabaseAdmin.from('SavedSearch').select('id, query, filters, radius_miles').eq('id', id).eq('user_id', userId).maybeSingle();
+  if (error) throw new Error(`Saved search read failed: ${error.message}`);
+  if (!data) throw new DealError(404, 'SEARCH_NOT_FOUND', 'This saved search isn’t here any more.');
+  const { category = null, max_price: most = null } = data.filters || {};
+  return { query: data.query, category: LISTING_CATEGORIES.includes(category) ? category : null, radius_miles: Math.min(50, Math.max(1, Math.round(Number(data.radius_miles)))), limit_cents: most ? Math.round(Number(most) * 100) : null };
+}
+
+const kindText = (terms) => terms.query?.toLowerCase() || KINDS[terms.kind]?.label.toLowerCase() || (terms.category ? words.lower(terms.category.replace(/_/g, ' ')) : 'item');
+/** "One standing desk" */
+const buyerTitle = (terms) => `One ${kindText(terms)}`;
+
+/** The buyer's goal: { terms, problems, summary, … }. */
+function forBuyer(home, given, now, { negotiation = false, saved = null } = {}) {
+  const problems = [];
+  const zone = home?.zone || 'America/Los_Angeles';
+  const local = words.at(now, zone);
+  const query = given.query || saved?.query || null;
+  const kind = given.kind || kindFrom(query, given.category || saved?.category || null);
+  const category = kind ? KINDS[kind].category : given.category || saved?.category || null;
+  const by = given.by ? words.at(given.by, zone) : null;
+  // The evening before it is needed, or a week from now, whichever is first.
+  const week = dayAt(local.plus({ days: 7 }), 18);
+  const before = by && dayAt(by.minus({ days: 1 }), 18);
+  const closest = !by || by > week.plus({ days: 1 }) ? week : before > local.plus({ hours: 3 }) ? before : by.minus({ hours: 2 });
+  const until = given.until ? words.at(given.until, zone) : closest;
+  if (!home) problems.push({ field: 'radius_miles', line: 'Add your home to search near it.' });
+  if (!query && !kind && !category) problems.push({ field: 'query', line: 'Say what you’re looking for.' });
+  if (by && by <= local) problems.push({ field: 'by', line: 'That time has passed. Choose a later one.' });
+  if (until <= local) problems.push({ field: 'until', line: 'That time has passed. Choose a later one.' });
+  else if (by && until > by) problems.push({ field: 'until', line: `You need it by ${words.shortWhen(by, local)}. Stop looking before then.` });
+  else if (until > local.plus({ days: 60 })) problems.push({ field: 'until', line: `Choose a day before ${local.plus({ days: 60 }).toFormat('LLL d')}.` });
+  let must = [];
+  try { must = kind ? facts.cleanMusts(kind, given.must) : []; } catch (err) { if (!(err instanceof DealError)) throw err; problems.push({ field: 'must', line: err.message }); }
+  if (!kind && given.must.length) problems.push({ field: 'must', line: 'Say what kind of thing it is first.' });
+  const { level, target_cents: target, last_cents: last, same_day_cents: sameDay } = given;
+  const limit = given.limit_cents === undefined ? saved?.limit_cents ?? null : given.limit_cents;
+  if (level === 'negotiate' && !negotiation) problems.push({ field: 'level', line: OFF_LINE });
+  if (level === 'negotiate' && !target) problems.push({ field: 'target_cents', line: 'Say what to aim for. That’s the first offer I’d make.' });
+  if (target && limit && target > limit) problems.push({ field: 'target_cents', line: `That’s over your ${words.dollars(limit)} limit.` });
+  else if (last && target && last < target) problems.push({ field: 'last_cents', line: 'Your last offer can’t be less than what you aim for.' });
+  else if (last && !target) problems.push({ field: 'target_cents', line: 'Say what to aim for first.' });
+  else if (limit && (last || target || 0) + (sameDay || 0) > limit) problems.push({ field: sameDay ? 'same_day_cents' : 'last_cents', line: `${sameDay ? 'With the same day that could pass' : 'That’s over'} your ${words.dollars(limit)} limit. Lower one of them.` });
+  const terms = {
+    role: 'buyer', level, saved_search_id: given.saved_search_id, query, category, kind, must, condition: given.condition, handoff: given.handoff, by: by ? by.toUTC().toISO() : null, radius_miles: given.radius_miles ?? saved?.radius_miles ?? 10, limit_cents: limit,
+    priority: given.priority, until: until.toUTC().toISO(), ask: given.ask, target_cents: target, last_cents: last, same_day_cents: sameDay, can_load: given.can_load, per_day: given.per_day, zone,
+  };
+  return { terms, problems, title: buyerTitle(terms), ends: until, local, levels: buyerLevels(negotiation), ...buyerWords(terms, local) };
+}
+const buyerLevels = (negotiation) => [
+  { id: 'assist', title: 'Find it for me', line: 'I’ll find ones that fit. You make every offer.', offered: true, why: null },
+  { id: 'negotiate', title: 'Negotiate for me', line: 'I can ask about delivery and propose terms. You approve before I buy.', offered: negotiation, why: negotiation ? null : OFF_LINE },
+];
+
+const WAYS = { delivery: 'Delivery', pickup: 'Pickup', either: 'Pickup or delivery' };
+function buyerWords(terms, now) {
+  const until = words.at(terms.until, terms.zone);
+  const by = terms.by && words.at(terms.by, terms.zone);
+  const must = terms.must.map((one) => facts.mustText(terms.kind, one));
+  const negotiate = terms.level === 'negotiate';
+  return {
+    summary: [
+      { label: 'Must have', value: must.length ? words.capital(must.map((text, i) => (i ? words.lower(text) : text)).join(' · ')) : 'Nothing in particular' }, ...(terms.condition ? [{ label: 'Condition', value: `${words.capital(facts.CONDITIONS[terms.condition])} or better` }] : []),
+      { label: by ? `${WAYS[terms.handoff]} by` : 'How', value: by ? whenText(by, now) : WAYS[terms.handoff] }, { label: 'Search within', value: `${terms.radius_miles} ${words.plural(terms.radius_miles, 'mile')}` },
+      { label: 'Max total', value: terms.limit_cents ? words.dollars(terms.limit_cents) : 'None' }, { label: 'Stop looking', value: whenText(until, now) }, { label: 'What matters most', value: PRIORITY_WORDS[terms.priority] },
+      ...(negotiate ? [
+        { label: 'Aim for', value: terms.target_cents ? words.dollars(terms.target_cents) : 'Not said' }, { label: 'Last offer', value: terms.last_cents ? words.dollars(terms.last_cents) : 'None' },
+        ...(terms.same_day_cents ? [{ label: 'More for the same day', value: `up to ${words.dollars(terms.same_day_cents)}` }] : []), { label: 'Loading', value: terms.can_load ? 'I can load it' : 'I need help loading' },
+      ] : []),
+    ],
+    allowed: ['Look for ones that fit, at the full price with delivery', ...(terms.ask ? ['Ask sellers what their listing doesn’t say'] : []), ...(negotiate ? [`Make up to ${terms.per_day} sellers a day an offer for discussion, starting at ${terms.target_cents ? words.dollars(terms.target_cents) : 'what you aim for'}`, 'Answer offers there with one more of your own, a yes or a pass'] : ['Tell you when something fits'])],
+    never: ['Buy or pay', ...(negotiate ? ['Share your limit or your address'] : ['Make an offer']), 'Go over your total or farther than you said'],
+    others_see: negotiate ? 'A seller sees each offer I send, marked as from Pantopus for you. Nobody sees your limit, your last offer before it’s made, or what else you look at.' : `Nobody sees this search or your limit.${terms.ask ? ' A seller reads a question, never who asked it.' : ''}`,
+    sentence: negotiate ? 'Pantopus looks for it and negotiates for you, inside your total. You approve before anything is bought.' : 'Pantopus looks for it. You make every offer.',
+    ends_line: `I’ll look until ${words.shortWhen(until, now)}.`,
+  };
+}
+
+// ─── Selling ───────────────────────────────────────────────────────────────
+
+/** The seller's goal for one item. `feePct`: their real rate, which turns what they want to be left with into a price. */
+function forSeller(listing, given, now, { negotiation = false, feePct }) {
+  const zone = handoff.zoneOf(listing);
+  const local = words.at(now, zone);
+  const problems = [];
+  const ask = listing.price ? Math.round(Number(listing.price) * 100) : null;
+  const { min_net_cents: least, level, target_cents: target, last_cents: last } = given;
+  const by = given.by ? words.at(given.by, zone) : null;
+  const closest = by || dayAt(local.plus({ days: 14 }), 21);
+  const until = given.until ? words.at(given.until, zone) : closest;
+  const gross = least ? offers.grossFor(least, feePct) : null;
+  if (listing.status !== 'active') problems.push({ field: null, line: 'This isn’t for sale right now.' });
+  if (offers.isFree(listing) || listing.is_wanted || !ask) problems.push({ field: null, line: 'Name a price on the listing first.' });
+  if (by && by <= local) problems.push({ field: 'by', line: 'That time has passed. Choose a later one.' });
+  if (until <= local) problems.push({ field: 'until', line: 'That time has passed. Choose a later one.' });
+  else if (until > local.plus({ days: 60 })) problems.push({ field: 'until', line: `Choose a day before ${local.plus({ days: 60 }).toFormat('LLL d')}.` });
+  if (gross && ask && gross > ask) problems.push({ field: 'min_net_cents', line: `At ${words.dollars(ask)} you’d be left with ${words.dollars(stripeService.calculateFees(ask, feePct).amountToPayee)} after fees.` });
+  if (level === 'negotiate') {
+    if (!negotiation) problems.push({ field: 'level', line: OFF_LINE });
+    if (!target) problems.push({ field: 'target_cents', line: 'Say what you’d come down to first.' });
+  }
+  if (target && ask && target > ask) problems.push({ field: 'target_cents', line: `That’s more than the ${words.dollars(ask)} you ask.` });
+  else if (last && target && last > target) problems.push({ field: 'last_cents', line: 'Your last offer can’t be more than your first.' });
+  else if (last && !target) problems.push({ field: 'target_cents', line: 'Say what you’d come down to first.' });
+  else if (gross && (last || target) && (last || target) < gross) problems.push({ field: last ? 'last_cents' : 'target_cents', line: `${words.dollars(gross)} is the least that leaves you ${words.dollars(least)} after fees.` });
+  const terms = {
+    role: 'seller', listing_id: listing.id, level, ask_cents: ask, min_net_cents: least, by: by ? by.toUTC().toISO() : null, loading: given.loading ?? listing.handoff?.loading ?? null, strategy: given.strategy, until: until.toUTC().toISO(), zone, target_cents: target, last_cents: last,
+    // What it was reviewed for: a negotiation about something else needs a new look.
+    ...(level === 'negotiate' ? { item_key: itemKey(listing) } : {}),
+  };
+  return { terms, problems, title: listing.title, ends: until, local, levels: sellerLevels(negotiation), strategies: Object.entries(STRATEGY).map(([id, one]) => ({ id, ...one })), gross_cents: gross, ...sellerWords(listing, terms, local, { gross }) };
+}
+const sellerLevels = (negotiation) => [
+  { id: 'assist', title: 'Compare offers', line: 'I compare offers and answer from what you confirmed. You accept.', offered: true, why: null },
+  { id: 'negotiate', title: 'Negotiate for me', line: 'I answer offers with one of yours, inside your minimum. You accept.', offered: negotiation, why: negotiation ? null : OFF_LINE },
+];
+/** What a seller read the item as when they let Pantopus negotiate. */
+const itemKey = (listing) => `${listing.facts_version ?? 1}`;
+const LOADING = { buyer: 'Buyer handles it', seller: 'You help' };
+function sellerWords(listing, terms, now, { gross = null } = {}) {
+  const until = words.at(terms.until, terms.zone);
+  const by = terms.by && words.at(terms.by, terms.zone);
+  const negotiate = terms.level === 'negotiate';
+  return {
+    summary: [
+      { label: 'Who can see it', value: 'Public listing' }, { label: 'Asking price', value: terms.ask_cents ? words.dollars(terms.ask_cents) : 'Not said' },
+      { label: 'Minimum after fees', value: terms.min_net_cents ? words.dollars(terms.min_net_cents) : 'None' }, ...(gross ? [{ label: 'That means', value: `${words.dollars(gross)} or more, paid by card` }] : []),
+      { label: 'Collect by', value: by ? whenText(by, now) : 'No day' }, ...(terms.loading ? [{ label: 'Loading', value: LOADING[terms.loading] }] : []), { label: 'Selling strategy', value: STRATEGY[terms.strategy].title },
+      ...(negotiate ? [{ label: 'Come down to first', value: terms.target_cents ? words.dollars(terms.target_cents) : 'Not said' }, { label: 'Last offer', value: terms.last_cents ? words.dollars(terms.last_cents) : 'None' }] : []),
+    ],
+    allowed: ['Compare offers and say which I’d accept', 'Answer questions from what you confirmed', ...(negotiate ? [`Make each buyer up to two offers for discussion, starting at ${terms.target_cents ? words.dollars(terms.target_cents) : 'what you’d come down to'}`, 'Say yes to terms inside your minimum, for discussion'] : [])],
+    never: ['Accept an offer', 'Share your minimum, your address or another buyer’s offer', 'Write anything but these offers and answers'],
+    others_see: negotiate ? 'Buyers see each offer I send, marked as from Pantopus for you. Nobody sees your minimum, your day or other offers.' : 'Nobody sees your minimum, your day or other offers.',
+    sentence: negotiate ? 'Pantopus compares offers and negotiates for you, above your minimum. You accept.' : 'Pantopus compares the offers on this item for you. You accept.',
+    ends_line: `Ends ${words.shortWhen(until, now)}.`,
+  };
+}
+
+/** The listing a seller's goal is about, only for its owner. */
+async function listingFor(userId, listingId) {
+  const listing = await require('./listing').read(listingId);
+  if (listing.user_id !== userId) throw new DealError(404, 'LISTING_NOT_FOUND', 'Listing not found');
+  return listing;
+}
+
+/** What instructions.js asks of either: the terms read again for the person, with every default filled in. */
+async function understood(user, { role, subject, given }, now, { negotiation }) {
+  if (role === 'seller') {
+    const [listing, feePct] = await Promise.all([listingFor(user.id, subject?.id), stripeService.getEffectiveFeeRate(user.id)]);
+    return { ...forSeller(listing, given, now, { negotiation, feePct }), listing };
+  }
+  const [home, saved] = await Promise.all([places.homeOf(user.id), given.saved_search_id ? fromSavedSearch(user.id, given.saved_search_id) : null]);
+  return { ...forBuyer(home, given, now, { negotiation, saved }), home };
+}
+
+const searchKey = (one) => JSON.stringify([one.kind, one.category, (one.query || '').toLowerCase()]);
+/** Two goals for the same thing would buy it twice. */
+const sameGoal = (a, b) => searchKey(a) === searchKey(b);
+
+module.exports = { buyerSchema, sellerSchema, STRATEGY, understood, forBuyer, forSeller, buyerWords, sellerWords, buyerTitle, kindText, sameGoal, itemKey, listingFor, whenText, DAY_MS };
