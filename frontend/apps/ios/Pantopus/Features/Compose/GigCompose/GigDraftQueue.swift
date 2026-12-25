@@ -31,6 +31,35 @@ public struct GigPendingDraft: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+/// Tasks and bids someone saved without posting or sending them. They are on this phone alone, under the account that
+/// wrote them, and go as the privacy page says: when they are posted or sent, on signing out, when someone else signs
+/// in here, and after a month.
+@MainActor
+enum SavedDrafts {
+    nonisolated static let month: TimeInterval = 30 * 24 * 60 * 60
+
+    nonisolated static func isOver(_ savedAt: Date) -> Bool {
+        Date().timeIntervalSince(savedAt) > month
+    }
+
+    /// The app opens, whoever is signed in: what is older than a month goes.
+    static func appOpened() {
+        GigDraftQueue.shared.keepOnly { _ in true }
+        BidDraftStore.keepOnly { _ in true }
+    }
+
+    /// A session that ran out without a sign-out leaves its drafts: they stay for that person, not for the next one.
+    static func signedIn(_ account: String) {
+        GigDraftQueue.shared.keepOnly { $0 == account }
+        BidDraftStore.keepOnly { $0 == account }
+    }
+
+    static func clear() {
+        GigDraftQueue.shared.keepOnly { _ in false }
+        BidDraftStore.keepOnly { _ in false }
+    }
+}
+
 /// Injection seam shared by the composer (enqueue) and the feed (retry /
 /// discard). Tests drive a `GigDraftQueue` over an ephemeral suite.
 @MainActor
@@ -62,8 +91,11 @@ public final class GigDraftQueue: GigDraftQueueing {
 
     public var drafts: [GigPendingDraft] {
         let account = ScreenStore.accountKey
-        return all.filter { $0.owner == account }
+        return all.filter { $0.owner == account && !SavedDrafts.isOver($0.savedAt) }
     }
+
+    /// The draft the task list asked to go on with: the composer opens it.
+    @ObservationIgnored var opensNext: String?
 
     private let defaults: UserDefaults
 
@@ -97,7 +129,16 @@ public final class GigDraftQueue: GigDraftQueueing {
         persist()
     }
 
+    /// Drops the drafts of accounts that don't stay, and those older than a month.
+    func keepOnly(_ stays: (String) -> Bool) {
+        let kept = all.filter { draft in draft.owner.map(stays) == true && !SavedDrafts.isOver(draft.savedAt) }
+        guard kept.count < all.count else { return }
+        all = kept
+        persist()
+    }
+
     private func persist() {
+        guard !all.isEmpty else { return defaults.removeObject(forKey: Self.storageKey) }
         guard let data = try? Self.encoder.encode(all) else { return }
         defaults.set(data, forKey: Self.storageKey)
     }
@@ -159,6 +200,10 @@ enum GigMagicPostBuilder {
         // (`gig-v2/new.tsx:325-343`).
         let delivery = group == .delivery ? form.deliveryDetails : nil
         let pro = group == .proService ? form.proServiceDetails : nil
+        let usesScope = GigScopeFlags.shared.isOn
+        // Only what was chosen for the kind of work the task is now.
+        let requirements = form.requirementsCategory == form.category ? form.requirements ?? [] : []
+        let windowEnd = usesScope && form.scheduleType == .oneTime ? form.windowEndISO : nil
         let draft = MagicPostDraft(
             title: title,
             description: description,
@@ -171,7 +216,7 @@ enum GigMagicPostBuilder {
             scheduleType: wireSchedule,
             timeWindowStart: form.scheduleType == .oneTime ? form.scheduledStartISO : nil,
             // E.1's optional deadline rides as the window's end.
-            timeWindowEnd: form.deadlineISO,
+            timeWindowEnd: windowEnd ?? form.deadlineISO,
             locationMode: draftLocationMode(for: form),
             privacyLevel: privacyLevel,
             isUrgent: form.isUrgent,
@@ -194,7 +239,8 @@ enum GigMagicPostBuilder {
             requiresInsurance: pro.map { $0.requiresInsurance ?? false },
             scopeDescription: trimmedOrNil(pro?.scopeDescription),
             depositRequired: pro.map { $0.depositRequired ?? false },
-            depositAmount: pro.flatMap { $0.depositRequired == true ? Double($0.depositAmount ?? "") : nil }
+            depositAmount: pro.flatMap { $0.depositRequired == true ? Double($0.depositAmount ?? "") : nil },
+            requirements: usesScope ? requirements : nil
         )
         // magic-post requires `text` (min 3 chars) — manual/classic posts
         // may have an empty describe field, so fall back to the title.
