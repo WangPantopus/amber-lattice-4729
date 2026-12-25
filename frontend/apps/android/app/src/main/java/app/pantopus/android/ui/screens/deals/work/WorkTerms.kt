@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.deals.work
 
+import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.DealTermsDto
 import app.pantopus.android.data.api.models.deals.DealWindowDto
 import app.pantopus.android.ui.screens.deals.bid.dollarsToCents
@@ -31,9 +32,44 @@ data class WorkTerms(
     val perMile: String = "",
     val buffer: String = "30",
     val until: String? = null,
+    /** "Negotiate for me", never chosen at first; what follows counts only with it. */
+    val negotiates: Boolean = false,
+    /** By the hour, after the fee, travel and costs: the first offer and the last one. */
+    val aim: String = "",
+    val last: String = "",
+    /** What they do and bring: nothing else is ever promised. */
+    val covers: Set<String> = emptySet(),
+    /** Setup and disposal, in minutes. */
+    val setup: String = "0",
+    val startsTalks: Boolean = true,
+    val perDay: Int = 3,
 ) {
     /** Laid over the terms as they were read ([over]): what this page has no row for goes back as it came. */
-    fun toDto(over: DealTermsDto = DealTermsDto()): DealTermsDto =
+    fun toDto(
+        over: DealTermsDto = DealTermsDto(),
+        /** The page shows both ways to be helped; without them, the way that was chosen elsewhere stays. */
+        withLevel: Boolean = true,
+    ): DealTermsDto {
+        val search = searchOver(over)
+        return when {
+            !withLevel -> search
+            negotiates -> search.negotiating()
+            else -> search.copy(level = DealLevelDto.ASSIST)
+        }
+    }
+
+    private fun DealTermsDto.negotiating(): DealTermsDto =
+        copy(
+            level = DealLevelDto.NEGOTIATE,
+            targetCentsPerHour = dollarsToCents(aim)?.takeIf { it > 0 },
+            lastCentsPerHour = dollarsToCents(last)?.takeIf { it > 0 },
+            covers = this@WorkTerms.covers.toList(),
+            otherMinutes = setup.toIntOrNull() ?: 0,
+            startTalks = startsTalks,
+            perDay = this@WorkTerms.perDay,
+        )
+
+    private fun searchOver(over: DealTermsDto): DealTermsDto =
         over.copy(
             categories = categories,
             radiusMiles = radius.toIntOrNull(),
@@ -60,6 +96,13 @@ data class WorkTerms(
             .put("perMile", perMile)
             .put("buffer", buffer)
             .put("until", until ?: JSONObject.NULL)
+            .put("negotiates", negotiates)
+            .put("aim", aim)
+            .put("last", last)
+            .put("covers", JSONArray(covers.toList()))
+            .put("setup", setup)
+            .put("starts", startsTalks)
+            .put("perDay", perDay)
             .toString()
 
     companion object {
@@ -76,6 +119,13 @@ data class WorkTerms(
                 perMile = terms.centsPerMile?.takeIf { it > 0 }?.let { typedDollars(it / 100.0) }.orEmpty(),
                 buffer = "${terms.bufferMinutes ?: 0}",
                 until = terms.until,
+                negotiates = terms.level == DealLevelDto.NEGOTIATE,
+                aim = terms.targetCentsPerHour?.takeIf { it > 0 }?.let { typedDollars(it / 100.0) }.orEmpty(),
+                last = terms.lastCentsPerHour?.takeIf { it > 0 }?.let { typedDollars(it / 100.0) }.orEmpty(),
+                covers = terms.covers.orEmpty().toSet(),
+                setup = "${terms.otherMinutes ?: 0}",
+                startsTalks = terms.startTalks ?: true,
+                perDay = terms.perDay ?: 3,
             )
 
         fun fromJson(text: String?): WorkTerms? =
@@ -99,6 +149,13 @@ data class WorkTerms(
                         perMile = json.getString("perMile"),
                         buffer = json.getString("buffer"),
                         until = json.optString("until").takeUnless { json.isNull("until") },
+                        negotiates = json.optBoolean("negotiates"),
+                        aim = json.optString("aim"),
+                        last = json.optString("last"),
+                        covers = json.optJSONArray("covers")?.strings().orEmpty().toSet(),
+                        setup = json.optString("setup", "0"),
+                        startsTalks = json.optBoolean("starts", true),
+                        perDay = json.optInt("perDay", 3),
                     )
                 }.getOrNull()
             }

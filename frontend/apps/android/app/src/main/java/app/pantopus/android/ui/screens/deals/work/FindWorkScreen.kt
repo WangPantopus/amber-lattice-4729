@@ -2,17 +2,26 @@
 
 package app.pantopus.android.ui.screens.deals.work
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.deals.DealLevelDto
+import app.pantopus.android.ui.components.CareButton
+import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareRowsPlaceholder
+import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.screens.deals.ChoiceKind
 import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealCard
@@ -22,6 +31,7 @@ import app.pantopus.android.ui.screens.deals.DealFooter
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealHeading
 import app.pantopus.android.ui.screens.deals.DealLabel
+import app.pantopus.android.ui.screens.deals.DealLevels
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealNumberRow
 import app.pantopus.android.ui.screens.deals.DealProblem
@@ -30,6 +40,7 @@ import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.HELPER_LEVELS
 import app.pantopus.android.ui.screens.deals.bid.cleanDollars
 import app.pantopus.android.ui.screens.deals.bid.digits
 import app.pantopus.android.ui.screens.gigs.gigInstant
@@ -60,34 +71,20 @@ fun FindWorkScreen(
         title = if (ui.dealId == null) "Find work for me" else "Change search",
         onBack = routes.onBack,
         modifier = Modifier.testTag("findWork.page"),
-        footer = {
-            if (!ui.loading && !ui.failed) {
-                DealFooter(
-                    primary =
-                        DealAction(
-                            "Find matching jobs",
-                            viewModel::find,
-                            enabled = online && !ui.busy,
-                            busy = ui.busy,
-                            tag = "findWork.find",
-                        ),
-                    quiet =
-                        DealAction(
-                            "Edit availability",
-                            { availability = true },
-                            enabled = !ui.busy,
-                            tag = "findWork.editAvailability",
-                        ),
-                    why = DealWords.OFFLINE.takeIf { !online },
-                )
-            }
-        },
+        // With "Negotiate for me" the buttons come after the permission, not pinned over it.
+        footer = { if (!ui.loading && !ui.failed && !ui.negotiates) FindBar(ui, online, viewModel) { availability = true } },
     ) {
         when {
             ui.refused != null -> DealCard(ui.refused.orEmpty(), null, Modifier.testTag("findWork.refused"), tone = DealTone.Warn)
             ui.failed -> DealCouldntLoad({ viewModel.load() }, busy = ui.loading)
             ui.loading -> CareRowsPlaceholder(rows = 6)
-            else -> FindWorkForm(ui, viewModel, routes, onCategories = { categories = true }, onAvailability = { availability = true })
+            else -> {
+                FindWorkForm(ui, viewModel, routes, onCategories = { categories = true }, onAvailability = { availability = true })
+                if (ui.negotiates) {
+                    ui.missing?.let { DealCard(it, null, Modifier.testTag("findWork.missing"), tone = DealTone.Warn, live = true) }
+                    FindButtons(ui, online, viewModel) { availability = true }
+                }
+            }
         }
     }
     if (categories) {
@@ -111,6 +108,38 @@ fun FindWorkScreen(
             onClose = { availability = false },
         )
     }
+}
+
+@Composable
+private fun FindBar(
+    ui: FindWorkUi,
+    online: Boolean,
+    viewModel: FindWorkViewModel,
+    onAvailability: () -> Unit,
+) = DealFooter(
+    primary = DealAction("Find matching jobs", viewModel::find, enabled = online && ui.canFind, busy = ui.busy, tag = "findWork.find"),
+    quiet = DealAction("Edit availability", onAvailability, enabled = !ui.busy, tag = "findWork.editAvailability"),
+    why = DealWords.OFFLINE.takeIf { !online },
+)
+
+/** The same two after the permission, as a part of the page. */
+@Composable
+private fun FindButtons(
+    ui: FindWorkUi,
+    online: Boolean,
+    viewModel: FindWorkViewModel,
+    onAvailability: () -> Unit,
+) = Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+    if (!online) DealCard(DealWords.OFFLINE, null, Modifier.padding(bottom = 9.dp), tone = DealTone.Warn, live = true)
+    CareButton(
+        "Find matching jobs",
+        viewModel::find,
+        Modifier.fillMaxWidth().testTag("findWork.find"),
+        kind = CareButtonKind.Filled,
+        enabled = online && ui.canFind,
+        busy = ui.busy,
+    )
+    CareTextAction("Edit availability", onAvailability, Modifier.testTag("findWork.editAvailability"), enabled = !ui.busy)
 }
 
 private val UNTIL = DateTimeFormatter.ofPattern("MMM d", Locale.US)
@@ -142,6 +171,14 @@ private fun FindWorkForm(
             onClick = routes.onAddHome,
             live = true,
         )
+    }
+    if (ui.canNegotiate) {
+        DealGroup {
+            DealHeading("What can I do for you?")
+            DealLevels(HELPER_LEVELS, if (terms.negotiates) DealLevelDto.NEGOTIATE else DealLevelDto.ASSIST, {
+                viewModel.change(terms.copy(negotiates = it == DealLevelDto.NEGOTIATE))
+            }, tag = "findWork.level")
+        }
     }
     DealGroup {
         DealHeading("Which jobs fit?")
@@ -245,10 +282,16 @@ private fun FindWorkForm(
             modifier = Modifier.testTag("findWork.estimates"),
             kind = ChoiceKind.Toggle,
         )
-        val until = gigInstant(ui.until)?.atZone(ZoneId.systemDefault())?.format(UNTIL)
-        DealNote(
-            "I’ll find matches${until?.let { " until $it" }.orEmpty()}. You choose which bids to send.",
-            Modifier.testTag("findWork.until"),
-        )
+        if (!ui.negotiates) DealNote(untilLine(ui), Modifier.testTag("findWork.until"))
     }
+    if (ui.negotiates) {
+        HowINegotiate(ui, viewModel::change)
+        HelperPermission(ui, viewModel::readAgain)
+        DealNote(ui.reading.read?.endsLine ?: untilLine(ui), Modifier.testTag("findWork.until"))
+    }
+}
+
+private fun untilLine(ui: FindWorkUi): String {
+    val until = gigInstant(ui.until)?.atZone(ZoneId.systemDefault())?.format(UNTIL)
+    return "I’ll find matches${until?.let { " until $it" }.orEmpty()}. You choose which bids to send."
 }
