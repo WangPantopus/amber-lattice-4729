@@ -1370,10 +1370,11 @@ private struct ListingContextHeader: View {
                         Icon(fallback, size: 28, color: Theme.Color.appTextInverse)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             }
         }
         .frame(width: 64, height: 64)
+        // At the square, not at the photo's own shape: a wide one would lie over the words beside it.
+        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
     }
 
     private var metaRow: some View {
@@ -2006,10 +2007,11 @@ private struct LeadingView: View {
                         Icon(fallback, size: size.size * 0.42, color: Theme.Color.appTextInverse)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             }
         }
         .frame(width: size.size, height: size.size)
+        // At the square, not at the photo's own shape: a wide one would lie over the words beside it.
+        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
     }
 }
 
