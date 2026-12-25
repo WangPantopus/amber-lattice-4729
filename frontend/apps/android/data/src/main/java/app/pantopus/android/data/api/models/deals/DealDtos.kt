@@ -33,6 +33,8 @@ data class DealTermsDto(
     @Json(name = "buffer_minutes") val bufferMinutes: Int? = null,
     /** A poster's: the task it is for. Only in answers. */
     @Json(name = "gig_id") val gigId: String? = null,
+    /** The clock its times are on: the task's, or a helper's home's. Only in answers. */
+    val zone: String? = null,
     /*
      * For "Negotiate for me", which these screens don't have yet. They go back as they came, so an edit here never drops
      * what was chosen elsewhere.
@@ -114,7 +116,9 @@ data class DealProblemDto(
     val line: String = "",
     /** `ADULT_CONFIRM_NEEDED`: the app asks its usual question once, then previews again. */
     val code: String? = null,
-)
+) {
+    override fun toString(): String = "DealProblem"
+}
 
 /** `POST /api/ai/rules` with a preview's card: exactly what was read is turned on. */
 @JsonClass(generateAdapter = true)
@@ -162,6 +166,9 @@ data class DealPageResponse(
     val link: String? = null,
 ) {
     val isHelper: Boolean get() = role == ROLE_HELPER
+
+    /** Buying and selling come later: this build shows such a deal, and never reads its terms as another kind's. */
+    val isKnown: Boolean get() = role == ROLE_HELPER || role == ROLE_POSTER
 
     override fun toString(): String = "DealPage($role, $state)"
 

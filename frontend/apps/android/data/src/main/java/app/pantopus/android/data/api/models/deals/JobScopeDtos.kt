@@ -178,7 +178,9 @@ data class LabeledValueDto(
     val label: String = "",
     val value: String = "",
     val strong: Boolean = false,
-)
+) {
+    override fun toString(): String = "LabeledValue"
+}
 
 @JsonClass(generateAdapter = true)
 data class BidRateDto(
@@ -186,10 +188,14 @@ data class BidRateDto(
     val line: String? = null,
     /** `info`, or `warn` under their own minimum. */
     val tone: String = "info",
-)
+) {
+    override fun toString(): String = "BidRate"
+}
 
 @JsonClass(generateAdapter = true)
 data class BidWarningDto(
     val kind: String = "",
     val line: String = "",
-)
+) {
+    override fun toString(): String = "BidWarning"
+}

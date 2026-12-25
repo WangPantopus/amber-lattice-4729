@@ -102,3 +102,16 @@ export function listingLines({ price, condition, category, draft, facts, photos 
     ...(draft.delivery ? [{ label: `Delivery within ${draft.miles} miles`, value: `${delivery ? dollarsOf(delivery) : 'Free'} · ${draft.deliveryTimes.map(windowText).join('; ')}` }] : []),
   ];
 }
+
+/** What was changed on the form since the listing was read, and nothing else. null: nothing. */
+export function itemChange(draft: ItemDraft, list: dealItems.FactList | null, before: dealItems.ItemBlock, free: boolean): { item?: dealItems.ItemFacts; handoff?: dealItems.Handoff | null } | null {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const now = factsOf(draft, list, before);
+  const was = Object.fromEntries(before.facts.map((fact) => [fact.key, typedValue(fact.value)]));
+  const facts = Object.fromEntries(Object.entries(now?.facts ?? {}).filter(([key, value]) => (value === null ? key in was : !same(was[key], typedValue(value)))));
+  const item = now && (now.kind !== before.kind || Object.keys(facts).length) ? { kind: now.kind, ...(Object.keys(facts).length ? { facts } : {}) } : undefined;
+  const big = !!list?.needs_loading;
+  const [handoff, had] = [handoffOf(draft, { big, free }), handoffOf(itemDraft(before), { big, free })];
+  const moved = !same(handoff, had);
+  return item || moved ? { ...(item ? { item } : {}), ...(moved ? { handoff } : {}) } : null;
+}
