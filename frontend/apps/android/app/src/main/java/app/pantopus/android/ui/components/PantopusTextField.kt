@@ -71,6 +71,7 @@ sealed interface PantopusFieldState {
  * @param minLines More than one makes it a box for a few sentences, which grows with them.
  */
 @Composable
+@Suppress("CyclomaticComplexMethod")
 fun PantopusTextField(
     label: String,
     value: String,
