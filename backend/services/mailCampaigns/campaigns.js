@@ -205,8 +205,9 @@ async function buildDraft(businessUserId, actorUserId, input, now = new Date()) 
   }
   if (!isNote) {
     const budget = input.budget_total_cents;
-    if (budget != null && budget !== 0 && (budget < C.BUDGET_MIN_CENTS || budget > C.BUDGET_MAX_CENTS)) {
-      throw invalid('A budget is from $25 to $5,000.', 'budget_total_cents');
+    // What this very area needs at least is asked again when it is paid for (campaignMoney/funding).
+    if (budget != null && budget !== 0 && (budget < C.BUDGET_FLOOR_CENTS || budget > C.BUDGET_MAX_CENTS)) {
+      throw invalid('A budget is from $5 to $5,000.', 'budget_total_cents');
     }
     fields.budget_total_cents = budget || 0;
   }
