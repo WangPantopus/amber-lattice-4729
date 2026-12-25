@@ -45,6 +45,11 @@ public final class PulsePostTargetPickerViewModel {
         self.locationProvider = locationProvider
     }
 
+    /// The device's place can be read without the system asking for permission.
+    var canLocateWithoutAsking: Bool {
+        locationProvider.canLocateWithoutAsking
+    }
+
     public func load() async {
         if lastLoadFinished, screens.isRebuilding { return }
         lastLoadFinished = false

@@ -314,8 +314,8 @@ public final class RootTabModel {
 
     /// A sub-tab or screens asked for in a Business Mode tab, taken by that tab's stack.
     var businessRequest: BusinessTabRequest?
-    /// The person's businesses are read, or the wait for them is over (about 4 s). Until then a business's link (a push
-    /// or a link that opened the app) stays pending, so it can open in Business Mode once they are known (spec 3.1).
+    /// The person's businesses are read. Until then a business's link (a push or a link that opened the app) stays pending,
+    /// so it can open in Business Mode once they are known (spec 3.1), for about 4 s; then it opens there all the same.
     var businessesKnown = false
     /// What a "Create or ask" tile opens once the sheet has gone.
     var pendingCreate: CreateOrAskTile?
@@ -537,7 +537,7 @@ public struct RootTabView: View {
             .background {
                 if signedInUserID != nil, !AppLockManager.shared.isLocked,
                    !showProfile, pendingInviteToken == nil {
-                    BriefingNoticeView(mayShow: briefingNoticeMayShow).id(signedInUserID)
+                    BriefingNoticeView(mayShow: briefingNoticeMayShow, tab: model.selected).id(signedInUserID)
                 }
             }
             .task {
@@ -1077,8 +1077,8 @@ extension RootTabView {
     /// `appearing`: the sidebar has just come into view, and reads what the person may open there by itself.
     private func readSidebar(appearing: Bool = false) {
         // While the launch reads the rest itself: Business Mode comes back on its read of the businesses. A read that
-        // failed then is made again here once the launch has stopped waiting for it (`businessesKnown`).
-        guard drawerModel.homesLoaded || drawerModel.businessesLoaded || model.businessesKnown else {
+        // failed then is made again here once the launch has stopped waiting for it (`openingIsOver`).
+        guard drawerModel.homesLoaded || drawerModel.businessesLoaded || openingIsOver else {
             drawerModel.signedIn(account: signedInUserID)
             Task { await drawerModel.loadSupportTrains() }
             return
@@ -1135,7 +1135,8 @@ extension RootTabView {
         underMessages: Bool = false
     ) {
         drawerModel.pick(.business(target))
-        model.ownerBusiness = target
+        // "Posting for" names it once its name is read (`keepBusinessFacts`).
+        if model.businessesKnown { model.ownerBusiness = target }
         model.businessMode = BusinessModeState(
             id: target.id,
             name: target.title,
@@ -1192,6 +1193,8 @@ extension RootTabView {
         guard model.businessMode?.id == id else { return }
         if !answered { model.businessMode?.accessFailed = true }
         keepBusinessAccess()
+        // A link opened it before the person's businesses could be read: its name and its page are read now.
+        if answered, !drawerModel.businessesLoaded { await drawerModel.loadSwitchTargets() }
     }
 
     /// The bar follows the last read of what the person may open, Business Mode's own or the menu's: a refusal (no seat
@@ -1258,36 +1261,44 @@ extension RootTabView {
         enterBusiness(target, underMessages: true)
     }
 
-    /// A link or push waiting in the router: a business's link waits for the person's businesses, then opens in Business
-    /// Mode where they have a seat (spec 3.1); any other is handed to its tab, and one that opened a screen there (not a
-    /// chat, nor what opens over the tabs) keeps a relaunch kept in Business Mode in Personal: a business's link only this
-    /// time, as with the app open.
+    /// A link or push waiting in the router: a business's link waits for the person's businesses (as the app opens, about
+    /// 4 s), then opens in Business Mode where they have a seat (spec 3.1); any other is handed to its tab, and one that
+    /// opened a screen there (not a chat, nor what opens over the tabs) keeps a relaunch kept in Business Mode in Personal:
+    /// a business's link only this time, as with the app open.
     func consumeInviteDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
         guard let pending, pending == pendingLink else { return }
-        guard isInThisBuild(pending), model.businessesKnown || !pending.isBusinessLink, !opensInBusinessMode(pending) else { return }
+        guard isInThisBuild(pending), model.businessesKnown || openingIsOver || !pending.isBusinessLink,
+              !opensInBusinessMode(pending) else { return }
         let fromChat = router.pendingFromChat
         dispatchLink(pending)
         guard !pending.opensOverTabs, model.selected != .messages else { return }
         if !pending.isBusinessLink { openedLink = true } else if !fromChat { drawerModel.stayPersonalForNow() }
     }
 
-    /// The person's businesses are known (read, or the wait is over): a business link held for them opens in Business
-    /// Mode where the person has a seat, before the tabs may take it the old way; any other then opens as before.
+    /// The person's businesses are read: a business link held for them opens in Business Mode where the person has a seat,
+    /// before the tabs may take it the old way; any other then opens as before.
     func businessesAreKnown() {
         guard !model.businessesKnown else { return }
-        if let pending = pendingLink, pending.isBusinessLink, isInThisBuild(pending) {
-            _ = opensInBusinessMode(pending)
-        }
         model.businessesKnown = true
-        consumeInviteDeepLinkIfNeeded(pending: pendingLink)
+        openHeldBusinessLink()
+    }
+
+    /// Only a business's link was held for the person's businesses. Any other was handed to its tab when it came, and may
+    /// still wait there (for Face ID): handed over again, it would take the person back from where they went meanwhile.
+    private func openHeldBusinessLink() {
+        guard let pending = pendingLink, pending.isBusinessLink else { return }
+        consumeInviteDeepLinkIfNeeded(pending: pending)
     }
 
     /// A business's link (a push, a notice, a universal link) for a business the person has a seat in opens Business
-    /// Mode on the tab and sub-tab it is about, with the screen it names on top (NAV-6); any other opens as before.
+    /// Mode on the tab and sub-tab it is about, with the screen it names on top (NAV-6); any other opens as before. While
+    /// their businesses couldn't be read (a slow or failed read) it opens there too: Business Mode asks the server itself
+    /// what the person may open, and goes back to Personal where that is nothing.
     func opensInBusinessMode(_ pending: DeepLinkRouter.Destination) -> Bool {
         // A chat's card opens over the chat's own tabs, and Back returns to the chat.
         guard !router.pendingFromChat, let request = Self.businessLink(pending),
-              let target = drawerModel.businesses.first(where: { $0.id == request.businessId }) else { return false }
+              let target = drawerModel.businesses.first(where: { $0.id == request.businessId })
+              ?? (model.businessesKnown ? nil : .unread(businessId: request.businessId)) else { return false }
         _ = router.consume()
         // Business Mode would open hidden under what sits above the tabs.
         showsTheTabs()
@@ -1503,7 +1514,8 @@ extension RootTabView {
             // What is going on now (Today's Needs you rows, the menu's Active now), for this account.
             .modifier(FollowsActiveNow(account: signedInUserID))
             // The Orders tab's badge follows the queue while Business Mode is on the screen.
-            .task(id: scenePhase == .active ? ordersToFollow : nil) {
+            // The name goes along: a business opened before its own was read gives it on to Today and the menu then.
+            .task(id: scenePhase == .active ? ordersToFollow.map { [$0, model.businessMode?.name] } : nil) {
                 guard scenePhase == .active, let business = model.businessMode, business.id == ordersToFollow else { return }
                 await ActiveNowStore.shared.followOrders(businessId: business.id, name: business.name)
             }
@@ -1529,16 +1541,17 @@ extension RootTabView {
             // Back in Business Mode after a relaunch, only while the person still has access (R6).
             .onChange(of: drawerModel.businessesLoaded) { _, loaded in
                 guard loaded else { return }
+                keepBusinessFacts()
                 businessesAreKnown()
                 Task { await restoreBusinessMode() }
             }
-            // A business's link that opened the app waits for the person's businesses, up to about 4 s; a failed or
-            // slow read lets it open as before. The business kept by the last launch has the same 4 s.
+            // A business's link that opened the app waits for the person's businesses, up to about 4 s; after a failed or
+            // slow read it opens in Business Mode without them. The business kept by the last launch has the same 4 s.
             .task(id: signedInUserID) {
                 try? await Task.sleep(for: .seconds(4))
                 guard !Task.isCancelled else { return }
                 openingIsOver = true
-                businessesAreKnown()
+                if !model.businessesKnown { openHeldBusinessLink() }
             }
             // A personal screen asked for in Business Mode (a link, a push): back to Personal, on that tab. What a
             // chat's card opened only shows over the business's tabs, as the chat does.

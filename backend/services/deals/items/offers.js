@@ -36,7 +36,7 @@ function read(given) {
   if (!error) return value;
   const { type, path } = error.details[0];
   if (type === 'object.unknown') throw new DealError(400, 'TERMS_UNKNOWN', 'This offer has something in it that can’t be sent. Update Pantopus and try again.', { field: String(path[path.length - 1]) });
-  if (path[0] === 'item_cents') throw new DealError(400, 'MONEY_INVALID', 'Name a price in whole cents.', { field: 'item_cents' });
+  if (path[0] === 'item_cents') throw new DealError(400, 'MONEY_INVALID', 'Use dollars and cents, like $40.50.', { field: 'item_cents' });
   if (['starts_at', 'ends_at', 'expires_at'].includes(path[0])) throw new DealError(400, 'TIME_INVALID', 'Choose when it starts and when it ends.', { field: path[0] });
   throw new DealError(400, 'TERMS_INVALID', 'Something in this offer isn’t right. Check it again.', { field: path[0] ?? null });
 }
@@ -81,6 +81,7 @@ function windowOf(listing, given, now) {
 function build(listing, given, { home = null, reader = 'buyer', now = Date.now() } = {}) {
   if (given.facts_version !== listing.facts_version) throw changedSince(listing, given.facts_version);
   const way = wayFor(listing, given.handoff, home, reader);
+  if (!Number.isInteger(given.item_cents)) throw new DealError(400, 'MONEY_INVALID', 'Use dollars and cents, like $40.50.', { field: 'item_cents' });
   if (isFree(listing) ? given.item_cents !== 0 : given.item_cents < 100) throw new DealError(400, isFree(listing) ? 'LISTING_FREE' : 'MONEY_INVALID', isFree(listing) ? 'This one is free. Say you’re interested, without a price.' : 'Name a price of $1 or more.', { field: 'item_cents' });
   const window = windowOf(listing, given, now);
   if (given.handoff === 'delivery' && !window) throw new DealError(400, 'TIME_INVALID', 'Choose when they should bring it.', { field: 'starts_at' });
@@ -121,7 +122,9 @@ function sellerTitle(terms, now) {
   const at = localWindow(terms)?.[0];
   const price = terms.total_cents ? words.dollars(terms.total_cents) : 'Free';
   if (!terms.handoff) return price;
-  return `${price} · ${terms.handoff === 'delivery' ? 'Delivered' : 'Collected'}${at ? ` ${dayIn(at, now.setZone(terms.window.zone))}` : ''}`;
+  // Without a time nothing has been picked up yet.
+  if (!at) return `${price} · ${WAY[terms.handoff]}, any time`;
+  return `${price} · ${terms.handoff === 'delivery' ? 'Delivered' : 'Collected'} ${dayIn(at, now.setZone(terms.window.zone))}`;
 }
 /** "Today · 4–5 PM", "Any time" */
 const whenText = (terms, now) => { const at = localWindow(terms); return at ? words.nearHours(at[0], at[1], now.setZone(terms.window.zone)) : 'Any time'; };
