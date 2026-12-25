@@ -67,6 +67,7 @@ const LINKS = [
   ['table', /^pantopus:\/\/tables\/[^/]+$/], ['business_tables', /^pantopus:\/\/business\/[^/]+\/tables(?:\/[^/]+)?$/],
   ['away', /^pantopus:\/\/away(?:\?id=[0-9a-f-]{36})?$/],
   ['talk', /^pantopus:\/\/gigs\/[^/?]+\/talks\/[^/?]+$/], ['bid', /^pantopus:\/\/gigs\/[^/?]+\/bids\/[^/?]+$/],
+  ['listing_ask', /^pantopus:\/\/listings\/[^/?]+\/ask\/[^/?]+$/],
   ['bids', /^pantopus:\/\/gigs\/[^/?]+\/bids$/], ['deal', /^pantopus:\/\/deals\/[^/?]+$/], ['gig', /^pantopus:\/\/gigs\/[^/?]+$/],
 ];
 const linkKind = (link) => LINKS.find(([, pattern]) => pattern.test(link))?.[0] || null;
@@ -617,6 +618,17 @@ async function dealItems(read) {
   ];
 }
 
+/**
+ * What people want to know about something this person sells (docs/product/deal-agent/07-items-contract.md, section 6): how many, never who.
+ * Nothing for people without that switch.
+ */
+async function itemItems(read) {
+  return (await require('../deals/items/questions').waitingFor(read.account)).map((item) => ({
+    id: `listing_ask:${item.listing_id}:${item.key}`, type: 'listing_ask', step: STEP.waiting, closes: false, title: item.question, subtitle: item.title, line: item.line, deadline: null, hideAfter: null,
+    link: item.link, subject: { type: 'listing', id: item.listing_id }, actions: [open('Answer it', item.link)],
+  }));
+}
+
 // ─── The order and the words ───────────────────────────────────────────────
 
 /** A suggestion about a plan, post or task that already has its own item says nothing new. */
@@ -737,6 +749,7 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
     ['connection_request', carried(old.connectionItems)],
     ...(dispatch ? dispatchSources.map(([name, run]) => [name, carried(run)]) : []),
     ['deals', isLaunchFeatureEnabled('open_gigs') ? dealItems : null],
+    ['items', isLaunchFeatureEnabled('marketplace') ? itemItems : null],
     ['mail', mail ? mailItems : null],
     ['question_answered', carried(old.questionItems)],
     ['nudges', nudgeItems],

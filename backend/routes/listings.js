@@ -2184,6 +2184,8 @@ router.get('/:listingId/questions', async (req, res) => {
         answerer:answered_by ( id, username, name )
       `)
       .eq('listing_id', listingId)
+      // A question about a fact is between the seller and whoever wants to know (services/deals/items/questions.js).
+      .is('fact_key', null)
       .order('is_pinned', { ascending: false })
       .order('upvote_count', { ascending: false })
       .order('created_at', { ascending: true });
