@@ -136,6 +136,23 @@ private const val CHANGE = "plan_change"
 private const val ELSEWHERE = "table_elsewhere"
 private const val OPEN = "open"
 
+/** What opens another page goes there; the rest is an answer to the café. */
+private fun TableRoutes.follow(
+    action: TableActionDto,
+    viewModel: TableViewModel,
+) {
+    when (action.kind) {
+        TELL -> action.planId?.let { plan.onTell(TellAsk(it, action.about ?: "table", action.requestId)) }
+        CHANGE -> action.planId?.let { plan.onChange(it, action.startsAt, action.place) }
+        ELSEWHERE -> {
+            viewModel.remember(action)
+            onElsewhere()
+        }
+        OPEN -> action.link?.let(onOpenLink)
+        else -> viewModel.press(action.kind)
+    }
+}
+
 @Composable
 fun TableScreen(
     routes: TableRoutes,
@@ -164,17 +181,11 @@ fun TableScreen(
                 DecisionCard(
                     tableUi(request, ui, online),
                     onButton = { button ->
-                        val action = request.actions.firstOrNull { it.kind == button.key } ?: return@DecisionCard
-                        when (action.kind) {
-                            LET_GO -> asks = letGoQuestion(request.state == "other_time") { viewModel.press(LET_GO) }
-                            TELL -> action.planId?.let { routes.plan.onTell(TellAsk(it, action.about ?: "table", action.requestId)) }
-                            CHANGE -> action.planId?.let { routes.plan.onChange(it, action.startsAt, action.place) }
-                            ELSEWHERE -> {
-                                viewModel.remember(action)
-                                routes.onElsewhere()
-                            }
-                            OPEN -> action.link?.let(routes.onOpenLink)
-                            else -> viewModel.press(action.kind)
+                        val action = request.actions.firstOrNull { it.kind == button.key }
+                        when {
+                            action == null -> Unit
+                            action.kind == LET_GO -> asks = letGoQuestion(request.state == "other_time") { viewModel.press(LET_GO) }
+                            else -> routes.follow(action, viewModel)
                         }
                     },
                     modifier = Modifier.testTag("table.${request.state}"),

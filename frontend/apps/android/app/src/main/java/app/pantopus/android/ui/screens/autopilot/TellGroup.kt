@@ -257,6 +257,22 @@ private fun tellUi(
     }
 }
 
+private fun warningOf(
+    ui: TellUi,
+    online: Boolean,
+): DecisionFact? =
+    if (online) {
+        ui.problem?.let { DecisionFact(PantopusIcon.AlertCircle, it) }
+    } else {
+        DecisionFact(PantopusIcon.WifiOff, "You're offline. Nothing is sent until you press the button again.")
+    }
+
+private fun sendButton(
+    ui: TellUi,
+    label: String,
+    online: Boolean,
+) = DecisionButton(if (ui.sending) "Sending…" else label, SEND, busy = ui.sending, enabled = online && ui.text.isNotBlank())
+
 private fun pageUi(
     ui: TellUi,
     page: PlanTellDto,
@@ -288,21 +304,8 @@ private fun pageUi(
                     DecisionFact(PantopusIcon.Sun, better.line, mayChange?.let { "“${it.label}” fills it in." })
                 },
             ),
-        warning =
-            when {
-                send == null -> null
-                !online -> DecisionFact(PantopusIcon.WifiOff, "You're offline. Nothing is sent until you press the button again.")
-                else -> ui.problem?.let { DecisionFact(PantopusIcon.AlertCircle, it) }
-            },
-        primary =
-            send?.let {
-                DecisionButton(
-                    if (ui.sending) "Sending…" else it.label,
-                    SEND,
-                    busy = ui.sending,
-                    enabled = online && ui.text.isNotBlank(),
-                )
-            },
+        warning = if (send == null) null else warningOf(ui, online),
+        primary = send?.let { sendButton(ui, it.label, online) },
         quiet = others.ifEmpty { listOf(DecisionButton("Close", CLOSE, enabled = !ui.sending)) },
         // Once it may have arrived, "no one is told" may not be true any more.
         ifNothing = page.nothingLine.takeIf { send != null && ui.unsure == null && !ui.sending },

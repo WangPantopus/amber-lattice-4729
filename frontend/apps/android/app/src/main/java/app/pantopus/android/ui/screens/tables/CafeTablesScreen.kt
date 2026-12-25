@@ -140,6 +140,33 @@ private fun RequestList(
     }
 }
 
+/** What a button of the request does; what needs a second word first comes back as its question. */
+private fun CafeTablesViewModel.press(
+    key: String,
+    request: CafeTableDto,
+    times: CafeTimes?,
+): TableQuestion? {
+    val name = request.firstName
+    when (key) {
+        HOLD -> times?.until?.let { answer(request, HOLD, CafeAnswerRequest("hold", until = it.toString())) }
+        OFFER ->
+            times?.offered?.let { at ->
+                answer(request, OFFER, CafeAnswerRequest("other_time", at = at.toString(), until = times.until?.toString()))
+            }
+        OTHER -> offer(true)
+        BACK -> offer(false)
+        NO ->
+            return TableQuestion("Tell $name you can't?", null, "Tell $name", "Not yet", isFinal = false) {
+                answer(request, NO, CafeAnswerRequest("no"))
+            }
+        TAKE_BACK ->
+            return TableQuestion("Tell $name you can't hold it?", "You can't hold it again after this.", "Tell $name", "Keep holding it") {
+                answer(request, TAKE_BACK, CafeAnswerRequest("take_back"))
+            }
+    }
+    return null
+}
+
 @Composable
 private fun OneRequest(
     request: CafeTableDto,
@@ -153,53 +180,64 @@ private fun OneRequest(
     val offers = ui.draft.offers && request.state == "asked"
     BackHandler(enabled = offers) { viewModel.offer(false) }
     val holds = offers || request.action(HOLD) != null
-    val name = request.firstName
-    val press: (String) -> Unit = { key ->
-        when (key) {
-            HOLD -> times?.until?.let { viewModel.answer(request, HOLD, CafeAnswerRequest("hold", until = it.toString())) }
-            OFFER ->
-                times?.offered?.let { at ->
-                    viewModel.answer(request, OFFER, CafeAnswerRequest("other_time", at = at.toString(), until = times.until?.toString()))
-                }
-            OTHER -> viewModel.offer(true)
-            BACK -> viewModel.offer(false)
-            NO ->
-                asks =
-                    TableQuestion("Tell $name you can't?", null, "Tell $name", "Not yet", isFinal = false) {
-                        viewModel.answer(request, NO, CafeAnswerRequest("no"))
-                    }
-            TAKE_BACK ->
-                asks =
-                    TableQuestion("Tell $name you can't hold it?", "You can't hold it again after this.", "Tell $name", "Keep holding it") {
-                        viewModel.answer(request, TAKE_BACK, CafeAnswerRequest("take_back"))
-                    }
-        }
-    }
     DecisionCard(
         cafeUi(request, ui, times, online),
-        onButton = { press(it.key) },
+        onButton = { asks = viewModel.press(it.key, request, times) ?: asks },
         modifier = Modifier.testTag("cafeTable.${request.state}"),
         extra = if (holds && times != null) ({ CafeTimeRows(request, ui, times, offers, viewModel) }) else null,
     )
     if (offers) return
     request.action(STOP)?.let { stop ->
-        CareTextAction(
-            stop.label,
-            {
-                if (ui.busy == null && online) {
-                    asks =
-                        TableQuestion(
-                            "Stop getting requests like this?",
-                            "Requests that wait are answered with “We can't”. You can turn them on again in your ordering settings.",
-                            "Stop them",
-                            "Keep getting them",
-                        ) { viewModel.answer(request, STOP, CafeAnswerRequest("stop")) }
-                }
-            },
-            Modifier.testTag("cafeTable.stop"),
-        )
+        val question = stopQuestion { viewModel.answer(request, STOP, CafeAnswerRequest("stop")) }
+        CareTextAction(stop.label, { if (ui.busy == null && online) asks = question }, Modifier.testTag("cafeTable.stop"))
     }
     request.stopLine?.let { Text(it, fontSize = 14.sp, lineHeight = 19.sp, color = PantopusColors.appTextSecondary) }
+}
+
+private fun stopQuestion(onYes: () -> Unit) =
+    TableQuestion(
+        "Stop getting requests like this?",
+        "Requests that wait are answered with “We can't”. You can turn them on again in your ordering settings.",
+        "Stop them",
+        "Keep getting them",
+        onYes = onYes,
+    )
+
+private fun CafeTablesUi.button(
+    label: String,
+    key: String,
+    online: Boolean,
+    fits: Boolean = true,
+) = DecisionButton(
+    if (busy == key) "Saving…" else label,
+    key,
+    busy = busy == key,
+    enabled = fits && online && (busy == null || busy == key),
+)
+
+private fun CafeTablesUi.warning(online: Boolean): DecisionFact? =
+    if (online) problem?.let { DecisionFact(PantopusIcon.AlertCircle, it) } else DecisionFact(PantopusIcon.WifiOff, OFFLINE_LOOK)
+
+/** Another time that day, for the person to say yes or no to. */
+private fun offerUi(
+    request: CafeTableDto,
+    ui: CafeTablesUi,
+    times: CafeTimes?,
+    online: Boolean,
+): DecisionUi {
+    val offered = times?.offered?.takeIf { times.offerFits }?.words(times.zone, CLOCK)
+    val fits = offered != null && times?.untilFits == true
+    return DecisionUi(
+        PantopusIcon.Clock,
+        CareTone.Business,
+        "Offer another time",
+        "${request.from}. They asked for ${request.line}." + request.place?.takeIf { ui.showsPlaces }?.let { " $it." }.orEmpty(),
+        warning = ui.warning(online),
+        primary = ui.button(offered?.let { "Offer $it" } ?: "Offer this time", OFFER, online, fits),
+        quiet = listOf(DecisionButton("Back", BACK, enabled = ui.busy == null)),
+        ifNothing = request.nothingLine,
+        business = true,
+    )
 }
 
 private fun cafeUi(
@@ -208,37 +246,8 @@ private fun cafeUi(
     times: CafeTimes?,
     online: Boolean,
 ): DecisionUi {
-    val warning =
-        when {
-            !online -> DecisionFact(PantopusIcon.WifiOff, OFFLINE_LOOK)
-            else -> ui.problem?.let { DecisionFact(PantopusIcon.AlertCircle, it) }
-        }
-
-    fun button(
-        label: String,
-        key: String,
-        fits: Boolean = true,
-    ) = DecisionButton(
-        if (ui.busy == key) "Saving…" else label,
-        key,
-        busy = ui.busy == key,
-        enabled = fits && online && (ui.busy == null || ui.busy == key),
-    )
-    if (ui.draft.offers && request.state == "asked") {
-        val offered = times?.offered?.takeIf { times.offerFits }?.words(times.zone, CLOCK)
-        return DecisionUi(
-            PantopusIcon.Clock,
-            CareTone.Business,
-            "Offer another time",
-            "${request.from}. They asked for ${request.line}." + request.place?.takeIf { ui.showsPlaces }?.let { " $it." }.orEmpty(),
-            warning = warning,
-            primary = button(offered?.let { "Offer $it" } ?: "Offer this time", OFFER, fits = offered != null && times?.untilFits == true),
-            quiet = listOf(DecisionButton("Back", BACK, enabled = ui.busy == null)),
-            ifNothing = request.nothingLine,
-            business = true,
-        )
-    }
     val asked = request.state == "asked"
+    if (ui.draft.offers && asked) return offerUi(request, ui, times, online)
     return DecisionUi(
         PantopusIcon.Store,
         CareTone.Business,
@@ -251,10 +260,10 @@ private fun cafeUi(
                 request.note?.let { DecisionFact(PantopusIcon.Info, it) },
                 request.answerLine?.takeIf { asked }?.let { DecisionFact(PantopusIcon.Clock, it) },
             ),
-        warning = warning,
-        primary = request.action(HOLD)?.let { button(it.label, HOLD, fits = times?.untilFits == true) },
-        outlined = request.action(TAKE_BACK)?.let { button(it.label, TAKE_BACK) },
-        quiet = listOfNotNull(request.action(OTHER)?.let { button(it.label, OTHER) }, request.action(NO)?.let { button(it.label, NO) }),
+        warning = ui.warning(online),
+        primary = request.action(HOLD)?.let { ui.button(it.label, HOLD, online, fits = times?.untilFits == true) },
+        outlined = request.action(TAKE_BACK)?.let { ui.button(it.label, TAKE_BACK, online) },
+        quiet = listOf(OTHER, NO).mapNotNull { key -> request.action(key)?.let { ui.button(it.label, key, online) } },
         ifNothing = request.nothingLine?.takeIf { asked },
         business = true,
     )
