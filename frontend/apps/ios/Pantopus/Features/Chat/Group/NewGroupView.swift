@@ -106,6 +106,11 @@ struct NewGroupView: View {
         self.onStarted = onStarted
     }
 
+    private var invite: (@MainActor () -> Void)? {
+        guard inviteItems != nil else { return nil }
+        return { isInviting = true }
+    }
+
     var body: some View {
         VStack(spacing: Spacing.s0) {
             GroupTopBar(title: "New group", action: "Cancel", onAction: onCancel)
@@ -119,7 +124,7 @@ struct NewGroupView: View {
                 search: $viewModel.search,
                 room: (viewModel.people.limit ?? 1) - 1,
                 isEnabled: !viewModel.isStarting,
-                onInvite: inviteItems == nil ? nil : { isInviting = true },
+                onInvite: invite,
                 onSearching: { isSearching = $0 },
                 onRetry: { Task { await viewModel.load() } }
             )
