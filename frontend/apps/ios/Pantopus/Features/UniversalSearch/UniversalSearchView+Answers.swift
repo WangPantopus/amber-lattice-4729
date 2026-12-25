@@ -67,6 +67,9 @@ extension UniversalSearchView {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .padding(.vertical, Spacing.s6)
                 .frame(maxWidth: .infinity)
+                .besideFold()
+                .padding(.horizontal, Spacing.s4)
+                .readableWidth()
         }
         .scrollDismissesKeyboard(.immediately)
         .background(Theme.Color.appBg)
