@@ -1216,8 +1216,7 @@ object DeepLinkRouter {
     private fun businessThing(
         segments: List<String>,
         query: String,
-    ): Destination? =
-        businessOrder(segments, query) ?: businessTables(segments) ?: businessDispatch(segments)
+    ): Destination? = businessOrder(segments, query) ?: businessTables(segments) ?: businessDispatch(segments)
 
     /** `business(es)/:id/tables[/:requestId]`; null for any other page of a business. */
     private fun businessTables(segments: List<String>): Destination? {

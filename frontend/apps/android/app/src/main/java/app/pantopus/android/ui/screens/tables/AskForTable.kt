@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,6 +39,7 @@ import app.pantopus.android.ui.screens.plans.components.PlanChoice
 import app.pantopus.android.ui.screens.plans.components.PlanChoiceGroup
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.Spacing
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -74,7 +76,7 @@ fun AskForTable(
     CareButton(
         "Ask for a table",
         viewModel::open,
-        modifier.fillMaxWidth().testTag("businessProfile.askTable"),
+        modifier.padding(top = Spacing.s3).fillMaxWidth().testTag("businessProfile.askTable"),
         kind = CareButtonKind.Outlined,
         icon = PantopusIcon.Utensils,
     )
