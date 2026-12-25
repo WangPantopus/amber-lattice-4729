@@ -238,6 +238,13 @@ enum StorefrontAPI {
         let readable = [read?.error, read?.message]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { $0.contains(" ") && $0 != "Not found" && !APIError.isMachineCode($0) }
-        return .init(status: status, code: read?.code, message: readable, field: read?.field, details: read?.details, confirm: read?.confirm)
+        return .init(
+            status: status,
+            code: read?.code,
+            message: readable,
+            field: read?.field,
+            details: read?.details,
+            confirm: read?.confirm
+        )
     }
 }
