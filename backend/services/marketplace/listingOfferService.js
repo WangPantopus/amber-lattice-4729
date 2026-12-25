@@ -1695,13 +1695,17 @@ async function askAfterTime(offer, now = Date.now()) {
 /**
  * A held card whose handover never came: a day after the agreed time, or, when no time was agreed, right before the bank's own end, it is let go, and both are told in the same words. The database says when that is (end_item_offer), and nothing is ever charged because time passed.
  */
+const HELD_PAGE = 200;
 async function endHeld() {
   let ended = 0;
-  for (let from = 0; ; from += 200) {
-    const { data, error } = await supabaseAdmin.from('Payment').select('id, metadata').eq('payment_type', 'gig_payment').is('gig_id', null).eq('payment_status', PAYMENT_STATES.AUTHORIZED).contains('metadata', { type: 'listing_offer_checkout' })
-      .order('id').range(from, from + 199);
+  // By id: what is let go on the way leaves the list, and a page counted by position would skip as many.
+  for (let after = null; ;) {
+    let query = supabaseAdmin.from('Payment').select('id, metadata').eq('payment_type', 'gig_payment').is('gig_id', null).eq('payment_status', PAYMENT_STATES.AUTHORIZED).contains('metadata', { type: 'listing_offer_checkout' })
+      .order('id').limit(HELD_PAGE);
+    if (after) query = query.gt('id', after);
+    const { data, error } = await query;
     if (error) throw new Error(`Held cards read failed: ${error.message}`);
-    for (const payment of data || []) {
+    for (const payment of data) {
       try {
         const offer = await offerById(payment.metadata.offer_id);
         if (offer?.status !== 'accepted' || offer.ending) continue;
@@ -1721,7 +1725,8 @@ async function endHeld() {
         logger.warn('A held card was not looked at', { paymentId: payment.id, error: err.message });
       }
     }
-    if ((data || []).length < 200) return ended;
+    if (data.length < HELD_PAGE) return ended;
+    after = data[data.length - 1].id;
   }
 }
 
