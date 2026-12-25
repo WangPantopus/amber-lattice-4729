@@ -28,10 +28,12 @@ const MOST_ITEMS = 100;
 const FIELDS = 'id, user_id, kind, fact, structured, created_at, updated_at';
 const gone = () => new DealError(404, 'MEMORY_NOT_FOUND', 'That item is not in your list.');
 
+/** The sources it came from that are off now, or null: it isn't used while there is one. */
+const heldBy = (row) => (row.structured?.held?.sources?.length ? row.structured.held : null);
 function shape(row) {
   const wanted = parse(row.structured?.id);
   if (!wanted) return null;
-  return { ...wanted, id: row.structured.id, memory_id: row.id, use: PREFERENCES[wanted.key].use, held: row.structured.held || null, own: Boolean(row.structured.own), after: row.structured.after || null, sources: row.structured.sources || [], since: row.created_at, changed_at: row.updated_at, row };
+  return { ...wanted, id: row.structured.id, memory_id: row.id, use: PREFERENCES[wanted.key].use, held: heldBy(row), past: row.structured.past || [], own: Boolean(row.structured.own), after: row.structured.after || null, sources: row.structured.sources || [], since: row.created_at, changed_at: row.updated_at, row };
 }
 /** All of this person's, newest first, used or put aside. Throws when unread. */
 async function mine(userId) {
@@ -85,7 +87,10 @@ async function answer(userId, { id, seen, answer: said }, now = Date.now(), zone
   if (error?.code === '23505') return { status: 200, preference: await own(userId, memoryId) };
   if (error) throw new Error(`Preference save failed: ${error.message}`);
   logger.info('learning.remembered', { key: wanted.key });
-  return { status: 201, preference: shape(data) };
+  // Its source was turned off in the same moment, on another device: it is put aside like the others.
+  const { sources } = await store.settings(userId);
+  for (const source of shape(data).sources.filter((one) => !sources[one])) await hold(userId, source);
+  return { status: 201, preference: await own(userId, memoryId) };
 }
 /** Something declined may be suggested again after all. */
 const askAgain = (userId, id) => store.change(userId, (next) => { delete next.answers[id]; });
@@ -138,7 +143,7 @@ async function page(userId, memoryId, now, zone) {
   const day = at.toFormat(at.year === words.at(now, zone).year ? 'LLLL d' : 'LLLL d, yyyy');
   return {
     id: one.memory_id, preference: { id: one.id, value: one.value }, title: kind.title(one.scope, one.value), fact: factOf(one), state: one.held ? 'held' : 'in_use',
-    why: { title: 'Why I used this', line: one.held ? HELD(one.held.source) : `${one.own ? 'You chose to keep this preference.' : `You approved this preference after ${one.after}.`} ${kind.does(one.scope, one.value)}` },
+    why: { title: 'Why I used this', line: one.held ? HELD(one.held.sources[0]) : `${one.own ? 'You chose to keep this preference.' : `You approved this preference after ${one.after}.`} ${kind.does(one.scope, one.value)}` },
     remembered_line: `You tapped Remember on ${day}.`,
     used_in: { title: !uses.length ? 'Not used in a search now' : uses.length === 1 ? 'Used in one search' : `Used in ${words.numberWord(uses.length).toLowerCase()} searches`, rows: uses },
     forget: { title: 'If you forget this', line: forgetLine(uses), note: 'This won’t change an existing deal.' },
@@ -151,7 +156,7 @@ async function page(userId, memoryId, now, zone) {
 
 const FIELD = { item_way: 'prefer', task_time: 'prefer_time' };
 /** An instruction without this preference, or with `next` in its place: { config, waits }. Pure. */
-function without(row, one, next = null) {
+function without(row, one, next = null, why = 'forgot') {
   const config = { ...row.config, learned: (row.config.learned || []).filter((entry) => entry.id !== one.id) };
   const field = FIELD[one.key];
   if (field) {
@@ -161,7 +166,7 @@ function without(row, one, next = null) {
     return { config: { ...config, fresh: null }, waits: false };
   }
   // Confirmed by its owner, so what it says stays; with the reason for it gone, it waits for them. A corrected preference takes nothing back.
-  return { config: next ? config : { ...config, review_why: 'forgot' }, waits: !next && row.enabled };
+  return { config: next ? config : { ...config, review_why: why }, waits: !next && row.enabled };
 }
 
 /** Previews that would still use it are over: what they show isn't so any more. */
@@ -176,14 +181,14 @@ async function endPreviews(userId, id) {
 }
 
 /** Takes one out of every instruction that names it. What it touched, for the person: [{ deal_id, title, line, state, link }]. */
-async function takeOut(userId, one, next = null) {
+async function takeOut(userId, one, next = null, why = 'forgot') {
   await endPreviews(userId, one.id);
   const touched = [];
   for (let round = 0; round < 5; round += 1) {
     const rows = await usesOf(userId, one.id);
     if (!rows.length) return touched;
     for (const row of rows) {
-      const { config, waits } = without(row, one, next);
+      const { config, waits } = without(row, one, next, why);
       const saved = await dealStore.change(row, { config, ...(waits ? { enabled: false, paused_reason: 'review' } : row.enabled ? { next_run_at: new Date(Date.now() + 60 * 1000).toISOString() } : {}) });
       if (!saved) continue;
       touched.push({ deal_id: row.id, title: await titleOf(row), state: dealStore.stateOf(saved), line: waits ? 'Paused. Review it to start again.' : next ? 'Goes on with your new choice.' : row.enabled ? 'Goes on without it.' : 'Doesn’t use it any more.', link: `pantopus://deals/${row.id}` });
@@ -197,9 +202,17 @@ async function takeOut(userId, one, next = null) {
  * something to tap again. It isn't suggested again from the same choices.
  */
 async function forget(userId, memoryId) {
-  const one = await own(userId, memoryId);
+  const one = await own(userId, memoryId).catch((err) => { if (err instanceof DealError) return null; throw err; });
+  if (!one) {
+    // From a newer Pantopus, which this one can't read: nothing here uses it, and it can always be forgotten.
+    const { data, error } = await supabaseAdmin.from('AgentMemoryItem').delete().eq('id', memoryId).eq('user_id', userId).eq('kind', KIND).select('id');
+    if (error) throw new Error(`Memory delete failed: ${error.message}`);
+    if (!data?.length) throw gone();
+    return { touched: [] };
+  }
   const touched = await takeOut(userId, one);
-  await store.change(userId, (next) => { next.answers[one.id] = { answer: 'forgot', at: new Date().toISOString() }; });
+  // Also what it said before it was changed: the choices behind that are the same.
+  await store.change(userId, (next) => { for (const id of [one.id, ...one.past]) next.answers[id] = { answer: 'forgot', at: new Date().toISOString() }; });
   const { error } = await supabaseAdmin.from('AgentMemoryItem').delete().eq('id', one.memory_id).eq('user_id', userId);
   if (error) throw new Error(`Memory delete failed: ${error.message}`);
   // One that was turned on in the same moment, on another device: it is found here, or it finds the preference gone itself (settle).
@@ -228,7 +241,7 @@ async function edit(userId, memoryId, value) {
   const next = { ...wanted, id: idOf(wanted), memory_id: one.memory_id };
   const touched = await takeOut(userId, one, next);
   const at = new Date().toISOString();
-  const { data, error } = await supabaseAdmin.from('AgentMemoryItem').update({ fact: factOf(wanted), structured: { ...one.row.structured, id: next.id, own: true }, updated_at: at, reviewed_at: at }).eq('id', one.memory_id).eq('user_id', userId).eq('updated_at', one.row.updated_at).select(FIELDS).maybeSingle();
+  const { data, error } = await supabaseAdmin.from('AgentMemoryItem').update({ fact: factOf(wanted), structured: { ...one.row.structured, id: next.id, own: true, past: [...new Set([...one.past, one.id])].filter((id) => id !== next.id) }, updated_at: at, reviewed_at: at }).eq('id', one.memory_id).eq('user_id', userId).eq('updated_at', one.row.updated_at).select(FIELDS).maybeSingle();
   if (error) throw new Error(`Preference edit failed: ${error.message}`);
   if (!data) throw new DealError(409, 'PREFERENCE_CHANGED', 'This changed on another device. Look at it again.');
   return { preference: shape(data), touched };
@@ -243,19 +256,20 @@ async function edit(userId, memoryId, value) {
 async function hold(userId, source) {
   const touched = [];
   const held = [];
-  for (const one of (await mine(userId)).filter((item) => !item.own && !item.held && item.sources.includes(source))) {
-    const { error } = await supabaseAdmin.from('AgentMemoryItem').update({ structured: { ...one.row.structured, held: { source, at: new Date().toISOString() } } }).eq('id', one.memory_id).eq('user_id', userId);
+  for (const one of (await mine(userId)).filter((item) => !item.own && item.sources.includes(source) && !item.held?.sources.includes(source))) {
+    const { error } = await supabaseAdmin.from('AgentMemoryItem').update({ structured: { ...one.row.structured, held: { sources: [...(one.held?.sources || []), source], at: new Date().toISOString() } } }).eq('id', one.memory_id).eq('user_id', userId);
     if (error) throw new Error(`Preference not put aside: ${error.message}`);
-    touched.push(...await takeOut(userId, one));
+    touched.push(...await takeOut(userId, one, null, 'source'));
     held.push({ id: one.memory_id, title: PREFERENCES[one.key].title(one.scope, one.value) });
   }
   return { touched, held };
 }
-/** The source is on again: what waited only for that is used from the next search on. */
+/** The source is on again: what waited only for that is used from the next search on. One that came from another one too waits for that. */
 async function release(userId, source) {
-  for (const one of (await mine(userId)).filter((item) => item.held?.source === source)) {
-    const { held: _held, ...structured } = one.row.structured;
-    const { error } = await supabaseAdmin.from('AgentMemoryItem').update({ structured }).eq('id', one.memory_id).eq('user_id', userId);
+  for (const one of (await mine(userId)).filter((item) => item.held?.sources.includes(source))) {
+    const { held, ...structured } = one.row.structured;
+    const sources = held.sources.filter((item) => item !== source);
+    const { error } = await supabaseAdmin.from('AgentMemoryItem').update({ structured: sources.length ? { ...structured, held: { ...held, sources } } : structured }).eq('id', one.memory_id).eq('user_id', userId);
     if (error) throw new Error(`Preference not taken back in: ${error.message}`);
   }
 }
@@ -267,6 +281,6 @@ async function keep(userId, memoryId) {
 }
 
 /** For the list: what a newer app shows beside the fact. */
-const listView = (row) => { const one = shape(row); return one && { id: one.id, title: PREFERENCES[one.key].title(one.scope, one.value), state: one.held ? 'held' : 'in_use', state_line: one.held ? HELD(one.held.source) : PREFERENCES[one.key].does(one.scope, one.value) }; };
+const listView = (row) => { const one = shape(row); return one && { id: one.id, title: PREFERENCES[one.key].title(one.scope, one.value), state: one.held ? 'held' : 'in_use', state_line: one.held ? HELD(one.held.sources[0]) : PREFERENCES[one.key].does(one.scope, one.value) }; };
 
 module.exports = { KIND, mine, live, answer, askAgain, page, forget, settle, forgetAll, edit, hold, release, keep, listView, usesOf, FIELD };

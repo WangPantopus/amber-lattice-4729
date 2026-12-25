@@ -87,13 +87,13 @@ Where the design left something open, or the app already does it another way.
 | 56 | "Say yes for me" is off each time the sheet opens for a new permission | "Start unchecked" (6), and one yes is one decision (43) |
 | 57 | All eight drawings play on Wednesday, December 30, 2026 | The first ones had days that didn't agree with each other |
 | 58 | A preference decides only between two that are otherwise equal, and 08B says so: "When two cost the same, I put the one with delivery first." The design's example says "I ranked delivered items first" | "Use preferences for tie-breaks and form defaults" (22); a sum somebody would pay more for delivery has to be their own word for that search (11) |
-| 59 | Negotiating never reads a preference | It would shape an offer the other side reads (22) |
+| 59 | Negotiating never reads a preference. A field that one had filled in and its owner confirmed is their own word from then on, as if they had typed it | It would shape an offer the other side reads (22) |
 | 60 | A source that is turned off puts aside what came from it, and leaves it in the list | "Remove derived ranking inputs" (22), while the privacy page says that only the person deletes what is remembered |
 | 61 | Forgetting a tie-breaker lets the search go on; forgetting what had filled in a field pauses it | "Pause any dependent automation needing a new choice" (15) |
 | 62 | "No thanks" is final until they ask for it again; "Just this time" and forgetting wait for two newer choices | "Respect refusals" (22), and nobody is asked again from the same evidence |
 | 63 | Nothing about work with children is ever suggested or kept | The privacy page keeps such facts private, and nobody asked for this one |
 | 64 | Something that repeats starts ordinary deals, one for each period, and has one row for all of them | One goal makes one purchase (12.1), and every guard there is holds without a second set |
-| 65 | Its caps are counted from purchases, bookings and tasks, not kept as a number | An edit, a pause or a search by hand could start a number again |
+| 65 | Its caps are counted from purchases, bookings and tasks, by the moment they were agreed, not kept as a number. Reading it again keeps its first day | An edit, a pause or a search by hand could start a number again |
 | 66 | Twelve weeks at first, at most twenty-six, and never by itself | "No automatic renewal" (2); weekly plans have twelve |
 | 67 | A poster's is for tasks they post themselves. It never posts one | "Posting is still explicit" (2) |
 | 68 | A weekend plan only suggests; it doesn't negotiate. Between two jobs it leaves the time asked for and the way there and back | 10A: "Ask before booking each job"; 10B's hour between two jobs is thirty minutes of each |

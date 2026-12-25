@@ -119,6 +119,9 @@ router.get('/funnel/summary', async (req, res) => {
     res.json(await funnelReport.loadFunnelSummary({ days: req.query.days }));
   } catch (err) {
     logger.error('admin.funnel.summary.error', { error: err.message });
+    res.status(500).json({ error: 'Failed to build the funnel summary' });
+  }
+});
 
 /** GET /api/admin/deals/measure?days=30: how the deal agent does, in counts (services/deals/measure.js). Nobody is named and no limit is read. */
 router.get('/deals/measure', async (req, res, next) => {
@@ -126,9 +129,6 @@ router.get('/deals/measure', async (req, res, next) => {
     res.json(await require('../services/deals/measure').measure({ days: req.query.days }));
   } catch (err) {
     next(err);
-  }
-});
-    res.status(500).json({ error: 'Failed to build the funnel summary' });
   }
 });
 

@@ -215,12 +215,12 @@ async function previewRepeat(user, { role, raw, repeat, ruleId, revision, live }
   // A sheet that only picks the words and checks the prices: no task is behind it.
   const draft = role === 'poster' ? draftGig(user, { category: clock.categories[0] || 'Other', requirements: [] }) : null;
   const read = await understood(user, { role, subject: null, given, raw, draft, live }, now);
-  const sheet = repeats().sheet(read, clock, now);
+  const sheet = repeats().sheet(read, clock, now, row);
   if (!row) await repeats().roomFor(user.id, sheet.terms);
   const next = row ? row.revision + 1 : 1;
   const expiresAt = new Date(now.getTime() + CARD_MS).toISOString();
   const cardId = sheet.problems.length ? null : await storeCard(user.id, {
-    title: sheet.title, expiresAt, deal: { repeat: true, rule_id: row?.id || null, from_revision: row?.revision || null, revision: next, terms: { ...sheet.terms, ...(role === 'poster' ? { since: row?.config.since || now.toISOString() } : {}) }, summary: clip(sheet.sentence, 200), ends_at: sheet.ends.toUTC().toISO() },
+    title: sheet.title, expiresAt, deal: { repeat: true, rule_id: row?.id || null, from_revision: row?.revision || null, revision: next, terms: sheet.terms, summary: clip(sheet.sentence, 200), ends_at: sheet.ends.toUTC().toISO() },
   });
   return {
     card_id: cardId, expires_at: cardId ? expiresAt : null, rule_id: row?.id || null, revision: next, repeats: true, title: sheet.title, terms: sheet.terms, summary: sheet.summary, allowed: sheet.allowed, never: sheet.never, others_see: sheet.others_see, ends_line: sheet.ends_line, problems: sheet.problems,
@@ -259,7 +259,7 @@ async function markUsed(card, savedId, now) {
 async function said(row) {
   const now = words.at(Date.now(), row.config.repeat.zone);
   const { role } = row.config;
-  const one = { ...row.config, until: row.config.repeat.until, by: null, must: null };
+  const one = { ...row.config, until: row.config.repeat.until, by: null };
   const { summary } = role === 'buyer' ? goals.buyerWords(one, now) : role === 'helper' ? terms.helperWords(one, now) : terms.posterWords(draftGig({ id: row.user_id }, { category: row.config.repeat.categories[0], requirements: [] }), one, now);
   return { summary: summary.filter((item) => !['Stop looking', 'Search ends', 'Compare until', 'Must include'].includes(item.label)) };
 }
@@ -317,7 +317,6 @@ async function confirm(user, card, now = new Date()) {
   // The same tap again: what it did the first time, as it stands now. It never switches anything back on.
   if (row && row.config.card_id === cardId) return { status: 200, rule: ruleView(row) };
   if (card.status === 'done') throw deal.rule_id || !row ? changed() : notFound();
-  // Read by itself, one that a repeating one started becomes a deal of its own: it keeps nothing of that.
   if (Date.parse(card.payload.expires_at) <= now.getTime()) throw new DealError(410, 'CARD_EXPIRED', 'These instructions are a while old. Read them once more.');
   if (await pauses.isPaused(user.id)) throw new DealError(409, 'PAUSED_ALL', 'Everything is paused. Resume first, then start this again.');
   // The task or the home may have changed since the preview.
@@ -325,6 +324,7 @@ async function confirm(user, card, now = new Date()) {
   const again = await understood(user, { role: deal.terms.role, subject: { id: subjectOf(deal.terms) }, given: isItem(deal.terms.role) ? schemaFor(deal.terms.role, live).validate(deal.terms, { stripUnknown: true }).value : deal.terms, raw: deal.terms, live }, now);
   if (again.problems.length) throw new DealError(409, 'TERMS_CHANGED', again.problems[0].line);
   // Forgotten, changed or put aside since, or the switch went off: what was read isn't what it would do.
+  if (deal.terms.plan && !live) throw OFF.learning();
   if ((deal.terms.learned || []).length !== (again.terms.learned || []).length) throw new DealError(409, 'TERMS_CHANGED', 'What I remember changed. Read the instructions once more.');
   if (!deal.rule_id) await roomFor(user.id, deal.terms);
   await oneVoice(user.id, deal.terms);
@@ -332,7 +332,11 @@ async function confirm(user, card, now = new Date()) {
   if (again.gig && compare.changedSince(deal.terms, again.gig)) throw new DealError(409, 'TERMS_CHANGED', 'The task changed. Read the instructions once more.');
   if (again.listing && (again.terms.ask_cents !== deal.terms.ask_cents || again.terms.item_key !== deal.terms.item_key)) throw new DealError(409, 'TERMS_CHANGED', 'The listing changed. Read the instructions once more.');
   const fields = {
-    summary: deal.summary, config: { ...deal.terms, ...await foundNow(user, deal.terms, now), card_id: cardId }, home_id: deal.home_id, enabled: true, paused_reason: null, ends_at: deal.ends_at, next_run_at: nextRun(now), updated_at: now.toISOString(),
+    summary: deal.summary, config: {
+      ...deal.terms, ...await foundNow(user, deal.terms, now), card_id: cardId,
+      // One that a repeating one started stays one of its own, under its caps and quiet hours, whatever its owner changes in it.
+      ...(live && row?.config.repeat_id ? { repeat_id: row.config.repeat_id, period: row.config.period, quiet: row.config.quiet } : {}),
+    }, home_id: deal.home_id, enabled: true, paused_reason: null, ends_at: deal.ends_at, next_run_at: nextRun(now), updated_at: now.toISOString(),
   };
   let saved;
   if (deal.rule_id) {
@@ -386,6 +390,7 @@ async function remove(row) {
   const { error: previews } = await supabaseAdmin.from('AgentRequest').delete().eq('user_id', row.user_id).eq('origin', 'chat').eq('kind', 'deal_preview');
   if (previews) throw new Error(`Deal previews delete failed: ${previews.message}`);
   if (row.kind === repeats().KIND) { await repeats().remove(row); return; }
+  if (row.config.repeat_id) await repeats().noteGone(row);
   const { error } = await supabaseAdmin.from('AgentRule').delete().eq('id', row.id).eq('user_id', row.user_id).eq('kind', store.KIND);
   if (error) throw new Error(`Deal delete failed: ${error.message}`);
 }

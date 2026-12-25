@@ -226,4 +226,6 @@ Suggestions, schedules, counts and the week behind are worked out when somebody 
 | 2,000 made-up weekends | No overlap, no job outside the hours | None among 3,011 jobs |
 | The switch off | Today's answers | 19 pages compared before and after: the same |
 
+A fresh review read the whole of it afterwards and found fifteen faults, one more came from odd data and one from repairing them; all are repaired and each was played: a forgotten tie-breaker that an open sheet sent back counted as the person's own word; reading a repeating search again started its caps over; tasks posted while it was paused were picked up later; one that was stopped and deleted started again; a poster's cap didn't hold across tasks; a job booked without an hour was missing from the weekend; an older payment that was let go made a good job look disputed; a repeating search for things forgot its must-haves.
+
 **Not part of it:** a hosted database, real payments, phone notifications, many people at once, and the apps.

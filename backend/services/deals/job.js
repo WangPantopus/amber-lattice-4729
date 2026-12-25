@@ -166,8 +166,9 @@ async function runBatch(due, { now, done, people }) {
       if (!people.has(key)) {
         const { data: person, error } = await supabaseAdmin.from('User').select('id, role').eq('id', row.user_id).maybeSingle();
         if (error || !person) throw new Error('Owner read failed');
-        people.set(key, await (item ? itemDealsOnOrThrow(person) : dealsOnOrThrow(person)));
-        people.set(`${key}:learning`, await learningOnOrThrow(person));
+        // Both or neither: one that can't be read is no "off", and is asked again for the next row.
+        const [on, learning] = await Promise.all([(item ? itemDealsOnOrThrow : dealsOnOrThrow)(person), learningOnOrThrow(person)]);
+        people.set(key, on).set(`${key}:learning`, learning);
       }
       if (!people.get(key)) { await store.suspendAll(row.user_id, item ? board.ROLES : ['poster', 'helper']); done.suspended += 1; continue; }
       if (await pauses.isPaused(row.user_id)) { await store.suspendAll(row.user_id); done.suspended += 1; continue; }

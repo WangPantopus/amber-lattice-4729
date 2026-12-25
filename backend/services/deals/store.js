@@ -24,7 +24,7 @@ const OVER = ['ended', 'fulfilled', 'closed'];
 // What is over stays in Off this long.
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 // Paused because a preference that had filled something in was forgotten (services/deals/learn).
-const FORGOT_LINE = 'You forgot what this was filled in from. Review it to start again.';
+const REVIEW_LINE = { forgot: 'You forgot what this was filled in from. Review it to start again.', source: 'You turned off what this was filled in from. Review it to start again.' };
 const FIELDS = 'id, user_id, home_id, kind, summary, config, enabled, paused_reason, revision, ends_at, next_run_at, last_run_at, run_count, created_at, updated_at';
 
 // Past its end it is over, whether or not the job has said so.
@@ -108,4 +108,4 @@ async function suspendAll(userId, roles = null) {
   throw new Error('Deals not paused: they kept changing');
 }
 
-module.exports = { KIND, LIMIT, OVER, KEEP_MS, FIELDS, FORGOT_LINE, isOver, stateOf, mine, find, forGig, forListing, helperPrefs, change, finish, suspendAll };
+module.exports = { KIND, LIMIT, OVER, KEEP_MS, FIELDS, REVIEW_LINE, isOver, stateOf, mine, find, forGig, forListing, helperPrefs, change, finish, suspendAll };

@@ -148,8 +148,12 @@ The one sheet of contracts 02 and 07 with a row more, **"Repeat this"**, off at 
 - **It starts ordinary deals.** Each has a page, matches, discussions and Needs you as before, with `repeat_id` in its `terms`. Only the row of the one that repeats stands on Taken care of.
 - **Its row:** `kind: "deal_repeat"`, with `often` ("Every week, until Mar 18"). Lines: "This week: two fit. One of two bought." · "This week: two items bought. Looks again Fri, Jan 1." · "Quiet until 8 AM." · "You stopped this week’s. Looks again Fri, Jan 1." · "Ended Thu at 11:59 PM. It doesn’t go on by itself.". New controls: `repeat_edit`, `repeat_resume`, `repeat_again` (all open the sheet: preview with `rule_id`, the newest `revision`, and `terms` with its `repeat` from the page). `deal_open`, `deal_pause`, `deal_end` and `delete_rule` work as for any deal.
 - **Its page** (`GET /api/ai/deals/{id}`): `repeats: true`, `status_line: "REPEATING"`, `rows` (the clock and caps), `summary` (what each one asks for), `now` (what runs: `{ deal_id, state, link, ends_line }`), `history`, `controls`.
-- The caps are counted from what was bought, booked or posted, whoever tapped. Changing it, pausing it or searching by hand never starts them again.
+- **Reading it again** keeps its own first day and its counts: send `terms` and its `repeat` back as the page gave them. The caps are counted from what was bought, booked or hired for, whoever tapped, in the period it was agreed in. Changing it, pausing it, deleting one of its searches or searching by hand never starts them again; only a later first day does, or a new end after it was over.
+- A cap is shared by all that runs in the period: with $150 for two tasks and $100 for each, the second one may spend $50.
+- What was posted or came up while it was paused, off or over is never made up for.
+- One that it started can be changed, paused or stopped on its own page. It stays one of them, and the row says so: "You paused this week’s. Stop it or start it on its own page."
 - **The week behind:** `learning.week` on Taken care of, once one has run for a week: `{ title: "Your last seven days", range: "Dec 18–25", rows: [{ title, line, missed: [{ title, line }], link }], decide: [{ title, line, link }] }`. A closed block at the end of "Done today"; `decide` first when it isn't empty. No notification, no badge.
+- A paused one that something remembered had filled in reads "You forgot what this was filled in from. Review it to start again.", or "You turned off what this was filled in from. …".
 - `409 DEAL_EXISTS` (`rule_id`): the same one repeats already. `409 DEAL_LIMIT`: one that repeats counts as one of the five. `400 CANT_REPEAT`.
 
 ## 9. "Plan my weekend"
@@ -168,7 +172,7 @@ The one sheet of contracts 02 and 07 with a row more, **"Repeat this"**, off at 
   "note": "Estimates count the fee, your travel allowance and supplies. Each job needs your own yes.", "button": { "label": "Review Sunday offer", "link": "pantopus://gigs/…" }, "breakdown": { "title": "Earnings breakdown", "jobs": [ … ] } }
 ```
 
-- **Never add these up yourself, and never draw one state as another.** `money` can also have `done` (finished, not paid yet) and `waiting` (their bid is with the poster). `state` of a row: `paid`, `done`, `booked`, `waiting`, `suggested`, `problem` (its payment is being sorted out, and counts for nothing). A suggested job is drawn open, not filled, and says so to a screen reader.
+- **Never add these up yourself, and never draw one state as another.** `money` can also have `done` (finished, not paid yet) and `waiting` (their bid is with the poster). `state` of a row: `paid`, `done`, `booked`, `waiting`, `suggested`, `problem` (its payment is being sorted out, and counts for nothing). A job booked without an hour counts too and stands in a third group, `day: "No hour yet"`, with `starts_at: null`: nothing is planned around it until the two have agreed on one. A suggested job is drawn open, not filled, and says so to a screen reader.
 - "See earnings breakdown" opens `breakdown`. `button` opens the task, where today's bid form or yes is, with its own take-home estimate and warnings for hours that overlap.
 - The page changes by itself when something is booked, paid or falls through: read it again when it opens and on return to the front. When a booked job falls through, jobs that fit are in Needs you again, without a notification.
 - `matches` has everything that fits, `schedule` the ones suggested together.

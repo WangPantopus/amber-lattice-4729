@@ -93,7 +93,7 @@ function view(row, read, { now: at, paused }) {
   let line;
   if (over) line = offLine(row, over, { gig, name: read.hiredName(gig), now });
   else if (withAll) line = 'Paused with everything else';
-  else if (!row.enabled) line = row.paused_reason !== 'review' ? 'You paused it.' : config.review_why === 'forgot' ? store.FORGOT_LINE : gig && compare.changedSince(config, gig) ? 'The task changed. Review it to start again.' : 'Paused. Review it to start again.';
+  else if (!row.enabled) line = row.paused_reason !== 'review' ? 'You paused it.' : store.REVIEW_LINE[config.review_why] ? store.REVIEW_LINE[config.review_why] : gig && compare.changedSince(config, gig) ? 'The task changed. Review it to start again.' : 'Paused. Review it to start again.';
   else if (talking.settled) line = `Terms settled with ${talking.name}. ${talking.sent ? (helper ? 'They pick and pay next' : 'Their bid is in: you pick and pay') : helper ? 'Send your bid' : 'They send the bid next'}. Nothing is booked.`;
   else if (talking.open) line = `Discussing terms with ${words.numberWord(talking.open).toLowerCase()} ${helper ? words.plural(talking.open, 'poster') : words.plural(talking.open, 'helper')}. Ends ${words.shortWhen(until, now)}.${helper ? '' : ' You pick and pay.'}`;
   else if (helper && config.plan) {
@@ -171,7 +171,7 @@ async function pausePreview(user, { others = 0, now }) {
   const coming = all.filter((row) => row.kind !== 'deal_repeat');
   const isSearch = (row) => ['deal_work', 'deal_buy'].includes(row.kind);
   const searches = coming.filter(isSearch).length;
-  const negotiating = coming.filter((row) => row.level === 'negotiate').length;
+  const negotiating = all.filter((row) => row.level === 'negotiate').length;
   const compares = coming.filter((row) => !isSearch(row) && row.level !== 'negotiate').length;
   const bargains = coming.length - searches - compares;
   const said = [searches ? `${words.numberWord(searches)} ${words.plural(searches, 'search', 'searches')}` : null, bargains ? `${words.numberWord(bargains)} ${words.plural(bargains, 'negotiation')}` : null, compares ? `${words.numberWord(compares)} ${words.plural(compares, 'comparison')}` : null, again ? `${words.numberWord(again)} ${words.plural(again, 'that repeats', 'that repeat')}` : null].filter(Boolean);

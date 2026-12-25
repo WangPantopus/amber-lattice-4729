@@ -63,21 +63,21 @@ async function measure({ days = 30, now = Date.now() } = {}) {
   const of = (role) => deals.filter((row) => row.role === role);
   const people = (role) => [...new Set(of(role).map((row) => row.user_id))];
   const [gigs, bids, jobs, listings, bought, tasks, items, threads] = await Promise.all([
-    allIn(of('poster').map((row) => row.gig_id), (ids) => supabaseAdmin.from('Gig').select('id, status, accepted_at').in('id', ids), 'Tasks'), allIn(of('poster').map((row) => row.gig_id), (ids) => supabaseAdmin.from('GigBid').select('gig_id').in('gig_id', ids), 'Bids'),
-    allIn(people('helper'), (ids) => supabaseAdmin.from('Gig').select('id, accepted_by, category, status, accepted_at').in('accepted_by', ids).gte('accepted_at', since), 'Jobs'), allIn(of('seller').map((row) => row.listing_id), (ids) => supabaseAdmin.from('ListingOffer').select('listing_id, status, responded_at, updated_at, completed_at, reversal').in('listing_id', ids), 'Offers'),
+    allIn(of('poster').map((row) => row.gig_id), (ids) => supabaseAdmin.from('Gig').select('id, status, accepted_at, payment_id').in('id', ids), 'Tasks'), allIn(of('poster').map((row) => row.gig_id), (ids) => supabaseAdmin.from('GigBid').select('gig_id').in('gig_id', ids), 'Bids'),
+    allIn(people('helper'), (ids) => supabaseAdmin.from('Gig').select('id, accepted_by, category, status, accepted_at, payment_id').in('accepted_by', ids).gte('accepted_at', since), 'Jobs'), allIn(of('seller').map((row) => row.listing_id), (ids) => supabaseAdmin.from('ListingOffer').select('listing_id, status, responded_at, updated_at, completed_at, reversal').in('listing_id', ids), 'Offers'),
     allIn(people('buyer'), (ids) => supabaseAdmin.from('ListingOffer').select('buyer_id, status, responded_at, updated_at, completed_at, reversal, listing:listing_id(item_facts, category)').in('buyer_id', ids).in('status', TOOK).gte('updated_at', since), 'Purchases'),
     all(() => supabaseAdmin.from('Gig').select('id, status, category, accepted_at, created_at').gte('created_at', since).order('created_at', { ascending: true }), 'All tasks'), all(() => supabaseAdmin.from('Listing').select('id, status, category, created_at').gte('created_at', since).order('created_at', { ascending: true }), 'All items'),
     all(() => supabaseAdmin.from('DealThread').select('id, subject_kind, state, turns_used, manual_opener_at, manual_responder_at, steps:DealProposal(origin, side)').gte('created_at', since).order('created_at', { ascending: true }), 'Discussions'),
   ]);
-  const payments = await allIn([...gigs, ...jobs].map((gig) => gig.id), (ids) => supabaseAdmin.from('Payment').select('gig_id, payment_status, amount_to_payee').in('gig_id', ids), 'Payments');
-  const paid = by(payments, 'gig_id');
-  const troubled = (id) => (paid.get(id) || []).some((row) => TROUBLE.includes(row.payment_status));
+  // The payment a task names, not one that was let go before it.
+  const paid = new Map((await allIn([...gigs, ...jobs].map((gig) => gig.payment_id), (ids) => supabaseAdmin.from('Payment').select('id, payment_status, amount_to_payee').in('id', ids), 'Payments')).map((row) => [row.id, row]));
+  const troubled = (gig) => TROUBLE.includes(paid.get(gig.payment_id)?.payment_status);
   const [gigOf, bidsOf, jobsOf, offersOf, boughtBy] = [new Map(gigs.map((gig) => [gig.id, gig])), by(bids, 'gig_id'), by(jobs, 'accepted_by'), by(listings, 'listing_id'), by(bought, 'buyer_id')];
   const made = (row, more) => ({ since: Date.parse(row.created_at), negotiates: row.level === 'negotiate', repeats: Boolean(row.repeat_id), ...more });
   const within = (row, at) => at >= Date.parse(row.created_at) && at <= Date.parse(row.ends_at) + DAY_MS;
   const firstOffer = (offers) => offers.filter((offer) => TOOK.includes(offer.status)).sort((a, b) => Date.parse(a.updated_at) - Date.parse(b.updated_at))[0];
   const offerMade = (row, offers, found) => { const one = firstOffer(offers); return made(row, { matched: found, approvedAt: one ? Date.parse(one.responded_at || one.completed_at || one.updated_at) : null, finished: one?.status === 'completed' && !one.reversal, trouble: Boolean(one?.reversal) }); };
-  const gigMade = (row, gig, found) => { const hired = gig && HIRED.includes(gig.status) && gig.accepted_at; return made(row, { matched: found, approvedAt: hired ? Date.parse(gig.accepted_at) : null, finished: gig?.status === 'completed' && !troubled(gig.id), trouble: Boolean(gig) && troubled(gig.id) }); };
+  const gigMade = (row, gig, found) => { const hired = gig && HIRED.includes(gig.status) && gig.accepted_at; return made(row, { matched: found, approvedAt: hired ? Date.parse(gig.accepted_at) : null, finished: gig?.status === 'completed' && !troubled(gig), trouble: Boolean(gig) && troubled(gig) }); };
   const kinds = (row) => new Set(row.categories || []);
   const helped = of('helper').map((row) => { const mine = (jobsOf.get(row.user_id) || []).filter((gig) => kinds(row).has(canonicalGigCategory(gig.category) || gig.category) && within(row, Date.parse(gig.accepted_at))).sort((a, b) => Date.parse(a.accepted_at) - Date.parse(b.accepted_at)); return gigMade(row, mine[0], Number(row.found) > 0); });
   const agentSide = (thread, side) => (thread.steps || []).some((step) => step.side === side && step.origin === 'agent');
@@ -90,7 +90,7 @@ async function measure({ days = 30, now = Date.now() } = {}) {
   const { data: calls, error: callsError } = await supabaseAdmin.from('AIRequestLog').select('id', { count: 'exact', head: true }).like('endpoint', 'deal%').gte('created_at', since).then(({ count, error }) => ({ data: count || 0, error }));
   if (callsError) throw new Error(`Model calls read failed: ${callsError.message}`);
   const roles = {
-    poster: ladder(of('poster').map((row) => gigMade(row, gigOf.get(row.gig_id), (bidsOf.get(row.gig_id) || []).length > 0))), helper: { ...ladder(helped), received_cents: middle(jobs.filter((gig) => gig.status === 'completed' && !troubled(gig.id)).flatMap((gig) => (paid.get(gig.id) || []).filter((row) => row.payment_status === 'transferred').map((row) => Number(row.amount_to_payee)))) },
+    poster: ladder(of('poster').map((row) => gigMade(row, gigOf.get(row.gig_id), (bidsOf.get(row.gig_id) || []).length > 0))), helper: { ...ladder(helped), received_cents: middle(jobs.filter((gig) => gig.status === 'completed' && paid.get(gig.payment_id)?.payment_status === 'transferred').map((gig) => Number(paid.get(gig.payment_id).amount_to_payee))) },
     buyer: ladder(of('buyer').map((row) => offerMade(row, (boughtBy.get(row.user_id) || []).filter((offer) => (!row.item_kind || offer.listing?.item_facts?.kind === row.item_kind) && within(row, Date.parse(offer.updated_at))), Number(row.found) > 0))), seller: ladder(of('seller').map((row) => offerMade(row, offersOf.get(row.listing_id) || [], (offersOf.get(row.listing_id) || []).length > 0))),
   };
   const finished = Object.values(roles).reduce((total, role) => total + role.finished.count, 0);

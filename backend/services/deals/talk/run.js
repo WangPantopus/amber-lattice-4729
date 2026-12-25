@@ -15,7 +15,7 @@ const stripeService = require('../../../stripe/stripeService');
 const gigBidList = require('../../gigBidList');
 const pauses = require('../../ai/pauses');
 const standing = require('../../ai/rules');
-const { DealError, dealsOnOrThrow, itemDealsOnOrThrow } = require('../switches');
+const { DealError, dealsOnOrThrow, itemDealsOnOrThrow, learningOnOrThrow } = require('../switches');
 const dealStore = require('../store');
 const compare = require('../compare');
 const scope = require('../scope');
@@ -415,6 +415,8 @@ async function runTalks({ now = Date.now() } = {}) {
       owners.set(rule.id, (async () => {
         const owner = await talks.accountOf(rule.user_id);
         const item = ITEM_ROLES.includes(rule.config.role);
+        // What a repeating one started speaks only while that switch is on.
+        if (owner && rule.config.repeat_id && !(await learningOnOrThrow(owner))) return null;
         return owner && (await (item ? itemDealsOnOrThrow : dealsOnOrThrow)(owner)) && (await (item ? items().talks : talks).talkOnOrThrow(owner)) ? { owner, spent: (await store.sentBy(rule.id, now - DAY_MS)).length >= STEPS_A_DAY } : null;
       })());
     }
