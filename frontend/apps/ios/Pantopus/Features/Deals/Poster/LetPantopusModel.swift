@@ -305,7 +305,9 @@ final class LetPantopusModel: Identifiable {
             }
         }
     }
+}
 
+extension LetPantopusModel {
     /// The server's own rule for "Compare until", so a draft shows what will be: 4 PM the day before the job, an hour before
     /// it when that is less than three hours away, two days from now without a day, and never past when the task closes.
     static func usual(starts: Date?, closes: Date?, now: Date) -> Date {
