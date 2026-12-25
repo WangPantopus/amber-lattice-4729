@@ -872,7 +872,18 @@ router.delete('/rules/:id', verifyToken, ruleRoute(async (req, res) => {
 
 const dealPreviewSchema = Joi.object({
   role: Joi.string().valid('poster', 'helper').required(),
-  subject: Joi.object({ type: Joi.string().valid('gig').required(), id: Joi.string().uuid().required() }).allow(null).when('role', { is: 'poster', then: Joi.required().invalid(null) }),
+  // A posted task, or the one in the composer: then nothing is stored and nothing can be turned on.
+  subject: Joi.alternatives().try(
+    Joi.object({ type: Joi.string().valid('gig').required(), id: Joi.string().uuid().required() }),
+    Joi.object({
+      type: Joi.string().valid('draft').required(), title: Joi.string().max(255).allow('', null), category: Joi.string().max(100).required(),
+      requirements: Joi.array().max(6).items(Joi.object({ key: Joi.string().max(40).required(), by: Joi.string().valid('helper', 'poster').default('helper') })).allow(null),
+      estimated_duration: Joi.number().positive().max(240).allow(null), schedule_type: Joi.string().valid('asap', 'today', 'scheduled', 'flexible').allow(null),
+      scheduled_start: Joi.date().iso().allow(null), time_window_start: Joi.date().iso().allow(null), time_window_end: Joi.date().iso().allow(null), deadline: Joi.date().iso().allow(null),
+      engagement_mode: Joi.string().valid('instant_accept', 'curated_offers', 'quotes').allow(null), pay_type: Joi.string().valid('fixed', 'hourly', 'offers').allow(null), price: Joi.number().min(0).max(999999.99).allow(null),
+      location: Joi.object({ latitude: Joi.number().min(-90).max(90).required(), longitude: Joi.number().min(-180).max(180).required() }).allow(null),
+    }),
+  ).allow(null).when('role', { is: 'poster', then: Joi.required().invalid(null), otherwise: Joi.valid(null) }),
   terms: Joi.object().unknown(true).default({}),
   device_time_zone: Joi.string().max(60).allow(null),
   rule_id: Joi.string().uuid().allow(null),
