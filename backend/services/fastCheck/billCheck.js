@@ -123,6 +123,23 @@ async function read(block) {
 }
 
 /**
+ * VERIFY2: did this person already send a document for this claim that nothing read at once? Then the ones after it aren't read either
+ * ("Update evidence" after "Keeping your address private"). Told from what is there anyway: a document on the claim and no read of theirs at
+ * this home, so nothing says why. Unreadable counts as yes: a person reviews it. Always no with home_verify_v2 off for them.
+ */
+async function keptFromReader({ homeId, claimId, user }) {
+  // eslint-disable-next-line global-require
+  if (!(await require('../homeVerifyV2').isOn(user))) return false;
+  const [documents, reads] = await Promise.all([
+    db.from('HomeVerificationEvidence').select('id', { count: 'exact', head: true }).eq('claim_id', claimId).neq('evidence_type', 'idv'),
+    db.from('HomeAuditLog').select('id', { count: 'exact', head: true }).eq('home_id', homeId).eq('actor_user_id', user.id)
+      .eq('action', 'FAST_CHECK_TRIED').eq('metadata->>kind', KIND).eq('metadata->>step', 'read'),
+  ]);
+  if (documents.error || reads.error) return true;
+  return (documents.count || 0) > 1 && !reads.count;
+}
+
+/**
  * After a residency document is saved: the fast_check part of the upload's answer, or null when it doesn't apply
  * (the switch off for the person, no claim here). Never throws: the upload stands either way.
  */
@@ -142,6 +159,7 @@ async function afterUpload({ homeId, claimId, user, file }) {
       // One home, too many photos today: it goes to a person, as today.
       return { result: 'needs_review' };
     }
+    if (await keptFromReader({ homeId, claimId, user })) return null;
     await fastCheck.logTry({ homeId, userId: user.id, kind: KIND, step: 'read' });
     const block = await contentBlock(file);
     if (!block) {

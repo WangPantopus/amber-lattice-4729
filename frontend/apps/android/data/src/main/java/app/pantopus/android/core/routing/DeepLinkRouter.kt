@@ -532,6 +532,9 @@ object DeepLinkRouter {
         /** `pantopus://homes/:id/waiting-room` — A18.4 persistent waiting room. */
         data class WaitingRoom(val homeId: String) : Destination
 
+        /** `/homes/:id/owner-notice?claim=…` — someone confirmed they own this home (`home_owner_waiting`). */
+        data class OwnerNotice(val homeId: String, val claimId: String) : Destination
+
         /** `/app/today` selects the address Today root. */
         data object TodayTab : Destination
 
@@ -1573,6 +1576,13 @@ object DeepLinkRouter {
                         )
                     // B1.6 — A18.4 persistent waiting room.
                     "waiting-room", "waiting_room" -> Destination.WaitingRoom(id)
+                    // What the people at a home are told while an owner's seven days run (`home_owner_waiting`).
+                    "owner-notice" ->
+                        Paths
+                            .queryParam(queryPart, "claim")
+                            ?.takeIf(MAIL_UUID::matches)
+                            ?.let { Destination.OwnerNotice(id, it.lowercase()) }
+                            ?: Destination.HomeDetail(id)
                     else -> Destination.HomeDetail(id)
                 }
             }

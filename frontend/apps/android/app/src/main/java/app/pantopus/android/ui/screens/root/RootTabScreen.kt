@@ -213,6 +213,7 @@ import app.pantopus.android.ui.screens.businessmap.BusinessMapCustomerRoutes
 import app.pantopus.android.ui.screens.businessmap.BusinessMapGateViewModel
 import app.pantopus.android.ui.screens.businessmap.BusinessMapOpening
 import app.pantopus.android.ui.screens.businessmap.BusinessMapScreen
+import app.pantopus.android.ui.screens.calls.initialsOf
 import app.pantopus.android.ui.screens.ceremonial_mail.CeremonialMailViewModel
 import app.pantopus.android.ui.screens.ceremonial_mail.CeremonialMailWizardScreen
 import app.pantopus.android.ui.screens.ceremonial_mail_open.CeremonialMailOpenScreen
@@ -348,6 +349,9 @@ import app.pantopus.android.ui.screens.homes.members.MEMBERS_LIST_HOME_ID_KEY
 import app.pantopus.android.ui.screens.homes.members.MEMBERS_LIST_TAB_KEY
 import app.pantopus.android.ui.screens.homes.members.MembersListScreen
 import app.pantopus.android.ui.screens.homes.members.MembersTab
+import app.pantopus.android.ui.screens.homes.owner_notice.OWNER_NOTICE_CLAIM_ID_KEY
+import app.pantopus.android.ui.screens.homes.owner_notice.OWNER_NOTICE_HOME_ID_KEY
+import app.pantopus.android.ui.screens.homes.owner_notice.OwnerNoticeScreen
 import app.pantopus.android.ui.screens.homes.owners.OWNERS_LIST_HOME_ID_KEY
 import app.pantopus.android.ui.screens.homes.owners.OwnersListScreen
 import app.pantopus.android.ui.screens.homes.owners.transfer.TRANSFER_HOME_ID_KEY
@@ -421,6 +425,7 @@ import app.pantopus.android.ui.screens.inbox.conversation.ChatCreatorThreadConte
 import app.pantopus.android.ui.screens.inbox.conversation.ChatInitialTopic
 import app.pantopus.android.ui.screens.inbox.conversation.ChatThreadMode
 import app.pantopus.android.ui.screens.inbox.conversation.DeepLinkChatResolverViewModel
+import app.pantopus.android.ui.screens.inbox.group.NewGroupScreen
 import app.pantopus.android.ui.screens.inbox.newmessage.NewMessageScreen
 import app.pantopus.android.ui.screens.inbox.search.ChatSearchResult
 import app.pantopus.android.ui.screens.inbox.search.ChatSearchResultKind
@@ -557,12 +562,16 @@ import app.pantopus.android.ui.screens.place.today.magazine.reader.StoryReaderSc
 import app.pantopus.android.ui.screens.place.today.showsSwitch
 import app.pantopus.android.ui.screens.place.today.windowFitsStorySplit
 import app.pantopus.android.ui.screens.place.verify.BillVerifiedScreen
+import app.pantopus.android.ui.screens.place.verify.HomeSaleQuestion
+import app.pantopus.android.ui.screens.place.verify.IdCheckScreen
 import app.pantopus.android.ui.screens.place.verify.LocationCheckScreen
+import app.pantopus.android.ui.screens.place.verify.NightReadingEffect
 import app.pantopus.android.ui.screens.place.verify.PLACE_VERIFY_ADDRESS_KEY
 import app.pantopus.android.ui.screens.place.verify.PLACE_VERIFY_HOME_ID_KEY
 import app.pantopus.android.ui.screens.place.verify.PLACE_VERIFY_METHOD_KEY
 import app.pantopus.android.ui.screens.place.verify.PhoneCheckScreen
 import app.pantopus.android.ui.screens.place.verify.PlaceVerifyMethod
+import app.pantopus.android.ui.screens.place.verify.PrivateAddressScreen
 import app.pantopus.android.ui.screens.plans.FirstPlanViewModel
 import app.pantopus.android.ui.screens.plans.PlansExternalRoutes
 import app.pantopus.android.ui.screens.plans.PlansGateViewModel
@@ -701,6 +710,7 @@ import app.pantopus.android.ui.screens.you.YouScreen
 import app.pantopus.android.ui.screens.you.YouViewModel
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.Spacing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -1900,6 +1910,9 @@ private object ChildRoutes {
      *  compose button + empty-state CTA. */
     const val NEW_MESSAGE = "chat/new"
 
+    /** Starting a group chat, from New message (`group_chats`). */
+    const val NEW_GROUP = "chat/group/new"
+
     /**
      * The same picker for Pay & Wallet's Pay or Request (nav simplification spec 2.3): the person picked opens in their
      * chat with that money sheet open ([CHAT_MONEY_KEY]).
@@ -2858,6 +2871,14 @@ private object ChildRoutes {
 
     fun waitingRoom(homeId: String): String = "homes/$homeId/waiting-room"
 
+    /** "Someone confirmed they own your home": the page for the people at the home (VERIFY2). */
+    const val OWNER_NOTICE = "homes/{$OWNER_NOTICE_HOME_ID_KEY}/owner-notice/{$OWNER_NOTICE_CLAIM_ID_KEY}"
+
+    fun ownerNotice(
+        homeId: String,
+        claimId: String,
+    ): String = "homes/$homeId/owner-notice/$claimId"
+
     /**
      * A18 — claim status / waiting surface for a single ownership claim,
      * opened from a My Claims row. Mirrors iOS `HubRoute.claimStatus`.
@@ -2986,7 +3007,9 @@ private fun NavHostController.openPlaceVerify(
         PlaceVerifyMethod.DOCUMENT -> navigate(ChildRoutes.verifyResidency(homeId))
         PlaceVerifyMethod.MAIL -> navigate(ChildRoutes.postcardVerification(homeId))
         PlaceVerifyMethod.LANDLORD -> navigate(ChildRoutes.verifyLandlord(homeId))
-        PlaceVerifyMethod.PHONE, PlaceVerifyMethod.LOCATION -> navigate(ChildRoutes.placeVerifyStatus(homeId, method.slug, address))
+        PlaceVerifyMethod.OWNER -> navigate(ChildRoutes.claimOwnership(homeId))
+        PlaceVerifyMethod.PHONE, PlaceVerifyMethod.LOCATION, PlaceVerifyMethod.ID, PlaceVerifyMethod.PRIVATE_ADDRESS ->
+            navigate(ChildRoutes.placeVerifyStatus(homeId, method.slug, address))
     }
 }
 
@@ -3310,6 +3333,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val unopenedMail by mailBadgeViewModel.unopened.collectAsStateWithLifecycle()
     // The Mail badge reads its count again whenever the app comes back (mail may have come meanwhile).
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { mailBadgeViewModel.refresh() }
+    // A home's second location reading, at night, whichever tab the app opens on (VERIFY2).
+    NightReadingEffect()
     // "To pay" in the side menu (money loop, Dec 3): its number is read when the app comes back and when the menu opens.
     val toPayBadge: ToPayBadgeViewModel = hiltViewModel()
     // The business map's server switch (founder, 2026-12-09): its side menu row and its route.
@@ -4289,6 +4314,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 // waiting room lands on the home, mirroring HomeOwnersTransfer.
                 navController.navigate(ChildRoutes.homeDashboard(pending.homeId))
                 navController.navigate(ChildRoutes.waitingRoom(pending.homeId))
+                DeepLinkRouter.consume()
+            }
+            is DeepLinkRouter.Destination.OwnerNotice -> {
+                navController.navigate(ChildRoutes.ownerNotice(pending.homeId, pending.claimId)) { launchSingleTop = true }
                 DeepLinkRouter.consume()
             }
             DeepLinkRouter.Destination.TodayTab -> {
@@ -5641,8 +5670,28 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     navController.navigate(ChildRoutes.postcardVerification(verifyHomeId))
                                 },
                             )
-                        // These two have screens of their own; nothing opens them here.
-                        PlaceVerifyMethod.MAIL, PlaceVerifyMethod.LANDLORD ->
+                        // Confirming a home without documents (VERIFY2): Stripe's photo of an ID and a selfie.
+                        PlaceVerifyMethod.ID ->
+                            IdCheckScreen(
+                                onBack = { navController.popBackStack() },
+                                onDone = { navController.popBackStack() },
+                                onOpenMethod = { other ->
+                                    navController.popBackStack()
+                                    navController.openPlaceVerify(other, verifyHomeId, verifyAddress)
+                                },
+                                onMailCode = {
+                                    navController.popBackStack()
+                                    navController.navigate(ChildRoutes.postcardVerification(verifyHomeId))
+                                },
+                            )
+                        PlaceVerifyMethod.PRIVATE_ADDRESS ->
+                            PrivateAddressScreen(
+                                homeId = verifyHomeId,
+                                onBack = { navController.popBackStack() },
+                                onAddDocument = { navController.navigate(ChildRoutes.verifyResidency(verifyHomeId)) },
+                            )
+                        // These have screens of their own; nothing opens them here.
+                        PlaceVerifyMethod.MAIL, PlaceVerifyMethod.LANDLORD, PlaceVerifyMethod.OWNER ->
                             LaunchedEffect(Unit) {
                                 navController.popBackStack()
                                 navController.openPlaceVerify(method, verifyHomeId)
@@ -5777,6 +5826,17 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         },
                         onOpenRecord = { homeId -> navController.navigate(ChildRoutes.homeRecord(homeId)) },
                         onOpenResidencyStatus = { homeId -> navController.navigate(ChildRoutes.homeResidency(homeId)) },
+                        // A recorded sale's notification opens this page (VERIFY2).
+                        saleQuestion = { homeId, address ->
+                            HomeSaleQuestion(
+                                homeId = homeId,
+                                address = address,
+                                onStartVerify = { method -> navController.openPlaceVerify(method, homeId, address) },
+                                onOpenVerificationStatus = { navController.navigate(ChildRoutes.waitingRoom(homeId)) },
+                                onLeaveHome = { navController.navigate(ChildRoutes.leaveHome(homeId)) },
+                                modifier = Modifier.padding(horizontal = Spacing.s4),
+                            )
+                        },
                         onOpenPropertyDetails = { homeId ->
                             navController.navigate(ChildRoutes.propertyDetails(homeId))
                         },
@@ -8066,6 +8126,25 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         },
                         onInvite = { inviteShare.share(appContext, InviteLinks.INVITE_MESSAGE, "Invite to Pantopus") },
                         invitesBusinesses = true,
+                        onNewGroup = { navController.navigate(ChildRoutes.NEW_GROUP) },
+                    )
+                }
+                composable(ChildRoutes.NEW_GROUP) {
+                    NewGroupScreen(
+                        onCancel = { navController.popBackStack() },
+                        onInvite = { inviteShare.share(appContext, InviteLinks.INVITE_MESSAGE, "Invite to Pantopus") },
+                        onStarted = { roomId, name ->
+                            // The group takes both pages' place: Back from it returns to Messages.
+                            navController.popBackStack(ChildRoutes.NEW_MESSAGE, inclusive = true)
+                            navController.navigate(
+                                ChildRoutes.chatConversationRoom(
+                                    roomId = roomId,
+                                    displayName = name,
+                                    initials = initialsOf(name),
+                                    verified = false,
+                                ),
+                            )
+                        },
                     )
                 }
                 // Pay & Wallet's Pay or Request (nav simplification spec 2.3): pick the person, then their chat with the
@@ -10545,6 +10624,16 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     )
                 }
                 composable(
+                    route = ChildRoutes.OWNER_NOTICE,
+                    arguments =
+                        listOf(
+                            navArgument(OWNER_NOTICE_HOME_ID_KEY) { type = NavType.StringType },
+                            navArgument(OWNER_NOTICE_CLAIM_ID_KEY) { type = NavType.StringType },
+                        ),
+                ) {
+                    OwnerNoticeScreen(onClose = { navController.popBackStack() })
+                }
+                composable(
                     route = ChildRoutes.MEMBERSHIP_DETAIL,
                     arguments =
                         listOf(navArgument(ChildRoutes.MEMBERSHIP_DETAIL_PERSONA_ID_KEY) { type = NavType.StringType }),
@@ -10728,8 +10817,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 composable(
                     route = ChildRoutes.CLAIM_OWNERSHIP,
                     arguments = listOf(navArgument(CLAIM_OWNERSHIP_HOME_ID_KEY) { type = NavType.StringType }),
-                ) {
+                ) { entry ->
+                    val claimHomeId = entry.arguments?.getString(CLAIM_OWNERSHIP_HOME_ID_KEY).orEmpty()
                     ClaimOwnershipWizardScreen(
+                        // "Confirm with your ID" (VERIFY2): the claim's own status, in the wizard's place.
+                        onOpenStatus = {
+                            navController.popBackStack()
+                            navController.navigate(ChildRoutes.waitingRoom(claimHomeId)) { launchSingleTop = true }
+                        },
                         onDismiss = { navController.popBackStack() },
                         onOpenClaimsList = {
                             navController.popBackStack()
@@ -11119,6 +11214,7 @@ private fun PlaceDashboardDestination(
         onStartVerify = { method, address -> navController.openPlaceVerify(method, homeId, address) },
         // A residency document already in review: its status, not a second upload.
         onOpenVerificationStatus = { navController.navigate(ChildRoutes.waitingRoom(homeId)) },
+        onLeaveHome = { navController.navigate(ChildRoutes.leaveHome(homeId)) },
         onOpenPulse = { navController.navigate(ChildRoutes.placePulse(homeId)) },
         onComposeMessage = { address -> navController.navigate(ChildRoutes.neighborCompose(homeId, address)) },
         onOpenInbox = { navController.navigate(ChildRoutes.NEIGHBOR_INBOX) },

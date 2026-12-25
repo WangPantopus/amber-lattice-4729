@@ -506,7 +506,7 @@ class ChatListViewModel
                     else -> null
                 }
             val variant: ConversationRowVariant =
-                if (isRoom) ConversationRowVariant.Group() else ConversationRowVariant.Dm
+                if (isRoom) ConversationRowVariant.Group(startedByPeople = dto.roomType == "group") else ConversationRowVariant.Dm
             val verified = dto.otherParticipantIdentity?.isVerified == true
             val preview =
                 dto.lastMessagePreview ?: if (isRoom) "No messages yet" else "Start the conversation"

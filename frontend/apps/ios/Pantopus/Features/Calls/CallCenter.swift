@@ -64,6 +64,8 @@ final class CallCenter {
     @ObservationIgnored var isSystemOutgoing = false
     @ObservationIgnored var relay: CallRelayDTO?
     @ObservationIgnored var connection: CallConnection?
+    /// The network changed while the socket was away.
+    @ObservationIgnored private var waitsForSocket = false
     /// What the other device said before this one was ready to hear it.
     @ObservationIgnored var unheard: [CallSignal] = []
     @ObservationIgnored var deadline: Task<Void, Never>?
@@ -116,14 +118,21 @@ final class CallCenter {
         pushes.signedIn(as: userId)
     }
 
-    /// The network came back or changed.
+    /// The network came back or changed: the sound looks for its new way now, not once the old one is given up. The other
+    /// side hears of that over the socket, which changes networks too, so it waits for the socket (`catchUp`).
     func networkChanged() {
-        connection?.networkChanged()
+        guard let connection else { return }
+        waitsForSocket = SocketClient.shared.connectionState != .connected
+        if !waitsForSocket { connection.networkChanged() }
     }
 
     /// The socket is connected again: say this device is still on the call, or ask whether one rings.
     private func catchUp() async {
-        guard call == nil else { return await attach() }
+        guard call == nil else {
+            await attach()
+            if waitsForSocket { networkChanged() }
+            return
+        }
         let reply = await SocketClient.shared.emitWithAck("call:live", payload: [:], as: CallSocketReply.self)
         if let live = reply?.call { heardIncoming(live) }
     }
@@ -150,6 +159,7 @@ final class CallCenter {
         asking?.cancel()
         connection?.close()
         connection = nil
+        waitsForSocket = false
         relay = nil
         unheard = []
         call = nil

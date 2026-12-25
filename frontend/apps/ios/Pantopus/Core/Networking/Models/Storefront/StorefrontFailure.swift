@@ -120,6 +120,14 @@ public enum StorefrontFailure: Error, Sendable {
     /// No answer, or one that says nothing: it may have happened all the same.
     case unanswered(message: String)
 
+    /// "Maya took this back. Refund anyway?"
+    public struct Confirm: Decodable, Sendable, Hashable {
+        public let title: String
+        public let line: String?
+        public let yes: String
+        public let no: String
+    }
+
     public struct Refusal: Sendable, Hashable {
         public let status: Int
         public let code: String?
@@ -127,6 +135,8 @@ public enum StorefrontFailure: Error, Sendable {
         public let message: String?
         public let field: String?
         public let details: StorefrontRefusalDetails?
+        /// A question to ask before trying again another way.
+        public var confirm: Confirm?
 
         public var known: StorefrontRefusalCode? {
             code.flatMap(StorefrontRefusalCode.init(rawValue:))
@@ -160,9 +170,10 @@ enum StorefrontAPI {
         let code: String?
         let field: String?
         let details: StorefrontRefusalDetails?
+        let confirm: StorefrontFailure.Confirm?
 
         private enum CodingKeys: String, CodingKey {
-            case error, message, code, field, details
+            case error, message, code, field, details, confirm
         }
 
         init(from decoder: any Decoder) throws {
@@ -172,6 +183,7 @@ enum StorefrontAPI {
             code = c.lenient(String.self, forKey: .code)
             field = c.lenient(String.self, forKey: .field)
             details = c.lenient(StorefrontRefusalDetails.self, forKey: .details)
+            confirm = c.lenient(StorefrontFailure.Confirm.self, forKey: .confirm)
         }
     }
 
@@ -226,6 +238,13 @@ enum StorefrontAPI {
         let readable = [read?.error, read?.message]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { $0.contains(" ") && $0 != "Not found" && !APIError.isMachineCode($0) }
-        return .init(status: status, code: read?.code, message: readable, field: read?.field, details: read?.details)
+        return .init(
+            status: status,
+            code: read?.code,
+            message: readable,
+            field: read?.field,
+            details: read?.details,
+            confirm: read?.confirm
+        )
     }
 }

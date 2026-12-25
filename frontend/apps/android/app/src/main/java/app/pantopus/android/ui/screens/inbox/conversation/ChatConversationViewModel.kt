@@ -191,6 +191,13 @@ class ChatConversationViewModel
         private val _invoiceCustomer = MutableStateFlow<ChatInvoiceCustomer?>(null)
         val invoiceCustomer: StateFlow<ChatInvoiceCustomer?> = _invoiceCustomer.asStateFlow()
 
+        /** The group chat this room is, for its header and its page; null in any other conversation. */
+        private val _group = MutableStateFlow<ChatRoomDetail?>(null)
+        val group: StateFlow<ChatRoomDetail?> = _group.asStateFlow()
+
+        /** When the open group's last message arrived as its own event. */
+        private var groupHeardAt = Long.MIN_VALUE / 2
+
         /** The newest card read for each money message's invoice (a fetch, an action or a return to the chat). */
         private val moneyCards = mutableMapOf<String, MoneyCardDto>()
 
@@ -2946,11 +2953,14 @@ class ChatConversationViewModel
             if (result !is NetworkResult.Success) return false
             val room = result.data.room
             _invoiceCustomer.value = invoiceCustomerOf(target, room)
+            _group.value = room.takeIf { it.group != null && target.asBusinessUserId == null }
             val membership = room.participants?.firstOrNull { it.userId == messageIdentityId }
             val refusal =
                 when {
                     // A Plan's chat has no one person to message instead; the server says only that it closed.
                     room.isActive == false && room.type == "plan" -> ChatSendRefusal("This chat has closed.", "ROOM_CLOSED")
+                    room.isActive == false && room.type == "group" ->
+                        ChatSendRefusal("This group was closed. You can still read earlier messages.", "ROOM_CLOSED")
                     room.isActive == false ->
                         ChatSendRefusal("This chat has closed. Message them directly to keep talking.", "ROOM_CLOSED")
                     // The server's own sentence for a member who left (`sendRefusal`), so the line never changes.
@@ -3308,10 +3318,19 @@ class ChatConversationViewModel
                     // Unrelated account changes must not cancel a pending room refresh.
                     // Membership changes and DB-only edits have no message event.
                     if (isForeground) {
-                        delay(500)
+                        // A busy group's messages arrive as their own events. Reading it again for each would be one
+                        // read per message on up to 200 phones, so it waits until the group is quiet.
+                        delay(if (groupJustSpoke()) GROUP_QUIET_MS else CHANGE_SETTLES_MS)
                         if (isForeground) catchUpMessages()
                     }
                 }
+        }
+
+        private fun groupJustSpoke(): Boolean = _group.value != null && nowMs() - groupHeardAt < GROUP_ECHO_MS
+
+        /** The group's page changed it, or a line says someone did ("added Priya", a new name): its details are read again. */
+        fun refreshGroup() {
+            viewModelScope.launch { refreshRoomAvailability(historyContext()) }
         }
 
         private fun subscribeToSockets() {
@@ -4057,6 +4076,10 @@ class ChatConversationViewModel
             val roomId = json.optStringValue("room_id") ?: json.optStringValue("roomId")
             if (roomId != null && !activeRoomIds.contains(roomId)) return
             val decoded = decodeSocketMessage(json)
+            if (_group.value != null) {
+                groupHeardAt = nowMs()
+                if (decoded?.resolvedType == "system") refreshGroup()
+            }
             decoded?.let {
                 outbox?.acknowledge(listOf(it))
                 refreshUnknownTopics(listOf(it))
@@ -4729,8 +4752,16 @@ class ChatConversationViewModel
             ChatCallLine.of(message.resolvedType, message.metadata)?.let {
                 return ChatTimelineRow.VoiceCall(message.id, it, isMine = message.userId == messageIdentityId, time = stampLabel(message))
             }
-            val card = moneyCardOf(message) ?: return ChatTimelineRow.SystemNote(message.id, message.resolvedText)
+            val card = moneyCardOf(message) ?: return ChatTimelineRow.SystemNote(message.id, systemWords(message))
             return ChatTimelineRow.MoneyCard(ChatMoneyCard(message.id, card, busy = card.invoiceId in moneyBusy))
+        }
+
+        /** A line the server wrote. Some begin where a name should be: "added Priya" reads "Dan Reyes added Priya". */
+        private fun systemWords(message: ChatMessageDto): String {
+            val text = message.resolvedText
+            if (text.firstOrNull()?.let { it in 'a'..'z' } != true) return text
+            val who = if (message.userId == messageIdentityId) "You" else message.sender?.displayLabel ?: "Someone"
+            return "$who $text"
         }
 
         /**
@@ -5159,6 +5190,17 @@ private val dayFormatter = DateTimeFormatter.ofPattern("MMM d")
 
 /** System notices and broadcast references never join a sender's bubble group. */
 private val GROUP_BREAKING_TYPES = setOf("system", "broadcast_reference")
+
+private fun nowMs(): Long = System.nanoTime() / 1_000_000
+
+/** A change signal settles this long before the conversation is read again. */
+private const val CHANGE_SETTLES_MS = 500L
+
+/** A signal this soon after a group's message only repeats it. */
+private const val GROUP_ECHO_MS = 2_000L
+
+/** How long a busy group is left to go quiet before it is read again. */
+private const val GROUP_QUIET_MS = 10_000L
 private val stampFormatter = DateTimeFormatter.ofPattern("h:mm a")
 
 /** How many lists of 50 "Delete conversation" works through before it gives up. */

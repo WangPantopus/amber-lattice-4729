@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.screens.inbox.conversation.ai.ChatAiAvatar
+import app.pantopus.android.ui.screens.inbox.group.GroupMark
 import app.pantopus.android.ui.screens.moments.MomentOpenHolder
 import app.pantopus.android.ui.screens.moments.components.MomentCardBackground
 import app.pantopus.android.ui.screens.moments.components.MomentImages
@@ -152,7 +153,8 @@ private fun Avatar(content: ConversationRowContent) {
                 avatarUrl = content.avatarUrl,
                 modifier = Modifier.momentsRing(content.id, stroke = 2.5.dp),
             )
-        is ConversationRowVariant.Group -> GroupAvatar(content.initials, variant)
+        is ConversationRowVariant.Group ->
+            if (variant.startedByPeople) GroupMark(size = 46.dp) else GroupAvatar(content.initials, variant)
     }
 }
 

@@ -33,6 +33,8 @@ data class LocationCheckUiState(
     val canResend: Boolean = false,
     val renter: Boolean = false,
     val options: HomeVerifyOptions? = null,
+    /** Confirming a home without documents (VERIFY2) is on for this person: the second reading is at night. */
+    val confirmsWithoutDocuments: Boolean = false,
 )
 
 /**
@@ -51,10 +53,22 @@ class LocationCheckViewModel
         val homeId: String = savedStateHandle.get<String>(PLACE_VERIFY_HOME_ID_KEY).orEmpty()
 
         private val _state =
-            MutableStateFlow(LocationCheckUiState(address = savedStateHandle.get<String>(PLACE_VERIFY_ADDRESS_KEY).orEmpty()))
+            MutableStateFlow(
+                LocationCheckUiState(
+                    address = savedStateHandle.get<String>(PLACE_VERIFY_ADDRESS_KEY).orEmpty(),
+                    confirmsWithoutDocuments = repository.cached(homeId)?.confirmsWithoutDocuments == true,
+                ),
+            )
         val state: StateFlow<LocationCheckUiState> = _state.asStateFlow()
 
         init {
+            viewModelScope.launch {
+                // The sheet read the options; after the system ended the app meanwhile they are read again.
+                if (repository.cached(homeId) == null) {
+                    val confirms = repository.refresh(homeId)?.confirmsWithoutDocuments == true
+                    _state.update { it.copy(confirmsWithoutDocuments = confirms) }
+                }
+            }
             viewModelScope.launch {
                 val home = (homes.myHomesStored().data?.homes).orEmpty().firstOrNull { it.id.equals(homeId, ignoreCase = true) }
                 _state.update {
