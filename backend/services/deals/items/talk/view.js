@@ -77,6 +77,7 @@ function standing(listing, thread, steps, { role, name, now, sent, on = true }) 
   }
   if (thread.state === 'agreed') {
     const price = words.dollars(steps.find((step) => step.revision === thread.agreed_revision).terms.total_cents);
+    if (!sent && moved(listing, steps.find((step) => step.revision === thread.agreed_revision))) return { label: 'FOR DISCUSSION', line: role === 'seller' ? `You changed the listing after this. ${name} has to make a new offer.` : 'The listing changed after this. Make a new offer instead.' };
     if (sent) return { label: 'TERMS SETTLED', line: role === 'seller' ? `${name} sent the ${price} offer. You accept.` : `You sent the ${price} offer. ${name} accepts next.` };
     return { label: 'TERMS SETTLED', line: role === 'seller' ? `You both like these terms. ${name} sends the offer next, by ${until(thread.expires_at)}.` : `You both like these terms. Send your offer by ${until(thread.expires_at)}.` };
   }
