@@ -28,6 +28,7 @@ const {
 const { applyLocationPrecision, leastPrecise } = require('../utils/locationPrivacy');
 const { loadHomeMirror } = require('../services/homeMirror');
 const { previewProfileAccess } = require('../utils/profilePreview');
+const { inHousehold } = require('../utils/homeMailAccess');
 
 router.use(requireIdentityFirewallEnabled);
 
@@ -453,7 +454,7 @@ router.get('/', verifyToken, async (req, res) => {
 
     const { data: homes } = await supabaseAdmin
       .from('HomeOccupancy')
-      .select('home:home_id(id, name, city, state, primary_photo_url), role, role_base')
+      .select('home:home_id(id, name, city, state, primary_photo_url, created_by_user_id), role, role_base, verification_status, verification_source')
       .eq('user_id', userId)
       .eq('is_active', true);
 
@@ -466,7 +467,9 @@ router.get('/', verifyToken, async (req, res) => {
     // surface needs: per-row role, personaCount (drives the empty-state
     // CTA), and the personal/audience block totals (the BlockListsCard
     // shows two counts but never reveals the cross-context cascade).
+    // A home's name and picture are its household's: a request to join that is waiting or was turned down lists none.
     const homesWithRole = (homes || [])
+      .filter((row) => inHousehold(row) || String(row.home?.created_by_user_id || '') === String(userId))
       .map((row) => {
         const serialized = serializeHomeIdentityForViewer(row.home);
         if (!serialized) return null;

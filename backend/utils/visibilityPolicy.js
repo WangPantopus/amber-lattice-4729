@@ -23,6 +23,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('./logger');
+const { MAIL_TRUSTED_VERIFICATION_STATUSES: HOUSEHOLD_STATUSES } = require('./homeMailAccess');
 
 // Ids are written into PostgREST or() filters as text, so a value from a request with filter syntax in it (commas,
 // dots, parentheses) could add filters of its own and match other people's rows. Such a value is never an id, so
@@ -90,7 +91,8 @@ async function isBlocked(userA, userB) {
 }
 
 /**
- * Check if user is an active home member.
+ * Check if user is an active home member. Somebody whose request to join is waiting or was turned down isn't one, though
+ * their row stays active (homeMailAccess, MAIL_TRUSTED_VERIFICATION_STATUSES).
  * @param {string} userId
  * @param {string} homeId
  * @returns {Promise<boolean>}
@@ -104,6 +106,8 @@ async function isHomeMember(userId, homeId) {
       .eq('user_id', userId)
       .eq('home_id', homeId)
       .eq('is_active', true)
+      .in('verification_status', HOUSEHOLD_STATUSES)
+      .neq('verification_source', 'probation')
       .is('end_at', null)
       .single();
     return !!data;
@@ -113,7 +117,7 @@ async function isHomeMember(userId, homeId) {
 }
 
 /**
- * Check if two users share at least one active home.
+ * Check if two users share at least one active home, both of them as part of the household (isHomeMember).
  * @param {string} userA
  * @param {string} userB
  * @returns {Promise<boolean>}
@@ -127,6 +131,8 @@ async function shareHome(userA, userB) {
       .select('home_id')
       .eq('user_id', userA)
       .eq('is_active', true)
+      .in('verification_status', HOUSEHOLD_STATUSES)
+      .neq('verification_source', 'probation')
       .is('end_at', null);
 
     if (!homesA || homesA.length === 0) return false;
@@ -137,6 +143,8 @@ async function shareHome(userA, userB) {
       .select('id')
       .eq('user_id', userB)
       .eq('is_active', true)
+      .in('verification_status', HOUSEHOLD_STATUSES)
+      .neq('verification_source', 'probation')
       .is('end_at', null)
       .in('home_id', homeIds)
       .limit(1);

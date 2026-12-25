@@ -58,6 +58,7 @@ const { MAIL_TOOL_NAMES } = require('./readToolsMail');
 const { CHAT_TOOL_NAMES } = require('./readToolsChats');
 const { MOMENT_TOOL_NAMES } = require('./readToolsMoments');
 const { AROUND_TOOL_NAMES } = require('./readToolsAround');
+const { homeNameFor } = require('../../utils/homeMailAccess');
 const { IDEA_TOOL_NAMES, ORDER_TOOL_NAME, careLineLeftOut } = require('./readToolsIdeas');
 const { ordersOn } = require('../ideas/orders');
 const { COMPOSE_TOOL_NAMES, COMPOSE_DRAFT_TYPES, composeToolOffered, cardsOn } = require('./composeDrafts');
@@ -1655,13 +1656,14 @@ async function generatePlaceBrief({ placeId, userId }) {
     }
     // User must have access: legacy owner/creator, active occupancy, or verified HomeOwner
     const isLegacyOwner = home.owner_id === userId || home.created_by_user_id === userId;
+    let homeName = home.name;
     if (isLegacyOwner) {
       // allow
     } else {
       const [{ data: occRow }, { data: ownerRow }] = await Promise.all([
         supabaseAdmin
           .from('HomeOccupancy')
-          .select('id')
+          .select('id, verification_status, verification_source')
           .eq('home_id', placeId)
           .eq('user_id', userId)
           .eq('is_active', true)
@@ -1678,12 +1680,13 @@ async function generatePlaceBrief({ placeId, userId }) {
         logger.warn('Place brief: no access', { placeId, userId });
         return { error: 'PLACE_NOT_FOUND', message: 'Saved place not found.' };
       }
+      if (!ownerRow) homeName = homeNameFor(userId, home, occRow);
     }
     const lat = home.map_center_lat != null ? Number(home.map_center_lat) : null;
     const lng = home.map_center_lng != null ? Number(home.map_center_lng) : null;
     place = {
       id: home.id,
-      label: home.name || home.address || 'Home',
+      label: homeName || home.address || 'Home',
       latitude: lat,
       longitude: lng,
       city: home.city || null,
