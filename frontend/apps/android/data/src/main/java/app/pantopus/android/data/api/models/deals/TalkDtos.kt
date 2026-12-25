@@ -2,6 +2,7 @@
 
 package app.pantopus.android.data.api.models.deals
 
+import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -152,15 +153,8 @@ data class TalkControlDto(
     /** Under a gray button. */
     val why: String? = null,
     val link: String? = null,
-    val confirm: TalkConfirmDto? = null,
-)
-
-@JsonClass(generateAdapter = true)
-data class TalkConfirmDto(
-    val title: String = "",
-    val body: String? = null,
-    val yes: String = "",
-    val no: String = "",
+    /** The question to ask first. */
+    val confirm: AICareConfirmDto? = null,
 )
 
 /** Settled terms as today's bid: sent exactly as it is. */

@@ -115,7 +115,7 @@ private fun BidBody(
         bid.timeLine?.let { DealHeading(it, Modifier.testTag("bid.time")) }
         ui.clock?.takeIf { bid.timeLine != null }?.let { DealNote(DealWords.atTheTask(it), Modifier.testTag("bid.clock")) }
         if (bid.rows.isNotEmpty()) {
-            DealRowsCard(Modifier.testTag("bid.rows"), bid.rows.map { row -> { IncludedRow(row) } })
+            DealRowsCard(Modifier.testTag("bid.rows"), bid.rows.map { row -> { DealMarkedRow(row) } })
         } else {
             bid.scopeLine?.let { DealCard(it, null) }
         }
@@ -144,38 +144,6 @@ private fun BidBody(
             kind = CareButtonKind.Outlined,
             enabled = online && ui.takingBack == null,
             busy = ui.takingBack == bid.id,
-        )
-    }
-}
-
-/** A thing the task asks for: with it, without it, or not said. The words say so too, not only the sign. */
-@Composable
-private fun IncludedRow(row: ComparedRowDto) {
-    val (icon, tint) =
-        when (row.mark) {
-            "yes" -> PantopusIcon.Check to PantopusColors.success
-            "no" -> PantopusIcon.X to PantopusColors.error
-            // Not known is no fault of theirs: quiet, not a warning.
-            else -> PantopusIcon.HelpCircle to PantopusColors.appTextMuted
-        }
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .semantics(mergeDescendants = true) {}
-                .heightIn(min = 46.dp)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(11.dp),
-    ) {
-        PantopusIconImage(icon, null, size = 19.dp, strokeWidth = 2.6f, tint = tint)
-        Text(
-            row.text,
-            fontSize = 16.sp,
-            lineHeight = 22.sp,
-            fontWeight = if (row.mark == "yes") FontWeight.Medium else FontWeight.Normal,
-            color = if (row.mark == "yes" || row.mark == "no") PantopusColors.appText else PantopusColors.appTextSecondary,
-            modifier = Modifier.weight(1f),
         )
     }
 }
