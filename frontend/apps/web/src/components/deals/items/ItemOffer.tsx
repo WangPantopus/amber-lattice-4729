@@ -79,11 +79,13 @@ export default function ItemOffer({ listingId, open, onClose, onSent, onGone, it
       ...Object.fromEntries((item?.facts ?? []).map((fact) => [fact.key, fact.text])), ...known,
     };
     const fresh = termsDraft(next, next.terms);
-    const moved = said.some((one) => one.key === 'handoff') || !was.draft || !wayOf(next, was.draft.way)?.enabled;
+    const kept = was.draft && wayOf(next, was.draft.way)?.enabled ? was.draft : null;
+    const moved = said.some((one) => one.key === 'handoff');
     setChanges(said.map((one) => ({ ...one, was: before[one.key] ?? null })));
     setForm(next); setSeen(null);
-    // Their price stays theirs. A day of hours that aren't the seller's any more is chosen again.
-    setDraft(moved ? { ...fresh, price: was.draft?.price ?? fresh.price } : { ...(was.draft as TermsDraft) });
+    // What they chose stays theirs: the price, delivery or pickup while there still is one, who loads. Only a day out of
+    // hours that aren't the seller's any more is chosen again.
+    setDraft(!kept ? { ...fresh, price: was.draft?.price ?? fresh.price } : moved && kept.when !== 'any' ? { ...kept, when: null, day: '', from: '', to: '' } : { ...kept });
   };
 
   useEffect(() => {

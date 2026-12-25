@@ -10,6 +10,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
 import { toast } from '@/components/ui/toast-store';
 import { findFromSearch } from '@/components/deals/paths';
+import { isServerBehind } from '@/lib/optionalRead';
 import { useItemDeals } from '@/lib/takenCareOf';
 import SavedIcon from './SavedIcon';
 import {
@@ -142,6 +143,10 @@ export default function SavedScreen() {
     placeholderData: (before) => (words ? before : undefined),
   });
 
+  // A server not updated yet has no such list. The posts someone saved are still in My pulse.
+  const behind = isServerBehind(list.error);
+  useEffect(() => { if (behind) router.replace('/app/my-pulse?tab=saved'); }, [behind, router]);
+
   const [taken, setTaken] = useState<Record<string, Taken>>({});
   const drop = (key: string) => setTaken((all) => Object.fromEntries(Object.entries(all).filter(([known]) => known !== key)));
   const takeOff = async (item: SavedItem) => {
@@ -203,7 +208,7 @@ export default function SavedScreen() {
   const pick = (key: SavedCategoryKey | null) => router.replace(savedHref(key), { scroll: false });
   const chip = (on: boolean) => `min-h-[2.75rem] shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-semibold transition ${on
     ? 'border-transparent bg-primary-600 text-white' : 'border-app bg-surface text-app-strong hover-bg-app'}`;
-  const looking = !list.data || (items.length === 0 && hasNextPage);
+  const looking = behind || !list.data || (items.length === 0 && hasNextPage);
 
   return (
     <main className="mx-auto w-full max-w-2xl px-4 pb-24 pt-6 sm:px-6">
@@ -230,7 +235,7 @@ export default function SavedScreen() {
         </>
       ) : null}
       <div className="mt-5">
-        {list.isError && !list.data ? (
+        {list.isError && !list.data && !behind ? (
           <ErrorState title="Couldn’t load what you saved" message="Check your connection and try again." onRetry={() => void list.refetch()} />
         ) : looking ? <Loading /> : items.length === 0 ? (
           words ? (

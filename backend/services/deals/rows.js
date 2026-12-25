@@ -97,7 +97,7 @@ function view(row, read, { now: at, paused }) {
   let line;
   if (over) line = offLine(row, over, { gig, name: read.hiredName(gig), now });
   else if (withAll) line = 'Paused with everything else';
-  else if (!row.enabled) line = row.paused_reason !== 'review' ? 'You paused it.' : config.review_why === 'forgot' ? store.FORGOT_LINE : gig && compare.changedSince(config, gig) ? 'The task changed. Review it to start again.' : 'Paused. Review it to start again.';
+  else if (!row.enabled) line = row.paused_reason !== 'review' ? 'You paused it.' : store.REVIEW_LINE[config.review_why] ? store.REVIEW_LINE[config.review_why] : gig && compare.changedSince(config, gig) ? 'The task changed. Review it to start again.' : 'Paused. Review it to start again.';
   else if (talking.settled) line = `Terms settled with ${talking.name}. ${talking.sent ? (helper ? 'They pick and pay next' : 'Their bid is in: you pick and pay') : helper ? 'Send your bid' : 'They send the bid next'}. Nothing is booked.`;
   else if (talking.open) line = `Discussing terms with ${words.numberWord(talking.open).toLowerCase()} ${helper ? words.plural(talking.open, 'poster') : words.plural(talking.open, 'helper')}. Ends ${words.shortWhen(until, now)}.${helper ? '' : ' You pick and pay.'}`;
   else if (yeses.length) line = `I said yes to ${words.numberWord(yeses.length).toLowerCase()} ${words.plural(yeses.length, 'job')}. ${yeses.length === 1 ? 'The poster picks' : 'The posters pick'}.${booked ? ` ${booked} booked.` : ''}`;
@@ -167,7 +167,7 @@ function receiptOf(run, time) {
   if (run.kind === 'deal_compared') return { kind: 'deal', title: `Compared ${words.numberWord(run.outcome?.count || 2).toLowerCase()} ${words.plural(run.outcome?.count || 2, run.outcome?.word === 'offer' ? 'offer' : 'bid')}: ${about}`, line: time, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}/bids` : to };
   const talk = isUuid(run.outcome?.talk_id) && isUuid(run.outcome?.listing_id) ? `pantopus://listings/${run.outcome.listing_id}/talks/${run.outcome.talk_id}` : isUuid(run.outcome?.talk_id) && isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}/talks/${run.outcome.talk_id}` : to;
   const name = clip(run.outcome?.name, 40) || 'someone';
-  if (run.kind === 'deal_took_back') return { kind: 'deal', title: `Took back a yes: ${about}`, line: `${run.outcome?.reason === 'FULL' ? 'You had as many jobs as you allowed' : 'That time was taken'} · ${time}`, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}` : to };
+  if (run.kind === 'deal_took_back') return { kind: 'deal', title: `Took back a yes: ${about}`, line: `${{ FULL: 'You had as many jobs as you allowed', TASK_CHANGED: 'They changed the task' }[run.outcome?.reason] || 'That time was taken'} · ${time}`, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}` : to };
   if (run.kind === 'deal_said_yes') return { kind: 'deal', title: `${run.outcome?.settled ? 'Sent your settled bid' : 'Said yes for you'}: ${about}`, line: `${[run.outcome?.price, run.outcome?.when].filter(Boolean).join(', ')} · ${time}`, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}` : to };
   const said = { deal_offered: `Made ${name} an offer`, deal_questioned: `Asked ${name} a question`, deal_settled: `Settled terms with ${name}`, deal_passed: `Passed on ${name}`, deal_left: `Left ${name} to you` }[run.kind];
   if (said) return { kind: 'deal', title: `${said}: ${about}`, line: run.kind === 'deal_settled' ? `Nothing is ${run.outcome?.listing_id ? 'sold' : 'booked'} · ${time}` : time, link: talk };
@@ -184,7 +184,7 @@ async function pausePreview(user, { others = 0, now }) {
   const coming = all.filter((row) => row.kind !== 'deal_repeat');
   const isSearch = (row) => ['deal_work', 'deal_buy'].includes(row.kind);
   const searches = coming.filter(isSearch).length;
-  const negotiating = coming.filter((row) => row.level === 'negotiate').length;
+  const negotiating = all.filter((row) => row.level === 'negotiate').length;
   const compares = coming.filter((row) => !isSearch(row) && row.level !== 'negotiate').length;
   const bargains = coming.length - searches - compares;
   const said = [searches ? `${words.numberWord(searches)} ${words.plural(searches, 'search', 'searches')}` : null, bargains ? `${words.numberWord(bargains)} ${words.plural(bargains, 'negotiation')}` : null, compares ? `${words.numberWord(compares)} ${words.plural(compares, 'comparison')}` : null, again ? `${words.numberWord(again)} ${words.plural(again, 'that repeats', 'that repeat')}` : null].filter(Boolean);

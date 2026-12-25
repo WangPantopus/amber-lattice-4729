@@ -482,7 +482,13 @@ private struct LegacyLegalContentView: View {
         .heading("Web"),
         .paragraph(
             "On the web, we use cookies to keep you signed in and to remember your light/dark mode preference. " +
-                "Analytics is opt-in via Settings → Privacy."
+                "We count page visits without cookies and without linking them to your account. Before you have an account, " +
+                "a random number kept in your browser joins the steps of an address lookup or a card."
+        ),
+        .heading("How you use Pantopus"),
+        .paragraph(
+            "Linking how you use Pantopus to your account is off unless you turn it on in Settings → Privacy. " +
+                "Turning it off again unlinks what was linked."
         )
     ]
 

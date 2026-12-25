@@ -12,6 +12,12 @@ import UIKit
 /// plumbing.
 public extension PulseComposeViewModel {
     var contentState: PulseComposeContentState {
+        var state = formState
+        state.shortPost = shortPostState
+        return state
+    }
+
+    private var formState: PulseComposeContentState {
         PulseComposeContentState(
             activeIntent: activeIntent,
             identity: identity,

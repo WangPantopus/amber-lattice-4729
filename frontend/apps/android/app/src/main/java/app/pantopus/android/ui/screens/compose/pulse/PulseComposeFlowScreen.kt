@@ -26,11 +26,14 @@ private sealed interface PulseComposeFlowStep {
     data class PurposePicker(val target: PulsePostingTarget) : PulseComposeFlowStep
 
     data class Draft(val target: PulsePostingTarget, val purpose: PulseComposePurpose?) : PulseComposeFlowStep
+
+    /** The new Pulse's Post: the words first, with who sees it, its kind and the place beside them ([PulseShortPost]). */
+    data object Words : PulseComposeFlowStep
 }
 
 /**
  * Three-step Pulse post composer: target → purpose → draft.
- * Edit mode skips straight to the draft step.
+ * Edit mode skips straight to the draft step; the new Pulse's + opens on the words ([opensOnWords]).
  */
 @Composable
 @Suppress("LongParameterList") // One input per way into the composer (edit, prefills, a shared picture, a quote).
@@ -52,16 +55,12 @@ fun PulseComposeFlowScreen(
     quotedPostId: String? = null,
     /** The new Pulse is on for the person: the kinds go by their names there (`PulsePostKind`). */
     newNames: Boolean = false,
+    /** Opened from the new Pulse's +: the composer starts on the words, as an Update. */
+    opensOnWords: Boolean = false,
 ) {
     // Saved, so the draft step is still there when an opened post comes back to it.
     var step by rememberSaveable(stateSaver = FlowStepSaver) {
-        mutableStateOf<PulseComposeFlowStep>(
-            if (editingPostId != null || quotedPostId != null) {
-                PulseComposeFlowStep.Draft(PulsePostingTarget.Connections, null)
-            } else {
-                PulseComposeFlowStep.TargetPicker
-            },
-        )
+        mutableStateOf(firstStep(isDraft = editingPostId != null || quotedPostId != null, opensOnWords = opensOnWords))
     }
     // A quote's "Change" opens the target step over its draft: Cancel there goes back to that draft, not out.
     var changedFrom by rememberSaveable(stateSaver = FlowStepSaver) {
@@ -79,7 +78,7 @@ fun PulseComposeFlowScreen(
             when (step) {
                 PulseComposeFlowStep.TargetPicker -> PulseMakeStep.Where
                 is PulseComposeFlowStep.PurposePicker -> PulseMakeStep.WhatFor
-                is PulseComposeFlowStep.Draft -> PulseMakeStep.Form
+                is PulseComposeFlowStep.Draft, PulseComposeFlowStep.Words -> PulseMakeStep.Form
             },
         )
     }
@@ -101,6 +100,17 @@ fun PulseComposeFlowScreen(
                     onSelect = { purpose -> step = PulseComposeFlowStep.Draft(current.target, purpose) },
                     onBack = { step = PulseComposeFlowStep.TargetPicker },
                 )
+            PulseComposeFlowStep.Words -> {
+                val composer: PulseComposeViewModel = hiltViewModel()
+                LaunchedEffect(composer) { composer.presses.collect { counts.press(it) } }
+                PulseComposeScreen(
+                    onBack = onBack,
+                    viewModel = composer,
+                    onPosted = onPosted,
+                    newNames = newNames,
+                    onOpenPost = onOpenPost,
+                )
+            }
             is PulseComposeFlowStep.Draft -> {
                 val resolvedPurpose =
                     current.purpose ?: prefillPurpose(current.target, prefillFeedIntent, prefillDraft)
@@ -129,6 +139,17 @@ fun PulseComposeFlowScreen(
         }
     }
 }
+
+/** Where the composer opens: an edit and a quote on their draft, the new Pulse's Post on its words. */
+private fun firstStep(
+    isDraft: Boolean,
+    opensOnWords: Boolean,
+): PulseComposeFlowStep =
+    when {
+        isDraft -> PulseComposeFlowStep.Draft(PulsePostingTarget.Connections, null)
+        opensOnWords -> PulseComposeFlowStep.Words
+        else -> PulseComposeFlowStep.TargetPicker
+    }
 
 private fun handleTargetSelected(
     target: PulsePostingTarget,
@@ -166,6 +187,7 @@ private val FlowStepSaver: Saver<PulseComposeFlowStep, Any> =
         save = { step ->
             when (step) {
                 PulseComposeFlowStep.TargetPicker -> listOf("picker")
+                PulseComposeFlowStep.Words -> listOf("words")
                 is PulseComposeFlowStep.PurposePicker -> listOf("purpose", "") + targetParts(step.target)
                 is PulseComposeFlowStep.Draft -> listOf("draft", step.purpose?.name.orEmpty()) + targetParts(step.target)
             }
@@ -173,6 +195,7 @@ private val FlowStepSaver: Saver<PulseComposeFlowStep, Any> =
         restore = { parts ->
             val target = targetFrom(parts.drop(2))
             when {
+                parts.firstOrNull() == "words" -> PulseComposeFlowStep.Words
                 parts.firstOrNull() == "purpose" && target != null -> PulseComposeFlowStep.PurposePicker(target)
                 parts.firstOrNull() == "draft" && target != null ->
                     PulseComposeFlowStep.Draft(target, PulseComposePurpose.entries.firstOrNull { it.name == parts.getOrNull(1) })

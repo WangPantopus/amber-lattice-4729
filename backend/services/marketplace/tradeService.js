@@ -286,6 +286,9 @@ async function completeTrade({ tradeId, userId }) {
     throw new Error(`Failed to mark the trade's listings sold: ${soldErr.message}`);
   }
 
+  // Whoever had begun to pay for one of them isn't buying it any more.
+  for (const id of tradedIds) await require('./listingOfferService').releaseCheckouts(id);
+
   // Notify both parties (non-blocking)
   const otherUserId = userId === trade.proposer_id ? trade.target_user_id : trade.proposer_id;
   [userId, otherUserId].forEach(uid => {

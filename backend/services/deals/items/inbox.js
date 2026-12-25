@@ -7,6 +7,7 @@
  */
 
 const supabaseAdmin = require('../../../config/supabaseAdmin');
+const logger = require('../../../utils/logger');
 const stripeService = require('../../../stripe/stripeService');
 const { hydrateListingCreatorIdentities, serializeTaskPerson } = require('../../../utils/listingCreatorIdentity');
 const blockService = require('../../blockService');
@@ -108,6 +109,14 @@ async function buyersOf(list) {
   return new Map(people.map((one, i) => [list[i].id, serializeTaskPerson(one.creator)]));
 }
 
+/** Which of these offers the seller's own instruction accepted (auto.js): it names the one it took. */
+async function acceptedByRule(sellerId, offerIds) {
+  if (!offerIds.length) return new Set();
+  const { data, error } = await supabaseAdmin.from('AgentRule').select('config').eq('user_id', sellerId).eq('kind', 'deal').in('config->>accepted_offer', offerIds);
+  if (error) { logger.warn('deals.accepted_by_unread', { error: error.message }); return new Set(); }
+  return new Set(data.map((row) => row.config.accepted_offer));
+}
+
 /**
  * GET /api/listings/:id/inbox, for its seller. `deal`: their own instruction for this item, { id, state, revision, terms } or null; its order and its
  * reasons only count while it runs. `prices: false`: without what others sold for, where many are read at once (private/inbox.js).
@@ -121,10 +130,12 @@ async function page(listing, { deal = null, on = true, at = new Date(), prices: 
   const waiting = all.filter((one) => one.offer.status === 'pending');
   const ranked = [...(terms ? rank(waiting, terms.strategy) : waiting.sort((a, b) => b.net - a.net || cameFirst(a, b))), ...all.filter((one) => one.offer.status !== 'pending')];
   ranked.unshift(...won);
-  const [buyers, money, prices] = await Promise.all([
+  const [buyers, money, prices, byRule] = await Promise.all([
     buyersOf(ranked.map((one) => one.offer)), Promise.all(ranked.map((one) => offers.sellerMoney(listing.user_id, one.said.total_cents))),
     withPrices && evidence.about({ kind: facts.kindOf(listing), condition: listing.condition, point: handoff.shownPoint(listing), except: { listingId: listing.id, sellerId: listing.user_id } }, at.getTime()),
+    acceptedByRule(listing.user_id, ranked.map((one) => one.offer).filter((offer) => ['accepted', 'completed'].includes(offer.status)).map((offer) => offer.id)),
   ]);
+  const answered = ranked.filter((one) => one.offer.status === 'countered').length;
   const count = waiting.length;
   const why = found?.why || null;
   // Discussions on the item (section 9): beside the offer of the same buyer, or by themselves.
@@ -132,14 +143,16 @@ async function page(listing, { deal = null, on = true, at = new Date(), prices: 
   const offered = new Set(ranked.map((one) => one.offer.buyer_id));
   const proposals = on ? await require('./talk/talks').proposalsFor(listing, ranked.map((one) => one.offer), talking, at) : new Map();
   return {
-    as_of: at.toISOString(), listing_id: listing.id, title: listing.title, status: listing.status, count_line: count ? `${words.numberWord(count)} ${words.plural(count, 'offer')}` : null, asking_line: listing.price ? `You ask ${words.dollars(Number(listing.price) * 100)}` : null,
+    as_of: at.toISOString(), listing_id: listing.id, title: listing.title, status: listing.status, count_line: count || answered ? [count ? `${words.numberWord(count)} ${words.plural(count, 'offer')}` : null, answered ? `${count ? words.numberWord(answered).toLowerCase() : words.numberWord(answered)} you answered` : null].filter(Boolean).join(', ') : null, asking_line: listing.price ? `You ask ${words.dollars(Number(listing.price) * 100)}` : null,
     offers: ranked.map((one, i) => ({
       id: one.offer.id, status: one.offer.status, buyer: buyers.get(one.offer.id) || null, message: one.offer.message || null, counter_cents: one.offer.status === 'countered' ? Math.round(Number(one.offer.counter_amount) * 100) : null, updated_at: one.offer.updated_at, expires_at: one.offer.expires_at,
+      // Who said yes to it: the seller, or the one automatic yes they had allowed.
+      accepted_by: ['accepted', 'completed'].includes(one.offer.status) ? (byRule.has(one.offer.id) ? 'pantopus' : 'you') : null,
       // Until when the item is held for them, once it was accepted.
       accepted_until: one.offer.status === 'accepted' ? one.offer.accepted_until : null, held_line: one.offer.status === 'accepted' && one.offer.accepted_until ? `It’s held for them until ${words.near(words.at(one.offer.accepted_until, zone), now)}.` : null,
       ...offers.view(listing, one.offer, { reader: 'seller', at, money: money[i], why: found?.best?.offer.id === one.offer.id ? why : null, payment: one.payment || null }),
       talk: talking.get(one.offer.buyer_id) || null, propose: proposals.get(one.offer.id) || null,
-      note_line: !terms || one.offer.status !== 'pending' ? null : !one.reaches ? `Under your ${words.dollars(terms.min_net_cents)} minimum after fees.` : !one.inTime ? 'Later than you want it gone.' : null,
+      note_line: !terms || one.offer.status !== 'pending' ? null : !one.reaches ? `Under your ${words.dollars(terms.min_net_cents)} minimum${one.offer.terms?.delivery_cents ? ' for the item, the delivery aside' : ' after fees'}.` : !one.inTime ? 'Later than you want it gone.' : null,
     })),
     talks: [...talking].filter(([buyerId, one]) => !offered.has(buyerId) && ['open', 'agreed'].includes(one.state)).map(([, one]) => one),
     recommendation: found?.best ? { offer_id: found.best.offer.id, title: 'Why I’d accept', line: why } : null, no_pick: found && !found.best ? found.none : null, deal: deal && { id: deal.id, state: deal.state, revision: deal.revision }, evidence: prices || null,

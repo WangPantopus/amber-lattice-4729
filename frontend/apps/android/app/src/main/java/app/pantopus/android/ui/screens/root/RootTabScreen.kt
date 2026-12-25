@@ -719,6 +719,7 @@ import app.pantopus.android.ui.theme.Spacing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -3666,10 +3667,19 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // A card the reader joined for on screen (cards-next Wave 4.1): the notices and guidance cards wait for a visit
     // outside it.
     val joinedForCard by CardJoinedForOnScreen.showing.collectAsStateWithLifecycle()
+    // The first minutes in the app are the person's own: on the first open the notices wait three minutes, and then for
+    // the next arrival on Place or Today. That open still asks, since the notice is where notifications are allowed.
+    val guidance = LocalGuidance.current
+    var pastFirstMinutes by rememberSaveable { mutableStateOf(false) }
+    val firstOpen = (guidance?.repository?.state?.collectAsStateWithLifecycle()?.value?.opens ?: 0) < 2
+    LaunchedEffect(topRoute, firstOpen) {
+        if (!firstOpen || guidance?.repository?.firstMinutesOver() == true) pastFirstMinutes = true
+    }
     // With the simpler Today on, nothing lies over the first question of a first visit, nor over an open one.
     val firstVisitHolds = rememberNoticesHeld()
     val noticesMayShow =
-        joinedForCard == 0 &&
+        pastFirstMinutes &&
+            joinedForCard == 0 &&
             !firstVisitHolds &&
             topRoute in NOTICE_ROUTES &&
             !(topRoute == PantopusRoute.Place.path && placeArrivalOpen) &&
@@ -3688,12 +3698,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // Guidance cards (founder 2026-11-16) wait while the side menu is open, and on Place and Today until the briefings
     // notice has decided and closed, and while the name question is deciding or open.
     val briefingNoticeChecked by briefingNotice.checked.collectAsStateWithLifecycle()
-    val guidance = LocalGuidance.current
     val guidanceNoticesBusy =
         joinedForCard > 0 ||
             (topRoute in NOTICE_ROUTES && firstVisitHolds) ||
-            briefingNoticeShowing != null ||
-            (topRoute in NOTICE_ROUTES && !briefingNoticeChecked) ||
+            (pastFirstMinutes && briefingNoticeShowing != null) ||
+            (pastFirstMinutes && topRoute in NOTICE_ROUTES && !briefingNoticeChecked) ||
             namePromptDeciding ||
             namePromptForm != null ||
             firstPlanDeciding ||
@@ -4253,6 +4262,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 val display =
                     deepLinkChatResolver.businessCounterpartName(pending.roomId, pending.businessId) ?: "Conversation"
+                // Back in Personal meanwhile (no seat there, or a tap): the business's chat doesn't open over it.
+                if (inMode != null && !bizLinks.tabsOpen()) {
+                    DeepLinkRouter.consume()
+                    return@LaunchedEffect
+                }
                 navController.navigate(
                     ChildRoutes.chatConversationRoom(
                         roomId = pending.roomId,
@@ -4533,11 +4547,15 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val createAskEntry = remember(navController) { CreateAskEntry(openShop = openShop, openCreate = { createOpen = true }) }
     SideEffect { if (CreateAskEntryHolder.current != createAskEntry) CreateAskEntryHolder.current = createAskEntry }
     DisposableEffect(Unit) { onDispose { CreateAskEntryHolder.current = null } }
+    // A personal link or push opened before the kept business was read again: that business comes back as Personal.
+    var personalLinkFirst by rememberSaveable { mutableStateOf(false) }
     // A business, opened from the menu's chip, the switcher, the Create sheet or Needs you: its overview over Place and
     // the menu's rows its own, as the switcher has opened it since December 3.
     // Business Mode (nav simplification spec 3.1–3.2, R5, R6): picking a business pushes its five tabs over the screen
     // the person was on and the business bar takes the Personal bar's place; `← Back to Personal` pops them again.
     val openBusinessTab: (NavigationDrawerSwitchTarget, BusinessTab, BusinessSub?, String?) -> Unit = { target, tab, sub, orderId ->
+        // That was about the kept one, not about one asked for since.
+        personalLinkFirst = false
         switcher.pick(NavigationDrawerSwitchChoice.Business(target))
         navSimple.opened(target.id)
         navDrawerScope.launch { navDrawerState.close() }
@@ -4580,8 +4598,16 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     }
     val onBizTabs = navController.isOnBackStack(ChildRoutes.BIZ_HOME)
     val inBusinessMode = bizContext != null && onBizTabs
-    // A personal link or push opened before the kept business was read again: that business comes back as Personal.
-    var personalLinkFirst by rememberSaveable { mutableStateOf(false) }
+    // A link opened Business Mode before the person's businesses could be read: they are read again, now and as the person
+    // goes on, for the business's name and logo.
+    LaunchedEffect(topRoute, bizAccess?.hasAccess) {
+        if (inBusinessMode && bizAccess?.hasAccess == true && !switcherState.businessesLoaded) switcher.readMissingNext()
+    }
+    // Read, and that business isn't among them: back to Personal.
+    LaunchedEffect(switcherState.businessesLoaded) {
+        val stillOpen = switcherState.businessesLoaded && navController.isOnBackStack(ChildRoutes.BIZ_HOME)
+        if (stillOpen && switcher.state.value.context !is NavigationDrawerContext.Business) navController.closeBizTabs()
+    }
     LaunchedEffect(switcherState.businessesLoaded, bizContext?.id) {
         if (switcherState.businessesLoaded && bizContext == null) personalLinkFirst = false
     }
@@ -4619,8 +4645,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
         }
     }
     SideEffect {
-        bizLinks.businesses = switcherState.businesses
-        bizLinks.loaded = switcherState.businessesLoaded
+        bizLinks.lists = switcher.state
         bizLinks.open = openBusinessTab
         bizLinks.leave = leaveForLink
         bizLinks.stayPersonal = { bizReopened = true }
@@ -8734,6 +8759,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         prefillAttachment = skyShareFile(appContext, entry.arguments?.getString(ChildRoutes.COMPOSE_ATTACHMENT_KEY)),
                         quotedPostId = entry.arguments?.getString(ChildRoutes.COMPOSE_QUOTE_KEY)?.takeIf { it.isNotBlank() },
                         newNames = pulseReinvented,
+                        opensOnWords = entry.arguments?.getString(MADE_FROM_KEY) == MADE_FROM_PULSE,
                     )
                 }
                 composable(
@@ -12271,17 +12297,22 @@ private fun BusinessModeHome(
 
 /** What a business link needs from Business Mode, read when the link is handled (it is declared before the switcher). */
 private class BizLinkHolder {
-    var businesses: List<NavigationDrawerSwitchTarget> = emptyList()
-    var loaded by mutableStateOf(false)
+    /** The person's Homes and Businesses as they are read, also while the app isn't in front. */
+    var lists: StateFlow<NavigationDrawerSwitcherState>? = null
     var open: ((NavigationDrawerSwitchTarget, BusinessTab, BusinessSub?, String?) -> Unit)? = null
 
     /**
      * The person's business [id] for a business link. On a cold start (a "New order" push) the link waits a moment for
-     * their businesses to be read, so it opens in Business Mode; past that, or on a failed read, it opens as before.
+     * their businesses to be read. Past that, or on a failed read, it opens in Business Mode all the same: that asks the
+     * server itself what the person may open, and goes back to Personal where it is nothing. Null, and the link opens as
+     * before, for a business that isn't theirs, and from a card in a chat, whose Back returns to the chat.
      */
     suspend fun business(id: String): NavigationDrawerSwitchTarget? {
-        if (!loaded) withTimeoutOrNull(BIZ_LINK_WAIT_MS) { snapshotFlow { loaded }.first { it } }
-        return businesses.firstOrNull { it.id == id }
+        val lists = lists ?: return null
+        withTimeoutOrNull(BIZ_LINK_WAIT_MS) { lists.first { it.businessesLoaded } }
+        val now = lists.value
+        if (!now.businessesLoaded && !DeepLinkRouter.pendingFromChat) return NavigationDrawerSwitchTarget.unread(id)
+        return now.businesses.firstOrNull { it.id == id }
     }
 
     /** Out of Business Mode for a personal link or push from outside the app. */

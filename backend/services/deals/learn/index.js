@@ -14,7 +14,7 @@ const suggest = require('./suggest');
 const again = require('./again');
 
 const PROMISE = 'Choose what I can use for this search. I’ll show you any preference before I save it.';
-const NEVER = 'I never read your chats, mail or calendar for this, and I never see what you have or earn.';
+const NEVER = 'For this I never read your chats, your mail or your calendar, nor what you have, earn or pay.';
 
 async function suggestions(userId, { now, zone, only = null }) {
   const [kept, chosen] = await Promise.all([prefs.mine(userId), store.settings(userId)]);

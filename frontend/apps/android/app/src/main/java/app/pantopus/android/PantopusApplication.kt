@@ -5,10 +5,13 @@ import app.pantopus.android.core.network.HomeDocumentTemporaryFiles
 import app.pantopus.android.core.routing.PendingDeepLinkStore
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.PostHogAnalytics
+import app.pantopus.android.data.analytics.UsageSharing
+import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.BidDraftStore
 import app.pantopus.android.data.gigs.GigCameraPhotos
 import app.pantopus.android.data.observability.Observability
 import app.pantopus.android.data.posts.PostCameraPhotos
+import app.pantopus.android.data.privacy.PrivacyRepository
 import app.pantopus.android.data.storage.ImageDiskCache
 import app.pantopus.android.data.storage.StorageLimit
 import app.pantopus.android.ui.screens.audience_profile.compose_broadcast.BroadcastDraftStore
@@ -18,6 +21,7 @@ import coil.ImageLoaderFactory
 import coil.memory.MemoryCache
 import coil.request.CachePolicy
 import com.stripe.android.PaymentConfiguration
+import dagger.Lazy
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -41,6 +45,8 @@ class PantopusApplication :
     Application(),
     ImageLoaderFactory {
     @Inject lateinit var observability: Observability
+
+    @Inject lateinit var privacy: Lazy<PrivacyRepository>
 
     override fun onCreate() {
         super.onCreate()
@@ -73,15 +79,20 @@ class PantopusApplication :
         observability.start(this)
         Analytics.bind(observability)
 
-        // Product analytics (PostHog). No-ops until POSTHOG_API_KEY is set, so
-        // dev / CI builds send nothing. Matches iOS's vendor + event names.
-        Analytics.bindVendor(
-            PostHogAnalytics.create(
-                context = this,
-                apiKey = BuildConfig.POSTHOG_API_KEY,
-                host = BuildConfig.POSTHOG_HOST,
-            ),
-        )
+        // Product analytics (PostHog), only for someone who turned "Share how I use
+        // Pantopus" on, and only in a build with POSTHOG_API_KEY: dev / CI builds
+        // send nothing. Matches iOS's vendor + event names.
+        UsageSharing.bind(
+            context = this,
+            vendor =
+                PostHogAnalytics.create(
+                    context = this,
+                    apiKey = BuildConfig.POSTHOG_API_KEY,
+                    host = BuildConfig.POSTHOG_HOST,
+                ),
+        ) {
+            (privacy.get().settings(force = true) as? NetworkResult.Success)?.let { it.data.settings.usageAnalytics ?: false }
+        }
 
         // Phase 3 (3A) — configure the Stripe SDK once at launch with the
         // publishable key from BuildConfig (.env → build.gradle.kts). The SDK
