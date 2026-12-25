@@ -12,8 +12,8 @@ import SwiftUI
 struct CompareBidPage: View {
     let model: CompareBidsModel
     let bidId: String
-    let onBack: @MainActor () -> Void
     let onOpenProfile: @MainActor (String) -> Void
+    let onBack: @MainActor () -> Void
     let onAsk: (GigCompareBid) -> Void
     @Environment(\.isOpenedBesideList) private var isBeside
     @Environment(\.dynamicTypeSize) private var typeSize

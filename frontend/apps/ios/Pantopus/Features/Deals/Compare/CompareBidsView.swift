@@ -89,8 +89,8 @@ struct CompareBidsView: View {
                 CompareBidPage(
                     model: model,
                     bidId: id,
-                    onBack: { opened = nil },
                     onOpenProfile: onOpenProfile,
+                    onBack: { opened = nil },
                     onAsk: { asking = $0 }
                 )
             },
@@ -117,8 +117,8 @@ struct CompareBidsView: View {
             CompareBidPage(
                 model: model,
                 bidId: page.bidId,
-                onBack: { pushed = nil },
                 onOpenProfile: onOpenProfile,
+                onBack: { pushed = nil },
                 onAsk: { asking = $0 }
             )
             .readableColumn()
