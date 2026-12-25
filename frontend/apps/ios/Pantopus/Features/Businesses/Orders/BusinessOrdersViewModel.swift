@@ -61,7 +61,7 @@ final class BusinessOrdersViewModel {
     private(set) var arrivals = 0
 
     private var finishedCursor: String?
-    private let api: APIClient
+    let api: APIClient
     /// Pages of open orders one read asks for, a hundred each.
     private static let mostPages = 10
 
@@ -218,7 +218,7 @@ final class BusinessOrdersViewModel {
         await showFocused()
     }
 
-    private func read(_ orderId: String) async -> BusinessOrderDTO? {
+    func read(_ orderId: String) async -> BusinessOrderDTO? {
         let answer: BusinessOrderResponse? = try? await StorefrontAPI.send(
             StorefrontEndpoints.businessOrder(businessId: businessId, orderId: orderId), api: api
         )
@@ -270,7 +270,16 @@ final class BusinessOrdersViewModel {
         }
     }
 
-    private func put(_ order: BusinessOrderDTO) {
+    /// One change of an order at a time; false while another is on its way.
+    func begins(_ orderId: String) -> Bool {
+        busy.insert(orderId).inserted
+    }
+
+    func ends(_ orderId: String) {
+        busy.remove(orderId)
+    }
+
+    func put(_ order: BusinessOrderDTO) {
         open.removeAll { $0.id == order.id }
         let wasFinished = finished.firstIndex { $0.id == order.id }
         if order.status.isOpen {
@@ -351,30 +360,6 @@ extension BusinessOrdersViewModel {
             return false
         } catch {
             return false
-        }
-    }
-
-    /// `requestId` is this refund's own, kept for its retries. The sentence of a refusal, or nil when it went through.
-    func refund(_ order: BusinessOrderDTO, cents: Int?, note: String, requestId: String) async -> String? {
-        guard !busy.contains(order.id) else { return nil }
-        busy.insert(order.id)
-        defer { busy.remove(order.id) }
-        let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        let body = BusinessOrderRefundBody(amountCents: cents, note: words.isEmpty ? nil : words, clientRequestId: requestId)
-        do {
-            let answer: BusinessOrderResponse = try await StorefrontAPI.send(
-                StorefrontEndpoints.refund(businessId: businessId, orderId: order.id, body: body), api: api
-            )
-            put(answer.order)
-            // A refund that all went back onto the gift card reaches no bank, also on an order a card paid part of.
-            let toBank = !answer.order.needsNoCard && answer.refund?.isAllOnGiftCard != true
-            toast = ToastMessage(text: toBank ? "Refund sent. The customer's bank can take a few days." : "Refund sent.", kind: .success)
-            return nil
-        } catch let failure as StorefrontFailure {
-            if let now = await read(order.id) { put(now) }
-            return Self.words(for: failure, or: "Couldn't refund this order. Try again.")
-        } catch {
-            return "Couldn't refund this order. Try again."
         }
     }
 }
