@@ -1,5 +1,6 @@
 const logger = require('./logger');
 const { GEO_SERVER_TOKEN } = require('../config/geo');
+const { TERRITORIES } = require('./usState');
 
 const MAPBOX_ACCESS_TOKEN = GEO_SERVER_TOKEN;
 
@@ -11,8 +12,6 @@ class GeocoderUnavailableError extends Error {
   }
 }
 
-// Mapbox files these under country codes of their own, so asked for the US alone it finds none of their addresses.
-const TERRITORIES = new Set(['PR', 'VI', 'GU', 'AS', 'MP']);
 
 /**
  * How near the point is to the address asked for: Mapbox's own word for an address ('rooftop', 'parcel', 'interpolated'…),
@@ -74,7 +73,7 @@ async function geocodeAddress(address, city, state, zipcode, country = 'US', { o
   }
 
   const territory = String(state || '').trim().toUpperCase();
-  const countries = [country.toLowerCase(), ...(TERRITORIES.has(territory) ? [territory.toLowerCase()] : [])].join(',');
+  const countries = [country.toLowerCase(), ...(TERRITORIES.includes(territory) ? [territory.toLowerCase()] : [])].join(',');
 
   try {
     const url =

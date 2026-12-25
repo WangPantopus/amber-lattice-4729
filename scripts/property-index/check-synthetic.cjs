@@ -90,7 +90,7 @@ const FORMS = [
   ['PO box', ['PO Box 123', 'P.O. Box 123', 'Post Office Box 123'], 'po_box|123||PO BOX||||', ''],
   ['Military', ['PSC 3 Box 1234', 'PSC3 BOX 1234'], 'military|1234||PSC 3||||', ''],
   ['Military unit', ['Unit 2050 Box 4190'], 'military|4190||UNIT 2050||||', ''],
-  ['Kilometer in Puerto Rico', ['Carr 123 Km 5.2', 'Carretera 123 KM 5 HM 2'], 'kilometer|KM5.2||CARR 123||||', '', { state: 'PR' }],
+  ['Kilometer in Puerto Rico', ['Carr 123 Km 5.2', 'Carretera 123 KM 5 HM 2', 'Carr. #123, Km. 5.2', 'PR-123 K.M. 5.2'], 'kilometer|KM5.2||CARR 123||||', '', { state: 'PR' }],
   ['Spanish order', ['Calle Ejemplo #123', '123 Calle Ejemplo'], 'street|123||CALLE EJEMPLO||||', '', { state: 'PR' }],
   ['Avenida', ['Avenida Ejemplo 1500', '1500 Ave Ejemplo'], 'street|1500||AVE EJEMPLO||||', '', { state: 'PR' }],
   ['Not an address', ['Example Street'], null, ''],

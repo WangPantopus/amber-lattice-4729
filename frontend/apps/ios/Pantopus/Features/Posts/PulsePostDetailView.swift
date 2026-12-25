@@ -159,6 +159,7 @@ public struct PulsePostDetailView: View {
         .task { await viewModel.loadNearbyProviders() }
         .task { await viewModel.loadBusinessReplyOptions() }
         .refreshesAfterAssistant(postId: viewModel.postId) { await viewModel.refresh() }
+        .hearsSaved { if $0.kind == "post", $0.id == viewModel.postId { viewModel.isSaved = $0.saved } }
         .onAppear {
             isVisible = true
             viewModel.screens.screenDidAppear()

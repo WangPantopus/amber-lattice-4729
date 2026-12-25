@@ -688,6 +688,7 @@ public final class PulsePostDetailViewModel {
             // A stale card's next tap would undo this save: lists showing the post change its card.
             var change = PulsePostChange(postId: postId)
             change.isSaved = response.saved
+            SavedChange.tell("post", postId, saved: response.saved)
             PulsePostsRefresh.notifyPostChanged(change)
             showToast(response.saved ? "Saved." : "Removed from Saved.", kind: .success)
             toastOffersSaved = response.saved

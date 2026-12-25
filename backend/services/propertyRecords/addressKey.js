@@ -289,8 +289,8 @@ const SPANISH_LAST = /^((?:CALLE|AVE|AVENIDA|BLVD|BULEVAR|PASEO|CAMINO|VIA)\s+.+
 // A block and a lot, or a lettered house: A1, A-1, D 14, BLQ 5 12.
 const LETTERED_HOUSE = /^(?:BLOQUE\s+|BLQ\s+)?([A-Z]{1,2})-?\s?(\d+[A-Z]?)\s+(.+)$/;
 const BLOCK_HOUSE = /^(?:BLOQUE|BLQ)\s+(\d+)\s*[-#]?\s*(\d+[A-Z]?)\s+(.+)$/;
-// A road and its kilometer: CARR 123 KM 5.2, CARR 123 KM 5 HM 2.
-const KILOMETER = /^((?:CARR|CARRETERA|RD|ROUTE|PR)\s*-?\s*\d+[A-Z]?(?:\s+R\d+)?)\s+(?:KM|K)\s*([\d.]+)(?:\s+(?:HM|H)\s*(\d+))?$/;
+// A road and its kilometer: CARR 123 KM 5.2, CARR 123 KM 5 HM 2, CARR #123 KM 5.2. PR-123 is the same road.
+const KILOMETER = /^(?:CARR|CARRETERA|RD|ROUTE|PR)\s*-?\s*#?\s*(\d+[A-Z]?(?:\s+R\d+)?)\s+(?:KM|K)\s*([\d.]+)(?:\s+(?:HM|H)\s*(\d+))?$/;
 // The house number and any half: "123", "123 1/2", "123A", "12-34"; Wisconsin's grid: "N89W16785"; a grid number with one
 // direction: "N1234" (Eagle County CO writes it after the street name, so a person types it first); the miles and direction
 // from a baseline that country roads west of Chicago start with: "25W123", "0N456" (one home in nine in DuPage and Kane
@@ -325,7 +325,7 @@ function postalForm(text, state) {
   }
   const road = KILOMETER.exec(text);
   if (road) {
-    return { form: 'kilometer', ...empty, number: `KM${road[2]}${road[3] ? `.${road[3]}` : ''}`, name: normalName(road[1].replace(/-/g, ' ').split(' ').filter(Boolean)), unit: '' };
+    return { form: 'kilometer', ...empty, number: `KM${road[2]}${road[3] ? `.${road[3]}` : ''}`, name: `CARR ${road[1]}`, unit: '' };
   }
   return null;
 }
@@ -367,7 +367,8 @@ function takeUrbanization(pieces, unit) {
  */
 function parse(line, unit = '', { state = '', zip = '' } = {}) {
   const code = stateCode(state);
-  const pieces = String(line ?? '').split(',').map(clean).filter(Boolean);
+  // "Carr. 2, Km 14.7" is one piece.
+  const pieces = String(line ?? '').replace(/,(?=\s*k\.?m\.?\s*\d)/i, ' ').split(',').map(clean).filter(Boolean);
   const { urbanization, secondary: given, text: taken } = takeUrbanization(pieces, clean(unit));
   const urb = urbanization ? { urbanization } : {};
   const postal = postalForm(taken, code);

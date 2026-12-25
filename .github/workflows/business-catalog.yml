@@ -1,8 +1,9 @@
 name: Business Catalog
 
-# The national business catalog (plan Layer A; scripts/business-catalog/build.cjs): every United States place from
-# Overture, AllThePlaces' chain stores with their opening hours, and Foursquare's open places when its token is set,
-# folded into one row per business and written as the search file the API reads (backend/services/businessCatalog).
+# The national business catalog (plan Layer A; scripts/business-catalog/build.cjs): every place in the United States and its
+# territories from Overture, AllThePlaces' chain stores with their opening hours, and Foursquare's open places when its
+# token is set, folded into one row per business and written as the search file the API reads
+# (backend/services/businessCatalog).
 # Monthly, a few days after Overture's release, and by hand.
 #
 # It publishes to the private bucket only from master, and only when the bucket and its key are set
@@ -213,6 +214,8 @@ jobs:
               ...(r.coverage && r.coverage.by_state ? ["", "| State | Live | Place listings | Census | Live / Census | Places / Census | Live / customer-serving |", "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
                 ...Object.entries(r.coverage.by_state).sort((a, b) => a[1].per_all - b[1].per_all).map(([st, s]) =>
                   `| ${st} | ${s.live.toLocaleString()} | ${s.live_places.toLocaleString()} | ${s.census_total.toLocaleString()} | ${pct(s.per_all)} | ${pct(s.census_total ? s.live_places / s.census_total : null)} | ${pct(s.per_customer_serving)} |`)] : []),
+              ...(r.coverage && Object.keys(r.coverage.territories || {}).length ? ["", "| Territory (not in the coverage above) | Live | Place listings | Census employers |", "| --- | ---: | ---: | ---: |",
+                ...Object.entries(r.coverage.territories).map(([st, s]) => `| ${st} | ${s.live.toLocaleString()} | ${s.live_places.toLocaleString()} | ${s.employer == null ? "n/a" : s.employer.toLocaleString()} |`)] : []),
               "", r.checks.passed ? "Checks passed." : `**Refused:** ${r.checks.refused.join(" ")}${r.checks.accepted ? " Published anyway (accept_changes)." : ""}`];
             console.log(lines.join("\n"));
           ' "$report" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -53,12 +53,14 @@ public final class MarketplaceViewModel {
         api: APIClient = .shared,
         location: any LocationProviding = DeviceLocationProvider.shared,
         radiusMiles: Double = 2,
-        pageSize: Int = 30
+        pageSize: Int = 30,
+        searchText: String = ""
     ) {
         self.api = api
         self.location = location
         self.radiusMiles = radiusMiles
         self.pageSize = pageSize
+        self.searchText = searchText
     }
 
     public func load() async {

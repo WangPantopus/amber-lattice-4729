@@ -195,26 +195,34 @@ const NUDGE_TYPES = {
   follow_up: { type: 'check_back', step: STEP.timely },
 };
 
-/** When the plans that weather notices are about start: Map id → time. A plan that is off has none. */
+/** The plans that weather notices are about: Map id → { starts, at, room }. A plan that is off has none. */
 async function plansUnderWeather(nudges, read) {
   const ids = [...new Set(nudges.filter(({ request }) => request?.kind === 'plan_weather' && request.subject?.type === 'plan').map(({ request }) => request.subject.id))].filter(isUuid);
   if (!ids.length) return new Map();
-  const { data, error } = await supabaseAdmin.from('Plan').select('post_id, status, post:Post!inner(event_date)').in('post_id', ids);
+  const { data, error } = await supabaseAdmin.from('Plan').select('post_id, status, chat_room_id, post:Post!inner(event_date)').in('post_id', ids);
   if (error) throw new Error(`Plans of weather notices read failed: ${error.message}`);
-  return new Map((data || []).filter((plan) => plan.status === 'open').map((plan) => [plan.post_id, inZone(plan.post.event_date, read.timeZone)]));
+  return new Map((data || []).filter((plan) => plan.status === 'open').map((plan) => [plan.post_id, { starts: inZone(plan.post.event_date, read.timeZone), at: plan.post.event_date, room: plan.chat_room_id || null }]));
 }
 
 async function nudgeItems(read) {
-  const nudges = await old.openNudges(read);
-  const startOf = await plansUnderWeather(nudges, read);
+  const found = await old.openNudges(read);
+  const planOf = await plansUnderWeather(found, read);
+  // A forecast for Saturday says nothing about a plan that is on Sunday now. The new time is checked afresh.
+  const { isForStart } = require('./nudges/plans');
+  const nudges = found.filter(({ row, request }) => request?.kind !== 'plan_weather' || !planOf.has(request.subject?.id) || isForStart(row.idempotency_key, planOf.get(request.subject.id).at));
+  // Once the host has written to the group since the forecast came, it is dealt with. A new and worse one comes as a notice of its own.
+  const told = new Set((await Promise.all(nudges.map(async ({ row, request }) => {
+    const plan = request?.kind === 'plan_weather' ? planOf.get(request.subject?.id) : null;
+    return plan && await tables.toldSince(read.userId, plan, row.created_at) ? row.id : null;
+  }))).filter(Boolean));
   // The message for the group opens in the app itself, where it can (plans/planTell.js); else the assistant has it.
-  const tells = startOf.size > 0 && Boolean(read.names?.has('plan_tell')) && await planTell.isOn(read.userId);
+  const tells = planOf.size > 0 && Boolean(read.names?.has('plan_tell')) && await planTell.isOn(read.userId);
   return nudges.flatMap(({ row, request }) => {
     const { type, step } = NUDGE_TYPES[request?.kind] || { type: 'suggestion', step: STEP.optional };
     const weather = type === 'plan_weather';
-    const starts = weather ? startOf.get(request.subject?.id) || null : null;
+    const starts = weather ? planOf.get(request.subject?.id)?.starts || null : null;
     // Rain over a plan matters until it starts: today's is a commitment of today, tomorrow's waits.
-    if (weather && !(starts > read.now)) return [];
+    if (weather && (!(starts > read.now) || told.has(row.id))) return [];
     const plan = weather && tells ? request.subject.id : null;
     const link = plan ? `pantopus://plans/${plan}` : `pantopus://assistant?nudge=${row.id}`;
     return {
@@ -301,7 +309,7 @@ const TABLE_ITEMS = { held: 'table_answer', other_time: 'table_answer', said_no:
 
 /** What a café answered about a table: a hold until it ends, a no for a day, and one that fell through until its day. */
 async function tableItems(read) {
-  return (await tables.mine(read.userId, read.now.toMillis())).flatMap(({ row, state, view, settled }) => {
+  return (await tables.mine(read.user, { now: read.now.toMillis(), reader: read.timeZone })).flatMap(({ row, state, view, settled, moved, say }) => {
     const type = TABLE_ITEMS[state];
     if (!type || settled) return [];
     const link = `pantopus://tables/${row.id}`;
@@ -309,7 +317,9 @@ async function tableItems(read) {
     const until = ends || (type === 'table_no' ? inZone(row.closed_at || row.outcome.answer_by, read.timeZone).plus({ days: 1 }) : inZone(row.outcome.at, read.timeZone));
     return [{
       id: `${type}:${row.id}`, type, step: type === 'table_lost' ? STEP.commitment : STEP.waiting, closes: type === 'table_answer', title: view.title,
-      subtitle: type === 'table_answer' ? view.facts[0].replace(' Do you want it?', '') : view.line, line: ends ? `Answer by ${byWords(ends.setZone(row.outcome.zone), read.now.setZone(row.outcome.zone))}` : null,
+      // First the table, then the end of the hold: "Take it" never stands without the day and time it is for.
+      subtitle: type !== 'table_answer' || state === 'other_time' ? moved?.line || view.line : moved?.line || `${say.When(row.outcome.at)}, for ${row.outcome.people}`,
+      line: ends ? `Answer by ${say.when(row.outcome.hold_until)}` : null,
       deadline: ends, hideAfter: until, today: type === 'table_lost', link, subject: { type: 'table', id: row.id },
       actions: [...view.actions.filter((action) => action.kind !== 'table_elsewhere' || type !== 'table_answer'), open('See it', link)],
     }];
@@ -511,7 +521,7 @@ async function weekItems(read, homeId, deviceZone, names) {
 async function awayParts(read) {
   const found = await away.today({ user: read.user, opens: read.names, now: read.now.toJSDate() });
   return {
-    away: found.away,
+    away: found.away, gone: found.gone,
     items: found.items.map(({ hide_after: until, link, ...item }) => ({
       ...item, step: STEP.optional, line: null, deadline: null, hideAfter: inZone(until, read.timeZone), link, subject: null, actions: [open('Take a look', link)], private: true,
     })),
@@ -608,7 +618,9 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
   };
   const flag = (name) => isFeatureEnabledOrThrow(name, viewer).catch((err) => { failed(`flag:${name}`, err); return false; });
   const [zone, plans, dispatch, ideas, weekly, trips] = await Promise.all([
-    zoneFor(user.id, deviceZone), flag('plans'), flag('real_world_dispatch'), ideasOn(viewer), week.weekOn(viewer), away.isOn(viewer).catch(() => false),
+    zoneFor(user.id, deviceZone), flag('plans'), flag('real_world_dispatch'), ideasOn(viewer), week.weekOn(viewer),
+    // Read by `flag` first: a switch that can't be read makes the list partial, like any other.
+    flag(away.SWITCH).then((on) => on && away.isOn(viewer)).catch(() => false),
   ]);
   let homes = null;
   let listed_ = null;
@@ -644,7 +656,7 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
     ['nudges', nudgeItems],
   ].filter(([, run]) => run);
   // The line under Needs you is told beside it, and so are Today's one idea (Finding things) and Your week: none of them makes
-  // the list partial.
+  // the list partial. What waits at home does.
   const [results, taking, idea, weekFound, home, clockAtHome] = await Promise.all([
     Promise.allSettled(sources.map(([, run]) => withinTime(run(read)))),
     withinTime(takingCare.summary(user.id, at)).catch((err) => {
@@ -658,17 +670,18 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
     }) : [],
     // Also after its switch went off: what was paused from there can still be turned on again.
     names?.has('away') ? withinTime(awayParts(read)).catch((err) => {
-      // Not whose: it is slowest for somebody with travel dates.
+      // Not whose: it is slowest for somebody with travel dates. For somebody without the switch nothing is missing.
       logger.warn('needs_you.away_failed', { error: err.message });
-      return { away: null, items: [] };
-    }) : { away: null, items: [] },
+      if (trips) partial = true;
+      return { away: null, items: [], gone: false };
+    }) : { away: null, items: [], gone: false },
     trips ? withinTime(homeClock(read, deviceZone)).catch(() => null) : null,
   ]);
   const found = [];
   results.forEach((result, i) => (result.status === 'fulfilled' ? found.push(...result.value) : failed(sources[i][0], result.reason)));
 
-  // After everything else that waits, suggestions too.
-  found.push(...weekFound, ...home.items);
+  // After everything else that waits, suggestions too. Jobs for the house aren't for somebody who is away.
+  found.push(...(home.gone ? [] : weekFound), ...home.items);
 
   const all = withoutRepeats(found).filter((item) => !item.hideAfter || item.hideAfter > read.now);
   const items = all.filter((item) => canOpen(item, names)).map((item) => placed(item, read.now)).sort(inOrder);
@@ -690,7 +703,8 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
     more_line_kept: moreLineKept(items, kept, read.now),
     page_line: pageLine(soon.length, items.length, before, items.some((item) => item.deadline && item.deadline < read.now)),
     groups: GROUPS.filter((key) => items.some((item) => item.group === key)).map((key) => ({ key, title: titles[key] })),
-    quiet: state === 'quiet' ? quietWords(read.now) : null,
+    // While something at home is open, the line about home stands in its place.
+    quiet: state === 'quiet' && !home.away?.open ? quietWords(read.now) : null,
     problem: !partial ? null : lead
       ? { title: "We couldn't check everything.", line: 'Something else may be waiting.' }
       : { title: "We couldn't check what needs you", line: "Something may be waiting. Things you've set up, like a weekly plan, may still go ahead." },

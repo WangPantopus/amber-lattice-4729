@@ -171,6 +171,8 @@ public enum ProfileOwnerDestination: Hashable, Sendable {
     case connections
     case supportTrains
     case savedPlaces
+    /// Everything they saved, on one category or all of it (nil): the Record tab's Saved card.
+    case saved(category: String?)
     case settings
     case help
     /// The editor's "Home address" row.
