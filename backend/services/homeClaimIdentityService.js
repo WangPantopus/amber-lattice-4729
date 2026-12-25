@@ -100,7 +100,7 @@ async function retrieveSession(sessionId) {
 }
 
 /**
- * The first and last name on this claim's confirmed ID, read from Stripe now and never kept split, or null (VERIFY2: the owner check
+ * The name and address on this claim's confirmed ID, read from Stripe now and never kept, or null (VERIFY2: the owner check
  * compares it with the county's owner of record).
  */
 async function verifiedPerson(claimId) {
@@ -111,7 +111,17 @@ async function verifiedPerson(claimId) {
   if (!sessionId || data[0].metadata.livemode !== config().live) return null;
   const session = await stripeClient().identity.verificationSessions.retrieve(sessionId, { expand: ['verified_outputs'] });
   const outputs = session?.status === 'verified' && session.metadata?.claim_id === claimId ? session.verified_outputs : null;
-  return outputs?.first_name && outputs?.last_name ? { firstName: outputs.first_name, lastName: outputs.last_name } : null;
+  return outputs?.first_name && outputs?.last_name
+    ? { firstName: outputs.first_name, lastName: outputs.last_name, places: placesOn(outputs.address) } : null;
+}
+
+/** The address an ID shows, as { line1, unit, zip }; a unit printed on the first line ("12 Oak St Apt 4") is also read as one. */
+function placesOn(address) {
+  const line1 = String(address?.line1 || '').trim();
+  const unit = String(address?.line2 || '').trim();
+  const zip = address?.postal_code;
+  const split = unit ? null : line1.match(/^(.*?)[,\s]+(?:#|apt\.?|apartment|unit|ste\.?|suite)\s*([\w-]+)$/i);
+  return line1 ? [split ? { line1: split[1], unit: split[2], zip } : { line1, unit, zip }] : [];
 }
 
 function reportId(session) {
@@ -186,9 +196,9 @@ async function reviewerApproval(claimId) {
     identityName = typeof data?.[0]?.metadata?.verified_name === 'string' ? data[0].metadata.verified_name : null;
   }
   // The owner check (VERIFY2), only for a claim that had one: what the county record said, and where its wait stands.
-  const { data: check, error: checkError } = await supabaseAdmin.from('HomeOwnershipClaim')
+  // The panel still shows without it.
+  const { data: check } = await supabaseAdmin.from('HomeOwnershipClaim')
     .select('owner_check_state, owner_check_title, owner_check_opens_at, owner_check_objected_at').eq('id', claimId).maybeSingle();
-  if (checkError) throw failure();
   return {
     ...(check?.owner_check_state ? { owner_check: { state: check.owner_check_state, title: check.owner_check_title,
       opens_at: check.owner_check_opens_at, objected_at: check.owner_check_objected_at } } : {}),
@@ -396,4 +406,5 @@ module.exports = {
   sendError,
   stripeClient,
   verifiedPerson,
+  placesOn,
 };

@@ -533,7 +533,8 @@ router.get('/:id/ownership-claims', verifyToken, async (req, res) => {
 
     // Mask claimant details by default
     const maskedClaims = (claims || []).filter(c => homeClaimRoutingService.isOpenForReview(c)).map(c => ({
-      ...c,
+      // The owner check (VERIFY2) would say who the county lists and that someone objected: never in a household's list.
+      ...Object.fromEntries(Object.entries(c).filter(([key]) => !key.startsWith('owner_check_'))),
       // Pantopus reviews a claim against the household; who made it, the documents and what Pantopus asked stay private.
       ...(homeClaimRoutingService.isAgainstHousehold(c) ? { claimant_user_id: null, evidence: [], review_note: null } : {}),
       claimant: {

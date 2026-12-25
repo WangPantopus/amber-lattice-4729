@@ -202,10 +202,10 @@ async function billRejected({ homeId, userId, claimId, reason = null }) {
       .eq('home_id', homeId).eq('user_id', userId).maybeSingle();
     if (!row) return false;
     // eslint-disable-next-line global-require
-    const drop = () => require('../homeVerifyV2').dropped({ homeId, userId, kind: KIND });
-    if (row.fast_check_kind !== KIND) { await drop(); return false; }
+    const drop = (hadMark) => require('../homeVerifyV2').dropped({ homeId, userId, kind: KIND, hadMark });
+    if (row.fast_check_kind !== KIND) { await drop(false); return false; }
     await fastCheck.clearFastCheck({ homeId, userId, kind: KIND });
-    await drop();
+    await drop(true);
     const why = typeof reason === 'string' && reason.trim() ? reason.trim().replace(/[.\s]+$/, '') : 'A person at Pantopus couldn\'t confirm it';
     await require('../notificationService').createNotification({
       userId, type: 'fast_check_bill_rejected', title: 'Your bill didn\'t pass review',
@@ -254,7 +254,7 @@ async function billWithdrawn({ homeId, claimId }) {
     if (await documentStillInReview(homeId, userId).catch(() => false)) return false;
     if (row.fast_check_kind === KIND) await fastCheck.clearFastCheck({ homeId, userId, kind: KIND });
     // eslint-disable-next-line global-require
-    await require('../homeVerifyV2').dropped({ homeId, userId, kind: KIND });
+    await require('../homeVerifyV2').dropped({ homeId, userId, kind: KIND, hadMark: row.fast_check_kind === KIND });
     if (row.fast_check_kind !== KIND) return false;
     logger.info('fast_check.bill_withdrawn', { home_id: homeId });
     return true;
@@ -264,4 +264,7 @@ async function billWithdrawn({ homeId, claimId }) {
   }
 }
 
-module.exports = { afterUpload, billRejected, billWithdrawn, nameMatches, addressMatches, dateRecent, SCHEMA, SYSTEM };
+/** The same street, ZIP and unit, where a unit on one side alone is a different home (VERIFY2: an ID or a county record can name one apartment). */
+const sameHome = (read, home) => addressMatches(read, home) && unitKey(read.unit) === unitKey(home.address2);
+
+module.exports = { afterUpload, billRejected, billWithdrawn, nameMatches, addressMatches, sameHome, dateRecent, SCHEMA, SYSTEM };

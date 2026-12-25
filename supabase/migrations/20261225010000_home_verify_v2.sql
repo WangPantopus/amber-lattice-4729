@@ -1,12 +1,14 @@
--- Backwards compatible: yes. Adds one "FeatureFlag" row (off), one nullable column to "HomeOccupancy", five nullable columns to
--- "HomeOwnershipClaim" and six functions; widens two checks; and restates two functions. home_claim_review_verified_evidence
+-- Backwards compatible: yes. Adds one "FeatureFlag" row (off), one nullable column to "HomeOccupancy", six nullable columns to
+-- "HomeOwnershipClaim" and seven functions; widens two checks; and restates two functions. home_claim_review_verified_evidence
 -- answers as before for every row there is today. mutate_home_claim_review gains one optional argument that is off when left out.
--- The deployed backend never writes any of it, and with the switch off neither does the new one. Deploy order doesn't matter.
+-- The deployed backend never writes any of it, and with the switch off neither does the new one. The new backend reads the new
+-- columns, so this runs first, as every release does.
 --
 -- Confirm a home without documents (VERIFY2; the founder approved it on 2026-12-24, switched off until they say so):
 -- * home_verify_v2 is the one switch. Every function here that acts reads it for the person it acts for, at that moment.
 -- * HomeOccupancy.verify_checks: which checks passed here and when (phone, id, location, document), the open ID session, and the
---   question asked after a recorded sale. Results and dates only; never a name, number, address, coordinate or ID detail.
+--   question asked after a recorded sale. Results, dates and the keyed hash of a phone number; never a name, number, address,
+--   coordinate or ID detail.
 -- * HomeOwnershipClaim.owner_check_*: an owner whose ID and the county's owner of record match gets the owner's tools after a wait
 --   in which nobody at the home objects. The approval at the end is the reviewer's own (mutate_home_claim_review), with every check
 --   it makes, recorded as automatic.
@@ -30,6 +32,7 @@ ALTER TABLE public."HomeOwnershipClaim"
   ADD COLUMN IF NOT EXISTS owner_check_title text,
   ADD COLUMN IF NOT EXISTS owner_check_at timestamptz,
   ADD COLUMN IF NOT EXISTS owner_check_opens_at timestamptz,
+  ADD COLUMN IF NOT EXISTS owner_check_told_at timestamptz,
   ADD COLUMN IF NOT EXISTS owner_check_objected_at timestamptz;
 ALTER TABLE public."HomeOwnershipClaim" ADD CONSTRAINT "HomeOwnershipClaim_owner_check_state_chk"
   CHECK (owner_check_state IS NULL OR owner_check_state IN ('waiting','person_review','confirmed')) NOT VALID;
@@ -86,7 +89,8 @@ BEGIN
 END $$;
 
 -- What an owner check may never decide by itself: a home with an owner, someone else's open claim to own it, a claim the rules had
--- already sent to a person, a rented or managed home, or a home that is frozen or in dispute.
+-- already sent to a person, a rented or managed home, a home that is frozen or in dispute, or someone whose earlier claim to own this
+-- home was turned down or objected to: withdrawing and filing again doesn't start the days over.
 CREATE FUNCTION public.home_owner_check_open(c public."HomeOwnershipClaim",t timestamptz) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,pg_temp AS $$
   SELECT coalesce(c.claim_type='owner' AND c.method IS DISTINCT FROM 'invite' AND c.method IS DISTINCT FROM 'vouch' AND c.state='submitted'
@@ -97,13 +101,17 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,pg_temp AS $$
     AND NOT EXISTS(SELECT FROM public."HomeOwner" o WHERE o.home_id=c.home_id AND o.owner_status IN ('verified','disputed'))
     AND NOT EXISTS(SELECT FROM public."HomeOwnershipClaim" x WHERE x.home_id=c.home_id AND x.id<>c.id AND x.claimant_user_id<>c.claimant_user_id
       AND x.claim_type='owner' AND public.home_claim_is_active(x) AND (x.expires_at IS NULL OR x.expires_at>t))
+    AND NOT EXISTS(SELECT FROM public."HomeOwnershipClaim" p WHERE p.home_id=c.home_id AND p.claimant_user_id=c.claimant_user_id AND p.claim_type='owner'
+      AND (p.owner_check_objected_at IS NOT NULL OR (p.id<>c.id AND (p.state='rejected' OR p.terminal_reason='rejected_review'))))
+    AND NOT EXISTS(SELECT FROM public."AddressReviewCase" a WHERE a.home_id=c.home_id AND a.user_id=c.claimant_user_id AND a.trigger='owner_objection'
+      AND a.status IN ('open','in_review'))
     AND EXISTS(SELECT FROM public."HomeVerificationEvidence" e WHERE e.claim_id=c.id AND e.provider='stripe_identity' AND e.evidence_type='idv'
       AND e.status='verified'),false)
 $$;
 CREATE FUNCTION public.home_owner_check_ready(c public."HomeOwnershipClaim",t timestamptz) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,pg_temp AS $$
   SELECT coalesce(c.owner_check_state='waiting' AND c.owner_check_title='matched' AND c.owner_check_objected_at IS NULL
-    AND c.owner_check_opens_at<=t AND public.home_verify_v2_on(c.claimant_user_id) AND public.home_owner_check_open(c,t)
+    AND c.owner_check_told_at IS NOT NULL AND c.owner_check_opens_at<=t AND public.home_verify_v2_on(c.claimant_user_id) AND public.home_owner_check_open(c,t)
     AND EXISTS(SELECT FROM public."HomeVerificationEvidence" e WHERE e.claim_id=c.id AND e.evidence_type='title_match'
       AND public.home_claim_review_verified_evidence(e)),false)
 $$;
@@ -146,6 +154,18 @@ BEGIN
     'opensAt',c.owner_check_opens_at,'started',v_waits);
 END $$;
 
+-- The people at the home have been told. The first time, the days start: they count from here, so nobody gets a shorter time to object.
+CREATE FUNCTION public.mark_home_owner_check_told(p_claim_id uuid,p_wait_days integer) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp SET lock_timeout='5s' AS $$
+DECLARE c public."HomeOwnershipClaim"%ROWTYPE; t timestamptz:=clock_timestamp();
+BEGIN
+  IF p_wait_days IS NULL OR p_wait_days<1 OR p_wait_days>60 THEN RETURN '{"ok":false,"code":"CLAIM_REVIEW_INVALID","status":400}'::jsonb; END IF;
+  UPDATE public."HomeOwnershipClaim" SET owner_check_told_at=t,owner_check_opens_at=greatest(owner_check_opens_at,t+make_interval(days=>p_wait_days)),updated_at=t
+    WHERE id=p_claim_id AND owner_check_state='waiting' AND owner_check_told_at IS NULL AND public.home_claim_is_active("HomeOwnershipClaim") RETURNING * INTO c;
+  IF NOT FOUND THEN SELECT * INTO c FROM public."HomeOwnershipClaim" WHERE id=p_claim_id; END IF;
+  RETURN jsonb_build_object('ok',true,'state',c.owner_check_state,'opensAt',c.owner_check_opens_at);
+END $$;
+
 -- Someone with access to the home says this isn't the owner. The wait stops and a person at Pantopus decides. The home's history says
 -- that it stopped, never who stopped it; that is in the review case alone.
 CREATE FUNCTION public.object_home_owner_check(p_home_id uuid,p_claim_id uuid,p_actor_id uuid,p_reason text,p_note text DEFAULT NULL)
@@ -157,7 +177,7 @@ BEGIN
   IF NOT public.lock_home_claim_scope(p_home_id) THEN RETURN '{"ok":false,"code":"OWNER_NOTICE_NOT_FOUND","status":404}'::jsonb; END IF;
   SELECT * INTO c FROM public."HomeOwnershipClaim" WHERE id=p_claim_id AND home_id=p_home_id;
   t:=clock_timestamp();
-  IF NOT FOUND OR c.owner_check_state IS NULL OR c.claimant_user_id=p_actor_id OR NOT EXISTS(SELECT FROM public."HomeOccupancy" o
+  IF NOT FOUND OR c.owner_check_state IS NULL OR NOT public.home_claim_is_active(c) OR c.claimant_user_id=p_actor_id OR NOT EXISTS(SELECT FROM public."HomeOccupancy" o
       WHERE o.home_id=p_home_id AND o.user_id=p_actor_id AND o.is_active IS TRUE AND o.verification_status='verified'
         AND (o.age_band IS NULL OR o.age_band='adult') AND (o.start_at IS NULL OR o.start_at<=t) AND (o.end_at IS NULL OR o.end_at>t)
         AND (o.access_start_at IS NULL OR o.access_start_at<=t) AND (o.access_end_at IS NULL OR o.access_end_at>t)) THEN
@@ -272,6 +292,7 @@ BEGIN
     v_private:=coalesce((public.home_secret_context(h,p_actor_id)->>'private')::boolean,false);
     v_before_snapshot:=public.home_claim_review_snapshot(c);
     UPDATE public."HomeOwnershipClaim" SET state='revoked',claim_phase_v2='withdrawn',terminal_reason='withdrawn_by_user',
+      owner_check_state=NULL,owner_check_opens_at=NULL,
       challenge_state=CASE WHEN challenge_state='challenged' THEN 'resolved_upheld'::public.claim_challenge_state ELSE challenge_state END,
       updated_at=v_now WHERE id=p_claim_id RETURNING * INTO c;
     UPDATE public."HomeInvite" SET status='revoked' WHERE home_id=h AND proposed_preset_key='claim_merge:'||p_claim_id
@@ -463,8 +484,9 @@ BEGIN
   RETURN v_result;
 END $$;
 
--- A wait that ran out: approve it the way a reviewer would, or send it to a person when anything changed since it started.
-CREATE FUNCTION public.complete_home_owner_check(p_claim_id uuid,p_validity_days integer DEFAULT 365) RETURNS jsonb
+-- A wait that ran out: approve it the way a reviewer would, or send it to a person when anything changed since it started. p_hold is the
+-- address watch, asked again now.
+CREATE FUNCTION public.complete_home_owner_check(p_claim_id uuid,p_validity_days integer DEFAULT 365,p_hold boolean DEFAULT false) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp SET lock_timeout='5s' AS $$
 DECLARE h uuid; c public."HomeOwnershipClaim"%ROWTYPE; t timestamptz; r jsonb;
 BEGIN
@@ -473,25 +495,25 @@ BEGIN
   SELECT * INTO c FROM public."HomeOwnershipClaim" WHERE id=p_claim_id AND home_id=h;
   t:=clock_timestamp();
   -- Switched off since: nothing happens, and the wait is still there if it is switched on again.
-  IF NOT FOUND OR c.owner_check_state IS DISTINCT FROM 'waiting' OR c.owner_check_opens_at>t OR NOT public.home_verify_v2_on(c.claimant_user_id) THEN
+  IF NOT FOUND OR c.owner_check_state IS DISTINCT FROM 'waiting' OR NOT public.home_claim_is_active(c) OR c.owner_check_opens_at>t
+    OR c.owner_check_told_at IS NULL OR NOT public.home_verify_v2_on(c.claimant_user_id) THEN
     RETURN jsonb_build_object('ok',true,'claimId',p_claim_id,'result','not_due'); END IF;
-  IF public.home_owner_check_ready(c,t) THEN
+  IF p_hold IS FALSE AND public.home_owner_check_ready(c,t) THEN
     r:=public.mutate_home_claim_review(h,p_claim_id,NULL,'approve',public.home_claim_review_snapshot(c),NULL,true,p_validity_days,NULL,false,false,true);
     IF r->>'ok'='true' THEN
       RETURN jsonb_build_object('ok',true,'claimId',p_claim_id,'homeId',h,'claimantId',c.claimant_user_id,'result','approved'); END IF;
   END IF;
-  UPDATE public."HomeOwnershipClaim" SET owner_check_state='person_review',owner_check_opens_at=NULL,updated_at=t WHERE id=p_claim_id
-    AND public.home_claim_is_active(c);
-  RETURN jsonb_build_object('ok',true,'claimId',p_claim_id,'homeId',h,'claimantId',c.claimant_user_id,'result','person_review','reason',r->>'code');
+  UPDATE public."HomeOwnershipClaim" SET owner_check_state='person_review',owner_check_opens_at=NULL,updated_at=t WHERE id=p_claim_id;
+  RETURN jsonb_build_object('ok',true,'claimId',p_claim_id,'homeId',h,'claimantId',c.claimant_user_id,'result','person_review','reason',CASE WHEN p_hold IS FALSE THEN r->>'code' ELSE 'held' END);
 END $$;
 
 REVOKE ALL ON FUNCTION public.home_verify_v2_on(uuid),public.set_home_verify_check(uuid,uuid,text,jsonb),
   public.home_owner_check_open(public."HomeOwnershipClaim",timestamptz),public.home_owner_check_ready(public."HomeOwnershipClaim",timestamptz),
   public.record_home_owner_check(uuid,uuid,text,text,integer,boolean),public.object_home_owner_check(uuid,uuid,uuid,text,text),
-  public.complete_home_owner_check(uuid,integer),
+  public.complete_home_owner_check(uuid,integer,boolean),public.mark_home_owner_check_told(uuid,integer),
   public.mutate_home_claim_review(uuid,uuid,uuid,text,text,text,boolean,integer,public.home_role_base,boolean,boolean,boolean) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.home_verify_v2_on(uuid),public.set_home_verify_check(uuid,uuid,text,jsonb),
   public.home_owner_check_open(public."HomeOwnershipClaim",timestamptz),public.home_owner_check_ready(public."HomeOwnershipClaim",timestamptz),
   public.record_home_owner_check(uuid,uuid,text,text,integer,boolean),public.object_home_owner_check(uuid,uuid,uuid,text,text),
-  public.complete_home_owner_check(uuid,integer),
+  public.complete_home_owner_check(uuid,integer,boolean),public.mark_home_owner_check_told(uuid,integer),
   public.mutate_home_claim_review(uuid,uuid,uuid,text,text,text,boolean,integer,public.home_role_base,boolean,boolean,boolean) TO service_role;

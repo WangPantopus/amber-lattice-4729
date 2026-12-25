@@ -11,7 +11,7 @@
 // HOME_TITLE_PROVIDER names the service and its key turns it on. A hosted server (APP_ENV staging or production) always talks to the
 // service itself: the base-URL override that points a local rig at its stand-in is ignored there.
 
-const { addressMatches } = require('../fastCheck/billCheck');
+const { sameHome } = require('../fastCheck/billCheck');
 
 const TIMEOUT_MS = 8000;
 const SERVICES = {
@@ -67,7 +67,7 @@ async function ownersOf(home) {
   const name = provider();
   if (!name) throw new Error('property records are not set up');
   const rows = await (name === 'rentcast' ? fromRentcast(home, name) : fromRealie(home, name));
-  const same = rows.filter((row) => typeof row.line1 === 'string' && addressMatches(row, home));
+  const same = rows.filter((row) => typeof row.line1 === 'string' && sameHome(row, home));
   return same.length === 1 ? same[0].owners.filter((line) => typeof line === 'string') : [];
 }
 

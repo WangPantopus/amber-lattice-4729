@@ -87,5 +87,12 @@ function effectiveRole(role, age) {
   return (ROLE_RANK[role] || 0) > (ROLE_RANK[ceiling] || 0) ? ceiling : role;
 }
 
-module.exports = { ROLE_RANK, OLD_TO_NEW_PERM, HOME_PERMISSIONS, resolveHomeRole,
+/** A membership row as an answer may carry it: what VERIFY2 keeps on it (verify_checks) is the server's own. Changes the row given. */
+function withoutVerifyChecks(row) {
+  if (row && typeof row === 'object') delete row.verify_checks;
+  return row;
+}
+
+module.exports = {
+  withoutVerifyChecks, ROLE_RANK, OLD_TO_NEW_PERM, HOME_PERMISSIONS, resolveHomeRole,
   currentOccupancy, homeAccessExpiresAt, ageAllows, effectiveRole, NON_RESIDENT_ROLES, UNPROVEN_SOURCES };

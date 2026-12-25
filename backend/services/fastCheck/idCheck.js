@@ -11,8 +11,8 @@ const logger = require('../../utils/logger');
 const fastCheck = require('../homeFastCheckService');
 const verifyV2 = require('../homeVerifyV2');
 const identity = require('../homeClaimIdentityService');
-const { addressMatches } = require('./billCheck');
-const { plain } = require('../ownerCheck/names');
+const { sameHome } = require('./billCheck');
+const { words, sameFirstName } = require('../ownerCheck/names');
 
 const { FastCheckError } = fastCheck;
 const KIND = 'id';
@@ -96,14 +96,13 @@ async function start({ homeId, user, platform }) {
 }
 
 /**
- * Does the ID's name fit the account's? The last names agree (either may leave out a second surname) and the first names start alike, so
- * Mike passes for Michael. The selfie already ties the ID to the person; this keeps the name others see honest.
+ * Does the ID's name fit the account's? The last names agree (either may leave out a second surname), and the first names are the same, an
+ * initial, or a usual short form (Mike for Michael). Someone else in the family with their own ID doesn't pass for this account.
  */
 function nameFits(outputs, account) {
-  const words = (value) => plain(value).split(' ').filter(Boolean);
   const [idLast, last, idFirst, first] = [words(outputs?.last_name), words(account.last_name), words(outputs?.first_name)[0], words(account.first_name)[0]];
   if (!idLast.length || !last.length || !idFirst || !first) return false;
-  return (last.every((word) => idLast.includes(word)) || idLast.every((word) => last.includes(word))) && idFirst[0] === first[0];
+  return (last.every((word) => idLast.includes(word)) || idLast.every((word) => last.includes(word))) && sameFirstName(idFirst, first);
 }
 
 /** Compare a verified session with the account and the home, once, and mark the claim when both fit. Returns 'verified' or 'no_match'. */
@@ -111,19 +110,22 @@ async function settle({ occupancy, session }) {
   const { verified_outputs: outputs } = await retrieve(session.id, ['verified_outputs']);
   const [{ data: home, error: homeError }, { data: account, error: accountError }] = await Promise.all([
     db.from('Home').select('address, address2, city, state, zipcode').eq('id', occupancy.home_id).maybeSingle(),
-    db.from('User').select('first_name, last_name').eq('id', occupancy.user_id).maybeSingle(),
+    db.from('User').select('id, role, first_name, last_name').eq('id', occupancy.user_id).maybeSingle(),
   ]);
   if (homeError || accountError || !home || !account) throw new FastCheckError('FAST_CHECK_UNAVAILABLE');
-  const at = outputs?.address || {};
-  // A unit can be printed on the first line or the second; try it both ways.
-  const unit = String(at.line2 || '').trim();
-  const line = String(at.line1 || '').trim();
-  const split = line.match(/^(.*?)[,\s]+(?:#|apt\.?|apartment|unit|ste\.?|suite)\s*([\w-]+)$/i);
-  const places = [{ line1: line, unit, zip: at.postal_code }, ...(split && !unit ? [{ line1: split[1], unit: split[2], zip: at.postal_code }] : [])];
   const name = nameFits(outputs, account);
-  const address = places.some((place) => addressMatches(place, home));
-  const pass = Boolean(name && address);
-  if (pass) await verifyV2.passed({ occupancy, kind: KIND });
+  const address = identity.placesOn(outputs?.address).some((place) => sameHome(place, home));
+  let pass = Boolean(name && address);
+  if (pass) {
+    // Everything that lets someone start is asked again now: a reported card, one home per person, a claim that ended meanwhile.
+    try {
+      const current = await fastCheck.admit({ homeId: occupancy.home_id, user: { id: account.id, role: account.role }, kind: KIND, countLimit: false });
+      await verifyV2.passed({ occupancy: current, kind: KIND });
+    } catch (error) {
+      if (!['FAST_CHECK_NEEDS_CLAIM', 'FAST_CHECK_ONE_HOME', 'HOME_NOT_FOUND'].includes(error.code)) throw error;
+      pass = false;
+    }
+  }
   await save(occupancy, session, pass ? 'verified' : 'no_match');
   void fastCheck.countTry(KIND, pass ? 'pass' : 'miss', pass ? [] : [!name ? 'name' : null, !address ? 'address' : null].filter(Boolean));
   if (pass) logger.info('fast_check.id_verified', { home_id: occupancy.home_id });

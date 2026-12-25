@@ -18,6 +18,7 @@ const NIGHT = { from: 21, to: 6 };
 const ORDER = Object.freeze(['phone', 'id', 'location', 'document', 'landlord', 'mail']);
 const EVIDENCE_KINDS = Object.freeze(['phone', 'id', 'location', 'document']);
 const SALE_ANSWER_DAYS = 30;
+const NIGHT_DUE_DAYS = 14;
 const SALE_LOOKBACK_DAYS = 2 * 365;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -41,13 +42,15 @@ async function setCheck({ occupancyId, userId, key, value }) {
 
 /**
  * A check of this kind passed. The first one marks the claim Verified, as today; while a mark stands, another kind is added to what has
- * passed and the mark keeps the kind it shows. Never undoes a standing mark.
+ * passed and the mark keeps the kind it shows. Never undoes a standing mark. A location mark still waiting for its night gives way to any
+ * other check, so it can't lapse for someone who has since passed by phone, ID or bill. `night`: this location match confirms.
  */
 async function passed({ occupancy, kind, refHash = null, now = new Date(), night = false }) {
   const { fastCheckStands } = require('../utils/homePermissions');
   const service = fastCheck();
   const standing = fastCheckStands(occupancy, now.getTime());
-  if (!standing || occupancy.fast_check_kind === kind) {
+  const waitsForNight = standing && occupancy.fast_check_kind === 'location' && !occupancy.fast_check_confirmed_at;
+  if (!standing || occupancy.fast_check_kind === kind || (waitsForNight && kind !== 'location')) {
     if (!standing || kind !== 'location') await service.markFastCheck({ occupancyId: occupancy.id, kind, refHash, now });
   } else if (kind === 'phone' && refHash) {
     // One number still answers for one account when the mark shows another kind.
@@ -56,26 +59,39 @@ async function passed({ occupancy, kind, refHash = null, now = new Date(), night
   }
   try {
     const { validityDays } = require('../utils/verificationAge');
-    await setCheck({ occupancyId: occupancy.id, userId: occupancy.user_id, key: kind, value: { at: now.toISOString(),
-      expires_at: new Date(now.getTime() + validityDays() * DAY_MS).toISOString(), ...(night ? { night_at: now.toISOString() } : {}) } });
+    const confirmed = kind !== 'location' || night;
+    const until = now.getTime() + (confirmed ? validityDays() : NIGHT_DUE_DAYS) * DAY_MS;
+    await setCheck({ occupancyId: occupancy.id, userId: occupancy.user_id, key: kind, value: { at: now.toISOString(), expires_at: new Date(until).toISOString(),
+      ...(kind === 'location' && night ? { night_at: now.toISOString() } : {}), ...(kind === 'phone' && refHash ? { ref: refHash } : {}) } });
   } catch (error) {
     logger.warn('home_verify.evidence_not_saved', { kind, error: error.message });
   }
 }
 
 /**
- * A bill a person at Pantopus turned down, or its owner took back: it no longer counts. When the mark it gave is gone and a phone or ID
- * check still stands, that one carries the mark. Does nothing for someone with no kept checks (the switch was never on for them).
+ * A bill a person at Pantopus turned down, or its owner took back: it no longer counts. `hadMark`: the bill's own mark was just taken off;
+ * a phone or ID check that still stands carries it then, unless a card reported here holds the person. Does nothing for someone with no
+ * kept checks (the switch was never on for them).
  */
-async function dropped({ homeId, userId, kind }) {
+async function dropped({ homeId, userId, kind, hadMark = false }) {
   try {
     const { data: row } = await db.from('HomeOccupancy').select('id, user_id, fast_check_kind, verify_checks').eq('home_id', homeId).eq('user_id', userId).maybeSingle();
     if (!row || !row.verify_checks || !row.verify_checks[kind]) return;
     const checks = await setCheck({ occupancyId: row.id, userId, key: kind, value: null });
-    const other = row.fast_check_kind ? null : ['id', 'phone'].find((name) => checks[name] && Date.parse(checks[name].expires_at) > Date.now());
-    if (other) await fastCheck().markFastCheck({ occupancyId: row.id, kind: other, now: new Date(checks[other].at) });
+    if (!hadMark || row.fast_check_kind || await require('./addressValidation/addressReviewService').postcardReportOpen(homeId, userId)) return;
+    const other = ['id', 'phone'].find((name) => checks[name] && Date.parse(checks[name].expires_at) > Date.now());
+    if (other) await fastCheck().markFastCheck({ occupancyId: row.id, kind: other, refHash: checks[other].ref || null, now: new Date(checks[other].at) });
   } catch (error) {
     logger.warn('home_verify.drop_failed', { kind, error: error.message });
+  }
+}
+
+/** A mark taken off for a reported card or an unanswered sale takes every kept check with it, so none can bring it back. */
+async function forget({ homeId, userId }) {
+  const { data: row } = await db.from('HomeOccupancy').select('id, verify_checks').eq('home_id', homeId).eq('user_id', userId).maybeSingle();
+  for (const kind of [...EVIDENCE_KINDS, 'id_session']) {
+    // eslint-disable-next-line no-await-in-loop
+    if (row && row.verify_checks && row.verify_checks[kind]) await setCheck({ occupancyId: row.id, userId, key: kind, value: null });
   }
 }
 
@@ -97,8 +113,12 @@ function hourIn(timeZone, at) {
   return Number(new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', hourCycle: 'h23' }).format(new Date(at)));
 }
 const dayIn = (timeZone, at) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at));
-/** The date a night belongs to: 1 AM is still the night before. */
-const nightOf = (timeZone, at) => dayIn(timeZone, new Date(at).getTime() - NIGHT.to * 60 * 60 * 1000);
+/** The date a night belongs to: 1 AM is still the night before. By the clock on the wall, so a clock change doesn't move it. */
+function nightOf(timeZone, at) {
+  const day = dayIn(timeZone, at);
+  if (hourIn(timeZone, at) >= NIGHT.to) return day;
+  return new Date(Date.parse(`${day}T12:00:00Z`) - DAY_MS).toISOString().slice(0, 10);
+}
 /** Is this a night reading on a later night (or day) than the first match? */
 function confirmsAtNight({ timeZone, firstAt, now = Date.now() }) {
   const hour = hourIn(timeZone, now);
@@ -240,7 +260,10 @@ async function settle({ row, sale, proven, confirmed, now }) {
     await close();
     return 'to_person';
   }
-  if (confirmed < Date.parse(sale.asked_at)) await fastCheck().clearFastCheck({ homeId: row.home_id, userId: row.user_id });
+  if (confirmed < Date.parse(sale.asked_at)) {
+    await fastCheck().clearFastCheck({ homeId: row.home_id, userId: row.user_id });
+    await forget({ homeId: row.home_id, userId: row.user_id });
+  }
   await close();
   return 'ended';
 }
@@ -265,4 +288,4 @@ async function answerSale({ homeId, user, answer }) {
   return { leave: false, level: await service.levelFor(homeId, user.id), needs_check: !proven && !checked };
 }
 
-module.exports = { FLAG, ORDER, NIGHT, isOn, options, passed, dropped, readChecks, setCheck, evidenceOf, confirmsAtNight, recordedSale, askAfterSales, answerSale };
+module.exports = { FLAG, ORDER, NIGHT, isOn, options, passed, dropped, forget, readChecks, setCheck, evidenceOf, confirmsAtNight, recordedSale, askAfterSales, answerSale };

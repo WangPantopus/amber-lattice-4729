@@ -188,7 +188,13 @@ async function check({ homeId, user, input }) {
   const standing = current && fastCheckStands(current, now.getTime());
   if (standing && current.fast_check_kind !== KIND) {
     // Verified another way already: the reading matches, nothing changes (VERIFY2 adds it to what has passed).
-    if (v2) await verifyV2.passed({ occupancy: { ...current, user_id: user.id }, kind: KIND, now });
+    if (v2) {
+      const first = (await verifyV2.readChecks(occupancy.id).catch(() => ({}))).location;
+      const zone = inferTimezone(point.lat, point.lng, null) || 'America/Los_Angeles';
+      const night = Boolean(first && (first.night_at || (Date.parse(first.expires_at) > now.getTime()
+        && verifyV2.confirmsAtNight({ timeZone: zone, firstAt: first.at, now: now.getTime() }))));
+      await verifyV2.passed({ occupancy: { ...current, user_id: user.id }, kind: KIND, now, night });
+    }
     void fastCheck.countTry(KIND, 'pass', ['already_verified']);
     return answer('verified');
   }
@@ -211,6 +217,8 @@ async function check({ homeId, user, input }) {
     void fastCheck.countTry(KIND, 'pass', ['confirmed']);
     return answer('confirmed');
   }
+  // Confirmed before: a match now is a check that passed today (VERIFY2, for the question after a sale).
+  if (v2) await verifyV2.passed({ occupancy: { ...current, user_id: user.id }, kind: KIND, now, night: true });
   const ends = Date.parse(current.fast_check_expires_at);
   if (Number.isFinite(ends) && ends - now.getTime() <= RENEW_WINDOW_DAYS * DAY_MS) {
     // eslint-disable-next-line global-require

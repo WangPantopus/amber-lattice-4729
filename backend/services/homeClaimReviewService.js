@@ -80,6 +80,7 @@ async function mutate({ homeId = null, claimId, actorId, action, reviewToken = n
   if (action === 'withdraw' && (result.withdrawn !== true || result.deleted !== false)) throw failure();
   if (action === 'approve' && (!result.occupancy?.id || result.occupancy.home_id !== result.homeId
     || result.occupancy.user_id !== result.claimantId || result.state !== 'approved')) throw failure();
+  require('../utils/homeAccessPolicy').withoutVerifyChecks(result.occupancy);
   // Notifications are a best-effort consequence of the committed receipt. The claimant hears every decision, Pantopus's
   // or a household owner's; only Pantopus asks for more (Request info), and only Pantopus's note reaches them.
   const method = { approve: 'notifyOwnershipClaimApproved', reject: 'notifyOwnershipClaimRejected',

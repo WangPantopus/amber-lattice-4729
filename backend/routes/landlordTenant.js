@@ -459,7 +459,7 @@ router.post(
       logger.info('auth.action', { event: 'lease_approved', actor_id: userId, target_id: leaseId, home_id: lease.home_id });
       res.json({
         lease: result.lease,
-        occupancy: result.occupancy,
+        occupancy: require('../utils/homeAccessPolicy').withoutVerifyChecks(result.occupancy),
       });
     } catch (err) {
       logger.error('POST /landlord/lease/:leaseId/approve failed', { error: err.message });
@@ -740,7 +740,7 @@ router.post(
       logger.info('auth.action', { event: 'invite_accepted', actor_id: userId, target_id: result.lease?.id });
       res.status(201).json({
         lease: result.lease,
-        occupancy: result.occupancy,
+        occupancy: require('../utils/homeAccessPolicy').withoutVerifyChecks(result.occupancy),
       });
     } catch (err) {
       logger.error('POST /tenant/accept-invite failed', { error: err.message });
