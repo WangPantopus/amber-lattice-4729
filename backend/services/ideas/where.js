@@ -73,7 +73,9 @@ function typedTown(text) {
     return zip ? { town: zip } : {};
   }
   const towns = searchTowns(text, { limit: 60 });
-  const exact = towns.filter((town) => [town.town, `${town.town} ${town.state}`, `${town.town} ${stateName(town.state) || town.state}`]
+  // The Census calls some cities in Massachusetts "Franklin Town"; nobody there does.
+  const namesOf = ({ town, state }) => (state === 'MA' && / Town$/.test(town) ? [town, town.replace(/ Town$/, '')] : [town]);
+  const exact = towns.filter((town) => namesOf(town).flatMap((name) => [name, `${name} ${town.state}`, `${name} ${stateName(town.state) || town.state}`])
     .some((name) => plain(name) === asked));
   const among = exact.length ? exact : towns;
   if (among.length === 1) return { town: among[0] };
