@@ -119,7 +119,7 @@ struct TakenCareTopBar: View {
                 Text(button.title)
                     .scaledFont(15, weight: .semibold)
                     .foregroundStyle(Theme.Color.appText)
-                    .fixedSize()
+                    .fixedSize(horizontal: !fills, vertical: true)
             }
             .opacity(button.isBusy ? 0 : 1)
             .overlay { if button.isBusy { ProgressView().controlSize(.small) } }

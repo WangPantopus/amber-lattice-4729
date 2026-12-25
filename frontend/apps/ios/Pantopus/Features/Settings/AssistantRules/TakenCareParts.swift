@@ -125,7 +125,9 @@ struct TakenCareRow: View {
             Text(button.title)
                 .scaledFont(15, weight: .semibold)
                 .foregroundStyle(Theme.Color.primaryInk)
-                .fixedSize()
+                // At the largest sizes it has the row's width to itself and wraps there: "Open notification settings".
+                .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
+                .multilineTextAlignment(.leading)
                 .opacity(button.isBusy ? 0 : 1)
                 .overlay { if button.isBusy { ProgressView().controlSize(.small) } }
                 .frame(minHeight: 44)
