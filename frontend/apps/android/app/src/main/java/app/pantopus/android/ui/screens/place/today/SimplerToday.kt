@@ -429,6 +429,7 @@ internal fun needsNowIcon(type: String): PantopusIcon =
         "away_ready", "away_back" -> PantopusIcon.Home
         "deal_bids" -> PantopusIcon.Copy
         "deal_matches" -> PantopusIcon.Wrench
+        "deal_talk" -> PantopusIcon.MessageCircle
         "bid_outdated" -> PantopusIcon.ClipboardList
         "suggestion", "check_back", "plan_weather" -> PantopusIcon.Sparkles
         else -> needsYouIcon(type)

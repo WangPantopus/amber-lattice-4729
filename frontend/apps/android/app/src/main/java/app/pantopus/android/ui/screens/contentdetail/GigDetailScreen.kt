@@ -333,7 +333,9 @@ fun GigDetailScreen(
 
     val asked = viewModel.gigSnapshot()?.askedOfHelpers ?: 0
     // Retained originals keep the existing tip action reachable even if task terms changed.
-    val detailState = tipRecoveryDetailState(state, tipState)
+    val myTalks = deals?.let { hiltViewModel<MyTalkViewModel>() }
+    val myTalk = myTalks?.let { MyTalkOf(it, state, viewModel.canDiscuss(), deals, showToast) }
+    val detailState = tipRecoveryDetailState(state, tipState).withTerms(myTalk?.start)
     ContentDetailShell(
         state = detailState,
         onBack = onBack,
@@ -380,7 +382,13 @@ fun GigDetailScreen(
             }
         },
         onSecondaryAction = openChat,
-        onQuietAction = { if (deals != null && asked > 0) deals.onBid(BidPurpose.Suggest) else showSuggestSheet = true },
+        onQuietAction = {
+            when {
+                myTalk?.start != null -> myTalks?.suggest()
+                deals != null && asked > 0 -> deals.onBid(BidPurpose.Suggest)
+                else -> showSuggestSheet = true
+            }
+        },
         onRetry = { viewModel.load() },
         onMessageCounterparty = openChat,
         onOpenCounterparty = onOpenProfile,
@@ -396,7 +404,16 @@ fun GigDetailScreen(
                 )
             }
         },
-        notice = deals?.let { ways -> { if (state is ContentDetailUiState.Loaded) BidOutdated(viewModel, ways) } },
+        notice =
+            deals?.let { ways ->
+                {
+                    if (state is ContentDetailUiState.Loaded) {
+                        // The discussion first, then their bid.
+                        myTalk?.item?.let { MyTalkNotice(it, ways) }
+                        BidOutdated(viewModel, ways)
+                    }
+                }
+            },
         scrollFooter = {
             if (state is ContentDetailUiState.Loaded) {
                 GigLifecycleSections(viewModel, deals)

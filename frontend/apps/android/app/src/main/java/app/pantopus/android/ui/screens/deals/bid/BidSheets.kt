@@ -141,6 +141,8 @@ internal fun ExtrasSheet(
     form: BidForm,
     /** The whole bid: the extras are a part of it. */
     total: Double?,
+    /** Under the title: whose total it is. */
+    line: String = EXTRAS_ARE_IN,
     onSave: (Map<String, TypedExtra>) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -157,7 +159,7 @@ internal fun ExtrasSheet(
                 icon = PantopusIcon.PlusCircle,
                 tone = CareTone.Sky,
                 title = "Other paid extras",
-                subtitle = EXTRAS_ARE_IN,
+                subtitle = line,
                 primary = DecisionButton("Save", SAVE, enabled = !tooMuch && unpriced == null),
                 quiet = listOf(DecisionButton("No extras", CLEAR)),
             ),
@@ -197,7 +199,7 @@ internal fun ExtrasSheet(
                     )
                 }
                 unpriced?.let { DealNote("Give a price for “${it.label}”.", Modifier.testTag("bid.extras.unpriced")) }
-                if (tooMuch) DealProblem("The extras are part of your total, so they have to be less than it.")
+                if (tooMuch) DealProblem("The extras are part of the total, so they have to be less than it.")
             }
         },
     )
