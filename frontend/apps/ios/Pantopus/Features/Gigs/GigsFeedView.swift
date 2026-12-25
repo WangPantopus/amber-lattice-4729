@@ -35,6 +35,8 @@ public struct GigsFeedView: View {
     @State private var rowsAcross = 1
     /// Where a tap was going while a question typed in the open task wasn't sent.
     @State private var leaving: (@MainActor () -> Void)?
+    /// "Find work for me" (`deal_agent`).
+    @State private var work: OpenedPage?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.appSceneID) private var sceneID
     private let onOpenGig: @MainActor (String) -> Void
@@ -117,6 +119,7 @@ public struct GigsFeedView: View {
                 if viewModel.showsDraftBanner, !isListCovered {
                     notice(draftBanner)
                 }
+                if DealAgentFlags.shared.isOn, !isListCovered { notice(findWork) }
                 content
             }
             .background(Theme.Color.appBg)
@@ -138,6 +141,11 @@ public struct GigsFeedView: View {
             if let onBack { leaveTask(onBack) }
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+        .navigationDestination(item: $work) { _ in
+            FindWorkScreen { work = nil }
+                .readableColumn()
+                .toolbar(.hidden, for: .navigationBar)
+        }
         .task {
             await viewModel.load()
             viewModel.startRealtime()
@@ -548,6 +556,31 @@ public struct GigsFeedView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigsFeed.quickLink.mySupportTrains")
         }
+    }
+
+    /// "Find work for me": Pantopus looks for jobs that fit, and the person chooses which bids to send.
+    private var findWork: some View {
+        Button { work = OpenedPage() } label: {
+            HStack(spacing: Spacing.s2) {
+                Icon(.wrench, size: 14, strokeWidth: 2.2, color: Theme.Color.primaryInk)
+                    .accessibilityHidden(true)
+                Text("Find work for me")
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(Theme.Color.primaryInk)
+                Spacer(minLength: Spacing.s1)
+                Icon(.chevronRight, size: 14, strokeWidth: 2.25, color: Theme.Color.primaryInk)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, Spacing.s3)
+            .frame(minHeight: 44)
+            .background(Theme.Color.primary50, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.md)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, Spacing.s3)
+        .padding(.bottom, Spacing.s2)
+        .accessibilityIdentifier("gigsFeed.findWork")
     }
 
     // MARK: - Category chip row

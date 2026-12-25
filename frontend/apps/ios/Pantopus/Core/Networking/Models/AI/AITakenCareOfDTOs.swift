@@ -33,9 +33,11 @@ public struct AITakenCareOfResponse: Decodable, Sendable, Hashable {
     public let hasEarlier: Bool
     public let off: [AITakenCareRowDTO]
     public let awayRow: AwayRow?
+    /// The person has the deal agent: Pause all then says first what it stops.
+    public let deals: Bool
 
     fileprivate enum CodingKeys: String, CodingKey {
-        case paused, count, empty, off
+        case paused, count, empty, off, deals
         case comingUp = "coming_up"
         case doneToday = "done_today"
         case doneProblem = "done_problem"
@@ -56,6 +58,7 @@ public extension AITakenCareOfResponse {
         hasEarlier = try container.decodeIfPresent(Bool.self, forKey: .hasEarlier) ?? false
         off = try container.decodeIfPresent([AITakenCareRowDTO].self, forKey: .off) ?? []
         awayRow = container.lenient(AwayRow.self, forKey: .awayRow)
+        deals = (try? container.decodeIfPresent(Bool.self, forKey: .deals)) ?? false
     }
 }
 
@@ -102,6 +105,12 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
             case tableWithdraw = "table_withdraw"
             case tableLetGo = "table_let_go"
             case open
+            /// A deal's own (`docs/product/deal-agent/02-pilot-contract.md`, section 11): `targetId` is the deal.
+            case dealOpen = "deal_open"
+            case dealEdit = "deal_edit"
+            case dealPause = "deal_pause"
+            case dealResume = "deal_resume"
+            case dealEnd = "deal_end"
         }
 
         public let kind: String
@@ -125,7 +134,7 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
         /// Nil for one this app doesn't know, or that lacks what it is sent with.
         public var known: Kind? {
             guard let kind = Kind(rawValue: kind) else { return nil }
-            return (kind == .open ? link : targetId) == nil ? nil : kind
+            return (kind == .open || kind == .dealOpen ? link : targetId) == nil ? nil : kind
         }
 
         private enum CodingKeys: String, CodingKey {
@@ -138,7 +147,7 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
 
     public let id: String
     /// `weekly_plan`, `pickup_reminder`, `repeating_plan`, `check_back`, `plan_alert`, `home_ask`, `refund_ask`,
-    /// `plan_weather` or `table`.
+    /// `plan_weather`, `table`, `deal_work` or `deal_bids`.
     public let kind: String
     public let title: String
     /// What happens next, or why it is off.
@@ -149,6 +158,13 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
     /// At most five, newest first.
     public let lately: [Time]?
     public let controls: [Control]?
+    /// A deal has a page of its own: this is its id.
+    public let dealId: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, title, line, state, detail, lately, controls
+        case dealId = "deal_id"
+    }
 
     /// The buttons this app has, in the server's order.
     public var buttons: [Control] {

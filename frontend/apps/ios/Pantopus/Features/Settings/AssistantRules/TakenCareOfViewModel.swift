@@ -57,6 +57,19 @@ final class TakenCareOfViewModel {
         }
     }
 
+    /// The question before Pause all for someone with deals: what stops, and what doesn't.
+    var showsPause = false {
+        didSet {
+            if oldValue, !showsPause {
+                closedAt = Date()
+                pauseFailed = false
+            }
+        }
+    }
+
+    /// The server didn't confirm the pause, so it isn't said to be one.
+    private(set) var pauseFailed = false
+
     var toast: ToastMessage?
 
     private(set) var earlier: [AITakenCareReceiptDTO] = []
@@ -93,6 +106,10 @@ final class TakenCareOfViewModel {
 
     func row(_ id: String) -> AITakenCareRowDTO? {
         page.flatMap { page in (page.comingUp + page.off).first { $0.id == id } }
+    }
+
+    func row(dealId: String) -> AITakenCareRowDTO? {
+        page.flatMap { page in (page.comingUp + page.off).first { $0.dealId == dealId } }
     }
 
     var isPaused: Bool {
@@ -178,7 +195,7 @@ final class TakenCareOfViewModel {
     // MARK: Changing
 
     /// Pause all, once asked, or Resume. The answer is the whole page.
-    func turn(paused: Bool) async {
+    func turn(paused: Bool, saysFailure: Bool = true) async {
         guard !isTurning else { return }
         isTurning = true
         defer { isTurning = false }
@@ -194,8 +211,22 @@ final class TakenCareOfViewModel {
         } catch APIError.notFound {
             TakenCareOfFlags.shared.wentOff()
         } catch {
-            toast = ToastMessage(text: TakenCareSentences.notSaved, kind: .error)
+            if saysFailure { toast = ToastMessage(text: TakenCareSentences.notSaved, kind: .error) }
         }
+    }
+
+    /// Pause all asks first: someone with deals reads what stops and what doesn't.
+    func askToPause() {
+        if page?.deals == true { showsPause = true } else { asksToPause = true }
+    }
+
+    /// Pause all from its own sheet: true only once the server has confirmed it.
+    func pauseAll() async -> Bool {
+        guard !isTurning else { return false }
+        pauseFailed = false
+        await turn(paused: true, saysFailure: false)
+        pauseFailed = !isPaused
+        return isPaused
     }
 
     /// A button tapped: asked first where the server says so.
@@ -263,6 +294,8 @@ final class TakenCareOfViewModel {
         case .takeBackAsk: try await api.request(ChatItemEndpoints.act(messageId: id, action: "cancel", input: [:]))
         case .takeBackRefund: try await api.request(OrderHelpEndpoints.takeBack(orderId: id))
         case .open, .tellGroup, .tableWithdraw, .tableLetGo: break
+        // A deal is paused, changed and stopped on its own page.
+        case .dealOpen, .dealEdit, .dealPause, .dealResume, .dealEnd: break
         }
     }
 

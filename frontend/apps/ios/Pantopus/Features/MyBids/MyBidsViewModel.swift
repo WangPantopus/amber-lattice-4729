@@ -296,6 +296,8 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     /// Bound to the Edit Bid sheet — populated when the user taps the
     /// "Edit bid" footer action on an Active row.
     public var editBidTarget: EditBidSheetTarget?
+    /// The bid form with answers (`gig_scope`).
+    var formTarget: BidFormTarget?
 
     /// Bound to the Leave Review sheet — populated when the user taps
     /// "Leave a review" on a Done row.
@@ -588,6 +590,32 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     /// The view binds `editBidTarget` and renders the sheet on demand.
     public func requestEditBid(_ dto: BidDTO) {
         guard let gigId = dto.gigId else { return }
+        // A task that says what it includes is answered row by row; one from before the list keeps the older form.
+        if GigScopeFlags.shared.isOn {
+            Task {
+                if await gig(gigId)?.requirements != nil {
+                    formTarget = BidFormTarget(gigId: gigId)
+                } else {
+                    openOlderForm(dto, gigId: gigId)
+                }
+            }
+            return
+        }
+        openOlderForm(dto, gigId: gigId)
+    }
+
+    private func gig(_ id: String) async -> GigDTO? {
+        let detail: GigDetailResponse? = try? await api.request(GigsEndpoints.detail(id: id))
+        return detail?.gig
+    }
+
+    /// The counter also asks for work: what it is stands on the task's page.
+    private func asksForMore(gigId: String) async -> Bool {
+        let mine: GigMyBidResponse? = try? await api.request(GigViewerBidEndpoints.myBid(gigId: gigId))
+        return mine?.bid?.counterInclude?.isEmpty == false
+    }
+
+    private func openOlderForm(_ dto: BidDTO, gigId: String) {
         let messageParts = Self.splitMessageAndTerms(dto.message)
         editBidTarget = EditBidSheetTarget(
             id: dto.id,
@@ -599,6 +627,12 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
             initialProposedTime: dto.proposedTime,
             initialTerms: messageParts.terms
         )
+    }
+
+    /// A bid saved from the form with answers: the list is read again and says so.
+    func bidFormSent(_ words: String) {
+        toast = ToastMessage(text: words, kind: .success)
+        Task { await refresh() }
     }
 
     /// Tear down the Edit Bid sheet without committing.
@@ -702,6 +736,11 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     public func acceptCounter(_ dto: BidDTO) async {
         guard let gigId = dto.gigId, let counter = dto.counterAmount,
               let index = bids.firstIndex(where: { $0.id == dto.id }) else { return }
+        if GigScopeFlags.shared.isOn, await asksForMore(gigId: gigId) {
+            // What else is asked for is read on the task's page before anyone says yes to it.
+            onOpenBid(dto)
+            return
+        }
         let previous = bids
         bids[index] = Self.counterRespondedCopy(of: bids[index], accepted: true)
         rebuild()

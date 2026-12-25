@@ -108,7 +108,11 @@ extension ChatConversationView {
         VStack(spacing: Spacing.s2) {
             ForEach(viewModel.aiPrompts) { chip in
                 Button {
-                    Task { await viewModel.sendCapabilityPrompt(chip) }
+                    if chip.label == AIAskTopic.findWork, let form = PantopusLinkOpener.url("pantopus://deals/new?role=helper") {
+                        openPantopusLink(form)
+                    } else {
+                        Task { await viewModel.sendCapabilityPrompt(chip) }
+                    }
                 } label: {
                     HStack(spacing: Spacing.s2) {
                         Icon(.sparkles, size: 13, color: Theme.Color.magic)

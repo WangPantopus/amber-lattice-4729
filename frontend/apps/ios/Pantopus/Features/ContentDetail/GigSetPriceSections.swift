@@ -17,6 +17,8 @@ import SwiftUI
 struct GigViewerOfferPanel: View {
     let viewModel: GigDetailViewModel
     let note: String
+    /// Opens the bid form instead, where a yes answers what the job includes (`gig_scope`).
+    var onAnswer: (@MainActor (BidFormTarget.Kind) -> Void)?
     /// `(message, isError)` — routed to the host's toast.
     let onToast: @MainActor (String, Bool) -> Void
 
@@ -24,12 +26,17 @@ struct GigViewerOfferPanel: View {
     @State private var failure = EditBidFailure()
 
     var body: some View {
-        GigNoteCard(title: "Your offer", text: note, identifier: "gigDetail.yourOffer") {
+        GigNoteCard(title: "Your offer", text: words, identifier: "gigDetail.yourOffer") {
+            if viewModel.viewerBidIsOutdated, let onAnswer {
+                GigNoteButton(title: "Check your bid", identifier: "gigDetail.yourOffer.check") {
+                    onAnswer(viewModel.viewerBid?.isSuggestedPrice == true ? .suggest : .yes)
+                }
+            }
             if viewModel.canTakePostedPrice, let price = viewModel.rawGig?.price {
                 GigNoteButton(
                     title: "Do it for \(GigOwnerBidsPanel.amountLabel(price)) instead",
                     identifier: "gigDetail.yourOffer.postedPrice"
-                ) { takePostedPrice(price) }
+                ) { if viewModel.usesScope, let onAnswer { onAnswer(.yes) } else { takePostedPrice(price) } }
             }
             if viewModel.canTakeBackOffer {
                 GigNoteButton(title: "Take it back", isQuiet: true, identifier: "gigDetail.yourOffer.takeBack") {
@@ -42,6 +49,10 @@ struct GigViewerOfferPanel: View {
             Button("Take it back", role: .destructive) { takeBack() }
             Button("Keep it", role: .cancel) {}
         }
+    }
+
+    private var words: String {
+        viewModel.viewerBidIsOutdated ? "The task changed. Check your bid.\n\(note)" : note
     }
 
     private func takePostedPrice(_ price: Double) {

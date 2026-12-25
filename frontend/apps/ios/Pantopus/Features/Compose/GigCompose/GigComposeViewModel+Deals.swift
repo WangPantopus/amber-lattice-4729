@@ -1,0 +1,213 @@
+//
+//  GigComposeViewModel+Deals.swift
+//  Pantopus
+//
+//  The deal agent's part of Post a task (`docs/product/deal-agent/02-pilot-contract.md`, sections 3 and 8): what the job
+//  must include, the private instructions kept with the draft, and turning them on once the task is posted. With
+//  `gig_scope` off none of it shows and nothing of it is sent.
+//
+
+import Foundation
+
+extension GigComposeViewModel {
+    // MARK: Steps
+
+    /// What a job includes, Compare bids and the words that go with them are on for this person.
+    var usesScope: Bool {
+        GigScopeFlags.shared.isOn
+    }
+
+    /// "What must the job include?" is a step of its own, unless this kind of work has no list.
+    var asksWhatItIncludes: Bool {
+        guard usesScope, let category = form.category else { return false }
+        return category != .other && !includes.isEmpty(for: category.backendLabel)
+    }
+
+    /// The steps before the last, in order.
+    var steps: [GigComposeStep] {
+        asksWhatItIncludes ? [.describe, .fillGaps, .includes, .budget, .review] : [.describe, .fillGaps, .budget, .review]
+    }
+
+    func number(of step: GigComposeStep) -> Int? {
+        steps.firstIndex(of: step).map { $0 + 1 }
+    }
+
+    /// The task's own words, for what they name.
+    private var words: String {
+        [form.title, form.description, form.describeText].filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    /// The list for this kind of work; the first time, what the words name is ticked.
+    func readIncludes() async {
+        guard usesScope, let category = form.category, category != .other else { return }
+        await includes.read(category: category.backendLabel, text: words)
+        guard includes.category == category.backendLabel, includes.answer != nil else { return }
+        let known = Set(includes.items.map(\.key))
+        if form.requirements == nil || form.requirementsCategory != category {
+            updateForm { form in
+                form.requirements = includes.picked
+                form.requirementsCategory = category
+                form.instructions?.must = nil
+            }
+        } else if let chosen = form.requirements, !chosen.allSatisfy({ known.contains($0.key) }) {
+            updateForm { $0.requirements = chosen.filter { known.contains($0.key) } }
+        }
+    }
+
+    /// Only what was chosen for the kind of work the task is now.
+    var requirements: [GigRequirementChoice] {
+        get { form.requirementsCategory == form.category ? form.requirements ?? [] : [] }
+        set {
+            updateForm { form in
+                form.requirements = newValue
+                form.requirementsCategory = form.category
+                // A row the job no longer asks for can't be a must.
+                if let must = form.instructions?.must {
+                    form.instructions?.must = must.filter { key in newValue.contains { $0.key == key } }
+                }
+            }
+        }
+    }
+
+    /// "Skip this": the task asks for nothing in particular.
+    func skipIncludes() {
+        requirements = []
+    }
+
+    /// "4 things".
+    var includedText: String {
+        let count = requirements.count
+        guard form.requirements != nil, form.requirementsCategory == form.category else { return "Choose" }
+        return count == 0 ? "Nothing in particular" : count == 1 ? "1 thing" : "\(count) things"
+    }
+
+    // MARK: When
+
+    var starts: Date? {
+        form.scheduleType == .oneTime ? DealTimes.date(form.scheduledStartISO) : nil
+    }
+
+    /// When the helper has to be done; only a time after the start counts.
+    var windowEnd: Date? {
+        guard let starts, let end = DealTimes.date(form.windowEndISO), end > starts else { return nil }
+        return end
+    }
+
+    /// "Sat · 9 AM–noon".
+    var whenText: String {
+        guard let starts else { return whenSummary ?? "Any day" }
+        guard let end = windowEnd else { return DealTimes.moment(starts) }
+        return "\(DealTimes.day(starts)) · \(DealTimes.range(starts, end))"
+    }
+
+    /// "About 1 hour".
+    var lengthText: String {
+        switch form.pricing.length {
+        case nil, .notSure: "Not sure"
+        case .halfHour: "About 30 minutes"
+        case .oneHour: "About 1 hour"
+        case .twoHours: "About 2 hours"
+        case .halfDay: "About half a day"
+        }
+    }
+
+    // MARK: Instructions
+
+    /// The first person who accepts has a Need now task, so there is nothing to compare.
+    var canHandle: Bool {
+        DealAgentFlags.shared.isOn && priceStyle != .needNow
+    }
+
+    func openInstructions() {
+        let items = includes.items
+        let asked: [LetPantopusModel.Requirement] = requirements.filter { $0.by == .helper }.compactMap { choice in
+            items.first { $0.key == choice.key }.map {
+                LetPantopusModel.Requirement(id: $0.key, label: $0.label, short: $0.short, isCore: $0.core == true)
+            }
+        }
+        instructing = LetPantopusModel(draft: form.instructions, requirements: asked, starts: starts, closes: nil)
+    }
+
+    func useInstructions(_ terms: PosterTerms?) {
+        updateForm { $0.instructions = terms }
+        instructing = nil
+    }
+
+    /// The rows of "Only you see this".
+    var instructionRows: [DealRowDTO] {
+        guard let terms = form.instructions else { return [] }
+        let asked = requirements.filter { $0.by == .helper }
+        let must = asked.filter { terms.must?.contains($0.key) ?? true }.compactMap { choice in
+            includes.items.first { $0.key == choice.key }.map {
+                GigRequirementWords.Item(label: $0.label, short: $0.short, isCore: $0.core == true)
+            }
+        }
+        let until = DealTimes.date(terms.until) ?? LetPantopusModel.usual(starts: starts, closes: nil, now: Date())
+        var rows = [DealRowDTO(label: "Total limit, with fees", value: terms.limitCents.map(DealMoney.text(cents:)) ?? "None")]
+        if !asked.isEmpty {
+            rows.append(DealRowDTO(label: "Must include", value: GigRequirementWords.line(chosen: must, of: asked.count)))
+        }
+        rows.append(DealRowDTO(label: "Compare until", value: DealTimes.moment(until)))
+        return rows
+    }
+
+    /// The task is up: the instructions are read back and turned on. Never before.
+    func startInstructions() async {
+        guard canHandle, let terms = form.instructions, let gigId = createdGigId else { return }
+        await instructionSaver.save(terms, gigId: gigId)
+    }
+}
+
+/// Turns a draft's instructions on after its task was posted, and says whether that worked.
+@Observable
+@MainActor
+final class DealInstructionSaver {
+    enum Stage: Equatable {
+        case idle, saving
+        /// "Ends Fri at 4 PM."
+        case saved(String?)
+        /// The task is up; the instructions aren't on.
+        case failed(String?)
+    }
+
+    private(set) var stage = Stage.idle
+    @ObservationIgnored private(set) var ruleId: String?
+    @ObservationIgnored private let api: APIClient
+
+    init(api: APIClient = .shared) {
+        self.api = api
+    }
+
+    func save(_ terms: PosterTerms, gigId: String) async {
+        guard stage != .saving else { return }
+        stage = .saving
+        do {
+            let seen: DealPreviewResponse<PosterTerms> = try await api.request(DealEndpoints.preview(DealPreviewBody(
+                role: "poster",
+                subject: DealPreviewBody.Subject(type: "gig", id: gigId),
+                terms: terms,
+                deviceTimeZone: TimeZone.current.identifier,
+                ruleId: nil,
+                revision: nil
+            )))
+            guard let card = seen.cardId else {
+                stage = .failed(seen.problems?.first?.line)
+                return
+            }
+            let saved: DealRuleResponse = try await api.request(DealEndpoints.confirm(cardId: card))
+            ruleId = saved.rule.id
+            stage = .saved(seen.endsLine)
+        } catch {
+            // The server's own reason where it gave one ("Everything is paused. Resume first, …").
+            stage = .failed(DealWords.code(of: error) == nil ? nil : DealWords.words(for: error))
+        }
+    }
+
+    /// The task was taken back within its ten seconds: so are its instructions.
+    func forget() async {
+        stage = .idle
+        guard let ruleId else { return }
+        self.ruleId = nil
+        _ = try? await api.request(AIEndpoints.deleteRule(id: ruleId))
+    }
+}

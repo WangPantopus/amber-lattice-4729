@@ -159,6 +159,10 @@ enum GigMagicPostBuilder {
         // (`gig-v2/new.tsx:325-343`).
         let delivery = group == .delivery ? form.deliveryDetails : nil
         let pro = group == .proService ? form.proServiceDetails : nil
+        let usesScope = GigScopeFlags.shared.isOn
+        // Only what was chosen for the kind of work the task is now.
+        let requirements = form.requirementsCategory == form.category ? form.requirements ?? [] : []
+        let windowEnd = usesScope && form.scheduleType == .oneTime ? form.windowEndISO : nil
         let draft = MagicPostDraft(
             title: title,
             description: description,
@@ -171,7 +175,7 @@ enum GigMagicPostBuilder {
             scheduleType: wireSchedule,
             timeWindowStart: form.scheduleType == .oneTime ? form.scheduledStartISO : nil,
             // E.1's optional deadline rides as the window's end.
-            timeWindowEnd: form.deadlineISO,
+            timeWindowEnd: windowEnd ?? form.deadlineISO,
             locationMode: draftLocationMode(for: form),
             privacyLevel: privacyLevel,
             isUrgent: form.isUrgent,
@@ -194,7 +198,8 @@ enum GigMagicPostBuilder {
             requiresInsurance: pro.map { $0.requiresInsurance ?? false },
             scopeDescription: trimmedOrNil(pro?.scopeDescription),
             depositRequired: pro.map { $0.depositRequired ?? false },
-            depositAmount: pro.flatMap { $0.depositRequired == true ? Double($0.depositAmount ?? "") : nil }
+            depositAmount: pro.flatMap { $0.depositRequired == true ? Double($0.depositAmount ?? "") : nil },
+            requirements: usesScope ? requirements : nil
         )
         // magic-post requires `text` (min 3 chars) — manual/classic posts
         // may have an empty describe field, so fall back to the title.

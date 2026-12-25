@@ -1,0 +1,153 @@
+//
+//  BidFormModel+Words.swift
+//  Pantopus
+//
+//  What the bid form says of what is filled in (`docs/product/deal-agent/02-pilot-contract.md`, sections 4 and 15).
+//
+
+import Foundation
+
+extension BidFormModel {
+    /// What the poster asks a helper for.
+    var rows: [GigRequirementRow] {
+        (gig?.requirements ?? []).filter { !$0.isPosters }
+    }
+
+    /// What the poster has: "The poster has: rake and bags".
+    var posters: [GigRequirementRow] {
+        (gig?.requirements ?? []).filter(\.isPosters)
+    }
+
+    var isEditing: Bool {
+        bid?.status.map { ViewerBidStatus.mutable.contains($0.lowercased()) } == true
+    }
+
+    /// "Leaf cleanup · Saturday".
+    var heading: String {
+        guard let gig else { return "" }
+        let day = starts ?? DealTimes.date(gig.timeWindowStart ?? gig.scheduledStart)
+        return [gig.title, day.map { DealTimes.longDay($0, zone: zone) }].compactMap(\.self).joined(separator: " · ")
+    }
+
+    var screenTitle: String {
+        switch target.kind {
+        case .bid: isEditing ? "Edit bid" : gig.map(Self.isLicensed) == true ? "Send a quote" : "Send a bid"
+        case .yes: "Your yes"
+        case .suggest: "Suggest a different price"
+        }
+    }
+
+    private static func isLicensed(_ gig: GigDTO) -> Bool {
+        GigComposeCategory.from(backendCategory: gig.category)?.isLicensedWork == true
+    }
+
+    var totalCents: Int? {
+        DealMoney.cents(typed: total)
+    }
+
+    var totalText: String? {
+        totalCents.map(DealMoney.text(cents:))
+    }
+
+    var timeText: String {
+        guard let starts, let ends else { return "Not said" }
+        let window = DealTimes.date(gig?.timeWindowStart ?? gig?.scheduledStart)
+        let isThatDay = window.map { DealTimes.calendar(zone).isDate($0, inSameDayAs: starts) } ?? false
+        let hours = DealTimes.range(starts, ends, zone: zone)
+        let said = isThatDay ? hours : "\(DealTimes.day(starts, zone: zone)) · \(hours)"
+        return [said, zoneName].compactMap(\.self).joined(separator: " ")
+    }
+
+    /// The clock at the task: a helper's hours are meant there.
+    var zone: TimeZone {
+        gig?.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
+    }
+
+    /// "Pacific time", when this phone's clock is another one.
+    var zoneName: String? {
+        DealTimes.name(of: zone, at: starts ?? Date())
+    }
+
+    var extrasText: String {
+        let sum = extras.values.compactMap { DealMoney.cents(typed: $0.amount) }.reduce(0, +)
+        return sum == 0 ? "None" : DealMoney.text(cents: sum)
+    }
+
+    func extraText(_ option: GigExtraOption) -> String {
+        guard let extra = extras[option.key], let cents = DealMoney.cents(typed: extra.amount) else { return "None" }
+        return extra.quantity > 1 ? "\(extra.quantity) · \(DealMoney.text(cents: cents))" : DealMoney.text(cents: cents)
+    }
+
+    /// Whether everything is covered, in the words of the contract's section 15. Nil where the task asks for nothing.
+    var coverage: (title: String, line: String, tone: DealCard.Tone)? {
+        guard !rows.isEmpty else { return nil }
+        let left = rows.filter { answers[$0.key] == .excluded }.count
+        let unsure = rows.filter { answers[$0.key] == nil || answers[$0.key] == .unsure }.count
+        if left > 0 {
+            let title = left == 1 ? "One requirement isn\u{2019}t covered"
+                : "\(DealWords.capital(DealWords.number(left))) requirements aren\u{2019}t covered"
+            return (title, "The poster asked for \(left == 1 ? "it" : "them"). You can still send the bid.", .warning)
+        }
+        if unsure > 0 {
+            return ("You\u{2019}re unsure about \(DealWords.number(unsure))", "The poster will see that.", .warning)
+        }
+        let title = rows.count == 1 ? "The one requirement is covered" : "All \(DealWords.number(rows.count)) requirements covered"
+        return (title, "Review your take-home estimate next.", .info)
+    }
+
+    /// The price is one that can be sent; a suggested one is more than the posted price and says why.
+    var canReview: Bool {
+        guard let totalCents, !isLooking, !isSending else { return false }
+        guard target.kind == .suggest else { return true }
+        let posted = Int(((gig?.price ?? 0) * 100).rounded())
+        return totalCents > posted && !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var draft: BidDraft {
+        BidDraft(
+            total: total,
+            startsAt: starts.map(DealTimes.iso),
+            endsAt: ends.map(DealTimes.iso),
+            answers: answers,
+            extras: extras,
+            note: note
+        )
+    }
+
+    // MARK: The helper's time
+
+    /// The time inside which the helper may choose: the task's own, where it says one.
+    var window: ClosedRange<Date>? {
+        guard let opens = DealTimes.date(gig?.timeWindowStart), let closes = DealTimes.date(gig?.timeWindowEnd), closes > opens else {
+            return nil
+        }
+        return max(opens, Date())...max(closes, max(opens, Date()))
+    }
+
+    /// The first time to offer when the row is opened: the start of the task's window, for as long as the poster says.
+    func proposeTime() {
+        guard starts == nil else { return }
+        let opens = DealTimes.date(gig?.timeWindowStart ?? gig?.scheduledStart)
+        let from = max(opens ?? Self.nextHour, Date().addingTimeInterval(60))
+        let length = max(gig?.estimatedDuration ?? 1, 0.25) * 3600
+        starts = from
+        ends = min(from.addingTimeInterval(length), window?.upperBound ?? .distantFuture)
+    }
+
+    /// Another start keeps how long it takes.
+    func setStart(_ date: Date) {
+        let length = starts.flatMap { from in ends.map { $0.timeIntervalSince(from) } } ?? 3600
+        starts = date
+        ends = min(date.addingTimeInterval(length), window?.upperBound ?? .distantFuture)
+    }
+
+    func clearTime() {
+        starts = nil
+        ends = nil
+        opensTime = false
+    }
+
+    private static var nextHour: Date {
+        Calendar.current.nextDate(after: Date(), matching: DateComponents(minute: 0), matchingPolicy: .nextTime) ?? Date()
+    }
+}

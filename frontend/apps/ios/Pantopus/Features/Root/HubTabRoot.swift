@@ -579,6 +579,11 @@ public enum HubRoute: Hashable {
     /// A "What do you need?" request (Track A dispatch): the requester's, or a business's quote request or job when
     /// `businessId` is set. `pantopus://dispatch/:id`, `/app/businesses/:businessId/dispatch/:id`.
     case dispatchDetail(id: String, businessId: String?)
+    /// The poster's bids side by side (`pantopus://gigs/:id/bids`), a deal's own page (`pantopus://deals/:id`) and "Find
+    /// work for me".
+    case compareBids(gigId: String, bidId: String?)
+    case deal(id: String)
+    case findWork
     /// A table asked for at a café (`pantopus://tables/:id`), and a café's requests, or one of them, for its team.
     case table(id: String)
     case businessTables(businessId: String, requestId: String?)
@@ -1466,6 +1471,7 @@ public struct HubTabRoot: View {
              .walletActivityList, .stamps, .mailTask, .mailTaskList, .mailTranslation,
              .packageGig, .earn, .businessOwner, .businessOwnerAt, .businessCatalog, .businessInbox, .businessMailOffers, .viewAs,
              .businessOrders, .order, .businessPunchCard, .dispatchDetail, .table, .businessTables,
+             .compareBids, .deal, .findWork,
              .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
              .homeClaimReview, .christmasCards, .cardSheet, .cardPage, .mailSentCard, .businessMap, .businessMapAt:
@@ -2253,6 +2259,15 @@ public struct HubTabRoot: View {
             _ = router.consume()
         case let .table(id):
             path.append(.table(id: id))
+            _ = router.consume()
+        case let .gigBids(gigId, bidId):
+            path.append(.compareBids(gigId: gigId, bidId: bidId))
+            _ = router.consume()
+        case let .deal(id):
+            path.append(.deal(id: id))
+            _ = router.consume()
+        case .findWork:
+            path.append(.findWork)
             _ = router.consume()
         case let .businessTables(businessId, requestId):
             path.append(.businessOwner(businessId: businessId))
@@ -4801,6 +4816,13 @@ public struct HubTabRoot: View {
             OrderTrackerView(orderId: id) { pop() }
         case let .dispatchDetail(id, businessId):
             requestPage(id: id, businessId: businessId, push: push)
+        case let .compareBids(gigId, bidId):
+            CompareBidsScreen(gigId: gigId, opensBid: bidId, onBack: { pop() }, onOpenProfile: { push(.publicProfile(userId: $0)) })
+                .id("\(gigId)|\(bidId ?? "")")
+        case let .deal(id):
+            DealPageView(id: id, onBack: { pop() }).id(id)
+        case .findWork:
+            FindWorkScreen { pop() }
         case let .table(id):
             // Another table's notice in the place of this one is another page.
             TablePage(id: id) { pop() }.id(id)
@@ -5371,7 +5393,7 @@ extension HubRoute {
         // Launch cut #4 (Open gigs): browse, post, bids and gig offers. A
         // task's own detail (`.gigDetail`) and My tasks stay.
         case .gigsFeed, .gigSearch, .nearbyMapForGigs, .tasksMap, .composeGig, .quickPostGig, .editGig,
-             .myBids, .offers:
+             .myBids, .offers, .compareBids, .deal, .findWork:
             LaunchFeatures.openGigs
         // Launch cuts #4 + #10: a package's task, opened from its mail.
         case .packageGig:

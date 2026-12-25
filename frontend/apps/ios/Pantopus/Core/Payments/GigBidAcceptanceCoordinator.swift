@@ -44,13 +44,19 @@ final class GigBidAcceptanceCoordinator {
         initialIdentity = resolveIdentity()
     }
 
-    func accept(gigId: String, bidId: String) async -> Outcome {
+    /// Answers that come before any payment began: the bid moved, or has to be answered first. The server's sentence says why.
+    private static let refusals: Set<String> = ["BID_CHANGED", "BID_OUTDATED", "COUNTER_WAITING", "BIDDER_NOT_ELIGIBLE"]
+
+    /// `expected`: the bid as it was on the screen, so nothing is booked that the poster didn't see (Compare bids).
+    func accept(gigId: String, bidId: String, expected: GigExpectedBid? = nil) async -> Outcome {
         guard isCurrentAccount, let scope = identity() else { return .failed("Sign in to continue this payment.") }
         let key = "\(scope)|\(gigId)"
         guard Self.active.insert(key).inserted else { return .failed("A payment action is already in progress.") }
         defer { Self.active.remove(key) }
         do {
-            let response: GigBidAcceptResponse = try await api.request(GigsEndpoints.acceptBid(gigId: gigId, bidId: bidId))
+            let response: GigBidAcceptResponse = try await api.request(
+                GigsEndpoints.acceptBid(gigId: gigId, bidId: bidId, expected: expected)
+            )
             try requireIdentity(scope)
             guard response.bid?.id == bidId else { throw APIError.invalidResponse }
             if response.bid?.status == "accepted" { return .accepted }
@@ -73,6 +79,10 @@ final class GigBidAcceptanceCoordinator {
                 return .failed("\(message) Resume or cancel this payment to check its progress.")
             }
         } catch {
+            if case let APIError.clientError(_, body) = error, let code = APIError.code(in: body), Self.refusals.contains(code),
+               let words = APIError.friendlyClientMessage(body) {
+                return .failed(words)
+            }
             if let recovered = await recoverAccepted(gigId: gigId, bidId: bidId, scope: scope) { return recovered }
             return .failed("Payment progress is unconfirmed. Resume this same offer to check it.")
         }

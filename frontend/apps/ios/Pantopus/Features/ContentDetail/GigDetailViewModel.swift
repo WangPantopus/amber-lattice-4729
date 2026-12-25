@@ -627,7 +627,8 @@ public final class GigDetailViewModel {
         if !resolved || needsCounterFields {
             if let mine: MyBidsResponse = try? await api.request(OffersEndpoints.myBids(limit: Self.myBidsLookupLimit)),
                let match = mine.bids.first(where: { $0.gigId == gigId }) {
-                bid = match
+                // The list doesn't say what the bid covers or what a counter also asks for: the first answer does.
+                bid = match.withScope(of: bid)
                 suggested = suggested || match.isSuggestedPrice
             }
         }
@@ -1605,10 +1606,13 @@ public final class GigDetailViewModel {
     /// Accept the poster's counter-offer —
     /// `POST .../bids/:bidId/counter/accept` (gigs.js:5191). The bid amount
     /// becomes the counter amount and the bid reverts to `pending`.
+    /// A counter that also asks for more work is answered with that work named, as it was on the screen.
     @discardableResult
     public func acceptViewerCounter() async -> String? {
-        await respondToViewerCounter(
-            endpointFor: { GigsEndpoints.acceptCounter(gigId: self.gigId, bidId: $0) },
+        let asked = viewerBid?.counterInclude ?? []
+        let include = asked.isEmpty ? nil : asked.map(\.key)
+        return await respondToViewerCounter(
+            endpointFor: { GigsEndpoints.acceptCounter(gigId: self.gigId, bidId: $0, include: include) },
             failure: "Couldn't accept the counter-offer."
         )
     }
@@ -2538,7 +2542,9 @@ extension GigDetailViewModel {
             )
         case .quotes:
             guard offer == nil else { return nil }
-            return ContentDetailDock(secondary: message, primary: ContentDetailDockButton(label: "Send a quote"))
+            let isBid = gig.requirements != nil && GigScopeFlags.shared.isOn
+                && GigComposeCategory.from(backendCategory: gig.category)?.isLicensedWork != true
+            return ContentDetailDock(secondary: message, primary: ContentDetailDockButton(label: isBid ? "Send a bid" : "Send a quote"))
         case .openBids:
             return nil
         }
@@ -2749,11 +2755,20 @@ extension GigDetailViewModel {
         if let body = gig.description, !body.isEmpty {
             modules.append(.description(ContentDetailDescription(title: "What needs doing", icon: .clipboardList, body: body)))
         }
+        if let included = includedModule(gig) { modules.append(included) }
         modules.append(contentsOf: locationModules(gig))
         if let mapModule = locationMapModule(for: gig) {
             modules.append(mapModule)
         }
-        if let scheduledStart = gig.scheduledStart, !scheduledStart.isEmpty {
+        if GigScopeFlags.shared.isOn, let from = DealTimes.date(gig.timeWindowStart ?? gig.scheduledStart) {
+            // "Sat · 9 AM–noon": the time a helper's own has to lie in.
+            let until = DealTimes.date(gig.timeWindowEnd).flatMap { $0 > from ? $0 : nil }
+            modules.append(.captionedText(ContentDetailCaptionedText(
+                title: "When",
+                icon: .calendar,
+                label: until.map { "\(DealTimes.day(from)) · \(DealTimes.range(from, $0))" } ?? DealTimes.moment(from)
+            )))
+        } else if let scheduledStart = gig.scheduledStart, !scheduledStart.isEmpty {
             modules.append(.captionedText(ContentDetailCaptionedText(
                 title: "When", icon: .calendar, label: formatScheduledStart(scheduledStart)
             )))
@@ -2958,6 +2973,7 @@ extension GigDetailViewModel {
         if let body = gig.description, !body.isEmpty {
             modules.append(.description(ContentDetailDescription(title: "Description", icon: nil, body: body)))
         }
+        if let included = includedModule(gig) { modules.append(included) }
         if let mapModule = locationMapModule(for: gig) {
             modules.append(mapModule)
         }

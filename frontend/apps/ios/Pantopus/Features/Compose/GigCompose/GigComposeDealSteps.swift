@@ -1,0 +1,247 @@
+//
+//  GigComposeDealSteps.swift
+//  Pantopus
+//
+//  Post a task while `gig_scope` is on (`docs/product/deal-agent/design-revision-2.html`, 01A, and `03-seven-screens.html`,
+//  11 and 13): what the job must include, the price step with "Let Pantopus handle it", and Review task with what everyone
+//  sees apart from what only the poster sees. The steps before and after are the composer's own.
+//
+
+import SwiftUI
+
+/// 11: what the job needs, tapped once; every helper answers the same rows.
+struct GigIncludesStep: View {
+    @Bindable var viewModel: GigComposeViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            DealHeading(text: "What must the job include?")
+            DealNote(
+                text: viewModel.includes.picked.isEmpty
+                    ? "Tap what the job needs."
+                    : "I ticked what your description names. Tap to change it."
+            )
+            GigIncludesPicker(list: viewModel.includes, chosen: $viewModel.requirements) { await viewModel.readIncludes() }
+        }
+        .task(id: viewModel.form.category) { await viewModel.readIncludes() }
+    }
+}
+
+/// 01A: when, how long, who names the price, and what Pantopus may do.
+struct GigDealPriceStep: View {
+    @Bindable var viewModel: GigComposeViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            DealHeading(text: viewModel.form.title)
+            PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+                DealRow(label: "When", value: viewModel.whenText, opens: true, identifier: "gigPrice.when") {
+                    viewModel.presentPicker(.when)
+                }
+                PlaceRowDivider()
+                DealRow(label: "How long?", value: viewModel.lengthText, opens: true, identifier: "gigPrice.howLong") {
+                    viewModel.presentPicker(.effort)
+                }
+            }
+            DealOverline(text: "How to set the price")
+            GigPriceFields(
+                model: viewModel.priceStep,
+                choice: Binding(get: { viewModel.form.pricing }, set: { viewModel.setPricing($0) }),
+                style: viewModel.priceStyle,
+                styles: viewModel.priceStyles,
+                job: viewModel.priceJob,
+                asksLength: false,
+                words: { $0.scopeWords(isLicensed: viewModel.form.category?.isLicensedWork == true) }
+            )
+            if viewModel.canHandle { handle }
+        }
+    }
+
+    @ViewBuilder private var handle: some View {
+        let isOn = viewModel.form.instructions != nil
+        DealCard(
+            title: "Let Pantopus handle it",
+            line: isOn ? "Assist me. Compare bids and draft replies." : "Set a limit and choose when to ask you.",
+            tone: .info,
+            opens: true,
+            identifier: "gigPrice.letPantopus"
+        ) { viewModel.openInstructions() }
+    }
+}
+
+/// 13: "Everyone sees this" and "Only you see this". Nothing is posted before "Post task".
+struct GigDealReviewStep: View {
+    @Bindable var viewModel: GigComposeViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            DealOverline(text: "Everyone sees this")
+            DealCard(title: viewModel.form.title, line: facts, identifier: "gigReview.task")
+            PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+                DealRow(label: "Price", value: price, opens: true, identifier: "gigReview.price") { viewModel.goTo(.budget) }
+                if viewModel.asksWhatItIncludes {
+                    PlaceRowDivider()
+                    DealRow(label: "Included", value: viewModel.includedText, opens: true, identifier: "gigReview.included") {
+                        viewModel.goTo(.includes)
+                    }
+                }
+                PlaceRowDivider()
+                DealRow(label: "Category", value: viewModel.form.category?.label ?? "Other", identifier: "gigReview.category")
+                PlaceRowDivider()
+                DealRow(label: "Photos", value: photos, identifier: "gigReview.photos")
+            }
+            words
+            if let hold { DealCard(title: hold, tone: .info, identifier: "gigReview.hold") }
+            if viewModel.canHandle, viewModel.form.instructions != nil { mine }
+            DealNote(
+                text: viewModel.form.locationMode == .virtual
+                    ? "Nothing is posted until you tap Post task."
+                    : "Nothing is posted until you tap Post task. Helpers see your area, never your address, until you pick one."
+            )
+        }
+    }
+
+    /// "Sat · 9 AM–noon · about 1 hour · your area".
+    private var facts: String {
+        var parts = [viewModel.whenText]
+        if let length = viewModel.form.pricing.length, length != .notSure {
+            parts.append(viewModel.lengthText.prefix(1).lowercased() + viewModel.lengthText.dropFirst())
+        }
+        parts.append(viewModel.form.locationMode == .virtual ? "online" : "your area")
+        return parts.joined(separator: " · ")
+    }
+
+    private var price: String {
+        let style = viewModel.priceStyle
+        let words = style.scopeWords(isLicensed: viewModel.form.category?.isLicensedWork == true)
+        guard style.hasPostersPrice, let amount = viewModel.form.pricing.amount else { return words.label }
+        let price = GigOwnerBidsPanel.amountLabel(amount)
+        return style == .needNow ? "\(price) · \(words.label)" : price
+    }
+
+    private var photos: String {
+        let count = viewModel.form.photoIds.count
+        return count == 0 ? "None" : "\(count)"
+    }
+
+    private var words: some View {
+        Text(viewModel.form.description)
+            .scaledFont(14)
+            .foregroundStyle(Theme.Color.appTextStrong)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .dealBox()
+            .accessibilityIdentifier("gigReview.description")
+    }
+
+    /// Need now: what will be held, on which card, before anything is posted.
+    private var hold: String? {
+        guard viewModel.priceStyle == .needNow, let amount = viewModel.form.pricing.amount else { return nil }
+        let card = viewModel.priceStep.cards.first { $0.id == viewModel.form.pricing.cardId }.map(GigPriceStepModel.name(of:))
+        return "\(GigOwnerBidsPanel.amountLabel(amount)) will be held on \(card ?? "your card") as soon as someone accepts. "
+            + "If nobody does, nothing is held."
+    }
+
+    @ViewBuilder private var mine: some View {
+        DealOverline(text: "Only you see this")
+        DealCard(
+            title: "Assist me",
+            line: "Compare bids and draft replies.",
+            tone: .info,
+            opens: true,
+            identifier: "gigReview.instructions"
+        ) { viewModel.openInstructions() }
+        DealRowGroup(rows: viewModel.instructionRows, identifier: "gigReview.mine")
+    }
+}
+
+/// On the last step: whether the instructions are on. The task is up either way.
+struct GigInstructionsNote: View {
+    let viewModel: GigComposeViewModel
+
+    var body: some View {
+        switch viewModel.instructionSaver.stage {
+        case .idle:
+            EmptyView()
+        case .saving:
+            DealCard(title: "Saving your instructions\u{2026}", identifier: "gigCompose.success.instructions")
+        case let .saved(ends):
+            DealCard(
+                title: "You\u{2019}ll pick and pay.",
+                line: ["I\u{2019}ll compare the bids as they come in.", ends].compactMap(\.self).joined(separator: " "),
+                tone: .info,
+                identifier: "gigCompose.success.instructions"
+            )
+        case let .failed(why):
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                DealCard(
+                    title: "Your task is posted. I couldn\u{2019}t save your instructions.",
+                    line: why,
+                    tone: .warning,
+                    identifier: "gigCompose.success.instructions"
+                )
+                DecisionButton(act: Decision.Act(id: "tryAgain", title: DealWords.tryAgain, style: .outlined)) {
+                    Task { await viewModel.startInstructions() }
+                }
+                .accessibilityIdentifier("gigCompose.success.instructions.tryAgain")
+            }
+        }
+    }
+}
+
+/// A draft saved on this phone, on the first step: it opens with every choice it had, and nothing was started for it.
+struct GigSavedDraftCard: View {
+    let viewModel: GigComposeViewModel
+
+    var body: some View {
+        if viewModel.usesScope, let draft = viewModel.savedDraft {
+            DealCard(
+                title: "Go on with your draft",
+                line: draft.form.title.isEmpty ? draft.form.describeText : draft.form.title,
+                tone: .info,
+                opens: true,
+                identifier: "gigCompose.savedDraft"
+            ) { viewModel.open(draft) }
+        }
+    }
+}
+
+/// "Any time until": the other end of the time a task can be done in, so a helper can offer an hour inside it.
+struct GigWindowEndPicker: View {
+    @Bindable var viewModel: GigComposeViewModel
+
+    var body: some View {
+        if let starts = viewModel.starts {
+            Toggle(isOn: isOn(starts)) {
+                Text("Any time until")
+                    .scaledFont(15)
+                    .foregroundStyle(Theme.Color.appText)
+            }
+            .tint(Theme.Color.primary600)
+            .accessibilityIdentifier("composeGig_windowEnd_toggle")
+            if let end = viewModel.windowEnd {
+                DatePicker(
+                    "Until",
+                    selection: Binding(get: { end }, set: { set($0) }),
+                    in: starts.addingTimeInterval(900)...starts.addingTimeInterval(24 * 3600),
+                    displayedComponents: [.date, .hourAndMinute]
+                )
+                .datePickerStyle(.compact)
+                .scaledFont(15)
+                .tint(Theme.Color.primary600)
+                .accessibilityIdentifier("composeGig_windowEnd")
+            }
+        }
+    }
+
+    private func isOn(_ starts: Date) -> Binding<Bool> {
+        Binding(
+            get: { viewModel.windowEnd != nil },
+            set: { on in set(on ? starts.addingTimeInterval(3 * 3600) : nil) }
+        )
+    }
+
+    private func set(_ end: Date?) {
+        viewModel.updateForm { $0.windowEndISO = end.map(DealTimes.iso) }
+    }
+}

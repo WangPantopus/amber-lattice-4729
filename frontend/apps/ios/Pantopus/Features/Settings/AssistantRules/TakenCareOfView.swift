@@ -41,6 +41,10 @@ struct TakenCareOfView: View {
     /// stands beside the list by itself.
     @State private var over: Page?
     @State private var memory: OpenedPage?
+    /// "Find work for me".
+    @State private var work: OpenedPage?
+    /// A deal's terms, read once more before it starts again.
+    @State private var reviewing: DealReviewModel?
     @State private var askTopic: AIAskTopic?
     private let opens: String?
     private let onBack: @MainActor () -> Void
@@ -70,7 +74,7 @@ struct TakenCareOfView: View {
                 }
             },
             detail: { page in screen(page) { open(nil) } },
-            placeholder: { Color.clear }
+            placeholder: { overview }
         )
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -87,6 +91,27 @@ struct TakenCareOfView: View {
             screen(page) { over = nil }
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
+        }
+        .navigationDestination(item: $work) { _ in
+            FindWorkScreen { work = nil }
+                .readableColumn()
+                .toolbar(.hidden, for: .navigationBar)
+        }
+        .onChange(of: work) { before, after in if before != nil, after == nil { Task { await viewModel.load() } } }
+        .sheet(item: $reviewing) { model in
+            DealReviewSheet(
+                model: model,
+                onStarted: {
+                    reviewing = nil
+                    Task { await viewModel.load() }
+                },
+                onChange: {
+                    reviewing = nil
+                    // Its own page changes it.
+                    if let row = viewModel.row(dealId: model.dealId) { show(.thing(row.id), isBeside: false) }
+                },
+                onClose: { reviewing = nil }
+            )
         }
         .navigationDestination(item: $memory) { _ in
             AssistantMemoryView { memory = nil }
@@ -119,7 +144,12 @@ struct TakenCareOfView: View {
     @ViewBuilder
     private func screen(_ page: Page, onBack: @escaping @MainActor () -> Void) -> some View {
         switch page {
-        case let .thing(id): TakenCareThingView(viewModel: viewModel, id: id, onBack: onBack)
+        case let .thing(id):
+            if let dealId = viewModel.row(id)?.dealId {
+                DealPageView(id: dealId, onBack: onBack) { Task { await viewModel.load() } }
+            } else {
+                TakenCareThingView(viewModel: viewModel, id: id, onBack: onBack)
+            }
         case .earlier: TakenCareEarlierView(viewModel: viewModel, onBack: onBack)
         }
     }
@@ -141,7 +171,11 @@ struct TakenCareOfView: View {
             identifier: paused ? "takenCare.resume" : "takenCare.pauseAll"
         ) {
             guard !viewModel.hasJustClosed else { return }
-            if paused { Task { await viewModel.turn(paused: false) } } else { viewModel.asksToPause = true }
+            if paused {
+                Task { await viewModel.turn(paused: false) }
+            } else {
+                viewModel.askToPause()
+            }
         }
     }
 
@@ -150,6 +184,7 @@ struct TakenCareOfView: View {
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 if let page = viewModel.page {
                     if page.empty { empty } else { sections(page, isBeside: isBeside) }
+                    if page.empty, page.deals { findWork }
                     if let row = page.awayRow { away(row) }
                 } else if viewModel.couldNotRead {
                     EmptyState(
@@ -173,14 +208,40 @@ struct TakenCareOfView: View {
         .onChange(of: viewModel.page) { _, _ in fillSide(isBeside) }
     }
 
+    /// Beside the list before anything is chosen: how much there is. A deal's terms are private, so none opens by itself.
+    @ViewBuilder private var overview: some View {
+        if let page = viewModel.page, page.deals {
+            BesideListNote(
+                icon: .sparkles,
+                title: TakenCareSentences.title,
+                line: TakenCareSentences.pick,
+                counts: [
+                    BesideListNote.Count(label: TakenCareSentences.comingUp, value: page.comingUp.count),
+                    BesideListNote.Count(label: TakenCareSentences.doneToday, value: page.doneToday.count),
+                    BesideListNote.Count(label: TakenCareSentences.off, value: page.off.count)
+                ],
+                identifier: "takenCare.overview"
+            )
+        }
+    }
+
+    private var findWork: some View {
+        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+            TakenCareRow(look: .of("deal_work"), title: TakenCareSentences.findWork, identifier: "takenCare.findWork") {
+                if !viewModel.hasJustClosed { work = OpenedPage() }
+            }
+        }
+        .padding(.top, Spacing.s5)
+    }
+
     /// The first thing opens beside the list by itself; the one a row on Today was about, on any screen.
     private func fillSide(_ isBeside: Bool) {
         guard let page = viewModel.page else { return }
         if !isBeside {
             if openedItself { open(nil) }
-        } else if openPage == nil, let asked = opens.flatMap(viewModel.row) {
+        } else if openPage == nil, let asked = opens.flatMap({ viewModel.row($0) }) {
             open(.thing(asked.id))
-        } else if openPage == nil, let first = page.comingUp.first ?? page.off.first {
+        } else if openPage == nil, !page.deals, let first = page.comingUp.first ?? page.off.first {
             beside = .thing(first.id)
             openedItself = true
         }
@@ -214,6 +275,7 @@ struct TakenCareOfView: View {
             TakenCareHeading(title: TakenCareSentences.off)
             rows(page.off, isBeside: isBeside, isOff: true)
         }
+        if page.deals { findWork }
         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
             TakenCareRow(
                 look: NeedsYouLook(.bookmark, Theme.Color.appTextSecondary, Color.clear),
@@ -249,13 +311,18 @@ struct TakenCareOfView: View {
                             title: control.label,
                             isBusy: viewModel.isBusy(control),
                             isEnabled: NetworkMonitor.shared.isOnline
-                        ) { viewModel.tap(control) }
+                        ) { tap(control) }
                     },
                     isMuted: row.state == "paused",
                     identifier: "takenCare.row.\(row.kind)"
                 ) { show(.thing(row.id), isBeside: isBeside) }
             }
         }
+    }
+
+    private func tap(_ control: AITakenCareRowDTO.Control) {
+        guard control.known == .dealResume, let id = control.targetId else { return viewModel.tap(control) }
+        if !viewModel.hasJustClosed { reviewing = DealReviewModel(dealId: id) }
     }
 
     private func show(_ page: Page, isBeside: Bool) {
@@ -308,6 +375,9 @@ struct TakenCareQuestions: ViewModifier {
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: viewModel.toast)
+            .sheet(isPresented: $viewModel.showsPause) {
+                PauseAllSheet(viewModel: viewModel) { viewModel.showsPause = false }
+            }
             .alert(TakenCareSentences.pauseTitle, isPresented: $viewModel.asksToPause) {
                 Button(TakenCareSentences.pauseAll) { Task { await viewModel.turn(paused: true) } }
                 Button(TakenCareSentences.notNow, role: .cancel) {}

@@ -73,7 +73,7 @@ public struct GigComposeWizardView: View {
         .livePreview { draftPreview }
         .onAppear {
             restoreIfNeeded()
-            if let stepNumber = viewModel.currentStep.stepNumber {
+            if let stepNumber = viewModel.number(of: viewModel.currentStep) {
                 Analytics.track(
                     .screenComposeGigWizardStepViewed(
                         stepNumber: stepNumber,
@@ -96,6 +96,14 @@ public struct GigComposeWizardView: View {
         .sheet(item: $bindable.activePickerSheet) { sheet in
             GigPickerSheetHost(sheet: sheet, viewModel: viewModel)
         }
+        .sheet(item: $bindable.instructing) { model in
+            LetPantopusSheet(
+                model: model,
+                onUse: { viewModel.useInstructions($0) },
+                onManual: { viewModel.useInstructions(nil) },
+                onClose: { viewModel.instructing = nil }
+            )
+        }
     }
 
     /// How many more photos the step takes, dropped from another app: only the steps that show the photos take any.
@@ -103,7 +111,7 @@ public struct GigComposeWizardView: View {
         let showsPhotos = switch viewModel.currentStep {
         case .describe: viewModel.form.composeMode == .magic
         case .fillGaps: true
-        case .budget, .review, .success: false
+        case .includes, .budget, .review, .success: false
         }
         return showsPhotos ? max(0, GigComposeLimits.maxPhotos - viewModel.attachments.count) : 0
     }
@@ -124,6 +132,7 @@ public struct GigComposeWizardView: View {
         case .describe:
             // Step 1 renders Magic describe (default) or the manual
             // category picker, toggled by `form.composeMode`.
+            GigSavedDraftCard(viewModel: viewModel)
             if viewModel.form.composeMode == .magic {
                 MagicDescribeStep(viewModel: viewModel)
                     .task { await viewModel.loadTemplatesIfNeeded() }
@@ -131,8 +140,17 @@ public struct GigComposeWizardView: View {
                 ManualPickerStep(viewModel: viewModel)
             }
         case .fillGaps: FillGapsStep(viewModel: viewModel)
-        case .budget: BudgetStep(viewModel: viewModel)
-        case .review: ReviewStep(viewModel: viewModel)
+        case .includes: GigIncludesStep(viewModel: viewModel)
+        case .budget:
+            if viewModel.usesScope { GigDealPriceStep(viewModel: viewModel) } else { BudgetStep(viewModel: viewModel) }
+        case .review:
+            if viewModel.usesScope {
+                GigDealReviewStep(viewModel: viewModel)
+                    .task { await viewModel.readIncludes() }
+                GigComposeOptionsBlock(viewModel: viewModel)
+            } else {
+                ReviewStep(viewModel: viewModel)
+            }
         case .success: SuccessStep(viewModel: viewModel)
         }
     }
@@ -463,6 +481,7 @@ private struct OneTimeDatePicker: View {
             .datePickerStyle(.compact)
             .tint(Theme.Color.primary600)
             .accessibilityIdentifier("composeGig_scheduledStart")
+            if viewModel.usesScope { GigWindowEndPicker(viewModel: viewModel) }
         }
     }
 
@@ -1550,7 +1569,9 @@ private struct SuccessStep: View {
     private var nextLine: String {
         switch viewModel.priceStyle {
         case .needNow: "We'll tell you as soon as someone accepts."
-        case .quotes: "We'll tell you when quotes come in."
+        case .quotes:
+            viewModel.usesScope && viewModel.form.category?.isLicensedWork != true
+                ? "We'll tell you when bids come in." : "We'll tell you when quotes come in."
         case .setPrice, .openBids: "We'll tell you when someone says yes."
         }
     }
@@ -1560,6 +1581,7 @@ private struct SuccessStep: View {
             headline: "Task posted",
             subcopy: "Helpers can now see it on the Gigs feed. \(nextLine)"
         )
+        GigInstructionsNote(viewModel: viewModel)
         if viewModel.notifiedCount > 0 || viewModel.nearbyHelpers > 0 {
             HStack(spacing: Spacing.s2) {
                 Icon(.bell, size: 15, strokeWidth: 2.2, color: Theme.Color.success)

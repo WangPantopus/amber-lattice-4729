@@ -1,0 +1,403 @@
+//
+//  CompareBidsView.swift
+//  Pantopus
+//
+//  "Compare bids" (`docs/product/deal-agent/design-revision-2.html`, 02B and page 30): the bids in the server's order, why
+//  Pantopus would pick one, and the way into the booking step the app has. On a big screen the open bid stands beside the
+//  list, on the other side of the open Duo's fold; on a phone it is pushed. Nothing is chosen when the page opens beside
+//  its list, and a yes is always to the bid that is on the screen.
+//
+
+import SwiftUI
+
+/// Where a link or a button to Compare bids leads: this page, or the task's own while `gig_scope` is off for the person.
+struct CompareBidsScreen: View {
+    let gigId: String
+    /// A link to one bid opens it.
+    var opensBid: String?
+    let onBack: @MainActor () -> Void
+    let onOpenProfile: @MainActor (String) -> Void
+    /// The switch has been asked about in this session.
+    @State private var isKnown = GigScopeFlags.shared.isOn
+
+    var body: some View {
+        Group {
+            if GigScopeFlags.shared.isOn {
+                CompareBidsView(gigId: gigId, opensBid: opensBid, onBack: onBack, onOpenProfile: onOpenProfile)
+            } else if isKnown {
+                GigDetailView(viewModel: GigDetailViewModel(gigId: gigId), onBack: onBack, onOpenProfile: onOpenProfile)
+            } else {
+                VStack(spacing: 0) {
+                    DealTopBar(title: "Compare bids", onBack: onBack)
+                    DealSkeleton().padding(.horizontal, Spacing.s4)
+                    Spacer(minLength: 0)
+                }
+                .background(Theme.Color.appBg)
+            }
+        }
+        .task {
+            _ = await GigScopeFlags.shared.isSureOn()
+            isKnown = true
+        }
+    }
+}
+
+struct CompareBidsView: View {
+    /// A bid open over the list, on an iPhone.
+    private struct Pushed: Hashable {
+        let bidId: String
+    }
+
+    @State private var model: CompareBidsModel
+    /// Beside the list, or in its place on a narrow big screen.
+    @State private var opened: String?
+    @State private var pushed: Pushed?
+    @State private var asking: GigCompareBid?
+    @State private var instructing: LetPantopusModel?
+    @State private var highlighted: String?
+    @State private var choosesProfile = false
+    private let opensBid: String?
+    private let onBack: @MainActor () -> Void
+    private let onOpenProfile: @MainActor (String) -> Void
+    @State private var hasOpenedAsked = false
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(
+        gigId: String,
+        opensBid: String? = nil,
+        onBack: @escaping @MainActor () -> Void,
+        onOpenProfile: @escaping @MainActor (String) -> Void
+    ) {
+        _model = State(initialValue: CompareBidsModel(gigId: gigId))
+        self.opensBid = opensBid
+        self.onBack = onBack
+        self.onOpenProfile = onOpenProfile
+    }
+
+    private var bids: [GigCompareBid] {
+        model.page?.bids ?? []
+    }
+
+    var body: some View {
+        ListBesideDetail(
+            opened: Binding(get: { opened.flatMap { model.bid($0) == nil ? nil : $0 } }, set: { opened = $0 }),
+            hasRows: !bids.isEmpty,
+            isNew: bids.isEmpty,
+            list: { isBeside in list(isBeside: isBeside) },
+            detail: { id in
+                CompareBidPage(model: model, bidId: id, onBack: { opened = nil }, onOpenProfile: onOpenProfile) { asking = $0 }
+            },
+            placeholder: {
+                BesideListNote(
+                    icon: .copy,
+                    title: "Compare bids",
+                    line: "Choose a bid to see everything it includes.",
+                    identifier: "compareBids.placeholder"
+                )
+            }
+        )
+        .background(Theme.Color.appBg)
+        .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+        .overlay(alignment: .bottom) { toast }
+        .task {
+            await model.read()
+            openAsked()
+        }
+        .task { await model.follow() }
+        .task(id: model.page?.reviewBy) { await model.readWhenDue() }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.read() } } }
+        .navigationDestination(item: $pushed) { page in
+            CompareBidPage(model: model, bidId: page.bidId, onBack: { pushed = nil }, onOpenProfile: onOpenProfile) { asking = $0 }
+                .readableColumn()
+                .toolbar(.hidden, for: .navigationBar)
+        }
+        .confirmationDialog("Whose profile?", isPresented: $choosesProfile, titleVisibility: .visible) {
+            ForEach(people, id: \.id) { person in
+                Button(person.name) { onOpenProfile(person.id) }
+            }
+        }
+        .sheet(item: $asking) { bid in
+            AskForChangeSheet(gigId: model.gigId, bid: bid) { words in
+                asking = nil
+                if let words { model.toast = ToastMessage(text: words, kind: .success) }
+                Task { await model.read() }
+            }
+        }
+        .sheet(item: $instructing) { sheet in
+            LetPantopusSheet(
+                model: sheet,
+                onUse: { _ in
+                    instructing = nil
+                    Task { await model.read() }
+                },
+                onManual: { instructing = nil },
+                onClose: { instructing = nil }
+            )
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("compareBids")
+    }
+
+    @ViewBuilder private var toast: some View {
+        if let message = model.toast {
+            ToastView(message: message)
+                .padding(.bottom, 96)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .dismissToast(after: message) { model.toast = nil }
+                .accessibilityIdentifier("compareBids.toast")
+        }
+    }
+
+    // MARK: The list
+
+    private func list(isBeside: Bool) -> some View {
+        VStack(spacing: Spacing.s0) {
+            DealTopBar(title: "Compare bids", onBack: onBack) {
+                if isBeside, let count = model.page?.countLine {
+                    Text(count)
+                        .scaledFont(14, weight: .semibold)
+                        .foregroundStyle(Theme.Color.primaryInk)
+                        .accessibilityIdentifier("compareBids.count")
+                }
+            }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    content(isBeside: isBeside)
+                        .padding(.horizontal, Spacing.s4)
+                        .padding(.top, Spacing.s1)
+                        .padding(.bottom, Spacing.s8)
+                }
+                .refreshable { await model.read() }
+                .arrowKeysMove(selection: $highlighted, through: bids.map(\.id), scrollingWith: proxy) { open($0) }
+            }
+            if !isBeside, let bid = model.picked, model.hired == nil {
+                DealBottomBar(primary: DealAct(
+                    title: bid.review.label,
+                    isEnabled: bid.review.enabled && NetworkMonitor.shared.isOnline && model.busy == nil,
+                    isBusy: model.busy == bid.id,
+                    identifier: "compareBids.review"
+                ) { Task { await model.book(bid) } }, quiet: model.page?.profilesLabel.map { label in
+                    DealAct(title: label, identifier: "compareBids.profiles") { showProfiles() }
+                })
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func content(isBeside: Bool) -> some View {
+        switch model.stage {
+        case .reading:
+            DealSkeleton()
+        case let .unread(words):
+            DealUnread(words: words) { await model.read() }
+                .padding(.top, Spacing.s16)
+        case .ready:
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                if let name = model.hired {
+                    DealCard(
+                        title: "You hired \(name.split(separator: " ").first.map(String.init) ?? name).",
+                        line: "The rest is on the task\u{2019}s page.",
+                        tone: .good,
+                        identifier: "compareBids.hired"
+                    )
+                }
+                if let page = model.page { rows(page, isBeside: isBeside) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func rows(_ page: GigCompareResponse, isBeside: Bool) -> some View {
+        if let empty = page.empty, bids.isEmpty {
+            EmptyState(icon: .copy, headline: empty.title, subcopy: empty.line ?? "")
+                .padding(.top, Spacing.s10)
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("compareBids.empty")
+        } else {
+            if isBeside, let subject = page.subjectLine { DealOverline(text: subject) } else { DealHeading(text: page.title) }
+            ForEach(bids) { bid in
+                CompareBidCard(
+                    bid: bid,
+                    isBeside: isBeside,
+                    isOpen: isBeside && opened == bid.id,
+                    isPicked: page.recommendation?.bidId == bid.id
+                ) { open(bid.id) }
+                    .id(bid.id)
+                    .arrowKeyHighlight(highlighted == bid.id)
+            }
+            if let why = page.recommendation {
+                DealCard(title: why.title, line: why.line, tone: .info, identifier: "compareBids.why")
+            } else if let words = page.noPick {
+                DealCard(title: words, tone: .info, identifier: "compareBids.noPick")
+            }
+            if let line = page.reviewLine { DealNote(text: line).accessibilityIdentifier("compareBids.reviewBy") }
+            if !isBeside, model.picked == nil || model.hired != nil, let label = page.profilesLabel { profiles(label) }
+        }
+        if DealAgentFlags.shared.isOn, model.hired == nil { handle(page) }
+    }
+
+    private func open(_ id: String) {
+        highlighted = nil
+        if WideLayout.mayBeBigScreen { opened = id } else { pushed = Pushed(bidId: id) }
+    }
+
+    /// The bid a link named, once, when it is still here.
+    private func openAsked() {
+        guard !hasOpenedAsked, let opensBid, model.bid(opensBid) != nil else { return }
+        hasOpenedAsked = true
+        open(opensBid)
+    }
+
+    /// Whom the poster can look up: each bidder once, in the list's order.
+    private var people: [(id: String, name: String)] {
+        bids.compactMap { bid in bid.userId.map { (id: $0, name: bid.person.name) } }
+    }
+
+    /// "See both profiles": straight there for one, else whose.
+    private func showProfiles() {
+        if people.count == 1 { onOpenProfile(people[0].id) } else { choosesProfile = true }
+    }
+
+    /// Where no button for a booking stands at the bottom, it ends the list.
+    private func profiles(_ label: String) -> some View {
+        Button { showProfiles() } label: {
+            Text(label)
+                .scaledFont(16, weight: .semibold)
+                .foregroundStyle(Theme.Color.primaryInk)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("compareBids.profiles")
+    }
+
+    /// What Pantopus does for this task: the instructions it has, or the way to give some.
+    private func handle(_ page: GigCompareResponse) -> some View {
+        let isOn = page.deal?.state == "on" || page.recommendation != nil || page.noPick != nil
+        let isPaused = page.deal?.state == "paused"
+        return DealCard(
+            title: isOn ? "Assist me" : isPaused ? "Review and start again" : "Let Pantopus handle it",
+            line: isOn ? "Compare bids and draft replies."
+                : isPaused ? "Your instructions are paused." : "Set a limit and choose when to ask you.",
+            tone: isOn ? .plain : .info,
+            opens: true,
+            identifier: "compareBids.letPantopus"
+        ) {
+            let known = page.deal.flatMap { $0.state == "over" ? nil : $0.id }
+            instructing = LetPantopusModel(gigId: model.gigId, ruleId: known)
+        }
+        .padding(.top, Spacing.s2)
+    }
+}
+
+/// One bid in the list: who, how much, when, and what is and isn't part of it.
+private struct CompareBidCard: View {
+    let bid: GigCompareBid
+    let isBeside: Bool
+    let isOpen: Bool
+    let isPicked: Bool
+    let onOpen: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Button(action: onOpen) {
+            Group {
+                if isBeside { narrow } else { wide }
+            }
+            .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.xl)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .accessibilityAddTraits(isOpen ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier("compareBids.bid.\(bid.id)")
+    }
+
+    /// 02B: the person, then a box with the price and what it covers.
+    private var wide: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            HStack(alignment: .center, spacing: Spacing.s3) {
+                if !typeSize.isAccessibilitySize { BidderFace(person: bid.person, size: 46) }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(bid.person.name)
+                        .scaledFont(17, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                    if let rating = bid.person.ratingLine {
+                        Text(rating).scaledFont(14).foregroundStyle(Theme.Color.appTextSecondary)
+                    }
+                    badges
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .multilineTextAlignment(.leading)
+            DealCard(title: bid.totalLine, line: bid.scopeLine, isChosen: isPicked, isComplete: bid.isComplete, opens: true)
+        }
+        .padding(.top, Spacing.s1)
+    }
+
+    /// Page 30: everything in one box.
+    private var narrow: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+                Text(bid.person.name)
+                    .scaledFont(16, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(bid.totalShort ?? bid.totalLine)
+                    .scaledFont(15, weight: .semibold)
+                    .foregroundStyle(Theme.Color.primaryInkStrong)
+            }
+            if let rating = bid.person.ratingShort ?? bid.person.ratingLine {
+                // The bid's own page says that the home is verified.
+                Text(([rating] + (bid.person.badges ?? []).filter { $0 == "Hired before" }).joined(separator: " · "))
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            if let scope = bid.scopeShort {
+                Text(scope).scaledFont(14).foregroundStyle(Theme.Color.appTextStrong)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .dealBox(isChosen: isOpen)
+    }
+
+    @ViewBuilder private var badges: some View {
+        if let badges = bid.person.badges, !badges.isEmpty {
+            Text(badges.joined(separator: " · "))
+                .scaledFont(13, weight: .semibold)
+                .foregroundStyle(Theme.Color.success)
+        }
+    }
+
+    private var spoken: String {
+        [
+            bid.person.name, bid.person.ratingLine, bid.person.badges?.joined(separator: ", "), bid.totalLine,
+            isBeside ? bid.scopeShort : bid.scopeLine, isPicked ? "Pantopus would pick this one" : nil
+        ]
+        .compactMap(\.self).joined(separator: ". ")
+    }
+}
+
+/// The photo the person shows, else their initials.
+struct BidderFace: View {
+    let person: GigCompareBid.Person
+    let size: CGFloat
+
+    var body: some View {
+        Circle()
+            .fill(Theme.Color.primary100)
+            .frame(width: size, height: size)
+            .overlay {
+                Text(person.initials ?? GigDetailViewModel.initialsFromName(person.name))
+                    .font(.system(size: size * 0.36, weight: .bold))
+                    .foregroundStyle(Theme.Color.primaryInkStrong)
+            }
+            .overlay { AvatarPhoto(url: person.photoUrl.flatMap(URL.init(string:))) }
+            .accessibilityHidden(true)
+    }
+}

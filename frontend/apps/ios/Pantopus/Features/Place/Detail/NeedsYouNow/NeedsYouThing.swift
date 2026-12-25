@@ -320,7 +320,12 @@ struct NeedsYouLook: Equatable {
         "table_request": business(.store),
         "dispatch_done": NeedsYouLook(.checkCircle, Theme.Color.success, Theme.Color.successBg),
         "dispatch_changed": amber(.alertCircle),
-        "dispatch_invite": business(.wrench)
+        "dispatch_invite": business(.wrench),
+        "deal_work": sky(.wrench),
+        "deal_matches": sky(.wrench),
+        "deal_bids": sky(.copy),
+        "deal": sky(.copy),
+        "bid_outdated": amber(.alertCircle)
     ]
 
     static let off = NeedsYouLook(.pause, Theme.Color.appTextSecondary, Theme.Color.appHover)
@@ -351,8 +356,11 @@ extension NeedsYouNowModel {
         ]
         let plans = PlansFlags.shared.plans ? ["plan", "plan_requests", "plan_tell"] : []
         let week = YourWeekFlags.shared.isOn ? ["week"] : []
+        // Compare bids, a task's own page, and a deal's (docs/product/deal-agent/02-pilot-contract.md, section 11).
+        let scope = GigScopeFlags.shared.isOn ? ["bids", "gig"] : []
+        let deals = DealAgentFlags.shared.isOn ? ["deal"] : []
         // Also with its switch off: what was paused for a trip is asked about once more.
-        return plans + week + ["away"]
+        return plans + week + ["away"] + scope + deals
             + links.filter { DeepLinkRouter.shared.canResolve(path: "pantopus://\($0.link)") }.map(\.name)
             + (homeId == nil ? [] : ["pickup_days"])
     }

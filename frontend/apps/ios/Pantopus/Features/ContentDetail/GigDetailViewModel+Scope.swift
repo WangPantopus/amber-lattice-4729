@@ -1,0 +1,78 @@
+//
+//  GigDetailViewModel+Scope.swift
+//  Pantopus
+//
+//  What the task page says while `gig_scope` is on (`docs/product/deal-agent/02-pilot-contract.md`, sections 3, 4 and 7):
+//  what the job includes, a helper's bid that has to be looked at again, and a counter-offer that also asks for more work.
+//
+
+import Foundation
+
+extension GigDetailViewModel {
+    /// This task's bids answer what it includes. One from before the list works as it did.
+    var usesScope: Bool {
+        GigScopeFlags.shared.isOn && rawGig?.requirements != nil
+    }
+
+    /// The task changed after the viewer's bid: the poster can't take it until it is confirmed.
+    var viewerBidIsOutdated: Bool {
+        usesScope && viewerCanEditBid && viewerBid?.scopeOutdated == true
+    }
+
+    /// "They also ask you to: Haul away all bags \u{00B7} Include disposal fees".
+    var counterAlsoAsks: String? {
+        guard viewerHasPendingCounter, let rows = viewerBid?.counterInclude, !rows.isEmpty else { return nil }
+        return "They also ask you to: \(rows.map(\.label).joined(separator: " \u{00B7} "))"
+    }
+
+    /// The poster can compare the bids side by side. Need now has none.
+    var comparesBids: Bool {
+        GigScopeFlags.shared.isOn && LaunchFeatures.openGigs && viewerIsOwner && priceStyle != .needNow
+            && rawGig?.status?.lowercased() == "open"
+    }
+
+    /// "What's included in the job", under the description.
+    static func includedModule(_ gig: GigDTO) -> ContentDetailModule? {
+        guard GigScopeFlags.shared.isOn, let rows = gig.requirements, !rows.isEmpty else { return nil }
+        return .included(ContentDetailIncluded(
+            title: "What\u{2019}s included in the job",
+            rows: rows.map { ContentDetailIncluded.Row(id: $0.key, label: $0.label, isPosters: $0.isPosters) }
+        ))
+    }
+}
+
+extension BidDTO {
+    /// This bid with what another answer about it says of its scope.
+    func withScope(of other: BidDTO?) -> BidDTO {
+        guard let other, other.id == id else { return self }
+        return BidDTO(
+            id: id,
+            gigId: gigId,
+            userId: userId,
+            bidAmount: bidAmount,
+            message: message,
+            proposedTime: proposedTime,
+            status: status,
+            createdAt: createdAt,
+            updatedAt: updatedAt,
+            expiresAt: expiresAt,
+            counterAmount: counterAmount,
+            counterStatus: counterStatus,
+            counteredAt: counteredAt,
+            withdrawnAt: withdrawnAt,
+            withdrawalReason: withdrawalReason,
+            gig: gig,
+            bidder: bidder,
+            shortlisted: shortlisted,
+            yourRank: yourRank,
+            topPrice: topPrice,
+            postedPrice: postedPrice,
+            suggestsPrice: isSuggestedPrice,
+            startsAt: startsAt ?? other.startsAt,
+            endsAt: endsAt ?? other.endsAt,
+            scope: scope ?? other.scope,
+            scopeOutdated: scopeOutdated ?? other.scopeOutdated,
+            counterInclude: counterInclude ?? other.counterInclude
+        )
+    }
+}

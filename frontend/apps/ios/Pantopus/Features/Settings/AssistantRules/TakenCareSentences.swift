@@ -41,4 +41,8 @@ enum TakenCareSentences {
     static let resuming = "Resuming\u{2026}"
     static let saving = "Saving\u{2026}"
     static let notSaved = "That didn\u{2019}t save. Try again."
+    static let pauseUnsure = "I couldn\u{2019}t confirm the pause. Check your active deals."
+
+    static let findWork = "Find work for me"
+    static let pick = "Choose one to see what Pantopus is doing."
 }

@@ -81,6 +81,14 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
     public let postedPrice: Double?
     /// The server's word for a suggested price, where a reply carries it.
     private let suggestsPrice: Bool?
+    /// The helper's own time, and what the bid says about the task's rows (`gig_scope`).
+    public let startsAt: String?
+    public let endsAt: String?
+    public let scope: GigBidScope?
+    /// The task changed after this bid: it waits until the helper has confirmed it.
+    public let scopeOutdated: Bool?
+    /// The rows a waiting counter-offer also asks for.
+    public let counterInclude: [GigCounterInclude]?
 
     public init(
         id: String,
@@ -104,7 +112,12 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
         yourRank: Int? = nil,
         topPrice: Double? = nil,
         postedPrice: Double? = nil,
-        suggestsPrice: Bool? = nil
+        suggestsPrice: Bool? = nil,
+        startsAt: String? = nil,
+        endsAt: String? = nil,
+        scope: GigBidScope? = nil,
+        scopeOutdated: Bool? = nil,
+        counterInclude: [GigCounterInclude]? = nil
     ) {
         self.id = id
         self.gigId = gigId
@@ -128,6 +141,11 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
         self.topPrice = topPrice
         self.postedPrice = postedPrice
         self.suggestsPrice = suggestsPrice
+        self.startsAt = startsAt
+        self.endsAt = endsAt
+        self.scope = scope
+        self.scopeOutdated = scopeOutdated
+        self.counterInclude = counterInclude
     }
 
     /// The helper suggested another price than the posted one.
@@ -155,6 +173,11 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
         case topPrice = "top_price"
         case postedPrice = "posted_price"
         case suggestsPrice = "is_suggested_price"
+        case startsAt = "starts_at"
+        case endsAt = "ends_at"
+        case scope
+        case scopeOutdated = "scope_outdated"
+        case counterInclude = "counter_include"
     }
 }
 
