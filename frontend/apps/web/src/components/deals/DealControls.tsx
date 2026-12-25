@@ -18,6 +18,7 @@ import { toast } from '@/components/ui/toast-store';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { previewAsking } from './adult';
 import { TaskInstructions } from './Instructions';
+import SellSheet from './items/SellSheet';
 import type { Asked } from './JobIncludes';
 import { COMPARE_KEY, DEAL_KEY } from './keys';
 import { InfoCard, Lines, Note, SheetButtons } from './parts';
@@ -130,10 +131,13 @@ export default function DealControls({ controls, dealId, revision, about, role, 
   const [working, setWorking] = useState<string | null>(null);
   const [resuming, setResuming] = useState(false);
   const [editing, setEditing] = useState<{ gigId: string; category: string | null; asked: Asked[] } | null>(null);
+  const [selling, setSelling] = useState<string | null>(null);
   const edit = async () => {
     if (role === 'helper' || role === 'buyer') { router.push(`${dealPath(dealId)}/edit`); return; }
+    if (role === 'seller' && listingId) { setSelling(listingId); return; }
     setWorking('deal_edit');
     try {
+      if (role === 'seller') { const own = await dealItems.getItemDeal(dealId); if (own.role === 'seller') setSelling(own.listing_id); return; }
       const now = await deals.getDeal(dealId);
       const gigId = String(now.terms.gig_id);
       const gig = await gigs.getGigById(gigId) as unknown as { category?: string | null; requirements?: deals.RequirementRow[] };
@@ -181,6 +185,7 @@ export default function DealControls({ controls, dealId, revision, about, role, 
         return <button key={control.kind} type="button" onClick={() => { void run(control); }} disabled={working !== null || busy || offline} className={look} data-testid={`deal.control.${control.kind}`}>{inside}</button>;
       })}
       <DecisionSheet onClose={() => setResuming(false)} opened={resuming ? { kind: 'other', name: 'resume', body: (id) => <ResumeBody id={id} dealId={dealId} role={role} onStarted={changed} onClose={() => setResuming(false)} onEdit={() => { void edit(); }} /> } : null} />
+      {role === 'seller' ? <SellSheet listingId={selling ?? ''} ruleId={dealId} open={!!selling} onClose={() => setSelling(null)} onSaved={changed} /> : null}
       {role !== 'poster' ? null : <TaskInstructions gigId={editing?.gigId ?? ''} category={editing?.category} asked={editing?.asked ?? []} open={!!editing} rule={{ id: dealId, revision }} onClose={() => setEditing(null)} onSaved={changed} />}
     </>
   );

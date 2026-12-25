@@ -2,8 +2,8 @@
 // and 4), and what goes out. A suggestion never gets in here by itself: only a tap does.
 
 import type { dealItems } from '@pantopus/api';
-import { centsOf } from '../parts';
-import { windowsProblem, type DayWindow } from '../WindowFields';
+import { centsOf, dollarsOf } from '../parts';
+import { windowText, windowsProblem, type DayWindow } from '../WindowFields';
 
 export interface SizeText { w: string; d: string; h: string }
 export interface ItemDraft {
@@ -84,4 +84,21 @@ export function factsOf(draft: ItemDraft, list: dealItems.FactList | null, befor
   }
   // Only a kind the words suggest and nothing confirmed: that says nothing yet, but lets people ask.
   return { kind: list.kind, facts };
+}
+
+/** The listing as everyone will read it, before the server has it: what was typed and tapped, in the form's own words. */
+export function listingLines({ price, condition, category, draft, facts, photos }: { price: string; condition: string; category: string; draft: ItemDraft; facts: dealItems.FactList | null; photos: number }): { label: string; value: string }[] {
+  const said = (facts?.facts ?? []).flatMap((fact) => {
+    const value = factValue(fact, draft.answers[fact.key]);
+    if (value === undefined || value === null) return [];
+    const text = typeof value === 'object' ? `${value.w} × ${value.d} × ${value.h} in` : fact.type === 'count' ? `${value} ${fact.unit ?? ''}`.trim() : fact.choices?.find((one) => one.value === value)?.label ?? String(value);
+    return [{ label: fact.label, value: text }];
+  });
+  const cents = centsOf(price);
+  const delivery = centsOf(draft.price);
+  return [
+    { label: 'Who can see it', value: 'Public listing' }, { label: 'Asking price', value: cents ? dollarsOf(cents) : 'Not said' }, { label: 'Category', value: category }, { label: 'Condition', value: condition }, { label: 'Photos', value: photos ? String(photos) : 'None' }, ...said,
+    ...(draft.pickup ? [{ label: 'Pickup', value: draft.pickupTimes.map(windowText).join('; ') }] : []),
+    ...(draft.delivery ? [{ label: `Delivery within ${draft.miles} miles`, value: `${delivery ? dollarsOf(delivery) : 'Free'} · ${draft.deliveryTimes.map(windowText).join('; ')}` }] : []),
+  ];
 }

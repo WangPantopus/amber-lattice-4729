@@ -20,6 +20,7 @@ import TradeModal from './_components/TradeModal';
 import ReviewModal from './_components/ReviewModal';
 import AskCard from '@/components/deals/items/AskCard';
 import { FactsCard, HandoffCard } from '@/components/deals/items/ItemParts';
+import { SellCard } from '@/components/deals/items/SellSheet';
 import { WaitingQuestions } from '@/components/deals/items/WaitingQuestions';
 import { itemOf } from '@/components/deals/items/draft';
 import ItemOffer from '@/components/deals/items/ItemOffer';
@@ -142,6 +143,7 @@ export default function ListingDetailPage() {
 
         <ListingInfo listing={listing} />
 
+        {item && isOwner && !listing.is_wanted && !listing.is_free ? <SellCard listingId={listingId} className="mb-6" /> : null}
         {item && isOwner && listing.status === 'active' ? <WaitingQuestions listingId={listingId} /> : null}
         {item ? <FactsCard item={item} listingId={listingId} own={isOwner} /> : null}
         {item && !isOwner ? <AskCard listingId={listingId} item={item} onChanged={refreshOffer} /> : null}

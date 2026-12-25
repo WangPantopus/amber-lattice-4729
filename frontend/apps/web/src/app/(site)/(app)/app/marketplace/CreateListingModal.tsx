@@ -16,7 +16,13 @@ import { EMPTY_ITEM, factsOf, handoffOf, itemProblem, type ItemDraft } from '@/c
 import FactFields from '@/components/deals/items/FactFields';
 import HandoffFields from '@/components/deals/items/HandoffFields';
 import { useFactList } from '@/components/deals/items/useItems';
-import { useDealItems } from '@/lib/takenCareOf';
+import SellDraftSheet, { type Selling } from '@/components/deals/items/SellDraftSheet';
+import { handSelling, startSelling } from '@/components/deals/items/sell';
+import { listingLines } from '@/components/deals/items/draft';
+import { listingPath } from '@/components/deals/items/paths';
+import { InfoCard } from '@/components/deals/parts';
+import { useDealItems, useItemDeals } from '@/lib/takenCareOf';
+import { useRouter } from 'next/navigation';
 import type { SnapSellListingBootstrap } from './snapSellTypes';
 
 export type { SnapSellListingBootstrap };
@@ -104,6 +110,11 @@ export default function CreateListingModal({
   const itemsOn = useDealItems().on;
   const [item, setItem] = useState<ItemDraft>(EMPTY_ITEM);
   const changeItem = (part: Partial<ItemDraft>) => setItem((now) => ({ ...now, ...part }));
+  // "Sell with Pantopus", over this form: what it is told stays there, never in the draft that is kept.
+  const router = useRouter();
+  const sellsOn = useItemDeals().on;
+  const [selling, setSelling] = useState(false);
+  const [fromPhotos, setFromPhotos] = useState(false);
 
   // Draft auto-save
   const { saveDraft, clearDraft, draft: existingDraft, hasDraft } = useListingDraft();
@@ -185,6 +196,7 @@ export default function CreateListingModal({
     if (!snapSellBootstrap) return;
     const b = snapSellBootstrap;
     setFiles(b.files);
+    setFromPhotos(b.files.length > 0 && !!b.title);
     if (b.title) setTitle(b.title);
     if (b.description) setDescription(b.description);
     if (b.category) setCategory(b.category);
@@ -224,7 +236,7 @@ export default function CreateListingModal({
     setStep('form');
   };
 
-  const handleCreate = async () => {
+  const handleCreate = async (sell: Selling | null = null) => {
     if (!title.trim() || !selectedType || foodDetailsMissing || itemWrong) return;
     setCreating(true);
     try {
@@ -276,13 +288,17 @@ export default function CreateListingModal({
       }
 
       clearDraft();
+      // With the same tap, and only if the server reads the very same permission for the listing as it is posted.
+      const sells = sell && newListing?.id ? await startSelling(newListing.id, sell.terms, sell.shown) : null;
+      if (sells === false && sell && newListing?.id) handSelling(newListing.id, sell.draft);
       if (photosUploadFailed) {
         toast.warning('Listing created, but some photos failed to upload. You can add photos by editing the listing.');
       } else {
-        toast.success('Your listing is live.');
+        toast.success(sells ? 'Your listing is live. I compare its offers, and you accept.' : sells === false ? 'Your listing is live. Look at your instructions once more.' : 'Your listing is live.');
       }
       onCreated();
       onClose();
+      if (sells !== null && newListing?.id) router.push(listingPath(newListing.id));
     } catch (err: unknown) {
       toast.error(getErrorMessage(err));
     } finally {
@@ -518,6 +534,8 @@ export default function CreateListingModal({
                 </div>
               )}
 
+              {offersItem && sellsOn && template?.requiresPrice ? <InfoCard title="Sell with Pantopus" line="Set a private minimum and let me compare offers. You accept." onPress={() => setSelling(true)} testId="listing.sell" /> : null}
+
               {/* Address attachment toggle */}
               {userHomeId && (
                 <div className="flex items-center justify-between p-3 rounded-lg bg-green-50 border border-green-200">
@@ -620,6 +638,20 @@ export default function CreateListingModal({
               </div>
             </div>
 
+            {offersItem && sellsOn ? (
+              <SellDraftSheet
+                open={selling}
+                listing={{ title: title.trim(), category, kind: facts?.kind ?? null, price: price ? parseFloat(price) : null, handoff: itemWrong ? null : handoffOf(item, { big: !!facts?.needs_loading, free: isFree }), location: userLocation }}
+                photos={fromPhotos ? `${CONDITION_LABELS[condition] ?? condition} condition` : null}
+                lines={listingLines({ price, condition: CONDITION_LABELS[condition] ?? condition, category: CATEGORIES.find((one) => one.key === category)?.label ?? category, draft: item, facts, photos: files.length })}
+                description={description}
+                posting={creating}
+                blocked={title.trim().length < 3 ? 'The listing needs a title first.' : !price ? 'Name a price on the listing first.' : foodDetailsMissing ? 'Say what’s in it and by when it’s best.' : itemWrong}
+                onClose={(saved) => { setSelling(false); if (saved) { toast.success('Draft saved. Your minimum isn’t kept with it.'); onClose(); } }}
+                onPost={(sell) => { void handleCreate(sell); }}
+              />
+            ) : null}
+
             {/* Footer */}
             <div className="sticky bottom-0 bg-app-surface border-t border-app-border px-6 py-4 flex flex-wrap gap-3 rounded-b-2xl">
               {itemWrong ? <p role="status" className="basis-full text-[14px] font-semibold leading-5 text-app-warning" data-testid="listing.itemProblem">{itemWrong}</p> : null}
@@ -630,7 +662,7 @@ export default function CreateListingModal({
                 Cancel
               </button>
               <button
-                onClick={handleCreate}
+                onClick={() => { void handleCreate(); }}
                 disabled={!title.trim() || foodDetailsMissing || !!itemWrong || creating}
                 className="flex-1 px-4 py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
