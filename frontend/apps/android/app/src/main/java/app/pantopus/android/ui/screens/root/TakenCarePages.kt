@@ -15,6 +15,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NamedNavArgument
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -135,7 +136,18 @@ internal fun rememberNoticesHeld(): Boolean {
     return holds || open > 0
 }
 
-internal fun NavHostController.openOnce(route: String) = navigate(route) { launchSingleTop = true }
+internal fun NavHostController.openOnce(route: String) {
+    // The same page for another task is a page of its own: kept, it would go on showing the first one.
+    val same = currentBackStackEntry?.filledPath() == route.substringBefore('?')
+    navigate(route) { launchSingleTop = same }
+}
+
+private val ARGUMENT = Regex("""\{(\w+)\}""")
+
+/** The address an entry was opened with, without its options. */
+@Suppress("DEPRECATION") // An argument of any type, only to compare it.
+private fun NavBackStackEntry.filledPath(): String? =
+    destination.route?.substringBefore('?')?.replace(ARGUMENT) { found -> Uri.encode(arguments?.get(found.groupValues[1])?.toString().orEmpty()) }
 
 /**
  * What a row or a button opens. A plan, a check-back's notice, a post and Settings' pages open over the page they were

@@ -4007,7 +4007,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             is DeepLinkRouter.Destination.Deal, DeepLinkRouter.Destination.FindWork,
             -> {
                 if (LaunchFeatures.openGigs) tabFirst(PantopusRoute.Tasks)
-                pending.dealRoute()?.let { navController.navigate(it) { launchSingleTop = true } }
+                pending.dealRoute()?.let(navController::openOnce)
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.Listing -> {
