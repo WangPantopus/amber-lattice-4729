@@ -24,6 +24,11 @@ struct NavigationDrawerSwitchTarget: Identifiable, Equatable {
     var logo: URL?
     /// Pantopus has verified the business.
     var isVerified = false
+
+    /// A business a link opened before the person's businesses could be read; its name follows with them.
+    static func unread(businessId: String) -> NavigationDrawerSwitchTarget {
+        NavigationDrawerSwitchTarget(id: businessId, title: "Your business", subtitle: "Business")
+    }
 }
 
 /// The menu's line under a business's name: it takes orders now, or has paused them. No line for one that doesn't take

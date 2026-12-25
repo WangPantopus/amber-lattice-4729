@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Lock } from 'lucide-react';
 import { saved as savedApi } from '@pantopus/api';
+import { isServerBehind } from '@/lib/optionalRead';
 import SavedIcon from './SavedIcon';
 import { SAVED_COUNTS_KEY, savedHref } from './saved';
 
@@ -20,6 +21,8 @@ export default function SavedRecordCard() {
     refetchOnMount: 'always',
     retry: false,
   });
+  // A server not updated yet has no such list: the card comes with it.
+  if (isServerBehind(read.error)) return null;
   return (
     <section aria-labelledby="record-saved" data-testid="record-saved" className="overflow-hidden rounded-[1.25rem] border border-app bg-surface print:hidden">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-4 pt-3.5 pb-1">

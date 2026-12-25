@@ -314,21 +314,40 @@ private fun Pass(order: BuyerOrderDto) {
                 }
             }
         }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(order.moneyWords, color = palette.textSecondary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+        // The longer line takes what is left beside the order's number, or a row of its own.
+        Column(modifier = if (order.wentBack == null) Modifier else Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+            Text(
+                order.moneyWords,
+                color = palette.textSecondary,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.End,
+            )
             Text(order.total, color = palette.text, fontSize = 20.sp, fontWeight = FontWeight.Black)
         }
     }
 }
 
 private val BuyerOrderDto.moneyWords: String
-    get() =
-        paymentStateText
-            ?: when {
-                !isPrepaid -> "Pay at the counter"
-                status == OrderStatus.PLACED -> "Card authorized"
-                else -> "Paid by card"
-            }
+    get() {
+        val back = wentBack
+        val words =
+            paymentStateText
+                ?: when {
+                    back != null -> "Partly refunded"
+                    !isPrepaid -> "Pay at the counter"
+                    status == OrderStatus.PLACED -> "Card authorized"
+                    else -> "Paid by card"
+                }
+        return if (back == null) words else "$words · $back"
+    }
+
+/**
+ * "$1.75 of $6.25", beside "Partly refunded": the whole amount below it would read as what went back. The spaces keep it on
+ * one line.
+ */
+private val BuyerOrderDto.wentBack: String?
+    get() = refundedCents?.takeIf { it > 0 && paymentState == "partially_refunded" }?.let { "${MoneyText.money(it)}\u00A0of\u00A0$total" }
 
 private val STEPS = listOf("Sent", "Accepted", "Ready", "Picked up")
 
