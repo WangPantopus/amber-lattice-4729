@@ -644,6 +644,7 @@ if (isPersonaBroadcastEnabled()) {
 app.use('/api/professional', professionalRoutes);  // Professional mode
 app.use('/api/hub', hubRoutes);                        // Hub (Mission Control)
 app.use('/api/location', locationRoutes);              // Viewing Location
+app.use('/api/listings', require('./routes/privateItems')); // Everything a person sells in one inbox, private matches included (switch deal_private)
 app.use('/api/listings', listingItemRoutes);            // Item facts, handoff and offer terms, before /:id
 app.use('/api/listings', listingRoutes);                // Marketplace Listings
 app.use('/api/listings', listingOfferRoutes);           // Listing Offers
