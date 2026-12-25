@@ -84,7 +84,7 @@ struct IDCheckView: View {
 
     // MARK: Before Stripe
 
-    /// What happens on the left, what is kept (and what went wrong) on the right where two columns fit.
+    /// What happens (and what went wrong) on the left, what is kept on the right where two columns fit.
     private var ready: some View {
         WideColumns {
             VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -99,6 +99,22 @@ struct IDCheckView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .placeColumn(.leading, order: 0)
+            if let notice = viewModel.notice {
+                HStack(alignment: .top, spacing: Spacing.s3) {
+                    Icon(.info, size: 16, color: Theme.Color.warning)
+                        .accessibilityHidden(true)
+                    Text(notice)
+                        .scaledFont(15)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(Spacing.s3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.warningBg))
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("idCheck.notice")
+                .placeSection(.leading, order: 1)
+            }
             FastCheckCard {
                 HStack(alignment: .top, spacing: Spacing.s3) {
                     PlaceIconTile(icon: .idCard, tone: .sky, size: 34)
@@ -114,25 +130,9 @@ struct IDCheckView: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            .placeSection(.trailing, order: 1)
-            FastCheckNote(icon: .lock, text: HomeVerifyWords.idKept)
-                .placeSection(.trailing, order: 2)
-            if let notice = viewModel.notice {
-                HStack(alignment: .top, spacing: Spacing.s3) {
-                    Icon(.info, size: 16, color: Theme.Color.warning)
-                        .accessibilityHidden(true)
-                    Text(notice)
-                        .scaledFont(15)
-                        .foregroundStyle(Theme.Color.appText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(Spacing.s3)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.warningBg))
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("idCheck.notice")
+            .placeSection(.trailing, order: 2)
+            FastCheckNote(icon: .lock, text: HomeVerifyWords.idKept, ink: Theme.Color.primaryInkStrong)
                 .placeSection(.trailing, order: 3)
-            }
         }
     }
 
@@ -150,7 +150,7 @@ struct IDCheckView: View {
             VStack(spacing: Spacing.s5) {
                 ZStack {
                     Circle().fill(Theme.Color.infoBg).frame(width: 76, height: 76)
-                    Icon(.idCard, size: 34, strokeWidth: 2, color: Theme.Color.primary700)
+                    Icon(.idCard, size: 34, strokeWidth: 2, color: Theme.Color.primaryInkStrong)
                 }
                 .accessibilityHidden(true)
                 Text(HomeVerifyWords.checkingID)

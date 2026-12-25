@@ -31,7 +31,7 @@ extension PlaceVerifySheet {
         return VStack(spacing: 0) {
             PlaceVerifyGrabber()
             VerifySheetHeader(title: HomeVerifyWords.sheetTitle, address: address, onClose: onClose)
-            ScrollView {
+            VerifySheetScroll(onClose: onClose) {
                 VStack(alignment: .leading, spacing: 18) {
                     VStack(alignment: .leading, spacing: Spacing.s4) {
                         if options.level == .added {
@@ -66,9 +66,10 @@ extension PlaceVerifySheet {
                 }
                 .padding(.bottom, 16)
             }
-            VerifySheetFoot(onClose: onClose)
         }
         .verifySheetPage()
+        // Keeps the rows' own identifiers under the page's.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("place.verifySheet.confirmSheet")
     }
 
@@ -126,10 +127,10 @@ extension PlaceVerifySheet {
         case .personReview:
             return FastRow(
                 kind: .documentInReview,
-                icon: .hourglass,
+                icon: owner.needsDocument ? .filePlus2 : .hourglass,
                 label: "Your ownership claim",
                 sub: owner.needsDocument ? "Add a document and a person will review it." : HomeVerifyWords.withAPerson,
-                tone: .muted
+                tone: owner.needsDocument ? .home : .muted
             )
         case .confirmed, nil:
             return nil
@@ -200,11 +201,13 @@ private struct VerifySheetHeader: View {
             if let onBack {
                 Button(action: onBack) {
                     Icon(.chevronLeft, size: 20, strokeWidth: 2.2, color: Theme.Color.appText)
-                        .frame(width: 38, height: 38)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                         .pointerHighlight()
                 }
                 .buttonStyle(.plain)
+                // The arrow keeps its place; the tap area around it is larger.
+                .padding(-3)
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("place.verifySheet.back")
             } else {
@@ -248,6 +251,21 @@ private struct VerifySheetHeader: View {
         // At the largest sizes the title would push the ways off the first screen.
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .padding(.bottom, 18)
+    }
+}
+
+/// The ways, over "Not now". At the accessibility text sizes "Not now" scrolls with them, so they keep the sheet's room.
+private struct VerifySheetScroll<Content: View>: View {
+    let onClose: () -> Void
+    @ViewBuilder let content: Content
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        ScrollView {
+            content
+            if textSize.isAccessibilitySize { VerifySheetFoot(onClose: onClose) }
+        }
+        if !textSize.isAccessibilitySize { VerifySheetFoot(onClose: onClose) }
     }
 }
 
@@ -311,6 +329,7 @@ private struct PrivateAddressPage: View {
             }
         }
         .verifySheetPage()
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("place.verifySheet.privatePage")
     }
 

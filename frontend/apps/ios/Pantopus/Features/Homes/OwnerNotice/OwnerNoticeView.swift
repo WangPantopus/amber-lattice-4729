@@ -46,7 +46,8 @@ struct OwnerNoticeView: View {
                 )
                 .placeColumn(.leading, order: 0)
             } dock: {
-                PrimaryButton(title: "That's fine") { onClose() }
+                // Neither answer is the pushed one: this page is where someone stops a claim that is wrong.
+                GhostButton(title: "That's fine") { onClose() }
                     .accessibilityIdentifier("ownerNotice.fine")
                 GhostButton(title: "This isn't right") { viewModel.object() }
                     .accessibilityIdentifier("ownerNotice.object")
@@ -137,9 +138,9 @@ struct OwnerNoticeView: View {
                         Spacer(minLength: Spacing.s2)
                         ZStack {
                             Circle()
-                                .strokeBorder(isPicked ? Theme.Color.primary600 : Theme.Color.appBorderStrong, lineWidth: 2)
+                                .strokeBorder(isPicked ? Theme.Color.primaryInk : Theme.Color.appTextSecondary, lineWidth: 2)
                                 .frame(width: 22, height: 22)
-                            if isPicked { Circle().fill(Theme.Color.primary600).frame(width: 12, height: 12) }
+                            if isPicked { Circle().fill(Theme.Color.primaryInk).frame(width: 12, height: 12) }
                         }
                     }
                     .padding(14)
@@ -188,7 +189,7 @@ struct OwnerNoticeView: View {
                 VStack(spacing: Spacing.s5) {
                     ZStack {
                         Circle().fill(Theme.Color.infoBg).frame(width: 76, height: 76)
-                        Icon(icon, size: 34, strokeWidth: 2, color: Theme.Color.primary700)
+                        Icon(icon, size: 34, strokeWidth: 2, color: Theme.Color.primaryInkStrong)
                     }
                     .accessibilityHidden(true)
                     Text(text)

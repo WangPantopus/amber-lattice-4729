@@ -38,6 +38,8 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
     // MARK: - Published state
 
     private(set) var currentStep: ClaimOwnershipStep = .start
+    /// This run's steps: the variant's own, without the start where a document is all an open claim still needs (VERIFY2).
+    private(set) var steps: [ClaimOwnershipStep] = []
     /// Which verification this run is performing. Drives the slot set,
     /// the wizard copy, and the `claim_type` sent on submit.
     let verificationType: ClaimVerificationType
@@ -69,9 +71,15 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
     private(set) var hasVerifiedOwner: Bool = false
     private(set) var isMember: Bool = false
     /// Only render the "ask a verified owner" option when the home has a
-    /// verified owner AND the viewer is not already a member.
+    /// verified owner AND the viewer is not already a member. Never with the
+    /// newer screens: it would say that someone here is verified.
     var showsAskVerifiedOwner: Bool {
-        hasVerifiedOwner && !isMember
+        hasVerifiedOwner && !isMember && !saysNothingOfOthers
+    }
+
+    /// VERIFY2, as on Android: the claim says nothing of whether anyone else owns or claims this home.
+    private var saysNothingOfOthers: Bool {
+        ownerOptions != nil
     }
 
     var selectedStartMethod: ClaimStartMethod = .verifyOwnership
@@ -98,6 +106,7 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
     private func take(_ options: HomeVerifyOptions?) {
         ownerOptions = options?.isV2 == true ? options : nil
         guard currentStep == .start, !isSubmitting else { return }
+        if !showsAskVerifiedOwner, selectedStartMethod == .askVerifiedOwner { selectedStartMethod = .verifyOwnership }
         if offersID {
             if !pickedStartMethod { selectedStartMethod = .confirmWithID }
         } else if selectedStartMethod == .confirmWithID {
@@ -327,10 +336,17 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
         for slot in ClaimEvidenceSlot.allCases {
             storedSlots[slot] = .empty
         }
-        currentStep = verificationType.steps.first ?? .start
+        steps = verificationType.steps
+        currentStep = steps.first ?? .start
         // Residency requires an explicit document choice; ownership defaults to a deed. A bill check is a bill.
         selectedDocumentType = verificationType == .owner ? "deed" : (isBillCheck ? "utility_bill" : nil)
-        if verificationType == .owner { take(HomeVerifyOptionsStore.shared.cached(homeId: homeId)) }
+        if verificationType == .owner {
+            take(HomeVerifyOptionsStore.shared.cached(homeId: homeId))
+            if ownerOptions?.owner?.needsDocument == true {
+                steps.removeAll { $0 == .start }
+                currentStep = .upload
+            }
+        }
     }
 
     /// Slots this run requires — `verificationType.slots`.
@@ -367,11 +383,11 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
 
     /// 1-indexed position of `currentStep` inside the variant's step list.
     private var stepIndex: Int {
-        (verificationType.steps.firstIndex(of: currentStep) ?? 0) + 1
+        (steps.firstIndex(of: currentStep) ?? 0) + 1
     }
 
     private var stepTotal: Int {
-        confirmsWithID ? 2 : verificationType.steps.count
+        confirmsWithID ? 2 : steps.count
     }
 
     private var startLabel: String {
@@ -411,9 +427,9 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
                 title: isBillCheck ? "Bill check" : verificationType.wizardTitle,
                 progressLabel: .stepOf(current: stepIndex, total: stepTotal),
                 progressFraction: Double(stepIndex) / Double(stepTotal),
-                // Residency starts on Upload, so there is nothing to go
+                // A run that starts on Upload (residency) has nothing to go
                 // back to — the leading control closes the wizard.
-                leading: verificationType.steps.first == .upload ? .close : .back,
+                leading: steps.first == .upload ? .close : .back,
                 primaryCTALabel: isBillCheck ? "Use this photo" : (verificationType == .residency ? "Submit" : "Submit claim"),
                 primaryCTAEnabled: canSubmit && !isSubmitting && !isLoadingPhoto,
                 secondaryCTA: isBillCheck && anySlotHasFile && !isSubmitting
@@ -445,8 +461,8 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
             pendingEvent = .dismiss
         case .upload:
             // Residency has no preceding step — close instead of popping
-            // into a step this variant never renders.
-            if verificationType.steps.first == .upload {
+            // into a step this run never renders.
+            if steps.first == .upload {
                 pendingEvent = .dismiss
             } else {
                 currentStep = .start
@@ -726,7 +742,7 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
         guard let claimId = pendingClaimId else { throw APIError.invalidResponse }
         // As on Android: say who else has a claim here, or owns it, before the document goes up;
         // Continue resumes this same claim (`acknowledgeRoutingWarning`).
-        if verificationType != .residency, !acknowledgedRoutingWarning,
+        if verificationType != .residency, !saysNothingOfOthers, !acknowledgedRoutingWarning,
            let warning = Self.routingWarning(for: routingClassification) {
             routingWarning = warning
             return nil
@@ -761,7 +777,7 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
     /// An ownership claim on a Home that already has an owner. The server says so when it files the claim; a claim
     /// picked up again carries no classification, so the Home's own preview answers.
     private var claimsOwnedHome: Bool {
-        guard verificationType == .owner else { return false }
+        guard verificationType == .owner, !saysNothingOfOthers else { return false }
         return routingClassification.map { $0 == SubmitClaimResponse.RoutingClassification.challengeClaim } ?? hasVerifiedOwner
     }
 
@@ -802,7 +818,7 @@ extension ClaimOwnershipWizardViewModel: WizardStepNaming {
     /// The steps' short names, listed down the left of the wizard on a big screen (`WizardShell`).
     var stepNames: [String] {
         if confirmsWithID { return ["Your home", "Your ID"] }
-        return verificationType.steps.map { step in
+        return steps.map { step in
             switch step {
             case .start: "Your home"
             case .upload: isBillCheck ? "Your bill" : "Your document"

@@ -26,8 +26,11 @@ public struct WaitingRoomOwnerCard: Sendable, Hashable {
     /// Stripe couldn't read the ID.
     public let notice: String?
     public let actionLabel: String?
-    /// `WaitingRoomApproval.confirmIdentityKey` or `.uploadDocumentKey`.
+    /// `WaitingRoomApproval.confirmIdentityKey`, `.uploadDocumentKey` or `checkAgainKey`.
     public let actionKey: String?
+
+    /// The room stopped asking by itself while the check still ran.
+    static let checkAgainKey = "check_again"
 
     init(checks: [Check] = [], consent: String? = nil, notice: String? = nil, actionLabel: String? = nil, actionKey: String? = nil) {
         self.checks = checks
@@ -52,7 +55,8 @@ extension WaitingRoomContent {
         approval: ClaimApprovalProgressDTO?,
         address: String,
         claimRef: String,
-        canOpenHome: Bool
+        canOpenHome: Bool,
+        stoppedAsking: Bool = false
     ) -> WaitingRoomContent? {
         let idDone = WaitingRoomOwnerCard.Check(id: "id", title: "ID confirmed", isDone: true)
         let documentWaits = WaitingRoomOwnerCard.Check(id: "document", title: "Document waiting for review", isDone: false)
@@ -75,10 +79,15 @@ extension WaitingRoomContent {
                 actionKey: WaitingRoomApproval.confirmIdentityKey
             )
         case .idProcessing, .checkingTitle:
-            halo = StatusHalo(tone: .info, icon: .idCard, isPulsing: true)
-            headline = "Checking your ID"
+            let readsRecord = owner.state == .checkingTitle
+            halo = StatusHalo(tone: .info, icon: readsRecord ? .hourglass : .idCard, isPulsing: !stoppedAsking)
+            headline = readsRecord ? "Checking the county record" : "Checking your ID"
             subcopy = "This usually takes under a minute."
-            card = WaitingRoomOwnerCard()
+            card = WaitingRoomOwnerCard(
+                checks: readsRecord ? [idDone] : [],
+                actionLabel: stoppedAsking ? "Check again" : nil,
+                actionKey: stoppedAsking ? WaitingRoomOwnerCard.checkAgainKey : nil
+            )
         case .waiting:
             let day = HomeVerifyWords.day(owner.opensAt)
             halo = StatusHalo(tone: .success, icon: .badgeCheck)
@@ -118,23 +127,28 @@ extension WaitingRoomContent {
             timeline: [],
             etaPill: StatusWaitingPill(text: "We'll notify you when it's decided", icon: .bell, tone: .primary),
             manageSectionTitle: manageTitle,
-            inlineActions: (addsDocument ? [
-                WaitingRoomInlineAction(
-                    id: "updateEvidence",
-                    label: proof == "missing" ? "Upload documents" : "Update evidence",
-                    icon: .filePlus2,
-                    tone: .standard,
-                    actionKey: "update_evidence"
-                )
-            ] : []) + [
-                WaitingRoomInlineAction(id: "cancelClaim", label: "Cancel claim", icon: .xCircle, tone: .danger, actionKey: "cancel_claim")
-            ],
+            inlineActions: ownerActions(addsDocument: addsDocument, hasDocument: proof != "missing"),
             primaryCta: StatusCTA(label: "View claim", actionKey: "view_claim", icon: .fileText),
             secondaryCta: canOpenHome
                 ? StatusCTA(label: "Back to home", actionKey: "back_to_home")
                 : StatusCTA(label: "Back to My homes", actionKey: "my_homes"),
             ownerCard: card
         )
+    }
+
+    private static func ownerActions(addsDocument: Bool, hasDocument: Bool) -> [WaitingRoomInlineAction] {
+        let cancel = WaitingRoomInlineAction(
+            id: "cancelClaim", label: "Cancel claim", icon: .xCircle, tone: .danger, actionKey: "cancel_claim"
+        )
+        guard addsDocument else { return [cancel] }
+        let document = WaitingRoomInlineAction(
+            id: "updateEvidence",
+            label: hasDocument ? "Update evidence" : "Upload documents",
+            icon: .filePlus2,
+            tone: .standard,
+            actionKey: "update_evidence"
+        )
+        return [document, cancel]
     }
 }
 
@@ -213,8 +227,9 @@ extension OwnershipClaimDTO {
     var ownerWaitingLabel: String? {
         guard openInfoRequest == nil, let owner else { return nil }
         switch owner.state {
-        case .waiting: return HomeVerifyWords.day(owner.opensAt).map { "Opens \($0)" } ?? "Opens in 7 days"
-        case .idProcessing, .checkingTitle: return "Checking your ID"
+        case .waiting: return HomeVerifyWords.day(owner.opensAt).map { "Owner tools open \($0)" } ?? "Owner tools open in 7 days"
+        case .idProcessing: return "Checking your ID"
+        case .checkingTitle: return "Checking the county record"
         case .canStart, .idNeeded: return owner.idCheckAvailable ? "ID needed" : nil
         case .personReview: return owner.needsDocument ? "Document needed" : "With a person at Pantopus"
         case .confirmed, nil: return nil

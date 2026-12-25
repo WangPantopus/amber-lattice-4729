@@ -8,6 +8,8 @@
 //  intents via `pendingNav` for the host to handle.
 //
 
+// swiftlint:disable file_length
+
 import Foundation
 import Logging
 import Observation
@@ -64,6 +66,8 @@ public final class WaitingRoomViewModel {
     public private(set) var approvalNotice: String?
     /// VERIFY2: where the person stands as the owner; nil while the newer screens are off, and for a renter's document.
     private(set) var owner: HomeOwnerProgress?
+    /// The room asked for half a minute and the check still ran: "Check again" asks once more.
+    private var stoppedAsking = false
     /// Stripe or the county record is being read: the room looks again by itself (`followOwnerCheck`).
     var ownerIsChecking: Bool {
         owner?.isChecking == true && content.ownerCard != nil
@@ -326,6 +330,13 @@ public final class WaitingRoomViewModel {
             ))
         case WaitingRoomApproval.confirmIdentityKey:
             await confirmIdentity()
+        case WaitingRoomOwnerCard.checkAgainKey:
+            guard approvalBusyKey == nil else { return }
+            approvalBusyKey = key
+            stoppedAsking = false
+            await refresh()
+            approvalBusyKey = nil
+            await followOwnerCheck()
         default:
             log("approval.\(key)")
         }
@@ -475,6 +486,8 @@ extension WaitingRoomViewModel {
             await refresh()
             return
         }
+        stoppedAsking = true
+        await refresh()
     }
 
     /// Draws the owner's room, unless a reviewer asked for something: that comes first. False keeps the claim's room.
@@ -486,12 +499,14 @@ extension WaitingRoomViewModel {
         canOpenHome: Bool
     ) -> Bool {
         owner = answer?.owner
+        if owner?.isChecking != true { stoppedAsking = false }
         guard claim.openInfoRequest == nil, let answer, let room = WaitingRoomContent.owner(
             answer.owner,
             approval: answer.approval ?? claim.approval,
             address: address,
             claimRef: claimRef,
-            canOpenHome: canOpenHome
+            canOpenHome: canOpenHome,
+            stoppedAsking: stoppedAsking
         ) else { return false }
         content = room
         phase = .loaded

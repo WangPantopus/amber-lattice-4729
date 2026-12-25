@@ -135,7 +135,8 @@ struct PhoneCheckView: View {
                     ? "We send your name, this address and your number to Twilio, our checking service. "
                     + "It answers match or no match. We keep only that."
                     : "We send your name, this address and your number to our phone-check service. "
-                    + "It answers match or no match. We never see your phone records."
+                    + "It answers match or no match. We never see your phone records.",
+                ink: viewModel.isV2 ? Theme.Color.primaryInkStrong : Theme.Color.primary700
             )
             .placeSection(.leading, order: 2)
             if let error = viewModel.error {
@@ -237,8 +238,12 @@ struct PhoneCheckView: View {
                 resendLine
             }
             .placeSection(.trailing, order: 1)
-            FastCheckNote(icon: .info, text: "Next we check this number against your home's address. It takes a few seconds.")
-                .placeSection(.leading, order: 2)
+            FastCheckNote(
+                icon: .info,
+                text: "Next we check this number against your home's address. It takes a few seconds.",
+                ink: viewModel.isV2 ? Theme.Color.primaryInkStrong : Theme.Color.primary700
+            )
+            .placeSection(.leading, order: 2)
             if let error = viewModel.error {
                 errorText(error).placeSection(.trailing, order: 3)
             }

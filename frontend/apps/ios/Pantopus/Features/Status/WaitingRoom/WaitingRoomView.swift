@@ -283,23 +283,33 @@ public struct WaitingRoomView: View {
 
     /// The two buttons: a bar at the foot of one column, the last section of the right one of two.
     private var actions: some View {
+        // The owner's card has the main button where it asks for something; "View claim" stands back then.
+        let isQuiet = viewModel.content.ownerCard?.actionLabel != nil
+        return actionStack(isQuiet: isQuiet)
+    }
+
+    private func actionStack(isQuiet: Bool) -> some View {
         VStack(spacing: Spacing.s0) {
             if !hasTwoColumns { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
             VStack(spacing: Spacing.s2) {
                 Button { viewModel.handlePrimary(viewModel.content.primaryCta) } label: {
                     HStack(spacing: 7) {
                         if let icon = viewModel.content.primaryCta.icon {
-                            Icon(icon, size: 15, strokeWidth: 2.4, color: Theme.Color.appTextInverse)
+                            Icon(icon, size: 15, strokeWidth: 2.4, color: isQuiet ? Theme.Color.appText : Theme.Color.appTextInverse)
                         }
                         Text(viewModel.content.primaryCta.label)
                             .font(.system(size: 14.5, weight: .bold))
-                            .foregroundStyle(Theme.Color.appTextInverse)
+                            .foregroundStyle(isQuiet ? Theme.Color.appText : Theme.Color.appTextInverse)
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 50)
-                    .background(Theme.Color.primarySolid)
+                    .background(isQuiet ? Theme.Color.appSurface : Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                    .shadow(color: Theme.Color.primary600.opacity(0.3), radius: 9, x: 0, y: 8)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                            .stroke(Theme.Color.appBorder, lineWidth: isQuiet ? 1 : 0)
+                    )
+                    .shadow(color: Theme.Color.primary600.opacity(isQuiet ? 0 : 0.3), radius: 9, x: 0, y: 8)
                     .pointerLift()
                 }
                 .buttonStyle(.plain)

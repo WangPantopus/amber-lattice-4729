@@ -63,9 +63,13 @@ struct FastCheckVerifiedView: View {
                     .frame(maxWidth: .infinity)
                     .placeColumn(.leading, order: 0)
                     if waitsForNight {
-                        FastCheckNote(icon: .moon, text: HomeVerifyWords.nightReading + " " + HomeVerifyWords.nightReadingLapse)
-                            .accessibilityIdentifier("fastCheck.nightNote")
-                            .placeSection(.leading, order: 1, gapAbove: Spacing.s5)
+                        FastCheckNote(
+                            icon: .moon,
+                            text: HomeVerifyWords.nightReading + " " + HomeVerifyWords.nightReadingLapse,
+                            ink: Theme.Color.primaryInkStrong
+                        )
+                        .accessibilityIdentifier("fastCheck.nightNote")
+                        .placeSection(.leading, order: 1, gapAbove: Spacing.s5)
                     }
                     openNow.placeSection(.trailing, order: 2, gapAbove: Spacing.s5)
                     needsMail.placeSection(.trailing, order: 3, gapAbove: Spacing.s5)
@@ -283,14 +287,16 @@ struct HomeCheckNoMatchView: View {
 struct FastCheckNote: View {
     let icon: PantopusIcon
     let text: String
+    /// The newer screens pass `primaryInkStrong`: the same blue in light, readable on the note in dark.
+    var ink = Theme.Color.primary700
 
     var body: some View {
         HStack(alignment: .top, spacing: Spacing.s3) {
-            Icon(icon, size: 16, color: Theme.Color.primary700)
+            Icon(icon, size: 16, color: ink)
                 .accessibilityHidden(true)
             Text(text)
                 .scaledFont(14)
-                .foregroundStyle(Theme.Color.primary700)
+                .foregroundStyle(ink)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(Spacing.s3)

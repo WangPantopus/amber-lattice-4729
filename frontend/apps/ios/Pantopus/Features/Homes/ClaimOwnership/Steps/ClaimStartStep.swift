@@ -67,7 +67,7 @@ struct ClaimStartStep: View {
                 .placeColumn(.trailing, order: 3, trimsTop: Spacing.s5)
             }
             if selectedMethod == .confirmWithID {
-                FastCheckNote(icon: .lock, text: HomeVerifyWords.ownerConsent)
+                FastCheckNote(icon: .lock, text: HomeVerifyWords.ownerConsent, ink: Theme.Color.primaryInkStrong)
                     .accessibilityIdentifier("claimOwnership_idConsent")
                     .padding(.top, Spacing.s5)
                     .placeColumn(.leading, order: 4)

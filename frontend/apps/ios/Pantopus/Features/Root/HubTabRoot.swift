@@ -1381,6 +1381,15 @@ public struct HubTabRoot: View {
         return street.isEmpty ? "this home" : street
     }
 
+    /// The address a check names. The newer checks (VERIFY2) say the unit too: another apartment here doesn't match.
+    @MainActor
+    static func checkAddress(_ homeId: String) -> String {
+        guard HomeVerifyOptionsStore.shared.cached(homeId: homeId)?.isV2 == true else { return homeStreet(homeId) }
+        let home = HomesStoreReads.peekMyHomes()?.value.homes.first { $0.id.caseInsensitiveCompare(homeId) == .orderedSame }
+        let unit = home?.home.address2?.trimmingCharacters(in: .whitespaces) ?? ""
+        return unit.isEmpty ? homeStreet(homeId) : "\(homeStreet(homeId)) \(unit)"
+    }
+
     /// A renter here sees "What others near you pay in rent" once verified.
     static func isRenter(_ homeId: String) -> Bool {
         let home = HomesStoreReads.peekMyHomes()?.value.homes.first { $0.id.caseInsensitiveCompare(homeId) == .orderedSame }
@@ -4905,7 +4914,7 @@ public struct HubTabRoot: View {
             PlacePrivacyMirrorView(viewModel: PlacePrivacyMirrorViewModel(homeId: homeId)) { pop() }
         case let .phoneCheck(homeId):
             PhoneCheckView(
-                viewModel: PhoneCheckViewModel(homeId: homeId, address: Self.homeStreet(homeId)),
+                viewModel: PhoneCheckViewModel(homeId: homeId, address: Self.checkAddress(homeId)),
                 isRenter: Self.isRenter(homeId),
                 onStart: { method in
                     pop()
@@ -4917,7 +4926,7 @@ public struct HubTabRoot: View {
             )
         case let .locationCheck(homeId):
             LocationCheckView(
-                viewModel: LocationCheckViewModel(homeId: homeId, address: Self.homeStreet(homeId)),
+                viewModel: LocationCheckViewModel(homeId: homeId, address: Self.checkAddress(homeId)),
                 isRenter: Self.isRenter(homeId),
                 onStart: { method in
                     pop()
@@ -4929,7 +4938,7 @@ public struct HubTabRoot: View {
             )
         case let .idCheck(homeId):
             IDCheckView(
-                viewModel: IDCheckViewModel(homeId: homeId, address: Self.homeStreet(homeId)),
+                viewModel: IDCheckViewModel(homeId: homeId, address: Self.checkAddress(homeId)),
                 isRenter: Self.isRenter(homeId),
                 onStart: { method in
                     pop()

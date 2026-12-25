@@ -283,7 +283,13 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
         // Requests already say "Verification in progress". A claim Pantopus asked more of says so instead.
         if entry.accessKind != "verification", let review = entry.pendingClaimReviewLabel {
             let asked = claims.contains { $0.homeId == entry.id && $0.openInfoRequest != nil }
-            chips.append(.init(text: asked ? OwnershipClaimDTO.infoRequestLabel : review, icon: .clock, tint: .status(.warning)))
+            // An owner's check (VERIFY2) says the same here as on the claim's own row.
+            let owner = claims.first { $0.homeId == entry.id && $0.isInReview && $0.ownerWaitingLabel != nil }?.ownerWaitingLabel
+            chips.append(.init(
+                text: asked ? OwnershipClaimDTO.infoRequestLabel : owner ?? review,
+                icon: .clock,
+                tint: .status(.warning)
+            ))
         }
         if entry.hasSharedAccess, entry.ownershipStatus == "verified" { chips.append(.init(
             text: "Ownership verified",

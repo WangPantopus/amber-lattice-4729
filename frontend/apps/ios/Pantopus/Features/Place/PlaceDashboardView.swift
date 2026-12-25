@@ -402,6 +402,8 @@ struct PlaceDashboardView: View {
                 message: owner.waitingSentence,
                 action: "Check claim status",
                 identifier: "place.ownerBanner",
+                // Readable on the banner in dark too.
+                ink: Theme.Color.primaryInkStrong,
                 onTap: viewModel.onOpenVerificationStatus
             )
             .padding(.top, Spacing.s3)
@@ -1070,6 +1072,7 @@ struct PlaceVerifyBanner: View {
     var message = "Verify your address to message homes near you and get your badge."
     var action = "Verify address"
     var identifier = "place.verifyBanner"
+    var ink = Theme.Color.primary900
     var onTap: () -> Void
 
     var body: some View {
@@ -1088,7 +1091,7 @@ struct PlaceVerifyBanner: View {
                         .font(.system(size: 14.5, weight: .semibold))
                         .kerning(-0.14)
                         .lineSpacing(2)
-                        .foregroundStyle(Theme.Color.primary900)
+                        .foregroundStyle(ink)
                         .multilineTextAlignment(.leading)
                     HStack(spacing: 4) {
                         Text(action)
