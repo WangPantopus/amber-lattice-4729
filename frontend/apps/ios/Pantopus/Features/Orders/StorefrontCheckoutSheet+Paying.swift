@@ -220,7 +220,7 @@ extension StorefrontCheckoutSheet {
             StorefrontNotice(icon: .checkCircle, text: good, tone: .success)
                 .accessibilityIdentifier("checkout.goodNews")
         }
-        if let notice = model.notice {
+        if let notice = model.notice ?? model.unknownOrder {
             StorefrontNotice(icon: .info, text: notice, tone: .warning)
                 .accessibilityIdentifier("checkout.notice")
         }

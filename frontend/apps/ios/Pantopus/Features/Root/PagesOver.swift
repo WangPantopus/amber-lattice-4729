@@ -79,7 +79,7 @@ final class PagesOver {
         if let pages, let next = PageOver(link: link) {
             pages.open(next)
         } else if let tabs {
-            tabs.openLink(link)
+            tabs.openLink(link, chatsToo: true)
         } else {
             DeepLinkRouter.shared.handle(path: link)
         }

@@ -89,9 +89,9 @@ extension RouteStack where Route == InboxRoute {
         replace(with: (routes.first == .search ? [.search] : []) + [route])
     }
 
-    /// A link's chat: opened as any other, unless it is on top already. With more windows than one, a chat that is on the
-    /// stack already is gone back to instead (a chat's own window, asked for its chat again): what lies over it comes off,
-    /// unless something is being written there (`holdsUnsent`). True if so: it is loaded, so nothing more arrives.
+    /// A link's chat: opened as any other. Only with more windows than one, a chat that is on the stack already is gone
+    /// back to instead (a chat's own window, asked for its chat again): what lies over it comes off, unless something is
+    /// being written there (`holdsUnsent`). True if so: it is loaded, so nothing more arrives.
     @MainActor
     mutating func openLinked(
         _ destination: InboxConversationDestination,
@@ -102,8 +102,7 @@ extension RouteStack where Route == InboxRoute {
             if case let .conversation(open) = route { return open.mode == destination.mode }
             return false
         }
-        guard !sideBySide, let there, there == routes.count - 1 || AppScenes.windowScenes.count > 1,
-              !models.holdsUnsent(in: Array(routes[(there + 1)...])) else {
+        guard !sideBySide, let there, AppScenes.windowScenes.count > 1, !models.holdsUnsent(in: Array(routes[(there + 1)...])) else {
             open(.conversation(destination), sideBySide: sideBySide)
             return false
         }

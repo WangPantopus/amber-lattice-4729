@@ -25,8 +25,14 @@ struct PlaceReturn: Equatable {
 enum LinkedChat: Equatable {
     /// Its link was tapped; the chat hasn't opened yet.
     case coming
-    /// How many chats Messages' stack had with it on top.
-    case open(depth: Int)
+    /// It is open: whose it is, and how many of that person's or room's are on Messages' stack with it.
+    case open(InboxConversationDestination.Mode, copies: Int)
+}
+
+private extension [InboxRoute] {
+    func copies(of chat: InboxConversationDestination.Mode) -> Int {
+        count { $0.chat == chat }
+    }
 }
 
 extension RootTabModel {
@@ -48,11 +54,12 @@ extension RootTabModel {
     }
 
     /// A link tapped on this tab (a "Needs you" row): a screen it opens in the Place stack comes back here. One that
-    /// opens nothing leaves nothing to come back from.
-    func openLink(_ path: String) {
+    /// opens nothing leaves nothing to come back from. `chatsToo`: Back from a chat it opens comes back here as well, not to
+    /// the list of messages.
+    func openLink(_ path: String, chatsToo: Bool = false) {
         let router = DeepLinkRouter.shared
         if router.canResolve(path: path) { comesBackHere() }
-        if selected != .messages, let url = URL(string: DeepLinkRouter.normalizeIncoming(path)) {
+        if chatsToo, selected != .messages, let url = URL(string: DeepLinkRouter.normalizeIncoming(path)) {
             switch router.resolve(url: url) {
             case .conversation, .assistant: linkedChat = .coming
             default: break
@@ -61,23 +68,16 @@ extension RootTabModel {
         router.handle(path: path)
     }
 
-    /// The chats on Messages' stack went from `old` to `new`. A chat a link on another tab opened closes back to that tab, not
-    /// to the list of messages, which the person never saw. Another chat picked beside the list is Messages' own.
-    func messagesChatsChanged(from old: [InboxConversationDestination.Mode], to new: [InboxConversationDestination.Mode]) {
-        guard old != new else { return }
-        switch linkedChat {
-        case .coming where new.count >= old.count: linkedChat = .open(depth: new.count)
-        // It was on top already, so nothing opened: Back takes it off.
-        case .coming: leftLinkedChat()
-        case let .open(depth) where new.count < depth: leftLinkedChat()
-        case let .open(depth) where new.count == depth && old.count == depth: linkedChat = nil
-        default: break
-        }
+    /// The chat a link asked for is open now, on this stack. Any other chat that opens is Messages' own.
+    func linkedChatOpened(_ chat: InboxConversationDestination.Mode, on stack: [InboxRoute]) {
+        if linkedChat == .coming { linkedChat = .open(chat, copies: stack.copies(of: chat)) }
     }
 
-    /// The chat a link asked for was open already, and nothing went on the stack: Back takes it off.
-    func linkedChatIsOpen(depth: Int) {
-        if linkedChat == .coming { linkedChat = .open(depth: depth) }
+    /// Messages' stack went from `old` to `new`. A chat a link on another tab opened closes back to that tab, not to the list of
+    /// messages, which the person never saw. Swapped for another chat or a new message, beside the list, it is over.
+    func messagesStackChanged(from old: [InboxRoute], to new: [InboxRoute]) {
+        guard case let .open(chat, copies) = linkedChat, new.copies(of: chat) < copies else { return }
+        if new.count < old.count, old.starts(with: new) { leftLinkedChat() } else { linkedChat = nil }
     }
 
     private func leftLinkedChat() {

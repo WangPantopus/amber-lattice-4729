@@ -55,8 +55,6 @@ struct StorefrontBag: Codable, Hashable {
     /// The order being placed from this bag, so an answer that was lost is asked for again, never ordered twice.
     struct Attempt: Codable, Hashable {
         let requestId: String
-        /// What was ordered: the same terms keep their request id.
-        let terms: String
         var orderId: String?
     }
 

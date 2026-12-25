@@ -55,14 +55,15 @@ extension BusinessOrdersViewModel {
     }
 
     /// Whether this no says that the refund wasn't made. To a first try nearly every one does. To a second it says so only when
-    /// it is about this very refund: any other says nothing about the first, which may have gone through.
+    /// it is about this very refund (the server looks for that one before it looks at the payment): any other says nothing
+    /// about the first, which may have gone through.
     private static func settles(_ refusal: StorefrontFailure.Refusal, isRetry: Bool) -> Bool {
         guard refusal.status < 500, let code = refusal.code?.lowercased() else { return !isRetry && refusal.status < 500 }
         if ["refund_reconciliation_required", "refund_save_pending", "refund_pending"].contains(code) { return false }
         guard isRetry else { return true }
         return [
             "refund_failed", "refund_state_changed", "ask_gone", "already_answered", "cant_refund", "refund_window_closed",
-            "refund_needs_pantopus", "validation", "not_refundable", "partial_unavailable"
+            "refund_needs_pantopus", "validation", "not_refundable", "partial_unavailable", "disputed", "refunded"
         ].contains(code)
     }
 }

@@ -30,7 +30,7 @@ private struct ShowsInTab: ViewModifier {
     @State private var hasAppeared = false
     @State private var isShowing = false
 
-    /// Outside the drawn tabs (a sheet, a cover) nothing hides it.
+    /// Outside the drawn tabs nothing hides it.
     private var tabShows: Bool {
         guard let rootTabs, let hostedTab else { return true }
         return rootTabs.selected == hostedTab
@@ -38,16 +38,18 @@ private struct ShowsInTab: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .task(id: tabShows) { if tabShows { await work() } }
+            .task(id: isShowing) { if isShowing { await work() } }
             .onAppear {
                 hasAppeared = true
-                show(tabShows)
+                if tabShows { show(true) }
             }
             .onDisappear {
                 hasAppeared = false
                 show(false)
             }
-            .onChange(of: tabShows) { _, shows in show(shows && hasAppeared) }
+            // Only the way in. A screen leaves by disappearing: one in a sheet over its tab stays when a link changes the tab
+            // underneath.
+            .onChange(of: tabShows) { _, shows in if shows, hasAppeared { show(true) } }
     }
 
     private func show(_ shows: Bool) {
