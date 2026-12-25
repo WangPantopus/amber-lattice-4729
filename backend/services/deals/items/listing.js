@@ -54,6 +54,9 @@ async function fieldsFor(user, { item, handoff: way }, { row, before = null, via
     out.handoff = handoff.clean(way, { listing: row, zone: await zoneFor(user.id), free: offers.isFree(row) });
     // What browse and the older screens show stays true.
     out.delivery_available = Boolean(out.handoff?.delivery);
+  } else if (before?.handoff?.delivery?.price_cents && offers.isFree(row)) {
+    // Free from now on: so is bringing it.
+    out.handoff = { ...before.handoff, delivery: { ...before.handoff.delivery, price_cents: 0 } };
   }
   return out;
 }

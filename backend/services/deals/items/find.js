@@ -79,7 +79,10 @@ function judge({ listing, miles }, home, terms, heard, now) {
   const price = free ? 0 : Math.round(Number(listing.price || 0) * 100);
   // Whichever way they asked for most: the soonest hour, or the lowest full price.
   const [byTotal, bySlot] = [(a, b) => a.total - b.total, (a, b) => (a.slot?.end || Infinity) - (b.slot?.end || Infinity)];
-  const way = ways.map((one) => ({ ...one, total: price + (free ? 0 : one.price) })).sort((a, b) => (terms.priority === 'soonest' ? bySlot(a, b) || byTotal(a, b) : byTotal(a, b) || bySlot(a, b)))[0] || null;
+  const all = ways.map((one) => ({ ...one, total: price + (free ? 0 : one.price) }));
+  // A way inside their total comes before one over it, however soon that is.
+  const inside = terms.limit_cents ? all.filter((one) => one.total <= terms.limit_cents) : all;
+  const way = (inside.length ? inside : all).sort((a, b) => (terms.priority === 'soonest' ? bySlot(a, b) || byTotal(a, b) : byTotal(a, b) || bySlot(a, b)))[0] || null;
   // Without a price there is no total to show.
   const full = { ...base, price, total: way && (price || free) ? way.total : null, way: way?.way || null, delivery: free ? 0 : way?.price || 0, slot: way?.slot || null, said };
   if (!way) return { ...full, fit: why === 'hours' ? 'ask' : 'no', why };

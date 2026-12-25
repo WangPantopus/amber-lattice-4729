@@ -72,7 +72,7 @@ Where the design left something open, or the app already does it another way.
 | 44 | When its switch goes off, an automatic yes is taken back and has to be given again | "Re-enabling never replays work that came due while disabled" (23.1) |
 | 45 | A seller's minimum is counted with the card fee, also when the buyer pays cash | The strictest reading of "after fees". In cash they are left with more |
 | 46 | Every price a seller names is for the item alone; the delivery comes on top | The asking price is, and a minimum that a delivery fills up would sell the item for less than they meant |
-| 47 | An automatic yes waits five minutes, and never takes somebody who took an earlier offer back | At once it would tell whoever tries one price after another where it begins (9) |
+| 47 | An automatic yes waits five minutes, and never takes somebody who let an earlier offer go | At once it would tell whoever tries one price after another where it begins (9) |
 | 48 | A seller who suggests a delivery isn't told whether it reaches the buyer | By moving the distance they could find the buyer's home (07.5) |
 | 49 | A buyer's other sellers read "This can’t be settled right now." while the buyer has settled on something else | What else somebody looks at is theirs |
 

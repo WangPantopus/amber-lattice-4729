@@ -1661,7 +1661,7 @@ router.patch('/:id', verifyToken, validate(updateListingSchema), async (req, res
     const { id } = req.params;
     const userId = req.user.id;
 
-    const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing').select('user_id, media_urls, title, category, condition, latitude, longitude, item_facts, handoff, facts_version, facts_changed').eq('id', id).single();
+    const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing').select('user_id, media_urls, title, category, condition, is_free, listing_type, latitude, longitude, item_facts, handoff, facts_version, facts_changed').eq('id', id).single();
     if (fetchErr) {
       logger.error('Error fetching listing for edit', { error: fetchErr.message, listingId: id });
       return res.status(500).json({ error: 'Failed to fetch listing' });

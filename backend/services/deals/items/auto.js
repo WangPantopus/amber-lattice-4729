@@ -28,7 +28,7 @@ const autoOnOrThrow = async (user) => await itemDealsOnOrThrow(user) && isFeatur
 const WAIT_MS = 5 * 60 * 1000;
 /**
  * The offers this permission covers, the best first: for the item alone at least the price they named, an hour of the seller's own, in time and
- * loaded as they asked. Not one that just came, nor one of a buyer who took an earlier offer on it back (`tried`). Pure.
+ * loaded as they asked. Not one that just came, nor one of a buyer who let an earlier offer on it go (`tried`). Pure.
  */
 function covered(listing, all, config, { now = Date.now(), tried = new Set() } = {}) {
   const zone = handoff.zoneOf(listing);
@@ -36,9 +36,9 @@ function covered(listing, all, config, { now = Date.now(), tried = new Set() } =
     && Date.parse(one.offer.updated_at) + WAIT_MS <= now && !tried.has(one.offer.buyer_id)
     && !(one.said.loading === 'seller' && config.loading !== 'seller') && handoff.inWindows(listing.handoff?.[one.said.handoff], zone, one.said.window)), config.strategy);
 }
-/** The buyers who made an offer on this item and took it back. */
+/** The buyers who made an offer on this item before and let it go: taken back, or left to run out. */
 async function triedOn(listingId) {
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select('buyer_id').eq('listing_id', listingId).eq('status', 'withdrawn').limit(1000);
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('buyer_id').eq('listing_id', listingId).in('status', ['withdrawn', 'expired']).limit(1000);
   if (error) throw new Error(`Earlier offers read failed: ${error.message}`);
   return new Set((data || []).map((row) => row.buyer_id));
 }

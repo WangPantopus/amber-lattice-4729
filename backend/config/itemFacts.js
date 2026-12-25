@@ -59,7 +59,7 @@ const KINDS = {
   desk: { category: 'furniture', noun: 'desk', label: 'Desk', big: true, is: /\bdesks?\b/i, facts: [ELECTRIC, WORKING, SIZE, apart('desk'), SMOKE, TWO_PEOPLE] },
   table: { category: 'furniture', noun: 'table', label: 'Table', big: true, is: /\btables?\b|\bnightstand/i, facts: [SEATS, SIZE, apart('table'), SMOKE, TWO_PEOPLE] },
   chair: { category: 'furniture', noun: 'chair', label: 'Chair', big: false, is: /\bchairs?\b|\bstools?\b|\brecliner|\barmchair/i, facts: [WORKING, SIZE, PETS, SMOKE] },
-  bed: { category: 'furniture', noun: 'bed', label: 'Bed', big: true, is: /\bbeds?\b|\bbed ?frame|\bmattress|\bheadboard|\bbunk/i, facts: [apart('bed'), SIZE, PETS, SMOKE, TWO_PEOPLE] },
+  bed: { category: 'furniture', noun: 'bed', label: 'Bed', big: true, is: /\bbed ?frames?\b|\bbeds?\b|\bmattress|\bheadboard|\bbunk/i, facts: [apart('bed'), SIZE, PETS, SMOKE, TWO_PEOPLE] },
   storage: { category: 'furniture', noun: 'piece', label: 'Dresser or shelves', big: true, is: /\bdressers?\b|\bshel(?:f|ves|ving)\b|\bbookcase|\bcabinet|\bwardrobe|\barmoire|\bchest of drawers/i, facts: [apart('piece'), SIZE, SMOKE, TWO_PEOPLE] },
   other_furniture: { category: 'furniture', noun: 'piece', label: 'Other furniture', big: true, facts: [SIZE, PETS, SMOKE, TWO_PEOPLE] },
   fridge: { category: 'appliances', noun: 'fridge', label: 'Fridge or freezer', big: true, is: /\bfridge|\brefrigerator|\bfreezer/i, facts: [WORKING, SIZE, SMOKE, TWO_PEOPLE] },
@@ -103,7 +103,7 @@ function kindFrom(text, category = null) {
  * "Standing desk" is a desk; a "TV stand", a "phone case" and a "desk lamp" are none of these kinds.
  */
 function kindMeant(text, category = null) {
-  const head = String(text || '').slice(0, 300).split(/\bwith\b|\bfor\b|\band\b|[,(\n·-]\s/i)[0].replace(/[\s\d"”.!]+$/, '');
+  const head = String(text || '').slice(0, 300).split(/\bwith\b|\bfor\b|\band\b|[,(\n·–—]|\s-\s/i)[0].replace(/[\s\d"”.!]+$/, '');
   const kind = lastSaid(head, category);
   if (!kind) return null;
   const found = [...head.matchAll(new RegExp(KINDS[kind].is.source, 'gi'))].pop();

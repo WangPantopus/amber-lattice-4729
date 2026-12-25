@@ -154,8 +154,8 @@ function grossFor(netCents, feePct) {
   return dollars * 100;
 }
 
-/** What an offer leaves the seller for the item itself after fees: what the delivery costs the buyer is for bringing it. */
-const netFor = (terms, feePct) => stripeService.calculateFees(terms.total_cents, feePct).amountToPayee - (terms.delivery_cents || 0);
+/** What an offer leaves the seller for the item itself after its fee, as `grossFor` counts it: what a delivery costs the buyer is for bringing it. */
+const netFor = (terms, feePct) => stripeService.calculateFees(terms.item_cents, feePct).amountToPayee;
 
 /**
  * What can be chosen in an offer: the ways it can change hands with the seller's next hours, and who loads. `home`: the buyer's own, which only

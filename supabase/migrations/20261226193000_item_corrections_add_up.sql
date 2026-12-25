@@ -3,7 +3,8 @@
 --
 -- 1. A correction stays one. Each key of `facts_changed` kept only its newest change, so a second change that was no reason to look again
 --    ("for parts", then "fair") hid the first. It now also keeps `rv`, the version of the last change people should look at.
--- 2. A listing without facts or hours can have offers with terms too: a worse condition then counts as well.
+-- 2. A listing without facts or hours can get an offer with terms too, from a form that was opened before its price or condition changed: those
+--    two count on every listing.
 -- 3. A yes tells the winner's side first: whoever was still discussing the item hears that it went to someone else, not just that it ended.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -20,12 +21,6 @@ DECLARE changed jsonb := '{}'::jsonb; next integer := OLD.facts_version + 1; was
 BEGIN
  NEW.facts_version := OLD.facts_version;
  NEW.facts_changed := OLD.facts_changed;
- IF OLD.item_facts IS NULL AND NEW.item_facts IS NULL AND OLD.handoff IS NULL AND NEW.handoff IS NULL THEN
-  -- Nothing here rests on a version, unless somebody has an offer with terms on it.
-  IF NEW.price IS NOT DISTINCT FROM OLD.price AND NEW.is_free IS NOT DISTINCT FROM OLD.is_free AND NEW.condition IS NOT DISTINCT FROM OLD.condition THEN RETURN NEW; END IF;
-  IF NOT EXISTS (SELECT FROM public."ListingOffer" WHERE listing_id = OLD.id AND facts_version IS NOT NULL AND status IN ('pending', 'countered', 'accepted'))
-   AND NOT EXISTS (SELECT FROM public."DealThread" WHERE subject_kind = 'listing' AND subject_id = OLD.id AND state IN ('open', 'agreed')) THEN RETURN NEW; END IF;
- END IF;
  FOR name IN SELECT jsonb_object_keys(coalesce(OLD.item_facts->'facts', '{}'::jsonb) || coalesce(NEW.item_facts->'facts', '{}'::jsonb)) LOOP
   was := OLD.item_facts->'facts'->name->'value';
   now_is := NEW.item_facts->'facts'->name->'value';

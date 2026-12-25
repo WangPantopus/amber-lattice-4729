@@ -62,7 +62,7 @@ function whyLine(best, others, terms, { noun, zone, now }) {
     if (!more.loads && best.loads) return `The ${words.dollars(more.said.total_cents)} alternative ${more.said.loading === null && more.said.handoff !== 'delivery' ? 'leaves the loading open' : more.said.handoff === 'delivery' ? 'wants it delivered' : 'needs your help loading'}. You asked for a buyer who loads.`;
     return null;
   }
-  const net = `It leaves you ${words.dollars(best.net)} after fees${best.said.delivery_cents ? ' and your delivery' : ''}`;
+  const net = `It leaves you ${words.dollars(best.net)} after fees${best.said.delivery_cents ? ', the delivery aside' : ''}`;
   if (!others.length) return `${net}${terms.min_net_cents ? `, over your ${words.dollars(terms.min_net_cents)} minimum` : ''}.`;
   return `${net}, the most of your ${words.numberWord(others.length + 1).toLowerCase()} offers${best.inTime && by ? `, and it’s gone by ${offers.dayIn(by, now)}` : ''}.`;
 }
@@ -91,9 +91,11 @@ async function measured(listing, terms) {
 /** Whoever has it: the accepted offer, or the one it was sold by, first in the list. With where the payment stands, for the seller alone. */
 async function winning(listing) {
   if (!['pending_pickup', 'sold'].includes(listing.status)) return [];
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select('*').eq('listing_id', listing.id).in('status', ['accepted', 'completed']).order('updated_at', { ascending: false }).limit(1);
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('*').eq('listing_id', listing.id).eq('status', listing.status === 'sold' ? 'completed' : 'accepted').order('updated_at', { ascending: false }).limit(20);
   if (error) throw new Error(`Accepted offer read failed: ${error.message}`);
-  return Promise.all((data || []).map(async (offer) => ({ offer, said: offers.termsOf(offer), payment: await paymentOf(listing, offer) })));
+  // Sold by hand to somebody else since: an earlier sale's offer isn't this one's.
+  const [won] = (data || []).filter((offer) => listing.status !== 'sold' || Date.parse(offer.completed_at) === Date.parse(listing.sold_at));
+  return Promise.all([won].filter(Boolean).map(async (offer) => ({ offer, said: offers.termsOf(offer), payment: await paymentOf(listing, offer) })));
 }
 async function paymentOf(listing, offer) {
   if (offer.status === 'completed') return offer.payment_evidence === 'confirmed' ? offers.paymentView({ state: { refunded: 'refunded', part_refunded: 'partially_refunded', disputed: 'disputed' }[offer.reversal] || 'paid' }) : null;

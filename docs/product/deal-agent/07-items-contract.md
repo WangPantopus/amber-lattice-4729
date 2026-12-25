@@ -55,7 +55,7 @@ All off. Read like the others (contract 02, section 1); the server asks again on
 { "item": { "kind": "sofa", "facts": { "removable_legs": "yes", "seats": 3, "size": { "w": 84, "d": 36, "h": 33.5 }, "pets": null } }, "handoff": { … } }
 ```
 
-`PUT …/item` has the same fields without the outer `item`: `{ kind, facts, handoff, facts_version }`. A key that isn't sent stays as it was; `null` takes a fact back. Send the `facts_version` from the screen: a newer one answers `409 LISTING_CHANGED`. Other refusals, all `400` with the sentence to show and mostly a `field`: `CATEGORY_INVALID`, `ITEM_KIND_UNKNOWN`, `FACT_UNKNOWN`, `FACT_INVALID`, `HANDOFF_INVALID`, `HANDOFF_EMPTY`, `FREE_DELIVERY` (something free can't have a price for delivery).
+`PUT …/item` has the same fields without the outer `item`: `{ kind, facts, handoff, facts_version }`. A key that isn't sent stays as it was; `null` takes a fact back. Send the `facts_version` from the screen: a newer one answers `409 LISTING_CHANGED`. Other refusals, all `400` with the sentence to show and mostly a `field`: `CATEGORY_INVALID`, `ITEM_KIND_UNKNOWN`, `FACT_UNKNOWN`, `FACT_INVALID`, `HANDOFF_INVALID`, `HANDOFF_EMPTY`, `FREE_DELIVERY` (something free can't have a price for delivery; one that becomes free loses it).
 
 ### 3.3 On a listing
 
@@ -71,7 +71,7 @@ All off. Read like the others (contract 02, section 1); the server asks again on
 
 ### 3.4 When something changes
 
-Every change of a fact, the handoff, the price or the condition raises `facts_version`, once a listing has facts, a handoff or an offer with terms. An answer that was **corrected**, a new one that is a drawback, or a worse condition puts open offers **up for review**:
+Every change of a fact, the handoff, the price or the condition raises `facts_version`. An answer that was **corrected**, a new one that is a drawback, or a worse condition puts open offers **up for review**:
 
 - The buyer gets a notice, and their offer has `view.outdated`: `{ line, changes: [{ key, line }], facts_version }`. Two buttons: "Keep my offer" (`offer_keep`) and "Take it back" (`offer_withdraw`, or `offer_leave` once it was accepted).
 - A correction stays one until the buyer has looked, whatever changes after it. `changes` names what it is now: "Now: Pickup · Sat · 10–11 AM". Show it beside what the screen had.
@@ -195,7 +195,7 @@ Always show who sent an offer ("Pantopus, for Jamie"). "For discussion. Nothing 
 
 Behind `deal_auto_accept`. In the seller's terms: `auto: { from_cents }`. **Off, and by hand, is what the sheet starts with.** `automatic.offered: false`: leave it out.
 
-- It covers one offer, once: at least that price for the item, a named hour in time and inside the seller's own hours, loaded as they asked. It comes at least five minutes after the offer, never at once. An offer of somebody who took an earlier one back, and any offer while terms are settled with someone else, waits for the seller. `summary` and `allowed` say it in one sentence; show that sentence before "Turn on".
+- It covers one offer, once: at least that price for the item, a named hour in time and inside the seller's own hours, loaded as they asked. It comes at least five minutes after the offer, never at once. An offer of somebody who let an earlier one go (taken back, or run out), and any offer while terms are settled with someone else, waits for the seller. `summary` and `allowed` say it in one sentence; show that sentence before "Turn on".
 - When it happens, the seller gets a notice and a receipt on Taken care of ("Accepted Jamie’s $385 offer: Three-seat sofa", "As you set it up"), and `terms.auto` is `null` again. Another yes needs another permission, also when the sale falls through, and after the price, the hours or a confirmed fact changed (the seller is told: "I won’t say yes by myself").
 - The buyer reads today's "Offer accepted!" and pays by hand. Never tell the buyer the price from which a yes was allowed.
 - "I accept only what you allowed." stands where "You accept." stood while it is on.

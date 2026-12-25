@@ -48,13 +48,11 @@ const buyerAllows = (config) => (terms) => terms.total_cents <= (config.limit_ce
 const sellerAllows = (config, feePct) => (terms) => (config.min_net_cents ? offers.netFor(terms, feePct) >= config.min_net_cents : terms.item_cents >= (config.last_cents ?? config.target_cents ?? Infinity));
 
 /** The window when it is one of the seller's and in time; else the seller's own nearest hour that is; or null. */
-/** `reaches`: whether the seller's delivery comes as far as this buyer; asked only for the buyer's own side. */
-function roomIn(listing, { by, now, reaches = true }) {
+function roomIn(listing, { by, now }) {
   const zone = handoff.zoneOf(listing);
   const until = by ? Date.parse(by) : Infinity;
   return (terms) => {
     const part = listing.handoff?.[terms.handoff];
-    if (terms.handoff === 'delivery' && !reaches) return null;
     const window = terms.window;
     if (window && Date.parse(window.end) <= until && Date.parse(window.start) >= now + LEAD_MS / 2 && (!listing.handoff || handoff.inWindows(part, zone, window))) return window;
     if (!part) return null;
@@ -99,7 +97,8 @@ function ownLine(role, decision, { name, offer, config }) {
   }
   return {
     no_basis: role === 'buyer' ? `${name} asks ${price}. Tell me what to aim for, or answer yourself.` : `${name} offers ${price}. Tell me what you’d come down to, or answer yourself.`, beaten: `${name}’s ${price} fits, but ${role === 'buyer' ? 'another one that fits' : 'another offer you have'} is better. Compare them.`,
-    item_changed: 'The listing changed, so I stopped here. Answer yourself.', taken: role === 'buyer' ? 'You’ve settled on another one, so I left this one to you.' : 'You’ve settled terms with someone else, so I left this one to you.', gone: 'Someone else is settling this one, so I stopped here.', busy: `That’s all I do in a day for one instruction. Answer ${name} yourself.`,
+    item_changed: 'The listing changed, so I stopped here. Answer yourself.', taken: role === 'buyer' ? 'You’ve settled on another one, so I left this one to you.' : 'You’ve settled terms with someone else, so I left this one to you.', gone: 'Someone else is settling this one, so I stopped here.',
+    way: `${name} suggests ${offer?.handoff === 'delivery' ? 'a delivery, and you asked for a pickup' : 'a pickup, and you asked for a delivery'}. Answer yourself.`, far: `${name} suggests a delivery that doesn’t come as far as your home. Answer yourself.`, busy: `That’s all I do in a day for one instruction. Answer ${name} yourself.`,
   }[why] || 'This one needs you.';
 }
 const RUNS = { offer: 'deal_offered', agree: 'deal_settled', pass: 'deal_passed', owner: 'deal_left' };
@@ -138,11 +137,15 @@ async function decide(rule, ctx, now) {
   }
   const found = await find.matchesFor(rule, { now });
   if (found.mine.some((offer) => ['accepted', 'completed'].includes(offer.status)) || settledIn(await goalThreads(rule), now, ctx.thread.id)) return { do: 'owner', why: 'taken' };
+  // Another way than they asked for, or a delivery that doesn't come as far as their home: theirs to weigh. The seller is told nothing.
+  const said = view.lastOffer(steps).terms;
+  if (config.handoff !== 'either' && said.handoff !== config.handoff) return { do: 'owner', why: 'way' };
+  if (said.handoff === 'delivery' && handoff.reaches(listing, found.home) !== true) return { do: 'owner', why: 'far' };
   // Another one that fits, at its seller's own price, against this offer.
   const other = found.fits.find((item) => item.listing.id !== listing.id && item.total);
   const order = find.ORDERS[config.priority] || find.ORDERS.best_value;
   const beaten = (terms) => Boolean(other) && order(other, { listing, total: terms.total_cents, slot: terms.window && { end: Date.parse(terms.window.end) } }) < 0;
-  return engine.forBuyer({ steps, strategy: buyerStrategy(config), allows: buyerAllows(config), room: roomIn(listing, { by: config.by, now, reaches: handoff.reaches(listing, found.home) === true }), isToday: isTodayAt(listing, now), beaten });
+  return engine.forBuyer({ steps, strategy: buyerStrategy(config), allows: buyerAllows(config), room: roomIn(listing, { by: config.by, now }), isToday: isTodayAt(listing, now), beaten });
 }
 
 /** Does it. Answers the kind of refusal when something came first, else the negotiation as it is then. */

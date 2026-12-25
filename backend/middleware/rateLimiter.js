@@ -167,7 +167,7 @@ const couponCodeLimiter = rateLimit({
  * Limiter for content creation (posts, comments, listings, reviews): 20 a minute per person
  * (userWriteLimits) and per anonymous IP.
  */
-const contentCreationLimiter = perIpWriteCap(CONTENT_WRITES);
+const contentCreationLimiter = perIpWriteCap({ ...CONTENT_WRITES, skip: (req) => isRead(req) || isSearch(req) });
 
 // Count ONLY the actual home-creation request. This limiter is mounted on
 // ALL of /api/homes, and the old blocklist-style skip ('/check-address',
