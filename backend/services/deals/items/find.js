@@ -146,16 +146,26 @@ async function matchesFor(row, { now = Date.now(), plain = false, strict = true 
   const judged = judgeAll(prefer);
   const of = (fit) => judged.filter((item) => item.fit === fit);
   const fits = of('yes').sort(orderFor(terms.priority, prefer));
-  // Said only where it made the difference: the first one would have been another, or come another way.
-  const [without] = prefer ? judgeAll(null).filter((item) => item.fit === 'yes').sort(orderFor(terms.priority, null)) : [];
-  const decided = Boolean(prefer && fits[0] && (without.listing.id !== fits[0].listing.id || without.way !== fits[0].way));
-  return { prefer: decided ? prefer : null, fits: fits.slice(0, SHOWN), ask: of('ask').sort((a, b) => (a.total ?? Infinity) - (b.total ?? Infinity) || cameFirst(a, b)).slice(0, SHOWN), outside: of('no'), mine: own, home, tie: prefer, private: beside };
+  // The one that would have been first without their preference (decidedIn).
+  const [first = null] = prefer ? judgeAll(null).filter((item) => item.fit === 'yes').sort(orderFor(terms.priority, null)) : [];
+  return { first, fits: fits.slice(0, SHOWN), ask: of('ask').sort((a, b) => (a.total ?? Infinity) - (b.total ?? Infinity) || cameFirst(a, b)).slice(0, SHOWN), outside: of('no'), mine: own, home, tie: prefer, private: beside };
 }
 /** Whether this goal has what it looked for: an offer the seller said yes to, or one that is theirs already, public or private. */
 const AGREED = ['accepted', 'completed'];
 const agreedIn = (found, statuses = AGREED) => [...found.mine, ...(found.private?.mine || [])].some((offer) => statuses.includes(offer.status));
 /** Public and private things in one list, by the goal's own order. Two that look alike stay two: nothing here compares them. */
 const together = (found, terms) => (found.private?.fits.length ? [...found.fits, ...found.private.fits].sort(orderFor(terms.priority, found.tie)) : found.fits);
+/**
+ * The way they prefer, where it made the difference in the list an app draws (`all`: with the private ones): the first one would have been another,
+ * or come another way. Else null, and nothing is said of it.
+ */
+function decidedIn(found, terms, { all = false } = {}) {
+  const [best] = all ? together(found, terms) : found.fits;
+  if (!found.tie || !best) return null;
+  const [without] = [found.first, ...(all ? found.private?.fits || [] : [])].filter(Boolean).sort(orderFor(terms.priority, null));
+  return without.listing.id !== best.listing.id || without.way !== best.way ? found.tie : null;
+}
+const preferLine = (prefer) => (prefer ? `Another one costs the same. You prefer ${prefer}, so I put this one first.` : null);
 /** What this person did by themself about such an item since the goal began: open offers, a yes, a purchase. */
 async function offersOf(row, terms) {
   const { data, error } = await supabaseAdmin.from('ListingOffer').select(`id, listing_id, status, amount, terms, facts_version, expires_at, created_at, updated_at, listing:listing_id!inner(${FIELDS})`).eq('buyer_id', row.user_id).in('status', [...OPEN, 'completed']).gte('updated_at', row.created_at).order('updated_at', { ascending: false }).limit(100);
@@ -197,14 +207,14 @@ function matchView(item, terms, now) {
   };
 }
 
-/** The one Pantopus would look at first, as a proposal to review (03B): the seller's price, or terms they suggested. */
-function proposalView(best, found, terms, now, { evidenceLine }) {
+/** The one Pantopus would look at first, as a proposal to review (03B): the seller's price, or terms they suggested. `prefer`: from decidedIn. */
+function proposalView(best, found, terms, now, { evidenceLine, prefer = null }) {
   const view = matchView(best, terms, now);
   const met = (best.said || []).filter((one) => one.answer === 'yes').map(({ must }) => words.lower(facts.mustText(terms.kind, must)));
   const needs = [met.length ? `${words.capital(words.listed(met))}, confirmed by the seller.` : null, view.when_line ? `${view.when_line}.` : null].filter(Boolean);
   return {
     kind: 'match', listing_id: best.listing.id, title: view.headline, name: best.listing.title, needs_title: 'Matches your requirements', needs_line: needs.join(' '), rows: view.rows.filter((row) => !['Pickup', 'Delivered'].includes(row.label)),
-    why_title: 'Why this one', why: [cheaperLine(best, found.outside, terms), found.prefer ? `Another one costs the same. You prefer ${found.prefer}, so I put this one first.` : null, evidenceLine].filter(Boolean).join(' '), note: 'This is the seller’s own price. Nothing is sent until you send it.', button: 'Review offer', terms: view.terms, talk: null, link: view.link,
+    why_title: 'Why this one', why: [cheaperLine(best, found.outside, terms), preferLine(prefer), evidenceLine].filter(Boolean).join(' '), note: 'This is the seller’s own price. Nothing is sent until you send it.', button: 'Review offer', terms: view.terms, talk: null, link: view.link,
   };
 }
 /**
@@ -225,4 +235,4 @@ function talkProposal(listing, thread, step, terms, now, { settled, until, link,
   };
 }
 
-module.exports = { AGREED, matchesFor, agreedIn, together, mustsOf, cheaperLine, matchView, proposalView, talkProposal, judge, isIt, waysOf, offersOf, termsFor, FIELDS, ORDERS };
+module.exports = { AGREED, matchesFor, agreedIn, together, decidedIn, preferLine, mustsOf, cheaperLine, matchView, proposalView, talkProposal, judge, isIt, waysOf, offersOf, termsFor, FIELDS, ORDERS };

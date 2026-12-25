@@ -243,7 +243,8 @@ async function buyerPart(row, { now, at, live, all }) {
   // Which of the two a match is: only for an app that asked.
   const drawn = (item) => (item.private ? privately().matchView(item, config, now, { photos: photos.get(item.row.id) }) : { ...(draws ? { ref: { type: 'listing', id: item.listing.id }, audience: 'public', audience_line: null } : {}), ...find.matchView(item, config, now) });
   const outside = found ? [...found.outside, ...(draws ? found.private.outside : [])] : [];
-  const proposed = () => (best.private ? privately().proposalView(best, config, now, { why: [find.cheaperLine(best, outside, config), evidenceLine] }) : find.proposalView(best, { ...found, outside }, config, now, { evidenceLine }));
+  const prefer = found ? find.decidedIn(found, config, { all: Boolean(draws) }) : null;
+  const proposed = () => (best.private ? privately().proposalView(best, config, now, { why: [find.cheaperLine(best, outside, config), find.preferLine(prefer), evidenceLine] }) : find.proposalView(best, { ...found, outside }, config, now, { evidenceLine, prefer }));
   return {
     proposal: talked || (best ? proposed() : null), matches: shown.map(drawn), ask: ask.map(drawn),
     matches_line: shown.length ? `${words.numberWord(shown.length)} ${words.plural(shown.length, 'fits', 'fit')}` : null, matches_note: best ? keep : null,

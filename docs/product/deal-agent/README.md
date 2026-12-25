@@ -87,21 +87,21 @@ Where the design left something open, or the app already does it another way.
 | 56 | "Say yes for me" is off each time the sheet opens for a new permission | "Start unchecked" (6), and one yes is one decision (43) |
 | 57 | All eight drawings play on Wednesday, December 30, 2026 | The first ones had days that didn't agree with each other |
 | 58 | A held card is charged when its owner says they have the item, with the total in their yes. The seller can ask, or say they were paid another way | The seller alone could start it. "I can’t confirm delivery for you" (25), and nothing is charged because time passed (13) |
-| 59 | A private thing is read in Dispatch, through its own checks, and shown beside listings. It has no listing, not even a hidden one | "Do not copy private inventory into public listings" (20). One place decides who may see it |
-| 60 | A goal finds private things only when it names a thing, within 15 miles, twelve at most, and every word has to be there | It never shows more than the person's own private search would. A category alone would be a board to look through |
-| 61 | Private matches appear only in an app that asks for them (`private=1`) | An app built for phase 4A would draw a row it can't open |
-| 62 | A goal rests on a private agreement also when the private switch goes off | Otherwise it would find them a second desk |
-| 63 | One goal and one heads-up tell once between them, whichever was first. A heads-up keeps quiet only about what its goal tells, and one nobody gave to a goal goes out as today | "Deduplicate alerts … No automatic conversion of existing alerts" (16) |
-| 64 | The owner of a private thing reads "Someone wants to know", never how many | "Keep … demand hidden" (16). For a listing the number stays (04B) |
-| 65 | A correction on a private thing ends its offers. On a listing the buyer looks at it and may keep theirs | Dispatch's own rule: a change needs a fresh offer. A new fact that is no drawback ends nothing in either |
-| 66 | "Minimum after fees" becomes the price under which Dispatch turns an offer away | "Derive the listing's gross threshold from required net and actual fees. Keep Dispatch's existing ask-based floor intact" (20) |
-| 67 | A change of audience closes the old one first. For a moment neither may stand; both never do | "Do not cross-post … safe closure of outstanding offers" (16) |
-| 68 | What is promised to somebody can't change its audience | They count on it. The seller finishes it or takes it back first |
-| 69 | A listing that became private goes to draft, and a draft answers "not found" to everyone but its seller | Archived, its page would stay open to whoever has the link |
-| 70 | What was confirmed privately is only suggested when a thing becomes public | 06.6 |
-| 71 | Nothing private is negotiated, and nobody says yes for its owner | A private offer has no counter, on purpose, and stays as it is (storage page, section 1) |
-| 72 | On a private thing, prices under the asking one are judged one at a time, and after an offer was taken back a lower one waits twelve hours. A higher one doesn't | By going down step by step, or with several at once, anybody could find the lowest price |
-| 73 | An offer that crosses a change of the thing is refused with "The owner just changed something about it" | It was made on terms that don't stand, and nobody could have accepted it |
+| 81 | A private thing is read in Dispatch, through its own checks, and shown beside listings. It has no listing, not even a hidden one | "Do not copy private inventory into public listings" (20). One place decides who may see it |
+| 82 | A goal finds private things only when it names a thing, within 15 miles, twelve at most, and every word has to be there | It never shows more than the person's own private search would. A category alone would be a board to look through |
+| 83 | Private matches appear only in an app that asks for them (`private=1`) | An app built for phase 4A would draw a row it can't open |
+| 84 | A goal rests on a private agreement also when the private switch goes off | Otherwise it would find them a second desk |
+| 85 | One goal and one heads-up tell once between them, whichever was first. A heads-up keeps quiet only about what its goal tells, and one nobody gave to a goal goes out as today | "Deduplicate alerts … No automatic conversion of existing alerts" (16) |
+| 86 | The owner of a private thing reads "Someone wants to know", never how many | "Keep … demand hidden" (16). For a listing the number stays (04B) |
+| 87 | A correction on a private thing ends its offers. On a listing the buyer looks at it and may keep theirs | Dispatch's own rule: a change needs a fresh offer. A new fact that is no drawback ends nothing in either |
+| 88 | "Minimum after fees" becomes the price under which Dispatch turns an offer away | "Derive the listing's gross threshold from required net and actual fees. Keep Dispatch's existing ask-based floor intact" (20) |
+| 89 | A change of audience closes the old one first. For a moment neither may stand; both never do | "Do not cross-post … safe closure of outstanding offers" (16) |
+| 90 | What is promised to somebody can't change its audience | They count on it. The seller finishes it or takes it back first |
+| 96 | A listing that became private goes to draft, and a draft answers "not found" to everyone but its seller | Archived, its page would stay open to whoever has the link |
+| 97 | What was confirmed privately is only suggested when a thing becomes public | 06.6 |
+| 98 | Nothing private is negotiated, and nobody says yes for its owner | A private offer has no counter, on purpose, and stays as it is (storage page, section 1) |
+| 99 | On a private thing, prices under the asking one are judged one at a time, and after an offer was taken back a lower one waits twelve hours. A higher one doesn't | By going down step by step, or with several at once, anybody could find the lowest price |
+| 100 | An offer that crosses a change of the thing is refused with "The owner just changed something about it" | It was made on terms that don't stand, and nobody could have accepted it |
 
 ## Kept for later phases
 
