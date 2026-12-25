@@ -404,7 +404,10 @@ async function sweepLapsed() {
     .filter((row) => scope.isGoods(row) && !paying(row));
   return each(rows, 'lapsed', async (row) => {
     if (scope.isOffer(row) && row.scope_packet?.deal) await offers.clearDeal(row, 'lapsed');
-    const moved = await store.transition(row.id, ['routing', 'offers_ready'], 'unfilled', { actor: 'system' });
+    // Who wanted to know something about it is forgotten with it, as when it is taken down.
+    const now = scope.isOffer(row) && row.scope_packet.asks ? (await store.readDispatch(row.id)) || row : row;
+    const { asks, ...packet } = now.scope_packet;
+    const moved = await store.transition(row.id, ['routing', 'offers_ready'], 'unfilled', { actor: 'system', ...(asks ? { scope_packet: packet } : {}) });
     if (moved.replayed) return false;
     if (scope.isWant(row)) {
       await notices.watchEnded(moved.dispatch);
