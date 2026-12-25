@@ -87,12 +87,18 @@ extension FirstVisitView where Before == EmptyView, After == EmptyView, Start ==
 struct FirstVisitChoices: View {
     let choices: [FirstVisitChoice]
     let onChoose: (FirstVisitChoice) -> Void
+    @Environment(\.workingChoice) private var working
 
     var body: some View {
         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
             ForEach(choices) { choice in
                 if choice.id != choices.first?.id { TakenCareDivider() }
-                TakenCareRow(look: choice.look, title: choice.title, identifier: "firstVisit.\(choice.id)") { onChoose(choice) }
+                TakenCareRow(
+                    look: choice.look,
+                    title: choice.title,
+                    isWorking: working == choice.id,
+                    identifier: "firstVisit.\(choice.id)"
+                ) { onChoose(choice) }
             }
         }
     }

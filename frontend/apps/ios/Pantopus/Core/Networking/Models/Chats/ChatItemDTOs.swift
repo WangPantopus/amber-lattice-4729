@@ -10,10 +10,19 @@ import Foundation
 
 /// A button on a card. `needs` is what the app asks for before it sends the answer.
 public struct ChatItemActionDTO: Codable, Sendable, Hashable, Identifiable {
+    /// "Tell Maya you can't after all?": asked with these words before the action is sent.
+    public struct Confirm: Codable, Sendable, Hashable {
+        public let title: String
+        public let body: String?
+        public let yes: String
+        public let no: String
+    }
+
     public let id: String
     public let label: String
     public let style: String
     public let needs: String?
+    public let confirm: Confirm?
 
     public var isPrimary: Bool {
         style == "primary"

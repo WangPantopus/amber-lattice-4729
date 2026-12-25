@@ -40,6 +40,8 @@ final class MyBookingsViewModel {
     private(set) var toPay: [BookingDTO] = []
     /// A business suggested another time: answered before anything else is looked at.
     private(set) var newTimes: [BookingDTO] = []
+    /// The one that was tapped in "Needs you": first, before the others.
+    @ObservationIgnored private var newTimeFirst: String?
     /// The answer on its way: the booking, and whether it is a yes.
     private(set) var answeringNewTime: (id: String, accept: Bool)?
     /// When a suggestion was answered: a second tap must not answer the next one.
@@ -254,7 +256,14 @@ final class MyBookingsViewModel {
         var seen = Set<String>()
         let unique = bookings.filter { seen.insert($0.id).inserted }
 
-        newTimes = unique.filter { $0.newTime != nil }
+        newTimeFirst = BookingNewTimeWanted.take() ?? newTimeFirst
+        newTimes = unique
+            .filter { $0.newTime != nil }
+            .sorted { one, two in
+                let isOneFirst = one.id.lowercased() == newTimeFirst
+                if isOneFirst != (two.id.lowercased() == newTimeFirst) { return isOneFirst }
+                return (startDate(one) ?? .distantFuture) < (startDate(two) ?? .distantFuture)
+            }
         toPay = unique.filter { $0.money?.waitsToBePaid == true }
         let rest = unique.filter { $0.money?.waitsToBePaid != true }
         let now = Date()

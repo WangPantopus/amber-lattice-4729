@@ -50,14 +50,18 @@ final class HomeAwayModel {
     @ObservationIgnored private var movedAt = Date.distantPast
     @ObservationIgnored private var reads = 0
     @ObservationIgnored private let api: APIClient
+    /// Which of two trips it was opened for; nil: the one they are on, or the next.
+    @ObservationIgnored private let tripId: String?
 
-    init(api: APIClient = .shared) {
+    init(tripId: String? = nil, api: APIClient = .shared) {
+        self.tripId = tripId
         self.api = api
     }
 
     #if DEBUG
     init(showing page: HomeAwayDTO?, asking: Asking? = nil) {
         api = .shared
+        tripId = nil
         self.page = page
         self.asking = asking
         isShown = true
@@ -87,7 +91,7 @@ final class HomeAwayModel {
             }
         }
         do {
-            let fresh: HomeAwayDTO = try await StorefrontAPI.send(HomeAwayEndpoints.page(), api: api)
+            let fresh: HomeAwayDTO = try await StorefrontAPI.send(HomeAwayEndpoints.page(id: tripId), api: api)
             // A newer read or a tap overtook it: what shows isn't this one's.
             guard mine == reads else { return false }
             show(fresh)

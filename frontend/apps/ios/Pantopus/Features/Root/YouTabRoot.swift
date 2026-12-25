@@ -944,6 +944,7 @@ public struct YouTabRoot: View {
             },
             markedItemId: item
         )
+        .opensPagesOver()
     }
 
     /// A closed business has no screens left: back to My businesses (which

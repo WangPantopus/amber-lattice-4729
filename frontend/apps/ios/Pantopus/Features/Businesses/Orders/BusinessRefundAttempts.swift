@@ -32,8 +32,10 @@ struct BusinessRefundAttempt: Codable, Equatable {
 /// What came of a refund.
 enum BusinessRefundOutcome: Equatable {
     case done
-    /// The server's no, or that it couldn't be sent.
+    /// The server's no, or that it couldn't be sent: another try, or another amount, may go through.
     case refused(String)
+    /// The server's no to any refund as it was asked for here: the same again would only be refused again.
+    case over(String)
     /// The request it was to answer is gone. Asked before anything is refunded.
     case gone(StorefrontFailure.Confirm)
     /// Only the answer is missing: it may have gone through.

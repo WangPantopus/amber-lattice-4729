@@ -21,6 +21,8 @@ struct NeedsYouNowCard: View {
     let onShowAll: () -> Void
     @Environment(\.placeColumnsSplit) private var twoColumns
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The one whose buttons stand under its row.
+    @State private var unfolded: String?
 
     /// How many of the others stand under the one that leads where Today has two columns.
     private static let besideRows = 3
@@ -73,7 +75,7 @@ struct NeedsYouNowCard: View {
             .transition(.opacity)
             ForEach(beside) { thing in
                 if thing.id == beside.first?.id { PlaceRowDivider() } else { TakenCareDivider() }
-                NeedsYouRow(thing: thing) { onOpen(thing) }
+                NeedsYouRow(thing: thing, unfolding: model.unfolding(thing, in: $unfolded, onAct: onAct)) { onOpen(thing) }
             }
             if let line = model.moreLine(shownBelow: beside.count) {
                 PlaceRowDivider()

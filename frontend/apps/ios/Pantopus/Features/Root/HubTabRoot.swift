@@ -4803,7 +4803,9 @@ public struct HubTabRoot: View {
             requestPage(id: id, businessId: businessId, push: push)
         case let .table(id):
             // Another table's notice in the place of this one is another page.
-            TablePage(id: id) { pop() }.id(id)
+            TablePage(id: id) { pop() }
+                .opensPagesOver(from: .table(id: id))
+                .id(id)
         case let .businessTables(businessId, requestId):
             if let requestId {
                 CafeTableScreen(businessId: businessId, id: requestId) { pop() }.id("\(businessId)|\(requestId)")
@@ -5301,6 +5303,8 @@ struct BusinessProfileDestination: View {
             onEdit: onEdit,
             source: source
         )
+        // A table asked for here opens over it.
+        .opensPagesOver()
     }
 }
 

@@ -66,7 +66,7 @@ extension RootTabView {
         /// A tap on the bar, a second one on the tab you're in too (back to its root). While a screen hides the bar (a
         /// chat, a composer) that second tap can't happen, so the key doesn't do it either.
         private func choose(_ tab: RootTab) {
-            if tab == model.selected, !model.barHiders.isEmpty { return }
+            if tab == model.selected, model.hidesBar { return }
             model.showsNavigationMenu = false
             select(tab)
         }

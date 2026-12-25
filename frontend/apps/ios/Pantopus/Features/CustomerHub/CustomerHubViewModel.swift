@@ -347,7 +347,10 @@ extension CustomerHubViewModel {
 
     private func row(_ item: CustomerTransactionDTO) -> RowModel {
         let buttons = buttons(item)
-        let when = [item.whenText ?? item.dateText, item.detailText, item.refundedText].compactMap { $0 }.filter { !$0.isEmpty }
+        // Their bank sent a refund back: the sentence about it has the card's width to itself.
+        let isBack = item.refundNote != nil
+        let refunded = item.refundedText.map { "\($0) refunded" }
+        let when = [item.whenText ?? item.dateText, isBack ? nil : item.detailText, refunded].compactMap { $0 }.filter { !$0.isEmpty }
         return RowModel(
             id: Self.rowID(item),
             title: item.title,
@@ -360,12 +363,13 @@ extension CustomerHubViewModel {
             ),
             trailing: .amountWithChip(
                 amount: item.amountText ?? "",
-                chipText: item.statusText,
-                chipVariant: Self.variant(item.status)
+                chipText: isBack ? RefundNote.chip(item.statusText) : item.statusText,
+                chipVariant: isBack ? .neutral : Self.variant(item.status)
             ),
             onTap: { [weak self] in Task { @MainActor in await self?.open(item) } },
             body: when.isEmpty ? nil : when.joined(separator: " \u{00B7} "),
-            footer: buttons.isEmpty ? nil : RowFooter(actions: buttons)
+            footer: buttons.isEmpty ? nil : RowFooter(actions: buttons),
+            refundNote: item.refundNote
         )
     }
 

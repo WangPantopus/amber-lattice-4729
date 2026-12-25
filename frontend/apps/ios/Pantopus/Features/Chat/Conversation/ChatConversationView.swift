@@ -368,21 +368,24 @@ public struct ChatConversationView: View {
             dismiss: { [weak viewModel] cardId in viewModel?.dismissAIAction(cardId: cardId) },
             changeAsk: { [weak viewModel] words in viewModel?.changeAsk(words) }
         ))
-        .task { await viewModel.load() }
         .onChange(of: hasLoadedContent, initial: true) { _, loaded in
             if loaded { onContentLoaded() }
         }
-        .onAppear {
-            frameGapMonitor.start()
-            viewModel.presentationDidAppear()
-            viewModel.isInWindow(sceneID)
-        }
-        .onDisappear {
-            frameGapMonitor.stop()
-            viewModel.presentationDidDisappear()
-        }
+        .whileShowing(
+            onShow: {
+                frameGapMonitor.start()
+                viewModel.presentationDidAppear()
+                viewModel.isInWindow(sceneID)
+                readsWhatShows()
+            },
+            onLeave: {
+                frameGapMonitor.stop()
+                viewModel.presentationDidDisappear()
+            },
+            work: { await viewModel.load() }
+        )
         .onChange(of: scenePhase) { _, phase in
-            viewModel.setVisibleReadBoundaries(phase == .active ? visibleReadMessageIds : [])
+            readsWhatShows()
             if phase != .active { viewModel.preserveComposerDraft() }
             if phase == .active {
                 ChatPerformance.signposter.emitEvent("Foreground")

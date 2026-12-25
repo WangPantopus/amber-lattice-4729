@@ -55,10 +55,9 @@ struct IdeaChatCard: View {
                     .padding(.vertical, Spacing.s4)
                 }
             } else {
-                if let near = model.answer?.near {
-                    Text(near.label)
-                        .scaledFont(14)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
+                // An order says it above its own name.
+                if let near = model.answer?.near, OrderIdea.decision(model) == nil {
+                    NearLine(label: near.label, onChange: model.want == .done ? nil : { model.askWhere() })
                 }
                 answer
                 // An order says both itself.
@@ -90,12 +89,7 @@ struct IdeaChatCard: View {
                     .padding(.vertical, 18)
             }
         } else if let idea = model.idea {
-            IdeaCard(idea: idea, showsMap: false, onRun: run) {
-                if model.canAskAnother {
-                    DecisionButton(act: Decision.Act(id: "another", title: IdeaSentences.another, style: .quiet)) { model.another() }
-                }
-                elsewhere
-            }
+            IdeaCard(idea: idea, showsMap: false, onRun: run, onAnother: model.canAskAnother ? { model.another() } : nil)
         } else if model.hasPassed {
             IdeaPassedCard(model: model)
         } else if let answer = model.answer {
@@ -103,15 +97,8 @@ struct IdeaChatCard: View {
                 ForEach((isOrder ? [] : IdeaActs.shown(answer.nearest?.actions)) + IdeaActs.shown(answer.actions), id: \.self) { action in
                     DecisionButton(act: IdeaActs.act(action)) { run(action) }
                 }
-                elsewhere
             }
-            if let nearest = answer.nearest { IdeaCard(idea: nearest, showsMap: false, showsButtons: isOrder, onRun: run) {} }
-        }
-    }
-
-    @ViewBuilder private var elsewhere: some View {
-        if model.answer?.near != nil, model.want != .done {
-            DecisionButton(act: Decision.Act(id: "place", title: IdeaSentences.anotherPlace, style: .quiet)) { model.askWhere() }
+            if let nearest = answer.nearest { IdeaCard(idea: nearest, showsMap: false, showsButtons: isOrder, onRun: run) }
         }
     }
 

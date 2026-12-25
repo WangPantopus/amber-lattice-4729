@@ -31,6 +31,7 @@ struct TakingCareList: View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             TakenCareHeading(title: TakenCareSentences.title, action: viewModel.canTurn ? turn : nil)
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+                if viewModel.unsure != nil { unsure }
                 if rows.isEmpty || isPaused {
                     TakingCareLine(words: words, isPaused: isPaused) { onOpen(nil) }
                         .padding(.horizontal, -Spacing.s1)
@@ -38,7 +39,7 @@ struct TakingCareList: View {
                 ForEach(rows.prefix(Self.most)) { row in
                     if row.id != rows.first?.id { TakenCareDivider() } else if isPaused { PlaceRowDivider() }
                     TakenCareRow(
-                        look: .of(row.kind),
+                        look: .of(row),
                         title: row.title,
                         line: row.line,
                         isMuted: row.state == "paused",
@@ -67,6 +68,28 @@ struct TakingCareList: View {
             guard !viewModel.isTurning else { return }
             if paused { Task { await viewModel.turn(paused: false) } } else { viewModel.asksToPause = true }
         }
+    }
+
+    /// "We couldn't tell if that went through." with "Check again", until it is known.
+    private var unsure: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(TakenCareSentences.unsure)
+                .scaledFont(15, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            NeedsYouActs(acts: [
+                NeedsYouActLabel(
+                    title: TakenCareSentences.checkAgain,
+                    isMain: true,
+                    isBusy: viewModel.isReading,
+                    identifier: "today.takingCare.checkAgain"
+                ) { Task { await viewModel.checkAgain() } }
+            ])
+        }
+        .padding(.vertical, Spacing.s4)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("today.takingCare.unsure")
     }
 
     private func more(_ count: Int) -> some View {

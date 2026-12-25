@@ -79,10 +79,10 @@ struct PaymentRefundRequestDTO: Decodable, Identifiable {
         return "\(amount) refund did not complete."
     }
 
-    /// `returned`: their bank has sent a refund of this payment back since, so "completed" isn't the whole of it.
+    /// `returned`: their bank has sent a refund of this payment back since, so it isn't known to be with them.
     func message(returned: Bool) -> String {
         guard returned, operation == "refund", status == "succeeded" else { return message }
-        return "\(Self.money(amountCents)) refund sent."
+        return "\(Self.money(amountCents)) refund."
     }
 
     static func money(_ cents: Int) -> String {
