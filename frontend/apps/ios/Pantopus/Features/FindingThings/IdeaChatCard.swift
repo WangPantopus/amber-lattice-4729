@@ -33,6 +33,7 @@ struct IdeaChatCard: View {
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
     @Environment(\.openURL) private var openURL
     @Environment(\.chatAIActions) private var handlers
+    @Environment(\.scenePhase) private var scenePhase
 
     init(answer: IdeaAnswerDTO) {
         _model = State(initialValue: OneIdeaModel(first: answer))
@@ -66,6 +67,7 @@ struct IdeaChatCard: View {
             }
         }
         .onAppear { model.watchTime() }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { model.watchTime() } }
         .onDisappear { model.stop() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chatIdeaCard")

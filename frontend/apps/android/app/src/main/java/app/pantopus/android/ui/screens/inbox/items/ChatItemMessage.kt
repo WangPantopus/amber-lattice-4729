@@ -20,12 +20,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.routing.DeepLinkRouter
+import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.data.api.models.chats.ChatItemActionDto
+import app.pantopus.android.ui.components.InviteLinks
 import app.pantopus.android.ui.screens.inbox.conversation.ChatConversationViewModel
 import app.pantopus.android.ui.screens.inbox.conversation.ChatItemBubble
 import app.pantopus.android.ui.theme.PantopusColors
@@ -52,10 +55,18 @@ internal fun rememberChatItemsHost(
 ): ChatItemsHost {
     val model: ChatItemsViewModel = hiltViewModel()
     val sendQuote by rememberUpdatedState(onSendQuote)
+    val context = LocalContext.current
     return remember(chat, model) {
         ChatItemsHost(
             viewModel = model,
-            onOpen = { DeepLinkRouter.handle(it) },
+            onOpen = { path ->
+                // A page the app has no screen for (a time poll's) opens on the web.
+                if (DeepLinkRouter.canRoute(path)) {
+                    DeepLinkRouter.handleFromChat(path)
+                } else {
+                    ExternalLinks.open(context, InviteLinks.publicPageUrl(path))
+                }
+            },
             currentPlace = chat::currentPlace,
             onSendQuote = { sendQuote?.invoke() },
             roomId = chat::itemRoomId,

@@ -92,13 +92,8 @@ fun PlaceDetailScreen(
     // A locked section's "Verify address" opens the same verify sheet as the dashboard.
     var showVerify by rememberSaveable { mutableStateOf(false) }
     val verify: (() -> Unit)? = onStartVerify?.let { { showVerify = true } }
-    // Verified by a fast check (FASTVERIFY): the mail-level cards offer the postcard in place of their forms.
-    val verifyOptions =
-        rememberVerifyOptions(viewModel.calendarHomeId.takeIf { onStartVerify != null && viewModel.group in MAIL_LEVEL_GROUPS })
-    val mailCode: (() -> Unit)? =
-        onStartVerify?.takeIf { verifyOptions?.isFast == true && verifyOptions.available("mail") != null }?.let { start ->
-            { start(PlaceVerifyMethod.MAIL) }
-        }
+    val proofHomeId = viewModel.calendarHomeId.takeIf { viewModel.group in MAIL_LEVEL_GROUPS }
+    val neededProof = rememberNeededProof(proofHomeId, onStartVerify, onOpenVerificationStatus)
 
     // The section scrolls under its header, which slides away while it scrolls down and comes back near the top (founder
     // request 2026-11-07, as on iPhone). The refresh line under the header stays.
@@ -133,7 +128,7 @@ fun PlaceDetailScreen(
                         current = current,
                         viewModel = viewModel,
                         verify = verify,
-                        mailCode = mailCode,
+                        neededProof = neededProof,
                         reading = reading,
                         onBack = onBack,
                         onOpenBallot = onOpenBallot,
@@ -171,8 +166,8 @@ private fun LoadedDetail(
     current: PlaceDetailUiState.Loaded,
     viewModel: PlaceDetailViewModel,
     verify: (() -> Unit)?,
-    /** Opens the postcard page, for a person verified by a fast check (null for everyone else). */
-    mailCode: (() -> Unit)?,
+    /** The proof a person verified by a fast check still needs (null for everyone else). */
+    neededProof: PlaceNeededProof?,
     reading: Boolean,
     onBack: () -> Unit,
     onOpenBallot: () -> Unit,
@@ -217,7 +212,7 @@ private fun LoadedDetail(
             CompositionLocalProvider(
                 LocalPlaceDetailRetry provides viewModel::refresh,
                 LocalPlaceDetailVerify provides detailVerify,
-                LocalPlaceDetailMailCode provides mailCode.takeUnless { current.intelligence.nonResidentViewer },
+                LocalPlaceDetailNeededProof provides neededProof.takeUnless { current.intelligence.nonResidentViewer },
                 LocalPlaceDetailVerifiesFirst provides current.intelligence.verifiesFirst,
                 LocalPlaceZone provides current.intelligence.homeZone,
             ) {
@@ -315,33 +310,70 @@ val LocalPlaceDetailRetry = staticCompositionLocalOf<(() -> Unit)?> { null }
 /** Opens the verify sheet: the tap for a locked section's "Verify address" (null where no flow is wired). */
 val LocalPlaceDetailVerify = staticCompositionLocalOf<(() -> Unit)?> { null }
 
+/** The proof a fast check doesn't give: what to say, and the page that takes it or shows where it stands. */
+class PlaceNeededProof(
+    val reason: String,
+    val cta: String,
+    val open: (() -> Unit)?,
+)
+
 /**
- * Opens the postcard page for a person verified by a fast check (FASTVERIFY SPEC sections 1 and 2): residency letters
- * and passes, Block founders, the fridge card and the rate watch need the mailed code. Null for everyone else, and
- * while the server doesn't offer the verify options: the cards are then today's.
+ * That proof for a person verified by a fast check (FASTVERIFY) at [homeId]: the mailed code or, while no postcard can
+ * be sent, a document a person checks. The mail-level cards offer it in place of their forms. Null when none is needed,
+ * when neither way is on offer, and with no [homeId] or no flows to open.
  */
-val LocalPlaceDetailMailCode = staticCompositionLocalOf<(() -> Unit)?> { null }
+@Composable
+private fun rememberNeededProof(
+    homeId: String?,
+    onStartVerify: ((PlaceVerifyMethod) -> Unit)?,
+    onOpenStatus: (() -> Unit)?,
+): PlaceNeededProof? {
+    val options = rememberVerifyOptions(homeId.takeIf { onStartVerify != null })
+    return remember(options, onStartVerify, onOpenStatus) {
+        when {
+            options?.isFast != true || onStartVerify == null -> null
+            options.available("mail") != null ->
+                PlaceNeededProof("This needs a mailed code. Ask for the postcard in Place.", "Mail me a code") {
+                    onStartVerify(PlaceVerifyMethod.MAIL)
+                }
+            options.available("document") != null ->
+                PlaceNeededProof(
+                    "This opens once a person at Pantopus has checked a document with your name and this address.",
+                    "Add a document",
+                ) { onStartVerify(PlaceVerifyMethod.DOCUMENT) }
+            // The verify sheet's words for a document that waits on a reviewer.
+            options.option("document")?.reason == "IN_REVIEW" ->
+                PlaceNeededProof(
+                    "A person is reviewing your document. You'll get a notification when it's decided.",
+                    "Check status",
+                    onOpenStatus,
+                )
+            else -> null
+        }
+    }
+}
+
+/**
+ * What a person verified by a fast check still needs (FASTVERIFY SPEC sections 1 and 2) for residency letters and
+ * passes, Block founders, the fridge card and the rate watch. Null for everyone else, and while the server doesn't
+ * offer the verify options: the cards are then today's.
+ */
+val LocalPlaceDetailNeededProof = staticCompositionLocalOf<PlaceNeededProof?> { null }
 
 /** The detail pages that hold a mail-level card: only they read the verify options. */
 private val MAIL_LEVEL_GROUPS = setOf(PlaceDetailGroup.IDENTITY, PlaceDetailGroup.BLOCK, PlaceDetailGroup.RISK, PlaceDetailGroup.MONEY)
 
 /**
  * A mail-level card for a person verified by a fast check: the server refuses it (`MAIL_PROOF_REQUIRED`), so the card
- * says so and offers the postcard, in place of a form or a "Try again" that can't work (SPEC section 6 words).
+ * says so and offers the proof, in place of a form or a "Try again" that can't work (SPEC section 6 words).
  */
 @Composable
-internal fun PlaceMailCodeCard(
+internal fun PlaceNeededProofCard(
     title: String,
     icon: PantopusIcon,
-    onMailCode: () -> Unit,
+    proof: PlaceNeededProof,
 ) {
-    PlaceLockedCard(
-        title = title,
-        reason = "This needs a mailed code. Ask for the postcard in Place.",
-        cta = "Mail me a code",
-        icon = icon,
-        onTap = onMailCode,
-    )
+    PlaceLockedCard(title = title, reason = proof.reason, cta = proof.cta, icon = icon, onTap = proof.open)
 }
 
 /** The viewer set this Home up and hasn't verified it (T1): every lock is the verify step. */

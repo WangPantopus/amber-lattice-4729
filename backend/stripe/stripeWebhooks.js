@@ -211,6 +211,7 @@ router.post('/', async (req, res) => {
         if (await require('../services/appealPacket').stripeChargeChanged(event.data.object, event.account)) break;
         if (await require('../services/campaignMoney/settlement').stripeDisputeCreated(event.data.object, event.account)) break;
         await handleDisputeCreated(event.data.object);
+        await returnedRefundsHear(event.data.object);
         await handlePersonaChargeDisputeCreated(event.data.object, event.account);
         break;
 
@@ -221,6 +222,7 @@ router.post('/', async (req, res) => {
       case 'charge.dispute.closed':
         if (await require('../services/campaignMoney/settlement').stripeDisputeClosed(event.data.object, event.account)) break;
         await handleDisputeClosed(event.data.object);
+        await returnedRefundsHear(event.data.object);
         break;
 
       // ============ TRANSFER EVENTS ============
@@ -1403,6 +1405,16 @@ async function refundedAfterLostDispute(payment, dispute) {
   const charged = capturedFeeCents(payment) ?? payment.amount_total;
   const refundedAmount = Math.max(recorded, Math.min(charged, refunds + dispute.amount));
   return { refundedAmount, status: refundedAmount >= charged ? PAYMENT_STATES.REFUNDED_FULL : PAYMENT_STATES.REFUNDED_PARTIAL };
+}
+
+/** A dispute changes what the admins should do about a refund of the same payment that the bank sent back. Never throws. */
+async function returnedRefundsHear(dispute) {
+  try {
+    const payment = (await findPaymentByCharge(dispute.charge)) || (dispute.payment_intent && await findPaymentByPI(dispute.payment_intent));
+    if (payment) await require('../services/paymentRefundService').tellReturned(payment.id);
+  } catch (err) {
+    logger.warn('A returned refund was not told of after a dispute', { disputeId: dispute.id, error: err.message });
+  }
 }
 
 async function handleDisputeCreated(dispute) {

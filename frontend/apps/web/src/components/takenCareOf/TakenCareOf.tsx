@@ -10,8 +10,10 @@ import { Bookmark, Pause, Repeat, Sparkles } from 'lucide-react';
 import { ai, chatItems, storefrontOrders } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { ASSISTANT_PATH, webPathForAppLink } from '@/lib/appLinks';
+import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { isOnline } from '@/lib/connectivity';
-import { MEMORY_PATH, TAKEN_CARE_OF_PATH, usePlanMessages } from '@/lib/takenCareOf';
+import { MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, usePlanMessages } from '@/lib/takenCareOf';
+import { isTableMove, mayMove, moveTable } from '@/components/tableRequests/moves';
 import TellGroup, { tellAbout, type Tell } from '@/components/planMessages/TellGroup';
 import AgeLine from './AgeLine';
 import Link from './OnlineLink';
@@ -38,6 +40,7 @@ function reasonOf(error: unknown): string {
 
 function useControls(onGone: () => void, forecasts = false) {
   const client = useQueryClient();
+  const router = useRouter();
   const setPage = useSetTakingCare();
   /** What is being done now: "pause", "resume", or a control's kind and id. */
   const [busy, setBusy] = useState<string | null>(null);
@@ -69,6 +72,18 @@ function useControls(onGone: () => void, forecasts = false) {
   const run = async (control: ai.TakenCareControl) => {
     const { id, kind, confirm } = control;
     if (busy || !id) return;
+    if (isTableMove(kind)) {
+      if (!(await mayMove(kind, /^no\b/i.test(control.label)))) return;
+      setBusy(`${kind}:${id}`);
+      const { request, problem } = await moveTable(client, kind, id);
+      if (problem) toast.error(problem); else toast.success(request?.title ?? 'Saved');
+      // The plan still says the old time: the table's own page offers to move it.
+      if (!problem && request?.actions.some((next) => next.kind === 'plan_change')) router.push(`${TABLES_PATH}/${id}`);
+      else if (!problem) onGone();
+      await readAgain();
+      setBusy(null);
+      return;
+    }
     if (confirm && !(await askFirst({ title: confirm.title, description: confirm.body, confirmLabel: confirm.yes, cancelLabel: confirm.no, variant: 'destructive' }))) return;
     setBusy(`${kind}:${id}`);
     let waits = false;
@@ -109,10 +124,11 @@ function useControls(onGone: () => void, forecasts = false) {
 type Held = ReturnType<typeof useControls>;
 export type Controls = Pick<Held, 'busy' | 'pauseAll' | 'run'> & Partial<Pick<Held, 'setTelling'>>;
 
-const KNOWN = new Set(['pause', 'turn_on', 'extend', 'delete_rule', 'cancel_check_back', 'delete_alert', 'take_back_ask', 'take_back_refund']);
+const KNOWN = new Set(['pause', 'turn_on', 'extend', 'delete_rule', 'cancel_check_back', 'delete_alert', 'take_back_ask', 'take_back_refund', 'table_withdraw', 'table_let_go', 'table_take']);
 
 /** `row`: on a row of the list, where the row's own name says what the button is about. */
 function ControlButton({ control, about, controls, onRow = false }: { control: ai.TakenCareControl; about: string; controls: Controls; onRow?: boolean }) {
+  const online = useOnlineStatus().isOnline;
   const look = onRow ? TEXT_BUTTON : `flex-1 basis-36 text-center ${control.style === 'destructive' ? DANGER_BUTTON : control.style === 'filled' ? FILLED_BUTTON : QUIET_BUTTON}`;
   const inside = <>{controls.busy === `${control.kind}:${control.id}` ? 'Saving…' : control.label}<span className="sr-only">: {about}</span></>;
   if (control.kind === 'open') {
@@ -121,10 +137,11 @@ function ControlButton({ control, about, controls, onRow = false }: { control: a
   }
   const { plan_id: planId } = control;
   if (control.kind === 'plan_tell_open') {
-    return planId ? <button type="button" onClick={() => controls.setTelling?.({ planId, about: tellAbout(control.about) })} disabled={controls.busy !== null} className={look} data-testid="takenCareOf.control.plan_tell_open">{inside}</button> : null;
+    return planId ? <button type="button" onClick={() => controls.setTelling?.({ planId, about: tellAbout(control.about), requestId: control.request_id })} disabled={controls.busy !== null} className={look} data-testid="takenCareOf.control.plan_tell_open">{inside}</button> : null;
   }
   if (!KNOWN.has(control.kind)) return null;
-  return <button type="button" onClick={() => { void controls.run(control); }} disabled={controls.busy !== null} className={look} data-testid={`takenCareOf.control.${control.kind}`}>{inside}</button>;
+  const away = !online && isTableMove(control.kind);
+  return <button type="button" onClick={() => { void controls.run(control); }} disabled={controls.busy !== null || away} className={look} data-testid={`takenCareOf.control.${control.kind}`}>{inside}</button>;
 }
 
 /** Everything starts again. */

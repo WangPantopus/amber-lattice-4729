@@ -87,6 +87,7 @@ export default function BusinessDashboardPage() {
     features,
     commerceSettings: readSettings,
     pendingOrders,
+    tableRequests,
     refundAsks,
     posConnections,
     loading,
@@ -150,7 +151,7 @@ export default function BusinessDashboardPage() {
   const asked = useBusinessWaiting(businessId, {
     drawn: !loading && access.hasAccess && (section.key === 'home' || section.key === 'work'), bookings: opens('bookings'), quotes: opens('quotes') && can('quotes.manage'),
   });
-  const waiting = { ...asked, orders: orders.pending, refunds: refundAsks };
+  const waiting = { ...asked, orders: orders.pending, refunds: refundAsks, tables: tableRequests };
   // Catalog links: an import to start (?import=url), and the way back from a register's own page (?pos=connected&ticket=…),
   // read once; the ticket leaves the address at once.
   // Tabs are links on one page: each is read as it comes, and kept until the catalog has acted on it.
@@ -482,7 +483,7 @@ export default function BusinessDashboardPage() {
         {tabAllowed && tab === 'inbox' && <InboxTab businessId={businessId} />}
         {tabAllowed && tab === 'orders' && (
           <OrdersTab businessId={businessId} username={profile?.is_published ? business?.username : null} settings={commerceSettings} onSettings={takeSettings} live={orders} isOwner={access.isOwner} payoutsHref={payoutsHref}
-            openOrderId={searchParams.get('order')} onOrderClosed={() => router.replace(businessTabHref(businessId, 'orders'))} />
+            openOrderId={searchParams.get('order')} openRefunds={searchParams.get('view') === 'refunds'} onOrderClosed={() => router.replace(businessTabHref(businessId, 'orders'))} />
         )}
         {tabAllowed && tab === 'quotes' && <QuotesTab businessId={businessId} canReply={can('inbox.reply')} canQuote={can('quotes.manage')} />}
         {tab === 'settings' && !can('profile.edit') && <p className="text-sm text-app-secondary">Your role cannot edit business settings. Ask the business owner for access.</p>}

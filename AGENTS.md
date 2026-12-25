@@ -47,6 +47,8 @@ PRs, screenshots and chat. Preserve unrelated local work.
     Close circle each need the founder's yes.
   - **Today** has At home | Around you behind the backend's `AROUND_YOU`
     switch.
+  - **Chats:** Back from anything a card or a link in a chat opened returns to that chat. Opened from anywhere else, the
+    same thing goes to its own tab.
   - **Cards:** "Send a card" is under `+`, and a day's cards come down when the
     day is over.
   - **Side menu:** its button is on the top screen of every tab on iOS and

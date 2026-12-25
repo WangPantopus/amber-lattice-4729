@@ -88,6 +88,7 @@ struct IdeaPage: View {
     @State private var asks = false
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         OneIdeaView(model: model, title: model.title, onBack: { model.close() }, onRun: run)
@@ -96,6 +97,7 @@ struct IdeaPage: View {
             }
             .onChange(of: model.question != nil, initial: true) { _, open in asks = open }
             .onChange(of: asks) { _, asks in if !asks, model.question != nil { model.closeQuestion() } }
+            .onChange(of: scenePhase) { _, phase in if phase == .active { model.watchTime() } }
             .readableColumn()
             .toolbar(.hidden, for: .navigationBar)
     }
@@ -106,7 +108,7 @@ struct IdeaPage: View {
         case .tryAgain: model.tryAgain()
         case .useLocation, .typePlace:
             model.askWhere()
-            if action.known == .typePlace { model.asksForTown = true }
+            if action.known == .typePlace { model.typesTown() }
         default: IdeaOpener(tabs: tabs, openURL: openURL) { model.onAsk?($0) }.run(action)
         }
     }

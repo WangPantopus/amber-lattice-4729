@@ -28,7 +28,8 @@ import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { launchFeatures } from '@/lib/featureFlags';
-import { IconTile } from '@/components/archetypes/place';
+import { IconTile, placeHomeQuery } from '@/components/archetypes/place';
+import { ShimmerBlock } from '@/components/ui/Shimmer';
 import { usePrimaryHome } from '@/lib/primaryHome';
 import { myHomesQuery } from '@/lib/myHomes';
 import { queryKeys } from '@/lib/query-keys';
@@ -63,7 +64,17 @@ export default function VerifiedSuccess({ onContinue, homeId: verifiedHomeId = n
     enabled: !!homeId && !!fast,
   });
   // Wait for the answer, so a fast check's B3 doesn't open as today's first.
-  if ((!verifiedHomeId && homeQuery.isLoading) || (homeId && verify.loading)) return null;
+  if ((!verifiedHomeId && homeQuery.isLoading) || (homeId && verify.loading)) {
+    return (
+      <div className="mx-auto w-full max-w-[640px] px-4 sm:px-5 py-10 flex flex-col items-center" role="status">
+        <span className="sr-only">Checking your verification…</span>
+        <ShimmerBlock className="w-[108px] h-[108px] rounded-full" />
+        <ShimmerBlock className="mt-6 h-7 w-64" />
+        <ShimmerBlock className="mt-3 h-4 w-72 max-w-full" />
+        <ShimmerBlock className="mt-8 h-48 w-full rounded-2xl" />
+      </div>
+    );
+  }
   if (fast && homeId) {
     return (
       <FastVerified
@@ -80,8 +91,8 @@ export default function VerifiedSuccess({ onContinue, homeId: verifiedHomeId = n
   // The prize, as it actually exists after PR 353 (Wedge v2 D4): proof
   // you live here, your permanent rank on the block, and the mailbox.
   const rows: { icon: LucideIcon; label: string; sub: string; href: string }[] = [
-    { icon: FileText, label: 'Proof you live here', sub: 'Your badge, a residency letter, and a shareable Residency Pass', href: '/app/place/identity' },
-    { icon: MessageCircle, label: 'Your Block Founder number', sub: 'A permanent rank on your block, and the real rents verified residents pay', href: '/app/place/block' },
+    { icon: FileText, label: 'Proof you live here', sub: 'Your badge, a residency letter, and a shareable Residency Pass', href: `/app/place/identity${placeHomeQuery(verifiedHomeId)}` },
+    { icon: MessageCircle, label: 'Your Block Founder number', sub: 'A permanent rank on your block, and the real rents verified residents pay', href: `/app/place/block${placeHomeQuery(verifiedHomeId)}` },
     // Launch cut #10 (Mailbox): the mailbox is hidden.
     ...(launchFeatures.mailbox ? [{ icon: Mailbox, label: 'Your mailbox', sub: 'Packages, notices, and the offers that come to this address', href: '/app/mailbox' }] : []),
   ];

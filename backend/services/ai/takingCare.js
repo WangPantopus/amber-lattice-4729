@@ -282,14 +282,14 @@ function askRow(ask, { now }) {
  * "Refund requested": asked of a shop (services/businessCommerce/orderHelp.js). It goes on while everything else is paused, since
  * the shop was told when it ends.
  */
-function refundRow({ order, request, m, name }, { now }) {
+function refundRow({ order, request, m, name, after }, { now }) {
   const until = dayAndTime(inZone(request.due_at, now.zoneName), now);
   const amount = money(m.left);
   return row({
-    id: `refund_ask:${order.id}`, kind: 'refund_ask', title: 'Refund requested', at: request.due_at, line: `${amount}. Waiting for ${name} until ${until}.`,
-    sentence: `You asked ${name} for your ${amount} back.`, next: `${name} can answer until ${until}`,
-    note: 'Nothing has been refunded yet. You get a message when they answer.',
-    controls: [control('open', 'See the order', { link: `pantopus://order/${order.id}` }), control('take_back_refund', 'Take it back', { id: order.id })],
+    id: `refund_ask:${order.id}`, kind: 'refund_ask', title: 'Refund requested', at: request.due_at, line: after ? `${amount}. Waiting for ${name} until ${until}.` : `${amount}. ${name} is refunding it right now.`,
+    sentence: `You asked ${name} for your ${amount} back.`, next: after ? `${name} can answer until ${until}` : `${name} is refunding it right now`,
+    note: after ? `Nothing has been refunded yet. You get a message when they answer. ${after}.` : 'Nothing has been refunded yet.',
+    controls: [control('open', 'See the order', { link: `pantopus://order/${order.id}` }), ...(after ? [control('take_back_refund', 'Take it back', { id: order.id })] : [])],
   });
 }
 
@@ -448,19 +448,12 @@ async function worded(page, now) {
 const clockIn = (zone, now) => DateTime.fromJSDate(now, { zone });
 const byNext = (a, b) => (Date.parse(a.next_at) || Infinity) - (Date.parse(b.next_at) || Infinity) || 0;
 
-/** GET /api/ai/taken-care-of. Throws when what is coming up can't be read; what was done may be missing (`done_problem`). */
-async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
-  const zone = await zoneFor(user.id, deviceZone);
-  const now = clockIn(zone, at);
-  const midnight = now.startOf('day').toUTC().toISO();
-  const [found, done] = await Promise.all([
-    facts(user.id, now.toMillis()),
-    Promise.all([receipts(user.id, { from: midnight, limit: PAGE.max, now }), receipts(user.id, { to: midnight, limit: 1, now })])
-      .catch((err) => {
-        logger.warn('taking_care.done_unread', { userId: user.id, error: err.message });
-        return null;
-      }),
-  ]);
+/**
+ * What Pantopus does for this person, as rows: what is coming up, soonest first, and what is off. `found` is what they are made
+ * from. Also for "Home while you're away" (services/away), which shows no forecasts and doesn't wait for them (`weather`).
+ */
+async function rowsNow(user, now, { weather = true } = {}) {
+  const found = await facts(user.id, now.toMillis());
   const both = [...found.on, ...found.off];
   const [runs, plans, nameFor, pickups, forecasts] = await Promise.all([
     both.length ? rules.runDetails(both) : new Map(),
@@ -468,7 +461,7 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
     memberNames(both),
     Promise.all(found.on.map(async (rule) => [rule.id, rule.kind === 'pickup_reminder' && !found.paused ? await nextPickup(rule, now) : null])),
     // A paused one says only that.
-    Promise.all(found.forecasts.map(async (plan) => ({ plan, words: await planTell.watchedWords(plan, now.toMillis(), { read: !found.paused }) }))),
+    Promise.all(found.forecasts.map(async (plan) => ({ plan, words: await planTell.watchedWords(plan, now.toMillis(), { read: weather && !found.paused }) }))),
   ]);
   const planOf = new Map(plans.map((plan) => [plan.post_id, plan]));
   const pickupOf = new Map(pickups);
@@ -488,6 +481,22 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
     })),
     ...found.alertsOff.map((alert) => alertRow(alert, { now, state: 'off', off: found.alertsWhy })),
   ];
+  return { found, comingUp, off };
+}
+
+/** GET /api/ai/taken-care-of. Throws when what is coming up can't be read; what was done may be missing (`done_problem`). */
+async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
+  const zone = await zoneFor(user.id, deviceZone);
+  const now = clockIn(zone, at);
+  const midnight = now.startOf('day').toUTC().toISO();
+  const [{ found, comingUp, off }, done] = await Promise.all([
+    rowsNow(user, now),
+    Promise.all([receipts(user.id, { from: midnight, limit: PAGE.max, now }), receipts(user.id, { to: midnight, limit: 1, now })])
+      .catch((err) => {
+        logger.warn('taking_care.done_unread', { userId: user.id, error: err.message });
+        return null;
+      }),
+  ]);
   const doneToday = done ? done[0].items : [];
   const hasEarlier = Boolean(done && done[1].items.length);
   return {
@@ -513,4 +522,4 @@ async function earlier(user, { before = null, limit = null, deviceZone = null, n
   return { items: found.items, next_before: found.more && found.last ? cursorOf(found.last) : null };
 }
 
-module.exports = { summary, page, earlier, CursorError };
+module.exports = { summary, page, rowsNow, earlier, CursorError };

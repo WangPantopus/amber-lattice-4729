@@ -6,6 +6,7 @@ import { useRef } from 'react';
 import { useKeyboardKept } from '@/components/findingThings/parts';
 import { usePrimaryHome } from '@/lib/primaryHome';
 import { NEEDS_YOU_PATH } from '@/lib/takenCareOf';
+import HomeClock from '@/components/homeAway/HomeClock';
 import TellGroup from '@/components/planMessages/TellGroup';
 import AgeLine from './AgeLine';
 import { AllSetCard, CouldNotCheckCard, NeedButtons, RowButton, UndoLine } from './NeedsYouCard';
@@ -25,6 +26,7 @@ export default function NeedsYouPage() {
   return (
     <PageFrame title="Needs you" note={needs.pageLine} back="/app/today" testId="needsYou.screen" titleId={TITLE}>
       <AgeLine readAt={needs.readAt} updating={needs.updating} />
+      {needs.homeClock ? <HomeClock clock={needs.homeClock} /> : null}
       <div ref={box} {...needs.settling}>
         {!allowed || home.isPending || needs.waiting ? <RowsWaiting rows={4} label="Checking what needs you" />
           : needs.problem ? <CouldNotCheckCard title={needs.problem.title} body={needs.problem.line} trying={needs.trying} onRetry={needs.retry} />

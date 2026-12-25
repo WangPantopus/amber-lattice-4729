@@ -11,7 +11,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { ChevronLeft, ChevronRight, Info, Lock, Camera, Mail, ShieldCheck } from 'lucide-react';
-import { IconTile } from '@/components/archetypes/place';
+import { IconTile, placeHomeQuery } from '@/components/archetypes/place';
 import { useMe } from '@/lib/me';
 import { myHomesQuery } from '@/lib/myHomes';
 import { useVerifyOptions, useMailAvailable, invalidateVerifyOptions } from '@/components/place/fastVerify/useVerifyOptions';
@@ -130,7 +130,7 @@ export default function VerifyPhonePage() {
     [verify.data],
   );
 
-  const leave = () => router.push(toPlace ? '/app/place' : `/app/homes/${homeId}/dashboard`);
+  const leave = () => router.push(toPlace ? `/app/place${placeHomeQuery(homeId)}` : `/app/homes/${homeId}/dashboard`);
   const back = () => {
     setError('');
     if (step === 'code') { setStep('number'); setCode(''); return; }

@@ -266,8 +266,8 @@ public struct ChatConversationView: View {
                     imageURL: viewModel.counterpartyAvatarURL
                 )
             }
-            if !viewModel.queuedAttachments.isEmpty {
-                AttachmentStripView(attachments: viewModel.queuedAttachments) { id in
+            if !viewModel.queuedAttachments.isEmpty || viewModel.isPreparingAttachments {
+                AttachmentStripView(attachments: viewModel.queuedAttachments, isPreparing: viewModel.isPreparingAttachments) { id in
                     viewModel.removeQueuedAttachment(id: id)
                 }
             }
@@ -396,20 +396,12 @@ public struct ChatConversationView: View {
         }
         .sheet(isPresented: $sendItemPresented) { ChatSendItemSheet(viewModel: viewModel) }
         .sheet(isPresented: $askPresented) { ChatAskSheet(viewModel: viewModel) }
-        .environment(\.chatItems, itemHandlers)
+        .modifier(ChatOpenings(handlers: itemHandlers, opensLinks: mode != .aiAssistant))
         .sheet(isPresented: $chatMediaPickerPresented) {
-            PulseMediaPicker(limit: max(1, 5 - viewModel.queuedAttachments.count)) { media, error in
-                for item in media {
-                    viewModel.queueAttachment(
-                        kind: (item.mimeType ?? "").hasPrefix("image/") ? .image : .document,
-                        filename: item.filename ?? "photo.jpg",
-                        mimeType: item.mimeType ?? "image/jpeg",
-                        data: item.data,
-                        liveVideo: item.liveVideo
-                    )
-                }
-                if let error { viewModel.actionFailure = error }
+            PulseMediaPicker(limit: max(1, 5 - viewModel.queuedAttachments.count)) { results in
+                // Closes at once: a long video is read while its tile waits in the composer.
                 chatMediaPickerPresented = false
+                if !results.isEmpty { viewModel.queuePicked { await PulseMediaPicker.load(results) } }
             }
             .interactiveDismissDisabled()
             // Pictures to choose from: page-sized on an iPad, so more of them show.
@@ -531,8 +523,17 @@ public struct ChatConversationView: View {
         ChatItemHandlers(
             open: { path in
                 leaveWithoutKeyboard()
-                closesChatSheet?()
-                DeepLinkRouter.shared.handle(path: path)
+                guard let rootTabs else {
+                    closesChatSheet?()
+                    return DeepLinkRouter.shared.handle(path: path)
+                }
+                guard let closesChatSheet else { return rootTabs.openFromChat(path, sheetRoomId: nil) }
+                // The sheet goes; Back opens its conversation again.
+                Task {
+                    let roomId = try? await viewModel.ensureRoomId()
+                    closesChatSheet()
+                    rootTabs.openFromChat(path, sheetRoomId: roomId)
+                }
             },
             place: { [weak viewModel] in await viewModel?.currentPlace() },
             sendQuote: viewModel.actingBusinessId.flatMap { businessId in

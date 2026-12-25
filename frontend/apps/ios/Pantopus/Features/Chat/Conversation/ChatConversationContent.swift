@@ -232,6 +232,8 @@ public struct ChatQueuedAttachment: Identifiable, Sendable, Hashable {
     public let mimeType: String
     public let data: Data?
     public let liveVideo: Data?
+    /// A video's still, for the others to see before it plays.
+    public let poster: Data?
 
     public init(
         id: String,
@@ -239,7 +241,8 @@ public struct ChatQueuedAttachment: Identifiable, Sendable, Hashable {
         filename: String,
         mimeType: String = "application/octet-stream",
         data: Data? = nil,
-        liveVideo: Data? = nil
+        liveVideo: Data? = nil,
+        poster: Data? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -247,6 +250,7 @@ public struct ChatQueuedAttachment: Identifiable, Sendable, Hashable {
         self.mimeType = mimeType
         self.data = data
         self.liveVideo = liveVideo
+        self.poster = poster
     }
 }
 

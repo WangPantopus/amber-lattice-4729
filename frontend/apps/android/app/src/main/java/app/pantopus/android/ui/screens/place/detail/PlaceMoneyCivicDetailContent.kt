@@ -154,10 +154,10 @@ private fun OwnerTools(
     viewModel: PlaceDetailViewModel,
 ) {
     PlaceDetailSectionLabel("Rate watch")
-    // Verified by a fast check: only a mail-proven resident can watch a home, so the page offers the postcard.
-    val mailCode = LocalPlaceDetailMailCode.current
-    if (intel.tier == PlaceTier.T4 && mailCode != null) {
-        PlaceMailCodeCard("Rate watch", PantopusIcon.TrendingDown, mailCode)
+    // Verified by a fast check: only a proven resident can watch a home, so the page offers the way to that proof.
+    val neededProof = LocalPlaceDetailNeededProof.current
+    if (intel.tier == PlaceTier.T4 && neededProof != null) {
+        PlaceNeededProofCard("Rate watch", PantopusIcon.TrendingDown, neededProof)
     } else if (intel.tier == PlaceTier.T4) {
         LaunchedEffect(Unit) { viewModel.loadRateWatch() }
         RateWatchSection(viewModel)

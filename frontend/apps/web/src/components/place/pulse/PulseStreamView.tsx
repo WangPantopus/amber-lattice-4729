@@ -16,14 +16,18 @@
 'use client';
 
 import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import type { LucideIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { CloudOff, ShieldCheck } from 'lucide-react';
 import type { NeighborhoodPulse } from '@pantopus/types';
+import type { VerifyOptions } from '@pantopus/api';
 import { DetailHeader, TextButton } from '@/components/archetypes/place';
-import VerifyPromptSheet from '../VerifyPromptSheet';
 import { launchFeatures } from '@/lib/featureFlags';
 import { rankPulse, type SignalTone, type StreamSignal } from './ranking';
+
+// Opened by a tap, so it comes after the page's first scripts.
+const VerifyPromptSheet = dynamic(() => import('../VerifyPromptSheet'), { ssr: false });
 
 // ── Signal tile — the glyph that carries the signal's tone ──────
 // The emphasis (attention) tile is a solid accent disc so it stays
@@ -140,6 +144,8 @@ export interface PulseStreamViewProps {
   verifyAddress?: string;
   /** Claimed-but-unverified (T3): show the quiet verify nudge + sheet. */
   showVerify?: boolean;
+  /** The server's verify-options answer (FASTVERIFY); null while the faster verification is off. */
+  verifyOptions?: VerifyOptions | null;
 }
 
 export default function PulseStreamView({
@@ -148,6 +154,7 @@ export default function PulseStreamView({
   homeId,
   verifyAddress,
   showVerify = false,
+  verifyOptions = null,
 }: PulseStreamViewProps) {
   const router = useRouter();
   const [verifyOpen, setVerifyOpen] = useState(false);
@@ -186,7 +193,7 @@ export default function PulseStreamView({
 
   return (
     <>
-      <DetailHeader title="Today's Pulse" address={address} backHref="/app/place" />
+      <DetailHeader title="Today's Pulse" address={address} addressPending />
       <div className="px-4 sm:px-5 pt-1 pb-16">
         {ranked.urgent ? null : (
           <AllClearSummary
@@ -215,6 +222,7 @@ export default function PulseStreamView({
           onClose={() => setVerifyOpen(false)}
           homeId={homeId}
           address={verifyAddress || address || ''}
+          verifyOptions={verifyOptions}
         />
       ) : null}
     </>

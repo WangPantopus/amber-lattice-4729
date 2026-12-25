@@ -46,9 +46,6 @@ final class OneIdeaModel {
     /// The field for a town or ZIP code shows in the question.
     var asksForTown = false
     var town = ""
-    /// The server asked for a pause: nothing is sent before it is over.
-    private(set) var waitsUntil: Date?
-
     /// Opens Ask Pantopus with these words in its box, not sent; from the screen that holds the model.
     @ObservationIgnored var onAsk: ((String?) -> Void)?
     /// A card among other things, where only an idea is shown: with no other one, the one that shows stays.
@@ -99,7 +96,7 @@ final class OneIdeaModel {
     }
 
     var canRetry: Bool {
-        waitsUntil.map { $0 <= Date() } ?? true
+        IdeaPause.isOver
     }
 
     // MARK: Asking
@@ -137,6 +134,13 @@ final class OneIdeaModel {
     /// A button from "Which Springfield?".
     func pick(_ town: IdeaAnswerDTO.Town) {
         send(shown: [], place: .picked(town.id))
+    }
+
+    /// The person types where they are: a look-up of the phone's location still on its way ends, or its answer would close
+    /// the question over their words.
+    func typesTown() {
+        if isLocating || isLooking { stop() }
+        asksForTown = true
     }
 
     func useTown() {
@@ -199,6 +203,7 @@ final class OneIdeaModel {
         place = nil
         asked = ([], nil)
         shown = []
+        readAt = nil
         want = nil
         answer = nil
         heading = nil
@@ -240,6 +245,10 @@ final class OneIdeaModel {
                 isSlow = true
             }
             defer { slow.cancel() }
+            guard await FindingThingsFlags.shared.isSureOn() else {
+                if let self, mine == number { close() }
+                return
+            }
             let request = IdeaRequest(want: want, place: place, shown: shown, opens: Self.opens)
             do {
                 let fresh: IdeaAnswerDTO = try await api.request(IdeasEndpoints.idea(request))
@@ -282,7 +291,11 @@ final class OneIdeaModel {
         forgetQuestion()
         show(fresh)
     }
+}
 
+// MARK: - What shows, and until when
+
+extension OneIdeaModel {
     private func show(_ fresh: IdeaAnswerDTO) {
         put(fresh)
         watchTime()
@@ -298,9 +311,15 @@ final class OneIdeaModel {
     }
 
     /// Takes the answer away when it stops being true. A card in a conversation starts it when it comes into view.
+    /// Asked again when the app comes back: a timer stands still while a phone sleeps.
     func watchTime() {
         passes?.cancel()
         guard let until = answer?.passesAt else { return }
+        guard until > Date() else {
+            answer = nil
+            hasPassed = true
+            return
+        }
         passes = Task { [weak self] in
             try? await Task.sleep(for: .seconds(max(0, until.timeIntervalSinceNow)))
             guard let self, !Task.isCancelled else { return }
@@ -317,7 +336,7 @@ extension OneIdeaModel {
             // The switch went off for this person: the screens from before it.
             FindingThingsFlags.shared.wentOff()
         case APIError.clientError(429, _):
-            waitsUntil = Date().addingTimeInterval(5 * 60)
+            IdeaPause.start()
             trouble = .tooMany
         case APIError.transport where !NetworkMonitor.shared.isOnline:
             trouble = .offline
@@ -354,6 +373,24 @@ extension IdeaAnswerDTO {
         var actions = [IdeaActionDTO(kind: .useLocation, label: "Use my location", style: "filled")]
         if want != .friends { actions.append(IdeaActionDTO(kind: .typePlace, label: IdeaSentences.typePlace, style: "plain")) }
         return IdeaAnswerDTO(state: "where", want: want.rawValue, heading: heading, message: IdeaSentences.where, actions: actions)
+    }
+}
+
+/// The server asked for a pause: it is the person's, so no screen asks before it is over.
+@MainActor
+enum IdeaPause {
+    private static var until: Date?
+
+    static var isOver: Bool {
+        until.map { $0 <= Date() } ?? true
+    }
+
+    static func start() {
+        until = Date().addingTimeInterval(5 * 60)
+    }
+
+    static func reset() {
+        until = nil
     }
 }
 

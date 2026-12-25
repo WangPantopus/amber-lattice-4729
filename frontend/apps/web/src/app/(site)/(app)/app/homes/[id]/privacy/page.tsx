@@ -13,6 +13,7 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, EyeOff, ShieldCheck, MapPin } from 'lucide-react';
 import * as api from '@pantopus/api';
+import { placeHomeQuery } from '@/components/archetypes/place';
 import PrivacyPromise from '@/components/place/PrivacyPromise';
 import { ShimmerBlock } from '@/components/ui/Shimmer';
 import { launchFeatures } from '@/lib/featureFlags';
@@ -36,7 +37,7 @@ export default function HomePrivacyMirrorPage() {
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-6">
-      <Link href="/app/place" className="inline-flex items-center gap-1 text-[13px] font-semibold text-app-text-secondary hover:text-app-text">
+      <Link href={`/app/place${placeHomeQuery(homeId)}`} className="inline-flex items-center gap-1 text-[13px] font-semibold text-app-text-secondary hover:text-app-text">
         <ChevronLeft size={16} strokeWidth={2.25} /> Your Place
       </Link>
       <h1 className="mt-3 text-2xl font-extrabold text-app-text leading-tight">What others see</h1>

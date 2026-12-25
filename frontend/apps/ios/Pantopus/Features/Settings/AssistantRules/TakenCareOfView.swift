@@ -144,6 +144,7 @@ struct TakenCareOfView: View {
             isEnabled: !viewModel.isTurning && NetworkMonitor.shared.isOnline,
             identifier: paused ? "takenCare.resume" : "takenCare.pauseAll"
         ) {
+            guard !viewModel.hasJustClosed else { return }
             if paused { Task { await viewModel.turn(paused: false) } } else { viewModel.asksToPause = true }
         }
     }
@@ -221,7 +222,7 @@ struct TakenCareOfView: View {
                 look: NeedsYouLook(.bookmark, Theme.Color.appTextSecondary, Color.clear),
                 title: TakenCareSentences.remembers,
                 identifier: "takenCare.memory"
-            ) { memory = OpenedPage() }
+            ) { if !viewModel.hasJustClosed { memory = OpenedPage() } }
         }
         .padding(.top, Spacing.s5)
     }
@@ -251,6 +252,7 @@ struct TakenCareOfView: View {
     }
 
     private func show(_ page: Page, isBeside: Bool) {
+        guard !viewModel.hasJustClosed else { return }
         if isBeside { open(page) } else { over = page }
     }
 

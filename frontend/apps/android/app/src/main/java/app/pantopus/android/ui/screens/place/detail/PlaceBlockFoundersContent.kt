@@ -98,10 +98,10 @@ fun PlaceBlockFoundersSection(
         )
         return
     }
-    // Verified by a fast check: founding ranks and block invitations need the mailed code (the server refuses them).
-    val mailCode = LocalPlaceDetailMailCode.current
-    if (mailCode != null) {
-        PlaceMailCodeCard("Block founders", PantopusIcon.Ribbon, mailCode)
+    // Verified by a fast check: founding ranks and block invitations need more proof (the server refuses them).
+    val neededProof = LocalPlaceDetailNeededProof.current
+    if (neededProof != null) {
+        PlaceNeededProofCard("Block founders", PantopusIcon.Ribbon, neededProof)
         return
     }
     LaunchedEffect(Unit) { viewModel.loadBlockFounders() }

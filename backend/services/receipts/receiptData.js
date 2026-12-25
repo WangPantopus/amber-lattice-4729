@@ -12,6 +12,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const shared = require('../businessMoney/shared');
+const returnedRefunds = require('../returnedRefunds');
 const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../businessAddressService');
 const { FALLBACK_TIME_ZONE } = require('../mailDelivery');
 const { validTimezone } = require('../../utils/timezone');
@@ -64,13 +65,26 @@ const itemsOf = (lineItems) => (Array.isArray(lineItems) ? lineItems : []).map((
   const quantity = Number(item?.quantity || 1);
   return { text: `${String(item?.description || 'Item').slice(0, 255)}${quantity > 1 ? ` × ${quantity}` : ''}`, amount: money(Number(item?.amount_cents || 0) * quantity) };
 });
-const readPayment = (id) => (id ? one(supabaseAdmin.from('Payment').select('*').eq('id', id)) : null);
+/** A payment as its receipt says it: with what reached the payer, when a refund came back from their bank (services/returnedRefunds.js). */
+async function readPayment(id) {
+  const payment = id ? await one(supabaseAdmin.from('Payment').select('*').eq('id', id)) : null;
+  if (!payment) return payment;
+  const returned = (await returnedRefunds.ofPayments([payment])).get(payment.id) || null;
+  return returned ? { ...returnedRefunds.asReached(payment, returned), returned } : payment;
+}
 const isCaptured = (payment) => CAPTURED.has(payment?.payment_status);
 
 /** The name on the paper: what they typed when they paid or booked without an account's, else their account's. */
 async function payerName(userId, typedName) {
   if (typedName || !userId) return typedName || null;
   return (await one(supabaseAdmin.from('User').select('name').eq('id', userId)))?.name || null;
+}
+
+/** What isn't with the payer of a refund that came back: owed, being refunded again, or settled another way. */
+function returnedText(returned) {
+  const line = returned?.owed > 0 ? `Refund sent back by the bank: ${money(returned.owed)}` : returned?.again > 0 ? `Being refunded again: ${money(returned.again)}`
+    : returned?.settled > 0 ? `Refund settled another way: ${money(returned.settled)}` : null;
+  return line ? { returned_text: line } : {};
 }
 
 /** The parts every paid document shares. */
@@ -88,6 +102,7 @@ function paidParts(payment, seller, { paidAt = null } = {}) {
     method: payment.metadata?.method_text || 'Card',
     refunded_cents: refunded,
     refunded_text: refunded > 0 ? `${full ? 'Refunded in full' : 'Refunded'}: ${money(refunded)}` : null,
+    ...returnedText(payment.returned),
   };
 }
 

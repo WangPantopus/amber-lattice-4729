@@ -10,6 +10,7 @@ import {
 import { getAuthToken } from '@pantopus/api';
 import { useQuery } from '@tanstack/react-query';
 import { myClaimsQuery } from '@/lib/myHomes';
+import { placeHomeQuery } from '@/components/archetypes/place';
 import { useMailAvailable } from '@/components/place/fastVerify/useVerifyOptions';
 import { useHomeAccess } from '@/hooks/useHomeAccess';
 import { useResidencyProgress } from '@/components/homes/useResidencyProgress';
@@ -63,7 +64,7 @@ function WaitingRoomContent() {
   const checkOwnership = !!access && !needsVerification && !returnToPlace;
   const claims = useQuery({ ...myClaimsQuery(), enabled: checkOwnership });
   const ownerPending = claims.data?.claims.some(c => c.home_id === homeId && c.claim_type === 'owner' && c.status === 'under_review');
-  const verifiedDest = returnToPlace ? '/app/place?verified=1'
+  const verifiedDest = returnToPlace ? `/app/place?verified=1&home=${encodeURIComponent(homeId)}`
     : ownerPending || claims.isError ? '/app/homes' : `/app/homes/${homeId}/dashboard`;
 
   useEffect(() => { if (!getAuthToken()) router.push('/login'); }, [router]);
@@ -183,7 +184,7 @@ function WaitingRoomContent() {
           <button onClick={() => window.open('mailto:help@pantopus.com?subject=Verification%20Help', '_blank')} className="flex items-center justify-center gap-2 w-full py-2.5 text-sm text-app-text-secondary hover:text-app-text">
             <HelpCircle className="w-4 h-4" /> Request help
           </button>
-          <button onClick={() => router.push('/app/place')} className="w-full py-3 border border-app-border rounded-xl text-sm font-semibold text-app-text-secondary hover:bg-app-hover transition">
+          <button onClick={() => router.push(`/app/place${placeHomeQuery(homeId)}`)} className="w-full py-3 border border-app-border rounded-xl text-sm font-semibold text-app-text-secondary hover:bg-app-hover transition">
             Done
           </button>
           <button onClick={() => { void reload(); void residency.refresh(); }} className="w-full py-2 text-xs text-emerald-600 font-medium hover:text-emerald-700">

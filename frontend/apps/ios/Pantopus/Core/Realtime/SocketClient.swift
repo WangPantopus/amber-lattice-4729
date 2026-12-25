@@ -75,8 +75,7 @@ final class SocketClient {
     private(set) var isSuspendedForBackground = false
     /// A voice call rings or goes on (`setHeldForCall`).
     private var isHeldForCall = false
-    /// True while Socket.IO retries (its backoff): after an unexpected drop,
-    /// or after a first connection attempt failed (the app opened offline).
+    /// True while Socket.IO retries (its backoff): after an unexpected drop, or a first attempt that failed (opened offline).
     private var isRetrying = false
     /// Set by any retry and cleared by the connection that ends it (or sign-out).
     private var retriedSinceConnected = false
@@ -287,6 +286,23 @@ final class SocketClient {
         connect(token: token)
     }
 
+    private func retryRefusedConnection() {
+        noteRetry()
+        let generation = connectionGeneration
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Double.random(in: 1.5...4)))
+            if let self, connectionGeneration == generation, connectionState != .connected { reconnectNowIfWaiting() }
+        }
+    }
+
+    /// The network changed under an open connection, which Socket.IO would notice up to 20 seconds later.
+    func reconnectOnNewNetwork() {
+        guard !isSuspendedForBackground, !stoppedForRevocation, socket != nil, let token = authToken else { return }
+        disconnectTransport()
+        retriedSinceConnected = true // What was missed in between is caught up, as after any drop.
+        connect(token: token)
+    }
+
     private func noteRetry() {
         isRetrying = true
         retriedSinceConnected = true
@@ -337,7 +353,11 @@ final class SocketClient {
             stopForRevocation(reason: message)
             return
         }
-        guard Self.refreshableAuthErrorMarkers.contains(where: { lower.contains($0) }) else { return }
+        guard Self.refreshableAuthErrorMarkers.contains(where: { lower.contains($0) }) else {
+            // The server couldn't check the sign-in just now. Socket.IO doesn't try a refused handshake again by itself.
+            if lower.contains("unavailable") { retryRefusedConnection() }
+            return
+        }
         guard authRecoveryTask == nil, !attemptedAuthRecovery, !stoppedForRevocation, socket != nil else { return }
         attemptedAuthRecovery = true
         authRecoveryTask = Task { [weak self] in
@@ -426,8 +446,7 @@ extension SocketClient {
                     let decoded = try decoder.decode(T.self, from: jsonData)
                     continuation.yield(decoded)
                 } catch {
-                    // Silently drop malformed events — callers can add logging
-                    // if they care about this.
+                    // Malformed events are dropped.
                 }
             }
             // Registered even before a socket exists: `connect(token:)` attaches it.
