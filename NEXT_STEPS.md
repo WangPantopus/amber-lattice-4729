@@ -1491,6 +1491,14 @@ You asked on December 24 that every search work as designed and be simple: an ad
 - Tasks and the Marketplace match every word but don't forgive typing mistakes, as people and businesses do. A business inbox searches only the conversations it has loaded, and says so.
 - Two more, both in features that are off for now: on the phones the Marketplace searches when you press Search, not as you type; and the Tasks search box offers "areas", which it can't look up.
 
+## Search finds a screen (added December 25)
+
+You said "Build it" on December 25. Typing "my receipts", "garbage day" or "invite my wife" in search now shows a **Go to** row that opens that screen, on the web, iPhone and Android, without AI and only for what the person may open. [What it does and how to add a screen](docs/product/nav-simplification/README.md). It is on for everyone once promoted: no switch and no database change. The website and server change with your promotion; the phones need new store builds.
+
+- [ ] **Yours, on staging:** type ten things in your own words, in 🔍 and in the search under More, and write down any that find nothing. New words are added on the server, without a new app.
+- Next, as agreed: walk the main tasks as a new person, then your ten-person test, and fix what both find in one round.
+- Left as it is: "Find a plumber" and the like go to the businesses the search already finds. A few searches ("sell something", "group chat", "property tax comparison") show their row only where that feature is on for the person.
+
 ## Upgrades due (added December 21)
 
 - [ ] **Next.js 16 for the website**, before January 31, when security fixes for version 15 end. A session has been on this since December 21.

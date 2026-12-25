@@ -664,7 +664,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
           className="hidden md:flex items-center gap-2 rounded-lg border border-app bg-surface-muted px-3 py-1.5 mr-3"
         >
           <Search className="w-4 h-4 text-app-muted flex-shrink-0" />
-          <input autoCorrect="off" value={discoverQuery} onChange={(e) => appDispatch({ type: 'SET_DISCOVER_QUERY', value: e.target.value })} placeholder={launchFeatures.businessDirectory ? 'Search profiles or businesses' : 'Search profiles'} className="w-48 bg-transparent text-sm text-app placeholder:text-app-muted focus:outline-none" />
+          <input autoCorrect="off" value={discoverQuery} onChange={(e) => appDispatch({ type: 'SET_DISCOVER_QUERY', value: e.target.value })} placeholder="Search Pantopus" aria-label="Search Pantopus" className="w-48 bg-transparent text-sm text-app placeholder:text-app-muted focus:outline-none" />
         </form>
 
         {/* Search icon (mobile) */}

@@ -602,6 +602,7 @@ app.use('/api/businesses', businessRoutes);   // Business profile + CRUD (has /:
 app.use('/api/businesses', businessIamRoutes); // Business IAM (team, roles)
 app.use('/api/b', businessPublicPageRoutes);  // Public business page (SEO-friendly)
 app.use('/api/pos', require('./routes/businessPosSync').oauthRouter); // Wave D: where Square and Shopify send the browser back (/oauth/:provider/callback)
+app.use('/api/go-to', require('./routes/goTo')); // The screens a search asks for (services/goTo)
 app.use('/api/wallet', walletRoutes);          // Wallet/balance
 app.use('/api/money', require('./routes/money')); // Money loop: To pay count, money cards in chats, request emails
 app.use('/api/relationships', relationshipRoutes); // Trust graph (connections)

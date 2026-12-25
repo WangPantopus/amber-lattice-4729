@@ -112,6 +112,7 @@ export * as location from './endpoints/location';           // Viewing Location
 export * as listings from './endpoints/listings';           // Marketplace Listings
 export * as savedPlaces from './endpoints/savedPlaces';    // Saved Places
 export * as saved from './endpoints/saved';                // Everything a person saved, in one list
+export * as goTo from './endpoints/goTo';                  // The screens a search asks for
 export * as aroundYou from './endpoints/aroundYou';        // Around you Magazine, Story Reader, topic mutes
 export type {
   StoryTopicId, MagazineTopicId, StoryGeoTier, StoryRightsTier, StoryBriefStatus, StorySourceAccess, StoryHero,
@@ -123,6 +124,7 @@ export type {
 export type {
   AreaToday, TodayArea, AroundYou, AroundYouSection, AroundYouItem, AroundYouList, AroundYouListPage, AroundYouListQuery,
 } from './endpoints/savedPlaces';
+export type { GoToPlace } from './endpoints/goTo';
 export type { RelationshipAction, RelationshipCommand, RelationshipReceipt, RelationshipReview, RelationshipResponse } from './endpoints/homeOwnership';
 export type { ResidencyReviewAction, ResidencyReviewRole, ResidencyReviewCommand, ResidencyReviewReceipt, ResidencyReview, ResidencyReviewResponse } from './endpoints/homes';
 export * as homeOwnership from './endpoints/homeOwnership'; // Home Ownership (claims, owners, quorum, disputes)

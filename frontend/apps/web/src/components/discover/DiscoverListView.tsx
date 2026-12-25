@@ -24,6 +24,7 @@ import { closestNearLine } from '@/components/businessMap/format';
 import CardAnswer, { useCardAnswer } from '@/components/mailbox/cards/CardAnswer';
 import { DOORWAY_INTENTS, fitsIntent, itemFitsIntent, type DoorwayIntent } from './doorwayIntents';
 import DoorwayShortcuts from './DoorwayShortcuts';
+import { AskPantopusRow, GoToRows, useGoTo } from './GoTo';
 import NearbyPlaces, { onlyBusinessesFit, placesReach, useNearbyPlaces } from './NearbyPlaces';
 
 /** How many things show over the businesses. */
@@ -102,7 +103,7 @@ interface DiscoverListViewProps {
   sentinelRef: RefObject<HTMLDivElement | null>;
 }
 
-/** Under a card's answer, in place of "No results found": it is a result. */
+/** Under a card's answer or a screen to go to, in place of "No results found": it is a result. */
 const NothingElse = () => <p className="py-6 text-center text-sm text-app-secondary" data-testid="discover-nothing-else">Nothing else found for these words.</p>;
 
 export default function DiscoverListView({
@@ -157,6 +158,9 @@ export default function DiscoverListView({
   const [asItems, setAsItems] = useState(false);
   const businessMapOn = useBusinessMapOn();
   const cardAnswer = useCardAnswer(debouncedQuery);
+  // Pantopus's own screens ("my receipts"), among everything and among the businesses alike: 🔍 opens either.
+  const goTo = useGoTo(scope === 'all' || showBusinessUI ? debouncedQuery : '');
+  const answered = !!cardAnswer || goTo.places.length > 0;
   // "Open now" is the filter panel's own (the server filters by it).
   const pickIntent = (next: DoorwayIntent) => {
     if (next === 'open') { setFilters({ ...filters, openNow: !filters.openNow }); return; }
@@ -328,6 +332,9 @@ export default function DiscoverListView({
       {/* Someone looking for a card to send ("birthday card"): that card, over whatever else the words find */}
       {cardAnswer ? <CardAnswer answer={cardAnswer} className="mb-4 max-w-lg" /> : null}
 
+      {/* Someone looking for a screen of ours ("my receipts", "garbage day"): one tap from it */}
+      <GoToRows places={goTo.places} className="mb-5 max-w-lg" />
+
       {/* ── Business scope results ─────────────────────── */}
       {showBusinessUI && (
         <>
@@ -445,7 +452,7 @@ export default function DiscoverListView({
                 )}
 
                 {/* Empty state */}
-                {!reading && !failure && listed.length === 0 && firstItems.length === 0 && !nearby.reading && places.length === 0 && (cardAnswer && !noLocation ? <NothingElse /> : (
+                {!reading && !failure && listed.length === 0 && firstItems.length === 0 && !nearby.reading && places.length === 0 && (answered && !noLocation ? <NothingElse /> : (
                   <EmptyState
                     category={filters.categories.length === 1 ? filters.categories[0] : undefined}
                     scope={scope}
@@ -512,6 +519,7 @@ export default function DiscoverListView({
               <h3 className="text-lg font-semibold text-app-strong mb-1">Search Pantopus</h3>
               <p className="text-sm text-app-muted max-w-sm mx-auto">
                 Type at least 2 characters to search across {scope === 'all' ? searchableKindsLabel() : scope.replace('_', ' ')}
+                {scope === 'all' && <>, or to go somewhere in Pantopus: try “my receipts” or “garbage day”</>}
               </p>
             </div>
           )}
@@ -528,7 +536,7 @@ export default function DiscoverListView({
 
           {/* No results */}
           {!uniSearching && uniShown && !uniError && scope !== 'items' && uniNothing && (
-            cardAnswer ? <NothingElse /> : <EmptyState scope={scope} />
+            answered ? <NothingElse /> : <EmptyState scope={scope} />
           )}
 
           {/* "All" scope: grouped sections */}
@@ -539,6 +547,9 @@ export default function DiscoverListView({
               {afterItems.map(resultGroup)}
             </div>
           )}
+
+          {/* Last: the same words, asked of Pantopus AI, when they ask for no screen of ours */}
+          {!uniSearching && uniShown && scope === 'all' && goTo.asked && !answered && <AskPantopusRow words={debouncedQuery} className="mt-6 max-w-lg" />}
 
           {/* Filtered scope: flat list */}
           {!uniSearching && uniShown && scope !== 'all' && uniResults.length > 0 && (
