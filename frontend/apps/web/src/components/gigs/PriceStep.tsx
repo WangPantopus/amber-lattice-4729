@@ -18,6 +18,8 @@ export interface PriceChoice {
   hours: number | null | undefined;
   price: string;
   cardId: string | null;
+  /** "Visa ···· 4242", to say it again before posting. */
+  cardLabel?: string | null;
 }
 
 export const EMPTY_PRICE: PriceChoice = { way: 'set_price', hours: undefined, price: '', cardId: null };
@@ -35,6 +37,13 @@ const WAYS: { value: GigWay; label: string; line: string }[] = [
   { value: 'quotes', label: 'Get quotes', line: 'Each person names a price. Best for licensed or large work.' },
 ];
 
+// The same three with what a job includes and Compare bids on (`gig_scope`; docs/product/deal-agent, screen 01A). Licensed work keeps "Get quotes".
+const SCOPE_WAYS: typeof WAYS = [
+  { value: 'set_price', label: 'Set a price', line: 'People say yes. You pick a helper.' },
+  { value: 'need_now', label: 'Need now', line: 'The first eligible verified helper gets it. A card hold is required.' },
+  { value: 'quotes', label: 'Get bids', line: 'Each helper names a price. You can compare and counter.' },
+];
+
 export const isLicensedCategory = (category?: string | null): boolean =>
   PRO_CATEGORIES.some((name) => name.toLowerCase() === (category || '').toLowerCase());
 
@@ -42,6 +51,13 @@ const amountOf = (choice: PriceChoice): number => {
   const amount = Number(choice.price);
   return choice.price.trim() && Number.isFinite(amount) ? amount : 0;
 };
+
+/** "Get bids", "$40", "Need now · $40": how a task was priced, in a word or two. */
+export const priceSaid = (choice: PriceChoice, category?: string | null): string => (choice.way === 'quotes' ? (isLicensedCategory(category) ? 'Get quotes' : 'Get bids')
+  : `${choice.way === 'need_now' ? 'Need now · ' : ''}${money(amountOf(choice))}`);
+/** What is held for Need now, and on which card. null for the other ways. */
+export const holdSaid = (choice: PriceChoice): string | null => (choice.way !== 'need_now' ? null
+  : `${money(amountOf(choice))} will be held on ${choice.cardLabel || 'your card'} as soon as someone accepts. If nobody does, nothing is held.`);
 
 /** What is still missing before this can be posted, or null. */
 export function priceProblem(choice: PriceChoice): string | null {
@@ -77,9 +93,11 @@ interface PriceStepProps {
   longitude?: number | null;
   /** An existing task keeps the way it was posted: only its length and price can change. */
   fixedWay?: boolean;
+  /** `gig_scope` is on: the three ways in the deal agent's words. */
+  scope?: boolean;
 }
 
-export default function PriceStep({ value, onChange, category, latitude, longitude, fixedWay = false }: PriceStepProps) {
+export default function PriceStep({ value, onChange, category, latitude, longitude, fixedWay = false, scope = false }: PriceStepProps) {
   const range = useTypicalPrice(value.way === 'quotes' ? null : category, value.hours, latitude, longitude);
   const words = LENGTHS.find((length) => length.hours === range?.duration_hours)?.words;
   const suggested = range?.suggested || [];
@@ -106,15 +124,15 @@ export default function PriceStep({ value, onChange, category, latitude, longitu
 
       {!fixedWay && (
         <fieldset>
-          <legend className="mb-2 text-sm font-medium text-app-text-strong">How do you want to find someone?</legend>
+          <legend className="mb-2 text-sm font-medium text-app-text-strong">{scope ? 'How to set the price' : 'How do you want to find someone?'}</legend>
           <div className="space-y-2">
-            {WAYS.map((way) => (
+            {(scope ? SCOPE_WAYS : WAYS).map((way) => (
               <label key={way.value} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${value.way === way.value
                 ? 'border-primary-500 bg-primary-50' : 'border-app-border bg-app-surface hover:bg-app-hover'}`}>
                 <input type="radio" name="gig-way" className="mt-1" checked={value.way === way.value}
                   onChange={() => onChange({ ...value, way: way.value })} />
                 <span>
-                  <span className="block text-sm font-semibold text-app-text">{way.label}</span>
+                  <span className="block text-sm font-semibold text-app-text">{scope && way.value === 'quotes' && isLicensedCategory(category) ? 'Get quotes' : way.label}</span>
                   <span className="block text-sm text-app-text-secondary">{way.line}</span>
                 </span>
               </label>
@@ -155,7 +173,7 @@ export default function PriceStep({ value, onChange, category, latitude, longitu
       )}
 
       {!fixedWay && value.way === 'need_now' && (
-        <HoldCard amount={amountOf(value)} cardId={value.cardId} onPick={(cardId) => onChange({ ...value, cardId })} />
+        <HoldCard amount={amountOf(value)} cardId={value.cardId} onPick={(cardId, cardLabel) => onChange({ ...value, cardId, ...(scope ? { cardLabel } : {}) })} />
       )}
     </div>
   );
@@ -177,7 +195,7 @@ function useTypicalPrice(category: string | null | undefined, hours: number | nu
 
 interface SavedCard { id: string; label: string; isDefault: boolean }
 
-function HoldCard({ amount, cardId, onPick }: { amount: number; cardId: string | null; onPick: (id: string | null) => void }) {
+function HoldCard({ amount, cardId, onPick }: { amount: number; cardId: string | null; onPick: (id: string | null, label?: string | null) => void }) {
   const [cards, setCards] = useState<SavedCard[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState<'list' | 'add' | null>(null);
@@ -195,7 +213,7 @@ function HoldCard({ amount, cardId, onPick }: { amount: number; cardId: string |
       setCards(next);
       const newest = [...rows].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
       const pick = pickNewest ? String(newest?.id || '') : (next.find((card) => card.isDefault) || next[0])?.id;
-      if (pick && (pickNewest || !cardId || !next.some((card) => card.id === cardId))) onPick(pick);
+      if (pick && (pickNewest || !cardId || !next.some((card) => card.id === cardId))) onPick(pick, next.find((card) => card.id === pick)?.label);
       if (!pick) onPick(null);
     } catch {
       setFailed(true);
@@ -219,7 +237,7 @@ function HoldCard({ amount, cardId, onPick }: { amount: number; cardId: string |
         <div className="space-y-2">
           {cards.map((card) => (
             <label key={card.id} className="flex items-center gap-2 text-sm text-app-text">
-              <input type="radio" name="hold-card" checked={card.id === cardId} onChange={() => { onPick(card.id); setOpen(null); }} />
+              <input type="radio" name="hold-card" checked={card.id === cardId} onChange={() => { onPick(card.id, card.label); setOpen(null); }} />
               {card.label}
             </label>
           ))}

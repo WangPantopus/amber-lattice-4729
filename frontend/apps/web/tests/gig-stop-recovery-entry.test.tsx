@@ -33,6 +33,8 @@ jest.mock('@pantopus/api', () => ({
   upload: { getGigMedia: jest.fn() }, payments: { getPaymentForGig: jest.fn() },
 }));
 jest.mock('@/contexts/BadgeContext', () => ({ useBadges: () => ({ socket: mockDetailSocket, connected: true }) }));
+// The deal agent's switches are off here: the pages as they were (docs/product/deal-agent).
+jest.mock('@/lib/takenCareOf', () => ({ ...jest.requireActual('@/lib/takenCareOf'), useGigScope: () => ({ on: false, known: true }), useDealAgent: () => ({ on: false, known: true }) }));
 jest.mock('@/hooks/useBusinessGigAccess', () => ({ useBusinessGigAccess: () => false }));
 jest.mock('@/hooks/usePaymentRedirectCleanup', () => ({ usePaymentRedirectCleanup: () => {} }));
 jest.mock('@/lib/signal-buffer', () => ({ pushSignal: jest.fn() }));
