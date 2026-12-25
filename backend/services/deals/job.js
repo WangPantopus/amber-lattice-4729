@@ -14,6 +14,7 @@ const store = require('./store');
 const terms = require('./terms');
 const words = require('./words');
 const work = require('./work');
+const scope = require('./scope');
 const rows = require('./rows');
 const { dealsOnOrThrow } = require('./switches');
 
@@ -102,10 +103,11 @@ async function runPoster(row, now) {
   }
   const count = read.waiting(gig.id);
   if (count && !row.config.told && (await stillOn(row))) {
-    await runRecord(row, 'deal_compared', `Compared ${count} ${words.plural(count, 'bid')}`, { count, about: gig.title, gig_id: gig.id });
+    const word = scope.offerWord(gig);
+    await runRecord(row, 'deal_compared', `Compared ${count} ${words.plural(count, word)}`, { count, about: gig.title, gig_id: gig.id, word });
     if (!(await moveOn(row, { nextMs: Math.min(now + LOOK_MS, ends), config: { told: true }, ran: true }, now))) return undefined;
     await standing.notify(row.user_id, {
-      title: `${words.numberWord(count)} ${words.plural(count, 'bid')} to compare`, body: gig.title, link: `pantopus://gigs/${gig.id}/bids`, key: `deal:${row.id}:compare:${row.revision}`, ruleId: row.id, kind: 'deal_compared', expiresAt: ends,
+      title: `${words.numberWord(count)} ${words.plural(count, word)} to compare`, body: gig.title, link: `pantopus://gigs/${gig.id}/bids`, key: `deal:${row.id}:compare:${row.revision}`, ruleId: row.id, kind: 'deal_compared', expiresAt: ends,
     });
     return 'told';
   }

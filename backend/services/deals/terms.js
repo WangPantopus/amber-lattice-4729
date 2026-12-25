@@ -146,11 +146,11 @@ function posterWords(gig, terms, now) {
       { label: 'Compare until', value: `${words.shortDay(until, now)} · ${words.hour(until)}` },
       { label: 'What matters most', value: PRIORITY_WORDS[terms.priority] },
     ],
-    allowed: ['Compare bids', 'Draft replies for you to send'],
+    allowed: scope.offerWord(gig) === 'bid' ? ['Compare bids', 'Draft replies for you to send'] : ['Compare the people who say yes'],
     never: ['Hire or pay anyone', 'Write to anyone'],
     others_see: 'Helpers see the task and the time window.',
     ends_line: `Ends ${words.shortWhen(until, now)}.`,
-    sentence: 'Pantopus compares the bids on this task for you.',
+    sentence: `Pantopus compares the ${scope.offerWord(gig)}s on this task for you.`,
   };
 }
 
@@ -193,7 +193,7 @@ function helperWords(terms, now) {
       { label: 'Round-trip time allowance', value: words.minutesText(terms.trip_minutes) },
       { label: 'Cost per mile', value: words.dollars(terms.cents_per_mile, { always: true }) },
       { label: 'Time between jobs', value: words.minutesText(terms.buffer_minutes) },
-      { label: 'Stop looking', value: words.shortDay(until, now) },
+      { label: 'Search ends', value: words.shortDay(until, now) },
     ],
     allowed: ['Look for open tasks that fit', 'Tell you when something new fits, at most once a day'],
     never: ['Send a bid', 'Write to anyone'],
