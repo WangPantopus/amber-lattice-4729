@@ -35,7 +35,7 @@ as it is.
 
 | Request | Body | Answer |
 |---|---|---|
-| `GET /api/chat/group/people?roomId=` | | `{ limit, people: [{ id, name, username, avatar_url, in_group }] }`, by name |
+| `GET /api/chat/group/people?roomId=` | | `{ limit, people: [{ id, name, username, avatar_url, in_group }] }`, by name, those already in the group last |
 | `POST /api/chat/group` | `{ id, roomName, participantIds }` | `{ room, participantCount }` |
 | `PUT /api/chat/rooms/:roomId` | `{ roomName }` | `{ room }` |
 | `POST /api/chat/rooms/:roomId/participants` | `{ userIds }` | `{ participants, added, memberCount }` |
