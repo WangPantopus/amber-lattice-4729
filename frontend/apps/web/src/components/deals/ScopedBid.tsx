@@ -18,11 +18,16 @@ import { askFirst } from '@/components/takenCareOf/useSettling';
 import { toast } from '@/components/ui/toast-store';
 import { askingAdult } from '@/lib/askingAdult';
 import { useMe } from '@/lib/me';
-import { ENDS_FIRST, bidProblem, draftOf, emptyBid, endsFirst, extrasOf, oneDay, outgoing, timesOf, type BidDraft, type BidGig } from './bid';
+import { useNegotiation } from '@/lib/takenCareOf';
+import { bidProblem, draftOf, emptyBid, extrasOf, outgoing, timeState, type BidDraft, type BidGig } from './bid';
 import { dropDraft, readDraft, saveDraft } from './drafts';
+import ExtrasBody from './ExtrasBody';
+import { MyTalk, SuggestTerms, isLiveTalk } from './HelperTalk';
 import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Lines, Note, SheetButtons, centsOf, dollarsOf, numberWord } from './parts';
 import { ReviewBody, TripBody, useBidPreview } from './ReviewBid';
-import { dayText, fromField, otherClock, rangeText, timeField, whenText } from './times';
+import TimeFields from './TimeFields';
+import { dayText, otherClock, rangeText } from './times';
+import { useMyTalks } from './useTalk';
 import { NOT_CONFIRMED, OFFLINE_NOT_SENT, codeOf, isRefusal, statusOf } from './words';
 
 const WAITING = ['pending', 'countered', 'pending_payment'];
@@ -88,42 +93,6 @@ function AnswerBody({ id, row, excluded, answer, total, extras, onExtras, onSave
   );
 }
 
-function ExtrasBody({ id, list, value, total, onSave, onBack }: { id: string; list: deals.JobExtra[]; value: BidDraft['extras']; total: number | null; onSave: (next: BidDraft['extras']) => void; onBack: () => void }) {
-  const [now, setNow] = useState(value);
-  const set = (key: string, part: Partial<{ quantity: string; amount: string }>) => setNow({ ...now, [key]: { ...(now[key] ?? { quantity: '1', amount: '' }), ...part } });
-  const filled = Object.entries(now).filter(([, item]) => item.amount.trim());
-  const wrong = filled.some(([key, item]) => centsOf(item.amount) === null || !Number.isInteger(Number(item.quantity || '1')) || Number(item.quantity || '1') < 1 || Number(item.quantity || '1') > (list.find((extra) => extra.key === key)?.max_quantity ?? 1));
-  const sum = filled.reduce((all, [, item]) => all + (centsOf(item.amount) ?? 0), 0);
-  const over = total !== null && sum >= total && sum > 0;
-  return (
-    <div className="space-y-3" data-testid="extras">
-      <h2 id={id} tabIndex={-1} className="pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">Other paid extras</h2>
-      <Note>An extra is part of your total, so the poster always sees one price. Say what part of it is for what.</Note>
-      <div className={FIELDS}>
-        {list.map((extra) => (
-          <FieldRow key={extra.key} label={extra.label}>
-            {(field) => (
-              <span className="flex items-center gap-2 text-[15px] text-app-text-secondary">
-                {extra.max_quantity > 1 ? (
-                  <><input aria-label={`${extra.label}: how many, up to ${extra.max_quantity}. The price beside it is for all of them`} inputMode="numeric" autoComplete="off" placeholder="1" value={now[extra.key]?.quantity ?? ''} onChange={(event) => set(extra.key, { quantity: event.target.value.replace(/\D/g, '').slice(0, 3) })} className={`w-16 text-right ${FIELD}`} data-testid={`extras.${extra.key}.quantity`} /><span aria-hidden>for</span></>
-                ) : null}
-                <span aria-hidden>$</span>
-                <input id={field} inputMode="decimal" autoComplete="off" placeholder="None" value={now[extra.key]?.amount ?? ''} onChange={(event) => set(extra.key, { amount: event.target.value.replace(/[^\d.]/g, '').slice(0, 9) })} className={`w-24 text-right ${FIELD}`} data-testid={`extras.${extra.key}.amount`} />{extra.max_quantity > 1 ? <span aria-hidden>in all</span> : null}
-              </span>
-            )}
-          </FieldRow>
-        ))}
-      </div>
-      {wrong ? <InfoCard tone="warn" title="Check the number and the price." status /> : null}
-      {over ? <InfoCard tone="warn" title="The extras are part of your total, so they have to be less than it." status /> : null}
-      <SheetButtons>
-        <button type="button" onClick={() => onSave(Object.fromEntries(filled))} disabled={wrong || over} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="extras.save">Save</button>
-        <button type="button" onClick={onBack} className={`w-full justify-center ${TEXT_BUTTON}`}>Back</button>
-      </SheetButtons>
-    </div>
-  );
-}
-
 type Sheet = { kind: 'answer'; key: string } | { kind: 'extras' } | { kind: 'review' } | { kind: 'trip' } | null;
 
 function BidForm({ gig, bid, suggesting, onCancel, onSent, onTaskChanged, user }: {
@@ -152,17 +121,7 @@ function BidForm({ gig, bid, suggesting, onCancel, onSent, onTaskChanged, user }
   const theirs = gig.requirements.filter((row) => row.by === 'poster');
   const total = centsOf(draft.amount);
   const change = (part: Partial<BidDraft>) => { setProblem(null); setDraft((now) => ({ ...now, ...part })); };
-  // The hours: the end follows the start by the task's own length, until it is changed.
-  const setFrom = (from: string) => {
-    const at = draft.day && from ? fromField(`${draft.day}T${from}`, gig.zone) : null;
-    change({ from, ...(at && gig.hours && !draft.ownEnd ? { to: timeField(new Date(at.getTime() + gig.hours * 3600000), gig.zone) } : {}) });
-  };
-  const oneDayOnly = oneDay(gig);
-  const times = timesOf(gig, draft);
-  const backwards = endsFirst(gig, draft);
-  const outside = !!times && !backwards && ((!!gig.opens && times.from < new Date(gig.opens)) || (!!gig.closes && times.to > new Date(gig.closes)));
-  const theirTime = whenText(gig.opens ? new Date(gig.opens) : null, gig.closes ? new Date(gig.closes) : null, gig.zone);
-  const clock = otherClock(gig.zone, times?.from ?? new Date(gig.opens ?? Date.now()));
+  const { times, outside, chosen: theirTime } = timeState(gig, draft);
   const extras = extrasOf(draft);
   const extraLine = (extra: deals.JobExtra) => { const has = extras.find((item) => item.key === extra.key); return { label: extra.label, value: has ? `${has.quantity > 1 ? `${has.quantity} × ` : ''}${dollarsOf(has.amount_cents)}` : 'None' }; };
   const day = times ? dayText(times.from, gig.zone) : gig.opens ? dayText(new Date(gig.opens), gig.zone) : null;
@@ -212,20 +171,7 @@ function BidForm({ gig, bid, suggesting, onCancel, onSent, onTaskChanged, user }
         <Note testId="bidForm.kept">This is your draft. It isn’t sent. <button type="button" onClick={() => { dropDraft(name); setKept(null); setDraft(start()); }} className={`min-h-[28px] rounded font-semibold text-primary-600 hover:underline ${FOCUS}`}>Start over</button></Note>
       ) : null}
       <div className={FIELDS}>
-        <div className="px-3.5 py-2">
-          <div role="group" aria-label="Your time" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-            <span className="text-[15px] text-app-text">Your time</span>
-            <span className="flex min-w-0 flex-1 basis-[14.5rem] flex-wrap items-center justify-end gap-1.5 max-[260px]:basis-full">
-              {oneDayOnly ? null : <input type="date" aria-label="Day" value={draft.day} onChange={(event) => change({ day: event.target.value })} className={`basis-full ${FIELD}`} data-testid="bid.day" />}
-              <input type="time" aria-label="From" value={draft.from} onChange={(event) => setFrom(event.target.value)} className={`min-w-0 max-w-[8rem] flex-1 !px-2 [&::-webkit-calendar-picker-indicator]:hidden max-[260px]:max-w-none max-[260px]:basis-full max-[260px]:!px-1 max-[260px]:!text-[14px] ${FIELD}`} data-testid="bid.from" />
-              <span aria-hidden className="text-app-text-secondary">–</span>
-              <input type="time" aria-label="Until" value={draft.to} onChange={(event) => change({ to: event.target.value, ownEnd: !!event.target.value })} className={`min-w-0 max-w-[8rem] flex-1 !px-2 [&::-webkit-calendar-picker-indicator]:hidden max-[260px]:max-w-none max-[260px]:basis-full max-[260px]:!px-1 max-[260px]:!text-[14px] ${FIELD}`} data-testid="bid.to" />
-            </span>
-          </div>
-          {backwards ? <p className="pt-1 text-[14px] font-semibold leading-5 text-app-warning">{ENDS_FIRST}</p> : null}
-          {theirTime ? <p className={`pt-1 text-[14px] leading-5 ${outside ? 'font-semibold text-app-warning' : 'text-app-text-secondary'}`}>{outside ? 'That’s outside the time the poster chose: ' : 'The poster chose '}{theirTime}.</p> : null}
-          {clock ? <p className="pt-1 text-[14px] leading-5 text-app-text-secondary" data-testid="bid.clock">Times are at the task: {clock}.</p> : null}
-        </div>
+        <TimeFields gig={gig} value={draft} onChange={change} />
         {fixed ? <Lines rows={[{ label: 'Their price', value: money(gig.price) }]} /> : (
           <FieldRow label={suggesting ? 'Your price' : 'Total bid'}>
             {(field) => <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={field} inputMode="decimal" autoComplete="off" value={draft.amount} onChange={(event) => change({ amount: event.target.value.replace(/[^\d.]/g, '').slice(0, 9) })} className={`w-28 min-w-0 text-right max-[260px]:w-20 max-[260px]:!px-2 ${FIELD}`} data-testid="bid.amount" /></span>}
@@ -308,6 +254,11 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   const gigId = gig.id;
+  // Offers for discussion, while their switch is on: the one there is, or the way to begin.
+  const talks = useMyTalks(gigId, useNegotiation(!!currentUserId).on);
+  const talk = talks.data?.talks[0] ?? null;
+  const discussing = isLiveTalk(talk);
+  const [aside, setAside] = useState(false);
   const load = useCallback(async () => {
     if (!currentUserId) return null;
     try {
@@ -391,6 +342,7 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
   return (
     <section id="your-bid" tabIndex={-1} className={`scroll-mt-20 outline-none ${box}`} aria-label="Your bid" data-testid="scopedBid">
       {moved || outdated ? <InfoCard tone="warn" title={outdated ? (setPrice ? 'The task changed. Check your offer.' : 'The task changed. Check your bid.') : 'The task changed. Check what it includes now.'} line={outdated ? 'The poster can’t take it until you send it again.' : undefined} status testId="bid.moved" /> : null}
+      {talk && (discussing || !waiting) ? <MyTalk talk={talk} /> : null}
       {asks && !open ? (
         <div className="space-y-3" data-testid="bid.asked">
           <h3 className="text-[19px] font-bold leading-6 text-app-text">They ask for {money(waiting.counter_amount)}</h3>
@@ -430,9 +382,15 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
               <button type="button" onClick={() => setOpen('bid')} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="bid.yes">I’ll do it for {money(gig.price)}</button>
               {mine.price_suggested ? null : <button type="button" onClick={() => setOpen('suggest')} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="bid.suggest">Suggest a different price</button>}
             </>
+          ) : discussing && !waiting && !aside ? (
+            <div className="space-y-1.5" data-testid="bid.aside">
+              <button type="button" onClick={() => setAside(true)} className={`w-full ${QUIET_BUTTON}`} data-testid="bid.aside.open">Send a bid without it</button>
+              <Note>A bid you send by hand ends the discussion.</Note>
+            </div>
           ) : (
             <>
               {form(open === 'suggest', setPrice || waiting ? () => setOpen(null) : null)}
+              {!waiting && !setPrice && talks.data?.start ? <SuggestTerms gigId={gigId} start={talks.data.start} /> : null}
               <Note>Have questions? You can <button type="button" onClick={onOpenChat} className={`min-h-[28px] rounded font-semibold text-primary-600 hover:underline ${FOCUS}`}>send up to 3 messages</button> before bidding.</Note>
             </>
           )}
