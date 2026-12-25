@@ -4078,35 +4078,8 @@ router.post('/me/signals', verifyToken, async (req, res) => {
   }
 });
 
-// Preview as (utils/profilePreview.js): whether that audience could open the profile and see where its owner lives,
-// decided from the owner's settings the way canAccessPublicUserProfile and canSeeProfileArea decide for a real viewer.
-// A failed settings read throws, like theirs.
-async function previewProfileAccess(audience, userData, localProfileRouteMatch) {
-  const { PREVIEW_VIEWER_ID } = require('../utils/profilePreview');
-  const viewerId = audience === 'anyone' ? null : PREVIEW_VIEWER_ID;
-  const { data: settings, error } = await supabaseAdmin
-    .from('UserPrivacySettings')
-    .select('search_visibility, show_neighborhood')
-    .eq('user_id', userData.id)
-    .maybeSingle();
-  if (error) throw error;
-  // "Who can find you" (isSearchable): everyone, only connections, or nobody.
-  const findable = (setting) => setting !== 'nobody' && (setting !== 'mutuals' || audience === 'connections');
-  let canOpen = canViewProfile(viewerId, userData.id, userData.profile_visibility || 'public')
-    && findable(settings?.search_visibility || 'everyone');
-  if (canOpen && localProfileRouteMatch) {
-    const visibility = await require('../utils/identityProfiles')
-      .localProfileVisibilityFor(localProfileRouteMatch, viewerId, userData);
-    canOpen = findable(localProfileRouteMatch.search_visibility || 'everyone') && visibility !== 'private'
-      && (!['connections', 'followers'].includes(visibility) || audience === 'connections');
-  }
-  // "Who sees your city" (canViewProfileField 'neighborhood'): everyone, connections and household (the default), or
-  // only the owner. A previewed audience never lives with the owner.
-  const area = settings?.show_neighborhood || 'followers';
-  const seesArea = userData.account_type === 'business' || area === 'public'
-    || (['followers', 'connections'].includes(area) && audience === 'connections');
-  return { canOpen, seesArea };
-}
+// Preview as: whether that audience could open the profile and see where its owner lives.
+const { previewProfileAccess } = require('../utils/profilePreview');
 
 // GET /id/:id and /username/:username once the person is found: the profile as this viewer may see it, or, for the
 // owner's `?as=`, as that audience would (PRF CONTRACT.md SRV-1).

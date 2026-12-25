@@ -181,6 +181,8 @@ public struct PulsePostDetailView: View {
             if !viewModel.canSharePost { showsShareSheet = false }
             switch state {
             case .loaded, .conversation: onContentLoaded()
+            // Gone, or not theirs to see: opening it again at the next launch wouldn't help.
+            case .error(message: _, retryable: false): onContentLoaded()
             default: break
             }
         }

@@ -259,7 +259,8 @@ public final class ViewAsViewModel {
             banner: ViewAsBanner(
                 icon: bannerIcon(for: audience),
                 viewerLabel: label,
-                subtitle: tone == .restricted ? "Most details are hidden" : "This is what they see",
+                subtitle: response.canOpen == false ? "They can't open your profile"
+                    : tone == .restricted ? "Most details are hidden" : "This is what they see",
                 tone: tone
             ),
             head: ViewAsHead(
@@ -274,7 +275,8 @@ public final class ViewAsViewModel {
             fields: fields,
             note: ViewAsContextNote(
                 icon: tone == .restricted ? .eyeOff : .users,
-                text: noteText(tone: tone, label: label),
+                text: response.canOpen == false ? "Your privacy settings keep your whole profile from them."
+                    : noteText(tone: tone, label: label),
                 tone: tone
             ),
             footerText: "Resolved live from your privacy settings."

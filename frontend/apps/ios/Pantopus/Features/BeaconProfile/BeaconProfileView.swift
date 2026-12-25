@@ -130,6 +130,7 @@ public struct BeaconProfileView: View {
             body: {
                 BeaconProfileBody(
                     payload: payload,
+                    followsAlready: viewModel.followStatus != .none,
                     selectedTab: $viewModel.selectedTab,
                     onOpenInsights: onOpenInsights,
                     onCompose: { onComposeBroadcast(payload.personaId) },

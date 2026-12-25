@@ -24,6 +24,7 @@ public struct ComposeBroadcastView: View {
     @State private var photoSelections: [PhotosPickerItem] = []
     @State private var scheduleDraftDate = Date()
     @State private var isAddingDrops = false
+    @State private var asksToKeep = false
 
     private let onClose: @MainActor () -> Void
 
@@ -62,8 +63,24 @@ public struct ComposeBroadcastView: View {
             viewModel.attachMedia(photos.map(ComposeMediaPreview.init(dropped:)))
             if someFailed { viewModel.photosWereUnreadable() }
         }
-        // "Save draft" keeps nothing once the page closes, so Esc asks what is written, not what is unsaved.
-        .mailClosesOnEscape(dropsWords: !viewModel.draft.isEmpty || viewModel.isSending, perform: onClose)
+        .closesOnEscape(enabled: !viewModel.isSending, perform: close)
+        // A swipe back can't ask: with something to lose, the page is left by its ✕.
+        .swipeBackDisabled(viewModel.losesOnClose || viewModel.isSending)
+        .alert("Save your draft?", isPresented: $asksToKeep) {
+            if viewModel.hasWords {
+                Button("Save draft") {
+                    viewModel.saveDraft()
+                    onClose()
+                }
+            }
+            Button("Discard", role: .destructive) {
+                viewModel.discardDraft()
+                onClose()
+            }
+            Button("Keep editing", role: .cancel) {}
+        } message: {
+            if !viewModel.draft.media.isEmpty { Text("A draft keeps your words, not the photos and videos.") }
+        }
         .sheet(isPresented: choosesAudience(atChip: false)) { audienceSheet }
         .sheet(isPresented: $showsScheduleSheet) { scheduleSheet }
         .sheet(isPresented: $showsPlacePicker) {
@@ -88,16 +105,28 @@ public struct ComposeBroadcastView: View {
         .accessibilityIdentifier("composeBroadcast")
     }
 
+    /// What isn't saved is asked about first; while it is being sent only this page says when that failed.
+    private func close() {
+        guard !viewModel.isSending else { return }
+        if viewModel.losesOnClose {
+            asksToKeep = true
+        } else {
+            viewModel.discardDraft()
+            onClose()
+        }
+    }
+
     // MARK: - Top bar
 
     private var topBar: some View {
         HStack(spacing: Spacing.s0) {
-            Button(action: onClose) {
+            Button(action: close) {
                 Icon(.x, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
             .pointerHighlight(cornerRadius: Radii.pill)
+            .disabled(viewModel.isSending)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("composeBroadcastClose")
 
@@ -702,9 +731,9 @@ public struct ComposeBroadcastView: View {
                 .padding(.top, Spacing.s4)
                 .padding(.bottom, Spacing.s2)
                 .accessibilityAddTraits(.isHeader)
-            ForEach(BroadcastAudience.allCases) { audience in
+            ForEach(BroadcastAudience.offered) { audience in
                 audienceRow(audience)
-                if audience != BroadcastAudience.allCases.last {
+                if audience != BroadcastAudience.offered.last {
                     Rectangle()
                         .fill(Theme.Color.appBorderSubtle)
                         .frame(height: 1)

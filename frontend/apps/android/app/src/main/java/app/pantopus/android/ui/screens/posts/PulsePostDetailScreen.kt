@@ -279,7 +279,9 @@ fun PulsePostDetailScreen(
         viewModel.loadBusinessReplyOptions()
     }
     LaunchedEffect(state) {
-        if (state is PulsePostDetailUiState.Loaded) onContentLoaded()
+        val shown = state
+        // Gone, or not theirs to see, has arrived too: opening it again at the next launch wouldn't help.
+        if (shown is PulsePostDetailUiState.Loaded || (shown is PulsePostDetailUiState.Error && !shown.retryable)) onContentLoaded()
     }
 
     LaunchedEffect(didDelete) {

@@ -26,6 +26,7 @@ import app.pantopus.android.data.store.ScreenStore
 import app.pantopus.android.data.widget.TodayWidgetStore
 import app.pantopus.android.data.widget.WidgetSnapshotStore
 import app.pantopus.android.ui.screens.audience_profile.broadcast_detail.BroadcastDetailSeedCache
+import app.pantopus.android.ui.screens.audience_profile.compose_broadcast.BroadcastDraftStore
 import app.pantopus.android.ui.screens.feed.reinvented.ReinventedHomePromptOffers
 import app.pantopus.android.ui.screens.feed.reinvented.ReinventedPulseSuggestViewModel
 import app.pantopus.android.ui.screens.inbox.conversation.ChatMediaUrl
@@ -94,6 +95,7 @@ class AccountDeviceData
             TodayAreaStore.forgetAnswers()
             chatBadges.reset()
             broadcastSeeds.clear()
+            BroadcastDraftStore.clearAll()
             gigDrafts.drafts.value.forEach { gigDrafts.remove(it.id) }
             withContext(Dispatchers.IO) {
                 runCatching {

@@ -864,7 +864,7 @@ public final class MultipartUploader: @unchecked Sendable {
             body.append(Data("Content-Disposition: form-data; name=\"\(name)\"\r\n\r\n".utf8))
             body.append(Data("\(value)\r\n".utf8))
         }
-        for file in files {
+        for file in files.map(\.labelledByItsBytes) {
             body.append(Data("--\(boundary)\r\n".utf8))
             let name = file.filename.addingPercentEncoding(withAllowedCharacters: CharacterSet(
                 charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$&+-.^_`|~"

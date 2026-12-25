@@ -35,8 +35,7 @@ import javax.inject.Inject
  * `/availability` is hard-scoped to `req.user`, so a member edits ONLY their own
  * weekly hours (loaded from `GET /availability`, saved via
  * `PUT /availability/:id/rules`). Opened from G3: your own row → editable; a
- * teammate's row → read-only "inherits personal" scaffold (their hours are
- * private). Mirrors iOS `MemberWorkingHoursViewModel` + `memberhours-frames.jsx`.
+ * teammate's row → a note that their hours are private. Mirrors iOS `MemberWorkingHoursViewModel` + `memberhours-frames.jsx`.
  */
 @HiltViewModel
 class MemberWorkingHoursViewModel
@@ -68,6 +67,8 @@ class MemberWorkingHoursViewModel
             val days: List<DayHoursUi>,
             val upcomingException: DatedException?,
             val saving: Boolean,
+            /** The hours shown are the ones everyone is given at first: a business isn't booked by them until they are saved. */
+            val neverSet: Boolean = false,
         ) {
             val formValid: Boolean get() = days.all { day -> day.ranges.all { it.isValid } }
         }
@@ -111,7 +112,8 @@ class MemberWorkingHoursViewModel
                                 title = "$memberName's booking hours",
                                 scheduleId = null,
                                 timezoneId = ZoneId.systemDefault().id,
-                                days = WEEKDAY_DISPLAY_ORDER.map { DayHoursUi(it, emptyList()) },
+                                // Their hours aren't ours to read; the page says so.
+                                days = emptyList(),
                                 upcomingException = null,
                                 saving = false,
                             ),
@@ -139,6 +141,7 @@ class MemberWorkingHoursViewModel
                                     days = buildDays(result.data.rules.filter { it.scheduleId == schedule.id }),
                                     upcomingException = nextException(result.data.overrides.filter { it.scheduleId == schedule.id }),
                                     saving = false,
+                                    neverSet = schedule.neverSet,
                                 ),
                             )
                     }

@@ -53,6 +53,7 @@ struct BeaconProfileHeader<Actions: View>: View {
 @MainActor
 struct BeaconProfileBody: View {
     let payload: BeaconProfileContent
+    var followsAlready = false
     @Binding var selectedTab: BeaconProfileTab
     let onOpenInsights: @MainActor () -> Void
     let onCompose: @MainActor () -> Void
@@ -115,7 +116,8 @@ struct BeaconProfileBody: View {
                     kind: .persona,
                     posts: payload.posts,
                     onUnlock: onUnlock,
-                    onEmptyCTA: followFromEmpty
+                    onEmptyCTA: followFromEmpty,
+                    followsAlready: followsAlready
                 )
             }
         case .about:

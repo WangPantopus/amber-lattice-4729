@@ -58,7 +58,12 @@ object ViewAsMapper {
                 ViewAsBanner(
                     icon = bannerIcon(audience),
                     viewerLabel = label,
-                    subtitle = if (tone == ViewAsTone.Restricted) "Most details are hidden" else "This is what they see",
+                    subtitle =
+                        when {
+                            !response.canOpen -> "They can't open your profile"
+                            tone == ViewAsTone.Restricted -> "Most details are hidden"
+                            else -> "This is what they see"
+                        },
                     tone = tone,
                 ),
             head =
@@ -75,7 +80,12 @@ object ViewAsMapper {
             note =
                 ViewAsContextNote(
                     icon = if (tone == ViewAsTone.Restricted) PantopusIcon.EyeOff else PantopusIcon.Users,
-                    text = noteText(tone, label),
+                    text =
+                        if (response.canOpen) {
+                            noteText(tone, label)
+                        } else {
+                            "Your privacy settings keep your whole profile from them."
+                        },
                     tone = tone,
                 ),
             footerText = "Resolved live from your privacy settings.",
