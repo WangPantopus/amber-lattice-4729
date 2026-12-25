@@ -275,3 +275,10 @@ Built and tried against a real local database on December 25, 2026; the results 
 - **Done:** 06.2 and 06.6, 16.1 and 16.2 for both audiences, 16.3 for private sales (left out), 20.6 and 20.7.
 - **Partly:**
   - 20.6, the runner: what exists is shown, as a favor without pay. A paid one waits for the founder (the README, "Kept for later phases").
+
+## A search of the whole home, the server: what is done
+
+Asked for by the founder on December 25, 2026 ([13-spending-rules.md](./13-spending-rules.md), section 12). The design has no line for it, so it has no number here. Built and tried against a real local database that day; the results are in section 10 of [the storage page](./04-storage-proposal.md), the fields in [the contract](./11-household-search-contract.md).
+
+- **Done, on the server:** "Just mine" and "Our home's", the question for whoever starts the same thing, the page for whoever joined, "Reserved", and every way it ends.
+- **Open:** the screens (the contract, section 9) and the apps.
