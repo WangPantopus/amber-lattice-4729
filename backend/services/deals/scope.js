@@ -92,6 +92,8 @@ function cleanAnswers(gig, scope, totalCents) {
   }
   const keys = new Set(asked(gig).map((item) => item.key));
   const answers = new Map();
+  // `by` comes only from terms both settled (services/deals/talk): the routes' own schema doesn't take it.
+  const theirs = new Set((scope.answers || []).filter((item) => item.by === 'poster').map((item) => item.key));
   for (const { key, answer } of scope.answers || []) {
     if (!keys.has(key) || answers.has(key) || !ANSWERS.includes(answer)) throw bad('REQUIREMENT_UNKNOWN', "The task doesn't ask for that. Open it again.");
     answers.set(key, answer);
@@ -106,7 +108,7 @@ function cleanAnswers(gig, scope, totalCents) {
   }
   assertExtrasFit({ extras }, totalCents);
   return {
-    scope: { answers: [...keys].map((key) => ({ key, answer: answers.get(key) || 'unsure' })), extras },
+    scope: { answers: [...keys].map((key) => ({ key, answer: answers.get(key) || 'unsure', ...(theirs.has(key) ? { by: 'poster' } : {}) })), extras },
     scope_version: gig.scope_version ?? 1,
   };
 }
@@ -119,8 +121,11 @@ function assertExtrasFit(scope, totalCents) {
   }
 }
 
-/** Whether a bid says it includes this: included, excluded or unsure. */
-const answerOf = (bid, key) => (bid.scope?.answers || []).find((item) => item.key === key)?.answer || 'unsure';
+/** What a bid says of this: included, excluded, unsure, or poster: they settled that the poster has it (services/deals/talk). */
+function answerOf(bid, key) {
+  const said = (bid.scope?.answers || []).find((item) => item.key === key);
+  return said?.by === 'poster' ? 'poster' : said?.answer || 'unsure';
+}
 
 /** none (nothing is asked), complete, partial (something is left out) or unknown (something isn't said). */
 function scopeState(gig, bid, only = null) {
@@ -128,7 +133,7 @@ function scopeState(gig, bid, only = null) {
   if (!wanted.length) return 'none';
   const said = wanted.map((item) => answerOf(bid, item.key));
   if (said.includes('excluded')) return 'partial';
-  return said.every((answer) => answer === 'included') ? 'complete' : 'unknown';
+  return said.every((answer) => ['included', 'poster'].includes(answer)) ? 'complete' : 'unknown';
 }
 
 /** The task's list changed after this bid was sent or confirmed. */
@@ -157,7 +162,10 @@ function counterRows(gig, bid) {
 
 /** After a yes to a counter that asked for these too: the answers, against the task as it is now. */
 function withIncluded(gig, bid, keys) {
-  const answers = asked(gig).map((item) => ({ key: item.key, answer: keys.includes(item.key) ? 'included' : answerOf(bid, item.key) }));
+  const answers = asked(gig).map((item) => {
+    const said = keys.includes(item.key) ? 'included' : answerOf(bid, item.key);
+    return said === 'poster' ? { key: item.key, answer: 'excluded', by: 'poster' } : { key: item.key, answer: said };
+  });
   const extras = bid.scope?.extras || [];
   const fits = extras.reduce((sum, item) => sum + item.amount_cents, 0) < Math.round(Number(bid.counter_amount ?? bid.bid_amount) * 100);
   return { scope: { answers, extras: fits ? extras : [] }, counter_include: null };
