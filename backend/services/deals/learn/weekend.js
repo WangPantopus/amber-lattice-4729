@@ -127,6 +127,19 @@ async function ownJobs(row, terms, { home, feePct, now }) {
     ...waits.map((one) => view(one, 'waiting')),
   ].sort(soonest);
 }
+/**
+ * Hours that Pantopus holds for this person in another search: terms that are settled, or a yes that waits for the poster (DealClaim). No earning and no
+ * booking, but nothing else is planned into them. `except`: tasks that stand in the schedule already.
+ */
+async function heldHours(userId, except, terms, now) {
+  const { data, error } = await supabaseAdmin.from('DealClaim').select('during, by_hand, subject_id, bid_id, expires_at').eq('claimant_id', userId).eq('kind', 'slot').neq('state', 'released').limit(200);
+  if (error) throw new Error(`Held hours read failed: ${error.message}`);
+  return (data || []).filter((row) => !except.has(row.subject_id) && (row.bid_id || !(Date.parse(row.expires_at) <= now))).map((row) => {
+    const [from, to] = row.during.replace(/[[\]()"]/g, '').split(',').map((text) => Date.parse(text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00')));
+    // What Pantopus holds has the time between jobs in it already.
+    return { from, to: row.by_hand ? to : to - terms.buffer_minutes * 60000 };
+  }).filter((one) => one.from < one.to && one.to > now);
+}
 /** By the clock; those without an hour last. */
 const soonest = (a, b) => (a.from ?? Infinity) - (b.from ?? Infinity) || (a.gig_id < b.gig_id ? -1 : 1);
 
@@ -214,7 +227,7 @@ async function build(row, found, { now = Date.now() } = {}) {
     return { state: 'suggested', gig_id: gig.id, title: gig.title, bid: !priced, work: minutes, ...work.spanOf(gig, minutes, terms, now), ...sumsOf(gig, { totalCents, home, terms, feePct }) };
   }).filter((one) => one && one.net > 0);
   // A bid that waits keeps its hours: a yes to it must not meet another job there.
-  const held = jobs.filter((one) => one.timed && one.to > now);
+  const held = [...jobs.filter((one) => one.timed && one.to > now), ...await heldHours(row.user_id, new Set(jobs.map((one) => one.gig_id)), terms, now)];
   const mine = jobs.filter((one) => COUNTS.includes(one.state));
   const waiting = jobs.filter((one) => one.state === 'waiting');
   const left = Math.max(0, plan.target_cents - sum(mine) - sum(waiting));

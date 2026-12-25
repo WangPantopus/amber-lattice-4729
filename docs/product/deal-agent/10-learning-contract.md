@@ -115,7 +115,7 @@ The checklist's "See searches using this" is `used_in`, on this page.
 
 ## 7. Changing, forgetting, turning a source off
 
-- **Forget:** `DELETE /api/ai/memory/{memory_id}?touched=true` answers `{ touched: [{ deal_id, title, state, line, link }] }` (without `touched`: `204`, as today). Show what it touched: "Goes on without it.", "Paused. Review it to start again.". "Forget everything" does the same for each.
+- **Forget:** `DELETE /api/ai/memory/{memory_id}?touched=true` answers `{ touched: [{ deal_id, title, state, line, link }] }` (without `touched`: `204`, as today). Show what it touched: "Goes on without it.", "Paused. Review it to start again.". "Forget everything" does the same for each, and deletes every answer to "Would you choose this again?", so that none counts for a later suggestion. What was declined stays in the list of section 2, so that nothing is asked again, and the sources stay as they were set. Say so before it: "Things you said No thanks to stay on the list, so I don’t ask again."
 - **A tie-breaker goes and the search goes on. Something that had filled in a field pauses its instruction** until it is read once more: its row says "You forgot what this was filled in from. Review it to start again.".
 - A preview that was open answers `410 CARD_EXPIRED`, or `409 TERMS_CHANGED` with a sentence: preview again. Refresh open pages when the app comes to the front; another device may have forgotten it.
 - **Edit:** `PATCH /api/ai/learning/preferences/{memory_id}` with `{ value }` answers the page with `touched`. Searches that break ties by it follow.
@@ -124,7 +124,7 @@ The checklist's "See searches using this" is `used_in`, on this page.
 
 ## 8. "Repeat this"
 
-The one sheet of contracts 02 and 07 with a row more, **"Repeat this"**, off at first. For a buyer, a helper, and a poster (each new task they post themself). Not for a seller, a weekend plan, or a level beyond "Negotiate for me".
+The one sheet of contracts 02 and 07 with a row more, **"Repeat this"**, off at first. For a buyer, a helper, and a poster (each new task they post themself). Not for a seller, a weekend plan, or a level beyond "Negotiate for me". **While "Repeat this" is on, leave out "Say yes for me" and "Handle everything"**: such a permission is for one search. The server doesn't read one there (`auto` is dropped), and `never` says it.
 
 `POST /api/ai/deals/preview` with `repeat` beside `terms`; a poster's has no `subject`:
 
@@ -160,7 +160,7 @@ The one sheet of contracts 02 and 07 with a row more, **"Repeat this"**, off at 
 
 **10A.** `role: "helper"` with `plan` in `terms`: `{ weekend_of: "2027-01-02" | null, target_cents, most_jobs }`, beside a helper's own fields. `windows` left out are Saturday 9 to 5 and Sunday 9 to 3; only those two days count. `weekend_of` left out is the next one with hours left. The button is **"Build my weekend"**, the other "Change preferences". The summary has the design's rows. Under them `ends_line`: "I stop looking when expected net pay from booked work reaches $300."
 
-- Problems: `plan.target_cents` ("Say how much you want to earn after costs."), `plan.weekend_of`, and `level`: a plan asks before each job, so it doesn't negotiate. `409 DEAL_EXISTS`: one plan for a weekend.
+- Problems: `plan.target_cents` ("Say how much you want to earn after costs."), `plan.weekend_of`, and `level`: a plan asks before each job, so it doesn't negotiate, and its preview has `automatic: { offered: false }`. `409 DEAL_EXISTS`: one plan for a weekend.
 
 **10B** is the deal's page, `status_line: "PLANNING YOUR WEEKEND"`, with `schedule` (`null` while it is paused or over):
 
@@ -176,6 +176,7 @@ The one sheet of contracts 02 and 07 with a row more, **"Repeat this"**, off at 
 - "See earnings breakdown" opens `breakdown`. `button` opens the task, where today's bid form or yes is, with its own take-home estimate and warnings for hours that overlap.
 - The page changes by itself when something is booked, paid or falls through: read it again when it opens and on return to the front. When a booked job falls through, jobs that fit are in Needs you again, without a notification.
 - `matches` has everything that fits, `schedule` the ones suggested together.
+- Hours that Pantopus holds in another search, for terms that are settled or a yes that waits, are kept free. They are neither booked nor earned.
 - A sale, an offer or money on its way never counts here, and nothing earned here raises any limit.
 
 ## 10. Counts

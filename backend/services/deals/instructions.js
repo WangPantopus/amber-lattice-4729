@@ -143,9 +143,11 @@ async function previewListingDraft(user, { subject, given, raw, live }, now) {
   };
 }
 
-async function preview(user, { role, subject = null, terms: raw = {}, repeat = null, rule_id: ruleId = null, revision = null, device_time_zone: deviceZone = null }, now = new Date()) {
+async function preview(user, { role, subject = null, terms: sent = {}, repeat = null, rule_id: ruleId = null, revision = null, device_time_zone: deviceZone = null }, now = new Date()) {
   if (!(await roleOn(user, role))) throw OFF.deals();
   const live = await learn().use.liveFor(user);
+  // Something that repeats, and a weekend plan, ask before each one: a permission to agree by itself isn't read there, so the sheet never says it.
+  const raw = live && (repeat || sent?.plan) ? { ...sent, auto: null } : sent;
   if (repeat) return previewRepeat(user, { role, raw, repeat, ruleId, revision, live }, now);
   if (subject?.type === 'draft') return previewDraft(user, { subject, terms: raw, device_time_zone: deviceZone, live }, now);
   const { value: given, error } = schemaFor(role, live).validate(raw || {}, { abortEarly: true, stripUnknown: true });
@@ -184,11 +186,13 @@ async function beside(user, read, live, now, { kind = null } = {}) {
   const { role } = read.terms;
   const wanted = { buyer: (one) => one.key === 'item_way' && read.terms.handoff === 'either' && !read.terms.prefer && one.scope === sizeOf(read.terms.kind), helper: (one) => one.key === 'job_kind' && !read.terms.categories.includes(one.value), poster: (one) => one.key === 'task_time' && !read.terms.prefer_time, seller: (one) => one.key === 'sale_loading' && !read.terms.loading && sizeOf(kind) === 'large' }[role];
   const uses = learn().use.said(read.terms, live);
+  // Offered on other sheets for work: a plan asks before each job.
+  const plan = read.terms.plan ? { automatic: { offered: false, why: null } } : {};
   try {
-    return { uses, suggestion: await learn().suggestionFor(user, wanted, words.at(now, read.terms.zone), read.terms.zone) };
+    return { ...plan, uses, suggestion: await learn().suggestionFor(user, wanted, words.at(now, read.terms.zone), read.terms.zone) };
   } catch (err) {
     logger.warn('learning.suggestion_unread', { userId: user.id, error: err.message });
-    return { uses, suggestion: null };
+    return { ...plan, uses, suggestion: null };
   }
 }
 

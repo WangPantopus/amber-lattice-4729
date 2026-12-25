@@ -29,7 +29,8 @@ const instructions = () => require('../instructions');
 
 const KIND = 'deal_repeat';
 const ROLES = ['buyer', 'helper', 'poster'];
-// "Handle everything" can't be repeated: these two and no other, whatever a sheet may offer one day.
+// These two and no other, whatever a sheet may offer one day. "Handle everything" is no level but a permission beside it (`auto`), and is never
+// repeated either: a yes is given for one search (PERMISSIONS below).
 const LEVELS = ['assist', 'negotiate'];
 const WEEKS = 12;
 const MOST_WEEKS = 26;
@@ -38,6 +39,8 @@ const LEASE_MS = 15 * 60 * 1000;
 const BATCH = 50;
 const TASKS_A_RUN = 5;
 const TOOK = ['accepted', 'completed'];
+// What lets Pantopus agree by itself, and what it notes for that: never in something that repeats, nor in what that starts.
+const PERMISSIONS = ['auto', 'auto_passed'];
 // The smallest amount an instruction can name: under it a cap is used up.
 const LEAST_CENTS = 100;
 const iso = (ms) => new Date(ms).toISOString();
@@ -124,6 +127,7 @@ function sheet(read, given, now, row = null) {
   const { until: _until, by: _by, gig_id: _gig, scope_version: _version, task_key: _key, ...template } = read.terms;
   // What a poster marked as a must is of one task: each new one has its own, and all of it counts.
   if (template.role === 'poster') for (const field of ['must', 'trades']) delete template[field];
+  for (const field of PERMISSIONS) delete template[field];
   const terms = { ...template, ...(template.role === 'poster' ? { must_all: true } : {}), repeat };
   const drop = ['Stop looking', 'Search ends', 'Compare until', 'Must include'];
   const role = template.role;
@@ -419,4 +423,4 @@ async function runRepeats({ now = Date.now(), only = null } = {}) {
   return done;
 }
 
-module.exports = { KIND, ROLES, LEVELS, schema, sheet, find, mine, roomFor, save, noteGone, childrenOf, usedIn, titleOf, rowsOf, pause, end, remove, runRepeats, learningOn, count, things };
+module.exports = { KIND, ROLES, LEVELS, PERMISSIONS, schema, sheet, find, mine, roomFor, save, noteGone, childrenOf, usedIn, titleOf, rowsOf, pause, end, remove, runRepeats, learningOn, count, things };

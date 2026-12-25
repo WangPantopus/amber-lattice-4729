@@ -226,9 +226,13 @@ async function settle(userId, row) {
   for (const item of lost) await takeOut(userId, { ...parse(item.id), id: item.id, use: PREFERENCES[parse(item.id).key].use });
   return lost.length ? await dealStore.find(userId, row.id) || row : row;
 }
-/** Before "Forget everything": each one, the same way. */
+/**
+ * Before "Forget everything": each one, the same way, and the answers to "Would you choose this again?". What was declined or forgotten stays noted, so that
+ * nothing is asked again; the sources stay as the person set them.
+ */
 async function forgetAll(userId) {
   for (const one of await mine(userId)) await forget(userId, one.memory_id);
+  await store.dropAnswers(userId);
 }
 
 /** Another answer to the same question: "Pickup" where it said "Delivery". Searches that break ties by it follow; what it filled in stays. */
@@ -256,8 +260,9 @@ async function edit(userId, memoryId, value) {
 async function hold(userId, source) {
   const touched = [];
   const held = [];
-  for (const one of (await mine(userId)).filter((item) => !item.own && item.sources.includes(source) && !item.held?.sources.includes(source))) {
-    const { error } = await supabaseAdmin.from('AgentMemoryItem').update({ structured: { ...one.row.structured, held: { sources: [...(one.held?.sources || []), source], at: new Date().toISOString() } } }).eq('id', one.memory_id).eq('user_id', userId);
+  for (const one of (await mine(userId)).filter((item) => !item.own && item.sources.includes(source))) {
+    // Marked already: a tap before this one stopped half way. What still names it is taken out now.
+    const { error } = one.held?.sources.includes(source) ? {} : await supabaseAdmin.from('AgentMemoryItem').update({ structured: { ...one.row.structured, held: { sources: [...(one.held?.sources || []), source], at: new Date().toISOString() } } }).eq('id', one.memory_id).eq('user_id', userId);
     if (error) throw new Error(`Preference not put aside: ${error.message}`);
     touched.push(...await takeOut(userId, one, null, 'source'));
     held.push({ id: one.memory_id, title: PREFERENCES[one.key].title(one.scope, one.value) });
