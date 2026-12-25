@@ -641,7 +641,7 @@ You asked on December 24 that everything a person saves has a place to find it a
 
 - [x] One list on the web, iPhone and Android ([#6995](https://github.com/WangPantopus/amber-lattice-4729/pull/6995), [#7003](https://github.com/WangPantopus/amber-lattice-4729/pull/7003), [#7019](https://github.com/WangPantopus/amber-lattice-4729/pull/7019), [#7017](https://github.com/WangPantopus/amber-lattice-4729/pull/7017)): posts, plans, tasks, items, businesses, offers, places, the field guide and searches. It has a count for each kind, "Find in Saved", and Undo when something is taken off. Only the person sees it.
 - [x] Save was missing on a plan's page and is there now. Saving a task or an item says "Saved." with View. "Offer saved" in Earn, which kept nothing before, now keeps the offer.
-- [ ] **Yours to decide: saving one product or service of a business.** People can follow the business, but can't save a single thing it sells. That needs a new database table, so it needs your yes.
+- [x] One product or service of a business can be saved from its page (you said yes to the new table on December 24): [#7138](https://github.com/WangPantopus/amber-lattice-4729/pull/7138), [#7141](https://github.com/WangPantopus/amber-lattice-4729/pull/7141), [#7142](https://github.com/WangPantopus/amber-lattice-4729/pull/7142) and the iPhone's. Saved lists them under "Products & services", and one opens the business's page at that item.
 - [ ] "Save this search" for items has no button. The server can keep such a search and send alerts, but it ignores distance, so alerts would come from the whole country. Distance comes first, then the button.
 - [ ] Not checked: physical phones, the hosted staging app, and a household coupon from a real mail campaign.
 

@@ -9,28 +9,18 @@
 
 import SwiftUI
 
-/// What the rows do; the owner's preview leaves them inert.
-struct StorefrontActions {
-    /// Straight into the bag, for an item with nothing to choose.
-    var onAdd: @MainActor (StorefrontItem) -> Void = { _ in }
-    /// The item's own sheet: its choices, a note, how many.
-    var onOpen: @MainActor (StorefrontItem) -> Void = { _ in }
-    var onAskQuote: @MainActor (BusinessServiceRow) -> Void = { _ in }
-    var onBook: @MainActor (BusinessServiceBooking) -> Void = { _ in }
-    /// The business's own team buys nothing there.
-    var canBuy = true
-
-    /// Tapping the item opens its sheet.
-    func opens(_ item: StorefrontItem) -> Bool {
-        item.canOrder && item.inStock && canBuy
-    }
-}
-
 @MainActor
 struct StorefrontSection: View {
     let storefront: Storefront
     let businessId: String
     let actions: StorefrontActions
+
+    init(storefront: Storefront, businessId: String, actions: StorefrontActions) {
+        self.storefront = storefront.adding(actions.further)
+        self.businessId = businessId
+        self.actions = actions
+    }
+
     @State private var bags = StorefrontBags.shared
     @State private var category: String?
     @State private var words = ""
@@ -38,6 +28,7 @@ struct StorefrontSection: View {
     @FocusState private var searching: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scrollToMenuSearch) private var scrollToMenuSearch
+    @Environment(\.scrollToMenuItem) private var scrollToMenuItem
     @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     /// How many rows show before "See all".
     static let rowsFirst = 8
@@ -55,7 +46,7 @@ struct StorefrontSection: View {
 
     private var found: [StorefrontItem] {
         let typed = SearchWords(words)
-        return storefront.items.filter { item in
+        return storefront.items.showing(actions.marked, within: shownFirst).filter { item in
             (category == nil || item.category == category) && item.matches(typed)
         }
     }
@@ -85,8 +76,15 @@ struct StorefrontSection: View {
             }
         }
         .offersKeys(search: searchKey)
+        .onChange(of: actions.marked, initial: true) { showMarked() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("storefront")
+    }
+
+    private func showMarked() {
+        guard let marked = actions.marked else { return }
+        (category, words) = (nil, "")
+        scrollToMenuItem?(marked)
     }
 
     /// What ⌘F does on the page of a business with a long menu. Beside a list it stays the list's own search.
@@ -235,13 +233,21 @@ struct StorefrontItemRow: View {
                 words
             }
             if !typeSize.isAccessibilitySize { Spacer(minLength: Spacing.s0) }
-            StorefrontItemControl(item: item, actions: actions)
+            // Over the button, so the words keep the row's width; beside it where the button has a line of its own.
+            let buttons = typeSize.isAccessibilitySize
+                ? AnyLayout(HStackLayout(spacing: Spacing.s4))
+                : AnyLayout(VStackLayout(alignment: .trailing, spacing: Spacing.s1))
+            buttons {
+                SaveProductButton(id: item.id, name: item.name)
+                StorefrontItemControl(item: item, actions: actions)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
         .padding(.vertical, Spacing.s3)
         .pointerRowHover()
         .accessibilityElement(children: .contain)
+        .markedOnPage(actions.marked == item.id)
         .accessibilityIdentifier("storefront.item.\(item.id)")
     }
 

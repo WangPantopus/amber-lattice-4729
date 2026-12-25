@@ -41,6 +41,7 @@ struct SavedView: View {
         case "post": YouRoute.pulsePost(postId: item.itemId)
         case "task": YouRoute.gigDetail(gigId: item.itemId)
         case "item": YouRoute.listingDetail(listingId: item.itemId)
+        case "product": item.businessId.map { YouRoute.businessItem(businessId: $0, itemId: item.itemId) }
         case "business": YouRoute.businessProfile(businessId: item.itemId)
         // One with a delivery is the Mail tab's.
         case "offer": item.deliveryId == nil ? item.businessId.map { YouRoute.businessProfile(businessId: $0) } : nil

@@ -22,7 +22,7 @@ public struct SavedCategoryDTO: Decodable, Sendable, Hashable, Identifiable {
 /// title says so and nothing else of it is sent.
 public struct SavedItemDTO: Decodable, Sendable, Hashable, Identifiable {
     public let key: String
-    /// `post | plan | task | item | business | offer | place | steps | card | task_search | item_search`; one this app
+    /// `post | plan | task | item | product | business | offer | place | steps | card | task_search | item_search`; one this app
     /// doesn't know still lists, and opens nothing.
     public let kind: String
     public let itemId: String
@@ -42,7 +42,7 @@ public struct SavedItemDTO: Decodable, Sendable, Hashable, Identifiable {
     public let imageUrl: String?
     /// False for a household's coupon, which nobody takes off for the others.
     public let removable: Bool
-    /// A coupon's delivery, for its page; or the business an offer without one opens.
+    /// A coupon's delivery, for its page; or the business that an offer without one, or a product or service, opens.
     public let deliveryId: String?
     public let businessId: String?
     /// A saved search's words.
@@ -94,7 +94,12 @@ struct SavedUndoBody: Encodable {
     let undo: String
 }
 
-/// `PUT /api/saved/plan/:id`.
+/// `GET /api/saved/products`: which of one business's products and services the person saved.
+public struct SavedProductIdsDTO: Decodable, Sendable, Hashable {
+    public let ids: [String]
+}
+
+/// `PUT /api/saved/plan/:id`, and `PUT /api/saved/product/:id`.
 public struct SavedPlanDTO: Decodable, Sendable, Hashable {
     public let saved: Bool
 }

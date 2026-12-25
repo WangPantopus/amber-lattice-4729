@@ -26,6 +26,7 @@ struct StorefrontItemSheet: View {
     @State private var barHeight: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.savedProducts) private var savedProducts
 
     init(
         item: StorefrontItem,
@@ -65,9 +66,13 @@ struct StorefrontItemSheet: View {
                     Button("Cancel") { dismiss() }
                         .accessibilityIdentifier("storefront.item.cancel")
                 }
+                if savedProducts != nil {
+                    ToolbarItem(placement: .primaryAction) { SaveProductButton(id: item.id, name: item.name) }
+                }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
         }
+        .savedProductToasts(savedProducts, offersView: false, bottom: barHeight + Spacing.s2)
         // Over a Moment ("Order now") it opens whole: at half height assistive tools found only the Moment behind it.
         .modifier(ItemSheetSize(
             sizesItself: sizesItself,
