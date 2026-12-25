@@ -72,7 +72,7 @@ router.post('/:listingId/offers', verifyToken, validate(createOfferSchema), asyn
     return res.status(201).json({ offer });
   } catch (err) {
     logger.error('Create listing offer failed', { error: err.message, listingId: req.params.listingId });
-    return res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to create offer' });
+    return res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to create offer', ...(err.status && err.code ? { code: err.code } : {}) });
   }
 });
 
