@@ -120,12 +120,14 @@ export const NOTICE_WORDS = {
     { id: 'other', label: 'Something else' },
   ],
   after: 'Thank you. We stopped it, and a person at Pantopus will look.',
-  stopped: 'We stopped it, and a person at Pantopus will look.',
+  // Opened again, by anyone at the home: it never says that someone objected.
+  withPerson: 'A person at Pantopus is looking at this.',
 } as const;
 
 export const PRIVATE_ADDRESS_WORDS = {
   link: 'I need to keep my address private',
   title: 'Keeping your address private',
+  add: 'Add a lease or bill',
 } as const;
 
 /** The home's own line with its unit: "11 Test Lane Unit 4". */

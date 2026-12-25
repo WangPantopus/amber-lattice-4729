@@ -58,6 +58,10 @@ data class StorefrontItem(
     val startingChoices: Set<String>
         get() = choices.filter { it.required == true }.mapNotNull { it.options?.firstOrNull()?.id }.toSet()
 
+    /** Only what leaves nothing to choose: Pantopus suggested the thing, and never chooses for them (contract 14, rule 6). */
+    val onlyChoices: Set<String>
+        get() = choices.filter { it.required == true }.mapNotNull { it.options?.singleOrNull()?.id }.toSet()
+
     /** The first group still owed a choice, or null when the item can go in the bag. */
     fun missing(optionIds: Set<String>): CatalogModifierGroupDto? =
         choices.firstOrNull { group -> group.required == true && group.options.orEmpty().none { it.id in optionIds } }
@@ -118,6 +122,8 @@ data class StorefrontOpening(
     /** The bag an assistant's link carries ([StorefrontPrefill]), and the pickup window it asked for. */
     val prefill: String? = null,
     val pickupAt: String? = null,
+    /** Pantopus suggested ordering here ([SuggestedOrder]). */
+    val suggested: SuggestedOrder? = null,
 )
 
 /** A business's page as a place to order from; null on a business that takes no orders, whose page stays as it was. */

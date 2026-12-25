@@ -66,9 +66,11 @@ internal fun StorefrontItemSheet(
     onBuyNow: ((BagLine) -> Unit)? = null,
     /** Whose it is, where the page around it doesn't say. */
     businessName: String? = null,
+    /** Pantopus suggested it: every choice is left to the person. */
+    suggested: Boolean = false,
 ) {
     val palette = commercePalette
-    var picked by rememberSaveable(item.id) { mutableStateOf(item.startingChoices.toList()) }
+    var picked by rememberSaveable(item.id) { mutableStateOf((if (suggested) item.onlyChoices else item.startingChoices).toList()) }
     var note by rememberSaveable(item.id) { mutableStateOf("") }
     var quantity by rememberSaveable(item.id) { mutableIntStateOf(1) }
     val choices = picked.toSet()

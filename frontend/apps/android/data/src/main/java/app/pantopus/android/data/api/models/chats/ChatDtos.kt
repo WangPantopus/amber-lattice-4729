@@ -82,6 +82,8 @@ data class UnifiedConversationDto(
     val id: String? = null,
     @Json(name = "room_type") val roomType: String? = null,
     @Json(name = "room_name") val roomName: String? = null,
+    /** False once a group or a plan's chat is closed. */
+    @Json(name = "is_active") val isActive: Boolean? = null,
     @Json(name = "gig_id") val gigId: String? = null,
     @Json(name = "home_id") val homeId: String? = null,
     // shared
@@ -413,11 +415,15 @@ data class ChatRoomDetail(
     @Json(name = "is_active") val isActive: Boolean? = null,
     /** A `type: "plan"` room's plan (Nearby Plans). */
     @Json(name = "plan_id") val planId: String? = null,
+    /** What the reader may do in a group people started; null in any other room. */
+    val group: ChatRoomGroup? = null,
 )
 
 @JsonClass(generateAdapter = true)
 data class ChatRoomParticipant(
     @Json(name = "user_id") val userId: String? = null,
+    /** `owner`, `admin` or `member`. */
+    val role: String? = null,
     /** The local-identity projection (`serializeUserAsLocalIdentity`). */
     val user: ChatRoomParticipantIdentity? = null,
     @Json(name = "is_active") val isActive: Boolean? = null,
@@ -428,6 +434,7 @@ data class ChatRoomParticipant(
 @JsonClass(generateAdapter = true)
 data class ChatRoomParticipantIdentity(
     val displayName: String? = null,
+    val handle: String? = null,
     val avatarUrl: String? = null,
 )
 

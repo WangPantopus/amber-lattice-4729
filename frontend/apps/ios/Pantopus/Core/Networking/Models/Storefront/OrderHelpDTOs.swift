@@ -20,6 +20,10 @@ public struct OrderHelpDTO: Decodable, Sendable, Hashable {
         case agreed, asked
         case saidNo = "said_no"
         case noAnswer = "no_answer"
+        /// It was asked for, and then the shop was paid out or the bank got the payment.
+        case cantRefund = "cant_refund"
+        /// What the bank sent back was made good another way.
+        case settled
         /// Something can be sent: asking for the money, or only telling the shop.
         case canAsk = "can_ask"
         case support
@@ -33,9 +37,18 @@ public struct OrderHelpDTO: Decodable, Sendable, Hashable {
         public let label: String
         /// What the shop reads; nil for the person's own words.
         public let words: String?
+        /// "What should it have been?": a field under it, which may stay empty.
+        public let question: String?
+        /// What the shop reads before the answer: "It should have been:".
+        public let answerStarts: String?
 
         public var id: String {
             key
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case key, label, words, question
+            case answerStarts = "answer_starts"
         }
     }
 
@@ -107,6 +120,40 @@ public struct OrderHelpDTO: Decodable, Sendable, Hashable {
     }
 }
 
+/// `refund` on the customer's order, once their bank has sent a refund back, and only then (section 6.1): what is true of
+/// each amount, in the server's words. The app works out none of it.
+public struct ReturnedRefundDTO: Decodable, Sendable, Hashable {
+    public struct Line: Decodable, Sendable, Hashable, Identifiable {
+        /// `refunded`, `again`, `sent_back` or `settled`.
+        public let key: String
+        public let label: String
+        public let text: String
+
+        public var id: String {
+            key
+        }
+    }
+
+    public let lines: [Line]
+    /// "Your bank sent $3.00 back, and Pantopus has to look at it."
+    public let note: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case lines, note
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        lines = c.lossyList(Line.self, forKey: .lines)
+        note = c.lenient(String.self, forKey: .note)
+    }
+
+    /// Where there is no receipt with the lines: the note, else the lines themselves.
+    public var sentence: String {
+        note ?? lines.map { "\($0.label) \($0.text)." }.joined(separator: " ")
+    }
+}
+
 /// `POST /api/orders/:orderId/help`. `ask: false` only tells the shop.
 public struct OrderHelpBody: Encodable, Sendable {
     public let reason: String
@@ -137,9 +184,12 @@ public struct OrderRefundAskDTO: Decodable, Sendable, Hashable {
         public let kind: String
         public let label: String
         public let amountCents: Int?
+        /// Sent back with the refund: it goes through only while exactly this request is open.
+        public let askId: String?
 
         private enum CodingKeys: String, CodingKey {
             case kind, label
+            case askId = "ask_id"
             case amountCents = "amount_cents"
         }
     }

@@ -78,8 +78,11 @@ export function markTopic(client: QueryClient, topic: string): void {
   }
 }
 
+/** How long a busy group is left to go quiet before its details are read again. */
+const GROUP_QUIET_MS = 10_000;
+
 /** A message that just reached an open group as its own event. Its details, up to 200 people, are read again when a line
- * says they changed (ChatRoomView), not with every message somebody writes. */
+ * says they changed (ChatRoomView) or once the group is quiet, not with every message somebody writes. */
 function isGroupMessage(client: QueryClient, topic: string): boolean {
   return topic.startsWith('chat:') && isRoomEcho([topic], { newMessagesOnly: true })
     && client.getQueryData<{ type?: string } | null>(queryKeys.chatRoom(topic.slice(5)))?.type === 'group';
@@ -95,9 +98,16 @@ export function useSyncChanged(): void {
   useEffect(() => {
     if (!socket) return;
     let inboxRefresh: ReturnType<typeof setTimeout> | undefined;
+    const quietGroups = new Map<string, ReturnType<typeof setTimeout>>();
     const changed = (payload: { topics?: unknown } | null) => {
       const topics = Array.isArray(payload?.topics) ? payload.topics.filter((t): t is string => typeof t === 'string') : [];
-      topics.filter((topic) => topic !== 'chats' && !isGroupMessage(client, topic)).forEach((topic) => markTopic(client, topic));
+      topics.filter((topic) => topic !== 'chats').forEach((topic) => {
+        clearTimeout(quietGroups.get(topic));
+        quietGroups.delete(topic);
+        if (!isGroupMessage(client, topic)) { markTopic(client, topic); return; }
+        // It may be more than the message: being removed right after one comes with no line of its own.
+        quietGroups.set(topic, setTimeout(() => { quietGroups.delete(topic); markTopic(client, topic); }, GROUP_QUIET_MS));
+      });
       // A new message has already moved its row in the Messages list (lib/conversationEvents).
       if (topics.includes('chats') && !isRoomEcho(topics, { newMessagesOnly: true }) && !inboxRefresh) inboxRefresh = setTimeout(() => {
         inboxRefresh = undefined;
@@ -128,7 +138,7 @@ export function useSyncChanged(): void {
     const preferencesChanged = () => refreshChatPreferences(client);
     socket.on('chat:preferences_changed', preferencesChanged);
     socket.on('connect', connected);
-    return () => { if (inboxRefresh) clearTimeout(inboxRefresh); socket.off('sync:changed', changed);
+    return () => { if (inboxRefresh) clearTimeout(inboxRefresh); quietGroups.forEach((timer) => clearTimeout(timer)); socket.off('sync:changed', changed);
       socket.off('chat:preferences_changed', preferencesChanged); socket.off('connect', connected); };
   }, [socket, client]);
 

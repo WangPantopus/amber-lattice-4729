@@ -51,6 +51,11 @@ internal object IdeaWords {
     const val UNAVAILABLE = "We couldn't look just now"
     const val UNAVAILABLE_LINE = "It may be your connection, or it may be us."
     const val LIMITED = "That's a lot of ideas for now. Try again in a little while."
+    const val ANOTHER_ORDER = "Show me something else"
+    const val OFFLINE_ORDER = "You're offline, so you can't order right now."
+    const val ORDER_PASSED = "The price and times may have changed"
+    const val ORDER_PASSED_LINE = "We can look again."
+    const val LOOK_AGAIN = "Look again"
     const val PASSED = "This idea has passed"
     const val PASSED_LINE = "It may have closed or started by now."
     const val OFFLINE = "You're offline"
@@ -109,7 +114,8 @@ internal class IdeaWays(
     fun way(action: IdeaActionDto): (() -> Unit)? =
         when (action.kind) {
             "directions" -> destination(action)?.let { to -> { context.openMaps(to) } }
-            "open" -> action.link?.takeIf(DeepLinkRouter::canRoute)?.let { link -> { onOpenLink(link) } }
+            // The shop's own page, with the bag filled: nothing is ordered before the person's own tap in it.
+            "open", "checkout", "choose" -> action.link?.takeIf(DeepLinkRouter::canRoute)?.let { link -> { onOpenLink(link) } }
             "web" -> webPage(action.url)?.let { page -> { context.view(page) } }
             "start_plan" -> onStartPlan
             "ask" -> onAsk?.let { ask -> { ask(action.text) } }

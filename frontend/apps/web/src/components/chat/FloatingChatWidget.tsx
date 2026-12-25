@@ -88,10 +88,11 @@ export default function FloatingChatWidget() {
     );
   }
 
-  // Panel (list or chat view)
+  // Panel (list or chat view). In a short window, or on a phone on its side, it
+  // takes what is left under the top bar, which would otherwise cover its buttons.
   return (
     <div
-      className="fixed bottom-[calc(6rem+var(--fab-lift,0px))] right-6 z-40 w-[360px] h-[500px] bg-surface rounded-2xl shadow-2xl border border-app hidden md:flex flex-col overflow-hidden transition-all duration-200 ease-in-out"
+      className="fixed bottom-[calc(6rem+var(--fab-lift,0px))] right-6 z-40 w-[360px] h-[500px] max-h-[calc(100dvh-10rem)] bg-surface rounded-2xl shadow-2xl border border-app hidden md:flex flex-col overflow-hidden transition-all duration-200 ease-in-out"
       onWheel={(e) => e.stopPropagation()}
     >
       {view === 'list' ? (

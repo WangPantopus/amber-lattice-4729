@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.business_pages.PublishBusinessPageRe
 import app.pantopus.android.data.api.models.business_pages.RestoreBusinessPageRevisionResponse
 import app.pantopus.android.data.api.models.business_pages.SaveBusinessPageBlocksRequest
 import app.pantopus.android.data.api.models.business_pages.SaveBusinessPageBlocksResponse
+import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemsResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.BusinessPagesApi
@@ -91,4 +92,10 @@ open class BusinessPagesRepository
             username: String,
             slug: String,
         ): NetworkResult<PublicBusinessPageResponse> = safeApiCall { api.publicPage(username, slug, countView = 0) }
+
+        /** Things of a catalog too long for its page, by id. */
+        open suspend fun publicCatalogItems(
+            username: String,
+            ids: List<String>,
+        ): NetworkResult<BusinessCatalogItemsResponse> = safeApiCall { api.publicCatalogItems(username, ids.joinToString(",")) }
     }

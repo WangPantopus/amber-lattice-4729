@@ -98,6 +98,8 @@ data class OrderPreviewRequest(
     /** A gift card the person claimed, or the code of one they didn't: one of the two. */
     @Json(name = "gift_card_id") val giftCardId: String? = null,
     @Json(name = "gift_card_code") val giftCardCode: String? = null,
+    /** The price Pantopus suggested this bag with, until something in it changes. */
+    @Json(name = "seen_total_cents") val seenTotalCents: Int? = null,
 ) {
     override fun toString(): String = "OrderPreviewRequest(hidden)"
 }
@@ -203,6 +205,17 @@ data class OrderPreviewDto(
     /** What the buyer's card pays: the total less a gift card; null from an older server. */
     @Json(name = "amount_due_cents") val amountDueCents: Int? = null,
     @Json(name = "amount_due_text") val amountDueText: String? = null,
+    /** The price moved since it was suggested: "Your ginger bowl is $13.90 now". */
+    val changed: OrderPriceChangeDto? = null,
+    /** "You can cancel until they accept.", for a bag Pantopus suggested. */
+    @Json(name = "cancel_line") val cancelLine: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class OrderPriceChangeDto(
+    val title: String,
+    /** "It was $12.40 when we found it." */
+    val line: String? = null,
 )
 
 /** Body of `POST /api/businesses/:businessId/orders`: the preview's bag, the total the person saw, and one id per order. */
