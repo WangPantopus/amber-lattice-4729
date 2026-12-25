@@ -234,7 +234,13 @@ struct FindWorkView: View {
 
 /// When the helper is free, and until when Pantopus looks.
 struct AvailabilitySheet: View {
-    @State private var windows: [HelperTerms.Window]
+    /// Hours on their own card; each keeps its place while another is taken away.
+    private struct Slot: Identifiable {
+        let id = UUID()
+        var window: HelperTerms.Window
+    }
+
+    @State private var slots: [Slot]
     @State private var until: Date
     private let opened: [HelperTerms.Window]
     private let openedUntil: Date
@@ -243,11 +249,15 @@ struct AvailabilitySheet: View {
 
     init(windows: [HelperTerms.Window], until: Date?, onSave: @escaping ([HelperTerms.Window], Date?) -> Void) {
         let end = until ?? Date().addingTimeInterval(14 * 24 * 3600)
-        _windows = State(initialValue: windows)
+        _slots = State(initialValue: windows.map { Slot(window: $0) })
         _until = State(initialValue: end)
         opened = windows
         openedUntil = end
         self.onSave = onSave
+    }
+
+    private var windows: [HelperTerms.Window] {
+        slots.map(\.window)
     }
 
     private var isTouched: Bool {
@@ -263,15 +273,15 @@ struct AvailabilitySheet: View {
             DealSheetBar(title: "Your availability") { dismiss() }
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
-                    ForEach(windows.indices, id: \.self) { index in
+                    ForEach($slots) { $slot in
                         AvailabilityWindow(
-                            window: $windows[index],
-                            onRemove: windows.count > 1 ? { windows.remove(at: index) } : nil,
-                            identifier: "availability.\(index)"
+                            window: $slot.window,
+                            onRemove: slots.count > 1 ? { slots.removeAll { $0.id == slot.id } } : nil,
+                            identifier: "availability.\(slots.firstIndex { $0.id == slot.id } ?? 0)"
                         )
                     }
-                    if windows.count < 7 {
-                        Button { windows.append(HelperTerms.Window(days: [], from: "09:00", to: "17:00")) } label: {
+                    if slots.count < 7 {
+                        Button { slots.append(Slot(window: HelperTerms.Window(days: [], from: "09:00", to: "17:00"))) } label: {
                             Text("Add another time")
                                 .scaledFont(15, weight: .semibold)
                                 .foregroundStyle(Theme.Color.primaryInk)
@@ -323,8 +333,7 @@ private struct AvailabilityWindow: View {
     let onRemove: (() -> Void)?
     let identifier: String
     @Environment(\.dynamicTypeSize) private var typeSize
-    private static let names = [("M", "Monday"), ("T", "Tuesday"), ("W", "Wednesday"), ("T", "Thursday"), ("F", "Friday"),
-                                ("S", "Saturday"), ("S", "Sunday")]
+    private static let names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
@@ -334,7 +343,7 @@ private struct AvailabilityWindow: View {
                     Button {
                         window.days = isOn ? window.days.filter { $0 != day } : (window.days + [day]).sorted()
                     } label: {
-                        Text(Self.names[day - 1].0)
+                        Text(Self.names[day - 1].prefix(1))
                             .scaledFont(15, weight: .semibold)
                             .foregroundStyle(isOn ? Theme.Color.appTextInverse : Theme.Color.appText)
                             .frame(maxWidth: .infinity, minHeight: 40)
@@ -343,7 +352,7 @@ private struct AvailabilityWindow: View {
                             .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(Self.names[day - 1].1)
+                    .accessibilityLabel(Self.names[day - 1])
                     .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
                     .accessibilityIdentifier("\(identifier).day.\(day)")
                 }

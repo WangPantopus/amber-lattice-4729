@@ -8,6 +8,13 @@
 import Foundation
 
 extension BidFormModel {
+    /// How much of what the poster asked for the bid covers.
+    struct Coverage {
+        let title: String
+        let line: String
+        let tone: DealCard.Tone
+    }
+
     /// What the poster asks a helper for.
     var rows: [GigRequirementRow] {
         (gig?.requirements ?? []).filter { !$0.isPosters }
@@ -79,20 +86,22 @@ extension BidFormModel {
     }
 
     /// Whether everything is covered, in the words of the contract's section 15. Nil where the task asks for nothing.
-    var coverage: (title: String, line: String, tone: DealCard.Tone)? {
+    var coverage: Coverage? {
         guard !rows.isEmpty else { return nil }
         let left = rows.filter { answers[$0.key] == .excluded }.count
         let unsure = rows.filter { answers[$0.key] == nil || answers[$0.key] == .unsure }.count
         if left > 0 {
             let title = left == 1 ? "One requirement isn\u{2019}t covered"
                 : "\(DealWords.capital(DealWords.number(left))) requirements aren\u{2019}t covered"
-            return (title, "The poster asked for \(left == 1 ? "it" : "them"). You can still send the bid.", .warning)
+            let line = "The poster asked for \(left == 1 ? "it" : "them"). You can still send the bid."
+            return Coverage(title: title, line: line, tone: .warning)
         }
         if unsure > 0 {
-            return ("You\u{2019}re unsure about \(DealWords.number(unsure))", "The poster will see that.", .warning)
+            let title = "You\u{2019}re unsure about \(DealWords.number(unsure))"
+            return Coverage(title: title, line: "The poster will see that.", tone: .warning)
         }
         let title = rows.count == 1 ? "The one requirement is covered" : "All \(DealWords.number(rows.count)) requirements covered"
-        return (title, "Review your take-home estimate next.", .info)
+        return Coverage(title: title, line: "Review your take-home estimate next.", tone: .info)
     }
 
     /// The price is one that can be sent; a suggested one is more than the posted price and says why.

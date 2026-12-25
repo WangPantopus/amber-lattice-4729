@@ -79,13 +79,18 @@ final class GigBidAcceptanceCoordinator {
                 return .failed("\(message) Resume or cancel this payment to check its progress.")
             }
         } catch {
-            if case let APIError.clientError(_, body) = error, let code = APIError.code(in: body), Self.refusals.contains(code),
-               let words = APIError.friendlyClientMessage(body) {
-                return .failed(words)
-            }
-            if let recovered = await recoverAccepted(gigId: gigId, bidId: bidId, scope: scope) { return recovered }
-            return .failed("Payment progress is unconfirmed. Resume this same offer to check it.")
+            return await settle(error, gigId: gigId, bidId: bidId, scope: scope)
         }
+    }
+
+    /// What a yes that didn't go through came to: refused before anything began, booked all the same, or not known.
+    private func settle(_ error: any Error, gigId: String, bidId: String, scope: String) async -> Outcome {
+        if case let APIError.clientError(_, body) = error, let code = APIError.code(in: body), Self.refusals.contains(code),
+           let words = APIError.friendlyClientMessage(body) {
+            return .failed(words)
+        }
+        if let recovered = await recoverAccepted(gigId: gigId, bidId: bidId, scope: scope) { return recovered }
+        return .failed("Payment progress is unconfirmed. Resume this same offer to check it.")
     }
 
     func cancel(gigId: String, bidId: String) async -> Outcome {

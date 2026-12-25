@@ -4820,7 +4820,7 @@ public struct HubTabRoot: View {
             CompareBidsScreen(gigId: gigId, opensBid: bidId, onBack: { pop() }, onOpenProfile: { push(.publicProfile(userId: $0)) })
                 .id("\(gigId)|\(bidId ?? "")")
         case let .deal(id):
-            DealPageView(id: id, onBack: { pop() }).id(id)
+            DealPageView(id: id) { pop() }.id(id)
         case .findWork:
             FindWorkScreen { pop() }
         case let .table(id):

@@ -31,6 +31,17 @@ extension GigDetailViewModel {
             && rawGig?.status?.lowercased() == "open"
     }
 
+    /// "Sat · 9 AM–noon": the time a helper's own has to lie in. Nil with the switch off, or without a time.
+    static func windowModule(_ gig: GigDTO) -> ContentDetailModule? {
+        guard GigScopeFlags.shared.isOn, let from = DealTimes.date(gig.timeWindowStart ?? gig.scheduledStart) else { return nil }
+        let until = DealTimes.date(gig.timeWindowEnd).flatMap { $0 > from ? $0 : nil }
+        return .captionedText(ContentDetailCaptionedText(
+            title: "When",
+            icon: .calendar,
+            label: until.map { "\(DealTimes.day(from)) · \(DealTimes.range(from, $0))" } ?? DealTimes.moment(from)
+        ))
+    }
+
     /// "What's included in the job", under the description.
     static func includedModule(_ gig: GigDTO) -> ContentDetailModule? {
         guard GigScopeFlags.shared.isOn, let rows = gig.requirements, !rows.isEmpty else { return nil }

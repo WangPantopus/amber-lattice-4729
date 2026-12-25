@@ -86,7 +86,13 @@ struct CompareBidsView: View {
             isNew: bids.isEmpty,
             list: { isBeside in list(isBeside: isBeside) },
             detail: { id in
-                CompareBidPage(model: model, bidId: id, onBack: { opened = nil }, onOpenProfile: onOpenProfile) { asking = $0 }
+                CompareBidPage(
+                    model: model,
+                    bidId: id,
+                    onBack: { opened = nil },
+                    onOpenProfile: onOpenProfile,
+                    onAsk: { asking = $0 }
+                )
             },
             placeholder: {
                 BesideListNote(
@@ -108,9 +114,15 @@ struct CompareBidsView: View {
         .task(id: model.page?.reviewBy) { await model.readWhenDue() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.read() } } }
         .navigationDestination(item: $pushed) { page in
-            CompareBidPage(model: model, bidId: page.bidId, onBack: { pushed = nil }, onOpenProfile: onOpenProfile) { asking = $0 }
-                .readableColumn()
-                .toolbar(.hidden, for: .navigationBar)
+            CompareBidPage(
+                model: model,
+                bidId: page.bidId,
+                onBack: { pushed = nil },
+                onOpenProfile: onOpenProfile,
+                onAsk: { asking = $0 }
+            )
+            .readableColumn()
+            .toolbar(.hidden, for: .navigationBar)
         }
         .confirmationDialog("Whose profile?", isPresented: $choosesProfile, titleVisibility: .visible) {
             ForEach(people, id: \.id) { person in

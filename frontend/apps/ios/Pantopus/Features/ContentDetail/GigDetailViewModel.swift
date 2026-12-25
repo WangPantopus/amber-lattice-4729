@@ -2760,14 +2760,8 @@ extension GigDetailViewModel {
         if let mapModule = locationMapModule(for: gig) {
             modules.append(mapModule)
         }
-        if GigScopeFlags.shared.isOn, let from = DealTimes.date(gig.timeWindowStart ?? gig.scheduledStart) {
-            // "Sat · 9 AM–noon": the time a helper's own has to lie in.
-            let until = DealTimes.date(gig.timeWindowEnd).flatMap { $0 > from ? $0 : nil }
-            modules.append(.captionedText(ContentDetailCaptionedText(
-                title: "When",
-                icon: .calendar,
-                label: until.map { "\(DealTimes.day(from)) · \(DealTimes.range(from, $0))" } ?? DealTimes.moment(from)
-            )))
+        if let window = windowModule(gig) {
+            modules.append(window)
         } else if let scheduledStart = gig.scheduledStart, !scheduledStart.isEmpty {
             modules.append(.captionedText(ContentDetailCaptionedText(
                 title: "When", icon: .calendar, label: formatScheduledStart(scheduledStart)

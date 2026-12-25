@@ -50,9 +50,8 @@ struct GigDealPriceStep: View {
                 style: viewModel.priceStyle,
                 styles: viewModel.priceStyles,
                 job: viewModel.priceJob,
-                asksLength: false,
-                words: { $0.scopeWords(isLicensed: viewModel.form.category?.isLicensedWork == true) }
-            )
+                asksLength: false
+            ) { $0.scopeWords(isLicensed: viewModel.form.category?.isLicensedWork == true) }
             if viewModel.canHandle { handle }
         }
     }

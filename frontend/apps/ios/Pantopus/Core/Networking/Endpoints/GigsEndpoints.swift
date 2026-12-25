@@ -284,18 +284,6 @@ public enum GigsEndpoints {
         Endpoint(method: .put, path: "/api/gigs/\(gigId)/bids/\(bidId)", body: body)
     }
 
-    /// `POST /api/gigs/:gigId/bids/:bidId/accept` — poster accepts a bid.
-    /// Paid gigs return PaymentSheet params and require `finalizeAcceptBid`
-    /// after the sheet completes.
-    /// `expected`: the bid as it was on the screen (Compare bids); one that moved since answers `409 BID_CHANGED`.
-    public static func acceptBid(gigId: String, bidId: String, expected: GigExpectedBid? = nil) -> Endpoint {
-        Endpoint(
-            method: .post,
-            path: "/api/gigs/\(gigId)/bids/\(bidId)/accept",
-            body: expected.map(AcceptBidBody.init(expected:))
-        )
-    }
-
     /// `POST /api/gigs/:gigId/bids/:bidId/finalize-accept` — completes a
     /// paid bid acceptance after PaymentSheet authorizes the charge.
     public static func finalizeAcceptBid(gigId: String, bidId: String) -> Endpoint {
@@ -410,19 +398,6 @@ public enum GigsEndpoints {
     /// Route `backend/routes/gigs.js:5099`.
     public static func counterBid(gigId: String, bidId: String, body: CounterBidBody) -> Endpoint {
         Endpoint(method: .post, path: "/api/gigs/\(gigId)/bids/\(bidId)/counter", body: body)
-    }
-
-    /// `POST /api/gigs/:gigId/bids/:bidId/counter/accept` — bidder
-    /// accepts the poster's counter: `bid_amount` becomes the counter
-    /// amount and the bid reverts to `pending`. Returns `{bid}`.
-    /// Route `backend/routes/gigs.js:5187`.
-    /// `include`: the rows the counter also asks for, as they were shown; nil where it asks for a price alone.
-    public static func acceptCounter(gigId: String, bidId: String, include: [String]? = nil) -> Endpoint {
-        Endpoint(
-            method: .post,
-            path: "/api/gigs/\(gigId)/bids/\(bidId)/counter/accept",
-            body: include.map(AcceptCounterBody.init(include:))
-        )
     }
 
     /// `POST /api/gigs/:gigId/bids/:bidId/counter/decline` — bidder
@@ -542,6 +517,33 @@ public enum GigsEndpoints {
     /// their own pending request. Route `backend/routes/gigs.js:6994`.
     public static func withdrawChangeOrder(gigId: String, orderId: String) -> Endpoint {
         Endpoint(method: .post, path: "/api/gigs/\(gigId)/change-orders/\(orderId)/withdraw")
+    }
+}
+
+extension GigsEndpoints {
+    /// `POST /api/gigs/:gigId/bids/:bidId/accept` — poster accepts a bid.
+    /// Paid gigs return PaymentSheet params and require `finalizeAcceptBid`
+    /// after the sheet completes.
+    /// `expected`: the bid as it was on the screen (Compare bids); one that moved since answers `409 BID_CHANGED`.
+    public static func acceptBid(gigId: String, bidId: String, expected: GigExpectedBid? = nil) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/gigs/\(gigId)/bids/\(bidId)/accept",
+            body: expected.map(AcceptBidBody.init(expected:))
+        )
+    }
+
+    /// `POST /api/gigs/:gigId/bids/:bidId/counter/accept` — bidder
+    /// accepts the poster's counter: `bid_amount` becomes the counter
+    /// amount and the bid reverts to `pending`. Returns `{bid}`.
+    /// Route `backend/routes/gigs.js:5187`.
+    /// `include`: the rows the counter also asks for, as they were shown; nil where it asks for a price alone.
+    public static func acceptCounter(gigId: String, bidId: String, include: [String]? = nil) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/gigs/\(gigId)/bids/\(bidId)/counter/accept",
+            body: include.map(AcceptCounterBody.init(include:))
+        )
     }
 }
 

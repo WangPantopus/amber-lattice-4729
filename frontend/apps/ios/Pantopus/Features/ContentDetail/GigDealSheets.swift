@@ -73,14 +73,14 @@ struct GigCompareEntry: View {
     let viewModel: GigDetailViewModel
     @Binding var pages: GigDealPages
 
-    private var count: Int {
-        viewModel.ownerBids.filter { ["pending", "countered", "pending_payment"].contains($0.status?.lowercased() ?? "pending") }.count
+    private var hasBids: Bool {
+        viewModel.ownerBids.contains { ["pending", "countered", "pending_payment"].contains($0.status?.lowercased() ?? "pending") }
     }
 
     var body: some View {
         DealCard(
             title: "Compare bids",
-            line: count == 0 ? "You\u{2019}ll get a notification when someone answers." : "See what each one includes, side by side.",
+            line: hasBids ? "See what each one includes, side by side." : "You\u{2019}ll get a notification when someone answers.",
             tone: .info,
             opens: true,
             identifier: "gigDetail.compareBids"

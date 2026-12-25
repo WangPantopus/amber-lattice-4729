@@ -22,13 +22,16 @@ struct PauseAllSheet: View {
         VStack(spacing: Spacing.s0) {
             DealSheetBar(title: "Pause all", isBusy: isBusy, onClose: onClose)
             ScrollView {
-                Group {
+                VStack(alignment: .leading, spacing: Spacing.s3) {
                     if let answer {
                         content(answer)
                     } else if couldNotRead {
                         DealUnread { await read() }
                     } else {
                         DealSkeleton(rows: 2)
+                    }
+                    if viewModel.pauseFailed {
+                        DealCard(title: TakenCareSentences.pauseUnsure, tone: .warning, identifier: "pauseAll.failed")
                     }
                 }
                 .padding(.horizontal, Spacing.s4)
@@ -56,9 +59,6 @@ struct PauseAllSheet: View {
                 DealCard(title: card.title, line: card.line, tone: tone(card.tone), identifier: "pauseAll.card")
             }
             if let note = answer.note { DealNote(text: note) }
-            if viewModel.pauseFailed {
-                DealCard(title: TakenCareSentences.pauseUnsure, tone: .warning, identifier: "pauseAll.failed")
-            }
         }
     }
 
