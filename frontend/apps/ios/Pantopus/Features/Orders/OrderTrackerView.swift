@@ -406,10 +406,11 @@ private extension OrderTrackerView {
                 .nilIfBlank
         case .declined, .expired:
             let why = order.declineReason.flatMap { $0.isEmpty ? nil : "\($0). " } ?? ""
-            return why + (card ? OrderMoneyWords.letGo(order) : "Nothing was charged.")
+            return why + (order.refund?.sentence ?? (card ? OrderMoneyWords.letGo(order) : "Nothing was charged."))
         case .cancelled:
             let why = order.declineReason.flatMap { $0.isEmpty ? nil : "\($0). " } ?? ""
-            return why + OrderMoneyWords.cancelled(order)
+            // The bank sent the refund back: only the server knows where the money is.
+            return why + (order.refund?.sentence ?? OrderMoneyWords.cancelled(order))
         case .completed, .noShow, .other:
             return order.receiptLine
         }
