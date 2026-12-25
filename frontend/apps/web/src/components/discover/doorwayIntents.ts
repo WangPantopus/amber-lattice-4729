@@ -1,10 +1,9 @@
 import type { DiscoverySearchResult, ItemSearchResult } from '@pantopus/api';
 
 // "Order, Book & Shop" (navigation simplification, spec 2.1b): four one-tap intents over the business results and the
-// action each business card leads with. Read only from what the search already answers for each business: whether it can be
-// ordered from, the items the words matched (whether each can be ordered, is in stock, can be booked), its featured
-// catalog items' kinds, its categories and whether it takes tasks. "Open now" is the server's own filter. Nothing here is
-// a new read.
+// action each business card leads with. Read only from what the server says of each business: whether people can order from
+// it, book it online or ask it for a quote, and the same for the items the words matched. What a business is called says
+// none of that: a bakery that takes no orders is still a bakery. No answer is a no. "Open now" is the server's own filter.
 
 export type DoorwayIntent = 'order' | 'book' | 'quote' | 'open';
 
@@ -15,31 +14,16 @@ export const DOORWAY_INTENTS: { key: DoorwayIntent; label: string }[] = [
   { key: 'open', label: 'Open now' },
 ];
 
-const BOOK_KINDS = new Set(['service', 'class', 'membership']);
-const BOOK_WORDS = /beauty|salon|barber|hair|nail|fitness|gym|yoga|massage|spa|tutor|lesson|photograph|pet|groom|child|clean|personal/i;
-const QUOTE_WORDS = /plumb|electric|handyman|lawn|landscap|moving|mover|home_services|home services|roof|paint|repair|contractor|hvac|construction|remodel|tech/i;
-
-function kinds(result: DiscoverySearchResult): string[] {
-  return [...(result.matched_items ?? []).map((item) => item.kind), ...(result.catalog_preview ?? []).map((item) => item.kind)];
-}
-
-function categoryText(result: DiscoverySearchResult): string {
-  return [...(result.categories ?? []), result.business_type ?? ''].join(' ');
-}
-
-/** Only where the server says so: a bakery that takes no orders is still a bakery. No answer is a no. */
 export function canOrder(result: DiscoverySearchResult): boolean {
   return result.takes_orders === true || (result.matched_items ?? []).some((item) => item.is_orderable);
 }
 
 export function canBook(result: DiscoverySearchResult): boolean {
-  return (result.matched_items ?? []).some((item) => item.bookable)
-    || kinds(result).some((kind) => BOOK_KINDS.has(kind))
-    || BOOK_WORDS.test(categoryText(result));
+  return Boolean(result.booking_slug) || (result.matched_items ?? []).some((item) => item.bookable);
 }
 
 export function canQuote(result: DiscoverySearchResult): boolean {
-  return result.accepts_gigs || QUOTE_WORDS.test(categoryText(result)) || kinds(result).includes('service');
+  return result.can_ask_quote === true;
 }
 
 /** Whether a business fits the intent picked ("Open now" is filtered by the server, so everything shown fits it). */

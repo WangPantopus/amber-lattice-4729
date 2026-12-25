@@ -11,6 +11,7 @@
 const { createHash } = require('node:crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { readByIds } = require('../businessMoney/shared');
 
 // Work done for someone, so a customer may ask about it or ask for a quote: the one list, for the button and the request.
 const ASKABLE_KINDS = ['service', 'class', 'rental', 'event'];
@@ -46,6 +47,21 @@ async function canAskQuote({ businessId, businessType, items = null, viewerId = 
     logger.warn('askForQuote.unchecked', { businessId, error: err.message });
     return false;
   }
+}
+
+/**
+ * Which of these published businesses have "Ask for a quote" on their page: canAskQuote for a page of results, without the
+ * viewer's own part (the page itself still answers for them). `rows`: { business_user_id, business_type }. Throws when it
+ * can't be read.
+ */
+async function quotableBusinesses(rows) {
+  const homeServices = rows.filter((row) => row.business_type === 'home_service').map((row) => row.business_user_id);
+  const rest = rows.filter((row) => row.business_type !== 'home_service').map((row) => row.business_user_id);
+  // One item each: a business's many would use up the rows one read may answer.
+  const listed = await readByIds(rest, (ids) => supabaseAdmin.from('User')
+    .select('id, items:BusinessCatalogItem!BusinessCatalogItem_business_user_id_fkey(id)').in('id', ids)
+    .eq('items.status', 'active').in('items.kind', ASKABLE_KINDS).limit(1, { referencedTable: 'items' }));
+  return new Set([...homeServices, ...listed.filter((row) => row.items?.length).map((row) => row.id)].map(String));
 }
 
 /** The page's items, each with its own can_ask_quote. */
@@ -96,4 +112,4 @@ async function sayRequest({ businessId, customerId, item, note, io, requestId })
   return { roomId, messageId: message.id };
 }
 
-module.exports = { ASKABLE_KINDS, askable, canAskQuote, withAskQuote, draftText, sayRequest };
+module.exports = { ASKABLE_KINDS, askable, canAskQuote, quotableBusinesses, withAskQuote, draftText, sayRequest };
