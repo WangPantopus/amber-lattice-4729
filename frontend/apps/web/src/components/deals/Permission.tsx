@@ -69,5 +69,7 @@ export function useReadBack<T>(key: string | null, read: () => Promise<T>): { re
     }, first.current ? 0 : PAUSE_MS);
     return () => { current = false; clearTimeout(timer); };
   }, [key, round]);
-  return { read: key ? now?.read ?? null : null, settled: !!key && now?.key === key, error: failed && failed.key === key ? failed.error : null, again: useCallback(() => { setFailed(null); setRound((n) => n + 1); }, []) };
+  // What was read before is about other terms: when these can't be read, that is what is said, not the older lists.
+  const error = failed && failed.key === key ? failed.error : null;
+  return { read: key && !error ? now?.read ?? null : null, settled: !!key && !error && now?.key === key, error, again: useCallback(() => { setFailed(null); setRound((n) => n + 1); }, []) };
 }
