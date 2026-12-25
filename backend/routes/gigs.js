@@ -4206,6 +4206,14 @@ router.get('/:gigId/bids', verifyToken, async (req, res) => {
 const SCOPE_COLUMNS = 'category, estimated_duration, scheduled_start, time_window_start, time_window_end, approx_location, requirements, scope_version';
 const bidChanged = () => new DealError(409, 'BID_CHANGED', 'This bid changed. Look at it again before you book.');
 
+/** The booked bid's own hours, moved to a new start, as long as they were. The task has moved already, so a failure is only noted. */
+async function moveAgreedHours(gigId, helperId, start) {
+  const { data: bid, error } = await supabaseAdmin.from('GigBid').select('id, starts_at, ends_at').eq('gig_id', gigId).eq('user_id', helperId).in('status', ['accepted', 'assigned']).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  const ends = bid?.starts_at && new Date(start.getTime() + Date.parse(bid.ends_at) - Date.parse(bid.starts_at)).toISOString();
+  const moved = ends ? await supabaseAdmin.from('GigBid').update({ starts_at: start.toISOString(), ends_at: ends }).eq('id', bid.id) : {};
+  if (error || moved.error) logger.warn('Agreed hours not moved with the task', { gigId, error: (error || moved.error).message });
+}
+
 /** The columns a bid's time and answers are saved in. An app that sends neither leaves them unknown. */
 function bidScopeFields(gig, body, totalCents) {
   const time = jobScope.cleanTime(gig, body.starts_at, body.ends_at);
@@ -4234,6 +4242,8 @@ async function takeRefusal(user, gig, bid, expected) {
   if (bid.status === 'countered' && await scopeOn(user)) {
     return new DealError(409, 'COUNTER_WAITING', `You’ve asked for ${dollars(Number(bid.counter_amount) * 100)}. Take that back first to hire at ${dollars(Number(bid.bid_amount) * 100)}.`);
   }
+  // A bid can be open for longer than the hours it names.
+  if (bid.starts_at && bid.status !== 'pending_payment' && Date.parse(bid.starts_at) <= Date.now()) return new DealError(409, 'BID_CHANGED', `The time in this ${jobScope.offerWord(gig)} has passed. Ask for another one.`);
   if (!expected) return null;
   // Begun already, by this same tap or before a restart: beginning it is what moved the bid. The amount still has to be the one shown.
   if (bid.status === 'pending_payment') return Math.round(Number(bid.bid_amount) * 100) === expected.amount_cents ? null : bidChanged();
@@ -4279,7 +4289,7 @@ router.get('/:gigId/bids/:bidId/reservation', verifyToken, reserveRoute(async (r
 router.get('/:gigId/bids/:bidId/counter-draft', verifyToken, scopeRoute(async (req, res) => {
   const gig = await comparedGig(req);
   const { terms } = await dealInstructions.forTask(req.user, gig.id);
-  res.json(await compareBids.counterDraft(gig, req.params.bidId, { must: terms?.must || null }));
+  res.json(await compareBids.counterDraft(gig, req.params.bidId, { must: terms?.must || null, limitCents: terms?.limit_cents || null }));
 }));
 
 /** POST /api/gigs/:gigId/bid-preview: what the helper would take home. Nothing is stored and nobody is told. */
@@ -4411,7 +4421,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
     // 2) Fetch bid and verify it belongs to this gig
     const { data: bid, error: bidErr } = await supabaseAdmin
       .from('GigBid')
-      .select('id, gig_id, user_id, status, bid_amount, updated_at, counter_amount, scope, scope_version')
+      .select('id, gig_id, user_id, status, bid_amount, starts_at, updated_at, counter_amount, scope, scope_version')
       .eq('id', bidId)
       .single();
 
@@ -6057,6 +6067,9 @@ router.post('/:gigId/reschedule', verifyToken, async (req, res) => {
       }
       return res.status(409).json({ error: 'The task was rescheduled meanwhile. Refresh to see the new time.' });
     }
+
+    // The hours they agreed on move with the task: the helper's day, and what Pantopus keeps free for them, go by these.
+    if (gig.accepted_by) await moveAgreedHours(gigId, gig.accepted_by, newStart);
 
     if (gig.accepted_by) {
       createNotification({

@@ -196,6 +196,15 @@ function timeText(gig, { starts_at: from, ends_at: to }) {
   return `${words.at(from, zone).toFormat('ccc, LLL d')} · ${words.range(words.at(from, zone), words.at(to, zone))}`;
 }
 
+/** Whether a start lies on the task's own day, where the task says when it begins and not until when. */
+function onItsDay(gig, start) {
+  if (!Number.isFinite(start)) return true;
+  const words = require('./words');
+  const zone = require('./places').gigZone(gig);
+  const { from, to } = words.taskTimes(gig, zone);
+  return !from || Boolean(to) || words.at(start, zone).hasSame(from, 'day');
+}
+
 /** A bid's own time, checked against the task: { starts_at, ends_at }. Both or neither. */
 function cleanTime(gig, startsAt, endsAt) {
   if (startsAt == null && endsAt == null) return { starts_at: null, ends_at: null };
@@ -207,9 +216,10 @@ function cleanTime(gig, startsAt, endsAt) {
   if ((Number.isFinite(opens) && from < opens) || (Number.isFinite(closes) && to > closes)) {
     throw bad('TIME_OUTSIDE_TASK', "That's outside the time the poster chose.");
   }
+  if (!onItsDay(gig, from)) throw bad('TIME_OUTSIDE_TASK', 'That’s another day than the poster chose.');
   return { starts_at: new Date(from).toISOString(), ends_at: new Date(to).toISOString() };
 }
 
 module.exports = {
-  ANSWERS, offerWord, catalogue, cleanRequirements, keptFor, requirementRows, asked, notable, withoutImplied, bare, isAre, cleanAnswers, assertExtrasFit, answerOf, scopeState, isOutdated, bidScope, counterRows, withIncluded, timeText, cleanTime, extrasFor: (category) => extrasFor(canonicalGigCategory(category) || category),
+  ANSWERS, offerWord, catalogue, cleanRequirements, keptFor, requirementRows, asked, notable, withoutImplied, bare, isAre, cleanAnswers, assertExtrasFit, answerOf, scopeState, isOutdated, bidScope, counterRows, withIncluded, timeText, onItsDay, cleanTime, extrasFor: (category) => extrasFor(canonicalGigCategory(category) || category),
 };

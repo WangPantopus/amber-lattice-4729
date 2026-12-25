@@ -4,6 +4,17 @@
 **The design:** [Revision 2](./design-revision-2.html), pages 2, 3, 9 to 12, 14, 19, 23 and 31. **The list to tick:** [01-checklist.md](./01-checklist.md). **What came before:** [02-pilot-contract.md](./02-pilot-contract.md), whose rules (section 2) hold here too.
 **Server code:** `backend/services/deals/talk/`, `backend/routes/gigTalks.js`. **What is stored:** [04-storage-proposal.md](./04-storage-proposal.md).
 
+## Changes
+
+- **December 25, 2026, from reading the server against the design ([14-checked-server.md](./14-checked-server.md)). No field is new:**
+  - **Settled terms end when their task or item becomes another one:** what it asks for, its time or length, a place more than half a mile away; for an item a corrected fact, the price or the hours. State `closed`, "Terms are off", and both can be told. What was held for them is free again.
+  - **A pass by the other person is always told,** also while an instruction runs. When Pantopus itself gives up, its owner reads "No agreement with Jamie", which opens the discussion with the last terms.
+  - **Pantopus never begins** where a bid or an offer was made by hand before, also one that was countered, taken back or passed over.
+  - **A pickup hour the seller names themself** counts as one of theirs, also outside the listing's hours.
+  - **While somebody can't be booked** (blocked, not old enough, no license), their bid beats nobody else's.
+  - **When the switch goes off,** every instruction with "Negotiate for me" waits for its owner to read it again ("Paused. Review it to start again."). On again, nothing that came meanwhile is answered.
+  - **Taking over** sends `gig:bid-update`, so another open screen reads the page again.
+
 ## 1. In short
 
 Two people can discuss the terms of a task that takes bids: the total, the time, who does and brings what, and listed extras. Each side makes at most two offers. Everything is **for discussion**: nothing is booked until the helper sends a bid and the poster picks and pays, both with today's taps.
@@ -38,7 +49,7 @@ What an app sends as `terms`. **Every field is listed here, and any other is ref
 - `extras`: only from the category's list, as in a bid.
 - The server adds the reasons (`reasons` in the answers): `PRICE_LOWER`, `PRICE_HIGHER`, `WORK_ADDED`, `WORK_LEFT_OUT`, `POSTER_BRINGS`, `TIME_CHANGED`, `LENGTH_CHANGED`, `EXTRAS_CHANGED`. Show the words in `changes` instead.
 
-**The turns.** The helper makes offers 1 and 3, the poster 2 and 4. A bid that was already sent counts as the helper's first offer. A second offer has to be better for the other person than one's own first, or change the time or what is included: else `422 NO_BETTER`. The same terms as an earlier offer: `422 SAME_OFFER`. A question, its answer, a yes and a pass use no turn.
+**The turns.** The helper makes offers 1 and 3, the poster 2 and 4. A bid that was already sent counts as the helper's first offer. A second offer has to be better for the other person than one's own first: a better price, more of the work or less to bring; or, at the same price, another time or other extras. Else `422 NO_BETTER`: another time at a worse price is a step back. The same terms as an earlier offer: `422 SAME_OFFER`. A question, its answer, a yes and a pass use no turn.
 
 **How long.** An offer is open for a day, and never past the start it names. A discussion ends with the bid it began from, at the task's deadline or start, or after a week, whichever is first. One pair can discuss a task once: a discussion that ended can't be opened again.
 
