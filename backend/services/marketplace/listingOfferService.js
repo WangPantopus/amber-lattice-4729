@@ -847,10 +847,11 @@ async function tellCanceled(done, { by }) {
 /** "Something is wrong", and nobody's word decides it: both hear that nothing is charged meanwhile, and so do we. */
 async function tellProblem(offer, item) {
   const title = item || 'the item';
-  const at = offer.handover?.problem?.at || '';
-  await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '⚠️', key: `listing-problem:${offer.id}:${at}:buyer`, title: `We’re looking at it: ${title}`, body: 'Your card stays held and isn’t charged meanwhile. If it’s solved, you can still confirm.' });
-  await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '⚠️', key: `listing-problem:${offer.id}:${at}:seller`, title: `The buyer says something is wrong: ${title}`, body: 'You haven’t been paid. Their card stays held while we look at it. If you still have it, don’t hand it over.' });
-  await require('../alertingService').sendAlert({ severity: 'critical', title: 'A Marketplace handover needs a person', message: 'A buyer said that something is wrong while their card is held.', metadata: { offerId: offer.id, listingId: offer.listing_id, what: offer.handover?.problem?.what } }).catch((err) => logger.error('Nobody was told of a handover problem', { offerId: offer.id, error: err.message }));
+  const { at = '', what = null } = offer.handover?.problem || {};
+  const silent = what === 'no_answer';
+  await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '⚠️', key: `listing-problem:${offer.id}:${at}:buyer`, title: silent ? `Do you have ${title}?` : `We’re looking at it: ${title}`, body: silent ? 'The seller says you do, and you haven’t answered. If you have it, confirm. If not, or if something is wrong, tell us. Your card isn’t charged meanwhile.' : 'Your card stays held and isn’t charged meanwhile. If it’s solved, you can still confirm.' });
+  await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '⚠️', key: `listing-problem:${offer.id}:${at}:seller`, title: silent ? `${await getUserName(offer.buyer_id)} hasn’t answered: ${title}` : `The buyer says something is wrong: ${title}`, body: 'You haven’t been paid. Their card stays held while we look at it. If you still have it, don’t hand it over.' });
+  await require('../alertingService').sendAlert({ severity: 'critical', title: 'A Marketplace handover needs a person', message: silent ? 'A seller says that an item was handed over, and its buyer hasn’t answered for a day. Their card is held.' : 'A buyer said that something is wrong while their card is held.', metadata: { offerId: offer.id, listingId: offer.listing_id, what } }).catch((err) => logger.error('Nobody was told of a handover problem', { offerId: offer.id, error: err.message }));
 }
 
 const isBlockedPair = (a, b) => require('../blockService').isBlocked(a, b);
@@ -1552,6 +1553,23 @@ async function endUnsettled(now) {
   return ended;
 }
 
+/** The agreed time is over and nothing was said: both are asked, once. Said to be handed over a day ago, and no word from the buyer: a person looks at it. */
+async function askAfterTime(offer, now = Date.now()) {
+  const given = offer.handover?.handed_over_at;
+  if (given) {
+    if (offer.handover.problem || Date.parse(given) > now - ASK_BEFORE_MS) return;
+    const done = await end(offer.id, 'problem', { by: 'clock', why: 'no_answer', more: { has_it: true } });
+    if (done.problem) await tellProblem(done.offer, done.title);
+    return;
+  }
+  const over = Date.parse(offer.terms?.window?.end);
+  if (!(over <= now)) return;
+  const { data: listing } = await supabaseAdmin.from('Listing').select('title').eq('id', offer.listing_id).maybeSingle();
+  const title = listing?.title || 'your item'; const until = new Date(over + ASK_BEFORE_MS).toISOString();
+  await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '⏳', key: `listing-time-asked:${offer.id}:${offer.terms.window.end}:buyer`, title: `Do you have ${title}?`, body: `The time you agreed on is over. If you have it, confirm. If nobody says anything, the hold on your card is let go ${await untilWords(offer.buyer_id, until)}.` });
+  await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '⏳', key: `listing-time-asked:${offer.id}:${offer.terms.window.end}:seller`, title: `Did ${await getUserName(offer.buyer_id)} get ${title}?`, body: `You haven’t been paid. If you handed it over, say so on its page. If nobody says anything, it’s over ${await untilWords(offer.seller_id, until)}.` });
+}
+
 /**
  * A held card whose handover never came: a day after the agreed time, a week after the yes when no time was agreed, or right before the bank's own end
  * it is let go, and both are told in the same words. The database says when that is (end_item_offer), and nothing is ever charged because time passed.
@@ -1569,7 +1587,7 @@ async function endHeld() {
         // Blocked since, by whichever way: the block's own route may have failed right after it.
         if (await isBlockedPair(offer.buyer_id, offer.seller_id)) { await letGoForBlock(offer); continue; }
         const done = await end(offer.id, 'let_go', { by: 'clock', why: 'time_over' });
-        if (!done.won) continue;
+        if (!done.won) { await askAfterTime(offer); continue; }
         await giveBack(done.offer);
         ended += 1;
         const title = done.title || 'your item';

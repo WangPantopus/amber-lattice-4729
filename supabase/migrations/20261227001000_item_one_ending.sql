@@ -166,7 +166,9 @@ BEGIN
   END IF;
   IF l.status::text IN ('sold', 'traded') AND card = 'none' THEN RETURN jsonb_build_object('error', 'NOT_OPEN'); END IF;
   -- Free, without a reason, for thirty minutes. After that with one, kept as late unless the other side or Pantopus was the reason.
-  IF card = 'held' AND p_what = 'let_go' AND p_by IN ('buyer', 'seller') AND at > (money->>'held_at')::timestamptz + interval '30 minutes' THEN
+  -- A buyer who leaves because the seller corrected something is never late, by whichever button.
+  IF card = 'held' AND p_what = 'let_go' AND p_by IN ('buyer', 'seller') AND at > (money->>'held_at')::timestamptz + interval '30 minutes'
+    AND NOT (p_by = 'buyer' AND o.facts_version IS NOT NULL AND public.listing_offer_is_outdated(l, o.facts_version)) THEN
    IF p_why IS NULL THEN RETURN jsonb_build_object('error', 'REASON'); END IF;
    late := p_why NOT IN ('changed', 'pantopus');
   END IF;

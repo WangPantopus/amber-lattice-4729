@@ -10,7 +10,6 @@
 const { createHmac, timingSafeEqual } = require('crypto');
 const authPolicy = require('../../config/authPolicy');
 const { PAYMENT_STATES } = require('../../stripe/paymentStateMachine');
-const { isFeatureEnabled } = require('../featureFlagService');
 const { KINDS } = require('../../config/itemFacts');
 const facts = require('../deals/items/facts');
 const handoff = require('../deals/items/handoff');
@@ -94,17 +93,19 @@ function view(listing, offer, { reader, held = null, name = null, now: ms = Date
   const problem = openProblem(offer);
   const given = Boolean(offer.handover?.handed_over_at);
   const freeUntil = new Date(Date.parse(held.held_at) + FREE_MS).toISOString();
-  const late = Date.parse(freeUntil) <= ms;
+  // Leaving because the seller corrected something is never late.
+  const changed = !seller && offer.facts_version != null && facts.isOutdated(listing, offer);
+  const late = Date.parse(freeUntil) <= ms && !changed;
   const code = offer.handover?.code || null;
   const left = TRIES - (code?.tries || 0);
   const early = `From ${clock(from)}.`;
   const cancel = !seller && given ? null : {
-    label: late ? 'Cancel' : 'Cancel for free', free_until: freeUntil, line: late ? 'There’s no fee. Say why, and the seller reads it.'.replace('the seller', seller ? 'the buyer' : 'the seller') : `No reason needed until ${clock(freeUntil)}.`,
+    label: late ? 'Cancel' : 'Cancel for free', free_until: freeUntil, line: late ? `There’s no fee. Say why, and ${seller ? 'the buyer' : 'the seller'} reads it.` : changed ? 'The seller changed something, so no reason is needed.' : `No reason needed until ${clock(freeUntil)}.`,
     reasons: late ? listed(REASONS[reader]) : null, late_line: late ? 'It’s more than 30 minutes since the card was held, so this is noted as a late cancellation. Only you see that.' : null,
   };
   if (seller) {
     return {
-      state: problem ? 'problem' : 'held', title: problem ? 'The buyer says something is wrong' : given ? `Waiting for ${who} to confirm` : `${price} is held on ${name ? `${name}’s` : 'the buyer’s'} card`,
+      state: problem ? 'problem' : 'held', title: problem ? (problem.what === 'no_answer' ? `${who} hasn’t answered` : 'The buyer says something is wrong') : given ? `Waiting for ${who} to confirm` : `${price} is held on ${name ? `${name}’s` : 'the buyer’s'} card`,
       line: problem ? 'You haven’t been paid. We’re looking at it. If you still have it, don’t hand it over.' : 'You’re paid when they confirm that they have it.', warning: SELLER_WARNING, cancel,
       handed_over: { label: 'I handed it over', done: given, enabled: open && !given, why: given ? 'We asked them to confirm.' : open ? null : early, title: `Does ${name || 'the buyer'} have it?`, body: 'We ask them to confirm, and you’re paid then. It charges nothing by itself.', yes: 'Yes, ask them', no: 'Not yet' },
       code: problem ? null : { label: 'Enter the buyer’s code', enabled: Boolean(code?.opened_at) && left > 0, why: left <= 0 ? 'Too many wrong codes. They can still confirm on their own phone.' : code?.opened_at ? null : 'The buyer opens it on their phone if there’s no connection.', tries_left: Math.max(left, 0) },
@@ -198,9 +199,7 @@ async function reportProblem({ offerId, buyerId, listing, what, hasIt }) {
   return { offer: done.offer, problem: Boolean(done.problem) };
 }
 
-/** Whether this person's pages have all of this: the same switch as a reservation. */
-const handoverOn = (user) => isFeatureEnabled('deal_reserve', user);
 const PROBLEM_KEYS = [...PROBLEMS, NOT_RECEIVED].map(([key]) => key);
 const REASON_KEYS = Object.fromEntries(Object.entries(REASONS).map(([side, pairs]) => [side, pairs.map(([key]) => key)]));
 
-module.exports = { FREE_MS, TRIES, REASON_KEYS, PROBLEM_KEYS, reasonLine, heldFor, checksFor, view, handedOver, openCode, confirmByCode, reportProblem, codeOf, handoverOn };
+module.exports = { FREE_MS, TRIES, REASON_KEYS, PROBLEM_KEYS, reasonLine, heldFor, checksFor, view, handedOver, openCode, confirmByCode, reportProblem };
