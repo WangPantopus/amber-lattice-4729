@@ -1,0 +1,125 @@
+@file:Suppress("PackageNaming", "MagicNumber")
+
+package app.pantopus.android.ui.screens.deals.work
+
+import app.pantopus.android.data.api.models.deals.DealTermsDto
+import app.pantopus.android.data.api.models.deals.DealWindowDto
+import app.pantopus.android.ui.screens.deals.bid.dollarsToCents
+import app.pantopus.android.ui.screens.deals.bid.rangeWords
+import app.pantopus.android.ui.screens.deals.bid.typedDollars
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneOffset
+import java.time.format.TextStyle
+import java.util.Locale
+
+/**
+ * A helper's search as it is typed (09A). The minimum rate and the travel numbers are theirs alone: this class writes
+ * nothing of them as text, so they can't end up in a log or a report.
+ */
+data class WorkTerms(
+    val categories: List<String> = emptyList(),
+    val radius: String = "8",
+    val windows: List<DealWindowDto> = listOf(DealWindowDto(listOf(6, 7), "09:00", "17:00")),
+    val minimum: String = "",
+    val tripMinutes: String = "30",
+    val perMile: String = "",
+    val buffer: String = "30",
+    val until: String? = null,
+) {
+    fun toDto(): DealTermsDto =
+        DealTermsDto(
+            categories = categories,
+            radiusMiles = radius.toIntOrNull(),
+            windows = windows,
+            minNetCentsPerHour = dollarsToCents(minimum)?.takeIf { it > 0 },
+            tripMinutes = tripMinutes.toIntOrNull() ?: 0,
+            centsPerMile = dollarsToCents(perMile) ?: 0,
+            bufferMinutes = buffer.toIntOrNull() ?: 0,
+            until = until,
+        )
+
+    override fun toString(): String = "WorkTerms"
+
+    fun toJson(): String =
+        JSONObject()
+            .put("categories", JSONArray(categories))
+            .put("radius", radius)
+            .put(
+                "windows",
+                JSONArray(windows.map { JSONObject().put("days", JSONArray(it.days)).put("from", it.from).put("to", it.to) }),
+            ).put("minimum", minimum)
+            .put("trip", tripMinutes)
+            .put("perMile", perMile)
+            .put("buffer", buffer)
+            .put("until", until ?: JSONObject.NULL)
+            .toString()
+
+    companion object {
+        fun from(terms: DealTermsDto): WorkTerms =
+            WorkTerms(
+                categories = terms.categories.orEmpty(),
+                radius = "${terms.radiusMiles ?: 8}",
+                windows = terms.windows.orEmpty(),
+                minimum = terms.minNetCentsPerHour?.let { typedDollars(it / 100.0) }.orEmpty(),
+                tripMinutes = "${terms.tripMinutes ?: 0}",
+                perMile = terms.centsPerMile?.takeIf { it > 0 }?.let { typedDollars(it / 100.0) }.orEmpty(),
+                buffer = "${terms.bufferMinutes ?: 0}",
+                until = terms.until,
+            )
+
+        fun fromJson(text: String?): WorkTerms? =
+            text?.let {
+                runCatching {
+                    val json = JSONObject(it)
+                    val windows = json.getJSONArray("windows")
+                    WorkTerms(
+                        categories = json.getJSONArray("categories").strings(),
+                        radius = json.getString("radius"),
+                        windows =
+                            (0 until windows.length()).map { index ->
+                                windows.getJSONObject(index).let { one ->
+                                    val days = one.getJSONArray("days")
+                                    DealWindowDto((0 until days.length()).map(days::getInt), one.getString("from"), one.getString("to"))
+                                }
+                            },
+                        minimum = json.getString("minimum"),
+                        tripMinutes = json.getString("trip"),
+                        perMile = json.getString("perMile"),
+                        buffer = json.getString("buffer"),
+                        until = json.optString("until").takeUnless { json.isNull("until") },
+                    )
+                }.getOrNull()
+            }
+
+        private fun JSONArray.strings() = (0 until length()).map { getString(it) }
+    }
+}
+
+internal fun dayShort(day: Int): String = DayOfWeek.of(day).getDisplayName(TextStyle.SHORT, Locale.US)
+
+internal fun dayLong(day: Int): String = DayOfWeek.of(day).getDisplayName(TextStyle.FULL, Locale.US)
+
+/** "Sat–Sun · 9–5", as the server says it (`services/deals/terms.js`, windowText); shown before it has seen a change. */
+internal fun windowWords(window: DealWindowDto): String {
+    val days = window.days.sorted()
+    val run = days.size > 1 && days.zipWithNext().all { (a, b) -> b == a + 1 }
+    val said =
+        when {
+            days.size == 7 -> "Every day"
+            run -> "${dayShort(days.first())}–${dayShort(days.last())}"
+            else -> days.joinToString(", ", transform = ::dayShort)
+        }
+    val from = window.from.time()
+    val to = window.to.time()
+    val isWorkday = from.minute == 0 && to.minute == 0 && from.hour in 6..11 && to.hour in 13..18
+    val hours = if (isWorkday) "${from.hour}–${to.hour - 12}" else rangeWords(from.onADay(), to.onADay())
+    return "$said · $hours"
+}
+
+internal fun String.time(): LocalTime = runCatching { LocalTime.parse(this) }.getOrDefault(LocalTime.of(9, 0))
+
+private fun LocalTime.onADay() = LocalDate.of(2026, 1, 5).atTime(this).atZone(ZoneOffset.UTC)

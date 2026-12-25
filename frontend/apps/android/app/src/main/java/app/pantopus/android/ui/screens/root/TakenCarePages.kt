@@ -131,7 +131,7 @@ internal fun NavHostController.openLink(link: String) {
         when (to) {
             DeepLinkRouter.Destination.YourWeek -> TakenCarePages.WEEK
             DeepLinkRouter.Destination.HomeWhileAway -> TakenCarePages.AT_HOME
-            else -> to.planRoute() ?: takenCareLinkRoute(to) ?: listRoute(link)
+            else -> to.planRoute() ?: to.dealRoute() ?: takenCareLinkRoute(to) ?: listRoute(link)
         }
     if (route != null) openOnce(route) else DeepLinkRouter.handle(link)
 }
@@ -164,6 +164,7 @@ private fun takenCareRoutes(nav: NavHostController) =
         onAsk = { nav.navigate(askAboutTodayRoute()) },
         onOpenLink = nav::openLink,
         onTell = { tell -> nav.openOnce(TakenCarePages.tell(tell.planId, tell.about, tell.requestId)) },
+        onReviewDeal = { id -> nav.openOnce(DealPages.deal(id, review = true)) },
     )
 
 /** What a plan's buttons open from Needs you: the sheet that tells its group, and its own change screen, filled in. */

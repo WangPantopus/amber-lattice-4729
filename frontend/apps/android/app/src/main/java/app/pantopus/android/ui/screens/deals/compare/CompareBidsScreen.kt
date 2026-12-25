@@ -1,0 +1,344 @@
+@file:Suppress("PackageNaming")
+
+package app.pantopus.android.ui.screens.deals.compare
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.deals.CompareBidsResponse
+import app.pantopus.android.data.api.models.deals.ComparedBidDto
+import app.pantopus.android.data.api.models.deals.ComparedPersonDto
+import app.pantopus.android.data.api.models.deals.DealRefDto
+import app.pantopus.android.ui.components.CareCard
+import app.pantopus.android.ui.components.CareRow
+import app.pantopus.android.ui.components.CareRowsPlaceholder
+import app.pantopus.android.ui.components.CareTone
+import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.components.ToastHost
+import app.pantopus.android.ui.components.largestText
+import app.pantopus.android.ui.screens.deals.DealAction
+import app.pantopus.android.ui.screens.deals.DealCard
+import app.pantopus.android.ui.screens.deals.DealCouldntLoad
+import app.pantopus.android.ui.screens.deals.DealFace
+import app.pantopus.android.ui.screens.deals.DealFooter
+import app.pantopus.android.ui.screens.deals.DealGroup
+import app.pantopus.android.ui.screens.deals.DealHeading
+import app.pantopus.android.ui.screens.deals.DealNote
+import app.pantopus.android.ui.screens.deals.DealTone
+import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutHost
+import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutPhase
+import app.pantopus.android.ui.screens.settings.rules.CarePage
+import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
+import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusIconImage
+
+/** Where the compare pages lead. */
+class CompareRoutes(
+    val onBack: () -> Unit,
+    /** The task's own page, in place of this one. */
+    val onTask: () -> Unit,
+    val onBid: (bidId: String) -> Unit,
+    val onAskForChange: (bidId: String) -> Unit,
+    val onProfile: (userId: String) -> Unit,
+    /** The one sheet, for this task: null while the deal agent is off. */
+    val onHandleIt: (() -> Unit)?,
+)
+
+/** "Compare bids" (02B): the bids in the server's order, which one fits best and why, and the way to book it. */
+@Composable
+fun CompareBidsScreen(
+    routes: CompareRoutes,
+    viewModel: CompareBidsViewModel = hiltViewModel(),
+) {
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val online by viewModel.online.collectAsStateWithLifecycle()
+    var profiles by rememberSaveable { mutableStateOf(false) }
+    val page = ui.page
+    ComparePageLife(viewModel, routes)
+    val best = ui.recommended
+    val openProfiles = {
+        val only = page?.bids?.singleOrNull()?.userId
+        if (only != null) routes.onProfile(only) else profiles = true
+    }
+    CompareFrame(viewModel) {
+        CarePage(
+            title = "Compare bids",
+            onBack = routes.onBack,
+            modifier = Modifier.testTag("compare.page"),
+            pull = rememberCarePull(ui.loading, viewModel::load),
+            footer = {
+                DealFooter(
+                    primary =
+                        best?.let {
+                            DealAction(it.review.label, { viewModel.review(it) }, enabled = it.review.enabled && online, tag = "compare.review")
+                        },
+                    quiet = page?.profilesLabel?.let { DealAction(it, openProfiles, tag = "compare.profiles") },
+                    why = best?.review?.why ?: DealWords.OFFLINE.takeIf { !online && best != null },
+                )
+            },
+        ) {
+            when {
+                page == null && ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
+                page == null -> CareRowsPlaceholder(rows = 3)
+                page.empty != null -> {
+                    DealCard(page.empty?.title.orEmpty(), page.empty?.line, Modifier.testTag("compare.empty"))
+                    HandleItCard(page, routes)
+                }
+                else -> ComparedBids(page, best, routes)
+            }
+        }
+    }
+    if (profiles && page != null) {
+        ProfilesSheet(page, onProfile = routes.onProfile, onClose = { profiles = false })
+    }
+}
+
+@Composable
+private fun ComparedBids(
+    page: CompareBidsResponse,
+    best: ComparedBidDto?,
+    routes: CompareRoutes,
+) {
+    DealHeading(page.title, Modifier.testTag("compare.title"))
+    page.bids.forEach { bid ->
+        DealGroup(Modifier.testTag("compare.bid")) {
+            BidPerson(bid.person, onClick = bid.userId?.let { id -> { routes.onProfile(id) } })
+            BidCard(bid, isPick = bid.id == best?.id) { routes.onBid(bid.id) }
+        }
+    }
+    DealGroup {
+        page.recommendation?.let { DealCard(it.title, it.line, Modifier.testTag("compare.why"), tone = DealTone.Info) }
+        page.noPick?.let { DealCard(it, null, Modifier.testTag("compare.noPick"), tone = DealTone.Info) }
+        page.reviewLine?.let { DealNote(it, Modifier.testTag("compare.reviewBy")) }
+        HandleItCard(page, routes)
+    }
+}
+
+/** Without instructions of their own, the way to them; with some, the way to change them. */
+@Composable
+private fun HandleItCard(
+    page: CompareBidsResponse,
+    routes: CompareRoutes,
+) {
+    val open = routes.onHandleIt ?: return
+    // After "over" the same sheet starts them again, as if for the first time.
+    if (page.deal.runs) {
+        DealCard("Change instructions", "Your limit, what it must include and until when.", Modifier.testTag("compare.instructions"), onClick = open)
+    } else {
+        DealCard(DealWords.HANDLE_IT, DealWords.HANDLE_IT_LINE, Modifier.testTag("compare.handleIt"), tone = DealTone.Info, onClick = open)
+    }
+}
+
+private val DealRefDto?.runs: Boolean get() = this != null && state != "over"
+
+/** Who bids: a photo or initials, stars or "New here", whole miles, and what is known of them. */
+@Composable
+internal fun BidPerson(
+    person: ComparedPersonDto,
+    onClick: (() -> Unit)? = null,
+    /** On the bid's own page this is its heading. */
+    large: Boolean = false,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .then(
+                    if (onClick != null) {
+                        Modifier.clickable(role = Role.Button, onClickLabel = "See their profile", onClick = onClick)
+                    } else {
+                        Modifier
+                    },
+                ).semantics(mergeDescendants = true) {}
+                .heightIn(min = 48.dp)
+                .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (!largestText) DealFace(person.initials, person.photoUrl, size = if (large) 54 else 46)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                person.name,
+                fontSize = if (large) 20.sp else 17.sp,
+                lineHeight = if (large) 26.sp else 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = PantopusColors.appText,
+            )
+            person.ratingLine?.let {
+                Text(
+                    it,
+                    fontSize = 14.sp,
+                    lineHeight = 19.sp,
+                    color = PantopusColors.appTextSecondary,
+                    modifier = Modifier.semantics { contentDescription = it.replace("★", "Rated").replace(" mi", " miles away") },
+                )
+            }
+            if (person.badges.isNotEmpty()) {
+                Text(
+                    person.badges.joinToString(" · "),
+                    fontSize = 14.sp,
+                    lineHeight = 19.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PantopusColors.success,
+                )
+            }
+        }
+    }
+}
+
+/** The bid itself: its whole price and what it covers. The one that fits best is outlined; a green tick covers everything. */
+@Composable
+private fun BidCard(
+    bid: ComparedBidDto,
+    isPick: Boolean,
+    onOpen: () -> Unit,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(if (isPick) PantopusColors.primary50 else PantopusColors.appSurface)
+                .border(if (isPick) 2.dp else 1.dp, if (isPick) PantopusColors.primary600 else PantopusColors.appBorder, shape)
+                .clickable(role = Role.Button, onClickLabel = "Open this bid", onClick = onOpen)
+                .semantics(mergeDescendants = true) {}
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 14.dp, vertical = 11.dp)
+                .testTag("compare.bidCard"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                bid.totalLine,
+                fontSize = 16.sp,
+                lineHeight = 21.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isPick) PantopusColors.primary700 else PantopusColors.appText,
+            )
+            bid.scopeLine?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary) }
+            // What stands in its way is said here too, not only on its own page.
+            bid.review.why?.takeUnless { bid.review.enabled }?.let {
+                Text(it, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = PantopusColors.warning)
+            }
+        }
+        if (bid.isComplete) {
+            PantopusIconImage(PantopusIcon.Check, "Everything is included", size = 20.dp, strokeWidth = 2.6f, tint = PantopusColors.success)
+        }
+        PantopusIconImage(PantopusIcon.ChevronRight, null, size = 18.dp, tint = PantopusColors.appTextMuted)
+    }
+}
+
+/** "See both profiles": who they are, each a way to their profile. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProfilesSheet(
+    page: CompareBidsResponse,
+    onProfile: (String) -> Unit,
+    onClose: () -> Unit,
+) = ModalBottomSheet(
+    onDismissRequest = onClose,
+    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    containerColor = PantopusColors.appBg,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 28.dp).testTag("compare.profilesSheet"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        DealHeading(if (page.bids.size == 2) "Both profiles" else "Their profiles")
+        CareCard {
+            page.bids.forEach { bid ->
+                CareRow(
+                    icon = null,
+                    tone = CareTone.Sky,
+                    title = bid.person.name,
+                    subtitle = listOfNotNull(bid.person.ratingShort, bid.person.badges.joinToString(" · ").ifEmpty { null }).joinToString("\n"),
+                    onClick =
+                        bid.userId?.let { id ->
+                            {
+                                onClose()
+                                onProfile(id)
+                            }
+                        },
+                    leading = { DealFace(bid.person.initials, bid.person.photoUrl, size = 40) },
+                )
+            }
+        }
+    }
+}
+
+/** Reading, following the task and leaving, for the list and for one bid alike. */
+@Composable
+internal fun ComparePageLife(
+    viewModel: CompareBidsViewModel,
+    routes: CompareRoutes,
+) {
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val checkout by viewModel.checkout.state.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
+    DisposableEffect(Unit) {
+        viewModel.follow()
+        onDispose { viewModel.unfollow() }
+    }
+    GigBidCheckoutHost(viewModel.checkout)
+    LaunchedEffect(checkout.phase) { if (checkout.phase == GigBidCheckoutPhase.Idle) viewModel.checkoutClosed() }
+    LaunchedEffect(ui.leave, ui.hired) { if (ui.leave || ui.hired) routes.onTask() }
+}
+
+@Composable
+internal fun CompareFrame(
+    viewModel: CompareBidsViewModel,
+    content: @Composable () -> Unit,
+) {
+    val toast by viewModel.toast.collectAsStateWithLifecycle()
+    val controller = remember { ToastController() }
+    LaunchedEffect(toast) {
+        toast?.let {
+            controller.show(it)
+            viewModel.toastShown()
+        }
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        content()
+        ToastHost(controller = controller, modifier = Modifier.align(Alignment.BottomCenter))
+    }
+}

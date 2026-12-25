@@ -2,11 +2,13 @@
 
 package app.pantopus.android.ui.screens.gigs.checkout
 
+import app.pantopus.android.data.api.models.deals.ExpectedBidDto
 import app.pantopus.android.data.api.models.gigs.GigBidAcceptResponse
 import app.pantopus.android.data.api.models.gigs.GigBidDto
 import app.pantopus.android.data.api.models.payments.PaymentIntentSheetParamsDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.gigs.GigsRepository
+import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -62,6 +64,8 @@ class GigBidCheckoutCoordinator(
     private val admission: GigBidCheckoutAdmission = GigBidCheckoutAdmission.shared,
     /** What is being accepted: "bid", "offer" or "quote". */
     val offerWord: () -> String = { "bid" },
+    /** The server refused before anything began (the bid moved, or waits for its helper): its own sentence. Null: the dialog says it. */
+    private val onRefused: ((String) -> Unit)? = null,
 ) {
     private val _state = MutableStateFlow(GigBidCheckoutState())
     val state = _state.asStateFlow()
@@ -74,9 +78,13 @@ class GigBidCheckoutCoordinator(
     private var generation = 0
     private var claimedPresentation: String? = null
 
+    /** The bid as it was on the screen when it was chosen; a retry of the same one asks for the same. */
+    private var expected: ExpectedBidDto? = null
+
     fun start(
         gigId: String,
         bidId: String,
+        expected: ExpectedBidDto? = null,
     ) {
         if (_state.value.busy || _state.value.presentation != null) return
         if (gigId.isBlank() || bidId.isBlank()) return
@@ -86,6 +94,7 @@ class GigBidCheckoutCoordinator(
             return
         }
         val ticket = ++generation
+        this.expected = expected
         _state.value = GigBidCheckoutState(gigId, bidId, GigBidCheckoutPhase.Preparing)
         scope.launch {
             if (!owns(ticket)) return@launch
@@ -122,7 +131,7 @@ class GigBidCheckoutCoordinator(
                 scope.launch { finalize(ticket) }
             }
             GigBidCheckoutPhase.RetryCancel -> cancel()
-            GigBidCheckoutPhase.RetryAccept -> start(value.gigId.orEmpty(), value.bidId)
+            GigBidCheckoutPhase.RetryAccept -> start(value.gigId.orEmpty(), value.bidId, expected)
             else -> Unit
         }
     }
@@ -258,8 +267,18 @@ class GigBidCheckoutCoordinator(
     private suspend fun accept(ticket: Int) {
         if (!owns(ticket)) return
         val value = _state.value
-        val result = repository.acceptBid(value.gigId.orEmpty(), value.bidId.orEmpty())
+        val result = repository.acceptBid(value.gigId.orEmpty(), value.bidId.orEmpty(), expected)
         if (!owns(ticket)) return
+        val refusal = (result as? NetworkResult.Failure)?.error?.takeIf { it.serverCode in NOTHING_BEGAN }
+        if (refusal != null) {
+            if (onRefused != null) {
+                dismiss()
+                onRefused.invoke(refusal.message)
+            } else {
+                _state.value = value.copy(phase = GigBidCheckoutPhase.Canceled, message = refusal.message)
+            }
+            return
+        }
         if (result !is NetworkResult.Success) {
             if (recoverFinalized(ticket, value)) return
             if (!owns(ticket)) return
@@ -350,5 +369,8 @@ class GigBidCheckoutCoordinator(
 
     private companion object {
         const val MINIMUM_AMOUNT_CENTS = 50
+
+        /** Refusals that come before any payment is made: there is nothing to resume or cancel. */
+        val NOTHING_BEGAN = setOf("BID_CHANGED", "BID_OUTDATED", "COUNTER_WAITING")
     }
 }

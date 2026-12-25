@@ -66,6 +66,7 @@ import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.core.perf.ScreenTiming
 import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.core.security.SensitiveScreenGuard
+import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.ai.AIComposerDraft
 import app.pantopus.android.data.ai.AIComposerDrafts
 import app.pantopus.android.data.ai.AIScreenContext
@@ -741,10 +742,22 @@ internal fun takenCareLinkRoute(to: DeepLinkRouter.Destination): String? =
                 to.conversationId,
             ).takeIf { to.starter == null && to.compose == null && to.surface == null }
         is DeepLinkRouter.Destination.Post -> ChildRoutes.pulsePost(to.id)
+        is DeepLinkRouter.Destination.Gig -> ChildRoutes.gigDetail(to.id).takeIf { DealSwitches.isScopeOn && to.id != "new" }
         DeepLinkRouter.Destination.NotificationSettings -> ChildRoutes.SETTINGS_NOTIFICATIONS
         DeepLinkRouter.Destination.VacationHold -> ChildRoutes.MAILBOX_VACATION
         else -> null
     }
+
+/** A task's own page, for the deal agent's pages that lead back to it. */
+internal fun gigDetailPattern(): String = ChildRoutes.GIG_DETAIL
+
+internal fun gigDetailRoute(gigId: String): String = ChildRoutes.gigDetail(gigId)
+
+internal fun publicProfileRoute(userId: String): String = ChildRoutes.publicProfile(userId)
+
+internal fun settingsPaymentsRoute(): String = ChildRoutes.SETTINGS_PAYMENTS
+
+internal fun addHomeRoute(): String = ChildRoutes.ADD_HOME
 
 /** A home's list of tasks. */
 internal fun homeTasksRoute(homeId: String): String = ChildRoutes.homeTasks(homeId)
@@ -3965,6 +3978,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 DeepLinkRouter.consume()
             }
+            // The deal agent's pages open over the tasks; each leaves by itself when its switch is off.
+            is DeepLinkRouter.Destination.GigBids, is DeepLinkRouter.Destination.GigBid,
+            is DeepLinkRouter.Destination.Deal, DeepLinkRouter.Destination.FindWork,
+            -> {
+                if (LaunchFeatures.openGigs) tabFirst(PantopusRoute.Tasks)
+                pending.dealRoute()?.let { navController.navigate(it) { launchSingleTop = true } }
+                DeepLinkRouter.consume()
+            }
             is DeepLinkRouter.Destination.Listing -> {
                 tabFirst(PantopusRoute.Marketplace)
                 navController.navigate(ChildRoutes.listingDetail(pending.id))
@@ -5347,6 +5368,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         },
                         onOpenMyTasks = { navController.navigate(ChildRoutes.MY_TASKS) },
                         onOpenMySupportTrains = { navController.navigate(ChildRoutes.SUPPORT_TRAINS) },
+                        onFindWork = rememberFindWorkOpener(navController),
                     )
                 }
                 composable(PantopusRoute.Marketplace.path) {
@@ -8459,6 +8481,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         },
                         onOpenMyTasks = { navController.navigate(ChildRoutes.MY_TASKS) },
                         onOpenMySupportTrains = { navController.navigate(ChildRoutes.SUPPORT_TRAINS) },
+                        onFindWork = rememberFindWorkOpener(navController),
                     )
                 }
                 composable(ChildRoutes.GIG_SEARCH_ROUTE, arguments = searchWordsArgument) { entry ->
@@ -8516,8 +8539,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 composable(
                     route = ChildRoutes.GIG_DETAIL,
                     arguments = listOf(navArgument(ChildRoutes.GIG_DETAIL_ID_KEY) { type = NavType.StringType }),
-                ) {
+                ) { entry ->
                     GigDetailScreen(
+                        deals = rememberGigDealRoutes(navController, entry.arguments?.getString(ChildRoutes.GIG_DETAIL_ID_KEY).orEmpty()),
                         onBack = { navController.popBackStack() },
                         onOpenPayouts = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
                         onOpenProfile = { userId -> navController.navigate(ChildRoutes.publicProfile(userId)) },
@@ -8888,6 +8912,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             }
                         },
                         onBrowseTasks = { navController.navigate(ChildRoutes.GIGS_FEED) },
+                        onEditInForm = rememberBidFormOpener(navController),
                         onMessageClient = { dto ->
                             // Push to gig detail; "Message poster" is wired there.
                             val gigId = dto.gigId ?: dto.gig?.id
@@ -9035,6 +9060,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     MemorySettingsScreen(onBack = { navController.popBackStack() })
                 }
                 takenCarePages(navController, takenCare)
+                dealPages(navController)
                 tablePages(navController)
                 composable(
                     route = ChildRoutes.SELL_ITEM,
@@ -11512,7 +11538,9 @@ private fun routeForDrawer(
         NavigationDrawerDestination.MyTasks -> ChildRoutes.MY_TASKS
         NavigationDrawerDestination.MyBids -> ChildRoutes.MY_BIDS
         NavigationDrawerDestination.OffersAndBids -> ChildRoutes.OFFERS
-        NavigationDrawerDestination.PostTask -> ChildRoutes.quickPostGig(GigsCategory.All.key)
+        // The steps say what a job includes and can let Pantopus handle it; the quick form stays for edits and businesses.
+        NavigationDrawerDestination.PostTask ->
+            if (DealSwitches.isScopeOn) ChildRoutes.composeGig(GigsCategory.All.key) else ChildRoutes.quickPostGig(GigsCategory.All.key)
         NavigationDrawerDestination.WalletAndPayments -> ChildRoutes.WALLET
         NavigationDrawerDestination.Settings -> ChildRoutes.MENU
         NavigationDrawerDestination.HelpSupport -> ChildRoutes.SETTINGS_HELP

@@ -1,0 +1,290 @@
+@file:Suppress("PackageNaming", "MagicNumber", "TooManyFunctions")
+
+package app.pantopus.android.ui.screens.compose.gig
+
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import app.pantopus.android.data.api.models.deals.RequirementPickDto
+import app.pantopus.android.ui.components.CareTextAction
+import app.pantopus.android.ui.components.TimeOnlyPickerDialog
+import app.pantopus.android.ui.screens.deals.DealAction
+import app.pantopus.android.ui.screens.deals.DealCard
+import app.pantopus.android.ui.screens.deals.DealGroup
+import app.pantopus.android.ui.screens.deals.DealHeading
+import app.pantopus.android.ui.screens.deals.DealLabel
+import app.pantopus.android.ui.screens.deals.DealNote
+import app.pantopus.android.ui.screens.deals.DealProblem
+import app.pantopus.android.ui.screens.deals.DealRow
+import app.pantopus.android.ui.screens.deals.DealRowsCard
+import app.pantopus.android.ui.screens.deals.DealSaid
+import app.pantopus.android.ui.screens.deals.DealTone
+import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.bid.rangeWords
+import app.pantopus.android.ui.screens.deals.handle.DealPriority
+import app.pantopus.android.ui.screens.deals.handle.HandleItSheet
+import app.pantopus.android.ui.screens.deals.handle.HandleItTerms
+import app.pantopus.android.ui.screens.deals.handle.HandleItUi
+import app.pantopus.android.ui.screens.deals.handle.MustRow
+import app.pantopus.android.ui.screens.deals.handle.dayWords
+import app.pantopus.android.ui.screens.deals.handle.hourWords
+import app.pantopus.android.ui.screens.deals.handle.mustWords
+import app.pantopus.android.ui.screens.deals.handle.untilForNewTask
+import app.pantopus.android.ui.screens.deals.handle.untilWords
+import app.pantopus.android.ui.screens.gigs.gigInstant
+import app.pantopus.android.ui.screens.gigs.gigMoney
+import app.pantopus.android.ui.screens.shared.wizard.blocks.HeadlineBlock
+import app.pantopus.android.ui.screens.shared.wizard.blocks.SubcopyBlock
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+/*
+ * What the deal agent adds to the composer (docs/product/deal-agent/design-revision-2.html, 01A and 01B; drawings 11 to 13):
+ * a step for what the job includes, the one sheet from the price step, and a review that keeps apart what everyone sees and
+ * what only the poster sees. All of it is there only while `gig_scope` is on.
+ */
+
+/** "What must the job include?" (11) */
+@Composable
+internal fun IncludesStep(
+    state: GigComposeUiState,
+    vm: GigComposeViewModel,
+) {
+    val ui = state.includes ?: return
+    HeadlineBlock("What must the job include?")
+    SubcopyBlock(
+        if (ui.offers == null || ui.named.isNotEmpty()) "I ticked what your description names. Tap to change it." else "Tap what the job needs.",
+    )
+    IncludesFields(ui, state.form.includes.orEmpty(), vm::setIncludes, onRetry = { vm.loadIncludes(again = true) })
+}
+
+private fun String?.zoned(): ZonedDateTime? = gigInstant(this)?.atZone(ZoneId.systemDefault())
+
+/** "Sat · 9 AM–noon", "Sat · 9 AM", "Flexible". */
+internal fun whenWords(form: GigComposeFormState): String {
+    if (form.way == GigEngagementMode.InstantAccept) return "As soon as someone accepts"
+    val from = form.scheduledStartISO.zoned().takeIf { form.scheduleType == GigComposeScheduleType.OneTime }
+    val to = form.deadlineISO.zoned()
+    return when {
+        from == null -> form.scheduleType?.label ?: "Any day"
+        to != null && to.isAfter(from) && to.toLocalDate() == from.toLocalDate() -> "${dayWords(from)} · ${rangeWords(from, to)}"
+        else -> "${dayWords(from)} · ${hourWords(from)}"
+    }
+}
+
+/** "Until", under the start: with it helpers can choose their own time inside the window. */
+@Composable
+internal fun WindowEndRow(
+    state: GigComposeUiState,
+    vm: GigComposeViewModel,
+) {
+    val start = state.form.scheduledStartISO.zoned() ?: return
+    val end = state.form.deadlineISO.zoned()
+    var picking by rememberSaveable { mutableStateOf(false) }
+    var tooEarly by rememberSaveable { mutableStateOf(false) }
+    DealGroup {
+        DealRowsCard(
+            rows =
+                listOf(
+                    {
+                        DealRow(
+                            "Done by",
+                            end?.let(::hourWords) ?: "Any time",
+                            Modifier.testTag("composeGig_windowEnd"),
+                            onClick = { picking = true },
+                            does = "Choose",
+                        )
+                    },
+                ),
+        )
+        if (end != null) CareTextAction("Any time is fine", { vm.setWindowEnd(null) }, Modifier.testTag("composeGig_windowEnd.clear"))
+        if (tooEarly) DealProblem("It has to be after the start, ${hourWords(start)}.")
+        DealNote("Helpers choose their own time in between.")
+    }
+    if (picking) {
+        TimeOnlyPickerDialog(
+            initial = end?.toLocalTime() ?: start.toLocalTime().let { if (it.hour < 21) it.plusHours(3) else LocalTime.of(23, 30) },
+            onSelect = {
+                picking = false
+                tooEarly = !it.isAfter(start.toLocalTime())
+                if (!tooEarly) vm.setWindowEnd(it)
+            },
+            onDismiss = { picking = false },
+        )
+    }
+}
+
+/** The task and when it is, over the price (01A). */
+@Composable
+internal fun PriceStepTask(
+    state: GigComposeUiState,
+    vm: GigComposeViewModel,
+) = DealGroup {
+    DealHeading(state.form.title.trim().ifEmpty { "Price" }, Modifier.testTag("gigCompose.price.title"))
+    DealRowsCard(
+        rows =
+            listOf(
+                {
+                    DealRow(
+                        "When",
+                        whenWords(state.form),
+                        Modifier.testTag("gigCompose.price.when"),
+                        onClick = { vm.jumpToStep(GigComposeStep.FillGaps) },
+                        does = "Change it",
+                    )
+                },
+            ),
+    )
+}
+
+private fun GigComposeUiState.asked(): List<MustRow> {
+    val listed = includes?.asked(form.includes).orEmpty()
+    // The list isn't here yet, as after a restart: the keys still count.
+    return listed.ifEmpty { form.includes.orEmpty().filterValues { it == RequirementPickDto.BY_HELPER }.keys.map { MustRow(it, it) } }
+}
+
+private fun GigComposeFormState.untilShown(): String = untilForNewTask(scheduledStartISO.takeIf { scheduleType == GigComposeScheduleType.OneTime }, deadlineISO)
+
+/** "Let Pantopus handle it", under the ways to set the price; once it has instructions, what they are. */
+@Composable
+internal fun HandleItEntry(
+    state: GigComposeUiState,
+    vm: GigComposeViewModel,
+) {
+    val terms = state.form.handleIt
+    val line =
+        if (terms == null) {
+            DealWords.HANDLE_IT_LINE
+        } else {
+            listOfNotNull(
+                DealWords.ASSIST,
+                terms.limit.takeIf { it.isNotEmpty() }?.let { "limit $$it" },
+                untilWords(terms.until ?: state.form.untilShown())?.let { "until $it" },
+            ).joinToString(" · ")
+        }
+    DealCard(DealWords.HANDLE_IT, line, Modifier.testTag("gigCompose.handleIt"), tone = DealTone.Info, onClick = vm::openHandleIt)
+}
+
+@Composable
+internal fun ComposerHandleItSheet(
+    terms: HandleItTerms,
+    state: GigComposeUiState,
+    vm: GigComposeViewModel,
+) = HandleItSheet(
+    ui = HandleItUi(terms = terms, asked = state.asked(), untilShown = state.form.untilShown(), posted = false),
+    onTerms = vm::changeHandleIt,
+    onUse = vm::useHandleIt,
+    onManual = vm::keepManual,
+    onClose = vm::closeHandleIt,
+)
+
+/** "Review task" (13): the task as everyone will see it, then what only the poster sees. */
+@Composable
+internal fun ReviewTaskStep(
+    state: GigComposeUiState,
+    vm: GigComposeViewModel,
+) {
+    val form = state.form
+    var showsIncluded by rememberSaveable { mutableStateOf(false) }
+    HeadlineBlock("Review task")
+    DealGroup(Modifier.testTag("gigReview.public")) {
+        DealLabel("Everyone sees this")
+        val place = if (form.locationMode == GigComposeLocationMode.Virtual) "online" else "your area"
+        DealCard(
+            form.title.trim(),
+            listOfNotNull(whenWords(form), form.length?.words?.ifEmpty { null }, place).joinToString(" · "),
+            Modifier.testTag("gigReview.task"),
+        )
+        form.description.trim().takeIf { it.isNotEmpty() }?.let { DealNote(it) }
+        val included = state.includes?.labels(form.includes).orEmpty()
+        DealRowsCard(
+            rows =
+                listOfNotNull(
+                    { DealRow("Kind of work", form.category?.label ?: "Other") },
+                    { DealRow("Price", priceWords(form), Modifier.testTag("gigReview.price")) },
+                    {
+                        DealRow(
+                            "Included",
+                            if (included.isEmpty()) "Nothing in particular" else "${included.size} ${if (included.size == 1) "thing" else "things"}",
+                            Modifier.testTag("gigReview.included"),
+                            onClick = if (included.isEmpty()) null else ({ showsIncluded = !showsIncluded }),
+                            does = if (showsIncluded) "Hide them" else "Show them",
+                        )
+                    },
+                    form.photoIds.size.takeIf { it > 0 }?.let { count -> { DealRow("Photos", photosSummary(count)) } },
+                ),
+        )
+        if (showsIncluded) included.forEach { DealNote("• $it") }
+    }
+    OnlyYouSeeThis(state, vm)
+    // E.1 — optional composer fields backed by the picker sheets.
+    GigComposeOptionsBlock(form = form, vm = vm)
+}
+
+/** "Get bids", or the price and who gets it. */
+private fun priceWords(form: GigComposeFormState): String {
+    val way = form.way.labelFor(form.category?.backendLabel)
+    return if (form.way.asksPrice) "${form.priceValue?.let(::gigMoney) ?: "—"} · $way" else way
+}
+
+@Composable
+private fun OnlyYouSeeThis(
+    state: GigComposeUiState,
+    vm: GigComposeViewModel,
+) = DealGroup(Modifier.testTag("gigReview.private")) {
+    val form = state.form
+    val terms = form.handleIt.takeIf { state.offersHandleIt && form.way != GigEngagementMode.InstantAccept }
+    DealLabel("Only you see this")
+    if (terms != null) DealCard(DealWords.ASSIST, DealWords.ASSIST_LINE, Modifier.testTag("gigReview.assist"), tone = DealTone.Info, onClick = vm::openHandleIt)
+    val asked = state.asked()
+    val rows: List<Pair<String, String>?> =
+        if (terms == null) {
+            emptyList()
+        } else {
+            listOf(
+                "Total limit, with fees" to if (terms.limit.isEmpty()) "None" else "$${terms.limit}",
+                ("Must include" to mustWords(asked, terms.must)).takeIf { asked.isNotEmpty() },
+                "Compare until" to untilWords(terms.until ?: form.untilShown()).orEmpty(),
+                ("What matters most" to terms.priority.label).takeIf { terms.priority != DealPriority.BestValue },
+            )
+        }
+    val address = ("Address" to locationSummary(form)).takeIf { form.locationMode != GigComposeLocationMode.Virtual }
+    val shown = (rows + address).filterNotNull()
+    if (shown.isNotEmpty()) DealRowsCard(rows = shown.map { (label, value) -> { DealRow(label, value) } })
+    if (form.way == GigEngagementMode.InstantAccept) {
+        form.holdCard?.let { DealRowsCard(rows = listOf({ DealRow("Held when someone accepts", "${form.priceValue?.let(::gigMoney)} on ${it.label}") })) }
+    }
+    DealNote("Nothing is posted until you tap Post task. Helpers see your area, never your address, until you pick one.")
+}
+
+/** After the post: whether the instructions are saved too. The task itself is up either way. */
+@Composable
+internal fun PostedInstructionsNote(
+    state: GigComposeUiState,
+    vm: GigComposeViewModel,
+) {
+    when (state.instructions) {
+        PostedInstructions.None -> Unit
+        PostedInstructions.Saving -> DealCard("Saving your instructions…", null, Modifier.testTag("gigCompose.instructions.saving"))
+        PostedInstructions.Saved ->
+            DealCard(
+                "I’ll compare the bids for you.",
+                "You’ll pick and pay. See or change it in Taken care of.",
+                Modifier.fillMaxWidth().testTag("gigCompose.instructions.saved"),
+                tone = DealTone.Good,
+                live = true,
+            )
+        PostedInstructions.Failed ->
+            DealSaid(
+                "Your task is posted. I couldn’t save your instructions.",
+                Modifier.testTag("gigCompose.instructions.failed"),
+                action = DealAction(DealWords.TRY_AGAIN, vm::saveInstructions, tag = "gigCompose.instructions.again"),
+            )
+    }
+}

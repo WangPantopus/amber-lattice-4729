@@ -83,6 +83,8 @@ fun GigsFeedScreen(
     onOpenSupportTrain: (String) -> Unit = {},
     onOpenMyTasks: (() -> Unit)? = null,
     onOpenMySupportTrains: (() -> Unit)? = null,
+    /** "Find work for me": null while the deal agent is off. */
+    onFindWork: (() -> Unit)? = null,
     viewModel: GigsFeedViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -141,6 +143,7 @@ fun GigsFeedScreen(
                 onOpenMyTasks = onOpenMyTasks,
                 onOpenMySupportTrains = onOpenMySupportTrains,
             )
+            onFindWork?.let { FindWorkRow(it) }
             GigsCategoryChipRow(
                 active = activeCategory,
                 onSelect = viewModel::selectCategory,
@@ -655,6 +658,17 @@ private fun GigsFeedQuickLinksRow(
     }
 }
 
+/** The way to a search of their own, over the tasks it would look through (docs/product/deal-agent, 09A). */
+@Composable
+private fun FindWorkRow(onOpen: () -> Unit) =
+    app.pantopus.android.ui.screens.deals.DealCard(
+        title = "Find work for me",
+        line = "Say when, where and for how much. You choose which bids to send.",
+        modifier = Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s2).testTag("gigsFeed.findWork"),
+        tone = app.pantopus.android.ui.screens.deals.DealTone.Info,
+        onClick = onOpen,
+    )
+
 /**
  * One nearby Support Train row interleaved into the Tasks feed. Mirrors
  * RN `components/gig-browse/SupportTrainRow.tsx`.
@@ -1082,7 +1096,7 @@ internal fun GigRow(
                 color = PantopusColors.primary600,
             )
             if (content.bidCount > 0) {
-                BidPill(count = content.bidCount, priceStyle = content.priceStyle)
+                BidPill(count = content.bidCount, priceStyle = content.priceStyle, category = content.category.key)
             } else {
                 BeTheFirstPill()
             }
@@ -1156,6 +1170,7 @@ private fun UrgentPill() {
 private fun BidPill(
     count: Int,
     priceStyle: String?,
+    category: String?,
 ) {
     Row(
         modifier =
@@ -1174,7 +1189,7 @@ private fun BidPill(
             tint = PantopusColors.warning,
         )
         Text(
-            text = offerCount(priceStyle, count),
+            text = offerCount(priceStyle, count, category),
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.warning,

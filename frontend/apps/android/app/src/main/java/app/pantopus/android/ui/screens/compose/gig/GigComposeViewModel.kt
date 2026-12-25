@@ -28,11 +28,21 @@ import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.GeoApi
 import app.pantopus.android.data.api.services.HomesApi
 import app.pantopus.android.data.businesses.BusinessesRepository
+import app.pantopus.android.data.api.models.deals.DealTermsDto
+import app.pantopus.android.data.api.models.deals.RequirementPickDto
+import app.pantopus.android.data.deals.DealRole
+import app.pantopus.android.data.deals.DealSwitches
+import app.pantopus.android.data.deals.DealsRepository
 import app.pantopus.android.data.files.FilesRepository
 import app.pantopus.android.data.gigs.GigDraftQueue
 import app.pantopus.android.data.gigs.GigQueuedDraft
 import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.data.network.NetworkMonitor
+import app.pantopus.android.ui.screens.deals.DealSaved
+import app.pantopus.android.ui.screens.deals.DealSaver
+import app.pantopus.android.ui.screens.deals.handle.DealPriority
+import app.pantopus.android.ui.screens.deals.handle.HandleItTerms
+import app.pantopus.android.ui.screens.deals.handle.MustRow
 import app.pantopus.android.ui.screens.shared.wizard.WizardChrome
 import app.pantopus.android.ui.screens.shared.wizard.WizardLeadingControl
 import app.pantopus.android.ui.screens.shared.wizard.WizardModel
@@ -47,6 +57,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.ZoneId
+import java.time.LocalTime
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
 import java.time.format.DateTimeParseException
 import java.util.UUID
 import javax.inject.Inject
@@ -95,7 +109,18 @@ data class GigComposeUiState(
     /** `YourAddress` — true while the primary Home loads, and why it can't be used. */
     val isLoadingHome: Boolean = false,
     val homeAddressError: String? = null,
+    /** What a job of this kind can include (`gig_scope`); null while the switch is off. */
+    val includes: IncludesUi? = null,
+    /** "Let Pantopus handle it" is offered (`deal_agent`). */
+    val offersHandleIt: Boolean = false,
+    /** The one sheet, open with what is typed in it; it counts only after "Use these instructions". */
+    val handleItSheet: HandleItTerms? = null,
+    /** What became of the instructions once the task was up. */
+    val instructions: PostedInstructions = PostedInstructions.None,
 )
+
+/** The instructions of a task that has just been posted. */
+enum class PostedInstructions { None, Saving, Saved, Failed }
 
 /**
  * A12.8 — drives the describe-first 4-step + success Post-a-Task wizard.
@@ -120,6 +145,8 @@ open class GigComposeViewModel
         private val businessesRepository: BusinessesRepository,
         private val geoApi: GeoApi,
         private val homesApi: HomesApi,
+        private val deals: DealsRepository? = null,
+        private val switches: DealSwitches? = null,
     ) : ViewModel(),
         WizardModel {
         private val _state =
@@ -188,11 +215,159 @@ open class GigComposeViewModel
         private var addressJob: Job? = null
         private var addressRevision = 0
 
+        private var includesJob: Job? = null
+
+        /** The category and the words the list on show was read for. */
+        private var includesFor: Pair<GigComposeCategory, String>? = null
+        private val saver = deals?.let(::DealSaver)
+
+        /** The deal that was made for the task just posted: an undo takes it along. */
+        private var postedDeal: String? = null
+
         init {
             // Words brought from another screen ([WORDS_KEY]), unless this form already has its own.
             val words = savedStateHandle.get<String>(WORDS_KEY)
             if (!words.isNullOrBlank() && _state.value.form.describeText.isBlank()) setDescribeText(words)
+            HandleItTerms.fromWords(savedStateHandle.get<ArrayList<String>>(KEY_SHEET))?.let(::showHandleIt)
+            followSwitches()
         }
+
+        // MARK: - What the job includes, and "Let Pantopus handle it" (docs/product/deal-agent)
+
+        private fun followSwitches() {
+            val now = switches ?: return
+            viewModelScope.launch {
+                now.scopeOn.collect { on ->
+                    _state.update { it.copy(includes = if (on) it.includes ?: IncludesUi() else null) }
+                    // Off again while the app was open: back to the steps as they were.
+                    if (!on && _state.value.form.currentStep == GigComposeStep.Includes) transitionTo(GigComposeStep.BudgetMode)
+                    if (on) loadIncludes()
+                }
+            }
+            viewModelScope.launch { now.dealsOn.collect { on -> _state.update { it.copy(offersHandleIt = on) } } }
+        }
+
+        /** The category's list, with the rows the task's words name. What the person tapped themself stays. */
+        fun loadIncludes(again: Boolean = false) {
+            val repo = deals ?: return
+            val form = _state.value.form
+            val category = form.category
+            if (_state.value.includes == null || category == null) return
+            val text = listOf(form.title, form.description, form.describeText).filter { it.isNotBlank() }.joinToString(". ")
+            if (!again && includesFor == category to text) return
+            includesFor = category to text
+            includesJob?.cancel()
+            includesJob =
+                viewModelScope.launch {
+                    val reply = (repo.requirements(category.backendLabel, text) as? NetworkResult.Success)?.data
+                    if (reply == null) includesFor = null
+                    _state.update { state ->
+                        if (state.includes == null) return@update state
+                        val list = if (reply != null) IncludesUi(reply.items, reply.max) else IncludesUi(failed = true)
+                        val known = reply?.items.orEmpty().map { it.key }.toSet()
+                        val picks = if (FIELD_INCLUDES in touchedFields) state.form.includes.orEmpty().filterKeys { it in known } else list.named
+                        state.copy(includes = list, form = if (reply == null) state.form else state.form.copy(includes = picks))
+                    }
+                    persist()
+                    // A kind of job without a list has no such step.
+                    if (reply?.items?.isEmpty() == true && _state.value.form.currentStep == GigComposeStep.Includes) {
+                        transitionTo(GigComposeStep.BudgetMode)
+                    }
+                }
+        }
+
+        fun setIncludes(picks: Includes) {
+            markTouched(FIELD_INCLUDES)
+            _state.update { state ->
+                val order = state.includes?.offers.orEmpty().map { it.key }
+                state.copy(form = state.form.copy(includes = picks.toSortedMap(compareBy { order.indexOf(it) })))
+            }
+            persist()
+        }
+
+        /** "Skip this": the job includes nothing in particular, and helpers aren't asked. */
+        private fun skipIncludes() {
+            setIncludes(emptyMap())
+            transitionTo(GigComposeStep.BudgetMode)
+        }
+
+        fun openHandleIt() = showHandleIt(_state.value.form.handleIt ?: HandleItTerms())
+
+        fun changeHandleIt(terms: HandleItTerms) = showHandleIt(terms)
+
+        fun closeHandleIt() = showHandleIt(null)
+
+        /** Open or not, the sheet is as it was after the app was put away. */
+        private fun showHandleIt(terms: HandleItTerms?) {
+            savedStateHandle[KEY_SHEET] = terms?.toWords()
+            _state.update { it.copy(handleItSheet = terms) }
+        }
+
+        /** Kept with the draft: nothing is looked at, sent or started before "Post task". */
+        fun useHandleIt() {
+            _state.update { it.copy(form = it.form.copy(handleIt = it.handleItSheet)) }
+            closeHandleIt()
+            persist()
+        }
+
+        fun keepManual() {
+            _state.update { it.copy(form = it.form.copy(handleIt = null)) }
+            closeHandleIt()
+            persist()
+        }
+
+        /** The task is up: now its instructions. When they can't be saved the task stays, and the app says so. */
+        fun saveInstructions() {
+            val state = _state.value
+            val gigId = state.createdGigId ?: return
+            val terms = state.form.handleIt ?: return
+            val by = saver ?: return
+            if (!state.offersHandleIt || state.form.way == GigEngagementMode.InstantAccept || state.instructions == PostedInstructions.Saving) return
+            _state.update { it.copy(instructions = PostedInstructions.Saving) }
+            viewModelScope.launch {
+                withContext(NonCancellable) {
+                    val asked = state.form.includes.orEmpty().filterValues { it == RequirementPickDto.BY_HELPER }.keys.map { MustRow(it, it) }
+                    val saved = by.save(DealRole.Poster, terms.toDto(asked), gigId)
+                    val deal = (saved as? DealSaved.Done)?.dealId
+                    // Taken back while they were being saved: they go with their task.
+                    if (deal != null && _state.value.createdGigId != gigId) {
+                        deals?.delete(deal)
+                        return@withContext
+                    }
+                    postedDeal = deal
+                    _state.update {
+                        it.copy(instructions = if (saved is DealSaved.Done) PostedInstructions.Saved else PostedInstructions.Failed)
+                    }
+                }
+            }
+        }
+
+        private fun String?.local() = this?.let { runCatching { Instant.parse(it).atZone(ZoneId.systemDefault()) }.getOrNull() }
+
+        /** The hour it has to be done by, when that is on the day it starts. */
+        private fun windowEnd(): LocalTime? {
+            val form = _state.value.form
+            val end = form.deadlineISO.local() ?: return null
+            return end.toLocalTime().takeIf { end.toLocalDate() == form.scheduledStartISO.local()?.toLocalDate() }
+        }
+
+        /** When the job has to be done on its day; null leaves it open. */
+        fun setWindowEnd(time: LocalTime?) {
+            val start = _state.value.form.scheduledStartISO?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return
+            val zone = ZoneId.systemDefault()
+            val end = time?.let { start.atZone(zone).toLocalDate().atTime(it).atZone(zone).toInstant() }
+            setDeadline(end?.takeIf { it.isAfter(start) }?.toString())
+        }
+
+        /** The steps this task goes through, in order. */
+        private fun stepsOf(state: GigComposeUiState): List<GigComposeStep> =
+            listOfNotNull(
+                GigComposeStep.Describe,
+                GigComposeStep.FillGaps,
+                GigComposeStep.Includes.takeIf { state.includes?.applies == true },
+                GigComposeStep.BudgetMode,
+                GigComposeStep.Review,
+            )
 
         // MARK: - WizardModel
 
@@ -230,6 +405,8 @@ open class GigComposeViewModel
             when {
                 form.currentStep == GigComposeStep.Success ->
                     pendingEvent.value = GigComposeOutboundEvent.Dismiss
+                form.currentStep == GigComposeStep.Includes -> skipIncludes()
+                form.currentStep in SAVES_A_DRAFT && _state.value.includes != null -> onSaveDraft()
                 form.currentStep == GigComposeStep.Describe && form.composeMode == ComposeMode.Magic ->
                     setComposeMode(ComposeMode.Manual)
             }
@@ -724,11 +901,14 @@ open class GigComposeViewModel
         /** Need now starts when someone accepts it, so choosing a later time puts a set price back. */
         fun setScheduledStart(iso: String?) {
             markTouched(FIELD_SCHEDULE)
+            // "Done by" is an hour of the start's own day and moves with it; a deadline on another day is another thing.
+            val end = windowEnd().takeIf { _state.value.includes != null }
             _state.update {
                 val chosen = it.form.engagementOverride
                 val way = if (iso != null && chosen == GigEngagementMode.InstantAccept) null else chosen
                 it.copy(form = it.form.copy(scheduledStartISO = iso, engagementOverride = way))
             }
+            end?.let { setWindowEnd(it) }
             persist()
         }
 
@@ -996,10 +1176,11 @@ open class GigComposeViewModel
             when (_state.value.form.currentStep) {
                 GigComposeStep.Describe,
                 GigComposeStep.FillGaps,
+                GigComposeStep.Includes,
                 GigComposeStep.BudgetMode,
                 -> {
-                    val next = GigComposeStep.fromOrdinal(_state.value.form.step + 1)
-                    transitionTo(next)
+                    val steps = stepsOf(_state.value)
+                    transitionTo(steps[steps.indexOf(_state.value.form.currentStep) + 1])
                 }
                 GigComposeStep.Review -> submit()
                 GigComposeStep.Success -> {
@@ -1010,8 +1191,8 @@ open class GigComposeViewModel
         }
 
         private fun goBack() {
-            val previous = GigComposeStep.fromOrdinal(_state.value.form.step - 1)
-            transitionTo(previous)
+            val steps = stepsOf(_state.value)
+            transitionTo(steps[(steps.indexOf(_state.value.form.currentStep) - 1).coerceAtLeast(0)])
         }
 
         /**
@@ -1030,6 +1211,7 @@ open class GigComposeViewModel
             }
             persist()
             if (step == GigComposeStep.BudgetMode) fetchTypicalPrice()
+            if (step in listOf(GigComposeStep.FillGaps, GigComposeStep.Includes, GigComposeStep.BudgetMode)) loadIncludes()
             step.stepNumber?.let { number ->
                 Analytics.track(
                     AnalyticsEvent.ScreenComposeGigWizardStepViewed(
@@ -1115,6 +1297,7 @@ open class GigComposeViewModel
                         )
                     }
                     persist()
+                    saveInstructions()
                     checklistLink?.let { linkChecklistItem(it, gig.id) }
                 }
                 is NetworkResult.Failure -> {
@@ -1159,8 +1342,12 @@ open class GigComposeViewModel
             viewModelScope.launch {
                 when (repository.undoMagicPost(result.gigId)) {
                     is NetworkResult.Success -> {
+                        // Its instructions go with it: they were for this task alone.
+                        postedDeal?.let { deals?.delete(it) }
+                        postedDeal = null
                         _state.update {
                             it.copy(
+                                instructions = PostedInstructions.None,
                                 createdGigId = null,
                                 postResult = null,
                                 showUndoneToast = true,
@@ -1197,10 +1384,10 @@ open class GigComposeViewModel
             val step = state.form.currentStep
             return WizardChrome(
                 title = "Post a task",
-                progressLabel = progressLabel(step),
-                progressFraction = progressFraction(step),
+                progressLabel = progressLabel(state),
+                progressFraction = progressFraction(state),
                 leading = leadingControl(step),
-                primaryCtaLabel = primaryCtaLabel(state.form),
+                primaryCtaLabel = primaryCtaLabel(state),
                 primaryCtaEnabled = primaryEnabled(state) && !state.isSubmitting,
                 secondaryCta = secondaryCta(state),
                 isSubmitting = state.isSubmitting,
@@ -1216,16 +1403,19 @@ open class GigComposeViewModel
             when (step) {
                 GigComposeStep.Describe, GigComposeStep.Success -> WizardLeadingControl.Close
                 GigComposeStep.FillGaps,
+                GigComposeStep.Includes,
                 GigComposeStep.BudgetMode,
                 GigComposeStep.Review,
                 -> WizardLeadingControl.Back
             }
 
-        private fun primaryCtaLabel(form: GigComposeFormState): String =
-            when (form.currentStep) {
+        private fun primaryCtaLabel(state: GigComposeUiState): String =
+            when (state.form.currentStep) {
                 GigComposeStep.Describe ->
-                    if (form.composeMode == ComposeMode.Magic) "Review & post →" else "Pick a category to continue"
-                GigComposeStep.FillGaps, GigComposeStep.BudgetMode -> "Continue"
+                    if (state.form.composeMode == ComposeMode.Magic) "Review & post →" else "Pick a category to continue"
+                GigComposeStep.FillGaps -> "Continue"
+                GigComposeStep.Includes -> "Next"
+                GigComposeStep.BudgetMode -> if (state.includes != null) "Review task" else "Continue"
                 GigComposeStep.Review -> "Post task"
                 GigComposeStep.Success -> "View task"
             }
@@ -1246,18 +1436,23 @@ open class GigComposeViewModel
                 form.currentStep == GigComposeStep.Describe && form.composeMode == ComposeMode.Magic ->
                     // Ghost link beside the primary CTA → manual picker.
                     WizardSecondaryCta(label = "Pick category", testTag = "gigCompose.cta.pickCategory")
+                form.currentStep == GigComposeStep.Includes -> WizardSecondaryCta(label = "Skip this", testTag = "gigCompose.cta.skipIncludes")
+                form.currentStep in SAVES_A_DRAFT && state.includes != null ->
+                    WizardSecondaryCta(label = "Save draft", testTag = "gigCompose.cta.saveDraft")
                 else -> null
             }
         }
 
-        private fun progressLabel(step: GigComposeStep): WizardProgressLabel {
-            val number = step.stepNumber ?: return WizardProgressLabel.Hidden
-            return WizardProgressLabel.StepOf(current = number, total = GigComposeStep.PROGRESS_TOTAL)
+        private fun progressLabel(state: GigComposeUiState): WizardProgressLabel {
+            val steps = stepsOf(state)
+            val at = steps.indexOf(state.form.currentStep)
+            return if (at < 0) WizardProgressLabel.Hidden else WizardProgressLabel.StepOf(current = at + 1, total = steps.size)
         }
 
-        private fun progressFraction(step: GigComposeStep): Float? {
-            val number = step.stepNumber ?: return null
-            return number.toFloat() / GigComposeStep.PROGRESS_TOTAL
+        private fun progressFraction(state: GigComposeUiState): Float? {
+            val steps = stepsOf(state)
+            val at = steps.indexOf(state.form.currentStep)
+            return if (at < 0) null else (at + 1f) / steps.size
         }
 
         private fun primaryEnabled(state: GigComposeUiState): Boolean {
@@ -1271,6 +1466,7 @@ open class GigComposeViewModel
                 // submit never races a half-done upload.
                 GigComposeStep.FillGaps ->
                     hasValidBasics(state) && hasValidSchedule(form) && hasValidLocation(form) && hasValidModules(form)
+                GigComposeStep.Includes -> state.includes?.offers != null
                 GigComposeStep.BudgetMode -> form.hasValidPrice
                 GigComposeStep.Review -> buildMagicPostBody() != null && !hasUploadsInFlight(state)
                 GigComposeStep.Success -> state.createdGigId != null
@@ -1362,6 +1558,24 @@ open class GigComposeViewModel
             private const val KEY_ENGAGEMENT = "composeGig2.engagementMode"
             private const val KEY_TOUCHED = "composeGig2.touchedFields"
 
+            // What the job includes and the poster's own instructions (docs/product/deal-agent): they stay with the draft.
+            private const val KEY_INCLUDES = "composeGig2.includes"
+            private const val KEY_SHEET = "composeGig2.handleItSheet"
+            private const val KEY_HANDLE_IT = "composeGig2.handleIt"
+            private const val KEY_HANDLE_MUST = "composeGig2.handleItMust"
+            private const val KEY_HANDLE_UNTIL = "composeGig2.handleItUntil"
+            private const val KEY_HANDLE_PRIORITY = "composeGig2.handleItPriority"
+            private const val FIELD_INCLUDES = "includes"
+            private val SAVES_A_DRAFT = setOf(GigComposeStep.BudgetMode, GigComposeStep.Review)
+
+            /** What a parked draft asks Pantopus to do once it is posted, or null. */
+            internal fun instructionsFrom(draft: GigQueuedDraft): DealTermsDto? {
+                val form = formFromSnapshot { draft.form[it] }
+                if (form.way == GigEngagementMode.InstantAccept) return null
+                val asked = form.includes.orEmpty().filterValues { it == RequirementPickDto.BY_HELPER }.keys.map { MustRow(it, it) }
+                return form.handleIt?.toDto(asked)
+            }
+
             // P6c — persona switching (beneficiary business identity).
             private const val KEY_BENEFICIARY_ID = "composeGig2.beneficiaryUserId"
             private const val KEY_BENEFICIARY_LABEL = "composeGig2.beneficiaryLabel"
@@ -1436,6 +1650,9 @@ open class GigComposeViewModel
                     GigComposeCategory.PaintingPro, GigComposeCategory.Flooring,
                     -> ARCHETYPE_PRO_SERVICE
                 }
+
+            /** Work that needs a licence: its tasks ask for quotes. */
+            fun isLicensed(category: GigComposeCategory?): Boolean = category?.let(::archetypeForCategory) == ARCHETYPE_PRO_SERVICE
 
             /** A12.8 — wire `schedule_type` for the magic-post draft. */
             internal fun scheduleWireValue(form: GigComposeFormState): String =
@@ -1586,6 +1803,12 @@ open class GigComposeViewModel
                     KEY_IS_URGENT to form.isUrgent,
                     KEY_TAGS to ArrayList(form.tags),
                     KEY_ENGAGEMENT to form.engagementOverride?.name,
+                    KEY_INCLUDES to form.includes?.toWords(),
+                    // The limit as typed, also when it is empty: its being there says that there are instructions.
+                    KEY_HANDLE_IT to form.handleIt?.limit,
+                    KEY_HANDLE_MUST to form.handleIt?.must?.let { ArrayList(it) },
+                    KEY_HANDLE_UNTIL to form.handleIt?.until,
+                    KEY_HANDLE_PRIORITY to form.handleIt?.priority?.wire,
                     KEY_BENEFICIARY_ID to form.beneficiaryUserId,
                     KEY_BENEFICIARY_LABEL to form.beneficiaryLabel,
                 )
@@ -1645,6 +1868,16 @@ open class GigComposeViewModel
                     tags = stringList(KEY_TAGS),
                     engagementOverride =
                         string(KEY_ENGAGEMENT)?.let { name -> GigEngagementMode.entries.firstOrNull { it.name == name } },
+                    includes = read(KEY_INCLUDES)?.let { includesFrom(stringList(KEY_INCLUDES)) },
+                    handleIt =
+                        string(KEY_HANDLE_IT)?.let { limit ->
+                            HandleItTerms(
+                                limit = limit,
+                                must = read(KEY_HANDLE_MUST)?.let { stringList(KEY_HANDLE_MUST).toSet() },
+                                until = string(KEY_HANDLE_UNTIL),
+                                priority = DealPriority.of(string(KEY_HANDLE_PRIORITY)),
+                            )
+                        },
                     beneficiaryUserId = string(KEY_BENEFICIARY_ID),
                     beneficiaryLabel = string(KEY_BENEFICIARY_LABEL),
                 )
@@ -1744,6 +1977,7 @@ open class GigComposeViewModel
                         scopeDescription = pro?.scopeDescription?.trim()?.ifEmpty { null },
                         depositRequired = pro?.depositRequired,
                         depositAmount = pro?.takeIf { it.depositRequired }?.depositAmount?.toDoubleOrNull(),
+                        requirements = form.includes.toPicks(),
                     )
                 return MagicPostBody(
                     text = magicPostText(form, title, description),

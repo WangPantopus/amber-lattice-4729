@@ -14,6 +14,7 @@ import app.pantopus.android.data.api.models.tables.TableActionDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.homes.HomeTasksRepository
 import app.pantopus.android.data.plans.PlanTellRepository
 import app.pantopus.android.data.plans.PlansRepository
@@ -113,6 +114,7 @@ class NeedsNow
         private val tells: PlanTellRepository,
         private val feature: TakenCareFeature,
         auth: AuthRepository,
+        private val deals: DealSwitches? = null,
     ) {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         private val _state = MutableStateFlow(NeedsNowState())
@@ -175,7 +177,7 @@ class NeedsNow
             mayMove = true
             // The other home's read would only be set aside, and would keep this home's from starting.
             reading?.cancel()
-            val copy = repo.needsTodayCopy(id, OPENS)
+            val copy = repo.needsTodayCopy(id, opens(deals))
             _state.update {
                 it.copy(
                     answer = null,
@@ -216,10 +218,11 @@ class NeedsNow
                 scope.launch {
                     // Just switched on: the copy kept may be the old list's, from before.
                     val turn = feature.turns
+                    val opens = opens(deals)
                     val kept = _state.value.items.firstOrNull()?.id
-                    var stored = repo.needsToday(home, OPENS, force || turn != turnRead, kept)
+                    var stored = repo.needsToday(home, opens, force || turn != turnRead, kept)
                     // A token refresh at launch can set an answer aside (no data and no failure): ask once more.
-                    if (stored.data == null && stored.failure == null) stored = repo.needsToday(home, OPENS, force = true, kept)
+                    if (stored.data == null && stored.failure == null) stored = repo.needsToday(home, opens, force = true, kept)
                     if (asked != account || home != homeId) return@launch
                     val data = stored.data
                     if (data != null && data.view == null) {
@@ -479,7 +482,7 @@ class NeedsNow
                 )
 
             /** What this build really opens, by its own router: nothing it can't open may lead. */
-            val OPENS: String by lazy {
+            private val STANDING_OPENS: String by lazy {
                 (
                     LINKS.filter {
                             (_, link) ->
@@ -487,5 +490,13 @@ class NeedsNow
                     }.map { it.first } + "pickup_days" + "plan_tell"
                 ).joinToString(",")
             }
+
+            /** What this app opens now: the deal agent's pages only while their switches are on. */
+            fun opens(switches: DealSwitches?): String =
+                listOfNotNull(
+                    STANDING_OPENS,
+                    "bids,gig".takeIf { switches?.scopeOn?.value == true },
+                    "deal".takeIf { switches?.dealsOn?.value == true },
+                ).joinToString(",")
         }
     }

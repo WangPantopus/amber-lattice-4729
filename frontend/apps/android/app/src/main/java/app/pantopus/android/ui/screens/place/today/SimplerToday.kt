@@ -413,6 +413,9 @@ internal fun needsNowIcon(type: String): PantopusIcon =
         "plan_invite" -> PantopusIcon.CalendarDays
         "table_request" -> PantopusIcon.Store
         "away_ready", "away_back" -> PantopusIcon.Home
+        "deal_bids" -> PantopusIcon.Copy
+        "deal_matches" -> PantopusIcon.Wrench
+        "bid_outdated" -> PantopusIcon.ClipboardList
         "suggestion", "check_back", "plan_weather" -> PantopusIcon.Sparkles
         else -> needsYouIcon(type)
     }

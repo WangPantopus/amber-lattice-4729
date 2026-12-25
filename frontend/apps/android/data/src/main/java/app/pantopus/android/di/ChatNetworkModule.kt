@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.services.GroupChatApi
 import app.pantopus.android.data.api.services.LinkPreviewApi
 import app.pantopus.android.data.api.services.NeighborMessagesApi
 import app.pantopus.android.data.api.services.PersonaDmApi
+import app.pantopus.android.data.api.services.DealsApi
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -40,6 +41,10 @@ object ChatNetworkModule {
 
     @Provides @Singleton
     fun provideAIApi(retrofit: Retrofit): AIApi = retrofit.create(AIApi::class.java)
+
+    /** What a job includes, Compare bids and the deal agent. */
+    @Provides @Singleton
+    fun provideDealsApi(retrofit: Retrofit): DealsApi = retrofit.create(DealsApi::class.java)
 
     /** Business-side inbox — rooms addressed to the business + matched posts. */
     @Provides @Singleton

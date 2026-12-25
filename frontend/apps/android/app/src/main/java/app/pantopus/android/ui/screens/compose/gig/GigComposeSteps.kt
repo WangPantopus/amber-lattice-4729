@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.gigs.EventDetailsDto
 import app.pantopus.android.data.api.models.gigs.LogisticsDetailsDto
 import app.pantopus.android.data.api.models.gigs.MagicTaskItemDto
 import app.pantopus.android.data.api.models.gigs.RemoteDetailsDto
+import app.pantopus.android.ui.screens.deals.handle.HandleItTerms
 import app.pantopus.android.ui.screens.gigs.GigsCategory
 
 /**
@@ -22,6 +23,9 @@ enum class GigComposeStep(
     BudgetMode(2),
     Review(3),
     Success(4),
+
+    /** "What must the job include?", between the gaps and the price while `gig_scope` is on; last here, as drafts keep the numbers. */
+    Includes(5),
     ;
 
     /**
@@ -35,7 +39,7 @@ enum class GigComposeStep(
                 FillGaps -> 2
                 BudgetMode -> 3
                 Review -> 4
-                Success -> null
+                Includes, Success -> null
             }
 
     companion object {
@@ -510,6 +514,10 @@ data class GigComposeFormState(
     val tags: List<String> = emptyList(),
     /** The way of posting the person chose; null keeps the one the category opens on. */
     val engagementOverride: GigEngagementMode? = null,
+    /** What the job must include (`gig_scope`); null: not asked yet, or not at all. */
+    val includes: Includes? = null,
+    /** "Let Pantopus handle it" (`deal_agent`): theirs alone, and it starts nothing before the task is posted. */
+    val handleIt: HandleItTerms? = null,
     /** P6c — selected business identity (`beneficiary_user_id`). null = Personal. */
     val beneficiaryUserId: String? = null,
     /** P6c — display name of the selected business (chip label). */

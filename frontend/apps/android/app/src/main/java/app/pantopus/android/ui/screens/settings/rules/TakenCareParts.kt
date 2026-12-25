@@ -101,6 +101,8 @@ fun CarePage(
     action: (@Composable (Modifier) -> Unit)? = null,
     width: Dp = PAGE_WIDTH,
     scroll: ScrollState = rememberScrollState(),
+    /** Stands under the page while it scrolls; at the largest text it is the last thing on the page instead. */
+    footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val large = largestText
@@ -121,16 +123,18 @@ fun CarePage(
                 verticalArrangement = Arrangement.spacedBy(22.dp),
                 content = content,
             )
+            if (large) footer?.invoke()
         }
     }
     Column(modifier = modifier.fillMaxSize().background(PantopusColors.appBg)) {
         if (!large) header()
+        val rest = if (footer != null && !large) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxSize()
         if (pull != null) {
             val state = rememberPullToRefreshState()
             PullToRefreshBox(
                 isRefreshing = pull.refreshing,
                 onRefresh = pull.onPull,
-                modifier = Modifier.fillMaxSize(),
+                modifier = rest,
                 state = state,
                 // At rest it isn't on the screen, so a screen reader doesn't stop at "0 percent" either.
                 indicator = {
@@ -139,8 +143,9 @@ fun CarePage(
                 },
             ) { page() }
         } else {
-            page()
+            Box(modifier = rest) { page() }
         }
+        if (!large) footer?.invoke()
     }
 }
 

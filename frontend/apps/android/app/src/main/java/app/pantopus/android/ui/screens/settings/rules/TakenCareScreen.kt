@@ -38,6 +38,7 @@ import app.pantopus.android.data.api.models.ai.AICareControlDto
 import app.pantopus.android.data.api.models.ai.AICareReceiptDto
 import app.pantopus.android.data.api.models.ai.AICareRowDto
 import app.pantopus.android.data.api.models.ai.AITakenCareResponse
+import app.pantopus.android.ui.screens.deals.work.DealControls
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.CareTone
@@ -65,7 +66,11 @@ class TakenCareRoutes(
     val onOpenLink: (String) -> Unit,
     /** "Tell the group" about the forecast. */
     val onTell: (TellAsk) -> Unit,
+    /** "Review and start again", for a deal. */
+    val onReviewDeal: (dealId: String) -> Unit = {},
 )
+
+private val AICareRowDto.dealLink: String? get() = link?.takeIf { dealId != null && DeepLinkRouter.canRoute(it) }
 
 /** A button that only opens something: it works offline too, and is never at work. */
 private val AICareControlDto.onlyOpens: Boolean get() = kind == "open" || kind == TELL_GROUP
@@ -128,12 +133,23 @@ fun TakenCareScreen(
                         TakenCareActions(
                             onOpen = { row ->
                                 val receipt = data.doneToday.firstOrNull { it.id == row.id }
-                                if (receipt != null) receipt.link?.let(routes.onOpenLink) else routes.onOpenThing(row.id)
+                                // A deal has a page of its own, with its jobs or its bids.
+                                val deal = (data.comingUp + data.off).firstOrNull { it.id == row.id }?.dealLink
+                                when {
+                                    receipt != null -> receipt.link?.let(routes.onOpenLink)
+                                    deal != null -> routes.onOpenLink(deal)
+                                    else -> routes.onOpenThing(row.id)
+                                }
                             },
                             onTurnOn = { row ->
                                 data.off.firstOrNull { it.id == row.id }?.let { thing ->
                                     thing.rowControl?.let { control ->
-                                        if (control.onlyOpens) routes.open(control) else viewModel.run(thing, control)
+                                        when {
+                                            // It says what it would do before anything starts.
+                                            control.kind == DealControls.RESUME -> thing.dealId?.let(routes.onReviewDeal)
+                                            control.onlyOpens -> routes.open(control)
+                                            else -> viewModel.run(thing, control)
+                                        }
                                     }
                                 }
                             },
@@ -145,7 +161,10 @@ fun TakenCareScreen(
             data?.awayRow?.let { GoingAwayRow(it, routes.onOpenLink) }
         }
     }
-    if (asksPause) {
+    if (asksPause && data?.deals == true) {
+        // With deals the server says what stops, and what doesn't.
+        PauseEverythingSheet(onClose = { asksPause = false }, taken = viewModel)
+    } else if (asksPause) {
         CareQuestion(
             AICareConfirmDto(
                 "Pause everything?",
@@ -469,6 +488,8 @@ internal fun careIcon(kind: String): PantopusIcon =
         "card" -> PantopusIcon.Check
         "plan_weather" -> PantopusIcon.Sun
         "table" -> PantopusIcon.Store
+        "deal_work" -> PantopusIcon.Wrench
+        "deal_bids" -> PantopusIcon.Copy
         else -> PantopusIcon.Sparkles
     }
 

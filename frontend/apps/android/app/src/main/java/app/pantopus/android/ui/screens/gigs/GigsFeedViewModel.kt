@@ -11,7 +11,13 @@ import app.pantopus.android.data.api.models.gigs.GigsFeedNearbyTrainDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.deals.DealRole
+import app.pantopus.android.data.deals.DealSwitches
+import app.pantopus.android.data.deals.DealsRepository
 import app.pantopus.android.data.gigs.GigDraftQueue
+import app.pantopus.android.data.gigs.GigQueuedDraft
+import app.pantopus.android.ui.screens.deals.DealSaved
+import app.pantopus.android.ui.screens.deals.DealSaver
 import app.pantopus.android.data.gigs.GigSavedSearchesRepository
 import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.data.gigs.GigsV2Repository
@@ -59,6 +65,8 @@ class GigsFeedViewModel
         private val networkMonitor: NetworkMonitor,
         /** Nearby Support Trains for the All / Support Trains scopes. */
         private val gigsV2Repo: GigsV2Repository,
+        private val deals: DealsRepository? = null,
+        private val switches: DealSwitches? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow<GigsFeedUiState>(GigsFeedUiState.Loading)
         val state: StateFlow<GigsFeedUiState> = _state.asStateFlow()
@@ -508,7 +516,12 @@ class GigsFeedViewModel
                 when (val result = repo.magicPost(body)) {
                     is NetworkResult.Success -> {
                         draftQueue.remove(draft.id)
-                        _toast.value = GigsFeedToast(text = "Draft posted — helpers nearby were notified.")
+                        val saved = saveInstructions(draft, result.data.gig.id)
+                        _toast.value =
+                            GigsFeedToast(
+                                text = if (saved) "Draft posted — helpers nearby were notified." else INSTRUCTIONS_NOT_SAVED,
+                                isError = !saved,
+                            )
                         fetch()
                     }
                     is NetworkResult.Failure -> {
@@ -517,6 +530,16 @@ class GigsFeedViewModel
                 }
                 draftPosting = false
             }
+        }
+
+        /** What the draft asked Pantopus to do starts only now, with the task. True when there was nothing to save, too. */
+        private suspend fun saveInstructions(
+            draft: GigQueuedDraft,
+            gigId: String,
+        ): Boolean {
+            val terms = GigComposeViewModel.instructionsFrom(draft) ?: return true
+            val by = deals?.takeIf { switches?.dealsOn?.value == true } ?: return true
+            return DealSaver(by).save(DealRole.Poster, terms, gigId) is DealSaved.Done
         }
 
         /** Banner "Discard": drop the oldest queued draft. */
@@ -904,6 +927,9 @@ class GigsFeedViewModel
             )
 
         companion object {
+            private const val INSTRUCTIONS_NOT_SAVED =
+                "Your task is posted. I couldn’t save your instructions. Open it to try again."
+
             /** P0.4 — `pay_type` wire value for the open-to-bids filter. */
             private const val OFFERS_PAY_TYPE = "offers"
 

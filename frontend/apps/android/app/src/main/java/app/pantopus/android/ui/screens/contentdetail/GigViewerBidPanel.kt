@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -64,7 +65,7 @@ fun GigViewerBidPanel(
     val status = row.status?.lowercase(Locale.US).orEmpty()
     val amount = moneyLabel(row.bidAmount ?: 0.0)
     val counter = moneyLabel(row.counterAmount ?: 0.0)
-    val word = offerWord(viewModel.gigSnapshot()?.priceStyle)
+    val word = offerWord(viewModel.gigSnapshot()?.priceStyle, category = viewModel.gigSnapshot()?.category)
     val hasPendingCounter = viewModel.viewerHasPendingCounter()
     val canEdit = viewModel.viewerCanEditBid()
 
@@ -118,6 +119,8 @@ fun GigViewerBidPanel(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            // It waits for this helper before the poster can take it.
+            if (DealSwitches.isScopeOn && row.scopeOutdated == true && canEdit && !hasPendingCounter) BidOutdated(onEditBid)
             when {
                 hasPendingCounter -> {
                     Text(
@@ -133,6 +136,7 @@ fun GigViewerBidPanel(
                                 .padding(Spacing.s2)
                                 .testTag("gigDetail.yourBid.counterCallout"),
                     )
+                    if (DealSwitches.isScopeOn) CounterAsks(row.counterInclude.orEmpty().map { it.label }, row.counterMessage)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),

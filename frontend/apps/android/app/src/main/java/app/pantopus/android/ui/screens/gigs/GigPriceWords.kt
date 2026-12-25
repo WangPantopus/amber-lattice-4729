@@ -3,6 +3,9 @@
 package app.pantopus.android.ui.screens.gigs
 
 import app.pantopus.android.data.api.models.gigs.GigPriceStyle
+import app.pantopus.android.data.deals.DealSwitches
+import app.pantopus.android.ui.screens.compose.gig.GigComposeCategory
+import app.pantopus.android.ui.screens.compose.gig.GigComposeViewModel
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -18,11 +21,13 @@ import java.util.Locale
 fun offerWord(
     priceStyle: String?,
     count: Int = 1,
+    /** The kind of work, where it is known: "Get bids" and "Get quotes" are one kind of task, and it decides the word. */
+    category: String? = null,
 ): String {
     val word =
         when (priceStyle) {
             GigPriceStyle.SET_PRICE, GigPriceStyle.NEED_NOW -> "offer"
-            GigPriceStyle.QUOTES -> "quote"
+            GigPriceStyle.QUOTES -> if (asksForBids(priceStyle, category)) "bid" else "quote"
             else -> "bid"
         }
     return if (count == 1) word else "${word}s"
@@ -32,7 +37,14 @@ fun offerWord(
 fun offerCount(
     priceStyle: String?,
     count: Int,
-): String = "$count ${offerWord(priceStyle, count)}"
+    category: String? = null,
+): String = "$count ${offerWord(priceStyle, count, category)}"
+
+/** Each helper names a price, and the work needs no licence: "bids" while `gig_scope` is on, "quotes" as before while it is off. */
+fun asksForBids(
+    priceStyle: String?,
+    category: String?,
+): Boolean = DealSwitches.isScopeOn && priceStyle == GigPriceStyle.QUOTES && category != null && !isLicensedWork(category)
 
 /** "$40", or "$40.50" when there are cents. */
 fun gigMoney(amount: Double): String = if (amount % 1.0 == 0.0) "$${amount.toLong()}" else String.format(Locale.US, "$%.2f", amount)
@@ -45,3 +57,6 @@ fun pickByLabel(
     iso: String?,
     zone: ZoneId = ZoneId.systemDefault(),
 ): String? = gigInstant(iso)?.let { DateTimeFormatter.ofPattern("EEE h:mm a", Locale.US).withZone(zone).format(it) }
+
+/** Work that needs a licence asks for quotes; every other task without a posted price asks for bids (`gig_scope`). */
+fun isLicensedWork(category: String?): Boolean = GigComposeViewModel.isLicensed(GigComposeCategory.fromBackendCategory(category))

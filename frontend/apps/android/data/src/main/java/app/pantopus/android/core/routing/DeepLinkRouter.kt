@@ -303,6 +303,18 @@ object DeepLinkRouter {
         /** `pantopus://week` and the web's `/app/today/week`: Your week (`your_week`), over Today. */
         data object YourWeek : Destination
 
+        /** Compare bids on a task of theirs (`gig_scope`); off, the task's own page. */
+        data class GigBids(val id: String) : Destination
+
+        /** One bid on it. */
+        data class GigBid(val id: String, val bidId: String) : Destination
+
+        /** What Pantopus does for them on one task, or while it looks for work (`deal_agent`). */
+        data class Deal(val id: String) : Destination
+
+        /** "Find work for me". */
+        data object FindWork : Destination
+
         /** `pantopus://away` — home while the person is away (`home_while_away`). */
         data object HomeWhileAway : Destination
 
@@ -937,6 +949,7 @@ object DeepLinkRouter {
             is Destination.Listing -> setOf(LaunchFeature.MARKETPLACE)
             // `/gigs/new` is the public composer; a gig's detail stays for the task lifecycle.
             is Destination.Gig -> if (destination.id == "new") setOf(LaunchFeature.OPEN_GIGS) else emptySet()
+            is Destination.GigBids, is Destination.GigBid, is Destination.Deal, Destination.FindWork -> setOf(LaunchFeature.OPEN_GIGS)
             // The Discover hub (#6) is a rail of open tasks (#4), listings (#3) and posts.
             Destination.DiscoverHub ->
                 setOf(LaunchFeature.BUSINESS_DIRECTORY, LaunchFeature.OPEN_GIGS, LaunchFeature.MARKETPLACE)
@@ -1498,7 +1511,24 @@ object DeepLinkRouter {
             }
             "gig", "gigs" -> {
                 val id = segments.getOrNull(1)
-                if (id.isNullOrBlank()) Destination.Unknown(raw) else Destination.Gig(id)
+                val bidId = segments.getOrNull(3)
+                when {
+                    id.isNullOrBlank() -> Destination.Unknown(raw)
+                    segments.getOrNull(2) != "bids" || !LaunchFeatures.openGigs -> Destination.Gig(id)
+                    segments.size == 3 -> Destination.GigBids(id)
+                    segments.size == 4 && !bidId.isNullOrBlank() -> Destination.GigBid(id, bidId)
+                    else -> Destination.Gig(id)
+                }
+            }
+            "deals" -> {
+                val id = segments.getOrNull(1)
+                when {
+                    segments.size != 2 || id.isNullOrBlank() -> Destination.Unknown(raw)
+                    id == "find-work" -> Destination.FindWork
+                    id == "new" -> if (Paths.queryParam(queryPart, "role") == "helper") Destination.FindWork else Destination.Unknown(raw)
+                    MAIL_UUID.matches(id) -> Destination.Deal(id)
+                    else -> Destination.Unknown(raw)
+                }
             }
             "listing", "listings" -> {
                 val id = segments.getOrNull(1)

@@ -968,6 +968,8 @@ private fun ModuleView(
             ) {
                 module.capsules.forEach { PillView(it) }
             }
+        is ContentDetailModule.Included ->
+            SectionCard(title = module.title, icon = module.icon) { IncludedRows(module.rows) }
         is ContentDetailModule.DetailsGrid ->
             SectionCard(title = module.title, icon = module.icon) {
                 DetailsGrid(module.rows)

@@ -719,7 +719,7 @@ class MyTasksViewModel
 
             val statusChip =
                 RowChip(
-                    text = launchStatusLabel(projection.status, dto.priceStyle),
+                    text = launchStatusLabel(projection.status, dto.priceStyle, dto.category),
                     icon = projection.status.icon,
                     tint = RowChip.Tint.Status(projection.status.chipVariant),
                 )
@@ -798,7 +798,7 @@ class MyTasksViewModel
                                     onClick = { if (scopeIsCurrent(generation)) editTaskHandler(dto) },
                                 ),
                                 RowFooterAction(
-                                    title = reviewTitle(variant.bidCount, dto.priceStyle),
+                                    title = reviewTitle(variant.bidCount, dto.priceStyle, dto.category),
                                     icon = PantopusIcon.Inbox,
                                     variant = CompactButtonVariant.Primary,
                                     flex = 2,
@@ -817,7 +817,7 @@ class MyTasksViewModel
                                     onClick = { if (scopeIsCurrent(generation)) editTaskHandler(dto) },
                                 ),
                                 RowFooterAction(
-                                    title = reviewTitle(variant.bidCount, dto.priceStyle),
+                                    title = reviewTitle(variant.bidCount, dto.priceStyle, dto.category),
                                     icon = PantopusIcon.Inbox,
                                     variant = CompactButtonVariant.Primary,
                                     flex = 2,
@@ -905,18 +905,21 @@ class MyTasksViewModel
         private fun launchStatusLabel(
             status: MyTasksStatus,
             priceStyle: String?,
+            category: String?,
         ): String =
             when {
                 status !is MyTasksStatus.Reviewing && status !is MyTasksStatus.NoBids -> status.label
                 !LaunchFeatures.openGigs -> "Open"
-                status is MyTasksStatus.NoBids -> "No ${offerWord(priceStyle, 2)} yet"
-                else -> "Reviewing ${offerWord(priceStyle, 2)}"
+                status is MyTasksStatus.NoBids -> "No ${offerWord(priceStyle, 2, category)} yet"
+                else -> "Reviewing ${offerWord(priceStyle, 2, category)}"
             }
 
         private fun reviewTitle(
             count: Int,
             priceStyle: String?,
-        ): String = if (count > 0) "Review ${offerCount(priceStyle, count)}" else "Review ${offerWord(priceStyle, 2)}"
+            category: String?,
+        ): String =
+            if (count > 0) "Review ${offerCount(priceStyle, count, category)}" else "Review ${offerWord(priceStyle, 2, category)}"
 
         private fun bannerFor(
             tab: String,
@@ -928,7 +931,7 @@ class MyTasksViewModel
             val title =
                 if (counts.newBidsToday > 0) {
                     // Counted over every open task: they are only all bids when no task has a posted price or asks for quotes.
-                    val words = gigs.map { offerWord(it.priceStyle, counts.newBidsToday) }.distinct()
+                    val words = gigs.map { offerWord(it.priceStyle, counts.newBidsToday, it.category) }.distinct()
                     val word = words.singleOrNull() ?: if (counts.newBidsToday == 1) "offer" else "offers"
                     "${counts.newBidsToday} new $word since yesterday"
                 } else {
@@ -1130,7 +1133,7 @@ class MyTasksViewModel
                 val bidCount = dto.bidCount ?: 0
                 // Launch cut #4 (Open Gigs): no bid counts.
                 if (bidCount > 0 && LaunchFeatures.openGigs) {
-                    parts.add(offerCount(dto.priceStyle, bidCount))
+                    parts.add(offerCount(dto.priceStyle, bidCount, dto.category))
                     formatBidRange(dto.topBidAmount, dto.price)?.let { parts.add(it) }
                 }
                 return parts.joinToString(" · ")
