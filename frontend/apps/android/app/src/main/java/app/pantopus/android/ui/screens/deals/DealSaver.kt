@@ -1,0 +1,96 @@
+@file:Suppress("PackageNaming")
+
+package app.pantopus.android.ui.screens.deals
+
+import app.pantopus.android.data.api.models.deals.DealPreviewResponse
+import app.pantopus.android.data.api.models.deals.DealTermsDto
+import app.pantopus.android.data.api.net.NetworkError
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.deals.DealRole
+import app.pantopus.android.data.deals.DealsRepository
+import app.pantopus.android.data.deals.dealCode
+import app.pantopus.android.data.deals.dealId
+import app.pantopus.android.data.deals.isUnheard
+import app.pantopus.android.ui.screens.deals.handle.TermsProblem
+
+/** What became of saving somebody's instructions. */
+sealed interface DealSaved {
+    data class Done(val dealId: String) : DealSaved
+
+    /** The server can't work with these yet: what to change. */
+    data class Problems(val list: List<TermsProblem>) : DealSaved
+
+    /** They have this search already. */
+    data class Exists(val dealId: String, val words: String) : DealSaved
+
+    /** Refused, or not heard: the words to show. [changed]: read it again first; [elsewhere]: it was changed on another device. */
+    data class Refused(
+        val words: String,
+        val changed: Boolean = false,
+        val elsewhere: Boolean = false,
+        val off: Boolean = false,
+    ) : DealSaved
+}
+
+/**
+ * Reads the terms back from the server and turns on exactly what came back (contract sections 8.1 and 8.2). When no answer
+ * comes, the same card is sent on the next try, so two taps can never make two.
+ */
+class DealSaver(
+    private val deals: DealsRepository,
+) {
+    private var waiting: Pair<DealTermsDto, String>? = null
+
+    suspend fun save(
+        role: DealRole,
+        terms: DealTermsDto,
+        gigId: String? = null,
+        ruleId: String? = null,
+        revision: Int? = null,
+    ): DealSaved {
+        val again = waiting?.takeIf { it.first == terms }?.second
+        val card =
+            again ?: when (val preview = deals.preview(role, terms, gigId, ruleId, revision)) {
+                is NetworkResult.Failure -> return refused(preview.error)
+                is NetworkResult.Success -> preview.data.cardId ?: return DealSaved.Problems(preview.data.found())
+            }
+        return turnOn(card, terms)
+    }
+
+    suspend fun turnOn(
+        card: String,
+        terms: DealTermsDto = DealTermsDto(),
+    ): DealSaved =
+        when (val saved = deals.save(card)) {
+            is NetworkResult.Success -> {
+                waiting = null
+                DealSaved.Done(saved.data.rule.id)
+            }
+            is NetworkResult.Failure -> {
+                waiting = (terms to card).takeIf { saved.error.isUnheard }
+                refused(saved.error)
+            }
+        }
+
+    private fun refused(error: NetworkError): DealSaved {
+        val existing = error.dealId.takeIf { error.dealCode == "DEAL_EXISTS" }
+        return when {
+            existing != null -> DealSaved.Exists(existing, error.message)
+            error.isUnheard -> DealSaved.Refused(DealWords.UNHEARD)
+            else ->
+                DealSaved.Refused(
+                    error.message,
+                    changed = error.dealCode in CHANGED,
+                    elsewhere = error.dealCode == ELSEWHERE,
+                    off = error == NetworkError.NotFound,
+                )
+        }
+    }
+
+    private companion object {
+        const val ELSEWHERE = "DEAL_CHANGED"
+        val CHANGED = setOf(ELSEWHERE, "CARD_EXPIRED", "TERMS_CHANGED")
+    }
+}
+
+internal fun DealPreviewResponse.found(): List<TermsProblem> = problems.map { TermsProblem(it.field, it.line) }
