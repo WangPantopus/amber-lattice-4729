@@ -7,6 +7,9 @@
 
 Anything that changes after December 24, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 25, after the second round of the phones' check. No field is new:**
+  - **"Still coming?" names the plan, and says what changed** (3.5): "Saturday walk" · "Now at Crown Park". Before, it asked for a yes to a new place without saying which. When a plan changes twice before somebody answers, first its time and then its place, both are said. The older list (without `view=today`) says "Saturday walk · now at Crown Park" too.
+  - **A table that doesn't fit its plan any more** has an item of its own, `table_unfit` ([contract 15](./15-friends-and-plans-contract.md), 6.8).
 - **December 24, after the fresh check of the phones. One field is new, `weather`:**
   - **One row for one plan** (4.2). A weekly plan or a repeating one and the forecast for its next date were two rows with one name, and counted twice. Now the plan's own row carries the forecast: while there is one, it is the row's `line`, and the page about it has both. A plan that isn't repeated keeps its `plan_weather` row. Paused, it stands there once.
   - **`weather`** on the rows of a plan (section 4): `dry` has the sun, `likely` the cloud with rain, `null` the calendar. "It looks dry for Tuesday" had a cloud with rain.
@@ -180,7 +183,7 @@ The order of urgency, from [07, section 4](https://github.com/WangPantopus/amber
 | `pickup_tomorrow` | 2 | Pickup is tomorrow | Garbage and recycling | | See pickup days |
 | `dispatch_job` | 2 | Gutter cleaning · Tue 9:00 AM | Camas · for Ridge Gutters | | See the job |
 | `plan_weather` | 2 | the notice's own title: Rain likely for your walk | the plan: Saturday walk | It starts at 6:30 PM | Take a look |
-| `still_coming` | 3 | Still coming? | Saturday walk · now Sat 10:30 AM | It starts Saturday at 10:30 AM | **I'm coming**, Can't make it |
+| `still_coming` | 3 | Still coming? | Saturday walk | What changed: Now Saturday at 10:30 AM · Now at Crown Park · Now Saturday at 10:30 AM, at Crown Park · Now at Maya's place · Now online, with a new link | **I'm coming**, Can't make it |
 | `plan_requests` | 3 | 2 people want to join | Saturday walk · Sat 9:00 AM (or: Game night · Picking a date) | Answer by Saturday | See who asked |
 | `plan_invite` | 3 | Maya invited you to “Game night” | Friday at 7:00 PM (or: Picking a date) | Answer by Friday | See the invitation |
 | `chat_ask` | 3 | Maya needs help · Maya suggests a time · Sam suggests another time · Maya asks: Can you put the bins out on Wednesday by 8:00 PM? | what they ask, and when | Answer by 6:00, for a job at home | See the question |

@@ -101,7 +101,7 @@ async function askCard(message, ask, identityUserId, people) {
     title: kind.title(ask).replace(/^./, (first) => first.toUpperCase()), detail: (open && kind.detail?.(ask)) || null, note, tone: state === 'accepted' ? 'good' : open && turn ? 'warn' : 'neutral',
     image_url: null, starts_at: ask.starts_at || null, href: null, action_label: null,
     actions: open && turn ? kind.actions(ask) : open && mine ? [{ id: 'cancel', label: 'Take it back', style: 'plain' }]
-      : state === 'accepted' && byThem && kind.later ? await kind.later({ ask, messageId: String(message.id) }) : [],
+      : state === 'accepted' && byThem && kind.later ? await kind.later({ ask, messageId: String(message.id), other }) : [],
   };
 }
 

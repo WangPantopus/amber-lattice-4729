@@ -22,7 +22,7 @@ const { clip, zoneOr } = require('../ai/assistantKit');
 const { validTimezone } = require('../../utils/timezone');
 const { iso, monthDay, dayWords } = require('../ai/plainTimes');
 const { within } = require('../ideas/words');
-const { tripOf, awayOn, homeWithZone } = require('./trip');
+const { tripsOf, oneForEachHome, awayOn, homeWithZone } = require('./trip');
 const { rowsFor, pickupsIn, keyOf, listed, ROW_ID, NO_NAME } = require('./rows');
 const { goesOn, turnOn, ruleToPause, tidy } = require('./goesOn');
 const store = require('./store');
@@ -45,12 +45,13 @@ const gone = () => new AwayError(404, 'AWAY_GONE', 'Those travel dates are over 
 const changed = () => new AwayError(409, 'CANT_ASK_NOW', "This can't be asked any more. The page has been brought up to date.");
 const words = (title, line) => ({ title, line });
 const open = (label, link) => ({ kind: 'open', label, style: 'plain', link });
-const things = (n) => `${n} ${n === 1 ? 'thing' : 'things'}`;
 /**
  * What is open, in one sentence: "2 things on the list have nobody yet, and 1 from Wednesday isn't ticked off". Two parts at most: what
- * nobody has, what went by without a tick, and what is the person's own, in that order. Null when nothing is.
+ * nobody has, what went by without a tick, and what is the person's own, in that order. Null when nothing is. `said`: something else is
+ * open too, and stands beside this line.
  */
-function openWords({ nobody, mine, undone }, now, list = 'on the list') {
+function openWords({ nobody, mine, undone, said }, now, list = 'on the list') {
+  const things = (n) => `${n} ${said ? 'other ' : ''}${n === 1 ? 'thing' : 'things'}`;
   const gone = undone.length && undone.every((one) => one.hasSame(undone[0], 'day')) ? `from ${dayWords(undone[0], now)}` : 'from the last days';
   const parts = [
     nobody && [`${things(nobody)} ${list} ${nobody === 1 ? 'has' : 'have'} nobody yet`, null],
@@ -67,6 +68,9 @@ async function isOn(user) {
   const [on, today] = await Promise.all([isFeatureEnabled(SWITCH, person), isFeatureEnabled('taken_care_of', person)]);
   return on && today;
 }
+
+/** The page about this trip. Without its id it is about the first one. */
+const linkTo = (trip, trips) => (trip.id === trips[0].id ? LINK : `${LINK}?id=${trip.id}`);
 
 /** Whether this person is away from this home on this local day, by a page they have. */
 const awayAt = async (userId, homeId, isoDate) => (await isOn(String(userId))) && awayOn(userId, homeId, isoDate);
@@ -108,7 +112,7 @@ async function plansIn({ hosting, going }, trip) {
 }
 
 const blank = (now, zone) => ({
-  state: 'none', id: null, title: 'Going away?', line: 'Give the days, and see what falls in them at home.', as_of: iso(now.getTime()), time_zone: zone, home: null, rows: [], asked_line: null,
+  state: 'none', id: null, title: 'Going away?', line: 'Give the days, and see what falls in them at home.', as_of: iso(now.getTime()), time_zone: zone, home: null, others: [], rows: [], asked_line: null,
   mail_line: null, plans: [], goes_on: [], turn_on: null, nothing_line: null, alone: null, problem: null, actions: [open('Give the dates', DATES_LINK)],
 });
 
@@ -121,10 +125,11 @@ function careOf(user, trip, at) {
   return () => (read ||= takingCare.rowsNow(user, trip ? trip.now : DateTime.fromJSDate(at, { zone: zoneOr(null) }), { weather: false }));
 }
 
-/** GET /api/ai/away: the whole page. It changes nothing. */
-async function page(person, { now: at = new Date() } = {}) {
+/** GET /api/ai/away: the whole page. It changes nothing. `id`: the trip it is about, when they have given dates for two homes. */
+async function page(person, { id = null, now: at = new Date() } = {}) {
   const user = readerOf(person);
-  const [on, trip, records] = await Promise.all([isOn(user), tripOf(user.id, at), store.listFor(user.id)]);
+  const [on, trips, records] = await Promise.all([isOn(user), tripsOf(user.id, at), store.listFor(user.id)]);
+  const trip = trips.find((one) => one.id === id) || trips[0] || null;
   const care = careOf(user, trip, at);
   const late = [];
   const part = (name, run, otherwise) => within(PART_MS, run()).catch((err) => {
@@ -139,7 +144,8 @@ async function page(person, { now: at = new Date() } = {}) {
     if (!back) throw new AwayError(404, 'AWAY_OFF', 'Not found');
     return { ...blank(at, null), title: 'What you paused', line: 'You paused these for the days you were away.', turn_on: turnOnView(back), actions: [] };
   }
-  const back = part('turn_on', () => turnOn({ records, care }), null);
+  // On the first page alone: it is about an earlier trip, whichever home this one is for.
+  const back = trip && trip !== trips[0] ? null : part('turn_on', () => turnOn({ records, care }), null);
   if (!trip) return { ...blank(at, null), turn_on: turnOnView(await back), problem: late.length ? words("We couldn't check everything", 'Try again in a while.') : null };
   const record = records.find((one) => one.id === trip.id) || null;
   const own = plansOf(user);
@@ -150,7 +156,9 @@ async function page(person, { now: at = new Date() } = {}) {
     part('goes_on', async () => goesOn({ userId: user.id, trip, record, care: await care() }), []), back,
   ]);
   return {
-    ...blank(at, trip.zone), state: trip.state, id: trip.id, title: `Away ${spanWords(trip)}`, line: 'Only you can see this page.', home: { id: trip.home.id, name: trip.home.name },
+    ...blank(at, trip.zone), state: trip.state, id: trip.id, title: `Away ${spanWords(trip)}`, line: 'Only you can see this page.', home: { id: trip.home.id, name: trip.home.name, line: trip.home.line },
+    // Dates for another home too: what falls there is on a page of its own.
+    others: oneForEachHome([trip, ...trips]).slice(1).map((one) => ({ id: one.id, title: `Away ${spanWords(one)}`, line: one.home.line, link: linkTo(one, trips) })),
     rows: found?.rows || [],
     asked_line: !found ? null : found.asked.length ? `You asked ${listed(found.asked)} about the bins. We didn't say why.` : "You haven't asked anyone.",
     mail_line: `Your letters wait until the morning of ${trip.mail_until.toFormat('LLLL d')}.`,
@@ -167,8 +175,8 @@ async function page(person, { now: at = new Date() } = {}) {
 /** The trip a tap is about, still the one on the screen. */
 async function tripFor(user, id, at) {
   if (!(await isOn(user))) throw new AwayError(404, 'AWAY_OFF', 'Not found');
-  const trip = await tripOf(user.id, at);
-  if (!trip || trip.id !== id) throw gone();
+  const trip = (await tripsOf(user.id, at)).find((one) => one.id === id);
+  if (!trip) throw gone();
   return trip;
 }
 
@@ -181,7 +189,7 @@ async function ask(user, { id, row_id: rowId, user_id: to }, { io, now: at = new
   if (!there || !(await canAsk(user))) throw changed();
   const [before, people] = await Promise.all([homeAsks.asksFor(trip.home.id, date), homeAsks.peopleAtHome(trip.home.id, me)]);
   // The same tap again finds its request sent.
-  if (before.some((one) => one.user_id === me && one.asked === to && ['asked', 'accepted', 'done'].includes(one.state))) return page(user, { now: at });
+  if (before.some((one) => one.user_id === me && one.asked === to && ['asked', 'accepted', 'done'].includes(one.state))) return page(user, { id, now: at });
   const question = await homeAsks.questionFor({
     homeId: trip.home.id, userId: me, now: trip.now, date, kinds: there.kinds, before,
     people: people.filter((one) => one.may_ask).map(homeAsks.faceOf), plans: cardsOf(await plansOf(user)),
@@ -189,7 +197,7 @@ async function ask(user, { id, row_id: rowId, user_id: to }, { io, now: at = new
   // Its words change from day to day, and the row's id with them: only what was on the screen is ever sent.
   if (question?.id !== rowId || !question.people.some((one) => one.user_id === to)) throw changed();
   await homeAsks.send({ userId: me, homeId: trip.home.id, question, to, io }).catch((err) => { throw err.code === 'CANT_ASK_NOW' ? changed() : err; });
-  return page(user, { now: at });
+  return page(user, { id, now: at });
 }
 
 /** "It can wait" and its undo. The task stays as it is. */
@@ -201,7 +209,7 @@ async function hide(user, { id, row_id: rowId }, { now: at = new Date(), back = 
     if (back) return others.length === outcome.hidden.length ? null : { ...outcome, hidden: others };
     return others.length < outcome.hidden.length || others.length >= store.MOST_HIDDEN ? null : { ...outcome, hidden: [...others, mark] };
   });
-  return page(user, { now: at });
+  return page(user, { id, now: at });
 }
 
 /** "Pause": what the button on Taken care of does, and remembered, so that it is asked about when they are back. */
@@ -216,7 +224,7 @@ async function pause(user, { id, rule_id: ruleId }, { now: at = new Date() }) {
     await store.forget(user.id, ruleId, { exceptHold: trip.hold_id });
     await rules.changeRule(user, ruleId, { enabled: false }).catch((err) => { throw err.code === 'RULE_NOT_FOUND' ? none() : err; });
   }
-  return page(user, { now: at });
+  return page(user, { id, now: at });
 }
 
 /** "Leave them off", also after the switch went off. */
@@ -243,7 +251,8 @@ const UNSEEN = {
 /** One line about home for someone who is away (contract, section 7): what is on the list, never what somebody will do. */
 function todayLine({ rows, open, unseen }, trip) {
   const said = openWords(open, trip.now);
-  if (said) return said;
+  // What is open stands beside it already (needsYouToday.js).
+  if (said || open.said) return said;
   const waiting = rows.find((row) => row.state === 'waiting');
   if (waiting) return `${waiting.who === NO_NAME ? waiting.who : `${waiting.who}'s answer`} about the bins`;
   // Of what they may not see nothing is said.
@@ -252,33 +261,61 @@ function todayLine({ rows, open, unseen }, trip) {
 }
 
 /**
+ * The bins of one pickup day for whoever won't be there that evening: { link, hidden }, else null. `hidden`: they said it can wait.
+ * For the person alone: an error says nothing of a trip, because it goes into a log beside their id.
+ */
+const binsAway = (...asked) => readBinsAway(...asked).catch(() => { throw new Error('Requests at home could not be checked'); });
+async function readBinsAway(userId, homeId, date, at = new Date()) {
+  if (!(await isOn(String(userId)))) return null;
+  const trips = await tripsOf(String(userId), at);
+  const trip = trips.find(({ home, zone, first, back }) => { const evening = DateTime.fromISO(date, { zone }).minus({ days: 1 }); return home.id === homeId && evening >= first && evening < back; });
+  if (!trip) return null;
+  const record = await store.byId(String(userId), trip.id);
+  return { link: linkTo(trip, trips), hidden: Boolean(record?.outcome.hidden?.includes(store.fingerprint(trip.id, `bins:${date}`))) };
+}
+
+/**
  * For GET /api/ai/needs-you?view=today: { away, items, gone }. `items` are for the person's own screen alone (`private`); `away.open`:
- * something at home is open, so Today doesn't say that all is well; `gone`: they are away now.
+ * something at home is open, so Today doesn't say that all is well; `gone`: they are away now from the home Today shows.
  * Only for an app that says it opens this page: another one is told nothing at all.
  * @param {Set<string>|null} o.opens  What the app says it opens.
+ * @param {string|null} o.homeId      The home Today shows.
+ * @param {{ home: string, date: string }[]} o.said  Pickup days whose bins have an item of their own there: said once.
  */
-async function today({ user, opens, now: at = new Date() }) {
+async function today({ user, opens, homeId = null, said = [], now: at = new Date() }) {
   if (!opens?.has('away')) return { away: null, items: [], gone: false };
   const [on, records] = await Promise.all([isOn(user), store.listFor(user.id)]);
-  const trip = on ? await tripOf(user.id, at) : null;
-  const care = careOf(user, trip, at);
+  const all = on ? await tripsOf(user.id, at) : [];
+  const trips = oneForEachHome(all);
+  const care = careOf(user, trips[0] || null, at);
   const items = [];
-  const item = (id, type, title, subtitle, hideAfter) => items.push({ id: `${type}:${id}`, type, title, subtitle, hide_after: hideAfter, link: LINK });
-  const near = trip && (trip.state === 'away' || trip.first.diff(trip.now.startOf('day'), 'days').days <= READY_DAYS);
+  const item = (id, type, title, subtitle, hideAfter, link = LINK) => items.push({ id: `${type}:${id}`, type, title, subtitle, hide_after: hideAfter, link });
+  const near = trips.filter((trip) => trip.state === 'away' || trip.first.diff(trip.now.startOf('day'), 'days').days <= READY_DAYS);
   const [found, back] = await Promise.all([
-    near ? rowsFor({ userId: String(user.id), trip, record: records.find((one) => one.id === trip.id) || null, canAsk: false, plans: [] }) : null,
+    Promise.all(near.map((trip) => rowsFor({
+      userId: String(user.id), trip, record: records.find((one) => one.id === trip.id) || null, canAsk: false, plans: [],
+      said: new Set(said.filter(({ home }) => home === trip.home.id).map(({ date }) => `bins:${date}`)),
+    }))),
     turnOn({ records, care }),
   ]);
   if (back && back.until > at.getTime()) {
     const [first, ...more] = back.rows;
     item(back.id, 'away_back', 'Turn these back on?', more.length ? `${first.title}, and ${more.length} more` : first.title, back.until);
   }
-  const loose = found ? openWords(found.open, trip.now, 'on the list at home') : null;
-  if (trip?.state === 'ahead' && loose) item(trip.id, 'away_ready', 'Before you go', loose, trip.first.toMillis());
-  // On the morning they are back they are at home again, and there is no day left to say anything about.
-  const gone = trip?.state === 'away' && trip.now < trip.back;
-  const line = gone ? todayLine(found, trip) : null;
-  return { away: line ? { title: 'At home', line, link: LINK, private: true, open: Boolean(loose) } : null, items, gone };
+  // With two homes it is always said which.
+  const lines = near.map((trip, i) => {
+    const loose = openWords(found[i].open, trip.now, `on the list at ${trip.several ? trip.home.street : 'home'}`);
+    if (trip.state === 'ahead' && loose) item(trip.id, 'away_ready', 'Before you go', loose, trip.first.toMillis(), linkTo(trip, all));
+    // On the morning they are back they are at home again, and there is no day left to say anything about.
+    const gone = trip.state === 'away' && trip.now < trip.back;
+    return { gone, home: trip.home.id, open: gone && Boolean(loose), title: trip.several ? `At ${trip.home.street}` : 'At home', line: gone ? todayLine(found[i], trip) : null, link: linkTo(trip, all) };
+  });
+  // One line: about the home where something is open, if there is one.
+  const shown = lines.find((one) => one.open) || lines.find((one) => one.line);
+  return {
+    away: shown ? { title: shown.title, line: shown.line, link: shown.link, private: true, open: shown.open } : null, items,
+    gone: lines.some((one) => one.gone && (!homeId || one.home === homeId)),
+  };
 }
 
 /** "7:02 AM at home", when the phone tells another time than home's: { time_zone, label, times_line }, else null. */
@@ -292,4 +329,4 @@ async function homeClock({ homeId, deviceZone, zone, now }) {
   return { time_zone: home.zone, label: 'at home', times_line: offset(zone) === offset(home.zone) ? 'Times here are the time at home.' : null };
 }
 
-module.exports = { SWITCH, AwayError, ROW_ID, isOn, awayAt, page, ask, hide, pause, done, today, homeClock, tidy };
+module.exports = { SWITCH, AwayError, ROW_ID, isOn, awayAt, binsAway, page, ask, hide, pause, done, today, homeClock, tidy };

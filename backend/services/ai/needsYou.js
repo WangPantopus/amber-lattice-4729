@@ -27,6 +27,8 @@ const { userTimeZone } = require('./chatContext');
 const { dispatchSources } = require('./needsYouDispatch');
 
 const SOURCE_MS = 1500;
+// Where a plan meets now is worth less than the list itself.
+const PLACE_MS = 500;
 const MAX_ITEMS = 20;
 const ASSIGNED_WITHIN_DAYS = 7;
 const NUDGE_DAYS = 7;
@@ -56,21 +58,42 @@ async function namesOf(ids) {
 
 // ─── Sources ───────────────────────────────────────────────────────────────
 
-const RECONFIRM_WORDS = { time: 'new time', place: 'new place', both: 'new time and place' };
-
 const myPlans = async (user) => planService.listMine(await loadViewer(user));
+
+/**
+ * Where these plans meet now, for a guest who is in and so may read it: Map id → "at Crown Park". Never an online plan's link itself: it
+ * is in the plan. One that can't be read is missing.
+ */
+async function newPlaces(cards) {
+  if (!cards.length) return new Map();
+  const plans = await planService.loadPlanRows(cards.map((card) => card.id));
+  const cardOf = new Map(cards.map((card) => [card.id, card]));
+  return new Map(plans.map((plan) => {
+    if (plan.place_kind === 'online') return [plan.post_id, 'online, with a new link'];
+    if (plan.place_kind === 'home') return [plan.post_id, `at ${firstNameOf(cardOf.get(plan.post_id).host) || 'the host'}'s place`];
+    const name = clip(plan.place_name || plan.area_label, 50);
+    return [plan.post_id, name ? `at ${name}` : null];
+  }));
+}
 
 async function planItems(ctx) {
   // Read once for a list that has more than one use for them (needsYouToday.js).
   const mine = await (ctx.plans ? ctx.plans() : myPlans(ctx.user));
   const items = [];
-  for (const card of mine.going || []) {
-    if (!card.my_request?.reconfirm_needed) continue;
-    const changed = card.my_request.reconfirm_reason === 'place' ? RECONFIRM_WORDS.place : `now ${when(card.starts_at, ctx.timeZone) || 'a new time'}`;
+  const asking = (mine.going || []).filter((card) => card.my_request?.reconfirm_needed);
+  const moved = asking.filter((card) => card.my_request.reconfirm_reason !== 'time');
+  const placeOf = await withinTime(newPlaces(moved), PLACE_MS).catch((err) => { logger.warn('needs_you.places_unread', { userId: ctx.userId, error: err.message }); return new Map(); });
+  for (const card of asking) {
+    // What changed, all of it: nobody is asked for a yes to something that isn't said.
+    const timed = card.my_request.reconfirm_reason !== 'place';
+    const where = moved.includes(card) ? placeOf.get(card.id) || 'at a new place' : null;
+    const said = [timed ? when(card.starts_at, ctx.timeZone) || 'at a new time' : null, where].filter(Boolean).join(', ');
     items.push({
       id: `still_coming:${card.my_request.id}`, type: 'still_coming', title: 'Still coming?',
-      subtitle: joined(clip(card.title, 60), changed), due_at: card.starts_at || null,
+      subtitle: joined(clip(card.title, 60), `now ${said}`), due_at: card.starts_at || null,
       link: `pantopus://plans/${card.id}`, subject: { type: 'plan', id: card.id },
+      // For the simpler Today, which says it in two lines (needsYouToday.js).
+      ...(ctx.strict ? { changed: { title: clip(card.title, 60), timed, where } } : {}),
     });
   }
   const hosted = (mine.hosting || []).filter((card) => card.requests_count > 0);
@@ -260,10 +283,10 @@ async function questionItems(ctx) {
 
 // ─── The list ──────────────────────────────────────────────────────────────
 
-function withinTime(promise) {
+function withinTime(promise, ms = SOURCE_MS) {
   let timer;
   const late = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error('timed out')), SOURCE_MS);
+    timer = setTimeout(() => reject(new Error('timed out')), ms);
     timer.unref?.();
   });
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));

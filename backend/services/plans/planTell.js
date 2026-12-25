@@ -37,7 +37,6 @@ const MOST_LISTED = 5;
 const FORECAST_MS = 2500;
 const NAMED = 8;
 const WEATHER_KIND = 'plan_weather';
-const GROUPS = { walk: 'walking group', 'dog walk': 'dog walking group', 'stroller walk': 'walking group', hike: 'hiking group', run: 'running group', 'bike ride': 'cycling group' };
 
 const isOn = (userId) => isFeatureEnabled(SWITCH, String(userId)).catch(() => false);
 const fail = (status, code, message) => Object.assign(new Error(message), { statusCode: status, code });
@@ -194,10 +193,8 @@ async function hostedPlan(userId, planId) {
   return plan;
 }
 
-const groupWords = (plan) => {
-  const noun = planNotify.noun(plan);
-  return GROUPS[noun] ? `your ${GROUPS[noun]}` : `everyone in your ${noun}`;
-};
+/** A plan goes by its own name here: by its kind, a coffee is a walk. */
+const nameOf = (plan) => clip(plan.post.title, 80) || capitalized(planNotify.noun(plan));
 
 /**
  * GET /api/plans/{id}/tell. Throws { statusCode, code, message }.
@@ -222,7 +219,7 @@ async function sheet(user, planId, about, { requestId = null, deviceZone = null,
   ]);
   const change = { kind: 'plan_change', label: about === 'table' ? 'Find another place first' : 'Change the plan', style: 'plain', plan_id: plan.post_id };
   return {
-    plan_id: plan.post_id, about, title: `Tell ${groupWords(plan)}${told.at ? ' again' : ''}?`, line: said.line, text: said.text,
+    plan_id: plan.post_id, about, title: `Tell the group${told.at ? ' again' : ''}?`, line: `${nameOf(plan)} · ${said.line}`, text: said.text,
     told: told.at ? { at: iso(told.at), line: toldLine(told.at, inZone(now, zone)) } : null,
     goes_to: count ? { count, line: `Goes to ${people(count)} in the plan's chat`, names } : { count: 0, line: 'Nobody is in yet, so there is no one to tell.', names: null },
     not_reached: outside.length ? {
@@ -282,10 +279,9 @@ async function watchedWords(plan, now, { read = true } = {}) {
   const told = strength ? await toldOf(plan, atLeast(strength)).then(({ at }) => at, (err) => { logger.warn('plan_tell.told_unread', { planId: plan.post_id, error: err.message }); return null; }) : null;
   const line = told ? toldLine(told, now) : forecast;
   const says = ['dry', 'likely'].includes(state) ? `${forecast}.${told ? ` ${line}.` : ''}` : null;
-  const noun = planNotify.noun(plan);
   return {
-    title: clip(plan.post.title, 80) || capitalized(noun), line, says, weather: look, at: plan.post.event_date, tell: state === 'likely' && !told,
-    sentence: `${says ? `${says} ` : ''}Pantopus watches the forecast during the last two days before your ${noun}. If rain, wind or heat looks likely, it suggests what you could do.`,
+    title: nameOf(plan), line, says, weather: look, at: plan.post.event_date, tell: state === 'likely' && !told,
+    sentence: `${says ? `${says} ` : ''}Pantopus watches the forecast during the last two days before your plan. If rain, wind or heat looks likely, it suggests what you could do.`,
   };
 }
 

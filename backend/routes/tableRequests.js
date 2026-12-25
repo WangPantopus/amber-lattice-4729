@@ -9,8 +9,9 @@
  *   GET  /preview?business_id&location_id?&at&people&plan_id?   the sheet; it sends nothing
  *   POST /  { business_id, location_id?, at, people, plan_id?, client_request_id }   asks, once
  *   GET  /:id                                                    one of their own requests
- *   POST /:id/take | /:id/let-go | /:id/withdraw                 their answer
+ *   POST /:id/take { change? } | /:id/let-go | /:id/withdraw     their answer; `change`: they take it although its plan has changed
  *   POST /:id/ask-again { at, client_request_id }                the same café for the time its plan is at now; the old table goes back
+ *   POST /:id/keep { change }                                    the table stays although its plan has changed; ends the question about it
  *
  * `device_time_zone` on any of them: whose clock the person reads by.
  *
@@ -75,8 +76,10 @@ personRouter.post('/', newOnes, limiter('tables-ask', 20), forPerson(async (req)
 personRouter.get('/:id', limiter('tables-read', 120), forPerson(async (req) => ({ request: await own(req, await tables.ofPerson(req.user.id, req.params.id)) })));
 personRouter.post('/:id/ask-again', newOnes, limiter('tables-ask', 20), forPerson(async (req) => ({ request: await own(req, await tables.askAgain(req.user, req.params.id, req.body || {}, { deviceZone: deviceZone(req) })) })));
 for (const [path, what] of [['take', 'take'], ['let-go', 'let_go'], ['withdraw', 'withdraw']]) {
-  personRouter.post(`/:id/${path}`, limiter('tables-answer', 60), forPerson(async (req) => ({ request: await own(req, await tables.act(req.user, req.params.id, what, { deviceZone: deviceZone(req) })) })));
+  personRouter.post(`/:id/${path}`, limiter('tables-answer', 60), forPerson(async (req) => ({ request: await own(req, await tables.act(req.user, req.params.id, what, { deviceZone: deviceZone(req), change: req.body?.change })) })));
 }
+
+personRouter.post('/:id/keep', limiter('tables-answer', 60), forPerson(async (req) => ({ request: await own(req, await tables.keep(req.user, req.params.id, req.body || {}, { deviceZone: deviceZone(req) })) })));
 
 /** The signed-in person acting for the café; answers the refusal itself. { stop }: whether they may turn requests off. */
 async function acting(req, res) {
