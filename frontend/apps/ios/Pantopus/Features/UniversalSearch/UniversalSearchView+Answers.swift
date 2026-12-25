@@ -47,9 +47,10 @@ extension UniversalSearchView {
                 viewModel.keepSearch()
                 onGoTo(place)
             }
+            // The margin inside the reading width: its card ends where a result's does.
+            .padding(.horizontal, Spacing.s4)
             .readableWidth()
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
         }
     }
