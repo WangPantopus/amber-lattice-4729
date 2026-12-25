@@ -16,7 +16,8 @@ final class FindWorkModel: Identifiable {
     typealias Seen = DealPreviewResponse<HelperTerms>
 
     enum Stage: Equatable {
-        case reading, ready, unread(String)
+        /// `full`: as much runs as may run at a time, so nothing can be set up before something is stopped.
+        case reading, ready, unread(String), full(String)
     }
 
     enum Row: Hashable {
@@ -166,7 +167,8 @@ final class FindWorkModel: Identifiable {
         } catch {
             guard !Task.isCancelled else { return }
             if case APIError.notFound = error { await DealAgentFlags.shared.recheck() }
-            stage = .unread(DealWords.reading(error))
+            let words = DealWords.reading(error)
+            stage = DealWords.code(of: error) == "DEAL_LIMIT" ? .full(words) : .unread(words)
         }
     }
 

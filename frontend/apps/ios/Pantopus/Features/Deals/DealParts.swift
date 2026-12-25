@@ -416,18 +416,25 @@ struct DealBottomBar: View {
 /// Before a page's first answer, and when there was none.
 struct DealUnread: View {
     var words = DealWords.unread
+    /// What helps where another try can't.
+    var instead: DealAct?
     let retry: () async -> Void
 
     var body: some View {
         // What is gone doesn't come back with another try.
         EmptyState(
-            icon: words == DealWords.gone ? .sparkles : .cloudOff,
+            icon: words == DealWords.gone || instead != nil ? .sparkles : .cloudOff,
             headline: words,
             subcopy: "",
-            cta: words == DealWords.gone ? nil : EmptyState.CTA(title: DealWords.tryAgain) { await retry() }
+            cta: button
         )
         .frame(maxWidth: .infinity)
         .accessibilityIdentifier("deal.unread")
+    }
+
+    private var button: EmptyState.CTA? {
+        if let instead { return EmptyState.CTA(title: instead.title) { instead.run() } }
+        return words == DealWords.gone ? nil : EmptyState.CTA(title: DealWords.tryAgain) { await retry() }
     }
 }
 
