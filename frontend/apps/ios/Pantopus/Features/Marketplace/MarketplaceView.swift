@@ -51,6 +51,9 @@ public struct MarketplaceView: View {
             VStack(spacing: Spacing.s0) {
                 topBar
                 bars
+                if !isInitialLoading, let search = viewModel.search, let area = viewModel.area {
+                    SaveSearchRow(search: search, area: area, radiusMiles: viewModel.radiusMiles, searches: viewModel.savedSearches)
+                }
                 content
             }
             .background(Theme.Color.appBg)
@@ -58,6 +61,7 @@ public struct MarketplaceView: View {
                 .padding(.trailing, Spacing.s4)
                 .padding(.bottom, Spacing.s10)
         }
+        .overlay(alignment: .bottom) { toastOverlay }
         // The listings take the window's width, not the reading column's.
         .readableColumnWidens(
             from: WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
@@ -168,6 +172,7 @@ public struct MarketplaceView: View {
     private var categoryChipRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Spacing.s2) {
+                extrasChip
                 ForEach(MarketplaceCategory.allCases, id: \.self) { category in
                     let active = category == viewModel.activeCategory
                     Button {
@@ -334,6 +339,44 @@ public struct MarketplaceView: View {
 }
 
 private extension MarketplaceView {
+    /// What only a saved search is narrowed by ("Furniture · Under $25"), before the category chips; a tap takes it off.
+    @ViewBuilder var extrasChip: some View {
+        let words = viewModel.extras.inWords.joined(separator: " · ")
+        if !words.isEmpty {
+            Button {
+                Task { await viewModel.clearExtras() }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(words)
+                        .font(.system(size: 12.5, weight: .semibold))
+                    Icon(.x, size: 11, color: Theme.Color.appTextInverse)
+                }
+                .foregroundStyle(Theme.Color.appTextInverse)
+                .padding(.horizontal, 14)
+                .frame(height: 28)
+                .background(Theme.Color.primarySolid)
+                .clipShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(words)
+            .accessibilityHint("Removes this filter")
+            .accessibilityIdentifier("marketplaceExtras")
+        }
+    }
+
+    /// What was just saved or deleted; after a save, "View" opens Saved.
+    @ViewBuilder var toastOverlay: some View {
+        let searches = viewModel.savedSearches
+        if let toast = searches.toast {
+            ToastView(message: toast, action: searches.toastOpensSaved ? SavedDoor.toastAction("searches") : nil)
+                .padding(.bottom, Spacing.s8)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .dismissToast(after: toast, minimum: searches.toastOpensSaved ? 6 : 2.5) { searches.toast = nil }
+                .accessibilityIdentifier("marketplaceToast")
+        }
+    }
+
     func errorFrame(message: String) -> some View {
         VStack(spacing: Spacing.s3) {
             Spacer()

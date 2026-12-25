@@ -200,9 +200,9 @@ public enum YouRoute: Hashable {
     /// Everything the person saved, on one category or all of it (nil): from the Record tab of their profile, and "View"
     /// on a "Saved." toast.
     case saved(category: String?)
-    /// A saved search, opened with its words.
+    /// A saved search, opened with its words; one for items with its filters and distance too.
     case searchTasks(words: String)
-    case searchItems(words: String)
+    case searchItems(ItemSearch)
     /// Signed-in "Save a place" from Saved places: the address lookup and
     /// preview, then the private save confirmation (as in the Place stack).
     case savePlace
@@ -907,7 +907,7 @@ public struct YouTabRoot: View {
             }
         case "steps", "card": NotificationCenter.default.post(name: .savedOpensFieldGuide, object: nil)
         case "task_search": path.append(.searchTasks(words: item.query ?? ""))
-        case "item_search": path.append(.searchItems(words: item.query ?? ""))
+        case "item_search": path.append(.searchItems(ItemSearch(words: item.query ?? "", filters: item.filters ?? ItemSearchFilters())))
         default: break
         }
     }
@@ -2111,9 +2111,9 @@ public struct YouTabRoot: View {
                 },
                 onBack: { Task { @MainActor in pop() } }
             )
-        case let .searchItems(words):
+        case let .searchItems(search):
             MarketplaceView(
-                viewModel: MarketplaceViewModel(searchText: words),
+                viewModel: MarketplaceViewModel(opensOn: search),
                 onOpenListing: { listingId in
                     Task { @MainActor in path.append(.listingDetail(listingId: listingId)) }
                 },
