@@ -214,6 +214,22 @@ function snapToNeighborhoodCells({ south, west, north, east }) {
 }
 
 /**
+ * The largest box of whole neighborhood cells inside `box`, or null when it holds none: for a query that leaves out
+ * what is well inside an area, by the same rule as snapToNeighborhoodCells.
+ */
+function neighborhoodCellsWithin({ south, west, north, east }) {
+  const cell = (value, limit) => neighborhoodCell(Math.min(Math.max(value, -limit), limit));
+  const [bottom, left, top, right] = [cell(south, 90) + 1, cell(west, 180) + 1, cell(north, 90) - 1, cell(east, 180) - 1];
+  if (bottom > top || left > right) return null;
+  return {
+    south: firstInNeighborhoodCell(bottom),
+    west: firstInNeighborhoodCell(left),
+    north: adjacentDouble(firstInNeighborhoodCell(top + 1), -1),
+    east: adjacentDouble(firstInNeighborhoodCell(right + 1), -1),
+  };
+}
+
+/**
  * Determine effective precision for a gig based on viewer relationship.
  *
  * @param {Object} gig           The gig row
@@ -270,6 +286,7 @@ module.exports = {
   applyLocationPrecision,
   MAX_DISPLAY_OFFSET_DEGREES,
   snapToNeighborhoodCells,
+  neighborhoodCellsWithin,
   resolveGigPrecision,
   precisionRank,
   leastPrecise,

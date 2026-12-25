@@ -9,6 +9,7 @@ import { API_BASE_URL, APP_WEB_URL } from '@pantopus/utils';
 import { firstNameOf } from '@/components/mailbox/cards/cardArt';
 import { monthDay, occasionWords } from '@/components/mailbox/cards/cardOccasions';
 import { launchFeatures } from '@/lib/featureFlags';
+import { publicReadLimit } from '@/lib/publicReadLimit';
 
 const LETTER: Metadata = {
   metadataBase: new URL('https://pantopus.com'),
@@ -104,6 +105,7 @@ export const cardLink = cache(async (mailId: string, token: string, timeZone?: s
   try {
     const response = await fetch(`${API_BASE_URL.replace(/\/+$/, '')}/api/mailbox/claim/${encodeURIComponent(mailId)}?token=${encodeURIComponent(token)}${timeZone ? `&tz=${encodeURIComponent(timeZone)}` : ''}`, {
       cache: 'no-store',
+      signal: publicReadLimit(),
       headers: { Accept: 'application/json' },
     });
     type Card = { kind?: string; name?: string; to_name?: string | null; front?: { design?: string | null } | null; sealed?: boolean; opens_day?: string; web_only?: boolean };
@@ -139,6 +141,7 @@ export const cardByCode = cache(async (code: string): Promise<{ mailId: string |
   try {
     const response = await fetch(`${API_BASE_URL.replace(/\/+$/, '')}/api/mailbox/claim/code/${encodeURIComponent(code)}`, {
       cache: 'no-store',
+      signal: publicReadLimit(),
       headers: { Accept: 'application/json' },
     });
     if (response.status === 404) return { mailId: null, answered: true };

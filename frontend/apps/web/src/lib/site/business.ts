@@ -11,6 +11,7 @@ import type { StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrder
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { summarizeText, type PublicFetchResult } from '@/lib/publicShare';
 import { ORGANIZATION_ID, SITE_URL, WEBSITE_ID } from './jsonLd';
+import { publicReadLimit } from '@/lib/publicReadLimit';
 
 const API = API_BASE_URL.replace(/\/+$/, '');
 const USERNAME_RE = /^[a-z0-9_.-]{1,64}$/i;
@@ -150,7 +151,7 @@ function serverReadHeaders(): Record<string, string> {
 
 export async function fetchBizJson<T>(path: string, revalidate = 60): Promise<PublicFetchResult<T>> {
   try {
-    const res = await fetch(`${API}${path}`, { next: { revalidate }, headers: serverReadHeaders() });
+    const res = await fetch(`${API}${path}`, { next: { revalidate }, signal: publicReadLimit(), headers: serverReadHeaders() });
     if (!res.ok) return { data: null, status: res.status };
     return { data: (await res.json()) as T, status: res.status };
   } catch {

@@ -9,6 +9,7 @@ import type { ProfilePage } from '@pantopus/api';
 import { PROFILE_PARTS, PROFILE_PARTS_HEADER } from '@pantopus/api/endpoints/profileParts';
 import { normalizePublicProfileIdentifier, type PublicFetchResult } from '@/lib/publicShare';
 import { visitorAddress } from './visitorAddress';
+import { publicReadLimit } from '@/lib/publicReadLimit';
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
 
@@ -52,6 +53,7 @@ async function readSignedOut(path: string): Promise<PublicFetchResult<ProfilePag
   try {
     const response = await fetch(`${API_BASE}${path}`, {
       cache: 'no-store',
+      signal: publicReadLimit(),
       headers: { accept: 'application/json', [PROFILE_PARTS_HEADER]: PROFILE_PARTS, ...visitorHeaders(forwardedFor) },
     });
     if (!response.ok) return { data: null, status: response.status };

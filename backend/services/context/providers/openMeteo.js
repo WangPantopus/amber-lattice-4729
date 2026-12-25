@@ -346,7 +346,12 @@ async function readStale(geohash) {
   };
 }
 
-module.exports = { fetchWeather, PROVIDER, WMO_CODE_MAP };
+/** readStale for a point: for a reader whose time for the live forecast ran out (weatherProvider.savedWeather). */
+async function savedWeather(latitude, longitude) {
+  return readStale(ngeohash.encode(latitude, longitude, GEOHASH_PRECISION));
+}
+
+module.exports = { fetchWeather, savedWeather, PROVIDER, WMO_CODE_MAP };
 // Exported for unit testing — the timezone reconstruction is the whole
 // correctness of every hour-based tile on the Open-Meteo path.
 module.exports.localToUtcIso = localToUtcIso;

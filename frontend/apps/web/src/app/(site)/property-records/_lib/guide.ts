@@ -6,6 +6,7 @@
 import { cache } from 'react';
 import { API_BASE_URL } from '@pantopus/utils';
 import { ORGANIZATION_ID, WEBSITE_ID } from '@/lib/site/jsonLd';
+import { publicReadLimit } from '@/lib/publicReadLimit';
 
 /** The address search engines are given for every page (the site's other pages use it too). */
 export const SITE_URL = 'https://pantopus.com';
@@ -107,6 +108,7 @@ async function get<T>(path: string, revalidate: number = DAY_S): Promise<T | nul
     : { Accept: 'application/json' };
   const res = await fetch(`${API}/api/public/county-guide${path}`, {
     next: { revalidate },
+    signal: publicReadLimit(),
     headers,
   });
   if (res.status === 404) return null;

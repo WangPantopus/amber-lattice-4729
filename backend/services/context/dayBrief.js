@@ -376,6 +376,9 @@ async function composeDayBrief({ userId, location, hub: hubRead, around: aroundR
   // The answer rides the location's own preferences read; read here only when that read failed or for a caller without
   // it (the push's facts).
   const known = location.briefInterests !== undefined;
+  // Whether the home has a pet, which starts Pets chosen: read only until the question is answered, and beside the
+  // reads below when the location already brought the answers.
+  const petsRead = known && !interestsOf(location.briefInterests).asked ? homeHasPet(location.homeId).catch(() => false) : null;
   const [around, saved, hub, shared] = await Promise.all([
     aroundRead !== undefined ? Promise.resolve(aroundRead).catch(() => null)
       : dayItems({ latitude: location.latitude, longitude: location.longitude, userId }).catch(() => null),
@@ -383,11 +386,11 @@ async function composeDayBrief({ userId, location, hub: hubRead, around: aroundR
     Promise.resolve(hubRead),
     Promise.resolve(weatherRead).catch(() => null),
   ]);
-  // Today's own read hands over the forecast it fetched; only a memoized Today (or the push) reads it here.
-  const weather = shared || await fetchWeather(location.latitude, location.longitude).catch(() => null);
+  // Today's own read hands over the forecast it fetched, or `false` when it got none in its time; only a memoized Today
+  // (or the push) reads it here.
+  const weather = shared === false ? null : shared || await fetchWeather(location.latitude, location.longitude).catch(() => null);
   const interests = interestsOf(saved);
-  // Whether the home has a pet, which starts Pets chosen: read only until the question is answered.
-  const pets = interests.asked ? false : await homeHasPet(location.homeId).catch(() => false);
+  const pets = interests.asked ? false : await (petsRead || homeHasPet(location.homeId).catch(() => false));
   const items = around?.items || [];
   const at = { zone, now, today };
   const kidsChosen = interests.kids.length > 0;
