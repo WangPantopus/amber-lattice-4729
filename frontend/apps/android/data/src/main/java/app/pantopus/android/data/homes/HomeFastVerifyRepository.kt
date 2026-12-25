@@ -1,6 +1,7 @@
 package app.pantopus.android.data.homes
 
 import android.content.Context
+import android.os.SystemClock
 import app.pantopus.android.data.api.models.homes.HomeVerifyOptions
 import app.pantopus.android.data.api.models.homes.IdCheckResponse
 import app.pantopus.android.data.api.models.homes.IdCheckStartResponse
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -54,6 +56,9 @@ class HomeFastVerifyRepository
 
         /** A Home's last answer: its options, or null when the server doesn't offer them. No entry: not read yet. */
         private val answers = MutableStateFlow<Map<Key, HomeVerifyOptions?>>(emptyMap())
+
+        /** What the last answer for a Home was read for, and when: [refreshFor] asks again only for something newer. */
+        private val readFor = ConcurrentHashMap<Key, Pair<Any?, Long>>()
 
         private fun key(homeId: String): Key? = account()?.let { Key(it, homeId.lowercase()) }
 
@@ -101,6 +106,23 @@ class HomeFastVerifyRepository
             } else if (prefs.getString(note, null) == homeId) {
                 prefs.edit().remove(note).apply()
             }
+        }
+
+        /**
+         * [refresh] for a screen drawn again and again (Place, each time the person comes back to it): the kept answer
+         * stands for two minutes, unless [reason] (the dashboard's reply it goes with) is a new one.
+         */
+        suspend fun refreshFor(
+            homeId: String,
+            reason: Any?,
+        ) {
+            val key = key(homeId) ?: return
+            val now = SystemClock.elapsedRealtime()
+            val last = readFor[key]
+            val fresh = last != null && last.first == reason && now - last.second < FRESH_MS
+            if (fresh && key in answers.value) return
+            refresh(homeId)
+            readFor[key] = reason to now
         }
 
         /** "This wasn't me" for a scanned card's [code] at [homeId]; true once the server recorded it. */
@@ -235,6 +257,7 @@ class HomeFastVerifyRepository
 
         private companion object {
             const val PREFS = "home_fast_verify"
+            const val FRESH_MS = 2 * 60 * 1000L
             const val SHORT_ADD = "short_add_home"
             const val NIGHT_READING = "night_reading"
             const val ID_ANSWER = "id_answer"

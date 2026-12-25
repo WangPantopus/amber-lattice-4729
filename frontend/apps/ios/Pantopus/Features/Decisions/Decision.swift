@@ -42,6 +42,13 @@ struct Decision: Identifiable, Equatable {
         var icon: PantopusIcon?
     }
 
+    /// The person writes the words themselves.
+    struct Field: Equatable {
+        let label: String
+        /// The most letters it takes.
+        let most: Int
+    }
+
     /// One of a few to pick from: the drink, for example, with its price.
     struct Choice: Identifiable, Equatable {
         let id: String
@@ -92,6 +99,8 @@ struct Decision: Identifiable, Equatable {
     var subtitle: String?
     /// The exact words that go out.
     var words: String?
+    /// In place of `words`, for the person's own.
+    var field: Field?
     var card: Card?
     var facts: [Fact] = []
     var note: Note?

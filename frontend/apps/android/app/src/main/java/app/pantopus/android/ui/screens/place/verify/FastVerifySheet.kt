@@ -56,20 +56,25 @@ import java.time.ZoneId
 
 /**
  * The server's verify options for [homeId] (FASTVERIFY `GET /api/homes/:id/verify-options`), read again whenever
- * [refreshKey] changes. Null while `home_fast_verify` is off (the route answers 404), before the first answer, from an
+ * [refreshKey] changes and each time a sheet opens; a page that passes a [refreshKey] keeps its answer for two minutes
+ * when the person comes back to it. Null while `home_fast_verify` is off (the route answers 404), before the first answer, from an
  * older server, and in previews and snapshot tests, which have no app graph: the screens are then today's.
  */
 @Composable
 fun rememberVerifyOptions(
     homeId: String?,
-    refreshKey: Any? = Unit,
+    refreshKey: Any? = null,
 ): HomeVerifyOptions? {
     val repository = rememberFastVerifyRepository()
     val answer by remember(repository, homeId) {
         if (repository == null || homeId == null) flowOf(null) else repository.answer(homeId)
     }.collectAsState(initial = homeId?.let { repository?.cached(it) })
     LaunchedEffect(repository, homeId, refreshKey) {
-        if (repository != null && homeId != null) repository.refresh(homeId)
+        when {
+            repository == null || homeId == null -> Unit
+            refreshKey == null -> repository.refresh(homeId)
+            else -> repository.refreshFor(homeId, refreshKey)
+        }
     }
     return answer
 }

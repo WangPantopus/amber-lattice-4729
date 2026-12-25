@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.theme.PantopusColors
@@ -52,6 +53,10 @@ fun LocationCheckScreen(
     viewModel: LocationCheckViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(Unit) {
+        viewModel.returned()
+        onPauseOrDispose { }
+    }
     val address = state.address.ifBlank { "this address" }
     val permission =
         if (LocalActivityResultRegistryOwner.current != null) {
@@ -250,7 +255,7 @@ private fun LocationMissPage(
                     },
                     modifier = Modifier.fillMaxWidth().testTag("locationCheck.settings"),
                 )
-            } else if (state.miss != LocationMiss.ERROR) {
+            } else if (state.miss != LocationMiss.ERROR || state.canResend) {
                 PrimaryButton(title = "Try again", onClick = onRetry, modifier = Modifier.fillMaxWidth().testTag("locationCheck.again"))
             }
             FastCheckTextButton("Not now", "locationCheck.notNow", onDone)

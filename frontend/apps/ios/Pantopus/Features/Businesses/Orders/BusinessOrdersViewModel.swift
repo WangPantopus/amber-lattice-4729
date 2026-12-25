@@ -379,6 +379,40 @@ extension BusinessOrdersViewModel {
     }
 }
 
+// MARK: - A refund asked for
+
+extension BusinessOrdersViewModel {
+    /// "We can't refund this". The sentence of a refusal to show in the sheet, or nil once the order says how it stands.
+    func declineRefund(_ order: BusinessOrderDTO, note: String) async -> String? {
+        guard !busy.contains(order.id) else { return nil }
+        busy.insert(order.id)
+        defer { busy.remove(order.id) }
+        let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let answer: BusinessOrderResponse = try await StorefrontAPI.send(
+                OrderHelpEndpoints.decline(businessId: businessId, orderId: order.id, note: words.isEmpty ? nil : words), api: api
+            )
+            put(answer.order)
+            toast = ToastMessage(text: "\(order.customer.firstName) knows you can\u{2019}t.", kind: .success)
+            return nil
+        } catch {
+            let failure = error as? StorefrontFailure
+            // Someone on the team was faster, it ended, or only the answer was lost: what it is now says it.
+            let now = await read(order.id)
+            if let now { put(now) }
+            if let now, now.refundAsk?.decline == nil {
+                // Only a no that the order has is told as one: a colleague may have given the money back meanwhile.
+                let isNo = now.refundAsk?.state == "said_no"
+                let words = isNo ? "\(order.customer.firstName) knows you can\u{2019}t." : "This is how it stands now."
+                toast = ToastMessage(text: failure?.refusal?.message ?? words, kind: .neutral)
+                return nil
+            }
+            if let refusal = failure?.refusal { return refusal.message ?? OrderHelpWords.didNotSend }
+            return now == nil ? OrderHelpWords.unsure : OrderHelpWords.didNotSend
+        }
+    }
+}
+
 // MARK: - The shop
 
 extension BusinessOrdersViewModel {

@@ -59,22 +59,22 @@ struct PlaceAttentionItem: Identifiable {
 
     /// Household tasks this viewer can read, overdue or due today: one opens
     /// itself, several open Tasks ("Overdue: Smoke alarms", "3 overdue household tasks").
+    /// `open` gets the one task, or nil for the list.
+    @MainActor
     static func tasks(
         _ tasks: [HomeTaskDTO],
         due: TaskDue,
-        homeId: String,
         calendar: Calendar,
-        openList: @escaping @MainActor () -> Void
+        open: @escaping @MainActor (HomeTaskDTO?) -> Void
     ) -> [PlaceAttentionItem] {
         guard let first = tasks.first else { return [] }
         let id = due == .overdue ? "tasks.overdue" : "tasks.today"
         if tasks.count == 1 {
-            let path = "/homes/\(homeId)/tasks/\(first.id)"
             let prefix = due == .overdue ? "Overdue: " : "Due today: "
             // A title that already says it ("Overdue: …") isn't prefixed twice.
             let title = first.title.lowercased().hasPrefix(prefix.lowercased()) ? first.title : prefix + first.title
             let item = PlaceAttentionItem(id: id, icon: .listChecks, title: title, detail: dueLine(first, due: due, calendar)) {
-                DeepLinkRouter.shared.handle(path: path)
+                open(first)
             }
             return [item]
         }
@@ -83,9 +83,8 @@ struct PlaceAttentionItem: Identifiable {
             id: id,
             icon: .listChecks,
             title: due == .overdue ? "\(tasks.count) overdue household tasks" : "\(tasks.count) household tasks due today",
-            detail: tasks.count > 2 ? "\(titles) and more" : titles,
-            open: openList
-        )
+            detail: tasks.count > 2 ? "\(titles) and more" : titles
+        ) { open(nil) }
         return [item]
     }
 

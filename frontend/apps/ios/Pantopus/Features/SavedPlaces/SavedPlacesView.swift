@@ -29,6 +29,7 @@ public struct SavedPlacesView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appSurfaceMuted)
         .navigationBarHidden(true)
+        .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("savedPlaces.screen")
         .task { await viewModel.load() }
         // Popping back from "Save a place" doesn't re-run `.task`, so the list
@@ -285,7 +286,7 @@ public struct SavedPlacesView: View {
             .accessibilityIdentifier("savedPlaces.error.retry")
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .background(Theme.Color.appSurfaceMuted)
         .accessibilityIdentifier("savedPlaces.error")
     }
@@ -306,6 +307,7 @@ public struct SavedPlacesView: View {
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundStyle(Theme.Color.primary300)
                         .pointerHighlight(outset: Spacing.s2)
+                        .hitArea(horizontal: Spacing.s2, vertical: 14)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("savedPlaces.undoSnackbar.undo")
@@ -321,7 +323,8 @@ public struct SavedPlacesView: View {
             .padding(.bottom, Spacing.s8)
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .task(id: undo) {
-                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                // Cut short by a newer removal, whose own four seconds have just begun.
+                do { try await Task.sleep(for: .seconds(4)) } catch { return }
                 viewModel.dismissUndo()
             }
             .accessibilityIdentifier("savedPlaces.undoSnackbar")

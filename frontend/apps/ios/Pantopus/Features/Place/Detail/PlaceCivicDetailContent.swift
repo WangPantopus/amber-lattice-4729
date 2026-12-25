@@ -78,6 +78,9 @@ struct PlaceCivicDetailContent: View {
                        election.status == .ready || election.status == .stale {
                         ElectionCard(data: data)
                         PlaceSourceNote(name: electionSource(election), asOf: nil)
+                    } else if election.status == .error {
+                        // A read that failed isn't "no election".
+                        vm.fallbackCard(election)
                     } else {
                         NoElectionCard(office: vm.section(.civicDistricts, in: intel)?.civicDistricts?.electionOffice)
                     }
@@ -195,13 +198,13 @@ private struct RepRow: View {
                 Spacer(minLength: 0)
                 HStack(spacing: 8) {
                     if let phone = rep.phone, let url = URL(string: "tel:\(phone.filter(\.isNumber))") {
-                        contactButton(.bell, url: url, label: "Call \(rep.name)")
+                        contactButton(.phone, url: url, label: "Call \(rep.name)")
                     }
                     if let email = rep.email, let url = URL(string: "mailto:\(email)") {
                         contactButton(.mail, url: url, label: "Email \(rep.name)")
                     }
                     if let url = ExternalLink.webURL(rep.website) {
-                        contactButton(.mapPin, url: url, label: "Visit \(rep.name)'s website")
+                        contactButton(.globe, url: url, label: "Visit \(rep.name)'s website")
                     }
                 }
             }
@@ -267,10 +270,7 @@ private struct ElectionCard: View {
     /// Election Day arrives date-only ("2026-11-03"): read and show it as that calendar day.
     private var monthAbbrev: String {
         guard let d = PlacePresentation.parseCalendarDay(data.date) else { return "" }
-        let f = DateFormatter()
-        f.timeZone = TimeZone(identifier: "UTC")
-        f.dateFormat = "MMM"
-        return f.string(from: d).uppercased()
+        return PlaceFormatters.date("MMM", timeZone: PlaceFormatters.utc).string(from: d).uppercased()
     }
 
     private var dayNumber: String {

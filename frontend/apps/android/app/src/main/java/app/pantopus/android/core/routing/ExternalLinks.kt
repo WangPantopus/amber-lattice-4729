@@ -44,14 +44,29 @@ object ExternalLinks {
         raw: String?,
     ) {
         val uri = webUri(raw) ?: return
-        val intent =
-            Intent(Intent.ACTION_VIEW, uri)
-                .addCategory(Intent.CATEGORY_BROWSABLE)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        start(context, Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+    }
+
+    /** The dialer with [phone] typed in. A tablet may have none: nothing happens then. */
+    fun dial(
+        context: Context,
+        phone: String,
+    ) = start(context, Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null)))
+
+    /** A new email to [address] in the phone's mail app. Without one, nothing happens. */
+    fun email(
+        context: Context,
+        address: String,
+    ) = start(context, Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", address, null)))
+
+    private fun start(
+        context: Context,
+        intent: Intent,
+    ) {
         try {
-            context.startActivity(intent)
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: ActivityNotFoundException) {
-            Timber.w(e, "No app could open a web link")
+            Timber.w(e, "No app could open %s", intent.action)
         }
     }
 }

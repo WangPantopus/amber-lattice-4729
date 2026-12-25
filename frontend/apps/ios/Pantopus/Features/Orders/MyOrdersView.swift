@@ -287,6 +287,12 @@ struct MyOrdersView: View {
                                 .monospacedDigit()
                                 .foregroundStyle(Theme.Color.appTextSecondary)
                         }
+                        if let line = order.receiptLine {
+                            Text(line)
+                                .scaledFont(13)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     .multilineTextAlignment(.leading)
                     Spacer(minLength: Spacing.s0)
@@ -346,7 +352,7 @@ struct MyOrdersView: View {
                 ?? StorefrontTime.date(order.readyByAt).map { "Ready around \(StorefrontTime.clock($0))" }
                 ?? "Accepted"
         case .ready: "Ready for pickup"
-        case .completed: "Picked up"
+        case .completed: order.receiptLine == nil ? "Picked up" : "Completed"
         case .declined, .expired: "Not taken"
         case .cancelled: "Cancelled"
         case .noShow: "Not picked up"
