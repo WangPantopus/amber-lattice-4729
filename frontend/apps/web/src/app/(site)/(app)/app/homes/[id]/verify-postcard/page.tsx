@@ -7,6 +7,7 @@ import { Lock, Mail, ShieldCheck } from 'lucide-react';
 import { usePostalVerification } from '@/components/homes/postcard/usePostalVerification';
 import { MAIL_STATE_COPY, postalMessage, triesLeft, validMailingAddress, type MailingAddress } from '@/components/homes/postcard/postcardModel';
 import { residencyRequestLabel } from '@/components/homes/residencyProgressModel';
+import { placeHomeQuery } from '@/components/archetypes/place';
 import { useVerifyOptions } from '@/components/place/fastVerify/useVerifyOptions';
 import ScannedCardPanel from '@/components/homes/postcard/ScannedCardPanel';
 import { codeFromHash, takeScannedCard, wipeHash } from '@/components/homes/postcard/scannedCard';
@@ -18,9 +19,9 @@ const primary = `${button} w-full bg-emerald-700 text-white hover:bg-emerald-800
 const panel = 'space-y-4 rounded-2xl border border-app-border bg-app-surface p-5';
 const inputStyle = 'mt-1 min-h-11 w-full rounded-lg border border-app-border bg-app-background px-3 py-2 text-app-text';
 /** The ways on when mail can't prove the address. Each opens a page that already exists. */
-function NextSteps({ homeId, addressWrong = true }: { homeId: string; addressWrong?: boolean }) {
+function NextSteps({ homeId, returnQuery, addressWrong = true }: { homeId: string; returnQuery: string; addressWrong?: boolean }) {
   return <div className="grid gap-3 sm:grid-cols-2">
-    <Link className={`${button} block text-center`} href={`/app/homes/${homeId}/verify-residency`}>Verify another way</Link>
+    <Link className={`${button} block text-center`} href={`/app/homes/${homeId}/verify-residency${returnQuery}`}>Verify another way</Link>
     {addressWrong && <Link className={`${button} block text-center`} href={`/app/homes/new?joinHome=${homeId}`}>This address is wrong</Link>}
   </div>;
 }
@@ -60,6 +61,9 @@ function MailCheck({ homeId, address, busy, onMail }: { homeId: string; address:
 function VerifyPostcardContent() {
   const { id: homeId } = useParams<{ id: string }>();
   const search = useSearchParams();
+  // Opened from Place (`?return=place`): back goes there, to this home.
+  const toPlace = search.get('return') === 'place';
+  const returnQuery = toPlace ? '?return=place' : '';
   const flow = usePostalVerification(homeId);
   const [address, setAddress] = useState<MailingAddress>(emptyAddress), [confirmed, setConfirmed] = useState(false);
   const [code, setCode] = useState(''), [cancel, setCancel] = useState(false);
@@ -90,13 +94,14 @@ function VerifyPostcardContent() {
   const outcome = pending?.outcome;
   const retainedAddress = pending?.kind === 'mail' ? (JSON.parse(pending.request_json) as { address: MailingAddress }).address : null;
   const update = (key: keyof MailingAddress, value: string) => { setAddress(previous => ({ ...previous, [key]: value })); setConfirmed(false); };
+  const proven = status?.postcard?.status === 'verified' && progress?.current_access === 'shared';
   const unavailable = !flow.ready || flow.blocked;
   const mailState = status?.postcard?.mail_state;
   const mailCopy = mailState ? MAIL_STATE_COPY[mailState] : undefined;
   const mailEnded = mailState === 'returned' || mailState === 'rerouted' || mailState === 'failed';
   const oneTap = !!fastVerify && !unavailable && !pending && !!status?.can_request && !!savedAddress && validMailingAddress(savedAddress);
   return <main className="mx-auto max-w-lg space-y-6 px-4 py-6 pb-28 text-app-text" aria-busy={busy}>
-    <Link href={`/app/homes/${homeId}/residency`} className="inline-block min-h-11 py-2 text-sm font-semibold text-app-text-secondary">← Residency status</Link>
+    <Link href={toPlace ? `/app/place${placeHomeQuery(homeId)}` : `/app/homes/${homeId}/residency`} className="inline-block min-h-11 py-2 text-sm font-semibold text-app-text-secondary">{toPlace ? '← Your Place' : '← Residency status'}</Link>
     {oneTap ? <header>
       <p className="text-sm font-semibold text-app-text-secondary">Mail check</p>
       <h1 id="mail-check-title" className="mt-1 text-2xl font-semibold">Mail me a code</h1>
@@ -154,10 +159,10 @@ function VerifyPostcardContent() {
           rejected: 'The mail service couldn’t send this postcard. Check the address and request another.' })[status.postcard.delivery]}</p>}
         <p className="text-sm text-app-text-secondary">Postcard reference: {status.postcard.id.slice(-8)}{!mailEnded && ` · Code expiry: ${new Date(status.postcard.expires_at).toLocaleDateString()}`}</p>
         {status.can_resume && <button className={primary} disabled={busy} onClick={() => void flow.resumeMail()}>Send the postcard</button>}
-        {(mailEnded || mailState === 'delayed') && <NextSteps homeId={homeId} addressWrong={mailEnded} />}
+        {(mailEnded || mailState === 'delayed') && <NextSteps homeId={homeId} returnQuery={returnQuery} addressWrong={mailEnded} />}
       </section>}
       {status.restriction && <p role="status" className="rounded-xl border border-app-border p-4 text-sm">{postalMessage(status.restriction)}</p>}
-      {status.restriction === 'POSTCARD_RETURNED_LIMIT' && !mailEnded && <NextSteps homeId={homeId} />}
+      {status.restriction === 'POSTCARD_RETURNED_LIMIT' && !mailEnded && <NextSteps homeId={homeId} returnQuery={returnQuery} />}
       {status.can_verify && <form className={panel} onSubmit={event => { event.preventDefault(); linkCode.current = null; void flow.verify(code); }}>
         <h2 className="text-lg font-semibold">Enter your postcard code</h2>
         <p className="text-sm text-app-text-secondary">Enter the code printed on the postcard.</p>
@@ -189,8 +194,9 @@ function VerifyPostcardContent() {
             : progress?.probation === 'active' ? 'You’re on probation until someone in the household says yes or you verify your address by mail.'
               : progress?.next_step === 'household_review' ? 'Your residency is waiting for household review.' : 'Residency status shows your access and next step.'}</p></div>
         <Link className={`${button} block text-center`} href={`/app/homes/${homeId}/residency`}>Check residency status</Link>
-        {progress?.current_access === 'shared' && <Link className={`${button} block text-center`} href={search.get('return') === 'place' ? '/app/place' : `/app/homes/${homeId}/dashboard`}>
-          {search.get('return') === 'place' ? 'Return to Place' : 'Open Home'}</Link>}
+        {/* A code that proved the address opens Place on what that opened (`verified=1`). */}
+        {toPlace ? <Link className={`${button} block text-center`} href={`/app/place?${proven ? 'verified=1&' : ''}home=${encodeURIComponent(homeId)}`}>Return to Place</Link>
+          : progress?.current_access === 'shared' && <Link className={`${button} block text-center`} href={`/app/homes/${homeId}/dashboard`}>Open Home</Link>}
       </section>
       <button className={`${button} w-full`} disabled={busy} onClick={() => void flow.refresh()}>Refresh mail status</button>
     </> : !busy && <button className={`${button} w-full`} onClick={() => void flow.refresh()}>Retry mail status</button>}

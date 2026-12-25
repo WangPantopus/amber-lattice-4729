@@ -272,6 +272,8 @@ final class DeepLinkRouter {
         case hubToday(briefingDeliveryId: String?, kind: String?)
         /// `/app/today` opens the address Today tab, without a briefing detail.
         case todayTab
+        /// `pantopus://week` and `/app/today/week`: "Your week" over Today, or Today alone while it is off for the person.
+        case yourWeek
         /// `/app/today/around/:storyId` (a notification, a briefing row) and a public story's
         /// `https://pantopus.com/news/:state/:city/:slug` tapped inside the app: Today's Around you with the story in
         /// the Story Reader. `key` is the story's id, its post's id or its slug (`GET /api/around-you/stories/:key`).
@@ -847,8 +849,11 @@ final class DeepLinkRouter {
             // token-accept surface it uses for `.invite`.
             if let code = segments.dropFirst().first, !code.isEmpty { return .joinInvite(code: code) }
             return .unknown(url)
+        case "week" where segments.count == 1 && url.scheme != "http" && url.scheme != "https":
+            return .yourWeek
         case "today":
             if segments.count == 1 { return .todayTab }
+            if segments.count == 2, segments[1] == "week" { return .yourWeek }
             // `/app/today/around/:storyId`: the story in Around you's reader.
             if segments.count == 3, segments[1] == "around", !segments[2].isEmpty { return .todayStory(key: segments[2]) }
             return .unknown(url)

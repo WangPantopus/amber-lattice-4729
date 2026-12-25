@@ -87,7 +87,7 @@ struct IdeaQuestion: View {
     private func run(_ action: IdeaActionDTO) {
         switch action.known {
         case .useLocation: model.useLocation()
-        case .typePlace: model.asksForTown = true
+        case .typePlace: model.typesTown()
         default: break
         }
     }
@@ -100,6 +100,7 @@ struct IdeaQuestion: View {
                 .submitLabel(.search)
                 .focused($isFocused)
                 .onSubmit { model.useTown() }
+                .onChange(of: model.town) { _, words in if !words.isEmpty, model.isLocating { model.typesTown() } }
                 .padding(.horizontal, Spacing.s4)
                 .frame(minHeight: 52)
                 .typesInFieldOnTap($isFocused)

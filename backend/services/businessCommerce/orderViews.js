@@ -11,6 +11,8 @@
  *  - An order for a later pickup time (Phase C1) says so on both views, in the pickup location's own time zone.
  *  - What a gift card paid (Phase C1) is on a view only for a reader gift cards are on for (`giftCards`); what is
  *    left for a card to pay (`amount_due_cents`) and whether the discount is a reward are on every view.
+ *  - A refund the customer's bank sent back (services/returnedRefunds.js) never reached the buyer: their view says what did, with
+ *    `refund`, and the business's keeps what it gave back, with `returned_note`.
  *  - "Something was wrong" (orderHelp.js) adds `help`, `paid_with` and `receipt_line` to the buyer's view while it is on for
  *    them, and `refund_ask` to the business's for staff who may refund an order somebody asked about.
  */
@@ -18,6 +20,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { pickupNames } = require('./soldAt');
+const returnedRefunds = require('../returnedRefunds');
 const shared = require('../businessMoney/shared');
 
 const OPEN = ['placed', 'accepted', 'preparing', 'ready'];
@@ -241,12 +244,40 @@ function refundedOf(payment, gift = null) {
   return { refunded_cents: cents, refunded_text: cents > 0 ? money(cents) : null };
 }
 
+/** The same for the business: what it gave back stays what it gave back, with words beside it that hold in every app. */
+function givenBack(payment, gift) {
+  const out = refundedOf(payment, gift);
+  const owed = payment?.returned?.owed || 0;
+  return owed > 0 ? { ...out, refunded_text: `${out.refunded_text} (${owed < out.refunded_cents ? `${money(owed)} of it ` : ''}sent back by the bank)` } : out;
+}
+
+/**
+ * What the buyer's own view says of a refund their bank sent back: the order's words in every app, and `refund` for those that draw it.
+ * Nothing when none came back.
+ */
+function returnedKeys(order, payment, refunded) {
+  const { returned } = payment || {};
+  if (!returned) return {};
+  const { words: note, ...refund } = returnedRefunds.customerLines(returned, refunded);
+  const all = refunded === 0;
+  const text = !all ? null : returned.owed > 0 ? 'Your bank sent the refund back' : returned.again > 0 ? 'Being refunded again' : returned.settled > 0 ? 'Settled another way' : null;
+  // "Refunded" is the reason of an order that ended with its refund (orders.cancelRefunded); with the money back it isn't true.
+  const said = order.decline_reason === 'Refunded' && all ? null : order.decline_reason;
+  return {
+    refund,
+    ...(text ? { payment_state_text: text } : {}),
+    ...(order.decline_reason && note ? { decline_reason: said ? `${said.replace(/\.$/, '')}. ${note}` : note } : {}),
+  };
+}
+
 /**
  * @param {{ order: object, items: object[], payment: object|null, business: object, review?: object|null }} parts
  *   `business`: businessCard()'s answer; `review`: what the buyer can review now (reviewFor), or null
  */
-function buyerView({ order, items, payment, business, review = null, gift = null, giftCards = false }) {
+function buyerView({ order, items, payment: paid, business, review = null, gift = null, giftCards = false }) {
+  const payment = returnedRefunds.asReached(paid, paid?.returned);
   const shared = core(order, items, payment, { timeZone: business?.timezone, gift, giftCards });
+  const back = refundedOf(payment, gift);
   return {
     ...shared,
     status_text: buyerStatusText(order, business?.name, shared.scheduled_pickup_text),
@@ -260,7 +291,8 @@ function buyerView({ order, items, payment, business, review = null, gift = null
       longitude: business?.longitude ?? null,
       pickup_instructions: business?.pickup_instructions || null,
     },
-    ...refundedOf(payment, gift),
+    ...back,
+    ...returnedKeys(order, payment, back.refunded_cents),
     is_guest: !order.customer_user_id,
     ...(order.customer_user_id ? { card: liveCard(order, business?.timezone) } : {}),
     can_cancel: ['pending_payment', 'placed'].includes(order.status),
@@ -326,7 +358,8 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
       ? { provider: order.external_provider, external_order_id: order.external_order_id || null, error: order.external_sync_error || null } : null,
     show_stripe_unlock_prompt: order.payment_mode === 'pay_at_pickup' && order.status === 'completed' && !payoutReady,
   };
-  if (perms.finance) Object.assign(out, refundedOf(payment, gift));
+  if ((perms.finance || perms.refund) && payment?.returned) out.returned_note = returnedRefunds.shopNote(payment.returned, out.customer.first_name, { disputed: Boolean(payment.dispute_id) });
+  if (perms.finance) Object.assign(out, givenBack(payment, gift));
   else if (out.gift_card) {
     // What went back is for finance.view, to a gift card as to a card.
     const { refunded_cents: _cents, refunded_text: _text, ...paid } = out.gift_card;
@@ -364,12 +397,14 @@ async function itemsOf(orderIds) {
   return out;
 }
 
+/** The orders' payments by id, each with `returned`: how the refunds a bank sent back stand, or null. */
 async function paymentsOf(orders) {
   const ids = orders.map((o) => o.payment_id).filter(Boolean);
   const rows = await shared.readByIds(ids, (some) => supabaseAdmin.from('Payment')
     .select('id, payer_id, payment_status, amount_total, refunded_amount, tip_cents, captured_at, transfer_completed_at, dispute_id, stripe_payment_intent_id, stripe_customer_id, is_guest, metadata')
     .in('id', some));
-  return new Map(rows.map((row) => [row.id, row]));
+  const returned = await returnedRefunds.ofPayments(rows);
+  return new Map(rows.map((row) => [row.id, { ...row, returned: returned.get(row.id) || null }]));
 }
 
 /**

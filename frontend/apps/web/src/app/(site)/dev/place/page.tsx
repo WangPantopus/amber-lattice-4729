@@ -93,7 +93,6 @@ export default function DevPlacePage() {
                 title="Your home"
                 asOf="May 2026"
                 value="Built 1979 · 1,840 sqft · est. value $612,000"
-                sparkline
                 onClick={noop}
               />
               <SectionCard

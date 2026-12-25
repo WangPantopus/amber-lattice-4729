@@ -21,6 +21,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const chatItems = require('../services/chatItems');
 const { cardsForChat } = require('../services/chatCards');
+const { mayReadFrom } = require('../services/chatReadState');
 const { say } = require('../services/chatItems/send');
 const { canReplyAsBusiness, actingBusinessInRoom } = require('../services/chatBusinessAccess');
 const { pattern } = require('../services/chatItems/shape');
@@ -61,6 +62,16 @@ async function identities(roomIds, userId, asBusinessUserId) {
     }
   }
   return known;
+}
+
+/** These messages without the ones from before this person was added to a group: a reply names the message it answers. */
+async function readable(messages, userId) {
+  if (!messages.length) return messages;
+  const { data, error } = await supabaseAdmin.from('ChatParticipant').select('room_id, history_from').eq('user_id', userId)
+    .in('room_id', [...new Set(messages.map((message) => message.room_id))]).not('history_from', 'is', null);
+  if (error) throw error;
+  const seats = new Map((data || []).map((seat) => [String(seat.room_id), seat]));
+  return messages.filter((message) => mayReadFrom(seats.get(String(message.room_id)), message.created_at));
 }
 
 /** The room by id and who this person is in it. Throws when they aren't. */
@@ -106,8 +117,9 @@ const MESSAGE_COLUMNS = 'id, room_id, user_id, message, type, metadata, deleted,
 router.post('/cards', byPerson(120), answer(async (req) => {
   const ids = [...new Set((Array.isArray(req.body?.message_ids) ? req.body.message_ids : []).filter(chatItems.isUuid))].slice(0, 100);
   if (!ids.length) return { cards: {} };
-  const { data, error } = await supabaseAdmin.from('ChatMessage').select(MESSAGE_COLUMNS).in('id', ids).eq('deleted', false);
+  const { data: found, error } = await supabaseAdmin.from('ChatMessage').select(MESSAGE_COLUMNS).in('id', ids).eq('deleted', false);
   if (error) throw error;
+  const data = await readable(found || [], req.user.id);
   const known = await identities([...new Set((data || []).map((row) => String(row.room_id)))], req.user.id, req.body.as_business_user_id);
   const cards = {};
   await Promise.all([...new Set(known.values())].map(async (identity) => {
@@ -129,7 +141,7 @@ router.post('/act', byPerson(30), answer(async (req) => {
   if (!chatItems.isUuid(messageId) || typeof action !== 'string') throw refuse(400, 'BAD_REQUEST', "That didn't work. Please try again.");
   const { data: message, error } = await supabaseAdmin.from('ChatMessage').select(MESSAGE_COLUMNS).eq('id', messageId).eq('deleted', false).maybeSingle();
   if (error) throw error;
-  if (!message) throw refuse(404, 'NOT_FOUND', 'This message was deleted.');
+  if (!message || !(await readable([message], req.user.id)).length) throw refuse(404, 'NOT_FOUND', 'This message was deleted.');
   const { room, identity } = await roomFor(req, message.room_id);
   const { reply } = await chatItems.act({ message, action, input: input && typeof input === 'object' ? input : {}, identityUserId: identity, actorUserId: String(req.user.id) });
   if (reply) {

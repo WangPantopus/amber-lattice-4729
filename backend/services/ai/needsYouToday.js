@@ -272,7 +272,7 @@ async function refundAskItems(read) {
   return mine.filter((_, i) => allowed[i]).map((seat) => {
     const asked = waiting.get(seat.id);
     const until = inZone(asked[0].request.due_at, read.timeZone);
-    const link = asked.length === 1 ? `pantopus://business/${seat.id}/orders/${asked[0].order.id}` : `pantopus://businesses/${seat.id}/orders`;
+    const link = asked.length === 1 ? `pantopus://business/${seat.id}/orders/${asked[0].order.id}` : `pantopus://businesses/${seat.id}/orders?status=refund_asks`;
     return {
       id: `refund_asked:${seat.id}`, type: 'refund_asked', step: STEP.waiting, closes: true, title: `${orderHelp.countWords(asked.length)} at ${seat.name}`,
       subtitle: null, line: `Answer by ${byWords(until, read.now)}`, deadline: until, hideAfter: inZone(asked[asked.length - 1].request.due_at, read.timeZone),
@@ -282,15 +282,16 @@ async function refundAskItems(read) {
 }
 
 const REFUND_ANSWERS = {
-  said_no: (name) => `${name} said no to a refund`, no_answer: (name) => `${name} didn't answer about a refund`, sent_back: () => "Your bank didn't take a refund",
+  said_no: (name) => `${name} said no to a refund`, no_answer: (name) => `${name} didn't answer about a refund`, sent_back: () => 'Your bank sent a refund back',
+  cant_refund: (name, why) => (why === 'dispute' ? 'Your bank is looking at a payment' : `${name} can't refund it any more`),
 };
 
 /** What became of a refund the person asked for, for a day: a no, no answer, or money the bank sent back. */
 async function refundAnswerItems(read) {
-  return (await orderHelp.answersFor(read.userId, read.now.toMillis())).map(({ order, name, state, cents, at }) => {
+  return (await orderHelp.answersFor(read.userId, read.now.toMillis())).map(({ order, name, state, cents, at, why }) => {
     const link = `pantopus://order/${order.id}`;
     return {
-      id: `order_help:${order.id}`, type: 'order_help', step: STEP.waiting, title: REFUND_ANSWERS[state](name), subtitle: money(cents), line: null,
+      id: `order_help:${order.id}`, type: 'order_help', step: STEP.waiting, title: REFUND_ANSWERS[state](name, why), subtitle: money(cents), line: null,
       deadline: null, hideAfter: inZone(at, read.timeZone).plus({ days: 1 }), link, subject: { type: 'order', id: order.id }, actions: [open('See the order', link)],
     };
   });
@@ -411,7 +412,8 @@ async function answerItems(read) {
     out.push({
       id: `booking_new_time:${item.id}`, type: 'booking_new_time', step: STEP.waiting, closes: true,
       title: `New time for ${clip(item.title, 60) || 'your booking'}`, subtitle: joined(clip(item.detail_text, 80), clip(item.business?.name, 50)),
-      line: null, deadline: start, hideAfter: start, link, subject: { type: 'booking', id: item.id }, actions: [...(answers.get(item.id) || []), open('See the new time', link)],
+      line: answers.get(item.id)?.line || null, deadline: start, hideAfter: start, link, subject: { type: 'booking', id: item.id },
+      actions: [...(answers.get(item.id)?.actions || []), open('See the new time', link)],
     });
   }
   return out;

@@ -7,6 +7,7 @@
 // ============================================================
 
 import { render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { NeighborhoodPulse, PulseSignal } from '@pantopus/types';
 import { rankPulse } from '@/components/place/pulse/ranking';
 import PulseStreamView from '@/components/place/pulse/PulseStreamView';
@@ -91,7 +92,11 @@ describe('PulseStreamView — renders the ranked stream', () => {
   });
 
   it('adds the verify nudge for a claimed (T3) place', () => {
-    render(<PulseStreamView pulse={pulse([BLOCK])} homeId="h1" showVerify />);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PulseStreamView pulse={pulse([BLOCK])} homeId="h1" showVerify />
+      </QueryClientProvider>,
+    );
     expect(screen.getByText('Verify your address')).toBeInTheDocument();
     expect(screen.getByText('When you have a minute')).toBeInTheDocument();
   });

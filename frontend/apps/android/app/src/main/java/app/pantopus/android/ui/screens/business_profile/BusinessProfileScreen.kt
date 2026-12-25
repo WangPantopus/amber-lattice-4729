@@ -496,12 +496,13 @@ fun BusinessProfileScreen(
         val loaded = (state as? BusinessProfileUiState.Loaded)?.content
         if (loaded != null && storefront != null && !loaded.viewerOnTeam) {
             storefront.item(choosing)?.let { item ->
+                val wasSuggested = opening.suggested != null && opening.wantedIds().any { it.equals(item.id, ignoreCase = true) }
                 StorefrontItemSheet(
                     item = item,
+                    suggested = wasSuggested,
                     onAdd = { line ->
                         bagViewModel.add(line, orderWayIn)
                         choosing = null
-                        val wasSuggested = opening.suggested != null && opening.wantedIds().any { it.equals(item.id, ignoreCase = true) }
                         if ((opening.bag || wasSuggested) && !showsBag) showsBag = true else viewModel.showToast("Added ${item.name}")
                     },
                     onDismiss = { choosing = null },
