@@ -25,7 +25,7 @@ const FREE_MS = 30 * 60 * 1000;
 // Longer than Stripe's client waits for an answer with its own retries (getStripeClient): whoever began this attempt is done with it by then, or stopped.
 const STALE_MS = 90 * 1000;
 // Sent again under the same key for this long. After that the key is closed, and the buyer is asked.
-const AGAIN_MS = 10 * 60 * 1000;
+const { AGAIN_MS } = itemHold;
 const PAGE = 100;
 
 const failed = (what, error) => Object.assign(new Error(`${what}: ${error.message}`), { code: error.code });
@@ -42,6 +42,11 @@ async function permissionFor(ruleId) {
   if (error) throw failed('Permission read failed', error);
   return data;
 }
+async function wasForCard(ruleId) {
+  const { data, error } = await supabaseAdmin.from('AgentWatch').select('permission').eq('permission->>rule_id', ruleId).order('created_at', { ascending: false }).limit(1);
+  if (error) throw failed('Permission read failed', error);
+  return Boolean(data[0]?.permission.card);
+}
 /** Whether Pantopus may hold this buyer's card for it, so that it is the one who says what comes after the seller's yes. */
 const mayHold = async (offer) => Boolean((await permissionFor(offer.sent_by_rule))?.permission.card);
 
@@ -54,7 +59,7 @@ const WHY = {
   TOO_SOON: () => 'It’s less than an hour until you get it.', NO_TIME: () => 'No time is set for it.', HOURS: () => 'The bank answered too late for your hours.', TOO_SHORT: () => 'The bank would end the hold too early.',
   RESTING: ({ who }) => (who === 'buyer' ? 'After two late cancellations I don’t buy by myself for 30 days.' : null), declined: () => 'Your card was declined.', needs_you: () => 'Your bank wants you to approve it yourself.',
   GOAL_MET: () => 'You have another one already.', PERMISSION_BROKEN: () => null,
-  PAUSED: () => 'Everything is paused.', TAKEN_BACK: () => 'Your permission is over.', SEARCH_CHANGED: () => 'Your search has changed or ended.', PERMISSION_OVER: () => 'Your permission is over.', ENDS_FIRST: () => 'It would have to be reserved before your hours begin again.',
+  PAUSED: () => 'Everything is paused.', TAKEN_BACK: () => 'Your permission is over.', SEARCH_CHANGED: () => 'Your search has changed or ended.', PERMISSION_OVER: () => 'Your permission is over.', ENDS_FIRST: () => 'I couldn’t reserve it in time.', SELLER_NOT_PAYABLE: () => 'The seller can’t take card payments right now.',
 };
 // These only wait: nothing has to be decided anew.
 const WAITS = { HOURS: 'next', CARD_TOO_SHORT: 'from' };
@@ -98,6 +103,8 @@ async function tellAsk(offer, why, more = {}) {
 /** Stripe hasn't said for a while. Said once: they can't pay it by hand meanwhile either. */
 const tellUnknown = async (offer) => sales().tellAbout(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${offer.id}:unknown`, title: `${await nameOf(offer.seller_id)} said yes: ${await titleOf(offer)}`, body: `I’ve asked your bank to hold ${priceOf(offer)}, and it hasn’t answered yet. You haven’t been charged. I’ll tell you as soon as I know.` });
 
+const OURS = (query) => query.eq('provider_kind', 'pantopus_native').eq('spend_category', 'shopping');
+
 // ─── Placing one ───────────────────────────────────────────────────────────
 
 const keyFor = (watchId, offerId) => `item-hold:${watchId}:${offerId}`;
@@ -106,10 +113,11 @@ const settle = (attempt, said, more) => rpc('settle_item_hold', { p_attempt_id: 
 
 /**
  * A yes that waited for the buyer's hours isn't held in the very minute they begin, which would tell the seller when that is: somewhere in the first twenty
- * minutes, always the same for one offer.
+ * minutes, always the same for one permission. Not when the handover is so near that it would be too late.
  */
 async function isEarly(offer, watch, now = Date.now()) {
-  const then = now - (parseInt(String(offer.id).slice(0, 6), 16) % 20) * 60 * 1000;
+  if (Date.parse(offer.terms.window.start) - now < HOUR + 25 * 60 * 1000) return false;
+  const then = now - (parseInt(String(watch.id).slice(0, 6), 16) % 20) * 60 * 1000;
   if (!(Date.parse(offer.responded_at) < then)) return false;
   const [open, was] = await Promise.all([now, then].map((at) => rpc('item_hold_window', { p_permission: watch.permission, p_at: new Date(at).toISOString() })));
   return open.ok && !was.ok;
@@ -121,20 +129,29 @@ async function isEarly(offer, watch, now = Date.now()) {
  */
 async function place(offer) {
   const watch = await permissionFor(offer.sent_by_rule);
-  if (!watch?.permission.card) return null;
+  if (!watch) {
+    // It ended before the seller's yes, or while that waited: they are still told of the yes, once.
+    if (!(await wasForCard(offer.sent_by_rule))) return null;
+    await tellAsk(offer, 'TAKEN_BACK');
+    return 'asked';
+  }
+  if (!watch.permission.card) return null;
   if (await isEarly(offer, watch)) return 'waits';
   const done = await askDatabase(watch.id, offer);
   if (done.ok) return send(offer, done.attempt);
-  // They opened the payment page and approved nothing: it closes by itself after half an hour, and until then it is theirs.
-  if (done.code === 'BY_HAND' && !(await sales().checkoutPayments(offer)).some((one) => !['canceled', 'failed', PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED].includes(one.payment_status))) return 'waits';
+  if (done.code === 'BY_HAND') {
+    // They opened the payment page and approved nothing: it is theirs for a while, and then it is closed here, so that both can't happen.
+    const open = (one) => [PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED].includes(one.payment_status);
+    if ((await sales().checkoutPayments(offer)).every((one) => open(one) || ['canceled', 'failed'].includes(one.payment_status))) return await sales().isBeingPaid(offer) ? 'waits' : place(offer);
+  }
   const from = WAITS[done.code] && done[WAITS[done.code]];
   if (from) {
     // Not when it would come too late: the search is over by then, or the handover is there.
     if (Date.parse(from) < Date.parse(watch.expires_at) && Date.parse(from) <= Date.parse(offer.terms.window.start) - HOUR) { await tellWaiting(offer, watch, { code: done.code, at: from }); return 'waits'; }
     done.code = 'ENDS_FIRST';
   }
-  // Being sent by another run, or done with.
-  if (done.code === 'SENT') return 'unknown';
+  // Being sent by another run, or done with: whoever does that says what became of it, whatever is refused here.
+  if (done.code === 'SENT' || await isBegun(offer)) return 'unknown';
   // Any other doubt ends the permission and asks: one that was refused on Monday must not go through on Friday, when nobody thinks of it any more.
   const { error } = await supabaseAdmin.from('AgentWatch').update({ status: 'cancelled', updated_at: new Date().toISOString() }).eq('id', watch.id).eq('status', 'active');
   if (error) throw failed('Permission not ended', error);
@@ -143,6 +160,11 @@ async function place(offer) {
   return 'asked';
 }
 
+async function isBegun(offer) {
+  const { data, error } = await OURS(supabaseAdmin.from('AgentAttempt').select('id')).eq('provider_ref', offer.id).limit(1);
+  if (error) throw failed('Holds read failed', error);
+  return data.length > 0;
+}
 const send = async (offer, attempt) => finish(offer, attempt, await itemHold.ask(attempt));
 
 /** What Stripe said, written once and acted on. */
@@ -157,7 +179,9 @@ async function finish(offer, attempt, said) {
   }
   const payment = await record(attempt, said.intent);
   const done = await settle(attempt, 'held', { payment: payment.id });
-  if (!done.keep) return done.attempt.processor_payment_state === 'authorized' ? letItGo(offer, done.attempt, done.why) : 'asked';
+  // Another run had closed this attempt already, and the bank holds it all the same: then it goes.
+  if (!done.keep) return ['authorized', 'released'].includes(done.attempt.processor_payment_state) && payment.payment_status !== PAYMENT_STATES.CANCELED ? letItGo(offer, { ...done.attempt, payment_id: payment.id }, done.why) : 'asked';
+  if (done.attempt.processor_payment_state === 'settled') return 'held';
   // Read again by somebody else, right after each.
   if (await require('../../marketplace/holdWatchman').look(attempt.id) === 'stopped') return 'stopped';
   await tellHeld(offer, done.attempt);
@@ -206,7 +230,12 @@ async function recover(attempt, now) {
     if (now - Date.parse(attempt.reserved_at) > AGAIN_MS) await tellUnknown(offer);
     throw err;
   }
-  if (intent) return finish(offer, attempt, itemHold.read(intent));
+  if (intent) {
+    const said = itemHold.read(intent);
+    // It is there and nobody has said no: the bank may still be thinking about it.
+    if (said.state === 'refused' && intent.status !== 'canceled' && !intent.last_payment_error && now - intent.created * 1000 < 2 * 60 * 1000) return 'unknown';
+    return finish(offer, attempt, said);
+  }
   // Stripe has nothing: it is sent again, after everything was asked again. Too late for that, or no: then nothing can come under its key any more.
   if (now - Date.parse(attempt.reserved_at) < AGAIN_MS) {
     const again = await askDatabase(attempt.watch_id, offer);
@@ -220,7 +249,6 @@ async function recover(attempt, now) {
   return 'asked';
 }
 
-const OURS = (query) => query.eq('provider_kind', 'pantopus_native').eq('spend_category', 'shopping');
 async function each(list, what, one) {
   let count = 0;
   for (const row of list) {
@@ -231,7 +259,7 @@ async function each(list, what, one) {
 
 /** What the last hour decided and a stop may have kept from being said. Each notice has a key, so whoever heard it hears nothing twice. */
 async function tellLeft(now) {
-  const { data, error } = await OURS(supabaseAdmin.from('AgentAttempt').select('*')).neq('dispatch_state', 'claiming').gte('updated_at', new Date(now - 60 * 60 * 1000).toISOString()).lte('updated_at', new Date(now - STALE_MS).toISOString()).order('updated_at').limit(PAGE);
+  const { data, error } = await OURS(supabaseAdmin.from('AgentAttempt').select('*')).neq('dispatch_state', 'claiming').gte('updated_at', new Date(now - 60 * 60 * 1000).toISOString()).lte('updated_at', new Date(now - STALE_MS).toISOString()).order('updated_at', { ascending: false }).limit(PAGE);
   if (error) throw failed('Holds read failed', error);
   return each(data, 'hold_notice', async (attempt) => {
     const last = attempt.events[attempt.events.length - 1];
@@ -246,7 +274,7 @@ async function tellLeft(now) {
 
 /** Every two minutes: what a stop left between any two steps, holds that may not stay, and yeses that wait for the person's hours. */
 async function sweep(now = Date.now()) {
-  await rpc('catch_up_item_holds', {});
+  await rpc('catch_up_item_holds', {}).catch((err) => logger.warn('deals.holds_not_caught_up', { error: err.message }));
   const { data: left, error } = await OURS(supabaseAdmin.from('AgentAttempt').select('*')).eq('dispatch_state', 'claiming').lte('reserved_at', new Date(now - STALE_MS).toISOString()).order('reserved_at').limit(PAGE);
   if (error) throw failed('Holds read failed', error);
   const { data: going, error: goingError } = await OURS(supabaseAdmin.from('AgentAttempt').select('*')).eq('processor_payment_state', 'authorized').contains('events', JSON.stringify([{ did: 'letting_go' }])).order('reserved_at').limit(PAGE);
@@ -277,7 +305,8 @@ async function endedByUs(payment) {
 async function turnedUp(intent) {
   const { data, error } = await supabaseAdmin.from('AgentAttempt').select('dispatch_state').eq('id', intent.metadata.agent_attempt_id).maybeSingle();
   if (error) throw failed('Hold read failed', error);
-  if (data?.dispatch_state === 'claiming') return;
+  // One of another place that uses the same account, or one that holdWatchman.js has to look at.
+  if (!data || data.dispatch_state === 'claiming') return;
   logger.error('deals.hold_turned_up_late', { attemptId: intent.metadata.agent_attempt_id });
   await itemHold.cancel(intent.id);
 }

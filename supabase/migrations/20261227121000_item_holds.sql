@@ -67,8 +67,8 @@ CREATE FUNCTION public.guard_rule_offer() RETURNS trigger LANGUAGE plpgsql SECUR
 DECLARE s public."FeatureFlag"; r public."AgentRule"; paused timestamptz; allowed uuid; most integer;
 BEGIN
  IF TG_OP = 'UPDATE' THEN
-  IF NEW.sent_by_rule IS NOT NULL AND NEW.sent_by_rule IS DISTINCT FROM OLD.sent_by_rule THEN RAISE EXCEPTION 'RULE_OFFER_LATER' USING ERRCODE = '23514'; END IF;
-  IF ROW(NEW.amount, NEW.terms, NEW.facts_version, NEW.buyer_id, NEW.listing_id) IS DISTINCT FROM ROW(OLD.amount, OLD.terms, OLD.facts_version, OLD.buyer_id, OLD.listing_id) THEN NEW.sent_by_rule := NULL; END IF;
+  IF ROW(NEW.sent_by_rule, NEW.sent_by_revision) IS DISTINCT FROM ROW(OLD.sent_by_rule, OLD.sent_by_revision) THEN RAISE EXCEPTION 'RULE_OFFER_LATER' USING ERRCODE = '23514'; END IF;
+  IF ROW(NEW.amount, NEW.terms, NEW.facts_version, NEW.buyer_id, NEW.listing_id) IS DISTINCT FROM ROW(OLD.amount, OLD.terms, OLD.facts_version, OLD.buyer_id, OLD.listing_id) THEN NEW.sent_by_rule := NULL; NEW.sent_by_revision := NULL; END IF;
   RETURN NEW;
  END IF;
  SELECT * INTO s FROM public."FeatureFlag" WHERE flag_name = 'deal_auto_hold' FOR SHARE;
@@ -76,7 +76,7 @@ BEGIN
  SELECT * INTO r FROM public."AgentRule" WHERE id = NEW.sent_by_rule AND user_id = NEW.buyer_id FOR SHARE;
  SELECT w.id, (w.permission->>'per_purchase_cents')::integer INTO allowed, most FROM public."AgentWatch" w WHERE w.user_id = NEW.buyer_id AND w.status = 'active' AND w.expires_at > clock_timestamp() AND w.permission->>'rule_id' = NEW.sent_by_rule::text
   AND (w.permission->>'rule_revision')::integer = r.revision AND coalesce((w.permission->>'reserve')::boolean, false) FOR SHARE;
- IF s.id IS NULL OR s.enabled_globally OR NOT NEW.buyer_id = ANY(s.beta_user_ids) OR paused IS NOT NULL OR r.id IS NULL OR NOT r.enabled OR r.ends_at <= clock_timestamp() OR allowed IS NULL
+ IF s.id IS NULL OR s.enabled_globally OR NOT NEW.buyer_id = ANY(s.beta_user_ids) OR paused IS NOT NULL OR r.id IS NULL OR NOT r.enabled OR r.ends_at <= clock_timestamp() OR NEW.sent_by_revision IS DISTINCT FROM r.revision OR allowed IS NULL
   OR NEW.terms->'window'->>'start' IS NULL OR r.config->>'limit_cents' IS NULL OR NOT coalesce(round(NEW.amount * 100) BETWEEN 1 AND least((r.config->>'limit_cents')::integer, most, 25000) AND most IS NOT NULL, false) OR public.item_goal_met(r, NEW.id) THEN RAISE EXCEPTION 'RULE_OFFER_NOT_ALLOWED' USING ERRCODE = '23514'; END IF;
  RETURN NEW;
 END $$;
@@ -88,10 +88,12 @@ CREATE TRIGGER guard_rule_offer BEFORE UPDATE ON public."ListingOffer" FOR EACH 
 -- The checkout by hand takes the same lock on the offer as reserve_item_hold. Whichever is second sees the first, so that a card is never held twice for one
 -- item: here while Pantopus asks the bank, or once it holds. Nothing for an offer that no search sent.
 CREATE FUNCTION public.guard_item_payment() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
-DECLARE sent uuid;
+DECLARE about uuid := CASE WHEN NEW.metadata->>'offer_id' ~ '^[0-9a-f-]{36}$' THEN (NEW.metadata->>'offer_id')::uuid END;
 BEGIN
- SELECT sent_by_rule INTO sent FROM public."ListingOffer" WHERE id::text = NEW.metadata->>'offer_id' FOR UPDATE;
- IF sent IS NOT NULL AND EXISTS (SELECT FROM public."AgentAttempt" WHERE provider_kind = 'pantopus_native' AND provider_ref = NEW.metadata->>'offer_id' AND (dispatch_state = 'claiming' OR processor_payment_state IN ('authorized', 'settled'))) THEN
+ -- Nearly every one: a quick look, and no lock.
+ IF NOT EXISTS (SELECT FROM public."ListingOffer" WHERE id = about AND sent_by_rule IS NOT NULL) THEN RETURN NEW; END IF;
+ PERFORM FROM public."ListingOffer" WHERE id = about FOR UPDATE;
+ IF EXISTS (SELECT FROM public."AgentAttempt" WHERE provider_kind = 'pantopus_native' AND provider_ref = NEW.metadata->>'offer_id' AND (dispatch_state = 'claiming' OR processor_payment_state IN ('authorized', 'settled'))) THEN
   RAISE EXCEPTION 'ITEM_BEING_HELD' USING ERRCODE = '23514';
  END IF;
  RETURN NEW;
@@ -178,10 +180,11 @@ BEGIN
  SELECT * INTO o FROM public."ListingOffer" WHERE id = a.provider_ref::uuid FOR SHARE;
  -- Held still, so that a cancellation in the same moment is either seen here or follows after.
  SELECT * INTO p FROM public."Payment" WHERE id = p_payment_id FOR SHARE;
- IF p.id IS NULL OR p.metadata->>'agent_attempt_id' IS DISTINCT FROM a.id::text OR p.payer_id IS DISTINCT FROM a.user_id OR p.amount_total <> a.reserved_cents OR p.payment_status::text NOT IN ('authorized', 'canceled') THEN
+ IF p.id IS NULL OR p.metadata->>'agent_attempt_id' IS DISTINCT FROM a.id::text OR p.payer_id IS DISTINCT FROM a.user_id OR p.amount_total <> a.reserved_cents OR p.payment_status::text NOT IN ('authorized', 'capture_pending', 'captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'canceled') THEN
   RAISE EXCEPTION 'settle_item_hold: not the payment of this hold' USING ERRCODE = '22023';
  END IF;
- why := CASE WHEN o.id IS NULL OR o.status <> 'accepted' OR o.ending IS NOT NULL THEN 'OFFER_OVER'
+ -- (The buyer may have confirmed it before this was written: then there is nothing left to ask.)
+ why := CASE WHEN p.payment_status::text <> 'authorized' THEN NULL WHEN o.id IS NULL OR o.status <> 'accepted' OR o.ending IS NOT NULL THEN 'OFFER_OVER'
   WHEN EXISTS (SELECT FROM public."Payment" x WHERE x.id <> p.id AND x.payment_type = 'gig_payment' AND x.gig_id IS NULL AND x.payer_id = a.user_id AND x.metadata @> jsonb_build_object('type', 'listing_offer_checkout', 'offer_id', o.id)
    AND x.payment_status::text NOT IN ('canceled', 'failed')) THEN 'BY_HAND'
   WHEN r.id IS NOT NULL AND public.item_goal_met(r, o.id) THEN 'GOAL_MET'
@@ -200,7 +203,7 @@ BEGIN
  -- Let go already, before this was written.
  PERFORM public.follow_item_hold(a.id, p);
  SELECT * INTO a FROM public."AgentAttempt" WHERE id = a.id;
- RETURN jsonb_build_object('done', true, 'keep', why IS NULL AND a.processor_payment_state = 'authorized', 'why', why, 'attempt', to_jsonb(a));
+ RETURN jsonb_build_object('done', true, 'keep', why IS NULL AND a.processor_payment_state IN ('authorized', 'settled'), 'why', why, 'attempt', to_jsonb(a));
 END $$;
 
 -- ─── When nobody allowed it ────────────────────────────────────────────────

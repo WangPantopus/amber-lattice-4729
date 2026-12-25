@@ -493,7 +493,7 @@ const duplicateOffer = () => refusal(409, 'OFFER_EXISTS', 'You already have an a
 /**
  * @param {object} [args.terms]  How it changes hands, checked field by field (deals/items/offers.js); `buyer` is then the signed-in person.
  * @param {object} [args.talk]  { id, revision }: the terms two people settled on (deals/items/talk). They come from the record, not from the app.
- * @param {string} [args.rule]  The search that sends it for its owner (deals/spend/reserve.js). The database asks whether it may, and never changes an offer of theirs.
+ * @param {{ id: string, revision: number }} [args.rule]  The search that sends it for its owner (deals/spend/reserve.js). The database asks whether it may, and never changes an offer of theirs.
  */
 async function createOffer({ listingId, buyerId, amount, message, terms = null, talk = null, buyer = null, rule = null }) {
   if ((terms || talk) && !(await itemsOn(buyer))) throw OFF.items();
@@ -560,7 +560,7 @@ async function createOffer({ listingId, buyerId, amount, message, terms = null, 
       status: 'pending',
       expires_at: said?.expires_at || new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
       ...(said ? { terms: said.terms, facts_version: said.facts_version } : {}),
-      ...(rule ? { sent_by_rule: rule } : {}),
+      ...(rule ? { sent_by_rule: rule.id, sent_by_revision: rule.revision } : {}),
     })
     .select('*')
     .single();
@@ -1843,5 +1843,6 @@ module.exports = {
   keepSales,
   settleUnfinishedSales,
   releaseCheckouts,
+  isBeingPaid,
   expireStaleOffers,
 };

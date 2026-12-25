@@ -268,8 +268,9 @@ The rules are in [13](./13-spending-rules.md); this is what the apps read and se
 2. The seller says yes, as to any offer. What a seller reads never names a search, a limit or the buyer's hours. That a card is held they read, as in the drawing.
 3. The card is held, usually within seconds. Both hear it. From there on everything is as for a card held by hand: section 5.1, with the same buttons and the same thirty minutes. What is different: `reservation.now.cancel.late_line` is set for whoever cancels late. Show it before the tap.
 4. Outside the hours: "I can reserve it from 9 AM, in your hours. Nothing is held yet. You can also reserve it yourself."
-5. Anything else that isn't certain ends the permission and asks: "Your card was declined. I didn’t reserve it for $230 by myself, and nothing is held on your card. Reserve it yourself if you want it." The offer stands, and paying by hand is as always.
-6. When the bank hasn't answered after ten minutes: "I’ve asked your bank to hold $230, and it hasn’t answered yet. You haven’t been charged. I’ll tell you as soon as I know."
+5. An offer that the buyer made or changed by hand never leads to an automatic hold, also when the search would have sent the same one: they reserve it themselves, as always.
+6. Anything else that isn't certain ends the permission and asks: "Your card was declined. I didn’t reserve it for $230 by myself, and nothing is held on your card. Reserve it yourself if you want it." The offer stands, and paying by hand is as always.
+7. When the bank hasn't answered after ten minutes: "I’ve asked your bank to hold $230, and it hasn’t answered yet. You haven’t been charged. I’ll tell you as soon as I know."
 
 While the bank is being asked, `POST /api/payments/intent` for the same item answers `409`: "Your card is being held for this right now. Look again in a moment."
 

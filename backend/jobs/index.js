@@ -524,7 +524,7 @@ function startJobs(options = {}) {
   // ─── A card that Pantopus may hold by itself ───
   // Every 2 minutes, and nothing while nobody has allowed it: what was settled is sent, yeses that waited for the buyer's hours are placed, and whatever a restart
   // left half done is finished with Stripe's word for it. And apart from that, once an hour, a second look at all of them that shares no code with it.
-  scheduleCron('*/2 * * * *', wrapJob('item-holds', async () => { await require('../services/deals/spend/reserve').runAll(); await require('../services/deals/spend/hold').sweep(); }), { scheduled: true, timezone: 'UTC' });
+  scheduleCron('*/2 * * * *', wrapJob('item-holds', () => require('./jobLock').withJobLock('item-holds', 10 * 60, async () => { await require('../services/deals/spend/reserve').runAll(); await require('../services/deals/spend/hold').sweep(); })), { scheduled: true, timezone: 'UTC' });
   scheduleCron('29 * * * *', wrapJob('item-hold-watchman', () => require('../services/marketplace/holdWatchman').watch()), { scheduled: true, timezone: 'UTC' });
 
   // ─── Marketplace handovers that wait for a person ───

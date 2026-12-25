@@ -48,7 +48,7 @@ const completeSchema = Joi.object({
 function shownOffer(offer, userId) {
   if (!offer) return offer;
   // How it ended, and what was tried at the door, is said in words (`reservation.now`): who was late, or that somebody blocked somebody, is in here.
-  const { final_fee_cents: fee, ending: _ending, ending_at: _at, ending_note: _note, handover: _handover, sent_by_rule: _rule, ...shown } = offer;
+  const { final_fee_cents: fee, ending: _ending, ending_at: _at, ending_note: _note, handover: _handover, sent_by_rule: _rule, sent_by_revision: _revision, ...shown } = offer;
   return offer.seller_id === userId ? { ...shown, final_fee_cents: fee } : shown;
 }
 

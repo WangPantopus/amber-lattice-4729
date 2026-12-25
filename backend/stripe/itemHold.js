@@ -12,6 +12,9 @@ const stripe = getStripeClient();
 // Stripe keeps a key for at least a day (https://docs.stripe.com/api/idempotent_requests). After this long no request of ours can still be on its way, and the
 // key itself proves nothing any more.
 const KEY_MS = 20 * 60 * 60 * 1000;
+// How long after it was set aside a request may still be sent again (services/deals/spend/hold.js), and then how long one can be on its way.
+const AGAIN_MS = 10 * 60 * 1000;
+const QUIET_MS = AGAIN_MS + 2 * 60 * 1000;
 const TYPE = 'listing_offer_checkout';
 
 const metadataOf = (attempt) => ({ type: TYPE, listing_id: attempt.terms_snapshot.listing_id, offer_id: attempt.terms_snapshot.offer_id, agent_attempt_id: attempt.id });
@@ -27,7 +30,8 @@ const requestFor = (attempt) => {
 
 /** { state: 'held' | 'refused' | 'unknown', intent, why }. Refused: Stripe holds nothing, and `why` is declined or needs_you (the bank wants the person). */
 function read(intent, code = null) {
-  if (intent.status === 'requires_capture') return { state: 'held', intent };
+  // Charged already: the buyer confirmed it before we had written it down.
+  if (['requires_capture', 'succeeded'].includes(intent.status)) return { state: 'held', intent };
   if (['requires_payment_method', 'requires_action', 'requires_confirmation', 'canceled'].includes(intent.status)) {
     const said = code || intent.last_payment_error?.code;
     return { state: 'refused', intent, why: said === 'authentication_required' || intent.status === 'requires_action' ? 'needs_you' : 'declined' };
@@ -61,7 +65,8 @@ async function find(attempt) {
 /**
  * Makes sure that nothing can come under this attempt's key any more: the key is used up by a request that never asks a card, and which is let go right
  * away. Answers Stripe's word for it, or null when something was there after all, or is still being asked (then `find` has it in a moment). A key that was
- * used by a request which ended without making anything can't make anything later either: Stripe repeats its answer. Throws while nobody can say.
+ * used by a request which ended without making anything can't make anything later either, as Stripe repeats its answer; but that is only believed once no
+ * request of ours can still be on its way. Throws while nobody can say.
  */
 async function close(attempt, now = Date.now()) {
   if (now - Date.parse(attempt.reserved_at) > KEY_MS) return `none:${attempt.id}`;
@@ -71,7 +76,7 @@ async function close(attempt, now = Date.now()) {
     intent = await stripe.paymentIntents.create({ customer, amount, currency, payment_method_types: types, capture_method: method, metadata: { ...metadata, closes: 'true' } }, { idempotencyKey: attempt.dispatch_idempotency_key });
   } catch (err) {
     if (err.code === 'idempotency_key_in_use') return null;
-    if (err.type === 'StripeIdempotencyError') return await find(attempt) ? null : `refused:${attempt.id}`;
+    if (err.type === 'StripeIdempotencyError') return now - Date.parse(attempt.reserved_at) < QUIET_MS || await find(attempt) ? null : `refused:${attempt.id}`;
     throw err;
   }
   await cancel(intent.id);
@@ -94,4 +99,4 @@ async function endsAt(intent) {
   return Number.isSafeInteger(end) && end > 0 ? { charge_id: charge.id, at: new Date(end * 1000).toISOString() } : { charge_id: charge?.id || null, at: null };
 }
 
-module.exports = { ask, read, find, close, cancel, endsAt, metadataOf, KEY_MS };
+module.exports = { AGAIN_MS, ask, read, find, close, cancel, endsAt, metadataOf, KEY_MS };

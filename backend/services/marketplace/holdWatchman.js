@@ -32,7 +32,7 @@ const CHARGED = new Set([...LIVE].filter((status) => status !== 'authorized' && 
 const FAULTS = {
   NO_PERMISSION: 'No permission stands behind it', OTHER_PERSON: 'It was held for somebody else than the one who allowed it', OTHER_CARD: 'It isn’t the card that was allowed', EXPIRED: 'It was sent after the permission had ended', OVER_PURCHASE: 'More than one purchase may cost',
   OTHER_AMOUNT: 'Not the amount that was agreed', OVER_MONTH: 'Over the monthly cap', TWICE: 'More than one for a search', TWO_OPEN: 'Two open at once for one person', HOURS: 'Outside the allowed hours', MISSING: 'Something required wasn’t confirmed',
-  STAYED: 'It had to be let go, and was still held five minutes later', TOO_SHORT: 'The bank ends it too soon after the handover', NOT_IN_TRIAL: 'This person was never let in', TRIAL: 'Outside the trial’s days or its total', NO_YES: 'It was charged without the buyer’s yes', TAKEN_BACK: 'It was sent after the permission was taken back', PAUSED: 'It was sent while everything was paused', OTHER_SEARCH: 'Another search had sent this offer', SOON: 'Less than an hour before the handover', RESTING: 'After two late cancellations', NOT_RECORDED: 'Stripe holds one that we have no record of',
+  STAYED: 'It had to be let go, and was still held five minutes later', TOO_SHORT: 'The bank ends it too soon after the handover', NOT_IN_TRIAL: 'This person was never let in', TRIAL: 'Outside the trial’s days or its total', NO_YES: 'It was charged without the buyer’s yes', TAKEN_BACK: 'It was sent after the permission was taken back', PAUSED: 'It was sent while everything was paused', OTHER_SEARCH: 'Another search had sent this offer', SOON: 'Less than an hour before the handover', RESTING: 'After two late cancellations', CLOSED: 'Our record says that nothing is held', NOT_RECORDED: 'Stripe holds one that we have no record of',
 };
 
 const rows = async (query, what) => { const { data, error } = await query; if (error) throw new Error(`${what} read failed: ${error.message}`); return data || []; };
@@ -63,7 +63,7 @@ function hasAll(wants, facts) {
 }
 
 /** Everything that is wrong with one, as keys of FAULTS. Pure: `all` are this person's payments by card, `automatic` everybody's attempts of the trial. */
-function faultsOf({ payment, attempt, watch, offer, limits, all, automatic, pausedAt = null, lates = [], now = Date.now() }) {
+function faultsOf({ payment, attempt, watch, offer, limits, all, automatic, pausedAt = null, lates = [], sellerLates = [], now = Date.now() }) {
   const permission = watch?.permission;
   if (!attempt || !permission?.card || !permission.reserve) return ['NO_PERMISSION'];
   const found = [];
@@ -78,9 +78,10 @@ function faultsOf({ payment, attempt, watch, offer, limits, all, automatic, paus
   if (pausedAt && ms(pausedAt) < sent - CLOCKS) found.push('PAUSED');
   if (offer?.sent_by_rule && offer.sent_by_rule !== permission.rule_id) found.push('OTHER_SEARCH');
   if (!(ms(attempt.terms_snapshot?.terms?.window?.start) >= sent + HOUR - CLOCKS)) found.push('SOON');
-  // Two of the buyer's within thirty days: thirty days of rest from the second.
+  // Two of the buyer's, or of the seller's, within thirty days: thirty days of rest from the second.
   const days = 30 * 24 * HOUR;
-  if (lates.some((second) => second < sent && second > sent - days + CLOCKS && lates.some((first) => first < second && first > second - days))) found.push('RESTING');
+  const rests = (list) => list.some((second) => second < sent && second > sent - days + CLOCKS && list.some((first) => first < second && first > second - days));
+  if (rests(lates) || rests(sellerLates)) found.push('RESTING');
   if (amount > Math.min(MOST.purchase, permission.per_purchase_cents) || amount > (permission.wants?.limit_cents ?? 0)) found.push('OVER_PURCHASE');
   if (amount !== attempt.terms_snapshot?.terms?.total_cents) found.push('OTHER_AMOUNT');
   if (!inHours(permission, sent)) found.push('HOURS');
@@ -104,6 +105,8 @@ function faultsOf({ payment, attempt, watch, offer, limits, all, automatic, paus
   const mayStay = !did(attempt, 'letting_go') && inHours(permission, held);
   const longEnough = ms(payment.authorization_expires_at) >= ms(attempt.occurrence_end_at) + 24 * HOUR;
   if (payment.payment_status !== 'canceled' && now - held > GONE_WITHIN) { if (!mayStay) found.push('STAYED'); else if (!longEnough) found.push('TOO_SHORT'); }
+  // Its attempt was closed, and the money counts as free.
+  if (LIVE.has(payment.payment_status) && attempt.reservation_state === 'released' && attempt.processor_payment_state === 'released' && now - held > GONE_WITHIN) found.push('CLOSED');
   if (CHARGED.has(payment.payment_status) && !payment.metadata?.buyer_confirmed_at) found.push('NO_YES');
 
   const opened = ms(limits?.opened_at);
@@ -119,13 +122,15 @@ const readTrial = () => rows(supabaseAdmin.from('AgentAttempt').select('id, watc
 
 async function judge(payment, { limits, automatic, now }) {
   const [attempt] = await rows(supabaseAdmin.from('AgentAttempt').select('*').eq('id', payment.metadata.agent_attempt_id), 'Hold');
-  const mine = automatic.filter((one) => one.user_id === payment.payer_id).map((one) => one.provider_ref).filter(Boolean);
-  const [[watch], [offer], [prefs], late, all] = await Promise.all([
+  const ours = new Set(automatic.map((one) => one.provider_ref).filter(Boolean));
+  const latesOf = (column, id, side) => rows(supabaseAdmin.from('ListingOffer').select('id, ending_at').eq(column, id).eq('ending_note->>late', 'true').eq('ending_note->>by', side).order('ending_at', { ascending: false }).limit(200), 'Cancellations');
+  const lateAt = (list) => list.filter((one) => ours.has(one.id)).map((one) => ms(one.ending_at));
+  const [[watch], [offer], [prefs], late, sellerLate, all] = await Promise.all([
     attempt ? rows(supabaseAdmin.from('AgentWatch').select('id, user_id, permission, status, created_at, updated_at').eq('id', attempt.watch_id), 'Permission') : [], rows(supabaseAdmin.from('ListingOffer').select('*').eq('id', payment.metadata.offer_id), 'Offer'),
-    rows(supabaseAdmin.from('UserNotificationPreferences').select('autopilot_paused_at').eq('user_id', payment.payer_id), 'Pause'), mine.length ? rows(supabaseAdmin.from('ListingOffer').select('ending_at, ending_note').in('id', mine.slice(-200)).eq('ending_note->>late', 'true').eq('ending_note->>by', 'buyer'), 'Cancellations') : [],
+    rows(supabaseAdmin.from('UserNotificationPreferences').select('autopilot_paused_at').eq('user_id', payment.payer_id), 'Pause'), latesOf('buyer_id', payment.payer_id, 'buyer'), latesOf('seller_id', payment.payee_id, 'seller'),
     rows(supabaseAdmin.from('Payment').select(PAYMENT).eq('payer_id', payment.payer_id).in('payment_status', [...LIVE]).order('created_at', { ascending: false }).limit(1000), 'Payments'),
   ]);
-  return { attempt, watch, offer, faults: faultsOf({ payment, attempt, watch, offer, limits, all, automatic, pausedAt: prefs?.autopilot_paused_at, lates: late.map((one) => ms(one.ending_at)), now }) };
+  return { attempt, watch, offer, faults: faultsOf({ payment, attempt, watch, offer, limits, all, automatic, pausedAt: prefs?.autopilot_paused_at, lates: lateAt(late), sellerLates: lateAt(sellerLate), now }) };
 }
 
 /** Lets one go that is only held, by asking Stripe itself. Our record follows from Stripe's answer. */
@@ -166,8 +171,8 @@ async function stop(payment, { offer, faults }) {
 /** One purchase. Answers fine, stopped, or known: stopped for it before, so that turning the switch on again isn't undone by the same one an hour later. */
 async function check(payment, shared) {
   const seen = await judge(payment, shared);
-  if (!seen.faults.length) return 'fine';
-  if (!payment.metadata.hold_stopped_at) return stop(payment, seen);
+  // Stopped for it once: it goes, also when what was wrong can't be seen any more.
+  if (!payment.metadata.hold_stopped_at) return seen.faults.length ? stop(payment, seen) : 'fine';
   // Letting it go didn't work then. Once the handover has begun it is a person's.
   const begins = ms(seen.offer?.terms?.window?.start) - 30 * MINUTE;
   if (payment.payment_status === 'authorized' && !seen.offer?.ending) {

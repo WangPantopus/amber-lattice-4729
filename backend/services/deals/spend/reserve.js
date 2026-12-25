@@ -29,12 +29,19 @@ function covers(row, listing, step, now, most) {
     && listing.item_facts?.kind === config.kind && config.must.every((must) => facts.meets(listing, must) === 'yes');
 }
 
+/** Whether a card sale of this seller can be held. Someone who can't take one yet is left to the buyer: a yes would only use the permission up. */
+async function canBePaid(sellerId) {
+  const { data, error } = await supabaseAdmin.from('StripeAccount').select('stripe_account_id, charges_enabled, payouts_enabled').eq('user_id', sellerId).maybeSingle();
+  if (error) throw new Error(`Payout account read failed: ${error.message}`);
+  return Boolean(data?.stripe_account_id && data.charges_enabled && data.payouts_enabled);
+}
+
 /** One search: sends what it settled on, if it may. Answers the offer, or null. */
 async function forGoal(given, now = Date.now()) {
   const row = await dealStore.find(given.user_id, given.id);
   const watch = row && await permission.latest(row);
   if (!row || !permission.stands(watch, row)) return null;
-  const most = watch.permission.per_purchase_cents;
+  const { per_purchase_cents: most, card } = watch.permission;
   const { data: owner, error } = await supabaseAdmin.from('User').select('*').eq('id', row.user_id).maybeSingle();
   if (error || !owner) throw new Error('Owner read failed');
   if (!(await autoHoldOnOrThrow(owner))) return null;
@@ -47,17 +54,18 @@ async function forGoal(given, now = Date.now()) {
     // Taken over: from then on the buyer does everything there themself.
     if (talkStore.manualAt(thread, 'buyer')) continue;
     const [steps, listing] = await Promise.all([talkStore.stepsOf([thread]), require('../items/listing').read(thread.subject_id)]);
+    if (card && !(await canBePaid(listing.user_id))) continue;
     const step = (steps.get(thread.id) || []).find((one) => one.revision === thread.agreed_revision);
     if (!step || !covers(row, listing, step, now, most)) continue;
     const offer = await send(row, owner, listing, { talk: { id: thread.id, revision: thread.agreed_revision } });
     if (offer) return offer;
   }
   // Settled on one already: that is the buyer's to finish, and nothing else is offered beside it.
-  return threads.some((one) => one.state === 'agreed' && Date.parse(one.expires_at) > now) ? null : atFullPrice(row, owner, found, now, most);
+  return threads.some((one) => one.state === 'agreed' && Date.parse(one.expires_at) > now) ? null : atFullPrice(row, owner, found, now, { most, card });
 }
 
 /** What fits and asks no more than they aim for, the best first. Never a second try where an offer of theirs was turned down or taken back. */
-async function atFullPrice(row, owner, found, now, most) {
+async function atFullPrice(row, owner, found, now, { most, card }) {
   const find = require('../items/find');
   const { config } = row;
   const { data: sent, error } = await supabaseAdmin.from('ListingOffer').select('listing_id, status, sent_by_rule, created_at').eq('buyer_id', row.user_id).order('created_at', { ascending: false }).limit(500);
@@ -73,6 +81,7 @@ async function atFullPrice(row, owner, found, now, most) {
     if (await talkStore.ofPair(item.listing.id, row.user_id)) continue;
     const full = fullPrice(item, config, now);
     if (full?.decision.why !== 'at_aim' || !covers(row, item.listing, { terms: full.whole }, now, most)) continue;
+    if (card && !(await canBePaid(item.listing.user_id))) continue;
     const { whole } = full;
     const offer = await send(row, owner, item.listing, { terms: { facts_version: item.listing.facts_version, item_cents: whole.item_cents, handoff: whole.handoff, starts_at: whole.window.start, ends_at: whole.window.end, loading: whole.loading } });
     if (offer) return offer;
@@ -83,7 +92,7 @@ async function atFullPrice(row, owner, found, now, most) {
 /** One offer in their name, or null when it can't be: they have one there already, the item is gone, or something ended the permission in the same moment. */
 async function send(row, owner, listing, what) {
   try {
-    const { offer } = await require('../../marketplace/listingOfferService').createOffer({ listingId: listing.id, buyerId: owner.id, buyer: owner, ...what, rule: row.id });
+    const { offer } = await require('../../marketplace/listingOfferService').createOffer({ listingId: listing.id, buyerId: owner.id, buyer: owner, ...what, rule: { id: row.id, revision: row.revision } });
     await tell(row, listing, offer, Boolean(what.talk));
     return offer;
   } catch (err) {
