@@ -174,12 +174,12 @@ struct GigTalkScreen: View {
                 gigId: gigId, opens: .talk(talkId), onBack: onBack, onOpenProfile: onOpenProfile, onOpenTask: openTask
             )
         } else {
-            GigTalkPageView(model: model, places: GigTalkPlaces(
-                onBack: onBack,
-                onOpenProfile: onOpenProfile,
-                onOpenTask: openTask,
-                onOpenBids: { bidId in open("pantopus://gigs/\(gigId)/bids\(bidId.map { "/\($0)" } ?? "")") }
-            ))
+            GigTalkPageView(
+                model: model,
+                places: GigTalkPlaces(onBack: onBack, onOpenProfile: onOpenProfile, onOpenTask: openTask) { bidId in
+                    open("pantopus://gigs/\(gigId)/bids\(bidId.map { "/\($0)" } ?? "")")
+                }
+            )
         }
     }
 

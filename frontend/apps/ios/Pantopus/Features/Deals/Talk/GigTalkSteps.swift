@@ -111,7 +111,7 @@ final class GigTalkSteps {
     private static func key(of body: GigTalkStepBody, path: String) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        let said = (try? encoder.encode(body)).map { String(decoding: $0, as: UTF8.self) } ?? UUID().uuidString
+        let said = (try? encoder.encode(body)).flatMap { String(data: $0, encoding: .utf8) } ?? UUID().uuidString
         return "\(path) \(said)"
     }
 }
