@@ -279,13 +279,23 @@ final class BidFormModel {
         return Int((amount * 100).rounded()) == cents && found.updatedAt != before
     }
 
+    /// The task and the bid as they are now. False when they couldn't be read.
+    private func rereads() async -> Bool {
+        do {
+            try await readTask()
+            return true
+        } catch {
+            return false
+        }
+    }
+
     private func refused(_ error: any Error) async {
         let code = DealWords.code(of: error)
         switch code {
         case "SCOPE_CHANGED":
             // The task is read again; what was answered for the rows that are still there stays.
             let given = answers
-            if (try? await readTask()) != nil {
+            if await rereads() {
                 answers = keep(given)
                 path = []
             }
@@ -293,7 +303,7 @@ final class BidFormModel {
         case "TIME_OUTSIDE_TASK", "TIME_INVALID":
             // The poster may have moved the task: its window is read again, and a time outside it is proposed anew.
             let given = answers
-            if (try? await readTask()) != nil {
+            if await rereads() {
                 answers = keep(given)
                 if let window, let from = starts, let to = ends, from < window.lowerBound || to > window.upperBound {
                     clearTime()
@@ -305,7 +315,7 @@ final class BidFormModel {
             timeProblem = DealWords.words(for: error)
         case "PRICE_CHANGED":
             // "The price is now $45. Check it before you say yes."
-            if (try? await readTask()) != nil, let price = gig?.price { total = DealMoney.typed(cents: Int((price * 100).rounded())) }
+            if await rereads(), let price = gig?.price { total = DealMoney.typed(cents: Int((price * 100).rounded())) }
             path = []
             refusal = DealWords.words(for: error)
         case "payout_onboarding_required":
