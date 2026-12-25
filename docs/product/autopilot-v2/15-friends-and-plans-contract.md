@@ -285,6 +285,7 @@ Show `line` above everything else, and `note` right below its button. The button
 - `409 CANT_ASK_NOW`: the sentence, and `request`, the old one as it stands. Also when the plan has moved once more.
 - `404 TABLE_REQUESTS_OFF`: the switch is off. `moved.note` is `null` then, and there is no button.
 - It counts as one of the 5 requests a day. After five, `moved.note` says so and there is no button.
+- From an old page of a table that was exchanged already, the answer is the request that took its place, not a second one.
 - If it stops halfway, both are there for a moment. The next tap finishes it, and so does the server, within five minutes or so.
 
 **The person's answers:** `POST /api/table-requests/{id}/take`, `/let-go` and `/withdraw` ("Take it back"), without a body. `GET /api/table-requests/{id}` reads one. Each answers with the request as it stands (section 12).
