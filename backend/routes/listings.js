@@ -1774,7 +1774,7 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     }
 
     const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing')
-      .select('id, user_id, status, home_id, is_address_attached, layer').eq('id', id).single();
+      .select('id, user_id, status, sold_at, home_id, is_address_attached, layer').eq('id', id).single();
     if (fetchErr) {
       logger.error('Error fetching listing for status change', { error: fetchErr.message, listingId: id });
       return res.status(500).json({ error: 'Failed to fetch listing' });
@@ -1785,6 +1785,10 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     // Sold, and its buyer's card payment may still be going through: that is settled before the listing is anything else
     // (409 PAYMENT_PENDING while it can't be). Marked sold again, the answer is how that sale stands.
     const alreadySold = existing.status === 'sold';
+    // Sold while they were tapping "back on sale": that tap was about an item that still was theirs to sell.
+    if (alreadySold && status !== 'sold' && Date.now() - Date.parse(existing.sold_at) < 60 * 1000) {
+      return res.status(409).json({ error: 'This was sold a moment ago. Reload it to see where it stands.', code: 'LISTING_CHANGED' });
+    }
     if (alreadySold) await listingOfferService.settleListingSale(id, { paidAnotherWay: status === 'sold' && paidAnotherWay });
 
     // An address-attached listing holds one of its Home's inventory slots while

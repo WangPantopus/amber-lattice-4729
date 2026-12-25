@@ -856,9 +856,15 @@ async function tellProblem(offer, item) {
 const isBlockedPair = (a, b) => require('../blockService').isBlocked(a, b);
 /** One of two people blocked the other: a card held between them is let go at once. The other one reads only that it was canceled. */
 async function letGoBetween(first, second) {
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select('*').eq('status', 'accepted').is('ending', null).or(`and(buyer_id.eq.${first},seller_id.eq.${second}),and(buyer_id.eq.${second},seller_id.eq.${first})`).limit(50);
-  if (error) throw new Error(`Accepted offers read failed: ${error.message}`);
-  for (const offer of data || []) await letGoForBlock(offer);
+  for (let after = null; ;) {
+    let query = supabaseAdmin.from('ListingOffer').select('*').eq('status', 'accepted').is('ending', null).or(`and(buyer_id.eq.${first},seller_id.eq.${second}),and(buyer_id.eq.${second},seller_id.eq.${first})`).order('id').limit(100);
+    if (after) query = query.gt('id', after);
+    const { data, error } = await query;
+    if (error) throw new Error(`Accepted offers read failed: ${error.message}`);
+    for (const offer of data) await letGoForBlock(offer);
+    if (data.length < 100) return;
+    after = data[data.length - 1].id;
+  }
 }
 async function letGoForBlock(offer) {
   if (!(await checkoutPayments(offer)).some((payment) => UNTAKEN.has(payment.payment_status))) return;
@@ -1123,6 +1129,20 @@ async function settleSale(offer) {
   // Never one its owner didn't say yes to: such a hold isn't for this sale, and is let go below.
   const held = payment ? [] : chargeable(offer, payments).filter((p) => p.payment_status === PAYMENT_STATES.CAPTURE_PENDING || isClaimedFor(p, offer));
   const claimedForMs = Date.now() - Date.parse(offer.completed_at);
+  // Marked done by the backend before this one, which stopped before it noted what the card is charged for. Who said so isn't known, so nobody is
+  // charged for it: it is reserved again with the card still held, and the buyer is asked.
+  const unasked = !offer.ending && !payment && !held.length ? chargeable(offer, payments).find((p) => p.payment_status === PAYMENT_STATES.AUTHORIZED) : null;
+  if (unasked) {
+    if (claimedForMs < BEING_CHARGED_MS) throw PAYMENT_PENDING();
+    const { offer: taken } = await end(offer.id, 'charge', { by: 'pantopus', more: { sale: 'taken over' } });
+    if (taken?.ending === 'charging' && await settleEnding(offer.id, taken.ending_at, 'not_charged')) {
+      const { data: listing } = await supabaseAdmin.from('Listing').select('title').eq('id', offer.listing_id).maybeSingle();
+      const title = listing?.title || 'your item';
+      await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '💳', key: `listing-ask-again:${unasked.id}:buyer`, title: `Do you have ${title}?`, body: `Your card hasn’t been charged yet. If you have it, confirm that: it’s charged ${dollars(unasked.amount_total)} then.` });
+      await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '💳', key: `listing-ask-again:${unasked.id}:seller`, title: `You haven’t been paid for ${title}`, body: `We asked ${await getUserName(offer.buyer_id)} to confirm that they have it. You’re paid when they do.` });
+    }
+    return { reopened: true };
+  }
   const lapsed = () => payments.some((p) => p.payment_status === PAYMENT_STATES.CANCELED && isClaimedFor(p, offer));
   // Claimed by the backend before this one, which wrote no ending: it goes on as what it was, on the same row.
   if (!offer.ending && (payment || held.length || lapsed())) offer = (await end(offer.id, 'charge', { by: 'pantopus', more: { sale: 'taken over' } })).offer || offer;

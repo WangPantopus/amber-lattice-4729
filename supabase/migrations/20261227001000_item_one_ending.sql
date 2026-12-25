@@ -290,7 +290,8 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION public.note_item_hold(), public.item_offer_money(public."ListingOffer"), public.item_handover_from(public."ListingOffer", jsonb),
- public.end_item_offer(uuid, text, text, uuid, text, jsonb), public.settle_item_ending(uuid, timestamptz, text) FROM PUBLIC, anon, authenticated;
+ public.end_item_offer(uuid, text, text, uuid, text, jsonb), public.settle_item_ending(uuid, timestamptz, text), public.let_go_listing_offer(uuid, uuid), public.end_accepted_offer(uuid),
+ public.review_listing_offer(uuid, uuid, integer, boolean), public.take_listing_back(uuid, uuid, text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.item_offer_money(public."ListingOffer"), public.item_handover_from(public."ListingOffer", jsonb),
  public.end_item_offer(uuid, text, text, uuid, text, jsonb), public.settle_item_ending(uuid, timestamptz, text) TO service_role;
 COMMIT;

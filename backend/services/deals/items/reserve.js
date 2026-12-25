@@ -28,7 +28,7 @@ function view(listing, offer, { reader, state = null, name = null, now: ms = Dat
   if (reader === 'seller') return { state: held ? 'held' : 'reserved', until: offer.accepted_until, title: `Reserved for ${name || 'the buyer'} until ${until}`, line: seller };
   return {
     state: held ? 'held' : 'reserved', until: offer.accepted_until, title: free ? `${listing.title} · reserved` : `${listing.title} · ${price} reserved`,
-    lead: held ? 'Cancel free until you confirm that you have it' : `Cancel free until ${until}`, line: held ? `${price} is held on your card. You haven’t been charged.` : free ? 'There’s nothing to pay.' : 'Nothing is held on your card.',
+    lead: held ? 'You can cancel until you confirm that you have it' : `Cancel free until ${until}`, line: held ? `${price} is held on your card. You haven’t been charged.` : free ? 'There’s nothing to pay.' : 'Nothing is held on your card.',
     what_happens: held ? { title: 'What happens next', line: 'You’re charged when you confirm that you have it, never because time passed.' } : { title: `What happens ${/^\d|^noon|^midnight/.test(until) ? `at ${until}` : until}`, line: 'The seller can sell it to someone else. Nothing is charged.' },
     cancel: { label: 'Cancel for free' }, others_see: { title: 'What the seller sees', line: `Reserved for you until ${until}. ${seller}` },
   };

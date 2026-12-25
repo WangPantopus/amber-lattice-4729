@@ -165,7 +165,7 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
         ...(views ? { view: views.get(offer.id) } : {}),
         ...(!isSeller ? { checkout } : {}),
         // The item is held for them: until when, and what happens then, for each side in its own words.
-        ...(reserving ? { reservation: kept && !offer.ending ? { ...kept, now } : now ? { now } : null } : {}),
+        ...(reserving ? { reservation: kept && !offer.ending ? { ...kept, ...(now && 'cancel' in kept ? { cancel: now.cancel && { label: now.cancel.label } } : {}), now } : now ? { now } : null } : {}),
         buyer: serializeTaskPerson(people[i].buyer.creator),
         seller: serializeTaskPerson(people[i].seller.creator),
         };
