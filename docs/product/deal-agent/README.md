@@ -75,11 +75,12 @@ Where the design left something open, or the app already does it another way.
 | 47 | An automatic yes waits five minutes, and never takes somebody who let an earlier offer go | At once it would tell whoever tries one price after another where it begins (9) |
 | 48 | A seller who suggests a delivery isn't told whether it reaches the buyer | By moving the distance they could find the buyer's home (07.5) |
 | 49 | A buyer's other sellers read "This can’t be settled right now." while the buyer has settled on something else | What else somebody looks at is theirs |
+| 50 | A held card is charged when its owner says they have the item, with the total in their yes. The seller can ask, or say they were paid another way | The seller alone could start it. "I can’t confirm delivery for you" (25), and nothing is charged because time passed (13) |
 
 ## Kept for later phases
 
 - **Before this goes into `dev`: renumber the migrations.** All of them are dated in the future (`20261226020000` and those after it). Give them the real time to the second, in the same order, after the newest one on `dev`, or a release would refuse a later one from another session.
 - **A card hold lasts about a week**, and the app cancels an unstarted task when its hold is about to end. A bid taken for a day further away needs its hold placed later, as Need now does. To settle before Gigs is switched on.
-- **The seller alone can start the charge** of a Marketplace sale today. An automatic purchase (phase 5) needs the buyer's own confirmation.
+- **Before the Marketplace goes on, every app needs the buyer's "I have it. Pay $230"** (contract 07, section 5.1): since December 25, 2026 nothing else charges a held card, and no app has the button yet.
 - **An item with a limited place on a home's list** that goes from on hold to sold or put away never gives that place back. An older fault, seen in phase 4A and left alone.
 - **Search, for the day the Marketplace goes on** ([the guide](../../seo/README.md), nothing done yet): a public page that says what the Marketplace is, with its title, description, share picture and questions; `/listing/<id>` readable with product data (name, price, condition, picture, whether it is still for sale) from the listing alone; a sold or removed listing answers "gone"; `GET /api/public/listings/{id}` repaired first, since it asks for columns the table doesn't have and answers 404 for every listing; one cached list of listings for the sitemap; links from the homepage, `/help` and the footer; the store texts. Confirmed facts may go into the product data after a look at each of them. Never: a goal, an offer, a discussion, a question or who asked it, a match, a price from private matching, a seller's hours together with a place, an address.
