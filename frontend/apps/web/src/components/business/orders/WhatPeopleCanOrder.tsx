@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useQueryClient } from '@tanstack/react-query';
 import { ShoppingBag } from 'lucide-react';
 import { storefrontOrders } from '@pantopus/api';
@@ -18,19 +19,27 @@ const MOST_AT_ONCE = 500;
 const things = (n: number) => `${n} item${n === 1 ? '' : 's'}`;
 
 /** On the page, one price, and not switched on: the server's own rule (businessCommerce/orderableItems.js). */
-const couldBeOrdered = (item: CatalogItem) => item.status === 'active' && item.is_orderable !== true && ORDERED_KINDS.has(item.kind)
+const oneAndOff = (item: CatalogItem) => item.status === 'active' && item.is_orderable !== true && ORDERED_KINDS.has(item.kind)
   && (item.price_cents ?? 0) >= 50 && !item.price_max_cents;
+/** Its sizes or colors couldn't be imported, and nobody has added any: people couldn't say which. */
+const needsChoices = (item: CatalogItem) => item.details?.choices_left_out === true && !item.modifiers?.length;
 
-/** Which items people could order as they are, all ticked; nothing is switched on without the button. */
+/**
+ * Which items people could order as they are. None starts ticked: one kept off on purpose looks like one nobody has
+ * thought about, and only the owner knows which comes in sizes.
+ */
 export function OrderableDrawer({ businessId, onClose, onSettings }: { businessId: string; onClose: () => void; onSettings: (settings: CommerceSettings) => void }) {
   const queryClient = useQueryClient();
   const list = useBusinessCatalog(businessId);
-  const [left, setLeft] = useState<Set<string>>(new Set());
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const offered = (list.data ?? []).filter(couldBeOrdered);
-  const chosen = offered.filter((item) => !left.has(item.id));
-  const toggle = (id: string) => setLeft((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; });
+  const off = (list.data ?? []).filter(oneAndOff);
+  const offered = off.filter((item) => !needsChoices(item));
+  const incomplete = off.filter(needsChoices);
+  const chosen = offered.filter((item) => ticked.has(item.id));
+  const every = offered.length > 0 && chosen.length === offered.length;
+  const toggle = (id: string) => setTicked((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; });
   const save = async () => {
     setBusy(true);
     setProblem(null);
@@ -60,22 +69,42 @@ export function OrderableDrawer({ businessId, onClose, onSettings }: { businessI
         </button>
       </div>
     )}>
-      <p className="mb-3 text-sm text-app-text-secondary">These have one price and are on your page. Leave out what you don’t sell for pickup.</p>
+      <p className="mb-3 text-sm text-app-text-secondary">Tick what people can order for pickup. Does it come in sizes or colors? Add those choices to the item first.</p>
       {list.isPending ? <p className="py-8 text-center text-sm text-app-text-secondary">Loading…</p>
         : list.isError && !list.data ? <p role="alert" className="py-8 text-center text-sm text-app-text-secondary">Your items didn’t load. <button type="button" onClick={() => void list.refetch()} className="font-semibold underline">Try again</button></p>
-          : offered.length === 0 ? <p className="py-8 text-center text-sm text-app-text-secondary">Nothing is left to switch on.</p>
+          : off.length === 0 ? <p className="py-8 text-center text-sm text-app-text-secondary">Nothing is left to switch on.</p>
             : (
+              <>
+              {offered.length > 1 && (
+                <button type="button" disabled={busy} onClick={() => setTicked(every ? new Set() : new Set(offered.map((item) => item.id)))} data-testid="tick-all"
+                  className="mb-1 text-sm font-semibold text-violet-700 hover:underline disabled:opacity-50">{every ? 'Untick all' : `Tick all ${offered.length}`}</button>
+              )}
               <ul className="divide-y divide-app-border-subtle" data-testid="orderable-items">
                 {offered.map((item) => (
                   <li key={item.id}>
                     <label className="flex cursor-pointer items-center gap-3 py-3">
-                      <input type="checkbox" checked={!left.has(item.id)} disabled={busy} onChange={() => toggle(item.id)} className="h-5 w-5 shrink-0 accent-violet-600" />
+                      <input type="checkbox" checked={ticked.has(item.id)} disabled={busy} onChange={() => toggle(item.id)} className="h-5 w-5 shrink-0 accent-violet-600" />
                       <span className="min-w-0 flex-1 truncate text-sm font-semibold text-app-text">{item.name}</span>
                       <span className="shrink-0 text-sm text-app-text-secondary">{priceLine(item.price_cents, item.price_max_cents, item.price_unit, item.currency)}</span>
                     </label>
                   </li>
                 ))}
               </ul>
+              {incomplete.length > 0 && (
+                <div className="mt-5" data-testid="needs-choices">
+                  <h3 className="text-sm font-semibold text-app-text">Add their choices first</h3>
+                  <p className="mt-0.5 text-xs text-app-text-secondary">Their sizes or colors couldn’t be imported, so people couldn’t say which one they want.</p>
+                  <ul className="mt-1 divide-y divide-app-border-subtle">
+                    {incomplete.map((item) => (
+                      <li key={item.id} className="flex items-center gap-3 py-3 text-sm">
+                        <span className="min-w-0 flex-1 truncate text-app-text">{item.name}</span>
+                        <Link href={`/app/business/${businessId}/catalog/${item.id}/edit`} aria-label={`Add choices to ${item.name}`} className="shrink-0 font-semibold text-violet-700 hover:underline">Add choices</Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              </>
             )}
     </Drawer>
   );
@@ -84,30 +113,34 @@ export function OrderableDrawer({ businessId, onClose, onSettings }: { businessI
 /** While ordering is on: how much of the page can't be ordered, and one tap to choose. Nothing from a server that doesn't say. */
 export default function OrderableNotice({ settings, canChoose, onChoose }: { settings: CommerceSettings | null; canChoose: boolean; onChoose: () => void }) {
   if (!settings?.ordering_enabled || settings.orderable_items === undefined) return null;
-  const off = settings.items_to_turn_on ?? 0;
+  const ready = settings.items_to_turn_on ?? 0;
+  const incomplete = settings.items_needing_choices ?? 0;
   const none = settings.orderable_items === 0;
-  if (!none && !off) return null;
-  const choose = off > 0 && canChoose && (
+  if (!none && !ready && !incomplete) return null;
+  const choose = ready + incomplete > 0 && canChoose && (
     <button type="button" onClick={onChoose} data-testid="choose-orderable"
       className={none ? 'h-11 rounded-xl bg-violet-600 px-4 text-sm font-bold text-white hover:bg-violet-700' : 'font-semibold text-violet-700 hover:underline'}>
-      {none ? 'Choose what people can order' : 'Choose'}
+      {!none ? 'Choose' : ready ? 'Choose what people can order' : 'See which'}
     </button>
   );
   if (!none) {
     return (
       <p className="flex flex-wrap items-center gap-x-2 text-sm text-app-text-secondary" data-testid="orderable-notice">
-        {things(off)} on your page can’t be ordered yet. {choose}
+        {things(ready + incomplete)} on your page can’t be ordered yet. {choose}
       </p>
     );
   }
+  const why = [
+    ready > 0 && `${things(ready)} can be ordered as soon as you say so.`,
+    incomplete > 0 && `${things(incomplete)} need${incomplete === 1 ? 's' : ''} sizes, colors or other choices first.`,
+    !ready && !incomplete && 'People can order products and menu items that have one price of at least $0.50. Add one, or give an item one price.',
+    ready + incomplete > 0 && !canChoose && 'Ask the owner or an admin to choose.',
+  ].filter(Boolean).join(' ');
   return (
     <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-300 bg-amber-50 p-5" data-testid="orderable-notice">
       <div className="min-w-0 max-w-xl">
         <h3 className="flex items-center gap-2 font-semibold text-amber-900"><ShoppingBag className="h-5 w-5" aria-hidden /> Nothing on your page can be ordered yet</h3>
-        <p className="mt-1 text-sm text-amber-900">
-          {off > 0 ? `${off === 1 ? '1 item has one price and can' : `${off} items have one price and can`} be ordered as soon as you say so.${canChoose ? '' : ' Ask the owner or an admin to choose.'}`
-            : 'People can order products and menu items that have one price of at least $0.50. Add one, or give an item one price.'}
-        </p>
+        <p className="mt-1 text-sm text-amber-900">{why}</p>
       </div>
       {choose}
     </section>

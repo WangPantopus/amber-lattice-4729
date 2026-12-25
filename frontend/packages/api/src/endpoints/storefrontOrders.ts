@@ -97,9 +97,10 @@ export interface CommerceSettings {
   table_requests_off?: boolean;
   /** Null: no limit. */
   max_orders_per_slot?: number | null;
-  /** While ordering is on: items on the page people can order, and items that could be but aren't switched on. Both absent from an older server, or when they couldn't be counted. */
+  /** While ordering is on: items on the page people can order, and items that could be but aren't switched on. `items_needing_choices`: an import couldn't bring over their sizes or colors. All absent from an older server, or when they couldn't be counted. */
   orderable_items?: number;
   items_to_turn_on?: number;
+  items_needing_choices?: number;
   /** catalog.manage, finance.manage, and orders.manage or catalog.manage: what this person may change. */
   can_edit: boolean;
   can_edit_money: boolean;

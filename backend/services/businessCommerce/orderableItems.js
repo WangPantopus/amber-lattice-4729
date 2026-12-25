@@ -15,20 +15,28 @@ const MIN_ORDERABLE_CENTS = 50;
 // Items one filter may name: their ids travel in the address.
 const CHUNK = 100;
 
-/** An item on the page that could be ordered as it is (storefront.js checkItem's own rule) and isn't. */
-const couldBe = (query) => query.eq('status', 'active').not('is_orderable', 'is', true).in('kind', ORDERABLE_KINDS)
+/**
+ * An item on the page that could be ordered as it is (storefront.js checkItem's own rule) and isn't. Not one whose sizes
+ * or colors an import couldn't bring over (catalogImport/autoWire.js): people would order it without saying which, until
+ * its choices are added or the owner ticks its own box.
+ */
+const oneAndOff = (query) => query.eq('status', 'active').not('is_orderable', 'is', true).in('kind', ORDERABLE_KINDS)
   .gte('price_cents', MIN_ORDERABLE_CENTS).or('price_max_cents.is.null,price_max_cents.eq.0');
+const couldBe = (query) => oneAndOff(query).or('details->>choices_left_out.is.null,modifiers.neq."[]"');
+const needsChoices = (query) => oneAndOff(query).eq('details->>choices_left_out', 'true').eq('modifiers', '[]');
 
 /**
- * @returns {Promise<{ orderable_items: number, items_to_turn_on: number }|null>} null when they can't be counted, so
+ * @returns {Promise<{ orderable_items: number, items_to_turn_on: number, items_needing_choices: number }|null>} null when they can't be counted, so
  *   nobody is told a number that isn't so
  */
 async function counts(businessId) {
   const from = () => supabaseAdmin.from(TABLE).select('id', { count: 'exact', head: true }).eq('business_user_id', businessId);
   try {
-    const [on, off] = await Promise.all([from().eq('status', 'active').eq('is_orderable', true), couldBe(from())]);
-    if (on.error || off.error || on.count == null || off.count == null) throw new Error((on.error || off.error)?.message || 'no count');
-    return { orderable_items: on.count, items_to_turn_on: off.count };
+    const read = await Promise.all([from().eq('status', 'active').eq('is_orderable', true), couldBe(from()), needsChoices(from())]);
+    const failed = read.find((one) => one.error || one.count == null);
+    if (failed) throw new Error(failed.error?.message || 'no count');
+    const [on, off, choices] = read.map((one) => one.count);
+    return { orderable_items: on, items_to_turn_on: off, items_needing_choices: choices };
   } catch (err) {
     logger.warn('businessCommerce.orderable_items_uncounted', { businessId, error: err.message });
     return null;

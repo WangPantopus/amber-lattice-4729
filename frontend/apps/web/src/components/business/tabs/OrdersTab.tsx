@@ -204,7 +204,7 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
             setChanged(next);
             refresh();
             // Just turned on with nothing to order: which items, straight away.
-            if (!settings.ordering_enabled && next.ordering_enabled && next.orderable_items === 0 && next.items_to_turn_on && canEditItems) setPanel('items');
+            if (!settings.ordering_enabled && next.ordering_enabled && next.orderable_items === 0 && (next.items_to_turn_on || next.items_needing_choices) && canEditItems) setPanel('items');
           }} />
       )}
       {declining && <DeclineSheet businessId={businessId} order={declining} onClose={() => setDeclining(null)} onStale={refresh} onDone={(order) => { setDeclining(null); onChanged({ order }); }} />}
