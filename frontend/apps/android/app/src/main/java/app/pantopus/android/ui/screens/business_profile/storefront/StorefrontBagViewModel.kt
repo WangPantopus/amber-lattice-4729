@@ -54,19 +54,19 @@ class StorefrontBagViewModel
             placeId: String?,
         ) = store.update(businessId) { it.suggested(step.lines, placeId, step.seenCents) }
 
-        /** The place something was found at, for a bag not begun yet. */
-        suspend fun startAt(
-            businessId: String,
-            placeId: String?,
-        ) = store.update(businessId) { if (it.isEmpty && placeId != null) it.copy(locationId = placeId) else it }
-
         suspend fun current(businessId: String): StorefrontBag = store.bag(businessId).first()
 
-        /** [wayIn]: where the person found the business, kept with the bag's first item. */
+        /** [wayIn]: where the person found the business, and [placeId] the place it was found at, kept with the bag's first item. */
         fun add(
             line: BagLine,
             wayIn: String?,
-        ) = change { bag -> bag.adding(line).copy(wayIn = bag.wayIn.takeUnless { bag.isEmpty } ?: wayIn) }
+            placeId: String? = null,
+        ) = change { bag ->
+            bag.adding(line).copy(
+                wayIn = bag.wayIn.takeUnless { bag.isEmpty } ?: wayIn,
+                locationId = placeId.takeIf { bag.isEmpty } ?: bag.locationId,
+            )
+        }
 
         fun step(
             key: String,

@@ -148,7 +148,8 @@ class IdeasViewModel
             // From an old conversation: the café has closed since.
             val passed = !asks && first.isOver()
             asked = Ask(null, listOfNotNull(first.idea?.id), first.asked)
-            last = asked
+            // "Look again" after its time: the same order may still be had, at the price it has now.
+            last = if (first.want == IdeasRepository.ORDER) Ask(null, emptyList(), first.asked) else asked
             _state.value =
                 IdeasState(
                     want = first.want,
@@ -283,7 +284,7 @@ class IdeasViewModel
                     when (result) {
                         is IdeaResult.Answer -> take(result.answer, ask)
                         // The screens that follow the switch go back by themselves.
-                        IdeaResult.Off -> close()
+                        IdeaResult.Off -> if (want == IdeasRepository.ORDER) refused(IdeaTrouble.Unavailable) else close()
                         is IdeaResult.Limited -> refused(IdeaTrouble.Limited(result.until))
                         IdeaResult.Offline -> _state.update { it.copy(trouble = IdeaTrouble.Offline) }
                         IdeaResult.Unavailable -> refused(IdeaTrouble.Unavailable)

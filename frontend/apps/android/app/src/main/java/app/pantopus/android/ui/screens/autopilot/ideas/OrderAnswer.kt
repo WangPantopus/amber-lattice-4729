@@ -128,6 +128,16 @@ internal fun OrderInstead(
     )
 }
 
+/** An order goes with the answer it was asked from, also one still on its way: never over another answer, or an error. */
+@Composable
+internal fun ClosesItsOrder(
+    below: IdeasState,
+    orders: IdeasViewModel = hiltViewModel(key = ORDER_IDEAS),
+) {
+    val none = below.answer == null && !below.over
+    LaunchedEffect(none) { if (none) orders.close() }
+}
+
 /** The order over the answer it was asked from. Closing it leaves that answer as it was. */
 @Composable
 internal fun OrderInsteadSheet(

@@ -243,24 +243,27 @@ fun BusinessProfileScreen(
         if (opened || loaded.viewerOnTeam) return@LaunchedEffect
         if (loaded.storefront == null) {
             // One service found by name, at a business that takes no orders: its services, not the top of the page.
+            if (opening.suggested != null) {
+                opened = true
+                viewModel.showToast("${loaded.header.displayName} isn't taking orders on Pantopus right now.")
+                return@LaunchedEffect
+            }
             if (loaded.services.none { it.id == opening.itemId }) return@LaunchedEffect
             opened = true
             withFrameNanos { }
             menu.show(menuView)
             return@LaunchedEffect
         }
+        // Something further down a long catalog is read first: turned meanwhile, the phone starts over.
+        if (opening.suggested != null) viewModel.findFurther(opening.wantedIds())
         opened = true
         if (opening.suggested != null) {
-            viewModel.findFurther(opening.wantedIds())
             val sold = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.storefront ?: loaded.storefront
             val step = sold.suggestedStep(opening)
             step.missing?.let(viewModel::showToast)
             when (step) {
                 is SuggestedStep.Menu -> Unit
-                is SuggestedStep.Choose -> {
-                    bagViewModel.startAt(loaded.businessId, sold.placeOf(opening.suggested))
-                    choosing = step.item.id
-                }
+                is SuggestedStep.Choose -> choosing = step.item.id
                 is SuggestedStep.Bag -> {
                     val mine = bagViewModel.current(loaded.businessId)
                     if (mine.isEmpty || mine.holdsJust(step.lines)) {
@@ -501,7 +504,7 @@ fun BusinessProfileScreen(
                     item = item,
                     suggested = wasSuggested,
                     onAdd = { line ->
-                        bagViewModel.add(line, orderWayIn)
+                        bagViewModel.add(line, orderWayIn, storefront.placeOf(opening.suggested).takeIf { wasSuggested })
                         choosing = null
                         if ((opening.bag || wasSuggested) && !showsBag) showsBag = true else viewModel.showToast("Added ${item.name}")
                     },
@@ -516,8 +519,10 @@ fun BusinessProfileScreen(
                     onReplace = {
                         asksToReplace = false
                         scope.launch {
-                            (storefront.suggestedStep(opening) as? SuggestedStep.Bag)?.let {
-                                bagViewModel.takeSuggested(loaded.businessId, it, storefront.placeOf(opening.suggested))
+                            viewModel.findFurther(opening.wantedIds())
+                            val sold = (viewModel.state.value as? BusinessProfileUiState.Loaded)?.content?.storefront ?: storefront
+                            (sold.suggestedStep(opening) as? SuggestedStep.Bag)?.let {
+                                bagViewModel.takeSuggested(loaded.businessId, it, sold.placeOf(opening.suggested))
                                 askedPickupAt = opening.pickupAt
                             }
                             showsBag = true
