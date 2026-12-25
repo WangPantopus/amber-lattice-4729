@@ -7,6 +7,12 @@
 
 Anything that changes after December 24, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 24, after the fresh check of the phones. One field is new, `weather`:**
+  - **One row for one plan** (4.2). A weekly plan or a repeating one and the forecast for its next date were two rows with one name, and counted twice. Now the plan's own row carries the forecast: while there is one, it is the row's `line`, and the page about it has both. A plan that isn't repeated keeps its `plan_weather` row. Paused, it stands there once.
+  - **`weather`** on the rows of a plan (section 4): `dry` has the sun, `likely` the cloud with rain, `null` the calendar. "It looks dry for Tuesday" had a cloud with rain.
+  - **After the host has told the group,** the row says so and has no "Tell the group" ([contract 15](./15-friends-and-plans-contract.md), 4.3).
+  - **"Keep it going until …"** is there only when it moves the end (4.1). A plan set up this week had a button that changed nothing.
+  - **`plan_weather` in Needs you** names the plan under its title, "Saturday walk", not the day the notice came (3.5).
 - **December 24, after a fresh check of the website. One field and one name for `opens` are new:**
   - **`more_line_kept`,** and `kept` in the request: the line under an item the app keeps first although the newest answer has another lead (3.7). Before, that line could leave out the very thing that closes first.
   - **Two sources more:** `chat_ask`, a request in a chat that waits for this person's answer, for two weeks at most and never past its own time, and `plan_invite`, an invitation to a plan they haven't answered. Before, "You're all set" showed while somebody waited. **Send `chat` in `opens`** when the app opens a chat.
@@ -173,7 +179,7 @@ The order of urgency, from [07, section 4](https://github.com/WangPantopus/amber
 | `appointment` | 2 | Appointment today at 2:30 PM | Haircut · Main Street Barbers | | See the booking |
 | `pickup_tomorrow` | 2 | Pickup is tomorrow | Garbage and recycling | | See pickup days |
 | `dispatch_job` | 2 | Gutter cleaning · Tue 9:00 AM | Camas · for Ridge Gutters | | See the job |
-| `plan_weather` | 2 | the notice's own title | the day it came | It starts at 6:30 PM | Take a look |
+| `plan_weather` | 2 | the notice's own title: Rain likely for your walk | the plan: Saturday walk | It starts at 6:30 PM | Take a look |
 | `still_coming` | 3 | Still coming? | Saturday walk · now Sat 10:30 AM | It starts Saturday at 10:30 AM | **I'm coming**, Can't make it |
 | `plan_requests` | 3 | 2 people want to join | Saturday walk · Sat 9:00 AM (or: Game night · Picking a date) | Answer by Saturday | See who asked |
 | `plan_invite` | 3 | Maya invited you to “Game night” | Friday at 7:00 PM (or: Picking a date) | Answer by Friday | See the invitation |
@@ -372,10 +378,11 @@ The page, from top to bottom: "Pause all" (hide it when `count` is 0 and nothing
 | Field | Type | What it is |
 |---|---|---|
 | `id` | string | The row's key. |
-| `kind` | string | `weekly_plan`, `pickup_reminder`, `repeating_plan`, `check_back` or `plan_alert`. Picks the icon. A kind you don't know gets your general icon and works like any other. |
+| `kind` | string | `weekly_plan`, `pickup_reminder`, `repeating_plan`, `check_back` or `plan_alert`. Picks the icon, for a plan together with `weather`. A kind you don't know gets your general icon and works like any other. |
 | `title` | string | "Saturday walk" |
 | `line` | string | What happens next, or in `off` why it stopped. |
 | `next_at` | time or `null` | |
+| `weather` | `"dry"`, `"likely"` or `null` | Only on `weekly_plan`, `repeating_plan` and `plan_weather`; missing on every other kind. `dry`: the sun. `likely`: rain or snow is likely, the cloud with rain. `null`: the calendar, also for "40% chance of rain", for wind and heat, before the forecast is checked, and while everything is paused. Take the picture from this field alone, never from the words. |
 | `state` | `"on"`, `"paused"` or `"off"` | `"paused"`: it is in `coming_up`, and everything is paused. Draw it muted. |
 | `why` | string or `null` | Only in `off`: `you`, `nobody_came`, `cannot_post`, `ended`, `member_left`, `suggestions_off`, `fewer`, `no_home`. The words are already in `line`. |
 | `detail` | `{ sentence, next, note }` | The page about it: a plain sentence, "Next: …" or `null`, and a short note or `null`. |
@@ -404,9 +411,9 @@ Which rows have which:
 
 | `kind` | On or paused | Off |
 |---|---|---|
-| `weekly_plan` | Pause, Keep it going until June 3 (`extend`), Delete | Turn on, Delete |
+| `weekly_plan` | Tell the group (`plan_tell_open`, contract 15, only when it is due), Pause, Keep it going until June 3 (`extend`, only when that is later than its end now), Delete | Turn on, Delete |
 | `pickup_reminder` | Pause, Delete | Turn on, Delete |
-| `repeating_plan` | Open the plan | never in Off |
+| `repeating_plan` | Tell the group (only when it is due), Open the plan | never in Off |
 | `check_back` | Cancel it | never in Off |
 | `plan_alert` | Delete | Open notification settings, Delete |
 
@@ -421,6 +428,18 @@ A repeating plan is changed or stopped on the plan's own page, as today.
 | `repeating_plan` | the plan's title | Next: Tuesday at 6:00 PM |
 | `check_back` | Check back: the gutter quote | Thursday at 9:00 AM |
 | `plan_alert` | Pickup games near you | Whenever one is posted |
+
+**A weekly or repeating plan whose next date is watched for weather** (contract 15, 4.3) is one row, the plan's own, with its own `id` and `kind`:
+
+| | With a forecast | Before there is one, or when it can't be read |
+|---|---|---|
+| `line` | It looks dry for Tuesday · 70% chance of rain tomorrow at 9:00 AM · You told them at 10:38 PM | Posts again Saturday at 10:30 AM |
+| `next_at` | the earlier one: when the plan starts, or when the next is posted | as before |
+| `detail.sentence` | the forecast first, then the plan's own: "70% chance of rain tomorrow at 9:00 AM. Post “Saturday walk” every Saturday, …" | the plan's own |
+| `detail.next` | Posts again Saturday at 10:30 AM | Next: Saturday at 10:30 AM |
+| `detail.note` | the plan's own, then "Pantopus also checks the forecast in the last two days before it. Only you see that." | the same |
+
+So there is no `plan_weather` row beside it, and `count` has it once. A table for the plan stays a row of its own: that is about the café.
 
 **Days:** "today", "tomorrow", the weekday for the next six days ("Monday"), then "Thursday, December 31", with the year when it is far off.
 

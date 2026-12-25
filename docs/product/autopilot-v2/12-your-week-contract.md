@@ -9,6 +9,7 @@
 
 Anything that changes after this page is agreed is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 24, after the fresh check of the phones:** the end says **"That's all for this week."** It said "Nothing else needs you." while an order was ready to pick up. An app that holds this sentence itself changes it too.
 - **December 24, while building it:**
   - **Counted again with the real rules** (section 1). The first count gave every home jobs that are only an owner's, or only a house's.
   - **Titles as people say them:** "Clean the gutters". The seasonal checklist keeps its own.
@@ -165,7 +166,7 @@ Someone who never adds anything sees it on ten Sundays at most, then it rests (5
 | `early` | "Not ready yet" · "It's ready on Sunday at 5:00 PM." |
 | `over` | "This week's list has closed" · "The next one is ready on Sunday at 5:00 PM." |
 | `paused` | "Everything is paused" · "Resume on Taken care of, and your week comes back." |
-| `set` | "Your week is set" · "Nothing else needs you." `house` still has what was added, with Undo. |
+| `set` | "Your week is set" · "That's all for this week." It says nothing about anything outside this page. `house` still has what was added, with Undo. |
 
 **Day:** `{ "date", "label": "Tue", "high": 61, "condition": "Partly Cloudy", "has": [{ "title", "line", "link" }] }`. `high` is `null` when there is no forecast; show a dash. `has` holds up to three of the person's own plans and the household tasks they may see, without the jobs in `house`.
 

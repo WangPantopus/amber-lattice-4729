@@ -9,6 +9,7 @@
 
 Anything that changes after this page is agreed is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 24, after the fresh check of the phones: `at_once`** (4.2). "Get something done" opened a page whose only button did what the line below the four choices does. When there is no task to suggest, the app now opens Ask Pantopus directly.
 - **December 24, on reading it: the line under listed hours** says "Listed hours, as of November 5. They may have changed." Where the list comes from is in `credit`, which is always shown. Before, the line named OpenStreetMap.
 - **December 24, counted again:** the table in section 1. The first count missed part of the area around about one town in twenty, so its numbers were up to 5 points too low.
 - **December 24, while building it. No field changed; these words did:**
@@ -151,7 +152,7 @@ Every field is always there; `null` means nothing to show.
 | `where` | The answer needs a place and there is none, or the typed one wasn't found. | "Where are you?" with its two buttons and `note`. |
 | `which` | Several towns have that name. | `places` as buttons, at most six, the largest first. |
 | `nothing` | Everything answered and nothing fits, or everything that fits was in `shown`. | `message`, the nearest fit if there is one, and the buttons. |
-| `ask` | It needs the person's own words. | `message` and a button to Ask Pantopus. |
+| `ask` | It needs the person's own words. | **With `at_once: true`:** no page. The app opens Ask Pantopus at once, with `message` ("What needs doing?" · "Say it in your own words. Nothing is sent or booked until you say yes.") above the empty box. While it is being asked, the choice that was tapped shows that it is working. **With `at_once: false`** (tasks were shown before, and there are no more): `message` and a button to Ask Pantopus. Without the field, an older server: the page, as before. |
 | `sign_in` | This choice needs an account. | `message` and "Sign in". |
 | `unavailable` | A source couldn't be read and nothing else was found. | `message` and "Try again". **Never the words of `nothing`.** |
 
@@ -223,7 +224,7 @@ To make that sentence true:
 | `eat` | Lunch nearby | A business on Pantopus or a listed restaurant or café. Not bars, and not fast food (the list doesn't have it). |
 | `do` | Something to do | 1. A plan they may join. 2. An event. 3. A park or trail. 4. A library that is open. |
 | `friends` | See friends | 1. A plan hosted by one of their connections. 2. Another plan nearby, and the words say they don't know the host. 3. `nothing`, with "Start a plan". |
-| `done` | Get something done | 1. A task on their home's list that is theirs or nobody's, soonest first, then those without a date. 2. `ask`. Never a business we guess they need. |
+| `done` | Get something done | 1. A task on their home's list that is theirs or nobody's, soonest first, then those without a date. 2. `ask`, with `at_once` when nothing was shown yet. Never a business we guess they need. |
 | `around` | the card "Right now" on Around you | 1. A plan or event. 2. At mealtimes, a place to eat. 3. A park or trail. Uses the place Today shows. **Anything but `idea`: no card at all,** just the news as today. |
 
 **Headings by the hour** for `eat`: "Breakfast nearby" from 5:00, "Lunch nearby" from 10:30, "Dinner nearby" from 5:00 PM, and "Something to eat nearby" from 3:00 to 5:00 PM and after 9:30 PM. The button follows the same hours if the founder agrees (section 13).
