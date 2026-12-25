@@ -157,7 +157,7 @@ internal fun ColumnScope.PlanHostBody(
         // Nobody to answer, but people are waiting for a spot: the host can still see who (H10's waitlist).
         WaitlistCard(waitingCount, waiting.mapNotNull { it.user?.displayName }, onOpenRequests)
     }
-    plan.tableRow?.let { PlanTableRow(it, onOpenTable) }
+    PlanTableRow(plan.tableRow, onOpenTable)
     InviteCard(plan, closed, onOpen = onInvite)
     // Business track B5: the three totals, opening the guest list with money (C3).
     PlanChecksCard(plan, checks)

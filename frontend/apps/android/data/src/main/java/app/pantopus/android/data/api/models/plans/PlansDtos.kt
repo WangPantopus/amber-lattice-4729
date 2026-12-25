@@ -329,9 +329,9 @@ data class PlanDto(
     /** The host only: how many people said I'm in, Maybe, or haven't answered. */
     @Json(name = "answers") val answers: PlanAnswersDto? = null,
     /** Plans for the holidays, H2 (contract 7): the bring list, for the host and people in; none without items. */
+    @Json(name = "bring") val bring: PlanBringDto? = null,
     /** For the host: a table at the café it meets at (`table_requests`); null when there is nothing useful to say. */
     @Json(name = "table_row") val tableRow: PlanTableRowDto? = null,
-    @Json(name = "bring") val bring: PlanBringDto? = null,
     /** Plans for the holidays, H3 (contract 8): the occasion it was started from; its tag reads the occasion's name. */
     @Json(name = "occasion") val occasion: PlanOccasionRefDto? = null,
     /** Business track B1 (contract 9): a business's deal, with every word from the server; none without one. */

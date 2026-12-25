@@ -93,12 +93,12 @@ fun AskForTable(
  */
 @Composable
 fun PlanTableRow(
-    row: PlanTableRowDto,
+    row: PlanTableRowDto?,
     onOpenTable: (requestId: String) -> Unit,
 ) {
-    val ask = row.ask
-    val request = (row.link?.let(DeepLinkRouter::resolveString) as? DeepLinkRouter.Destination.Table)?.requestId
-    if (request == null && ask == null) return
+    val ask = row?.ask
+    val request = (row?.link?.let(DeepLinkRouter::resolveString) as? DeepLinkRouter.Destination.Table)?.requestId
+    if (row == null || (request == null && ask == null)) return
     val viewModel: AskForTableViewModel = hiltViewModel(key = "table.plan.${ask?.planId}.${ask?.businessId}")
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()

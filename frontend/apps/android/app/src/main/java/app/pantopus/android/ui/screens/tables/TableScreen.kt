@@ -108,7 +108,8 @@ class TableViewModel
 
         private fun show(request: TableRequestDto) {
             val before = _ui.value.request
-            if (before != null && (before.id != request.id || before.state != request.state || before.title != request.title)) {
+            val same = before == null || Triple(before.id, before.state, before.title) == Triple(request.id, request.state, request.title)
+            if (!same) {
                 changedAt = android.os.SystemClock.uptimeMillis()
             }
             _ui.update { it.copy(request = request, now = System.currentTimeMillis()) }
@@ -278,6 +279,15 @@ private fun tableUi(
             warning = warning,
         )
     }
+    return standsUi(request, ui, online, warning)
+}
+
+private fun standsUi(
+    request: TableRequestDto,
+    ui: TableUi,
+    online: Boolean,
+    warning: DecisionFact?,
+): DecisionUi {
     val (icon, tone) =
         when (request.state) {
             "taken" -> PantopusIcon.Check to CareTone.Home
