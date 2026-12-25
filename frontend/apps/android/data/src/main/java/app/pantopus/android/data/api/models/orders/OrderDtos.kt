@@ -361,6 +361,8 @@ data class CommerceSettingsDto(
     @Json(name = "slot_interval_minutes") val slotIntervalMinutes: Int? = null,
     /** Null: no limit. */
     @Json(name = "max_orders_per_slot") val maxOrdersPerSlot: Int? = null,
+    /** "Stop getting requests like this" for tables; null until somebody has used it. */
+    @Json(name = "table_requests_off") val tableRequestsOff: Boolean? = null,
 ) {
     override fun toString(): String = "CommerceSettingsDto(orderingEnabled=$orderingEnabled)"
 }
