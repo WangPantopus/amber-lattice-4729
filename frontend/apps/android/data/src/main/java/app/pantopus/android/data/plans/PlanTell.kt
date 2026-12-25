@@ -109,6 +109,9 @@ class PlanTellRepository
 
         fun draft(name: String): Draft? = drafts[name]
 
+        /** Signing out: nothing the last person wrote stays. */
+        fun clear() = drafts.clear()
+
         fun keep(
             name: String,
             draft: Draft?,

@@ -127,8 +127,9 @@ class TableRequestsRepository
             if (question != null) _question.value = question
         }
 
+        /** The next café with a table for the same plan is asked about then. */
         fun questionAnswered() {
-            _question.value = null
+            _question.value = _question.value?.next
         }
 
         // ---- the café ----

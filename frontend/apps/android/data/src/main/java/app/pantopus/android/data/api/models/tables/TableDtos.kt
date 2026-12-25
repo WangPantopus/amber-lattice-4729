@@ -111,6 +111,8 @@ data class TableQuestionDto(
     val title: String = "",
     val line: String? = null,
     val actions: List<TableActionDto> = emptyList(),
+    /** Another café has one too: asked about after this one. */
+    val next: TableQuestionDto? = null,
 )
 
 // ---- the café's side ----
@@ -124,6 +126,8 @@ data class CafeTableDto(
     val line: String = "",
     /** "Maya, group of 7". */
     val from: String = "",
+    /** Which of the café's places it is for. */
+    val place: String? = null,
     /** Where it stands: "Held for Maya until Friday at noon". */
     val note: String? = null,
     @Json(name = "answer_line") val answerLine: String? = null,

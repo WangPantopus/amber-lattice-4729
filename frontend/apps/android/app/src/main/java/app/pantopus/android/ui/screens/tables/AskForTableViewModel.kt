@@ -13,11 +13,8 @@ import app.pantopus.android.data.tables.TableRequestsRepository
 import app.pantopus.android.data.tables.TableRequestsRepository.Companion.isRefusal
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -43,6 +40,12 @@ data class AskForTableUi(
     val open: Boolean = false,
     /** Their own plans that could still get a table: offered first, so nothing has to be typed twice. */
     val plans: List<PlanDto> = emptyList(),
+    /** The plans are being read: one that was brought along isn't there yet. */
+    val readingPlans: Boolean = false,
+    /** They couldn't be read: one that was brought along goes with the request all the same. */
+    val plansUnread: Boolean = false,
+    /** The request that was made: its own page opens, once. */
+    val askedId: String? = null,
     /** The plan it is for; null: another day or time. */
     val planId: String? = null,
     val placeId: String? = null,
@@ -57,6 +60,9 @@ data class AskForTableUi(
 ) {
     val place: TablePlaceDto? get() = places.firstOrNull { it.id == placeId } ?: places.firstOrNull()
     val plan: PlanDto? get() = plans.firstOrNull { it.id == planId }
+
+    /** "Next" would leave out the plan they came with. */
+    val waits: Boolean get() = readingPlans && planId != null && plan == null
 
     companion object {
         const val FEWEST = 2
@@ -76,10 +82,6 @@ class AskForTableViewModel
         val online: StateFlow<Boolean> = network.isOnline
         private val _ui = MutableStateFlow(AskForTableUi())
         val ui: StateFlow<AskForTableUi> = _ui.asStateFlow()
-        private val _asked = MutableSharedFlow<String>(extraBufferCapacity = 1)
-
-        /** The request that was made: its own page opens. */
-        val asked: SharedFlow<String> = _asked.asSharedFlow()
         private var businessId = ""
 
         /** They chose something here already: a plan that comes in later doesn't take its place. */
@@ -110,11 +112,15 @@ class AskForTableViewModel
             readPlans(same?.planId)
         }
 
+        fun askedOpened() = _ui.update { it.copy(askedId = null) }
+
         private fun readPlans(brought: String?) {
+            _ui.update { it.copy(readingPlans = true) }
             viewModelScope.launch {
                 val soon = Instant.now().plus(DAYS_AHEAD, ChronoUnit.DAYS)
+                val read = planList.mine().data
                 val mine =
-                    planList.mine().data?.hosting.orEmpty().filter { plan ->
+                    read?.hosting.orEmpty().filter { plan ->
                         val at = instantOf(plan.startsAt)
                         plan.business == null && plan.state == "upcoming" && plan.placeKind == "public" &&
                             at != null && at.isAfter(Instant.now()) && at.isBefore(soon)
@@ -122,7 +128,13 @@ class AskForTableViewModel
                 val shown = (mine.filter { it.id == brought } + mine).distinctBy { it.id }.take(MOST_PLANS)
                 _ui.update { ui ->
                     val first = shown.firstOrNull().takeUnless { touched }
-                    ui.copy(plans = shown, planId = first?.id ?: ui.planId, people = first?.let(::groupOf) ?: ui.people)
+                    ui.copy(
+                        readingPlans = false,
+                        plansUnread = read == null,
+                        plans = shown,
+                        planId = first?.id ?: ui.planId,
+                        people = first?.let(::groupOf) ?: ui.people,
+                    )
                 }
             }
         }
@@ -154,10 +166,10 @@ class AskForTableViewModel
         fun next() {
             val ui = _ui.value
             val place = ui.place ?: return
-            if (ui.busy || !online.value) return
+            if (ui.busy || ui.waits || !online.value) return
             val at = ui.plan?.startsAt ?: ui.at?.atZone(zoneOf(place))?.toInstant()?.toString()
             if (at == null) return _ui.update { it.copy(problem = "Choose a day and a time.") }
-            val ask = TableAsk(businessId, place.id, at, ui.people, ui.plan?.id)
+            val ask = TableAsk(businessId, place.id, at, ui.people, ui.plan?.id ?: ui.planId.takeIf { ui.plansUnread })
             _ui.update { it.copy(busy = true, problem = null) }
             viewModelScope.launch {
                 when (val result = tables.preview(ask)) {
@@ -183,8 +195,8 @@ class AskForTableViewModel
                     request != null -> {
                         tables.forgetWanted()
                         touched = false
-                        _ui.update { AskForTableUi(places = it.places) }
-                        _asked.emit(request.id)
+                        // Kept until it has been opened: the phone may be turned in this very moment.
+                        _ui.update { AskForTableUi(places = it.places, askedId = request.id) }
                     }
                     // A clear no: back to the day and the time.
                     error?.isRefusal == true ->

@@ -48,6 +48,9 @@ data class CafeTablesUi(
     val busy: String? = null,
     val problem: String? = null,
 ) {
+    /** The café has several places, so each request names its own. */
+    val showsPlaces: Boolean get() = requests.orEmpty().mapNotNull { it.place }.distinct().size > 1
+
     fun one(id: String): CafeTableDto? = requests?.firstOrNull { it.id == id } ?: answered?.takeIf { it.id == id }
 }
 
@@ -153,7 +156,8 @@ class CafeTablesViewModel
                     ui.copy(
                         busy = null,
                         problem = moved.problem,
-                        draft = if (moved.problem == null) CafeDraft() else ui.draft,
+                        // Also once a colleague was faster: there is nothing left to offer another time for.
+                        draft = if (moved.problem == null || (now != null && now.state != request.state)) CafeDraft() else ui.draft,
                         answered = if (left) request.answeredNo() else now ?: ui.answered,
                         requests =
                             when {
