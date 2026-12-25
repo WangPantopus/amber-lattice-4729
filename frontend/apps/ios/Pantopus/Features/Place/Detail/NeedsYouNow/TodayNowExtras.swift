@@ -187,8 +187,17 @@ struct TodayNowUpdates: ViewModifier {
         guard opensWeek else { return }
         let isSure = await YourWeekFlags.shared.isSureOn(for: account)
         guard !Task.isCancelled else { return }
-        if isSure { page = .week }
+        if isSure { await open(.week) }
         tabs.todayOpensWeek = false
+    }
+
+    /// Another page over Today makes way first: one can't become the other while it shows.
+    private func open(_ next: TodayNowPage) async {
+        if page != nil, page != next {
+            page = nil
+            try? await Task.sleep(for: .milliseconds(650))
+        }
+        page = next
     }
 
     private var opensAway: Bool {
@@ -200,7 +209,7 @@ struct TodayNowUpdates: ViewModifier {
         guard opensAway else { return }
         await TakenCareOfFlags.shared.askedOnce()
         guard !Task.isCancelled else { return }
-        if isOn { page = .away }
+        if isOn { await open(.away) }
         tabs.todayOpensAway = false
     }
 

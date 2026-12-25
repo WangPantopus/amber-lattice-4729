@@ -85,7 +85,7 @@ struct HomeAwaySheet: ViewModifier {
             subtitle: line,
             words: person.says,
             facts: [
-                person.line.map { Decision.Fact(icon: .users, title: $0) },
+                person.line.map { Decision.Fact(icon: kind == .ask ? .messageCircle : .users, title: $0) },
                 Decision.Fact(icon: .eyeOff, title: HomeAwaySentences.notTold(person.name))
             ].compactMap(\.self),
             note: note(person),

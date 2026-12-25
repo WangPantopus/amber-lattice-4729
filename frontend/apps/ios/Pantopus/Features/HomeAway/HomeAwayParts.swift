@@ -46,7 +46,8 @@ struct HomeAwayRow: View {
                 layout {
                     ForEach(row.buttons, id: \.self) { action in button(action) }
                 }
-                .padding(.leading, typeSize.isAccessibilitySize ? 0 : 50)
+                // A quiet button alone starts where the words above it do.
+                .padding(.leading, (typeSize.isAccessibilitySize ? 0 : 50) - (row.buttons.first.map(isMain) == true ? 0 : Spacing.s2))
             }
         }
         .padding(.vertical, Spacing.s3)
@@ -75,8 +76,12 @@ struct HomeAwayRow: View {
     }
 
     /// The first is the one that helps; the others are quiet.
+    private func isMain(_ action: HomeAwayDTO.Action) -> Bool {
+        action == row.buttons.first && action.known != .hide && action.known != .show
+    }
+
     private func button(_ action: HomeAwayDTO.Action) -> some View {
-        let isMain = action == row.buttons.first && action.known != .hide && action.known != .show
+        let isMain = isMain(action)
         let isBusy = busy == HomeAwayModel.key(action, row)
         return Button { onTap(action) } label: {
             Text(action.label)
