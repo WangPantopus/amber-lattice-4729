@@ -45,6 +45,18 @@ final class CompareBidsModel {
         page?.speaksOfOffers == true ? "Compare helpers" : "Compare bids"
     }
 
+    /// The one whose payment was begun and not finished.
+    var paying: GigCompareBid? {
+        page?.bids.first(where: \.isBeingPaid)
+    }
+
+    /// Such a payment books nobody.
+    func unfinished(_ bid: GigCompareBid) -> String? {
+        guard bid.isBeingPaid, busy == nil else { return nil }
+        let name = bid.person.name.split(separator: " ").first.map(String.init) ?? bid.person.name
+        return "The payment isn\u{2019}t finished, so \(name) isn\u{2019}t booked yet."
+    }
+
     var picked: GigCompareBid? {
         page?.recommendation.flatMap { bid($0.bidId) }
     }
@@ -64,7 +76,7 @@ final class CompareBidsModel {
             guard read == number, !Task.isCancelled else { return }
             if case APIError.notFound = error { await GigScopeFlags.shared.recheck() }
             // What was there stays; its buttons ask the server anyway.
-            if page == nil { stage = .unread(DealWords.words(for: error)) }
+            if page == nil { stage = .unread(DealWords.reading(error)) }
         }
     }
 

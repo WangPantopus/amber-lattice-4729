@@ -367,7 +367,8 @@ struct NeedsYouLook: Equatable {
         "deal_work": sky(.wrench),
         "deal_matches": sky(.wrench),
         "deal_bids": sky(.copy),
-        "deal": sky(.copy),
+        // A receipt doesn't say whether it was a search or a comparison.
+        "deal": sky(.sparkles),
         "bid_outdated": amber(.alertCircle)
     ]
 

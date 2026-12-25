@@ -17,6 +17,8 @@ struct CompareBidsScreen: View {
     var opensBid: String?
     let onBack: @MainActor () -> Void
     let onOpenProfile: @MainActor (String) -> Void
+    /// The task's own page, where it isn't the one under this.
+    var onOpenTask: (@MainActor () -> Void)?
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
     /// The switch has been asked about in this session.
     @State private var isKnown = GigScopeFlags.shared.isOn
@@ -24,7 +26,13 @@ struct CompareBidsScreen: View {
     var body: some View {
         Group {
             if GigScopeFlags.shared.isOn {
-                CompareBidsView(gigId: gigId, opensBid: opensBid, onBack: onBack, onOpenProfile: onOpenProfile)
+                CompareBidsView(
+                    gigId: gigId,
+                    opensBid: opensBid,
+                    onBack: onBack,
+                    onOpenProfile: onOpenProfile,
+                    onOpenTask: onOpenTask ?? openTask
+                )
             } else if isKnown {
                 GigDetailView(
                     viewModel: GigDetailViewModel(gigId: gigId),
@@ -51,6 +59,11 @@ struct CompareBidsScreen: View {
             isKnown = true
         }
     }
+
+    private func openTask() {
+        let link = "pantopus://gigs/\(gigId)"
+        if let tabs { tabs.openLink(link) } else { DeepLinkRouter.shared.handle(path: link) }
+    }
 }
 
 struct CompareBidsView: View {
@@ -69,18 +82,21 @@ struct CompareBidsView: View {
     private let opensBid: String?
     private let onBack: @MainActor () -> Void
     private let onOpenProfile: @MainActor (String) -> Void
+    private let onOpenTask: @MainActor () -> Void
     @State private var hasOpenedAsked = false
 
     init(
         gigId: String,
         opensBid: String? = nil,
         onBack: @escaping @MainActor () -> Void,
-        onOpenProfile: @escaping @MainActor (String) -> Void
+        onOpenProfile: @escaping @MainActor (String) -> Void,
+        onOpenTask: @escaping @MainActor () -> Void
     ) {
         _model = State(initialValue: CompareBidsModel(gigId: gigId))
         self.opensBid = opensBid
         self.onBack = onBack
         self.onOpenProfile = onOpenProfile
+        self.onOpenTask = onOpenTask
     }
 
     /// Once someone is hired there is nothing left to compare.
@@ -178,15 +194,26 @@ struct CompareBidsView: View {
                 .arrowKeysMove(selection: $highlighted, through: bids.map(\.id), scrollingWith: proxy) { open($0) }
             }
             .overlay(alignment: .bottom) { CompareBidsToast(model: model) }
-            if !isBeside, let bid = model.picked, model.hired == nil {
-                DealBottomBar(primary: DealAct(
-                    title: bid.review.label,
-                    isEnabled: bid.review.enabled && NetworkMonitor.shared.isOnline && model.busy == nil,
-                    isBusy: model.busy == bid.id,
-                    identifier: "compareBids.review"
-                ) { Task { await model.book(bid) } }, quiet: model.page?.profilesLabel.map(profiles))
-            }
+            if !isBeside, let bid = model.paying ?? model.picked, model.hired == nil { button(bid) }
         }
+    }
+
+    /// On a phone: the one Pantopus would pick, or the booking that was begun.
+    private func button(_ bid: GigCompareBid) -> some View {
+        let mayTap = NetworkMonitor.shared.isOnline && model.busy == nil
+        let letGo = DealAct(title: "Cancel payment setup", isEnabled: mayTap, identifier: "compareBids.letGo") {
+            Task { await model.letGo(bid) }
+        }
+        return DealBottomBar(
+            primary: DealAct(
+                title: bid.review.label,
+                isEnabled: bid.review.enabled && mayTap,
+                isBusy: model.busy == bid.id,
+                identifier: "compareBids.review"
+            ) { Task { await model.book(bid) } },
+            quiet: bid.isBeingPaid ? letGo : model.page?.profilesLabel.map(profiles),
+            why: model.unfinished(bid)
+        )
     }
 
     @ViewBuilder
@@ -204,7 +231,9 @@ struct CompareBidsView: View {
                         title: "You hired \(name.split(separator: " ").first.map(String.init) ?? name).",
                         line: "The rest is on the task\u{2019}s page.",
                         tone: .good,
-                        identifier: "compareBids.hired"
+                        opens: true,
+                        identifier: "compareBids.hired",
+                        action: onOpenTask
                     )
                 }
                 if let page = model.page { rows(page, isBeside: isBeside) }
@@ -228,7 +257,8 @@ struct CompareBidsView: View {
                     bid: bid,
                     isBeside: isBeside,
                     isOpen: isBeside && opened == bid.id,
-                    isPicked: page.recommendation?.bidId == bid.id
+                    isPicked: page.recommendation?.bidId == bid.id,
+                    tellsWhy: !bids.contains(where: \.isBeingPaid)
                 ) { open(bid.id) }
                     .id(bid.id)
                     .arrowKeyHighlight(highlighted == bid.id)
@@ -358,6 +388,8 @@ private struct CompareBidCard: View {
     let isBeside: Bool
     let isOpen: Bool
     let isPicked: Bool
+    /// While one is being paid for, all the others wait for the same reason: only their own pages say it.
+    let tellsWhy: Bool
     let onOpen: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -374,6 +406,12 @@ private struct CompareBidCard: View {
         .accessibilityLabel(spoken)
         .accessibilityAddTraits(isOpen ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("compareBids.bid.\(bid.id)")
+    }
+
+    /// Why it can't be taken now: expired, a change was asked for, or the task changed since.
+    private var why: String? {
+        if bid.isBeingPaid { return "The payment isn\u{2019}t finished." }
+        return tellsWhy && !bid.review.enabled ? bid.review.why : nil
     }
 
     /// 02B: the person, then a box with the price and what it covers.
@@ -396,7 +434,7 @@ private struct CompareBidCard: View {
             .multilineTextAlignment(.leading)
             DealCard(
                 title: bid.totalLine,
-                line: [bid.scopeLine, bid.counterLine].compactMap(\.self).joined(separator: "\n").dotsStay,
+                line: [bid.scopeLine, bid.counterLine, why].compactMap(\.self).joined(separator: "\n").dotsStay,
                 isChosen: isPicked,
                 isComplete: bid.isComplete,
                 opens: true
@@ -429,6 +467,10 @@ private struct CompareBidCard: View {
             if let line = bid.counterLine {
                 Text(line).scaledFont(14).foregroundStyle(Theme.Color.appTextSecondary)
             }
+            // That the task changed is in the short line already.
+            if let why, bid.status != "pending" {
+                Text(why).scaledFont(14).foregroundStyle(Theme.Color.warning)
+            }
         }
         .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
@@ -448,7 +490,7 @@ private struct CompareBidCard: View {
         [
             bid.person.name, bid.person.ratingLine?.replacingOccurrences(of: "\u{2605} ", with: "Rated "),
             bid.person.badges?.joined(separator: ", "), bid.totalLine, isBeside ? bid.scopeShort : bid.scopeLine, bid.counterLine,
-            isPicked ? "Pantopus would pick this one" : nil
+            why, isPicked ? "Pantopus would pick this one" : nil
         ]
         .compactMap { $0?.trimmingCharacters(in: CharacterSet(charactersIn: ". ")) }
         .filter { !$0.isEmpty }

@@ -51,6 +51,10 @@ struct BidReviewPage: View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             DealHeading(text: preview.title)
             DealRowGroup(rows: preview.work, identifier: "bidReview.work")
+            // What isn't covered or wasn't answered is said once more before it goes out.
+            if let coverage = model.coverage, coverage.tone == .warning {
+                DealCard(title: coverage.title, line: coverage.line, tone: coverage.tone, identifier: "bidReview.coverage")
+            }
             words
             DealOverline(text: "Your \(model.noun)")
             DealRowGroup(rows: preview.money, identifier: "bidReview.money")

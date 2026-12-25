@@ -130,7 +130,7 @@ final class FindWorkModel: Identifiable {
         } catch {
             guard !Task.isCancelled else { return }
             if case APIError.notFound = error { await DealAgentFlags.shared.recheck() }
-            stage = .unread(DealWords.words(for: error))
+            stage = .unread(DealWords.reading(error))
         }
     }
 

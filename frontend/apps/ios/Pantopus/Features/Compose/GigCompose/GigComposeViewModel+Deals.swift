@@ -191,6 +191,8 @@ final class DealInstructionSaver {
 
     private(set) var stage = Stage.idle
     @ObservationIgnored private(set) var ruleId: String?
+    /// Taken back while they were still on their way.
+    @ObservationIgnored private var isTakenBack = false
     @ObservationIgnored private let api: APIClient
 
     init(api: APIClient = .shared) {
@@ -200,6 +202,7 @@ final class DealInstructionSaver {
     func save(_ terms: PosterTerms, gigId: String) async {
         guard stage != .saving else { return }
         stage = .saving
+        isTakenBack = false
         do {
             let seen: DealPreviewResponse<PosterTerms> = try await api.request(DealEndpoints.preview(DealPreviewBody(
                 role: "poster",
@@ -216,6 +219,7 @@ final class DealInstructionSaver {
             let saved: DealRuleResponse = try await api.request(DealEndpoints.confirm(cardId: card))
             ruleId = saved.rule.id
             stage = .saved(seen.endsLine)
+            if isTakenBack { await forget() }
         } catch {
             // The server's own reason where it gave one ("Everything is paused. Resume first, …").
             stage = .failed(DealWords.code(of: error) == nil ? nil : DealWords.words(for: error))
@@ -225,6 +229,7 @@ final class DealInstructionSaver {
     /// The task was taken back within its ten seconds: so are its instructions.
     func forget() async {
         stage = .idle
+        isTakenBack = true
         guard let ruleId else { return }
         self.ruleId = nil
         _ = try? await api.request(AIEndpoints.deleteRule(id: ruleId))

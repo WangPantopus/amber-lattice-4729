@@ -77,6 +77,7 @@ struct GigDealPriceStep: View {
 /// 13: "Everyone sees this" and "Only you see this". Nothing is posted before "Post task".
 struct GigDealReviewStep: View {
     @Bindable var viewModel: GigComposeViewModel
+    @State private var showsMore = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
@@ -91,17 +92,28 @@ struct GigDealReviewStep: View {
                     }
                 }
                 PlaceRowDivider()
+                DealRow(
+                    label: "Category",
+                    value: viewModel.form.category?.label ?? "Other",
+                    opens: true,
+                    identifier: "gigReview.category"
+                ) { viewModel.presentPicker(.category) }
+                PlaceRowDivider()
                 DealRow(label: "Photos", value: photos, identifier: "gigReview.photos")
+                PlaceRowDivider()
+                DealRow(label: "More details", value: "Optional", opens: true, isOpen: showsMore, identifier: "gigReview.more") {
+                    withAnimation(.easeInOut(duration: 0.2)) { showsMore.toggle() }
+                }
             }
+            if showsMore { GigComposeOptionsBlock(viewModel: viewModel) }
             words
-            // Public too; the category is said there.
-            GigComposeOptionsBlock(viewModel: viewModel)
             if let hold { DealCard(title: hold, tone: .info, identifier: "gigReview.hold") }
             if viewModel.canHandle, viewModel.form.instructions != nil { mine }
             DealNote(
                 text: viewModel.form.locationMode == .virtual
                     ? "Nothing is posted until you tap Post task."
-                    : "Nothing is posted until you tap Post task. Helpers see your area, never your address, until you pick one."
+                    : "Nothing is posted until you tap Post task. Helpers see your area, never your address, until "
+                    + (viewModel.priceStyle == .needNow ? "someone accepts." : "you pick one.")
             )
         }
     }

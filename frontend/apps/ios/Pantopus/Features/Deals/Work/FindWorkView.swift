@@ -413,6 +413,8 @@ private struct RestsWhile: ViewModifier {
     func body(content: Content) -> some View {
         content
             .opacity(isOff ? 0.45 : 1)
-            .disabled(isOff)
+            // Not `disabled`, which would make a button's words paler than a field's.
+            .allowsHitTesting(!isOff)
+            .accessibilityHidden(isOff)
     }
 }

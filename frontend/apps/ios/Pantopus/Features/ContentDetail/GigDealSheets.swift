@@ -62,7 +62,8 @@ struct GigDealSheets: ViewModifier {
                     onBack: { pages.comparing = nil },
                     onOpenProfile: { id in
                         if let onOpenProfile { onOpenProfile(id) } else { DeepLinkRouter.shared.handle(path: "/user/\(id)") }
-                    }
+                    },
+                    onOpenTask: { pages.comparing = nil }
                 )
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)

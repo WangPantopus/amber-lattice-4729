@@ -114,13 +114,6 @@ struct CompareBidPage: View {
         }
     }
 
-    /// A payment that was begun and not finished books nobody.
-    private func unfinished(_ bid: GigCompareBid) -> String? {
-        guard bid.isBeingPaid, model.busy == nil else { return nil }
-        let name = bid.person.name.split(separator: " ").first.map(String.init) ?? bid.person.name
-        return "The payment isn\u{2019}t finished, so \(name) isn\u{2019}t booked yet."
-    }
-
     private func buttons(_ bid: GigCompareBid) -> some View {
         let isBusy = model.busy == bid.id
         let mayTap = NetworkMonitor.shared.isOnline && model.busy == nil
@@ -144,7 +137,7 @@ struct CompareBidPage: View {
                 identifier: "compareBid.review"
             ) { Task { await model.book(bid) } },
             quiet: quiet,
-            why: NetworkMonitor.shared.isOnline ? bid.review.why ?? unfinished(bid) : DealWords.offline
+            why: NetworkMonitor.shared.isOnline ? bid.review.why ?? model.unfinished(bid) : DealWords.offline
         )
     }
 }

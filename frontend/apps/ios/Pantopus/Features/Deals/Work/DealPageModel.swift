@@ -48,7 +48,7 @@ final class DealPageModel {
             stage = .gone
         } catch {
             guard read == number, !Task.isCancelled else { return }
-            if page == nil { stage = .unread(DealWords.words(for: error)) }
+            if page == nil { stage = .unread(DealWords.reading(error)) }
         }
     }
 
@@ -155,7 +155,7 @@ final class DealReviewModel: Identifiable {
         } catch {
             guard !Task.isCancelled else { return }
             if !isAgain, DealWords.code(of: error) == "DEAL_CHANGED" { return await read(isAgain: true) }
-            stage = .unread(DealWords.words(for: error))
+            stage = .unread(DealWords.reading(error))
         }
     }
 

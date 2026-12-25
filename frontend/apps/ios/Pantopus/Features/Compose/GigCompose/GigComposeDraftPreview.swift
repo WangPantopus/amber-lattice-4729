@@ -65,7 +65,7 @@ struct GigComposeDraftPreview: View {
     /// The price as the feed writes it.
     private var price: String {
         let style = GigMagicPostBuilder.priceStyle(for: form)
-        guard style.hasPostersPrice else { return "Open to offers" }
+        guard style.hasPostersPrice else { return GigOffers.label }
         // A pasted figure can be far past what the feed writes as whole dollars.
         guard let amount = form.pricing.amount, amount > 0, amount < 1_000_000_000 else { return "Price" }
         return GigsFeedViewModel.priceLabel(price: amount, payType: style.payType)

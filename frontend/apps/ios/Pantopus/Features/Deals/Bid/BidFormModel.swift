@@ -108,7 +108,7 @@ final class BidFormModel {
             stage = .ready
         } catch {
             guard !Task.isCancelled else { return }
-            stage = .unread(DealWords.words(for: error))
+            stage = .unread(DealWords.reading(error))
         }
     }
 

@@ -1203,7 +1203,8 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     }
 
     public static func formatBudgetSublabel(_ price: Double?) -> String? {
-        guard let price, price > 0 else { return nil }
+        // A task without a price is stored with 0, or with 1 when it came from the composer.
+        guard let price, price > 1 else { return nil }
         return "budget \(OffersViewModel.formatPrice(price))"
     }
 

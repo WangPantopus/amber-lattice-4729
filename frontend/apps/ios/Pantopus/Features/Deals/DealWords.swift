@@ -45,6 +45,18 @@ enum DealWords {
         }
     }
 
+    /// What a page that couldn't be read says: nothing was sent, so nothing is said of that.
+    static func reading(_ error: any Error) -> String {
+        guard let error = error as? APIError else { return unread }
+        switch error {
+        case let .clientError(_, body): return APIError.friendlyClientMessage(body) ?? unread
+        case let .forbidden(message): return message ?? gone
+        case .notFound: return gone
+        case .invalidURL, .unauthorized: return error.errorDescription ?? unread
+        case .transport, .server, .retriesExhausted, .decoding, .invalidResponse: return unread
+        }
+    }
+
     /// It never left the phone, so nothing can have happened.
     static func isOffline(_ error: URLError) -> Bool {
         [.notConnectedToInternet, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff]

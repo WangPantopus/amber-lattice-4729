@@ -1470,16 +1470,19 @@ struct GigComposeOptionsBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            Text("ADD DETAILS (OPTIONAL)")
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(0.6)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-            OptionFieldRow(
-                label: "Category",
-                value: viewModel.form.category?.label,
-                placeholder: "Tap to choose",
-                identifier: "gigPicker.row.category"
-            ) { viewModel.presentPicker(.category) }
+            // The review has a row of its own for each of these.
+            if !viewModel.usesScope {
+                Text("ADD DETAILS (OPTIONAL)")
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(0.6)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                OptionFieldRow(
+                    label: "Category",
+                    value: viewModel.form.category?.label,
+                    placeholder: "Tap to choose",
+                    identifier: "gigPicker.row.category"
+                ) { viewModel.presentPicker(.category) }
+            }
             // "Any time until" closes the task by itself.
             if !viewModel.usesScope || viewModel.windowEnd == nil {
                 OptionFieldRow(
