@@ -4,7 +4,9 @@
  * Saved: everything a person saved, whatever it is, mounted at /api/saved (services/saved/savedList.js).
  *
  *   GET    /            ?category=&cursor=&limit=&q=   newest save first, with each category's count; `q` finds by words
- *   PUT    /plan/:id    saves a plan; every other thing is saved by its own route
+ *   PUT    /plan/:id    saves a plan, and PUT /product/:id one product or service of a business; every other thing is
+ *                       saved by its own route
+ *   GET    /products    ?business_id=   { ids }: which of one business's products and services are saved, for its page
  *   DELETE /:kind/:id   takes one off, even one that is gone; answers `undo`, good for ten minutes
  *   POST   /undo        { undo }   puts it back where it was
  *
@@ -18,6 +20,7 @@ const validate = require('../middleware/validate');
 const logger = require('../utils/logger');
 const saved = require('../services/saved/savedList');
 const undo = require('../services/saved/savedUndo');
+const products = require('../services/saved/productSaves');
 
 const router = express.Router();
 router.use(verifyToken);
@@ -46,6 +49,10 @@ router.get('/', route("Couldn't load your Saved", (req) => saved.list(me(req), {
 })));
 
 router.put('/plan/:id', route("Couldn't save this plan", (req) => saved.savePlan(me(req), req.params.id)));
+
+router.get('/products', route("Couldn't load your Saved", (req) => products.savedAt(me(req), String(req.query.business_id || ''))));
+
+router.put('/product/:id', route("Couldn't save this", (req) => products.saveProduct(me(req), req.params.id)));
 
 router.post('/undo', validate(Joi.object({ undo: Joi.string().max(20000).required() })), route("Couldn't put it back", async (req) => {
   const rows = undo.readToken(req.body.undo, req.user.id);

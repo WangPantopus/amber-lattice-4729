@@ -741,8 +741,12 @@ internal fun takenCareLinkRoute(to: DeepLinkRouter.Destination): String? =
             ).takeIf { to.starter == null && to.compose == null && to.surface == null }
         is DeepLinkRouter.Destination.Post -> ChildRoutes.pulsePost(to.id)
         DeepLinkRouter.Destination.NotificationSettings -> ChildRoutes.SETTINGS_NOTIFICATIONS
+        DeepLinkRouter.Destination.VacationHold -> ChildRoutes.MAILBOX_VACATION
         else -> null
     }
+
+/** A home's list of tasks. */
+internal fun homeTasksRoute(homeId: String): String = ChildRoutes.homeTasks(homeId)
 
 /** Non-tab routes reachable from within the Hub stack. */
 private object ChildRoutes {
@@ -3812,6 +3816,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             is DeepLinkRouter.Destination.BusinessTables -> {
                 bizLinks.business(pending.businessId)?.let { bizLinks.open?.invoke(it, BusinessTab.Home, null, null) }
                 navController.navigate(TablePages.cafe(pending.businessId, pending.requestId)) { launchSingleTop = true }
+                DeepLinkRouter.consume()
+            }
+            DeepLinkRouter.Destination.HomeWhileAway -> {
+                navController.navigateToRootTab(PantopusRoute.Today)
+                navController.navigate(TakenCarePages.AT_HOME) { launchSingleTop = true }
                 DeepLinkRouter.consume()
             }
             // Your week, over Today: the page itself leaves when its switch is off.
@@ -9923,7 +9932,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 mailComposable(navController, ChildRoutes.MAILBOX_VACATION) {
                     if (!LaunchFeatures.mailbox) return@mailComposable LaunchCutPlaceholder("Mailbox", navController)
-                    VacationHoldScreen(onBack = { navController.popBackStack() })
+                    VacationHoldScreen(onBack = { navController.popBackStack() }, onSeeHome = takenCare.onSeeHome)
                 }
                 mailComposable(
                     navController,

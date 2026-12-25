@@ -27,6 +27,7 @@ import app.pantopus.android.ui.screens.autopilot.TellKeys
 import app.pantopus.android.ui.screens.autopilot.ideas.IdeaRoutes
 import app.pantopus.android.ui.screens.autopilot.week.YourWeekRoutes
 import app.pantopus.android.ui.screens.autopilot.week.YourWeekScreen
+import app.pantopus.android.ui.screens.away.AwayScreen
 import app.pantopus.android.ui.screens.place.today.NeedsPlanWays
 import app.pantopus.android.ui.screens.place.today.NeedsYouScreen
 import app.pantopus.android.ui.screens.place.today.SimplerTodayRoutes
@@ -57,6 +58,9 @@ object TakenCarePages {
     /** Your week (`your_week`), from its item in Needs you. */
     const val WEEK = "today/week"
 
+    /** Home while you're away (`home_while_away`). Its name doesn't say that anybody is. */
+    const val AT_HOME = "today/at-home"
+
     /** "Tell the group", over whatever it was asked from. */
     const val TELL =
         "today/tell/{${TellKeys.PLAN}}/{${TellKeys.ABOUT}}?${TellKeys.REQUEST}={${TellKeys.REQUEST}}"
@@ -73,6 +77,8 @@ object TakenCarePages {
 class TakenCareHost internal constructor(
     onNow: State<Boolean>,
     private val takingCare: State<AITakingCareLineDto?>,
+    private val awayNow: State<Boolean>,
+    private val seeHome: () -> Unit,
     private val todayRoutes: SimplerTodayRoutes,
     internal val routes: TakenCareRoutes,
 ) {
@@ -83,6 +89,9 @@ class TakenCareHost internal constructor(
 
     /** Today's one Ask bar and one thing at a time; null: Today as it was. */
     val today: SimplerTodayRoutes? get() = todayRoutes.takeIf { on }
+
+    /** The way to Home while you're away, under the travel dates; null while either switch is off. */
+    val onSeeHome: (() -> Unit)? get() = seeHome.takeIf { on && awayNow.value }
 
     /** The simpler Today says it is offline itself, with the time its page is from. */
     fun saysOffline(route: String?): Boolean = on && route == PantopusRoute.Today.path
@@ -96,8 +105,13 @@ fun rememberTakenCareHost(
     val gate: TakenCareGateViewModel = hiltViewModel()
     val on = gate.on.collectAsStateWithLifecycle()
     val takingCare = gate.takingCare.collectAsStateWithLifecycle()
+    val away = gate.homeWhileAway.collectAsStateWithLifecycle()
     // One for as long as the app's root stands, so a new number doesn't make the navigation graph again.
-    val host = remember(nav, gate) { TakenCareHost(on, takingCare, simplerTodayRoutes(nav), takenCareRoutes(nav)) }
+    val host =
+        remember(nav, gate) {
+            val seeHome = { nav.openOnce(TakenCarePages.AT_HOME) }
+            TakenCareHost(on, takingCare, away, seeHome, simplerTodayRoutes(nav), takenCareRoutes(nav))
+        }
     LaunchedEffect(menuOpen, host.on) { if (menuOpen && host.on) gate.menuOpened() }
     if (host.on) EverythingPausedQuestion(gate)
     LetTheTableGoQuestion(gate)
@@ -115,11 +129,22 @@ internal fun NavHostController.openLink(link: String) {
     val route =
         when (to) {
             DeepLinkRouter.Destination.YourWeek -> TakenCarePages.WEEK
+            DeepLinkRouter.Destination.HomeWhileAway -> TakenCarePages.AT_HOME
             is DeepLinkRouter.Destination.Table -> TablePages.table(to.requestId)
-            else -> to.planRoute() ?: takenCareLinkRoute(to)
+            else -> to.planRoute() ?: takenCareLinkRoute(to) ?: listRoute(link)
         }
     if (route != null) openOnce(route) else DeepLinkRouter.handle(link)
 }
+
+/** The household's list of tasks, which has no link of its own anywhere else. */
+private val HOME_TASKS = Regex("^(?:pantopus://|/)homes/([0-9a-fA-F-]{36})/tasks$")
+
+private fun listRoute(link: String): String? =
+    HOME_TASKS.find(link)?.let { homeTasksRoute(it.groupValues[1].lowercase()) }
+        ?: PantopusRoute.messagesTab.path.takeIf { link == "pantopus://chat" }
+
+/** A link of Home while you're away that this build opens. */
+internal fun opensFromAway(link: String): Boolean = DeepLinkRouter.canRoute(link) || listRoute(link) != null
 
 private fun DeepLinkRouter.Destination.planRoute(): String? =
     when (val plan = takeIf { DeepLinkRouter.plansEnabled() }) {
@@ -198,6 +223,10 @@ fun NavGraphBuilder.takenCarePages(
                 }
             },
         )
+    }
+    composable(TakenCarePages.AT_HOME) {
+        val leave: () -> Unit = { nav.popBackStack(TakenCarePages.AT_HOME, inclusive = true) }
+        WhileOn(host, leave) { AwayScreen(onBack = leave, onOpenLink = nav::openLink) }
     }
     composable(TakenCarePages.WEEK) {
         // By its own name: both switches can close it at the same moment, and the page under it stays.

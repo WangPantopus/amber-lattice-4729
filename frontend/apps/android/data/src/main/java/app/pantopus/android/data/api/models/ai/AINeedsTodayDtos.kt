@@ -2,6 +2,8 @@
 
 package app.pantopus.android.data.api.models.ai
 
+import app.pantopus.android.data.api.models.away.AwayTodayDto
+import app.pantopus.android.data.api.models.away.HomeClockDto
 import app.pantopus.android.data.api.models.ideas.IdeaDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -31,6 +33,9 @@ data class AINeedsTodayResponse(
     @Json(name = "taking_care") val takingCare: AITakingCareLineDto? = null,
     /** "Right now", while nothing needs them (`finding_things`; 11-finding-things-contract.md, section 7). */
     val idea: IdeaDto? = null,
+    /** While away (`home_while_away`): what is so at home. It never leaves the app's own screens. */
+    val away: AwayTodayDto? = null,
+    @Json(name = "home_clock") val homeClock: HomeClockDto? = null,
 )
 
 /** One thing that waits (section 3.1). */

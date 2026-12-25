@@ -15,6 +15,7 @@ const TABLES = {
   PostSave: 'post_id,user_id',
   GigSave: 'gig_id,user_id',
   ListingSave: null,
+  BusinessCatalogItemSave: 'user_id,item_id',
   BusinessFollow: 'user_id,business_user_id',
   SavedPlace: 'user_id,latitude,longitude',
   PostAnswer: 'post_id,item,user_id',
