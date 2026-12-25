@@ -147,7 +147,7 @@ async function page(listing, { deal = null, on = true, at = new Date(), prices: 
       accepted_until: one.offer.status === 'accepted' ? one.offer.accepted_until : null, held_line: one.offer.status === 'accepted' && one.offer.accepted_until ? `It’s held for them until ${words.near(words.at(one.offer.accepted_until, zone), now)}.` : null,
       ...offers.view(listing, one.offer, { reader: 'seller', at, money: money[i], why: found?.best?.offer.id === one.offer.id ? why : null, payment: one.payment || null }),
       talk: talking.get(one.offer.buyer_id) || null, propose: proposals.get(one.offer.id) || null,
-      note_line: !terms || one.offer.status !== 'pending' ? null : !one.reaches ? `Under your ${words.dollars(terms.min_net_cents)} minimum after fees.` : !one.inTime ? 'Later than you want it gone.' : null,
+      note_line: !terms || one.offer.status !== 'pending' ? null : !one.reaches ? `Under your ${words.dollars(terms.min_net_cents)} minimum${one.offer.terms?.delivery_cents ? ' for the item, the delivery aside' : ' after fees'}.` : !one.inTime ? 'Later than you want it gone.' : null,
     })),
     talks: [...talking].filter(([buyerId, one]) => !offered.has(buyerId) && ['open', 'agreed'].includes(one.state)).map(([, one]) => one),
     recommendation: found?.best ? { offer_id: found.best.offer.id, title: 'Why I’d accept', line: why } : null, no_pick: found && !found.best ? found.none : null, deal: deal && { id: deal.id, state: deal.state, revision: deal.revision }, evidence: prices || null,

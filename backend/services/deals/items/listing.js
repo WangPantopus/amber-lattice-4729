@@ -120,8 +120,9 @@ function block(listing, { userId = null, home = null, asked = null } = {}) {
     // What nobody has said: the seller can add it, anyone else can ask once for everyone (section 6).
     missing: facts.missing(listing).map((fact) => ({ key: fact.key, label: fact.label, question: fact.question, asked: asked?.get(fact.key)?.state || null, heard: asked?.get(fact.key)?.line || null })),
     can_ask: !own && forSale && Boolean(userId) && facts.missing(listing).length > 0,
-    // When somebody is at home isn't for everyone who has the link (the README, "Search").
-    handoff: handoff.view(listing, { home: own ? null : home, hours: Boolean(userId) }),
+    // When somebody is at home and where, together, are for people who signed in: a page that anybody can open says that it can be picked up, not when.
+    handoff: userId ? handoff.view(listing, { home: own ? null : home }) : null,
+    handoff_note: !userId && listing.handoff ? 'Sign in to see when it can be picked up or delivered.' : null,
     can_offer: !own && forSale && Boolean(userId),
   };
 }

@@ -198,8 +198,11 @@ async function page(user, row, { at, history, all = false }) {
   if (buyer && live) shown = view({ ...row, config: { ...config, found: rest.matches.length, found_private: rest.matches.filter((one) => one.audience === 'private').length } }, read, { now, paused });
   const talks = await talksOf(user, row, listing, at);
   const negotiating = config.level === 'negotiate' && state === 'on';
+  const accepted = !buyer && read.offersOf(thingId(config), 'accepted').length > 0;
+  // The asking price is the listing's, as it is now. The rest is what the seller confirmed.
+  if (said && listing && !config.private_id) said.summary = said.summary.map((item) => (item.label === 'Asking price' ? { ...item, value: listing.price ? words.dollars(Math.round(Number(listing.price) * 100)) : 'Not said' } : item));
   return {
-    id: row.id, role: config.role, level: config.level, state, revision: row.revision, title: shown.title, status_line: negotiating ? 'NEGOTIATING FOR YOU' : STATUS[config.role][state], line: shown.line, sentence: said ? said.sentence : shown.detail.sentence,
+    id: row.id, role: config.role, level: config.level, state, revision: row.revision, title: shown.title, status_line: !buyer && state === 'on' && accepted ? 'OFFER ACCEPTED' : negotiating ? 'NEGOTIATING FOR YOU' : STATUS[config.role][state], line: shown.line, sentence: said ? said.sentence : shown.detail.sentence,
     rows: said ? said.summary : [], promise: over ? null : buyer ? 'You approve before I buy.' : `${config.auto ? 'I accept only what you allowed.' : 'You accept.'} Your minimum stays private.`, terms: { ...config, ...OWN_NOTES }, summary: said ? said.summary : [],
     controls: shown.controls, history, talks, ...rest,
   };
@@ -362,6 +365,8 @@ async function talksWaiting(user, now) {
       const agent = await talks.agentOf({ user, listing, thread, role });
       if (agent?.on && talkStore.lookedAt(thread, role) < last.revision) return null;
     }
+    // Settled, and the item isn't what it was: there is nothing to send any more.
+    if (thread.state === 'agreed' && role === 'buyer' && talkView.moved(listing, steps.get(thread.id).find((step) => step.revision === thread.agreed_revision))) return null;
     const price = thread.state === 'agreed' ? words.dollars(steps.get(thread.id).find((step) => step.revision === thread.agreed_revision).terms.total_cents) : null;
     return { talk_id: thread.id, listing_id: listing.id, title: listing.title, name: await tell.firstOf(talkStore.personOn(thread, talkStore.other(role))), until: thread.state === 'open' ? last.expires_at : thread.expires_at, kind: thread.state === 'open' ? 'offer' : role === 'buyer' ? 'send' : 'accept', price, link: thread.state === 'agreed' && role === 'seller' ? offersLink(listing.id) : talkView.link(thread) };
   }))).filter(Boolean);

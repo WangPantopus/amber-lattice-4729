@@ -134,7 +134,7 @@ function rowsOf(listing, terms, { reader, now, expiresAt = null }) {
   const until = expiresAt && words.at(expiresAt, zone);
   return [
     ...(terms.delivery_cents ? [{ label: words.capital(facts.nounOf(listing)), value: words.dollars(terms.item_cents) }, { label: 'Delivery', value: words.dollars(terms.delivery_cents) }, { label: 'Other charges', value: '$0' }] : []),
-    { label: terms.delivery_cents ? 'Total' : 'Payment total', value: words.dollars(terms.total_cents), strong: true },
+    terms.total_cents ? { label: terms.delivery_cents ? 'Total' : 'Payment total', value: words.dollars(terms.total_cents), strong: true } : { label: 'Price', value: 'Free', strong: true },
     ...(terms.handoff ? [{ label: terms.handoff === 'delivery' ? 'Delivered' : 'Pickup', value: whenText(terms, now) }] : []),
     ...(terms.handoff === 'pickup' && (terms.loading || big(listing)) ? [{ label: 'Loading', value: handoff.loadingText(terms.loading, reader) }] : []),
     ...(until ? [{ label: 'Offer expires', value: `${words.nearDay(until, now.setZone(zone))} · ${words.hour(until)}` }] : []),
@@ -200,11 +200,20 @@ function review(listing, built, { at = new Date() } = {}) {
   const price = words.dollars(terms.total_cents);
   return {
     title: buyerTitle(terms, now), total_cents: terms.total_cents, rows: rowsOf(listing, terms, { reader: 'buyer', now, expiresAt: built.expires_at }), warnings: warningsFor(listing, terms),
-    note: `If accepted, you agree to ${terms.handoff === 'delivery' ? 'be there' : 'pick up'} as shown. Payment is a separate step.`, button: terms.total_cents ? `Send ${price} offer` : 'Say you’re interested', expires_at: built.expires_at,
+    note: `If accepted, you agree to ${terms.handoff === 'delivery' ? 'be there' : 'pick up'} as shown. ${terms.total_cents ? 'Payment is a separate step.' : 'There’s nothing to pay.'}`, button: terms.total_cents ? `Send ${price} offer` : 'Say you’re interested', expires_at: built.expires_at,
   };
 }
 
 const OPEN = ['pending', 'countered'];
+/** What a finished sale came to for its seller: with a card what Pantopus took, without one all of it. Null while it isn't finished. */
+function soldMoney(offer, price) {
+  if (offer.status !== 'completed' || !offer.payment_evidence) return null;
+  const total = Math.round(Number(offer.amount) * 100);
+  const byCard = offer.payment_evidence === 'confirmed' && offer.final_fee_cents != null;
+  const net = byCard ? total - offer.final_fee_cents : total;
+  return { rows: [{ label: 'Buyer paid', value: price }, byCard ? { label: 'Pantopus fee', value: words.dollars(offer.final_fee_cents) } : { label: 'Pantopus fee', value: 'None, it wasn’t paid by card' }, { label: byCard ? 'You receive' : 'You received', value: words.dollars(net), strong: true }], net_cents: net };
+}
+
 /**
  * One offer as one of its two people reads it. `money`: the seller's own sums; `why`: why their strategy likes it. Neither reaches the buyer.
  * `payment`: for the seller of an accepted one, where the buyer's payment stands.
@@ -230,7 +239,7 @@ function view(listing, offer, { reader, at = new Date(), money = null, why = nul
     outdated: outdated ? { line: seller ? 'You corrected something after this offer. They have to look at it first.' : 'The seller corrected something after your offer.', changes: changes.map(({ key, line }) => ({ key, line })), facts_version: listing.facts_version } : null,
     ...(seller ? {
       lead: loading, line: !terms.handoff ? 'Nothing is said about pickup or delivery.' : window ? `${WAY[terms.handoff]} ${dayIn(window[0], now)} ${words.fromTo(window[0], window[1])}.${terms.handoff === 'pickup' ? ' No delivery needed.' : ''}` : `${WAY[terms.handoff]}, no time said.`,
-      money: money && !free && { rows: [{ label: 'Buyer offers', value: price }, { label: 'Pantopus fee, if paid by card', value: words.dollars(money.fee_cents) }, { label: 'You receive', value: words.dollars(money.net_cents), strong: true }], net_cents: money.net_cents },
+      money: money && !free && (soldMoney(offer, price) || { rows: [{ label: 'Buyer offers', value: price }, { label: 'Pantopus fee, if paid by card', value: words.dollars(money.fee_cents) }, { label: 'You receive', value: words.dollars(money.net_cents), strong: true }], net_cents: money.net_cents }),
       why, payment, note: open && offer.status === 'pending' ? `${until ? `Decide by ${words.near(until, now)}. ` : ''}${free ? 'It’s held for them once you say yes.' : 'The buyer still needs to arrange payment. Wait for confirmation before handoff.'}` : null,
       controls: open && offer.status === 'pending' ? [{ kind: 'offer_accept', label: free ? 'Give it to them' : `Accept ${price} offer`, style: 'filled', enabled: !outdated, why: outdated ? 'They have to look at what you corrected first.' : null }, { kind: 'offer_decline', label: 'Pass', style: 'plain', enabled: true, why: null }] : [],
     } : {

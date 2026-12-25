@@ -102,15 +102,15 @@ const priceText = (cents) => (cents ? words.dollars(cents) : 'free');
 const loadingText = (loading, reader) => ({ buyer: reader === 'buyer' ? 'You handle it' : 'Buyer handles it', seller: reader === 'seller' ? 'You handle it' : 'The seller helps load' }[loading] || 'Left open');
 
 /** What the listing says about it, for everyone: null when the seller hasn't said. `home`: the reader's, to say whether delivery reaches them. */
-function view(listing, { home = null, hours = true } = {}) {
+function view(listing, { home = null } = {}) {
   const handoff = listing.handoff;
   if (!handoff) return null;
   const { pickup, delivery, loading } = handoff;
   const reach = delivery && home ? reaches(listing, home) : null;
   return {
-    pickup: pickup && { line: hours ? `Pickup · ${windowsText(pickup)}` : 'Pickup', windows: hours ? pickup.windows : [] },
+    pickup: pickup && { line: `Pickup · ${windowsText(pickup)}`, windows: pickup.windows },
     delivery: delivery && {
-      line: `Delivery within ${delivery.miles} ${words.plural(delivery.miles, 'mile')} · ${delivery.price_cents ? words.dollars(delivery.price_cents) : 'Free'}`, when: hours ? windowsText(delivery) : null, miles: delivery.miles, price_cents: delivery.price_cents, windows: hours ? delivery.windows : [],
+      line: `Delivery within ${delivery.miles} ${words.plural(delivery.miles, 'mile')} · ${delivery.price_cents ? words.dollars(delivery.price_cents) : 'Free'}`, when: windowsText(delivery), miles: delivery.miles, price_cents: delivery.price_cents, windows: delivery.windows,
       reaches_you: reach, reach_line: reach === true ? 'They bring it to you.' : reach === false ? 'Your home is farther than they deliver.' : null,
     },
     loading, loading_line: pickup ? (loading === 'buyer' ? 'You load it yourself.' : loading === 'seller' ? 'The seller helps load.' : facts.KINDS[facts.kindOf(listing)]?.big ? 'Who loads isn’t said.' : null) : null,
