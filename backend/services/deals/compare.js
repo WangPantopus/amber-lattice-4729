@@ -82,9 +82,24 @@ function scopeWords(gig, bid, zone, reader = 'poster') {
     scope_short: [from ? words.hour(from) : null, short].filter(Boolean).join(' · ') || null,
     rows: rows.map(({ item, answer }) => ({
       key: item.key, mark: { included: 'yes', poster: 'yes', excluded: 'no', unsure: 'unknown' }[answer],
-      text: { included: item.label, poster: `${reader === 'helper' ? 'The poster has' : 'You have'}: ${item.short.toLowerCase()}`, excluded: `${item.label}: not included`, unsure: `${item.label}: not said` }[answer],
+      text: { included: item.label, poster: `${reader === 'helper' ? 'The poster has' : 'You have'}: ${item.short.toLowerCase()}`, excluded: `${rowName(item)}: not included`, unsure: `${rowName(item)}: not said` }[answer],
     })),
   };
+}
+
+/** Before "not included": "Disposal fees", not "Include disposal fees". */
+const rowName = (item) => (/^Include /.test(item.label) ? words.capital(item.label.slice('Include '.length)) : item.label);
+
+/**
+ * When a choice about these bids is due, in ms, or null: whichever comes first of what is still ahead, a lapse, the poster's own time (`until`),
+ * the task's closing or its time. Bids lapse after 48 hours, which can be after the job.
+ */
+function reviewBy(gig, bids, { until = null, now = Date.now() } = {}) {
+  const lapses = [...bids.flatMap((bid) => [bid.expires_at, bid.starts_at]), until].map((value) => Date.parse(value || '')).filter((ms) => ms > now);
+  if (!lapses.length) return null;
+  const { from, to } = words.taskTimes(gig, places.gigZone(gig));
+  if (from && (to || from).toMillis() <= now) return null;
+  return Math.min(...lapses, ...[Date.parse(gig.deadline || ''), from?.toMillis(), to?.toMillis()].filter((ms) => ms > now));
 }
 
 /** Why this bid can't be taken now, or null. `paying`: the bid the poster has begun to pay for, if any. */
@@ -96,8 +111,14 @@ function whyNot(gig, bid, now, paying = null) {
   // One checkout at a time: a second would only be refused.
   if (paying && paying.id !== bid.id) return `Finish or cancel ${firstName(paying)}’s ${words.dollars(totalOf(paying))} booking first.`;
   if (scope.isOutdated(gig, bid)) return `The task changed after this ${scope.offerWord(gig)}. ${firstName(bid)} has to confirm it first.`;
-  if (bid.status === 'countered') return `You’ve asked ${firstName(bid)} for ${words.dollars(Number(bid.counter_amount) * 100)}. Take that back first to hire at ${words.dollars(centsOf(bid))}.`;
+  if (bid.status === 'countered') return `You’ve asked ${firstName(bid)} for ${words.dollars(Number(bid.counter_amount) * 100)}${alsoAsked(gig, bid)}. Take that back first to hire at ${words.dollars(centsOf(bid))}.`;
   return null;
+}
+
+/** " with haul-away and disposal": what a waiting counter asks for beside its price. */
+function alsoAsked(gig, bid) {
+  const more = scope.asked(gig).filter((item) => (bid.counter_include || []).includes(item.key));
+  return more.length ? ` with ${words.listed(more.map((item) => item.bring || item.noun))}` : '';
 }
 
 /** "Alex said no to $80." after a counter was answered, or null. */
@@ -129,7 +150,11 @@ function bidView(gig, bid, { zone, now, hired, canCounter, paying = null, talk =
     total_line: `${total} total · Fees included`, total_short: `${total} total`,
     ...(answered ? scopeWords(gig, bid, zone) : { scope_line: bid.proposed_time || null, scope_short: bid.proposed_time || null, rows: [] }),
     // Said of the task as it was: not a yes to the one there is now.
-    ...(outdated ? { scope_short: [start ? words.hour(start) : null, 'Has to confirm the change'].filter(Boolean).join(' · ') } : {}),
+    ...(outdated ? {
+      scope_short: [start ? words.hour(start) : null, 'Has to confirm the change'].filter(Boolean).join(' · '),
+      scope_line: [start ? words.range(start, words.at(bid.ends_at, zone)) : null, 'The task changed. Has to confirm what’s included.'].filter(Boolean).join(' · '),
+      rows: scope.asked(gig).map((item) => ({ key: item.key, mark: 'unknown', text: `${rowName(item)}: not confirmed yet` })),
+    } : {}),
     scope_state: outdated ? 'unknown' : scope.scopeState(gig, bid),
     time_line: day ? `${words.longDay(day, now)}${start ? ` · ${words.range(start, words.at(bid.ends_at, zone))}` : ''}` : null,
     extras: (bid.scope?.extras || []).map((item) => {
@@ -279,8 +304,7 @@ async function page(gig, { terms = null, deal = null, discussing = false, now: a
   const talks = require('./talk/talks');
   const [talking, reach] = await Promise.all([talks.forCompare(gig, bids, at, { on: discussing }), discussing ? talks.reachable(gig, [...new Set(bids.map((bid) => bid.user_id))]) : new Set()]);
   const { from } = words.taskTimes(gig, zone);
-  // Whichever closes first: the oldest waiting bid, or the time the poster chose.
-  const closes = [...bids.filter((bid) => LIVE.includes(bid.status)).map((bid) => Date.parse(bid.expires_at)), Date.parse(terms?.until)].filter((ms) => ms > at.getTime());
+  const due = reviewBy(gig, bids.filter((bid) => LIVE.includes(bid.status)), { until: terms?.until, now: at.getTime() });
   const count = bids.length;
   return {
     as_of: at.toISOString(),
@@ -295,8 +319,8 @@ async function page(gig, { terms = null, deal = null, discussing = false, now: a
     deal,
     recommendation: found?.bid ? recommendationWords(gig, found, terms) : null,
     no_pick: found && !found.bid && count ? noPickWords(gig, bids, found, terms) : null,
-    review_line: closes.length ? `Review by ${words.longWhen(words.at(Math.min(...closes), zone), now)}.` : null,
-    review_by: closes.length ? new Date(Math.min(...closes)).toISOString() : null,
+    review_line: due ? `Review by ${words.longWhen(words.at(due, zone), now)}.` : null,
+    review_by: due ? new Date(due).toISOString() : null,
     profiles_label: count === 1 ? 'See their profile' : count === 2 ? 'See both profiles' : count ? `See all ${count} profiles` : null,
     empty: count || gone.length ? null : { title: gigPriceRules.priceStyle(gig) === 'set_price' ? 'Nobody has said yes yet' : 'No bids yet', line: gigPriceRules.priceStyle(gig) === 'set_price' ? 'You’ll get a notification when someone says yes.' : 'You’ll get a notification when someone names a price.' },
   };
@@ -326,27 +350,34 @@ async function counterDraft(gig, bidId, { must = null, now: at = new Date() } = 
   if (gigPriceRules.priceStyle(gig) === 'set_price') throw new DealError(409, 'NO_COUNTER', 'On a set price you can accept their price or pass.');
   const zone = places.gigZone(gig);
   const now = words.at(at, zone);
-  const bid = (await gigBidList.load(gig, { whole: true })).find((one) => one.id === bidId);
+  const bids = await gigBidList.load(gig, { whole: true });
+  const bid = bids.find((one) => one.id === bidId);
   if (!bid) throw new DealError(404, 'BID_NOT_FOUND', 'Bid not found');
   if (bid.status === 'countered') throw new DealError(409, 'COUNTER_WAITING', `You’ve already asked ${firstName(bid)} for a change.`);
   if (whyNot(gig, bid, now)) throw new DealError(409, 'BID_CHANGED', whyNot(gig, bid, now));
   const asked = scope.asked(gig);
   const missing = asked.filter((item) => !['included', 'poster'].includes(scope.answerOf(bid, item.key)) && (!must || must.includes(item.key)));
   const typical = Number(gig.estimated_duration) > 0 ? await typicalPrice(gig) : null;
-  const top = typical ? typical.high_cents : null;
+  // Nobody is asked to add the rest for more than someone who can be booked charges for all of it. The helper isn't told of that bid.
+  const others = missing.length && typical ? bids.filter((one) => one.user_id !== bid.user_id) : [];
+  const { complete } = pick(gig, others, { must }, { now: at.getTime(), out: others.length ? await unavailable(gig, others) : new Set() });
+  const whole = [...(complete || [])].sort((a, b) => totalOf(a) - totalOf(b))[0] || null;
+  const capped = Boolean(whole) && totalOf(whole) < typical.high_cents;
+  const top = typical ? (capped ? centsOf(whole) : typical.high_cents) : null;
   const helps = top && (missing.length ? top > centsOf(bid) : top < centsOf(bid));
+  const due = reviewBy(gig, [bid], { now: at.getTime() });
   const { from, to } = words.taskTimes(gig, zone);
   const when = !from ? '' : `, ${words.longDay(from, now)}${to ? ` between ${words.hour(from)} and ${words.hour(to)}` : ''}`;
   const name = firstName(bid);
   return {
     title: `Ask ${name} for a change`, button: `Send to ${name}`, bid_id: bid.id, bid_line: `${words.dollars(centsOf(bid))}${missing.length ? ` · ${words.lower(scopeWords(gig, bid, zone).scope_short.split(' · ').pop())}` : ''}`,
     amount_cents: helps ? top : null,
-    amount_note: typical?.line || null,
+    amount_note: typical ? [typical.line, capped ? `${firstName(whole)} does all of it for ${words.dollars(totalOf(whole))}.` : null].filter(Boolean).join(' ') : null,
     include: missing.map((item) => ({ key: item.key, label: item.label })),
     message: missing.length ? `Could you also include ${words.listed(missing.map((item) => (item.kind === 'supply' ? item.bring : item.noun)))}${when}?` : null,
     after: `${name} can say yes or no. You still pick and pay yourself.`,
-    expires_line: bid.expires_at ? `Their bid is open until ${words.shortWhen(words.at(bid.expires_at, zone), now)}.` : null,
+    expires_line: due ? `Their bid is open until ${words.shortWhen(words.at(due, zone), now)}.` : null,
   };
 }
 
-module.exports = { taskKey, changedSince, typicalPrice, GIG_FIELDS, PRIORITIES, POSTER_FEE_CENTS, ORDERS, readGig, page, pick, counterDraft, firstName, whyNot, totalOf, shown, countWords, scopeWords, mustKeys, person, hiredBefore, unavailable };
+module.exports = { reviewBy, taskKey, changedSince, typicalPrice, GIG_FIELDS, PRIORITIES, POSTER_FEE_CENTS, ORDERS, readGig, page, pick, counterDraft, firstName, whyNot, totalOf, shown, countWords, scopeWords, mustKeys, person, hiredBefore, unavailable };

@@ -177,6 +177,17 @@ async function cardOf(userId, cardId) {
 const nextRun = (now) => new Date(now.getTime() + FIRST_RUN_MS).toISOString();
 
 /** POST /api/ai/rules with a deal's card: turns it on, or changes it, exactly as it was shown. */
+/** How many jobs fit a search as it is turned on, so that Taken care of says the same as its page before the job's first pass. Unread: nothing is said. */
+async function foundNow(user, config, now) {
+  if (config.role !== 'helper') return {};
+  try {
+    return { found: (await work.matchesFor({ user_id: user.id, config }, { now: now.getTime() })).fits.length };
+  } catch (err) {
+    logger.warn('deals.first_count_failed', { userId: user.id, error: err.message });
+    return {};
+  }
+}
+
 async function confirm(user, card, now = new Date()) {
   const { deal, id: cardId } = card.payload;
   // A card that was used keeps only which deal it made.
@@ -197,7 +208,7 @@ async function confirm(user, card, now = new Date()) {
   if (again.gig && compare.changedSince(deal.terms, again.gig)) throw new DealError(409, 'TERMS_CHANGED', 'The task changed. Read the instructions once more.');
   if (again.listing && (again.terms.ask_cents !== deal.terms.ask_cents || again.terms.item_key !== deal.terms.item_key)) throw new DealError(409, 'TERMS_CHANGED', 'The listing changed. Read the instructions once more.');
   const fields = {
-    summary: deal.summary, config: { ...deal.terms, card_id: cardId }, home_id: deal.home_id, enabled: true, paused_reason: null, ends_at: deal.ends_at, next_run_at: nextRun(now), updated_at: now.toISOString(),
+    summary: deal.summary, config: { ...deal.terms, ...await foundNow(user, deal.terms, now), card_id: cardId }, home_id: deal.home_id, enabled: true, paused_reason: null, ends_at: deal.ends_at, next_run_at: nextRun(now), updated_at: now.toISOString(),
   };
   let saved;
   if (deal.rule_id) {
@@ -282,11 +293,13 @@ async function page(user, id, at = new Date()) {
   const gig = helper ? null : await compare.readGig(config.gig_id).catch((err) => { if (err instanceof DealError) return null; throw err; });
   const until = words.at(config.until, config.zone);
   const paused = await pauses.isPaused(user.id);
-  const [view, history] = await Promise.all([rows.rowFor(row, { now, paused }), historyOf(row, now)]);
   const found = helper && row.enabled && !paused && !store.isOver(row) ? await work.matchesFor(row, { now: at.getTime() }) : null;
-  // Seen: Needs you stops saying so. Not a change of the terms, so the revision stays.
-  if (found && config.fresh) {
-    const { error } = await supabaseAdmin.from('AgentRule').update({ config: { ...config, fresh: null }, updated_at: new Date().toISOString() })
+  // The line at the top counts what the list below it shows.
+  const counted = found ? { ...row, config: { ...config, found: found.fits.length } } : row;
+  const [view, history] = await Promise.all([rows.rowFor(counted, { now, paused }), historyOf(row, now)]);
+  // Seen: Needs you stops saying so, and its row has the same count. Not a change of the terms, so the revision stays.
+  if (found && (config.fresh || config.found !== found.fits.length)) {
+    const { error } = await supabaseAdmin.from('AgentRule').update({ config: { ...config, found: found.fits.length, fresh: null }, updated_at: new Date().toISOString() })
       .eq('id', row.id).eq('updated_at', row.updated_at);
     if (error) logger.warn('deals.seen_not_saved', { ruleId: row.id, error: error.message });
   }
