@@ -353,6 +353,8 @@ public final class RootTabModel {
     /// A screen from your own profile's "Your account" list, asked for where
     /// the profile was pushed in another tab: the profile cover opens on it.
     var profileCoverDestination: ProfileOwnerDestination?
+    /// Saved, asked for while your profile is in front: it opens there, then clears this.
+    var savedRequest: SavedRequest?
     public init(todayFirst: Bool = false, pulseFirst: Bool = false) {
         self.todayFirst = todayFirst
         self.pulseFirst = pulseFirst && !todayFirst
@@ -775,6 +777,7 @@ extension RootTabView {
             expandMonthlyReceipt = true
             showProfile = true
             _ = router.consume()
+        case let .saved(category): openSaved(category)
         case .creatorInbox:
             openProfile(at: .creatorInbox)
         case let .fanInbox(personaId):
@@ -903,7 +906,7 @@ extension RootTabView {
     /// opens inside it, and auth / unknown links navigate nowhere.
     private static func keepsProfileOpen(_ destination: DeepLinkRouter.Destination) -> Bool {
         switch destination {
-        case .monthlyReceipt, .resetPassword, .verifyEmail, .unknown: true
+        case .monthlyReceipt, .resetPassword, .verifyEmail, .saved, .unknown: true
         default: false
         }
     }
@@ -915,6 +918,16 @@ extension RootTabView {
     /// Persona screens live in the profile cover's own stack.
     private func openProfile(at route: YouRoute) {
         presentProfile(at: route)
+        _ = router.consume()
+    }
+
+    /// Saved opens on the profile in front, the tab's or the one over the screen; from anywhere else, in the profile
+    /// over the screen it is asked from. An open profile takes its first screen once, so it is asked through the model.
+    private func openSaved(_ category: String?) {
+        model.showsNavigationMenu = false
+        model.showsCreateSheet = false
+        guard showProfile || model.selected == .profile else { return openProfile(at: .saved(category: category)) }
+        model.savedRequest = SavedRequest(category: category, inCover: showProfile)
         _ = router.consume()
     }
 

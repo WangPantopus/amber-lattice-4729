@@ -59,7 +59,7 @@ function likely(found, when, day) {
 }
 
 /**
- * How it stands for this plan now: { state, line, present, facts, better }. `state`: `early` (the check hasn't begun), `unread`,
+ * How it stands for this plan now: { state, line, said, present, facts, better }. `said`: the hour or the day the numbers are for. `state`: `early` (the check hasn't begun), `unread`,
  * `dry` or `likely`. It reads the copy of the forecast the check itself keeps, so it is true also when no suggestion went out.
  */
 async function forecastFor(plan, now = Date.now()) {
@@ -76,13 +76,16 @@ async function forecastFor(plan, now = Date.now()) {
   });
   if (!read) return { ...none, state: 'unread', line: "We couldn't check the forecast just now." };
   const { found, present, better } = read;
+  // With the hour only when it is the hour's own number.
+  const day = when.split(' at ')[0];
+  const said = found.hourly ? when : day;
   if (present.length) {
-    return { state: 'likely', present, facts: weather().factsOf(found, { guests: true }), better, line: likely(found, when, when.split(' at ')[0]).slice(0, 2).join(' · ') };
+    return { state: 'likely', said, present, facts: weather().factsOf(found, { guests: true }), better, line: likely(found, said, day).slice(0, 2).join(' · ') };
   }
   const chance = found.rainChance;
   // A forecast that says nothing of rain is no dry one.
   if (chance == null) return { ...none, state: 'unread', line: "We couldn't check the forecast just now." };
-  return { ...none, state: 'dry', line: chance >= 30 ? `${chance}% chance of ${found.snow ? 'snow' : 'rain'} ${onDay(when)}` : `It looks dry for ${when}` };
+  return { ...none, state: 'dry', said, line: chance >= 30 ? `${chance}% chance of ${found.snow ? 'snow' : 'rain'} ${onDay(said)}` : `It looks dry for ${said}` };
 }
 
 // ─── Who hears it ──────────────────────────────────────────────────────────
@@ -131,7 +134,8 @@ async function sheet(user, planId, about, { requestId = null, now = Date.now() }
   const lost = about === 'table' ? await require('../tables').lostFor(user.id, plan, requestId, now) : null;
   if (about === 'table' && !lost) throw fail(404, 'NOT_FOUND', 'There is no table to tell them about.');
   if (chatIsOver(plan, now)) throw fail(409, 'CHAT_CLOSED', 'This plan is over, so its chat is closed.');
-  const [members, outside, said] = await Promise.all([inChat(plan), outsideChat(plan), about === 'weather' ? weatherWords(plan, now) : lost]);
+  const [members, outside, said, kept] = await Promise.all([inChat(plan), outsideChat(plan), about === 'weather' ? weatherWords(plan, now) : lost,
+    require('../tables').keptLine(user.id, plan, now).catch((err) => { logger.warn('plan_tell.table_unread', { planId: plan.post_id, error: err.message }); return null; })]);
   const count = members.length;
   const names = count ? some(await firstNames(members)) : null;
   const change = { kind: 'plan_change', label: about === 'table' ? 'Find another place first' : 'Change the plan', style: 'plain', plan_id: plan.post_id };
@@ -141,7 +145,7 @@ async function sheet(user, planId, about, { requestId = null, now = Date.now() }
     not_reached: outside.length ? {
       line: `Not to ${some(outside)}, who answered without an account. ${outside.length === 1 ? 'Their page shows' : 'Their pages show'} changes to the plan.`,
     } : null,
-    nothing_line: 'If you do nothing, no one is told and the plan stays as it is.',
+    nothing_line: `If you do nothing, no one is told and the plan stays as it is.${kept ? ` ${kept}` : ''}`,
     better_time: said.better || null,
     actions: [
       ...(count ? [{ kind: 'plan_tell', label: `Send to ${people(count)}`, style: 'filled', plan_id: plan.post_id, room_id: plan.chat_room_id, client_message_id: crypto.randomUUID() }] : []),
@@ -151,17 +155,17 @@ async function sheet(user, planId, about, { requestId = null, now = Date.now() }
 }
 
 async function weatherWords(plan, now) {
-  const when = whenOf(plan);
-  const { state, line, facts, present, better } = await forecastFor(plan, now);
+  const { state, line, said, facts, present, better } = await forecastFor(plan, now);
   if (state === 'likely') {
     const at = better && new Date(better.startMs).toISOString();
+    const then = better && (better.found.hourly ? whenOf(plan, at) : whenOf(plan, at).split(' at ')[0]);
     return {
-      line, text: `Heads up: the forecast shows ${listText(facts)} for ${when}. I'll post here if we move it.`,
-      better: better ? { line: `${present.every((one) => one === 'rain') ? 'Dry' : 'Better'} ${onDay(whenOf(plan, at))}`, starts_at: at } : null,
+      line, text: `Heads up: the forecast shows ${listText(facts)} for ${said}. I'll post here if we move it.`,
+      better: better ? { line: `${present.every((one) => one === 'rain') ? 'Dry' : 'Better'} ${onDay(then)}`, starts_at: at } : null,
     };
   }
   // The forecast may have changed since the suggestion: what it says now is all there is to tell, and the rest is the host's.
-  return { line, text: state === 'dry' && /^It looks dry/.test(line) ? `Good news: the forecast looks dry for ${when}.` : '', better: null };
+  return { line, text: state === 'dry' && /^It looks dry/.test(line) ? `Good news: the forecast looks dry for ${said}.` : '', better: null };
 }
 
 // ─── The row on Taken care of ──────────────────────────────────────────────

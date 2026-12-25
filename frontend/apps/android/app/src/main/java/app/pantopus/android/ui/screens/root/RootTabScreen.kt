@@ -3800,6 +3800,17 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 navController.navigate(ChildRoutes.SETTINGS_RULES)
                 DeepLinkRouter.consume()
             }
+            // A table asked for at a café: its page over Today, or the café's own in Business Mode.
+            is DeepLinkRouter.Destination.Table -> {
+                navController.navigateToRootTab(PantopusRoute.Today)
+                navController.navigate(TablePages.table(pending.requestId)) { launchSingleTop = true }
+                DeepLinkRouter.consume()
+            }
+            is DeepLinkRouter.Destination.BusinessTables -> {
+                bizLinks.business(pending.businessId)?.let { bizLinks.open?.invoke(it, BusinessTab.Home, null, null) }
+                navController.navigate(TablePages.cafe(pending.businessId, pending.requestId)) { launchSingleTop = true }
+                DeepLinkRouter.consume()
+            }
             // Your week, over Today: the page itself leaves when its switch is off.
             DeepLinkRouter.Destination.YourWeek -> {
                 navController.navigateToRootTab(PantopusRoute.Today)
@@ -7653,6 +7664,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     },
                             ),
                         onOpenOrder = { navController.navigate(ChildRoutes.orderTracker(it)) },
+                        onOpenTable = { navController.navigate(TablePages.table(it)) },
                         onVerifyHome = { navController.navigate(ChildRoutes.MY_HOMES) },
                         onEdit = { navController.navigate(ChildRoutes.editBusinessPage(businessId)) },
                     )
@@ -7698,6 +7710,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onBookService = { navController.navigate(SchedulingRoutes.publicBooking(it.pageSlug, service = it.eventTypeSlug)) },
                         onBookTimes = { pageSlug -> navController.navigate(SchedulingRoutes.publicBooking(pageSlug)) },
                         onOpenOrder = { navController.navigate(ChildRoutes.orderTracker(it)) },
+                        onOpenTable = { navController.navigate(TablePages.table(it)) },
                         onVerifyHome = { navController.navigate(ChildRoutes.MY_HOMES) },
                         onEdit = { navController.navigate(ChildRoutes.editBusinessPage(businessId)) },
                     )
@@ -9006,6 +9019,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     MemorySettingsScreen(onBack = { navController.popBackStack() })
                 }
                 takenCarePages(navController, takenCare)
+                tablePages(navController)
                 composable(
                     route = ChildRoutes.SELL_ITEM,
                     arguments = listOf(optionalStringNavArg(SellItemViewModel.HOME_ID_KEY)),
@@ -12028,6 +12042,7 @@ private fun BusinessModeHome(
                 ({ navController.navigate(MomentsRoutes.composeAsBusiness(businessId)) }).takeIf { moments && storefronts.isNotEmpty() },
             onOpenPayouts = { navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
             onOpenOrder = { navController.openBizTab(businessId, BusinessTab.Orders, BusinessSub.Orders, orderId = it) },
+            onOpenTables = { navController.navigate(TablePages.cafe(businessId, it)) },
         )
     BusinessHome(businessId = businessId, access = access, newOrders = pending, waiting = waiting, routes = routes) {
         BusinessOwnerRoute(navController, businessId, onBack = {}, tabs = onOpenTab)
@@ -12088,6 +12103,7 @@ private fun DeepLinkRouter.Destination.leavesBusinessMode(): Boolean =
     when (this) {
         is DeepLinkRouter.Destination.Conversation, is DeepLinkRouter.Destination.Assistant -> !opensOverBusiness()
         is DeepLinkRouter.Destination.BusinessOwner,
+        is DeepLinkRouter.Destination.BusinessTables,
         is DeepLinkRouter.Destination.BusinessOrder,
         is DeepLinkRouter.Destination.BusinessConversation,
         is DeepLinkRouter.Destination.PosConnected,

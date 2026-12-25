@@ -31,6 +31,7 @@ struct PlanScreen: View {
     @State private var sheetCard: PlanCardDTO?
     @State private var showsReport = false
     @State private var toast: String?
+    @State private var toastOpensSaved = false // "Saved.": it has the way to Saved
     @State private var askedOnOpen = false
     /// The assistant, opened about this plan ("Ask Pantopus", not asking to join).
     @State private var pantopusTopic: AIAskTopic?
@@ -237,6 +238,9 @@ struct PlanScreen: View {
                 .accessibilityLabel("Share")
                 .accessibilityIdentifier("planShare")
             }
+            if viewModel.mode != .hosting, let saved = viewModel.plan?.saved {
+                PlanSaveButton(planId: card.id, saved: saved) { words, isSaved in (toast, toastOpensSaved) = (words, isSaved) }
+            }
             if viewModel.mode != .hosting {
                 Menu {
                     Button("Report this plan", role: .destructive) { showsReport = true }
@@ -329,10 +333,10 @@ struct PlanScreen: View {
 
     @ViewBuilder private var toastView: some View {
         if let toast {
-            ToastView(message: ToastMessage(text: toast))
+            ToastView(message: ToastMessage(text: toast), action: toastOpensSaved ? SavedDoor.toastAction("plans") : nil)
                 .padding(.bottom, 96)
-                .dismissToast(after: toast, minimum: 2.5) {
-                    self.toast = nil
+                .dismissToast(after: toast, minimum: toastOpensSaved ? 6 : 2.5) {
+                    (self.toast, toastOpensSaved) = (nil, false)
                 }
         }
     }

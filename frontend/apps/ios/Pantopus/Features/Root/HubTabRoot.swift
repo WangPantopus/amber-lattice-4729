@@ -3479,7 +3479,7 @@ public struct HubTabRoot: View {
                     // A "Nearby Providers" row (username) or a business author (id) → `/business/:key`.
                     Task { @MainActor in push(.businessProfile(businessId: business)) }
                 },
-                onOpenSaved: { push(.myPosts(initialTab: MyPostsTab.saved)) },
+                onOpenSaved: { SavedDoor.open("posts") },
                 onOpenPost: { id in push(.pulsePost(postId: id)) }
             )
             .navigationBarHiddenUnlessBesideList()
@@ -3530,7 +3530,7 @@ public struct HubTabRoot: View {
                 onBack: { Task { @MainActor in pop() } },
                 asksPantopus: true,
                 // swiftlint:disable:next trailing_closure
-                onOpenSaved: { push(.myPosts(initialTab: MyPostsTab.saved)) }
+                onOpenSaved: { SavedDoor.open("posts") }
             )
         case let .myPosts(initialTab):
             MyPostsView(
@@ -4765,10 +4765,11 @@ public struct HubTabRoot: View {
         case let .dispatchDetail(id, businessId):
             requestPage(id: id, businessId: businessId, push: push)
         case let .table(id):
-            TablePage(id: id) { pop() }
+            // Another table's notice in the place of this one is another page.
+            TablePage(id: id) { pop() }.id(id)
         case let .businessTables(businessId, requestId):
             if let requestId {
-                CafeTableScreen(businessId: businessId, id: requestId) { pop() }
+                CafeTableScreen(businessId: businessId, id: requestId) { pop() }.id("\(businessId)|\(requestId)")
             } else {
                 CafeTablesView(businessId: businessId) { pop() }
             }

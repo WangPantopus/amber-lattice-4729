@@ -70,6 +70,8 @@ const hostOf = (plan) => String(plan.host_user_id);
 
 // "20261022T0100Z": a plan's start inside a nudge key, so a moved plan is checked afresh.
 const startKey = (iso) => DateTime.fromISO(String(iso), { zone: 'utc' }).toFormat("yyyyLLdd'T'HHmm'Z'");
+/** Whether a weather notice (its idempotency key) was sent for a plan that starts then: after a move it says nothing about the new time. */
+const isForStart = (key, startsAt) => !key || String(key).endsWith(`@${startKey(startsAt)}`);
 
 /**
  * Whether the host would get this kind of nudge about this plan now (Suggestions, "Fewer like
@@ -159,7 +161,8 @@ const highest = (list, pick) => list.reduce((best, item) => (pick(item) != null 
 function conditionsAt(forecast, startMs, endMs, tz, { hourly, air = false, whole = false }) {
   const day = rules.localParts(new Date(startMs), tz).date;
   const heatRisk = forecast.heatDays.find((entry) => entry.date === day)?.level ?? null;
-  const found = { covered: true };
+  // `hourly`: these are the hours' own numbers. Else they are the whole day's, and are said for the day.
+  const found = { covered: true, hourly };
   let rain = null;
   let snow = false;
   let wind = null;
@@ -332,7 +335,8 @@ async function checkWeather(plan, now) {
   if (fresh.length === 0) return null;
 
   const noun = planNotify.noun(plan);
-  const when = planNotify.whenText(plan.post.event_date, tz, { long: true, at: true });
+  const at = planNotify.whenText(plan.post.event_date, tz, { long: true, at: true });
+  const when = found.hourly ? at : at.split(' at ')[0];
   const betterWhen = better ? planNotify.whenText(new Date(better.startMs).toISOString(), tz, { long: true, at: true }) : null;
   const requests = await planActions.activeRequests(plan.post_id);
   const going = await planActions.seatsNow(plan, requests);
@@ -778,6 +782,7 @@ async function runPlanNudges(now = Date.now()) {
 
 module.exports = {
   runPlanNudges,
+  isForStart,
   gameDayFacts,
   gameDayAction,
   gameDayFor,

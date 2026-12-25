@@ -40,6 +40,10 @@ struct ProfileSourcesContent: Equatable {
         if owner, !shown.isEmpty, !shown.contains(where: { $0.key == .work }) {
             shown.insert(ProfileSourcesTab(key: .work, title: "Work", blocks: []), at: 1)
         }
+        // Their Record always has its tab too: what they saved is there (`SavedRecordCard`).
+        if owner, !shown.isEmpty, !shown.contains(where: { $0.key == .record }) {
+            shown.append(ProfileSourcesTab(key: .record, title: "Record", blocks: []))
+        }
         tabs = shown
     }
 

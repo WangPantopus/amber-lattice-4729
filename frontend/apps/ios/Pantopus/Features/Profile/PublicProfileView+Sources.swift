@@ -45,6 +45,8 @@ extension PublicProfileView {
         let pieces: (@MainActor () -> Void)? = isOwner ? openOwnerPieces : nil
         var editPiece: (@MainActor (ProfilePieceEditorStart) -> Void)?
         if isOwner, preview == nil { editPiece = { start in open(.piece(start)) } }
+        var openSaved: (@MainActor (String?) -> Void)?
+        if isOwner { openSaved = { category in open(.saved(category: category)) } }
         // "Shake hands" sits in the top bar while the server offers it (a verified home, your switch on).
         var shakeHands: (@MainActor () -> Void)?
         if ProfileOfferedActions(content.page.actions).handshake != nil, preview == nil, viewModel.connection != .blocked {
@@ -75,6 +77,7 @@ extension PublicProfileView {
             onRefresh: refresh,
             onManagePieces: pieces,
             onEditPiece: editPiece,
+            onOpenSaved: openSaved,
             actions: { sourcesActions(payload, content: content, page: page, isOwner: isOwner, preview: preview) },
             ownerTop: { sourcesOwnerTop(payload, isOwner: isOwner) },
             ownerBottom: { sourcesOwnerBottom(isOwner: isOwner) }

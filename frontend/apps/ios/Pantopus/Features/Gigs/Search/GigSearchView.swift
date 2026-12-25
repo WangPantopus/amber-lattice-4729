@@ -16,22 +16,30 @@ import SwiftUI
 /// Keyword search over open gigs, refined by the category chips.
 public struct GigSearchView: View {
     @State private var viewModel: GigSearchViewModel
+    /// A saved search's words, searched for as the page opens.
+    private let startsWith: String?
     private let onOpenGig: @MainActor (String) -> Void
     private let onBack: @MainActor () -> Void
     @Environment(\.openBeside) private var openBeside
 
     init(
         viewModel: GigSearchViewModel = GigSearchViewModel(),
+        startsWith: String? = nil,
         onOpenGig: @escaping @MainActor (String) -> Void = { _ in },
         onBack: @escaping @MainActor () -> Void = {}
     ) {
         _viewModel = State(initialValue: viewModel)
+        self.startsWith = startsWith
         self.onOpenGig = onOpenGig
         self.onBack = onBack
     }
 
     public var body: some View {
         search
+            // A saved search opens on its results.
+            .task {
+                if let words = startsWith, !words.isEmpty, viewModel.isBlank { await viewModel.search(for: words) }
+            }
             .onSubmit { viewModel.keepSearch() }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             // The shell paints its own header (back chevron + field); hide the

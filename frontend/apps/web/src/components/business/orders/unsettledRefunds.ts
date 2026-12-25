@@ -1,7 +1,7 @@
 // A refund whose answer never came may have gone through. It is kept with its id, for this tab and across a reload, until the
 // server has said what became of it: the same id again is the same refund, and another id would be a second one.
 
-export interface SentRefund { id: string; amount_cents: number | null; note: string | null; ask_id?: string }
+export interface SentRefund { id: string; amount_cents: number | null; note: string | null; ask_id?: string; /** What the sheet showed as refunded when it was sent. */ expected_refunded_cents?: number }
 
 const PREFIX = 'pantopus.refund.';
 const KEPT_FOR_MS = 24 * 60 * 60 * 1000;
@@ -24,7 +24,8 @@ export function unsettledRefund(orderId: string): SentRefund | null {
   try {
     const kept = JSON.parse(sessionStorage.getItem(`${PREFIX}${orderId}`) || 'null') as (SentRefund & { at?: number }) | null;
     if (!kept || typeof kept.id !== 'string' || !(Date.now() - Number(kept.at) < KEPT_FOR_MS)) return null;
-    return { id: kept.id, amount_cents: kept.amount_cents ?? null, note: kept.note ?? null, ...(kept.ask_id ? { ask_id: kept.ask_id } : {}) };
+    return { id: kept.id, amount_cents: kept.amount_cents ?? null, note: kept.note ?? null, ...(kept.ask_id ? { ask_id: kept.ask_id } : {}),
+      ...(typeof kept.expected_refunded_cents === 'number' ? { expected_refunded_cents: kept.expected_refunded_cents } : {}) };
   } catch {
     return null;
   }

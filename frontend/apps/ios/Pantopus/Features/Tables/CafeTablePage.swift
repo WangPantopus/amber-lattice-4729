@@ -14,16 +14,28 @@ struct CafeTablePage: View {
     /// Somebody began to answer: a page that opened by itself is theirs now.
     var onTouched: () -> Void = {}
     let onBack: () -> Void
+    /// "Offer another time", with the time chosen.
+    @State private var offered: Date?
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            TakenCareTopBar(title: "Table request", onBack: onBack)
+            TakenCareTopBar(title: "Table request") {
+                // From "Offer another time" back to the request, not out of it.
+                if offered == nil {
+                    onBack()
+                } else if model.busy == nil {
+                    offered = nil
+                    model.moved()
+                }
+            }
             ScrollView {
                 Group {
                     if let request = model.request(id) {
-                        CafeTableAnswers(model: model, request: request, onTouched: onTouched)
+                        CafeTableAnswers(model: model, request: request, offered: $offered, onTouched: onTouched)
+                            .id(request.id)
                     } else if model.requests != nil {
-                        Text("This request has ended.")
+                        // After an answer somebody else was faster with, the server says how it ended.
+                        Text(model.problem(for: id) ?? "This request has ended.")
                             .scaledFont(16)
                             .foregroundStyle(Theme.Color.appText)
                             .accessibilityIdentifier("cafeTables.gone")
@@ -39,6 +51,9 @@ struct CafeTablePage: View {
             .readableColumnBesideFoldWhereAlone()
         }
         .background(Theme.Color.appBg)
+        // The list behind may be a minute old, and a colleague may have answered since.
+        .task(id: id) { await model.load() }
+        .onChange(of: id) { _, _ in offered = nil }
         .accessibilityIdentifier("cafeTable.page")
     }
 }
@@ -46,9 +61,9 @@ struct CafeTablePage: View {
 private struct CafeTableAnswers: View {
     let model: CafeTablesModel
     let request: CafeTableDTO
+    /// "Offer another time", with the time chosen. The page's, whose Back leaves it.
+    @Binding var offered: Date?
     let onTouched: () -> Void
-    /// "Offer another time", with the time chosen.
-    @State private var offered: Date?
     /// The café's own end of the hold, once it is changed.
     @State private var until: Date?
     @State private var asking: Question?
@@ -108,7 +123,7 @@ private struct CafeTableAnswers: View {
                 if let line = line(question) { Text(line) }
             }
         )
-        .onChange(of: offered) { _, now in if now != nil { onTouched() } }
+        .onChange(of: offered) { _, now in if now == nil { until = nil } else { onTouched() } }
         .onChange(of: until) { _, now in if now != nil { onTouched() } }
         .onChange(of: request.state) { _, _ in
             offered = nil

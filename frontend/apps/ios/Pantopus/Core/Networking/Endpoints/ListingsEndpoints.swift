@@ -156,15 +156,10 @@ public enum ListingsEndpoints {
         Endpoint(method: .post, path: "/api/listings/\(id)/message", body: body)
     }
 
-    /// `POST /api/listings/:id/save` — bookmark. Route
-    /// `backend/routes/listings.js:1611`.
-    public static func save(id: String) -> Endpoint {
-        Endpoint(method: .post, path: "/api/listings/\(id)/save")
-    }
-
-    /// `DELETE /api/listings/:id/save` — un-bookmark.
-    public static func unsave(id: String) -> Endpoint {
-        Endpoint(method: .delete, path: "/api/listings/\(id)/save")
+    /// `POST /api/listings/:id/save` — saves it, or takes the save back: the state asked for, so a request sent twice
+    /// changes nothing. Route `backend/routes/listings.js:1857`.
+    public static func save(id: String, saved: Bool) -> Endpoint {
+        Endpoint(method: .post, path: "/api/listings/\(id)/save", body: PostSaveStateRequest(saved: saved))
     }
 }
 

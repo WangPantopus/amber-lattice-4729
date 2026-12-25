@@ -81,7 +81,7 @@ internal object SavedWords {
 
     fun remove(item: SavedItemDto): String =
         when {
-            item.following -> "Stop following ${item.title}"
+            item.following && item.available -> "Stop following ${item.title}"
             isSearch(item) -> "Delete the search ${item.title} and its alerts"
             item.available -> "Remove ${item.title} from Saved"
             else -> "Remove this ${item.label.lowercase(Locale.US)} from Saved"
@@ -89,7 +89,7 @@ internal object SavedWords {
 
     fun removed(item: SavedItemDto): String =
         when {
-            item.following -> "You don't follow ${item.title} any more"
+            item.following && item.available -> "You don't follow ${item.title} any more"
             isSearch(item) -> "Search and its alerts deleted"
             else -> "Removed from Saved"
         }
