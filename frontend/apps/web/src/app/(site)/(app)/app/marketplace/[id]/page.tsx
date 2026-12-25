@@ -18,7 +18,9 @@ import MessageSellerModal from './_components/MessageSellerModal';
 import OfferModal from './_components/OfferModal';
 import TradeModal from './_components/TradeModal';
 import ReviewModal from './_components/ReviewModal';
+import AskCard from '@/components/deals/items/AskCard';
 import { FactsCard, HandoffCard } from '@/components/deals/items/ItemParts';
+import { WaitingQuestions } from '@/components/deals/items/WaitingQuestions';
 import { itemOf } from '@/components/deals/items/draft';
 import ItemOffer from '@/components/deals/items/ItemOffer';
 import HaveIt from '@/components/deals/items/HaveIt';
@@ -140,7 +142,9 @@ export default function ListingDetailPage() {
 
         <ListingInfo listing={listing} />
 
+        {item && isOwner && listing.status === 'active' ? <WaitingQuestions listingId={listingId} /> : null}
         {item ? <FactsCard item={item} listingId={listingId} own={isOwner} /> : null}
+        {item && !isOwner ? <AskCard listingId={listingId} item={item} onChanged={refreshOffer} /> : null}
 
         <PriceContext
           category={listing.category}
