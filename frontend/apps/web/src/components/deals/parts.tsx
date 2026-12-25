@@ -130,6 +130,23 @@ export function Segments<T extends string>({ label, options, value, onChange, te
   );
 }
 
+/** One thing and what it can be, side by side: "Haul away all bags: Included | Not included". Nothing may be chosen yet. */
+export function OneOf<T extends string>({ label, options, value, onChange, testId }: { label: string; options: { value: T; label: string }[]; value: T | null; onChange: (value: T) => void; testId?: string }) {
+  const name = useId();
+  return (
+    <fieldset className="min-w-0 px-3.5 py-2.5" data-testid={testId}>
+      <legend className="float-left mb-1.5 w-full break-words text-[15px] leading-5 text-app-text">{label}</legend>
+      <div className="clear-both flex flex-wrap gap-1 rounded-xl bg-app-surface-sunken p-1 dark:bg-app-surface-raised">
+        {options.map((option) => (
+          <label key={option.value} className={`flex min-h-[44px] flex-1 basis-20 cursor-pointer items-center justify-center rounded-lg px-1.5 text-center text-[14px] font-semibold leading-5 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary-500 ${option.value === value ? 'bg-app-surface text-primary-700 shadow-sm' : 'text-app-text'}`}>
+            <input type="radio" name={name} checked={option.value === value} onChange={() => onChange(option.value)} className="sr-only" data-testid={testId ? `${testId}.${option.value}` : undefined} />{option.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 /** Numbers to ten as words, as these screens say them. */
 export const numberWord = (n: number): string => NUMBERS[n] ?? String(n);
