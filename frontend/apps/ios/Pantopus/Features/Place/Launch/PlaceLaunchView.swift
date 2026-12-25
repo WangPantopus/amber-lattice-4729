@@ -450,7 +450,7 @@ struct PlaceLaunchView: View {
             isLoading: viewModel.isLoadingPreview,
             isEnabled: !viewModel.query.trimmingCharacters(in: .whitespaces).isEmpty
         ) {
-            viewModel.loadPreview(address: viewModel.query)
+            viewModel.lookUp()
         }
     }
 }
@@ -468,9 +468,7 @@ private extension PlaceLaunchView {
                 .autocorrectionDisabled()
                 .submitLabel(.search)
                 // Weakly: the keyboard's AutoFill can keep this field, and the action with it, after the screen closes.
-                .onSubmit { [weak viewModel] in
-                    if let viewModel, !viewModel.query.isEmpty { viewModel.loadPreview(address: viewModel.query) }
-                }
+                .onSubmit { [weak viewModel] in viewModel?.lookUp() }
             if !viewModel.query.isEmpty {
                 Button { viewModel.query = "" } label: {
                     Icon(.x, size: 16, strokeWidth: 2, color: Theme.Color.appTextMuted)

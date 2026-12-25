@@ -49,7 +49,7 @@ import app.pantopus.android.ui.components.CareTile
 import app.pantopus.android.ui.components.CareTone
 import app.pantopus.android.ui.components.LocalHostedInTab
 import app.pantopus.android.ui.components.largestText
-import app.pantopus.android.ui.components.rememberStayingSheet
+import app.pantopus.android.ui.components.rememberWaitingSheet
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -136,9 +136,9 @@ private fun DecisionFullPage(
     takesKeyboard: Boolean,
     content: @Composable () -> Unit,
 ) {
-    val sheet = rememberStayingSheet(busy, onClose)
+    val sheet = rememberWaitingSheet(busy = busy, onDismiss = onClose)
     ModalBottomSheet(
-        onDismissRequest = sheet.dismiss,
+        onDismissRequest = sheet.onDismissRequest,
         sheetState = sheet.state,
         sheetMaxWidth = Dp.Unspecified,
         shape = RectangleShape,
@@ -158,9 +158,9 @@ private fun DecisionBottomSheet(
     picture: (@Composable () -> Unit)?,
     takesKeyboard: Boolean,
 ) {
-    val sheet = rememberStayingSheet(ui.isBusy, onClose)
+    val sheet = rememberWaitingSheet(busy = ui.isBusy, onDismiss = onClose)
     ModalBottomSheet(
-        onDismissRequest = sheet.dismiss,
+        onDismissRequest = sheet.onDismissRequest,
         sheetState = sheet.state,
         containerColor = PantopusColors.appSurface,
         modifier = (if (takesKeyboard) Modifier.sheetKeyboardRules() else Modifier).testTag("decision.sheet"),

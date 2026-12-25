@@ -14,6 +14,7 @@
 //   GET    /security-prefs           Bearer
 //   PATCH  /security-prefs           Bearer + X-Step-Up(change_security_prefs)
 //   GET    /security-events          Bearer
+//   POST   /live-pass                Web cookie
 //
 // verifyToken enforces CSRF for cookie transport; Bearer (native) skips it.
 // Nothing here creates or rotates a device binding.
@@ -33,6 +34,7 @@ const { requireStepUp, mintStepUpToken, PURPOSES } = require('../middleware/step
 const authDeviceService = require('../services/authDeviceService');
 const authSessionService = require('../services/authSessionService');
 const apnsClient = require('../services/push/apnsClient');
+const livePass = require('../services/livePass');
 const { resolveRegistration } = require('../services/push/tokenRouting');
 
 const router = express.Router();
@@ -264,6 +266,15 @@ router.post(
     }
   }
 );
+
+// ---------------------------------------------------------------------------
+// POST /live-pass — the web's one-time pass for its live connection (services/livePass.js).
+// Only for the sign-in cookie: an app that holds its token connects with it.
+// ---------------------------------------------------------------------------
+router.post('/live-pass', verifyToken, (req, res) => {
+  if (req._authMethod !== 'cookie') return res.status(400).json({ error: 'Not available for this sign-in', code: 'BAD_REQUEST' });
+  return res.json(livePass.issue(req.cookies.pantopus_access));
+});
 
 // ---------------------------------------------------------------------------
 // GET /devices

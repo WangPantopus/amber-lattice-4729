@@ -132,7 +132,7 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
           {(source.length > LONG || words) && (
             <div className="relative min-w-[200px] flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-app-muted" aria-hidden />
-              <input type="search" value={words} onChange={(e) => { setWords(e.target.value); setLimit(STEP); }} placeholder="Search your items" aria-label="Search your items" className={`${FIELD} w-full pl-9`} />
+              <input autoCorrect="off" type="search" value={words} onChange={(e) => { setWords(e.target.value); setLimit(STEP); }} placeholder="Search your items" aria-label="Search your items" className={`${FIELD} w-full pl-9`} />
             </div>
           )}
           <select value={showing} onChange={(e) => show(e.target.value as Shown)} aria-label="Which items" className={FIELD}>

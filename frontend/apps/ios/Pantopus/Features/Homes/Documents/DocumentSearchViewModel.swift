@@ -54,7 +54,7 @@ final class DocumentSearchViewModel {
         query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// The documents couldn't be read and none are known. A big screen says so, where a phone has "No documents match".
+    /// The documents couldn't be read and none are known: the page says so, with Try again, and never "No documents match".
     private(set) var couldNotRead = false
 
     private var corpus: [HomeDocumentDTO] = []
@@ -110,8 +110,6 @@ final class DocumentSearchViewModel {
             hasRead = true
             couldNotRead = false
         } catch {
-            // The shell has no error phase; an unreachable vault simply
-            // yields no matches rather than spinning forever.
             if !didLoad { corpus = [] }
             couldNotRead = !hasRead
         }
@@ -147,16 +145,12 @@ final class DocumentSearchViewModel {
         return documents.filter { matches($0, query: trimmed) }
     }
 
-    /// Case-insensitive substring match across title, category label, and
-    /// the document's free-form tags.
+    /// Every word typed is in the title, the category label or the
+    /// document's free-form tags.
     static func matches(_ dto: HomeDocumentDTO, query: String) -> Bool {
-        let needle = query.lowercased()
-        if dto.title.lowercased().contains(needle) { return true }
-        if DocumentCategory.from(docType: dto.docType).label.lowercased().contains(needle) {
-            return true
-        }
-        let tags = DocumentDetailView.parseTags(from: dto.details)
-        return tags.contains { $0.lowercased().contains(needle) }
+        SearchWords(query).match(
+            [dto.title, DocumentCategory.from(docType: dto.docType).label] + DocumentDetailView.parseTags(from: dto.details)
+        )
     }
 
     /// One neutral pill per tag, rendered after the reused row's

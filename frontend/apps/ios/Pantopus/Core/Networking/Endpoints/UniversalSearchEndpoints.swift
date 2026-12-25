@@ -16,22 +16,9 @@
 
 import Foundation
 
-/// Endpoint builders for the five search surfaces the universal search
+/// Endpoint builders for the search surfaces (tasks use the task list's own, `GigsEndpoints.search`) the universal search
 /// screen fans out to. Every helper names its backend route file + line.
 public enum UniversalSearchEndpoints {
-    /// `GET /api/gigs/search?q=&limit=&offset=&status=` — route
-    /// `backend/routes/gigs.js:1822` (mounted `backend/app.js:309`).
-    /// Rejects a `q` shorter than 2 characters with a 400, so callers
-    /// must gate on `trimmed.count >= 2`. `limit` is capped at 50
-    /// server-side.
-    public static func gigs(query: String, limit: Int) -> Endpoint {
-        Endpoint(
-            method: .get,
-            path: "/api/gigs/search",
-            query: ["q": query, "limit": String(limit), "status": "open"]
-        )
-    }
-
     /// `GET /api/users/search?q=&type=&limit=` — route
     /// `backend/routes/users.js:2367` (mounted `backend/app.js:306`).
     /// `type` is validated against `all | people | business`; the

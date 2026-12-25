@@ -418,6 +418,7 @@ function RecordPanel({
           <span className={styles.subKicker}>Is this your business? Claim it free in 60 seconds</span>
           <div className={styles.searchRow}>
             <input
+              autoCorrect="off"
               type="text"
               className={styles.searchInput}
               value={input}

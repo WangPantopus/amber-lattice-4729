@@ -313,7 +313,7 @@ private fun Header(
                     textStyle = PantopusTextStyle.body.copy(color = PantopusColors.appText),
                     singleLine = true,
                     cursorBrush = SolidColor(PantopusColors.primary600),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                     // The keyboard's Search key puts the keyboard away: the results are already showing.
                     keyboardActions = KeyboardActions(onSearch = { defaultKeyboardAction(ImeAction.Done) }),
                     modifier =

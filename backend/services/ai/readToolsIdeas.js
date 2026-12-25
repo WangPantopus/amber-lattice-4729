@@ -124,4 +124,21 @@ async function runIdeaReadTool(name, args, ctx) {
   }
 }
 
-module.exports = { ideaReadToolDefinitions, runIdeaReadTool, IDEA_TOOL_NAMES, ORDER_TOOL_NAME: ORDER_NAME };
+// "We can't check ingredients", however the reply puts it, in English or Spanish.
+const SAYS_IT = /(?:can.?t|cannot|can not|unable|not able|no pod|no pued)[^.!?]{0,60}ingredient/i;
+
+/**
+ * The line that Pantopus can't check ingredients, when a reply suggested a dish without a card and left it out; else null. An allergy
+ * never rests on what the model remembers to say: the server adds the line (agentService.js). A card has it already.
+ * @param {{ name: string, result: object }[]} calls  This turn's tools.
+ * @param {object[]} messages  The turn's messages; the last thing the assistant wrote is the reply.
+ */
+function careLineLeftOut(calls, messages, { orderCard = false } = {}) {
+  const line = calls.filter((call) => call?.name === ORDER_NAME).pop()?.result?.order?.allergy_text;
+  if (!line || orderCard) return null;
+  const texts = (messages || []).filter((one) => one.role === 'assistant')
+    .map(({ content }) => (typeof content === 'string' ? content : (content || []).filter((block) => block.type === 'text').map((block) => block.text).join(' '))).filter((text) => text.trim());
+  return texts.length && SAYS_IT.test(texts[texts.length - 1]) ? null : line;
+}
+
+module.exports = { ideaReadToolDefinitions, runIdeaReadTool, careLineLeftOut, IDEA_TOOL_NAMES, ORDER_TOOL_NAME: ORDER_NAME };

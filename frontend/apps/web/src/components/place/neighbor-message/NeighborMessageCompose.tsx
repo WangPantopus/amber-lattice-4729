@@ -27,16 +27,15 @@ import { queryKeys } from '@/lib/query-keys';
 import ErrorState from '@/components/ui/ErrorState';
 import EmptyState from '@/components/ui/EmptyState';
 import { ShimmerBlock } from '@/components/ui/Shimmer';
-import { DetailHeader, IconTile } from '@/components/archetypes/place';
+import { DetailHeader, IconTile, placeHomeParam, placeHomeQuery } from '@/components/archetypes/place';
 import { detailAddress } from '@/components/place/detail/sections';
 import VerifyPromptSheet from '@/components/place/VerifyPromptSheet';
 import NeighborMessageComposeView, { type ComposeRecipient } from './NeighborMessageComposeView';
 import ChooseHomeCard, { type ChosenAddress } from './ChooseHomeCard';
+import { useVerifyOptions } from '../fastVerify/useVerifyOptions';
 import { usePrimaryHome } from '@/lib/primaryHome';
 import { myHomesQuery as sharedMyHomesQuery, useHomeCenter } from '@/lib/myHomes';
 import { PLACE_FRESH_MS, gatedStaleTime, placeCopyGate, useAfterRecheck } from '@/lib/householdCopy';
-
-const REDIRECT_TO = encodeURIComponent('/app/place/neighbor-message');
 
 function Shell({ children }: { children: React.ReactNode }) {
   return <div className="mx-auto w-full max-w-[640px]">{children}</div>;
@@ -44,13 +43,16 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 function ComposeSkeleton() {
   return (
-    <div className="px-4 sm:px-5 pt-3 pb-16" aria-hidden="true">
-      <ShimmerBlock className="h-16 w-full rounded-2xl" />
-      <ShimmerBlock className="h-12 w-full rounded-xl mt-3" />
-      <div className="flex flex-col gap-2.5 mt-6">
-        {[0, 1, 2, 3].map((i) => (
-          <ShimmerBlock key={i} className="h-16 w-full rounded-2xl" />
-        ))}
+    <div className="px-4 sm:px-5 pt-3 pb-16" role="status">
+      <span className="sr-only">Opening the composer…</span>
+      <div aria-hidden="true">
+        <ShimmerBlock className="h-16 w-full rounded-2xl" />
+        <ShimmerBlock className="h-12 w-full rounded-xl mt-3" />
+        <div className="flex flex-col gap-2.5 mt-6">
+          {[0, 1, 2, 3].map((i) => (
+            <ShimmerBlock key={i} className="h-16 w-full rounded-2xl" />
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -70,13 +72,15 @@ export default function NeighborMessageCompose() {
 
   useEffect(() => setMounted(true), []);
   useEffect(() => {
-    if (mounted && !getAuthToken()) router.replace(`/login?redirectTo=${REDIRECT_TO}`);
+    if (mounted && !getAuthToken()) router.replace(`/login?redirectTo=${encodeURIComponent(window.location.pathname + window.location.search)}`);
   }, [mounted, router]);
   const authed = mounted && !!getAuthToken();
 
+  // The message goes out from the home the person was looking at (`?home=`), else their primary one.
+  const switchedHome = placeHomeParam(searchParams.get('home'));
   const homeQuery = usePrimaryHome({ enabled: authed });
-  const home = homeQuery.data?.home ?? null;
-  const homeId = home?.id ?? null;
+  const primary = homeQuery.data?.home ?? null;
+  const homeId = switchedHome ?? primary?.id ?? null;
 
   const myHomesQuery = useQuery({ ...sharedMyHomesQuery(), enabled: authed && !!homeId });
   const homeCenter = useHomeCenter(authed ? homeId : null);
@@ -106,10 +110,14 @@ export default function NeighborMessageCompose() {
   }, [chosen, searchParams]);
   const linkedHomeId = searchParams.get('to');
 
+  const home = myHomesQuery.data?.homes.find((row) => row.id === homeId) ?? (switchedHome ? null : primary);
   const homeAddress = home ? [home.address, home.city].filter(Boolean).join(' · ') : undefined;
   const address = intelligence ? detailAddress(intelligence.place) : homeAddress;
   const verifyAddress = intelligence?.place.label ?? homeAddress ?? '';
-  const tier = intelligence?.tier;
+  const backHref = `/app/place${placeHomeQuery(switchedHome)}`;
+  // Guests and service providers aren't residents: nothing here can verify them.
+  const canVerify = intelligence?.verify_available !== false;
+  const verifyOptions = useVerifyOptions(homeId, { enabled: authed && !!intelligence && intelligence.tier !== 'T4' && canVerify }).data;
 
   const sendMutation = useMutation({
     mutationFn: () =>
@@ -135,7 +143,7 @@ export default function NeighborMessageCompose() {
   if (!mounted || !authed) {
     return (
       <Shell>
-        <DetailHeader title="New message" backHref="/app/place" />
+        <DetailHeader title="New message" backHref={backHref} />
         <ComposeSkeleton />
       </Shell>
     );
@@ -144,7 +152,7 @@ export default function NeighborMessageCompose() {
   if (homeQuery.isError) {
     return (
       <Shell>
-        <DetailHeader title="New message" backHref="/app/place" />
+        <DetailHeader title="New message" backHref={backHref} />
         <div className="px-4 sm:px-5">
           <ErrorState message="We couldn't open the composer. Check your connection and try again." onRetry={() => homeQuery.refetch()} />
         </div>
@@ -155,7 +163,7 @@ export default function NeighborMessageCompose() {
   if (homeQuery.isSuccess && !homeId) {
     return (
       <Shell>
-        <DetailHeader title="New message" backHref="/app/place" />
+        <DetailHeader title="New message" backHref={backHref} />
         <div className="px-4 sm:px-5">
           <EmptyState
             icon={MapPinned}
@@ -172,7 +180,7 @@ export default function NeighborMessageCompose() {
   if (homeQuery.isPending || intelQuery.isPending || intelWaiting || templatesQuery.isPending) {
     return (
       <Shell>
-        <DetailHeader title="New message" address={address} backHref="/app/place" />
+        <DetailHeader title="New message" address={address} backHref={backHref} />
         <ComposeSkeleton />
       </Shell>
     );
@@ -182,7 +190,7 @@ export default function NeighborMessageCompose() {
   if (sent) {
     return (
       <Shell>
-        <DetailHeader title="Message sent" backHref="/app/place" />
+        <DetailHeader title="Message sent" backHref={backHref} />
         <div className="px-4 sm:px-5 pt-6">
           <div className="bg-app-surface border border-app-border rounded-2xl shadow-sm p-5 flex flex-col items-center text-center">
             <IconTile icon={Check} tone="home" size={48} />
@@ -193,7 +201,7 @@ export default function NeighborMessageCompose() {
             </p>
             <button
               type="button"
-              onClick={() => router.push('/app/place')}
+              onClick={() => router.push(backHref)}
               className="mt-5 h-11 px-5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold text-[15px] transition-colors"
             >
               Done
@@ -204,30 +212,55 @@ export default function NeighborMessageCompose() {
     );
   }
 
-  // Verified-only gate — only T4 may compose.
-  if (tier !== 'T4') {
+  // A failed read says nothing about who is verified, and a composer without its notes has nothing to send.
+  if (!intelligence || !templatesQuery.data) {
+    const denied = (intelQuery.error as { statusCode?: number } | null)?.statusCode === 403;
     return (
       <Shell>
-        <DetailHeader title="New message" address={address} backHref="/app/place" />
+        <DetailHeader title="New message" address={address} backHref={backHref} />
+        <div className="px-4 sm:px-5">
+          {denied ? (
+            <ErrorState title="This place isn't available" message="You don't have permission to view this place." />
+          ) : (
+            <ErrorState
+              message="We couldn't open the composer. Check your connection and try again."
+              onRetry={() => {
+                if (!intelligence) void intelQuery.refetch();
+                if (!templatesQuery.data) void templatesQuery.refetch();
+              }}
+            />
+          )}
+        </div>
+      </Shell>
+    );
+  }
+
+  // Verified-only gate — only T4 may compose.
+  if (intelligence.tier !== 'T4') {
+    return (
+      <Shell>
+        <DetailHeader title="New message" address={address} backHref={backHref} />
         <div className="px-4 sm:px-5 pt-6">
           <div className="bg-app-surface border border-app-border rounded-2xl shadow-sm p-5 flex flex-col items-center text-center">
             <IconTile icon={ShieldCheck} tone="home" size={48} />
-            <h2 className="text-lg font-bold text-app-text mt-3 -tracking-[0.01em]">Verify to message homes near you</h2>
+            <h2 className="text-lg font-bold text-app-text mt-3 -tracking-[0.01em]">{canVerify ? 'Verify to message homes near you' : 'For verified residents'}</h2>
             <p className="text-[13.5px] text-app-text-secondary mt-1.5 leading-[19px] max-w-[30ch]">
               Messages between homes are for verified residents only — it&apos;s what keeps the channel safe and trusted.
-              Verify your address to unlock it.
+              {canVerify ? ' Verify your address to unlock it.' : null}
             </p>
-            <button
-              type="button"
-              onClick={() => setVerifyOpen(true)}
-              className="mt-5 h-11 px-5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold text-[15px] inline-flex items-center gap-2 transition-colors"
-            >
-              <ShieldCheck size={17} strokeWidth={2.25} /> Verify your address
-            </button>
+            {canVerify ? (
+              <button
+                type="button"
+                onClick={() => setVerifyOpen(true)}
+                className="mt-5 h-11 px-5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold text-[15px] inline-flex items-center gap-2 transition-colors"
+              >
+                <ShieldCheck size={17} strokeWidth={2.25} /> Verify your address
+              </button>
+            ) : null}
           </div>
         </div>
         {homeId ? (
-          <VerifyPromptSheet open={verifyOpen} onClose={() => setVerifyOpen(false)} homeId={homeId} address={verifyAddress} />
+          <VerifyPromptSheet open={verifyOpen} onClose={() => setVerifyOpen(false)} homeId={homeId} address={verifyAddress} verifyOptions={verifyOptions} />
         ) : null}
       </Shell>
     );
@@ -236,7 +269,8 @@ export default function NeighborMessageCompose() {
   return (
     <Shell>
       <NeighborMessageComposeView
-        templates={templatesQuery.data?.templates ?? []}
+        templates={templatesQuery.data.templates}
+        backHref={backHref}
         recipient={recipient}
         unit={chosen ? unit : undefined}
         onUnitChange={setUnit}

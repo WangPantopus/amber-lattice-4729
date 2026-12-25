@@ -75,6 +75,7 @@ export default function CloseSection() {
           ) : (
             <form className={styles.inputRow} onSubmit={openBusiness}>
               <input
+                autoCorrect="off"
                 type="text"
                 className={home.doorInput}
                 value={business}

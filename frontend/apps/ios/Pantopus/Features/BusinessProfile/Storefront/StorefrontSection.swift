@@ -54,9 +54,9 @@ struct StorefrontSection: View {
     }
 
     private var found: [StorefrontItem] {
-        let typed = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        let typed = SearchWords(words)
         return storefront.items.filter { item in
-            (category == nil || item.category == category) && (typed.isEmpty || item.matches(typed))
+            (category == nil || item.category == category) && item.matches(typed)
         }
     }
 

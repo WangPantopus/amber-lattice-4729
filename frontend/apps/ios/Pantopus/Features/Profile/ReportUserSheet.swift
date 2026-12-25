@@ -254,6 +254,7 @@ public struct ReportUserSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Cancel", action: onClose)
+                        .disabled(viewModel.state == .submitting)
                         .accessibilityIdentifier("reportUser_cancel")
                 }
             }
@@ -267,7 +268,8 @@ public struct ReportUserSheet: View {
             }
         }
         .modifier(ReportCardSize())
-        .keepsTypedWords(!viewModel.details.isEmpty || viewModel.state == .submitting)
+        // A report on its way keeps the sheet, on a phone too: only it says when that failed.
+        .keepsTypedWords(!viewModel.details.isEmpty, isBusy: viewModel.state == .submitting)
         .presentationDetentsFittingContentOnIPad([.large])
     }
 

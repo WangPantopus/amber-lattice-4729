@@ -48,14 +48,14 @@ const onDay = (words) => (/^(today|tomorrow)\b/.test(words) ? words : `on ${word
 
 // ─── What the forecast says ────────────────────────────────────────────────
 
-/** The lines about what looks likely, the worst first. */
+/** The lines about what looks likely, the worst first: what is dangerous, then what spoils it, then what may. */
 function likely(found, when, day) {
   return [
-    found.rain && `${found.rain.chance}% chance of ${found.rain.snow ? 'snow' : 'rain'} ${onDay(when)}`,
-    found.wind && `Wind up to ${found.wind.mph} mph ${onDay(when)}`,
-    found.heat && (found.heat.tempF != null ? `Up to ${found.heat.tempF}°F ${onDay(day)}` : `High heat risk ${onDay(day)}`),
-    found.air && 'The air is unhealthy right now',
-  ].filter(Boolean);
+    found.rain && [found.rain.chance >= 70 ? 1 : 2, `${found.rain.chance}% chance of ${found.rain.snow ? 'snow' : 'rain'} ${onDay(when)}`],
+    found.wind && [found.wind.mph >= 35 ? 0 : 2, `Wind up to ${found.wind.mph} mph ${onDay(when)}`],
+    found.heat && [0, found.heat.tempF != null ? `Up to ${found.heat.tempF}°F ${onDay(day)}` : `High heat risk ${onDay(day)}`],
+    found.air && [0, 'The air is unhealthy right now'],
+  ].filter(Boolean).sort(([a], [b]) => a - b).map(([, line]) => line);
 }
 
 /**

@@ -16,6 +16,8 @@ struct BusinessMapTopLine: View {
     let onClear: () -> Void
     var onFocusChange: (Bool) -> Void = { _ in }
     var onTextChange: (String) -> Void = { _ in }
+    /// The place typed couldn't be found: the box is typed in again, under the words that say so.
+    var typesAgain = false
     /// Back to the screen under the map; nil (nothing is under it) keeps the side menu's button.
     var onBack: (@MainActor () -> Void)?
     @FocusState private var typing: Bool
@@ -42,6 +44,7 @@ struct BusinessMapTopLine: View {
         .padding(.horizontal, Spacing.s3)
         .onChange(of: typing) { _, now in onFocusChange(now) }
         .onChange(of: list.text) { _, now in onTextChange(now) }
+        .onChange(of: typesAgain) { _, now in if now { typing = true } }
         .offersKeys(search: AppCommandAction(title: list.findsItems ? "Search Items Nearby" : "Search Businesses") { typing = true })
     }
 

@@ -58,7 +58,8 @@ export function closedNote(order: BuyerOrder): string | null {
     : order.status === 'expired' ? `${order.business.name} didn’t answer in time.`
       : order.status === 'no_show' ? 'This order wasn’t picked up.'
         : `This order was cancelled${order.decline_reason ? `: ${order.decline_reason}` : ''}.`;
-  const money = order.payment_mode !== 'prepaid' ? (order.status === 'no_show' ? '' : ' Nothing was charged.')
+  // Once a bank sent the refund back, the server's own words say all of it.
+  const money = order.refund ? '' : order.payment_mode !== 'prepaid' ? (order.status === 'no_show' ? '' : ' Nothing was charged.')
     : order.payment_state === 'released' ? ` ${held(order, ['your card hold was released', 'your gift card has its money back', 'your reward is back'])}.`
       : order.payment_state === 'refunded' || order.payment_state === 'partially_refunded' ? ` ${order.refunded_text ?? 'Your payment'} was refunded${!order.gift_card ? '' : order.amount_due_cents === 0 ? ' to your gift card' : ', to your gift card first'}${order.gift_card && order.amount_due_cents === 0 ? '.' : '; your bank can take a few days.'}` : '';
   return `${why}${money}`;

@@ -38,11 +38,12 @@ struct AddressStep: View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             AddHomeSearchField(
                 query: searchBinding,
-                onClear: viewModel.clearSearchQuery
+                onClear: viewModel.clearSearchQuery,
+                onReturn: viewModel.pickNamedResult
             )
             // Two steps: the line is about the address being typed, so it is here while the person types.
             if viewModel.isShortAdd { AddHomeShortPrivacyLine() }
-            if viewModel.isFindingAddress {
+            if viewModel.saysFindingAddress {
                 ProgressView("Finding your address…")
             }
             if let error = viewModel.addressSearchError {
@@ -153,6 +154,7 @@ struct AddressStep: View {
 private struct AddHomeSearchField: View {
     @Binding var query: String
     let onClear: () -> Void
+    let onReturn: () -> Void
 
     var body: some View {
         HStack(spacing: Spacing.s2) {
@@ -168,6 +170,8 @@ private struct AddHomeSearchField: View {
             .foregroundStyle(Theme.Color.appText)
             .textInputAutocapitalization(TextInputAutocapitalization.words)
             .autocorrectionDisabled()
+            .submitLabel(.search)
+            .onSubmit(onReturn)
             .accessibilityLabel("Search by address or nearby")
             .accessibilityIdentifier("addHomeSearchInput")
 

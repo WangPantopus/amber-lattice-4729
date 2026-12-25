@@ -74,7 +74,7 @@ export default function BusinessCommandCenter({ businessId, businessName, waitin
     waiting.orders > 0 && opens('orders') && { key: 'orders', urgent: true, text: counted(waiting.orders, 'new order waiting', 'new orders waiting'), open: () => go('orders') },
     waiting.tables && waiting.tables.count > 0 && { key: 'tables', urgent: false, text: waiting.tables.line, open: () => router.push(`${cafeTablesPath(businessId)}${waiting.tables?.request_id ? `/${waiting.tables.request_id}` : ''}`) },
     waiting.bookings > 0 && opens('bookings') && { key: 'bookings', urgent: false, text: counted(waiting.bookings, 'booking request', 'booking requests'), open: () => go('bookings', '&view=pending') },
-    waiting.refunds && waiting.refunds.count > 0 && opens('orders') && { key: 'refunds', urgent: false, text: waiting.refunds.line, open: () => go('orders', waiting.refunds?.order_id ? `&order=${waiting.refunds.order_id}` : '') },
+    waiting.refunds && waiting.refunds.count > 0 && opens('orders') && { key: 'refunds', urgent: false, text: waiting.refunds.line, open: () => go('orders', waiting.refunds?.order_id ? `&order=${waiting.refunds.order_id}` : '&view=refunds') },
     waiting.quotes > 0 && opens('quotes') && { key: 'quotes', urgent: false, text: counted(waiting.quotes, 'quote asked', 'quotes asked'), open: () => go('quotes') },
   ].filter(Boolean) as { key: string; urgent: boolean; text: string; open: () => void }[];
 
