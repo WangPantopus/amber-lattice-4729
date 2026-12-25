@@ -280,7 +280,7 @@ Show `line` above everything else, and `note` right below its button. The button
 | `table_take`, plain | "Take it for 10:00 AM", with the day when the plan is on another | While `held` or `other_time` |
 | `table_let_go` or `table_withdraw` | as before | |
 
-**`POST /api/table-requests/{id}/ask-again`** with `{ "at", "client_request_id" }`, `at` as the button has it. One tap does both, in one step: the same café is asked for the same group at the new time, and the old table goes back. **When the new request can't be made, the old table stays.** The answer is `{ "request" }`, the new one with a new `id`: open that. Pressing twice asks once. The café gets one notice, not two, and reads in the new request's `note` "Instead of the table at 10:00 AM, which is free again."
+**`POST /api/table-requests/{id}/ask-again`** with `{ "at", "client_request_id" }`, `at` as the button has it. One tap does both, in one step: the same café is asked for the same group at the new time, and the old table goes back. **When the new request can't be made, the old table stays.** The answer is `{ "request" }`, the new one with a new `id`: open that. Pressing twice asks once, and the same `client_request_id` brings the new request again at any time, also when the old one has ended by then: after a lost answer, send it once more. The café gets one notice, not two, and reads in the new request's `note` "Instead of the table at 10:00 AM, which is free again."
 
 - `409 CANT_ASK_NOW`: the sentence, and `request`, the old one as it stands. Also when the plan has moved once more.
 - `404 TABLE_REQUESTS_OFF`: the switch is off. `moved.note` is `null` then, and there is no button.
@@ -345,7 +345,7 @@ With `409 REQUEST_MOVED_ON` may come `confirm`, as in [contract 14](./14-orderin
 | `title` | "Ask Alder Cup for a table" · "Waiting for Alder Cup until Thursday at 5:00 PM" · "Alder Cup is holding a table until Friday at noon" · "Your table is set" · "Alder Cup can't hold your table" |
 | `line` | "For 7, Saturday at 9:00 AM" · when the plan has moved: "Your plan is at noon now. This table is for 10:00 AM." |
 | `link` | `pantopus://tables/{id}`, the table's page. `null` with `can_ask`. |
-| `ask` | With `can_ask`: `{ "business_id", "location_id", "time_zone", "plan_id", "at", "people" }`, what the sheet of 6.2 is opened with. Otherwise `null`. |
+| `ask` | With `can_ask`: `{ "business_id", "business_name", "location_id", "time_zone", "plan_id", "at", "people" }`, what the sheet of 6.2 is opened with. Otherwise `null`. |
 
 One quiet row, no card and no button of its own: the whole row opens the sheet or the table's page. After a change of the plan, read the plan again.
 
@@ -355,7 +355,7 @@ One quiet row, no card and no button of its own: the whole row opens the sheet o
 
 | Needs you, `type` | Step | Words | Link, and its name in `opens` | Until |
 |---|---|---|---|---|
-| `table_answer`: held, or another time | 3, and 1 in the last three hours | "Alder Cup is holding a table for 7" · `subtitle`: "Saturday at 9:00 AM, for 7" · `line`: "Answer by Friday at noon" · "Take it", "Let it go" (`table_take`, `table_let_go`, each with `request_id`). When the plan has moved, `subtitle` is `moved.line` and the first button "Ask for noon instead" (`table_ask_again`). | `pantopus://tables/{id}`, `table` | The hold ends |
+| `table_answer`: held, or another time | 3, and 1 in the last three hours | "Alder Cup is holding a table for 7" · `subtitle`: "Saturday at 9:00 AM, for 7" · `line`: "Answer by Friday at noon" · "Take it", "Let it go" (`table_take`, `table_let_go`, each with `request_id`). When the plan has moved, `subtitle` is `moved.line` and the first button "Ask for noon instead" (`table_ask_again`). **From here it opens the table's page** and asks nothing by itself: nobody gives the old table back without having read `moved.note`. | `pantopus://tables/{id}`, `table` | The hold ends |
 | `table_no`: a no, or no answer | 3 | "Alder Cup can't this time" · "Ask somewhere else" | the same | A day |
 | `table_lost`: it fell through | 2 | "Alder Cup can't hold your table" · "Tell them", "Find another place first" | the same | The time of the table, or the host has written to the group, the plan meets elsewhere, or another café holds a table for it |
 | `table_request`: for the café's team | 3 | "A table for 7 on Saturday?" · "Answer by Thursday at 5:00 PM" · "See the request" | `pantopus://business/{business}/tables/{id}`, `business_tables` | It is answered, or ends |

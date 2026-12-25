@@ -46,7 +46,7 @@ Anything that changes after this page is agreed is listed here with its date and
   - **`ask_line`**, new on every row about the bins, a sentence or `null`: "You can ask Sam from Sunday at 5:00 PM", or "These can't be asked for here any more. You can write to Sam in a chat." **Show it where the button would be.** `who` no longer says from when.
   - **"Nobody has the bins"** is the notice for somebody who is away when a yes falls through, instead of "The bins are yours again"
 - **December 24, after the fresh check.** Agreed, and being built on the server. **New for the apps:** `away_row` on Taken care of (section 4), and Today without "You're all set." while something at home is open (section 7). The rest is other words from the server:
-  - **A tick never promises for somebody else.** "Sam has this" becomes "On Sam's list". Once Sam has said yes to a request: "Sam said yes". Two people who are away at the same time each read the other's name, and that must not sound like more than it is.
+  - **A tick never promises for somebody else.** `ticked`, new on every row, says where a tick may be drawn (section 4). "Sam has this" becomes "On Sam's list". Once Sam has said yes to a request: "Sam said yes". Two people who are away at the same time each read the other's name, and that must not sound like more than it is.
   - **A task of a day that went by and isn't ticked off** is `open`: "On Sam's list, not ticked off yet". For one that comes back: "On Sam's list. Wednesday's isn't ticked off yet". Today counts it: "1 thing from Wednesday isn't ticked off".
   - **"… have nobody yet"** counts only what nobody has. The person's own are "yours": "1 thing on the list has nobody yet, and 2 are yours".
   - **Your week moves on** to the next pickup of that week with a plan on its evening, once the first has been asked about. So two requests in one week can come from both places.
@@ -147,6 +147,7 @@ With `none`, only `title` ("Going away?"), `line` ("Give the days, and see what 
 | `day` | "Wednesday, March 10" · "Every day" |
 | `who` | "On Sam's list" · "Sam said yes" · "On Sam's list, not ticked off yet" · "Yours" · "Nobody's yet" · "Waiting for Sam" |
 | `state` | `covered`, `waiting`, `open` or `hidden`. "Yours" is `open`: they won't be there. So is a task of a past day that isn't ticked off, whoever has it. |
+| `ticked` | `true` only when somebody really said yes, or it is done: "Sam said yes", "Done". `false` for everything else, also for "On Sam's list" and "Sam gets a reminder". **The apps draw the green tick by this field alone,** never by `state`. |
 | `actions` | Below |
 
 **What is in `rows`:**
