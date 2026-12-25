@@ -15,7 +15,8 @@ const places = require('../places');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MOST = 200;
-const GIG = `id, user_id, accepted_by, title, category, status, requirements, estimated_duration, scheduled_start, time_window_start, owner_confirmed_at, updated_at, ${places.POINT_FIELDS}, bids:GigBid(user_id, status, starts_at)`;
+const IDS_AT_ONCE = 100;
+const GIG = `id, user_id, accepted_by, title, category, status, payment_id, requirements, estimated_duration, scheduled_start, time_window_start, owner_confirmed_at, updated_at, ${places.POINT_FIELDS}, bids:GigBid(user_id, status, starts_at)`;
 const OFFER = 'id, listing_id, buyer_id, seller_id, terms, completed_at, reversal, listing:listing_id(id, title, category, item_facts)';
 // A payment in one of these says that something went wrong, or isn't settled yet.
 const TROUBLE = ['refund_pending', 'refunded_partial', 'refunded_full', 'disputed', 'canceled'];
@@ -32,10 +33,15 @@ async function tasks(userId, since) {
   const { data, error } = await supabaseAdmin.from('Gig').select(GIG).eq('status', 'completed').or(`user_id.eq.${userId},accepted_by.eq.${userId}`).gte('owner_confirmed_at', since).order('owner_confirmed_at', { ascending: false }).limit(MOST);
   if (error) throw new Error(`Finished tasks read failed: ${error.message}`);
   if (!data?.length) return [];
-  const { data: bad, error: badError } = await supabaseAdmin.from('Payment').select('gig_id').in('gig_id', data.map((gig) => gig.id)).in('payment_status', TROUBLE);
-  if (badError) throw new Error(`Payments of finished tasks read failed: ${badError.message}`);
-  const troubled = new Set((bad || []).map((row) => row.gig_id));
-  return data.filter((gig) => !troubled.has(gig.id)).map((gig) => {
+  // The payment that counts for a task is the one it names: an earlier one that was let go says nothing about how it went.
+  const ids = data.map((gig) => gig.payment_id).filter(Boolean);
+  // In hundreds: they stand in an address, which has an end.
+  const parts = Array.from({ length: Math.ceil(ids.length / IDS_AT_ONCE) }, (_, i) => ids.slice(i * IDS_AT_ONCE, (i + 1) * IDS_AT_ONCE));
+  const read = await Promise.all(parts.map((part) => supabaseAdmin.from('Payment').select('id').in('id', part).in('payment_status', TROUBLE)));
+  const failed = read.find((one) => one.error);
+  if (failed) throw new Error(`Payments of finished tasks read failed: ${failed.error.message}`);
+  const troubled = new Set(read.flatMap((one) => (one.data || []).map((row) => row.id)));
+  return data.filter((gig) => !troubled.has(gig.payment_id)).map((gig) => {
     const poster = gig.user_id === userId;
     const category = canonicalGigCategory(gig.category) || gig.category;
     return {

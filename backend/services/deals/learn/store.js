@@ -68,4 +68,10 @@ async function dropAnswer(userId, subject) {
   if (error) throw new Error(`Answer delete failed: ${error.message}`);
 }
 
-module.exports = { KIND, AGAIN, settings, change, answersOf, saveAnswer, dropAnswer, subjectKey };
+/** "Forget everything": every answer about a finished thing goes too, so that nothing said before counts for anything later. */
+async function dropAnswers(userId) {
+  const { error } = await supabaseAdmin.from('AgentRequest').delete().eq('user_id', userId).eq('kind', AGAIN);
+  if (error) throw new Error(`Answers delete failed: ${error.message}`);
+}
+
+module.exports = { KIND, AGAIN, dropAnswers, settings, change, answersOf, saveAnswer, dropAnswer, subjectKey };
