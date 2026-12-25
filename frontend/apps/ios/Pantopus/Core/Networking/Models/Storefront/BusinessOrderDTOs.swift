@@ -283,10 +283,13 @@ public struct BusinessOrderRefundBody: Encodable, Sendable, Hashable {
     public let clientRequestId: String
     /// The request it answers; nil for the shop's own refund.
     public let askId: String?
+    /// The order's `refunded_cents` as the page showed it: nothing goes back when somebody refunded meanwhile.
+    public let expectedRefundedCents: Int?
 
     private enum CodingKeys: String, CodingKey {
         case note
         case askId = "ask_id"
+        case expectedRefundedCents = "expected_refunded_cents"
         case amountCents = "amount_cents"
         case clientRequestId = "client_request_id"
     }

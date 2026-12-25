@@ -15,17 +15,12 @@ extension BusinessOrdersViewModel {
         let isRetry = BusinessRefundAttempts.waiting(order.id) == attempt
         guard BusinessRefundAttempts.begin(attempt, orderId: order.id) else { return .unsure }
         defer { BusinessRefundAttempts.end(order.id) }
-        if isRetry {
-            // It may never have arrived, and somebody else may have refunded since: then sending it would pay twice.
-            guard let now = await read(order.id) else { return .unsure }
-            put(now)
-            if now.refundedCents > attempt.refundedBefore {
-                BusinessRefundAttempts.forget(attempt, orderId: order.id)
-                return .refused(Self.refundedSince(now, attempt))
-            }
-        }
         let body = BusinessOrderRefundBody(
-            amountCents: attempt.cents, note: attempt.note, clientRequestId: attempt.requestId, askId: attempt.askId
+            amountCents: attempt.cents,
+            note: attempt.note,
+            clientRequestId: attempt.requestId,
+            askId: attempt.askId,
+            expectedRefundedCents: attempt.refundedBefore
         )
         do {
             let answer: BusinessOrderResponse = try await StorefrontAPI.send(
@@ -55,14 +50,9 @@ extension BusinessOrdersViewModel {
         if ["refund_reconciliation_required", "refund_save_pending", "refund_pending"].contains(code) { return false }
         guard isRetry else { return true }
         return [
-            "refund_failed", "ask_gone", "already_answered", "cant_refund", "refund_window_closed", "refund_needs_pantopus", "validation",
-            "not_refundable", "partial_unavailable"
+            "refund_failed", "refund_state_changed", "ask_gone", "already_answered", "cant_refund", "refund_window_closed",
+            "refund_needs_pantopus", "validation", "not_refundable", "partial_unavailable"
         ].contains(code)
-    }
-
-    private static func refundedSince(_ now: BusinessOrderDTO, _ attempt: BusinessRefundAttempt) -> String {
-        let since = BusinessMoneyFormat.money(now.refundedCents - attempt.refundedBefore)
-        return "\(since) of this order has been refunded since you tried \(attempt.amount), by you or your team. Nothing more was sent now."
     }
 }
 
