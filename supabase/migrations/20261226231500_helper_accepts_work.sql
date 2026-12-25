@@ -27,7 +27,7 @@ BEGIN
   VALUES ('slot', p_helper, p_rule_id, 'gig', p_gig_id, tstzrange(lower(p_during), upper(p_during) + make_interval(mins => p_buffer), '[)'), p_bid_id, p_expires_at);
 END $$;
 
--- A helper's yes, said by their instruction (config.auto: { most_jobs }): to the poster's own price, or the bid two people settled
+-- A helper's yes, said by their instruction (config.auto: { most_jobs, rule_id }, which counts only in the instruction it was given to): to the poster's own price, or the bid two people settled
 -- (p_thread_id, p_thread_revision). It is an ordinary bid that waits: the poster still picks and pays, and nobody is charged. Everything is read
 -- again under the locks, the instruction first, so a pause, a change of it, an edit of the task, a block, a booking or a bid by hand in between
 -- wins. Never Need now, never licensed work, never a task without a day and an hour. Two instructions of one person can't promise the same hours.
@@ -39,7 +39,7 @@ DECLARE r public."AgentRule"; g public."Gig"; b public."GigBid"; t public."DealT
 BEGIN
  SELECT * INTO r FROM public."AgentRule" WHERE id = p_rule_id AND kind = 'deal' FOR UPDATE;
  IF NOT FOUND OR NOT r.enabled OR r.revision <> p_rule_revision OR r.ends_at <= clock_timestamp() OR r.config->>'role' IS DISTINCT FROM 'helper'
-   OR coalesce(r.config->'auto'->>'most_jobs' !~ '^[1-5]$', true) THEN RETURN jsonb_build_object('error', 'STOPPED'); END IF;
+   OR coalesce(r.config->'auto'->>'most_jobs' !~ '^[1-5]$', true) OR r.config->'auto'->>'rule_id' IS DISTINCT FROM r.id::text THEN RETURN jsonb_build_object('error', 'STOPPED'); END IF;
  SELECT autopilot_paused_at INTO paused FROM public."UserNotificationPreferences" WHERE user_id = r.user_id FOR SHARE;
  IF paused IS NOT NULL THEN RETURN jsonb_build_object('error', 'STOPPED'); END IF;
  most := (r.config->'auto'->>'most_jobs')::integer;

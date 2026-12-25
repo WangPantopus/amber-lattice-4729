@@ -36,7 +36,7 @@ The sheet of "Find work for me" (contract 02, section 9, and with "Negotiate for
 "automatic": { "title": "Handle everything", "line": "Say yes to jobs that fit, as many as you choose. The poster still picks and pays.", "offered": true, "why": null, "most": 5 }
 ```
 
-- It is a switch, off each time the sheet opens for a new permission (decision 56). On, it asks **"How many jobs, at most?"**, 1 to `most`. The term is `auto: { "most_jobs": 2 }`, or `null`.
+- It is a switch, off each time the sheet opens for a new permission (decision 56). On, it asks **"How many jobs, at most?"**, 1 to `most`. The term is `auto: { "most_jobs": 2 }`, or `null`. It counts for this one search only: "Repeat this" (contract 10) starts the next one without it, and says so.
 - It works with "Find jobs for me" (yes to posted prices) and with "Negotiate for me" (settled bids too).
 - It needs a minimum for an hour, what they do and bring (`covers`, drawn from `covers_options` as in contract 05), a trip that isn't nothing, and payouts set up. What is missing is a problem with its `field` and its line; `code: "payout_onboarding_required"` opens the Wallet.
 - **Before the button, the whole of `allowed`, `never`, `others_see` and `ends_line`.** They are the permission. The summary has "Say yes for me · Up to two jobs".
