@@ -48,6 +48,9 @@ const PRIVATE_KEPT = 'pantopus.dealPrivate';
 /** And for `deal_household`: that a search can be shared at home, never whether one is. */
 const HOUSEHOLD_KEPT = 'pantopus.dealHousehold';
 
+/** And for `deal_learning`: that the pages are there, never what was learned. */
+const LEARNING_KEPT = 'pantopus.dealLearning';
+
 function keptFor(key: string): string | null {
   try {
     return localStorage.getItem(key);
@@ -166,7 +169,14 @@ export const useAnyDeal = (enabled = true): { on: boolean; known: boolean } => {
   const [gigs, items] = [useDealAgent(enabled), useItemDeals(enabled)];
   return { on: gigs.on || items.on, known: gigs.on || items.on || (gigs.known && items.known) };
 };
+/** What Pantopus may learn from, "Repeat this" and "Plan my weekend" (`deal_learning`; docs/product/deal-agent/10-learning-contract.md, section 1). */
+export const useLearning = (enabled = true): { on: boolean; known: boolean } => {
+  const deals = useAnyDeal(enabled);
+  const learning = useKeptSwitch('deal_learning', LEARNING_KEPT, enabled && deals.on);
+  return deals.on ? learning : { on: false, known: deals.known };
+};
 /** For code outside rendering (which links to open): the last answers on this device. */
+export const learningOn = (): boolean => takenCareOfOn() && !!keptFor(DEAL_AGENT_KEPT) && !!keptFor(LEARNING_KEPT);
 export const dealItemsOn = (): boolean => launchFeatures.marketplace && typeof window !== 'undefined' && !!keptFor(DEAL_ITEMS_KEPT);
 export const itemDealsOn = (): boolean => dealItemsOn() && takenCareOfOn() && !!keptFor(DEAL_AGENT_KEPT);
 export const homeSearchesOn = (): boolean => itemDealsOn() && !!keptFor(HOUSEHOLD_KEPT);

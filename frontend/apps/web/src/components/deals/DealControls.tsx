@@ -26,7 +26,7 @@ import { dealPath } from './paths';
 import Permission from './Permission';
 import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } from './words';
 
-const DEAL_CONTROLS = new Set(['deal_open', 'deal_talk', 'deal_edit', 'deal_pause', 'deal_resume', 'deal_end']);
+const DEAL_CONTROLS = new Set(['deal_open', 'deal_talk', 'deal_edit', 'deal_pause', 'deal_resume', 'deal_end', 'repeat_edit', 'repeat_resume', 'repeat_again']);
 export const isDealControl = (kind: string): boolean => DEAL_CONTROLS.has(kind);
 
 /** Everything that shows deals is read again. */
@@ -150,6 +150,8 @@ export default function DealControls({ controls, dealId, revision, about, role, 
     if (working || busy) return;
     if (control.kind === 'deal_resume') { setResuming(true); return; }
     if (control.kind === 'deal_edit') { await edit(); return; }
+    // Something that repeats is changed, and started again, only on the form that reads all of it back.
+    if (control.kind.startsWith('repeat_')) { router.push(`${dealPath(dealId)}/edit`); return; }
     if (control.confirm && !(await askFirst({ title: control.confirm.title, description: control.confirm.body, confirmLabel: control.confirm.yes, cancelLabel: control.confirm.no, variant: 'destructive' }))) return;
     setWorking(control.kind);
     const pausing = control.kind === 'deal_pause';

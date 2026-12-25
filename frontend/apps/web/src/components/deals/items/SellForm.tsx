@@ -13,6 +13,8 @@ import { TAKEN_CARE_OF_PATH } from '@/lib/takenCareOf';
 import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Lines, Note, OneOf, Segments, SheetButtons, dollarsOf } from '../parts';
 import Permission, { Levels } from '../Permission';
 import { toField } from '../times';
+import SuggestionCard from '../learn/SuggestionCard';
+import UsedHere from '../learn/Uses';
 import { useHeld } from '../useHeld';
 import { NOT_LOADED, OFFLINE_NOT_SENT, PROMISE, codeOf, isRefusal, reasonOf } from '../words';
 import { sellWrong, type SellDraft } from './sell';
@@ -62,7 +64,9 @@ export default function SellForm({ id, title, photos = null, draft, onChange, ba
         <FieldRow label="Collect by" note={draft.by ? undefined : 'Empty: no day in particular.'} hint={hint(said('by'))}>
           {(field) => <input id={field} type="datetime-local" value={draft.by} onChange={(event) => onChange({ by: event.target.value })} className={`max-w-full ${FIELD}`} data-testid="sell.by" />}
         </FieldRow>
-        <OneOf label="Loading" options={[...LOADS]} value={draft.loading} onChange={(loading) => onChange({ loading })} testId="sell.loading" />
+        <OneOf label="Loading" options={[...LOADS]} value={draft.loading} onChange={(loading) => onChange({ loading, learned: draft.learned?.filter((one) => one.field !== 'loading') })} testId="sell.loading" />
+        {read?.uses?.some((one) => one.field === 'loading') ? <div className="px-3.5 py-2.5"><UsedHere uses={read.uses} field="loading" /></div> : null}
+        {read?.suggestion ? <div className="p-3"><SuggestionCard key={read.suggestion.seen} suggestion={read.suggestion} onAnswered={(answer) => { const who = read.suggestion?.id.split(':').pop(); if (answer === 'once' && (who === 'buyer' || who === 'seller')) onChange({ loading: who }); else back.again(); }} /></div> : null}
         <FieldRow label="Compare until" hint={hint(said('until'))}>
           {(field) => <input id={field} type="datetime-local" value={draft.until || toField(read?.terms.until, zone)} onChange={(event) => onChange({ until: event.target.value })} className={`max-w-full ${FIELD}`} data-testid="sell.until" />}
         </FieldRow>

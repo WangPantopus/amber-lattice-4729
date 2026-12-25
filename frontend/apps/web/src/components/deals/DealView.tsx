@@ -19,6 +19,8 @@ import ClockNote from './ClockNote';
 import DealControls, { useDealsChanged } from './DealControls';
 import ItemDealView from './items/ItemDealView';
 import DealTalks from './DealTalks';
+import RepeatView, { type Repeating } from './learn/RepeatView';
+import Schedule from './learn/Schedule';
 import WouldOffer from './WouldOffer';
 import { DEAL_KEY } from './keys';
 import { Caption, InfoCard, Lines, Note } from './parts';
@@ -83,6 +85,8 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
     }
     changed();
   };
+  // Something that repeats has a page of its own kind, whoever it is for.
+  if (deal.repeats) return <RepeatView deal={deal as unknown as Repeating} titled={titled} busy={busy} readAt={read.dataUpdatedAt} updating={read.isFetching} onGone={onGone} onForget={remove ? () => { void forget(); } : null} forgetting={remove ?? null} />;
   // Something bought or sold: the same address, another page.
   const other = deal as unknown as dealItems.ItemDeal;
   if (other.role === 'buyer' || other.role === 'seller') return <ItemDealView deal={other} titled={titled} busy={busy} readAt={read.dataUpdatedAt} updating={read.isFetching} onGone={onGone} onForget={remove ? () => { void forget(); } : null} forgetting={remove ?? null} />;
@@ -107,6 +111,7 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
   const talking = (
     <>
       {yeses}
+      {deal.schedule ? <Schedule schedule={deal.schedule} /> : null}
       {deal.talks?.length ? <DealTalks talks={deal.talks} helper={helper} /> : null}
       {deal.would_offer?.length && gigId ? <WouldOffer gigId={gigId} items={deal.would_offer} /> : null}
     </>
@@ -115,7 +120,7 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
     <>
       {fits.length ? (
         <section aria-labelledby="deal-fits" className="space-y-2.5">
-          <h3 id="deal-fits" className="px-1 text-[19px] font-bold leading-7 text-app-text">{deal.matches_line}</h3>
+          <h3 id="deal-fits" className="px-1 text-[19px] font-bold leading-7 text-app-text">{deal.schedule ? 'Everything that fits' : deal.matches_line}</h3>
           <ul className="space-y-2.5">{fits.map((match) => <Match key={match.gig_id} match={match} />)}</ul>
         </section>
       ) : null}

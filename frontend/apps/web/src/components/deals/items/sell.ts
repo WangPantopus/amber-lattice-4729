@@ -18,6 +18,8 @@ export interface SellDraft {
   /** One automatic yes. Off is what a new permission starts with. */
   auto: boolean;
   autoFrom: string;
+  /** Which fields came from a remembered preference. */
+  learned?: deals.Learned[];
 }
 export const NO_SELL: SellDraft = { min: '', by: '', loading: 'open', strategy: 'balanced', until: '', level: 'assist', aim: '', last: '', auto: false, autoFrom: '' };
 const dollars = (cents: number | null | undefined) => (cents ? String(cents / 100) : '');
@@ -27,7 +29,7 @@ const money = (typed: string) => (typed.trim() ? centsOf(typed) : null);
 export function sellDraft(terms: dealItems.SellerTerms & { zone?: string }, saved: boolean): SellDraft {
   return {
     min: dollars(terms.min_net_cents), by: toField(terms.by, terms.zone), loading: terms.loading ?? 'open', strategy: terms.strategy ?? 'balanced', until: saved ? toField(terms.until, terms.zone) : '', level: terms.level ?? 'assist',
-    aim: dollars(terms.target_cents), last: dollars(terms.last_cents), auto: saved && !!terms.auto, autoFrom: saved ? dollars(terms.auto?.from_cents) : '',
+    aim: dollars(terms.target_cents), last: dollars(terms.last_cents), auto: saved && !!terms.auto, autoFrom: saved ? dollars(terms.auto?.from_cents) : '', learned: terms.learned ?? [],
   };
 }
 /** `zone`: the clock where the item is, in which the day and the hour were typed. */
@@ -35,7 +37,7 @@ export function sellTerms(draft: SellDraft, zone: string | null, { negotiable, a
   const negotiating = negotiable && draft.level === 'negotiate';
   const from = money(draft.autoFrom);
   return {
-    level: negotiating ? 'negotiate' : 'assist', min_net_cents: money(draft.min), by: fromField(draft.by, zone)?.toISOString() ?? null, loading: draft.loading === 'open' ? null : draft.loading, strategy: draft.strategy, until: fromField(draft.until, zone)?.toISOString() ?? null,
+    ...(draft.learned?.length ? { learned: draft.learned } : {}), level: negotiating ? 'negotiate' : 'assist', min_net_cents: money(draft.min), by: fromField(draft.by, zone)?.toISOString() ?? null, loading: draft.loading === 'open' ? null : draft.loading, strategy: draft.strategy, until: fromField(draft.until, zone)?.toISOString() ?? null,
     ...(negotiating ? { target_cents: money(draft.aim), last_cents: money(draft.last) } : {}), auto: automatic && draft.auto && from ? { from_cents: from } : null,
   };
 }

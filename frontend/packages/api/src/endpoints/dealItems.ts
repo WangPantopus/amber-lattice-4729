@@ -6,6 +6,8 @@
 // order of offers and why one is good are only ever in the answer to their owner: they never go into a log or an address.
 // ============================================================
 
+import type { RepeatTerms, Suggestion, Used } from './dealLearning';
+import type { Learned } from './deals';
 import { get, post, put } from '../client';
 import type { ListingOffer } from './listings';
 import type { HouseholdShare, HouseholdSheet } from './homeSearches';
@@ -383,6 +385,9 @@ export type ItemLevel = 'assist' | 'negotiate';
 /** What a buyer needs: an answer, at least a number, or at most a size. */
 export interface Must { key: string; value?: string; min?: number; max?: Partial<Size> }
 export interface BuyerTerms {
+  /** At the same total, what goes first. Left out, a remembered preference may stand in; null is none. Only while `handoff` is "either". */
+  prefer?: 'delivery' | 'pickup' | null;
+  learned?: Learned[];
   level?: ItemLevel;
   saved_search_id?: string | null;
   /** A quiet heads-up of their own that is given to this search. */
@@ -407,6 +412,7 @@ export interface BuyerTerms {
   per_day?: number;
 }
 export interface SellerTerms {
+  learned?: Learned[];
   level?: ItemLevel;
   min_net_cents?: number | null;
   by?: string | null;
@@ -419,6 +425,10 @@ export interface SellerTerms {
   auto?: { from_cents: number } | null;
 }
 interface ItemPreview<T> {
+  /** With `deal_learning`: what came from a remembered preference, and one that is suggested. */
+  uses?: Used[];
+  suggestion?: Suggestion | null;
+  repeats?: boolean;
   /** null while something isn't right, and always for a listing that isn't posted. */
   card_id: string | null;
   expires_at: string | null;
@@ -450,8 +460,8 @@ export type SellerPreview = ItemPreview<SellerTerms> & {
 interface Changing { id: string; revision: number }
 const changing = (rule?: Changing | null) => (rule ? { rule_id: rule.id, revision: rule.revision } : {});
 /** Reads the terms back. It gives no permission. */
-export async function previewFind(terms: BuyerTerms, rule?: Changing | null, /** "Our home's" or "Just mine", once it was chosen. Not chosen, it stays as it is. */ sharedAtHome?: boolean): Promise<BuyerPreview> {
-  return post<BuyerPreview>('/api/ai/deals/preview', { role: 'buyer', subject: null, terms, ...(sharedAtHome === undefined ? {} : { share_home: sharedAtHome }), ...changing(rule), ...deviceZone() }, QUIET);
+export async function previewFind(terms: BuyerTerms, rule?: Changing | null, /** "Our home's" or "Just mine", once it was chosen. Not chosen, it stays as it is. */ sharedAtHome?: boolean, /** "Repeat this" is on, with its clock and caps. */ repeat?: RepeatTerms | null): Promise<BuyerPreview> {
+  return post<BuyerPreview>('/api/ai/deals/preview', { role: 'buyer', subject: null, terms, ...(repeat ? { repeat } : {}), ...(sharedAtHome === undefined ? {} : { share_home: sharedAtHome }), ...changing(rule), ...deviceZone() }, QUIET);
 }
 export async function previewSell(listingId: string, terms: SellerTerms, rule?: Changing | null): Promise<SellerPreview> {
   return post<SellerPreview>('/api/ai/deals/preview', { role: 'seller', subject: { type: 'listing', id: listingId }, terms, ...changing(rule), ...deviceZone() }, QUIET);
