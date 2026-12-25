@@ -243,7 +243,7 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
   const client = useQueryClient();
   const me = useMe().data?.id ?? currentUserId ?? null;
   const offline = !useOnlineStatus().isOnline;
-  const [mine, setMine] = useState<{ bid: deals.ScopedBid | null; price_suggested?: boolean } | null>(null);
+  const [mine, setMine] = useState<Awaited<ReturnType<typeof deals.getMyBid>> | null>(null);
   const [lost, setLost] = useState(false);
   const [open, setOpen] = useState<'bid' | 'suggest' | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -274,6 +274,17 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
 
   const bid = mine?.bid ?? null;
   const waiting = bid && WAITING.includes(bid.status) ? bid : null;
+  /** A poster keeps them until then and hasn't paid: nothing here may read like a booking (drawing 57). */
+  const reserved = waiting ? mine?.reservation ?? null : null;
+  const [wasReserved, setWasReserved] = useState(false);
+  const until = reserved ? Date.parse(reserved.until) : null;
+  useEffect(() => {
+    if (!until) return undefined;
+    setWasReserved(true);
+    if (until <= Date.now()) return undefined;
+    const timer = setTimeout(() => { void load(); }, Math.min(until - Date.now() + 1000, 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  }, [until, load]);
   const isOpen = gig.status === 'open';
   const setPrice = gig.style === 'set_price';
   const quotes = gig.style === 'quotes';
@@ -316,7 +327,7 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
   };
 
   const takeBack = async () => {
-    if (!waiting || !(await askFirst({ title: quotes ? 'Take your bid back?' : 'Take your offer back?', description: `The poster won’t see it any more. You can send another while the task is open.${discussing ? ' It also ends the discussion you have about it.' : ''}`, confirmLabel: 'Take it back', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
+    if (!waiting || !(await askFirst({ title: quotes ? 'Take your bid back?' : 'Take your offer back?', description: `${reserved ? 'The poster reserved you. Taking it back ends that, and they’re told.' : 'The poster won’t see it any more.'} You can send another while the task is open.${discussing ? ' It also ends the discussion you have about it.' : ''}`, confirmLabel: 'Take it back', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
     await run('back', () => gigs.withdrawBid(gigId, waiting.id), setPrice ? 'You took your offer back.' : 'You took your bid back.', (now) => !now || !WAITING.includes(now.status));
   };
   const include = waiting?.counter_include ?? [];
@@ -358,12 +369,13 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
         <div className="space-y-3" data-testid="bid.sent">
           {waiting.by_pantopus ? <p className="-mb-2 text-[14px] leading-5 text-app-text-secondary" data-testid="bid.byPantopus"><By automatic>Pantopus, for you</By></p> : null}
           <h3 className="text-[19px] font-bold leading-6 text-app-text">{waiting.by_pantopus ? (setPrice ? `I said yes to ${money(waiting.bid_amount)}.` : `I sent your ${money(waiting.bid_amount)} bid.`) : setPrice ? (waiting.is_suggested_price ? `You suggested ${money(waiting.bid_amount)}.` : `You said yes to ${money(waiting.bid_amount)}.`) : `You bid ${money(waiting.bid_amount)}.`}</h3>
+          {reserved ? <InfoCard tone="warn" title={reserved.title} line={reserved.line} status testId="bid.reserved" /> : wasReserved && waiting.status === 'pending' ? <InfoCard tone="plain" title="You aren’t reserved any more" line="Your offer still stands." status testId="bid.wasReserved" /> : null}
           <Sent gig={gig} bid={waiting} />
-          {waiting.by_pantopus && waiting.status !== 'pending_payment' && !outdated ? <InfoCard title="Nothing is booked yet" line="The poster still picks and pays. You can take it back until then." testId="bid.byPantopusLine" /> : null}
-          {waiting.status === 'pending_payment' ? <Note>They’re booking you now.</Note> : waiting.expires_at && !outdated ? <Note>They have until {pickBy(waiting.expires_at)} to pick.</Note> : null}
+          {waiting.by_pantopus && waiting.status !== 'pending_payment' && !outdated && !reserved ? <InfoCard title="Nothing is booked yet" line="The poster still picks and pays. You can take it back until then." testId="bid.byPantopusLine" /> : null}
+          {reserved ? null : waiting.status === 'pending_payment' ? <Note>They’re booking you now.</Note> : waiting.expires_at && !outdated ? <Note>They have until {pickBy(waiting.expires_at)} to pick.</Note> : null}
           {waiting.status !== 'pending_payment' && isOpen ? (
             <div className="flex flex-wrap gap-2.5">
-              {setPrice && waiting.is_suggested_price
+              {reserved && !outdated ? null : setPrice && waiting.is_suggested_price
                 ? <button type="button" onClick={() => setOpen('bid')} disabled={busy !== null} className={`flex-1 basis-40 ${FILLED_BUTTON}`}>Do it for {money(gig.price)} instead</button>
                 : <button type="button" onClick={() => setOpen('bid')} disabled={busy !== null} className={`flex-1 basis-40 ${outdated ? FILLED_BUTTON : QUIET_BUTTON}`} data-testid="bid.change">{outdated ? (setPrice ? 'Check your offer' : 'Check your bid') : setPrice ? 'Change it' : 'Change bid'}</button>}
               <button type="button" onClick={() => { void takeBack(); }} disabled={busy !== null || offline} className={`flex-1 basis-32 ${DANGER_BUTTON}`} data-testid="bid.takeBack">{busy === 'back' ? 'Saving…' : 'Take it back'}</button>
