@@ -123,7 +123,8 @@ async function preview({ gig, userId, body, prefs = null, now: at = new Date() }
       ...(does.length ? [{ label: 'Included', value: nounList(does) }] : []),
     ],
     money: [
-      { label: 'Task price', value: exact(totalCents - extrasCents) },
+      // On a set price another amount is the helper's own, not the task's.
+      { label: gigPriceRules.priceStyle(gig) === 'set_price' && totalCents !== Math.round(Number(gig.price) * 100) ? 'Your price' : 'Task price', value: exact(totalCents - extrasCents) },
       ...extras.map((item) => ({ label: `${offered.get(item.key).label}${item.quantity > 1 ? ` × ${item.quantity}` : ''}`, value: exact(item.amount_cents) })),
       ...(extras.length ? [{ label: 'Total bid', value: exact(totalCents) }] : []),
       { label: 'Helper fee', value: exact(-found.fee) },
@@ -132,7 +133,7 @@ async function preview({ gig, userId, body, prefs = null, now: at = new Date() }
       ...(found.costs ? [{ label: 'What the extras cost you', value: exact(-found.costs) }] : []),
     ],
     rate: found.perHour == null ? null : {
-      title: found.perHour < 0 ? 'You’d pay to do this one' : `Estimated $${Math.floor(found.perHour / 100)} per hour`,
+      title: found.perHour < 0 ? 'You’d pay to do this one' : `Estimated $${Math.floor(found.perHour / 100)} per hour${counted(trip) ? '' : ' before travel'}`,
       line: `${words.dollars(found.net)} for ${found.minutes} minutes${counted(trip) ? ' after travel' : ''}.${!minimum ? '' : enough ? ` Your minimum is ${words.dollars(minimum)} per hour.` : ` That’s under your ${words.dollars(minimum)} minimum.`}`,
       tone: enough && found.perHour >= 0 ? 'info' : 'warn',
     },

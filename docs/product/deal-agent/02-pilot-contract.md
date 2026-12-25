@@ -9,6 +9,14 @@
 Anything that changes after December 25, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
 - **December 25, phase 3 on the server. New fields only, and nothing to do for the pilot's screens:** offers for discussion and "Negotiate for me" are in [05-negotiation-contract.md](./05-negotiation-contract.md), behind a switch of their own, `deal_negotiation`. While it is off, everything here answers as before, with these beside it, all empty or `null`: `talk` and `propose` on a bid and `talks` on the page in Compare bids; `levels`, `typical` and, for a helper, `covers_options` in a preview; `level`, `talks` and `would_offer` on a deal's page; `level` on a row. `terms` has a few more fields: send them back as you got them.
+- **December 25, what a fresh look at the iPhone's screens found. No field is new:**
+  - **`review_line`, `review_by` and `expires_line`** never lie after the job: a bid lapses after 48 hours, but the task's own time or closing comes first when it is sooner. Once the task's time is over, the first two are `null`. "Check your bid" in Needs you ends then too.
+  - **A drafted change** is never dearer than a waiting bid that includes everything. Then `amount_note` ends with "Jamie does all of it for $90.", for the poster only.
+  - **The hourly line without travel** reads "Estimated $72 per hour before travel".
+  - **A bid on a task that changed:** every row has `mark: "unknown"` and "Haul away all bags: not confirmed yet", and `scope_line` is "10–11 AM · The task changed. Has to confirm what’s included."
+  - **Taken care of** counts a search's jobs from the moment it is turned on, and says the same number as its page.
+  - **Words:** "Disposal fees: not included"; "Your price" instead of "Task price" when a helper suggests another amount on a set price; "You’ve asked Alex for $80 with haul-away and disposal."; and a comparison's `sentence` is its goal: "Saturday between 9 AM and noon, including a rake and bags, haul-away and disposal."
+  - **In the apps,** the row at the end of Taken care of is "View earlier activity" while `deals` is on (08.3), and "Use my estimates" is a choice that can be turned off (page 27).
 - **December 25: a draft can be previewed.** `POST /api/ai/deals/preview` takes the task in the composer as `subject: { type: "draft", … }` (contract 05, section 7) and answers like for a posted one, without a card. Use it for the sheet's words, `levels`, the default "Compare until" and the typical price.
 - **December 25, a second look at Compare bids. No field is new:**
   - **While one bid is being paid for,** the others can't be reviewed: "Finish or cancel Jamie’s $85 booking first." There is no recommendation then.
@@ -165,7 +173,7 @@ The poster's only (`gigs.manage` for a business). Not for `need_now` (`409 NOT_C
 | `deal` | `{ id, state, revision }` or `null`: the poster's own instruction, `on`, `paused` or `over`. `null`: show "Let Pantopus handle it". Else open its page or its sheet; after `over`, the sheet starts it again |
 | `recommendation` | `{ bid_id, title, line }` or `null`. "Why I'd pick Jamie" · "Jamie confirmed every requirement. You pay $85 including $0 in poster fees." |
 | `no_pick` | A line when there are bids and no recommendation, for a poster with instructions: "No bid covers everything yet. You can ask for what’s missing." · "The bids that cover everything are over your limit." · "The task changed after these bids. I’ll look again when they’ve been confirmed." · "You’ve asked for a change. I’ll look again when it’s answered." Else `null` |
-| `review_line`, `review_by` | "Review by Friday at 4 PM." or `null`: whichever closes first, a waiting bid (they lapse after 48 hours) or "Compare until"; and that moment |
+| `review_line`, `review_by` | "Review by Friday at 4 PM." or `null`: whichever comes first, a waiting bid's lapse (48 hours), "Compare until", or the task's closing or time; and that moment |
 | `profiles_label` | "See both profiles", "See all 4 profiles", "See their profile" |
 | `empty` | `{ title, line }` when nobody has bid: "No bids yet" · "You'll get a notification when someone names a price." |
 
@@ -210,7 +218,7 @@ The line under "Why I'd pick …" says only what is true of that bid: "Jamie con
   "after": "Alex can say yes or no. You still pick and pay yourself.", "expires_line": "Their bid is open until Fri at 4 PM." }
 ```
 
-- `amount_cents` is there only when a labeled typical price gives one: its top end, when that is above a bid that leaves something out, or below a complete bid that is dearer. Else `null`: show an empty field, "What would you pay in total?". It is **never** the poster's limit and never worked out from it.
+- `amount_cents` is there only when a labeled typical price gives one: its top end, when that is above a bid that leaves something out, or below a complete bid that is dearer. Beside a waiting bid that includes everything it goes no higher than that one. Else `null`: show an empty field, "What would you pay in total?". It is **never** the poster's limit and never worked out from it.
 - With an amount in the field the button reads "Send $80 to Alex".
 - Everything can be changed before it is sent. Sending is today's `POST …/counter` with `amount`, `message` and, new, `include: ["yard_haul", "yard_dump"]`. Refused as today: `409 NO_COUNTER` on a set price.
 - **The helper sees** the amount, "They also ask you to: Haul away all bags · Include disposal fees", and the message. **Accept** sends `POST …/counter/accept` with `include` as shown; a yes makes those answers `included`. Without it, or with another list, `409 COUNTER_HAS_MORE`: "This offer also asks for more work. Open it in the newest Pantopus to answer."
