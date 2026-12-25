@@ -64,8 +64,7 @@ struct MemberWorkingHoursSheet: View {
             }
         }
         .background(Theme.Color.appBg)
-        // A page's width on an iPad, so the week drawn sits beside its hours; no taller than what it holds.
-        .presentationSizingPageFittedOnIPad(model.isReadOnly ? [.medium] : [.large], dragIndicator: .visible)
+        .modifier(MemberHoursSheetSize(isOneLine: model.isReadOnly))
         // While it is being saved it stays, on a phone too: only it says when that failed.
         .keepsTypedWords(holdsChanges, isBusy: model.isSaving)
         .task { await model.load() }
@@ -431,6 +430,20 @@ private struct FlowRanges<Content: View>: View {
             ForEach(ranges) { range in
                 content(range)
             }
+        }
+    }
+}
+
+/// Your own hours take a page's width on an iPad, so the week drawn sits beside them; no taller than what they hold.
+/// Someone else's are one line, a short card. Which of the two never changes while the sheet is open.
+private struct MemberHoursSheetSize: ViewModifier {
+    let isOneLine: Bool
+
+    func body(content: Content) -> some View {
+        if isOneLine {
+            content.presentationDetentsFittingContentOnIPad([.medium], dragIndicator: .visible)
+        } else {
+            content.presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         }
     }
 }
