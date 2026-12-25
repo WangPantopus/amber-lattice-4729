@@ -63,7 +63,7 @@ async function neededOf(user, listing) {
   const goal = (await dealStore.mine(user.id)).find((row) => row.config.role === 'buyer' && row.config.kind === kind && row.config.must?.length);
   if (!goal) return [];
   const confirmed = new Map(facts.rows(listing).map((row) => [row.key, row]));
-  return goal.config.must.filter((must) => confirmed.has(must.key) && facts.meets(listing, must)).slice(0, 2).map((must) => ({ key: must.key, label: `As the seller confirmed: ${words.lower(confirmed.get(must.key).text)}` }));
+  return goal.config.must.filter((must) => confirmed.has(must.key) && facts.meets(listing, must) === 'yes').slice(0, 2).map((must) => ({ key: must.key, label: `As the seller confirmed: ${words.lower(confirmed.get(must.key).text)}` }));
 }
 
 /** What the buyer looks at before "Confirm receipt and pay": the button works once each is ticked. */
