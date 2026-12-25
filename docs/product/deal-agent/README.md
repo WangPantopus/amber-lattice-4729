@@ -22,6 +22,8 @@ Pantopus AI as each person's own agent for hiring, finding work, buying and sell
 | [14-checked-server.md](./14-checked-server.md) | Every line the server has a part in, read against the design and played: what is done, what was repaired, what is weak |
 | [14-private-and-home-screens.html](./14-private-and-home-screens.html) | The screens of private matches and of the home's search (drawings 37 to 51) |
 | [15-promise-screens.html](./15-promise-screens.html) | Phase 5's screens the design and [the spending drawings](./13-spending-design.html) don't draw: a helper's "Handle everything", reserving, and what lies around the handover (drawings 52 to 64) |
+| [17-founder-review.md](./17-founder-review.md) | **What the founder changed after reading all the drawings, December 25, 2026. It wins over every other page here** |
+| [17-review-screens.html](./17-review-screens.html) | The changed and new screens of that review (drawings 77 on) |
 
 ## How it is built
 
@@ -154,6 +156,8 @@ Where the design left something open, or the app already does it another way.
 | 117 | The person who looks at a problem can let go, set a new time, ask again, give back or say that the sale stands, each with a line in a log: who, when, and why for whatever decides something, written before it is tried. There is no word for charging | Nobody confirms for the buyer (13, section 8), and whoever asks later has to see who decided what |
 | 118 | The list has names, what was said by a button and the deadlines, and not what the two wrote to each other | It is enough to begin, and their messages are theirs. Who needs more asks them |
 | 119 | A yes to an item’s offer names the offer that was read (`terms_key`). Another one now is refused, and shown | "Each approval covers that exact revision" (10). A discussion can change a waiting offer while a page stands open |
+| 120 | The founder’s review of the drawings: three exclusive levels, one list of statuses, no "Reserve" for a person, the real card fee everywhere, a private match that never turns public by itself, the short sheet, other words ([17](./17-founder-review.md)) | The founder, December 25, 2026. What the lead decided inside it is marked there |
+| 121 | A card held by hand without an agreed hour: canceling and "I didn’t take it" ask the seller from the first minute | The buyer can already be at the door. The 30 minutes without a question are for an hour that is still ahead |
 | 120 | A bid can’t be taken once its own hours have passed, nor on another day than a task that says only when it starts | A bid can stay open for longer than the job is ahead. "On time" (2) is the poster’s day |
 | 121 | Settled terms end by themselves when the task or the item changes, and both can be told | "Any material change invalidates both approvals" (10) |
 | 122 | Pantopus never begins with somebody its owner has dealt with by hand on the same thing, also when that was countered, declined or taken back | Decision 18, carried to its end |
