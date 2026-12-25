@@ -55,11 +55,23 @@ const DESCRIPTION_MOST = 240;
 const CHILDREN = /\b(?:child(?:ren|care)?|kids?|toddlers?|bab(?:y|ies|ysit\w*)|infants?|newborns?)\b/i;
 // The same as a negotiation's own lead (talk/run.js): time to read of it, and to get there.
 const LEAD_MS = 3 * 60 * MINUTE;
+// The poster can pick such a yes until this long before it begins: nobody is booked with five minutes to get there.
+const PICK_BY_MS = 2 * 60 * MINUTE;
 
 // ─── What may be said yes to ───────────────────────────────────────────────
 
-const MORE = 'id, created_at, updated_at, requires_insurance, deposit_required, required_tools, special_instructions, recurrence, schedule_pattern';
+const MORE = 'id, created_at, updated_at, requires_insurance, deposit_required, required_tools, special_instructions, recurrence, schedule_pattern, scope_description, logistics_details, items, care_details, event_details, remote_details, urgent_details, pickup_address, dropoff_address';
 const said = (value) => (Array.isArray(value) ? value.length > 0 : Boolean(value && String(value).trim() && !['none', 'one_time', 'once'].includes(String(value).trim().toLowerCase())));
+
+// What an older or another composer asks beside the list. Empty, "no", and one person say nothing.
+const NOTHING = ['', 'no', 'none', 'n/a', 'na', 'not needed', '1', 'false'];
+function asks(value) {
+  if (value == null || value === false || value === 0 || value === 1) return false;
+  if (Array.isArray(value)) return value.some(asks);
+  if (typeof value === 'object') return Object.values(value).some(asks);
+  return typeof value !== 'string' || !NOTHING.includes(value.trim().toLowerCase());
+}
+const DETAILS = ['scope_description', 'logistics_details', 'items', 'care_details', 'event_details', 'remote_details', 'urgent_details', 'pickup_address', 'dropoff_address'];
 
 /** Why this job isn't known well enough to promise, or null: what it includes, its day and length, and nothing asked for in words alone. Pure. */
 function inDoubt(gig, more, covers) {
@@ -74,7 +86,7 @@ function inDoubt(gig, more, covers) {
   if (scope.catalogue(gig.category, text).items.some((item) => item.picked && !listed.has(item.key))) return 'scope';
   if (scope.asked(gig).some((item) => !covers.includes(item.key))) return 'covers';
   if (!(Number(gig.estimated_duration) > 0) || !(gig.time_window_start || gig.scheduled_start)) return 'time';
-  if (description.length > DESCRIPTION_MOST || ASKS.test(description)) return 'words';
+  if (description.length > DESCRIPTION_MOST || ASKS.test(description) || DETAILS.some((key) => asks(more[key]))) return 'words';
   return more.requires_insurance || more.deposit_required || said(more.required_tools) || said(more.special_instructions) || said(more.recurrence) || said(more.schedule_pattern) ? 'words' : null;
 }
 
@@ -105,8 +117,9 @@ function inside(gig, terms, facts, config) {
 async function bidOf(gig, terms, version) {
   const { bid_amount: amount, scope: given, ...time } = packet.asBid(terms);
   const clean = scope.cleanTime(gig, time.starts_at, time.ends_at);
+  const until = Math.min(Date.parse(await gigPriceRules.offerExpiry(gig)), Date.parse(clean.starts_at || time.starts_at) - PICK_BY_MS);
   return {
-    bid_amount: amount, ...clean, ...scope.cleanAnswers(gig, { version, ...given }, terms.total_cents), proposed_time: scope.timeText(gig, clean), expires_at: await gigPriceRules.offerExpiry(gig),
+    bid_amount: amount, ...clean, ...scope.cleanAnswers(gig, { version, ...given }, terms.total_cents), proposed_time: scope.timeText(gig, clean), expires_at: new Date(until).toISOString(),
     ...(gigPriceRules.priceStyle(gig) === 'set_price' ? { posted_price: gig.price } : {}),
   };
 }
@@ -314,11 +327,28 @@ async function withdraw(row, why, title = null) {
   await standing.notify(row.user_id, { title: 'I won’t say yes by myself', body: WHY[why](title), link: `pantopus://deals/${row.id}`, key: `deal:${row.id}:auto-off:${row.revision}`, ruleId: row.id, kind: 'deal_auto_off', expiresAt: Date.now() + DAY_MS });
 }
 
-const STANDS = 'id, gig_id, user_id, status, bid_amount, starts_at, sent_by_rule, by_hand_at, gig:gig_id!inner(id, title, status, user_id)';
-const TOOK_BACK = { HOURS_TAKEN: 'That time is taken now, so I can’t keep it.', FULL: 'You already have as many jobs as you allowed.' };
+const STANDS = 'id, gig_id, user_id, status, bid_amount, posted_price, starts_at, ends_at, scope, scope_version, created_at, sent_by_rule, by_hand_at, gig:gig_id!inner(id, title, status, user_id, updated_at)';
+const TOOK_BACK = { TASK_CHANGED: 'They changed the task after I said yes. Look at it, and answer it yourself if you want it.', HOURS_TAKEN: 'That time is taken now, so I can’t keep it.', FULL: 'You already have as many jobs as you allowed.' };
+/** The yes was to a job as it was: changed since, it has to be one that would get it today, in every point the helper confirmed. */
+async function stillAllowed(bid, now = Date.now()) {
+  if (!(Date.parse(bid.gig.updated_at) > Date.parse(bid.created_at))) return true;
+  const row = await dealStore.find(bid.user_id, bid.sent_by_rule);
+  if (!row) return true;
+  const [gig, more, home] = await Promise.all([compare.readGig(bid.gig_id), moreOf(bid.gig_id), places.homeOf(bid.user_id)]);
+  // Its list, its day, its length or its place: the bid was for another one.
+  if (bid.scope_version != null && (gig.scope_version ?? 1) !== bid.scope_version) return false;
+  const terms = packet.fromBid(gig, bid);
+  // What two people settled may leave some of it to the poster.
+  const covers = [...(row.config.covers || []), ...terms.answers.filter((item) => item.answer === 'poster').map((item) => item.key)];
+  if (inDoubt(gig, more, covers)) return false;
+  const miles = places.milesBetween(home, places.shownPoint(gig));
+  if (miles == null || miles > row.config.radius_miles) return false;
+  return !row.config.min_net_cents_per_hour || (await helperFacts(row, gig, now)).pays(terms, row.config.min_net_cents_per_hour);
+}
+
 /**
  * A yes that stands keeps its hours, whatever became of its instruction. One whose hours were booked by something else since is taken back before the
- * poster counts on it, and both are told: nobody is promised the same hours twice.
+ * poster counts on it, and both are told: nobody is promised the same hours twice. So is one whose task was changed into another one.
  */
 async function keepHours(now = Date.now()) {
   const startedAt = Date.now();
@@ -332,9 +362,10 @@ async function keepHours(now = Date.now()) {
     const { data: held, error: heldError } = await supabaseAdmin.from('DealClaim').select('claimant_id, subject_id').eq('kind', 'slot').eq('subject_kind', 'gig').neq('state', 'released').in('subject_id', data.map((bid) => bid.gig_id));
     if (heldError) throw new Error(`Held hours read failed: ${heldError.message}`);
     const kept = new Set((held || []).map((claim) => `${claim.claimant_id}:${claim.subject_id}`));
-    for (const bid of data.filter((one) => !kept.has(`${one.user_id}:${one.gig_id}`))) {
+    for (const bid of data) {
       try {
-        await holdOrTakeBack(bid);
+        if (!(await stillAllowed(bid, now))) await takeBack(bid, 'TASK_CHANGED');
+        else if (!kept.has(`${bid.user_id}:${bid.gig_id}`)) await holdOrTakeBack(bid);
       } catch (err) {
         logger.warn('deals.auto_work_hours_not_kept', { bidId: bid.id, error: err.message });
       }
@@ -355,12 +386,17 @@ async function holdOrTakeBack(bid) {
 async function assertStands(bidId) {
   const { data: bid, error } = await supabaseAdmin.from('GigBid').select(STANDS).eq('id', bidId).maybeSingle();
   if (error) throw new Error(`Bid read failed: ${error.message}`);
-  if (!bid?.sent_by_rule || bid.by_hand_at || !bid.starts_at || !['pending', 'countered'].includes(bid.status) || await holdOrTakeBack(bid)) return;
+  if (!bid?.sent_by_rule || bid.by_hand_at || !bid.starts_at || !['pending', 'countered'].includes(bid.status)) return;
+  if (!(await stillAllowed(bid))) {
+    await takeBack(bid, 'TASK_CHANGED');
+    throw new DealError(409, 'BID_CHANGED', 'You changed the task after this one was sent, so it was taken back. They can answer it again.');
+  }
+  if (await holdOrTakeBack(bid)) return;
   throw new DealError(409, 'BID_CHANGED', 'They can’t make that time any more. Choose someone else.');
 }
 async function takeBack(bid, reason) {
   const at = new Date().toISOString();
-  const { data, error } = await supabaseAdmin.from('GigBid').update({ status: 'withdrawn', withdrawal_reason: 'schedule_conflict', withdrawn_at: at, updated_at: at }).eq('id', bid.id).eq('status', bid.status).select('id');
+  const { data, error } = await supabaseAdmin.from('GigBid').update({ status: 'withdrawn', withdrawal_reason: reason === 'TASK_CHANGED' ? 'other' : 'schedule_conflict', withdrawn_at: at, updated_at: at }).eq('id', bid.id).eq('status', bid.status).select('id');
   if (error) throw new Error(`Yes not taken back: ${error.message}`);
   // Picked, or taken back by hand, in the same moment: that stands.
   if (!data?.length) return;

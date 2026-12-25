@@ -263,7 +263,8 @@ Parts 5A and 5B only, built and tried against a real local database on December 
   - 02.4: a helper's search can agree by itself, and a seller's one yes (phase 4A). A buyer or a poster reserves by hand.
   - 08.6 and 21.3: both read the same end, and the owner has a receipt. Without a hold there is no free half hour after one.
   - 21.4: two devices, two instructions, a yes and a "let go" at the very end, a missed notice, a new month and a restart are played. A cap over a month isn't, as there is none.
-- **Not built, on purpose:** 13.1 to 13.5, 21.2's 5C and 5D, and 07B of 25.1. They wait for the founder's spending design.
+- **5C, first piece, for a card held by hand:** of 13.1 the "confirm, cancel or firm, complete" half, 13.2's thirty minutes from the server's confirmation, 13.3 without the hiding of the address, and 13.5's "Unknown". One row decides, either side cancels, the buyer confirms with what to look at, the code, "Something is wrong", "Checking payment". The results are in section 10 of the storage page.
+- **Not built:** 13.4, the automatic hold itself, and 07B of 25.1: the next pieces, by [the approved rules](./13-spending-rules.md). 5D, a hold for hiring, waits for a word of its own.
 
 ## Phase 4A, the server: what is done
 
@@ -291,7 +292,7 @@ Asked for by the founder on December 25, 2026 ([13-spending-rules.md](./13-spend
 
 ## Phase 6, the server: what is done
 
-Built and tried against a real local database on December 25, 2026; the fields are in [the contract](./10-learning-contract.md), what is stored and what was seen in section 11 of [the storage page](./04-storage-proposal.md). The apps' halves of these lines are open.
+Built and tried against a real local database on December 25, 2026; the fields, what is stored and what was seen are in [the contract](./10-learning-contract.md). The apps' halves of these lines are open.
 
 - **Done:** 02.5, 02.9, 15.2, 15.3, 15.6, 22.1 to 22.5, 26.2, 28.1, and 23.1 for learning.
 - **Partly:**

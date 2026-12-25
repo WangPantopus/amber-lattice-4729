@@ -76,6 +76,8 @@ router.post('/:userId/block', verifyToken, async (req, res) => {
     }
 
     invalidateBlockCache(blockerId, blockedId);
+    // A card held between the two is let go now; the follow-up job tries again what fails here.
+    await require('../services/marketplace/listingOfferService').letGoBetween(blockerId, blockedId).catch((err) => logger.error('block.held_card_not_let_go', { error: err.message }));
     invalidateFilterCache(blockerId);
     invalidateFilterCache(blockedId);
     marketplaceService.invalidateFilterCache(blockerId);

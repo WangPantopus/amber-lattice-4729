@@ -169,6 +169,15 @@ sealed interface ContentDetailModule {
         val capsules: List<ContentDetailPill>,
     ) : ContentDetailModule
 
+    /** What a job includes: one plain row for each. */
+    @Immutable
+    data class Included(
+        override val id: String,
+        val title: String,
+        val rows: List<String>,
+        val icon: PantopusIcon? = PantopusIcon.ListChecks,
+    ) : ContentDetailModule
+
     /** Key/value detail grid (listing "Details"). */
     @Immutable
     data class DetailsGrid(

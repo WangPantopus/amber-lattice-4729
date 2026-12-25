@@ -106,7 +106,7 @@ Where the design left something open, or the app already does it another way.
 | 72 | A helper's automatic yes is an ordinary bid that waits. It can be taken back until the poster picks | The poster picks and pays (21, 5A). Nobody is held to something they never saw |
 | 73 | One yes for one poster in one search, and none for a week to a poster who asked for less than the minimum. The helper is shown those jobs instead | By trying one price after another a poster could find where the yes begins (9) |
 | 74 | It never answers a job that asks for something in words alone, has a description longer than 240 characters, is for a child, or comes from a poster without a verified home | "Any … uncertain fact" stops it (2). What a rule can't read, a person reads |
-| 75 | A booked job counts among the most jobs the helper allowed. When one is called off, the permission ends. A yes whose hours were booked by something else is taken back; one the helper rewrote is theirs and stays | The number is what they can take on. Something went wrong that they should look at first (2) |
+| 75 | A booked job counts among the most jobs the helper allowed. When one is called off, the permission ends. A yes whose hours were booked by something else is taken back, and so is one whose task was changed into another. One the helper rewrote is theirs and stays | The number is what they can take on. Something went wrong that they should look at first (2) |
 | 76 | Reserving a task's offer is a tap of its own, for two hours, once for each offer | Without a hold the helper waits for nothing in hand, so it has to be short, and nobody is kept waiting twice (21, 5B) |
 | 77 | Two hours from the server's clock, to the next five minutes. A second tap, another device or a checkout that was left never moves the end | "A retry cannot restart the clock" (13), and "2:30 PM" is a time people say |
 | 78 | While one is reserved, booking somebody else asks the poster to let go first | One winner (12), and nobody is dropped by a tap that didn't say so |
@@ -138,6 +138,16 @@ Where the design left something open, or the app already does it another way.
 | 104 | "Reserved" says what is looked for and for when, in the same words for a public thing and a private one, and never the price | A sentence that is different for a private thing would say that there is one. The agreed price says how the owner negotiates |
 | 105 | A search that repeats can't be shared | Each week starts a new one, and a yes for one shouldn't open the next |
 | 106 | Whatever ends it, whoever joined reads "This search has ended", without why, and it is for good: also when the owner comes back or shares again | A reason would tell something about the owner. Whoever may look should have been let in for this one |
+| 107 | A task that moves by more than half a mile is a changed task: bids, discussions and a reservation ask again, as for a new day | Who agreed to a job three miles away didn't agree to one thirty-seven miles away. A corrected pin isn't another task |
+| 108 | The accepted offer is the one row that decides how a sale ends. A card held without a tap, once that is built, points to it | A card held by hand has no attempt of the AI. Two rows that decide would sooner or later decide differently |
+| 109 | The six digits are stored nowhere: the server works them out from its own key, the hold and the terms | An offer's row goes to both people. What isn't there can't leak, and a correction makes the old code void by itself |
+| 110 | Without an agreed time "They have it" and the code are there with the hold, not thirty minutes later | Two people who meet and pay at the door are in the middle of it. Else the buyer could take the thing and cancel free before the seller may say a word |
+| 111 | The seller's "Done" in an app that doesn't know the new button counts as "They have it" once the handover time has begun | It says the same, and those apps would else have no protection |
+| 112 | A buyer who doesn't answer "They have it" for a day: a person looks at it | The hold would else end quietly and the seller would have neither |
+| 113 | A sale that the backend before this one had marked done and not charged is reserved again and its buyer asked | Nobody knows who said that it was done, and only the buyer's own yes charges |
+| 114 | "Back on sale" within a minute of a buyer's confirmation is refused | The tap was about an item that hadn't been sold yet |
+| 115 | A buyer whose card is held can confirm although one blocked the other | A block would else keep both the thing and the money |
+| 116 | A yes whose charge didn't go through is used up, and so is its code: the next one has other digits. Wrong tries stay counted | The seller knows the digits by then |
 
 ## Kept for later phases
 
