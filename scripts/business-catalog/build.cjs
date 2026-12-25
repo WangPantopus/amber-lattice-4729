@@ -931,7 +931,9 @@ async function main() {
   const oneCase = (city) => `(${city} = upper(${city}) OR ${city} = lower(${city}))`;
   const titleCaseSql = (text) => `array_to_string(list_transform(string_split(lower(${text}), ' '), lambda w: upper(w[1]) || w[2:]), ' ')`;
   // "10000 SE 82ND AVE", "10000 Se 82Nd Ave" and "10000 se 82nd ave" are all shown as "10000 SE 82nd Ave".
-  const streetSql = (street) => {
+  const streetSql = (raw) => {
+    // Some sources write an address over two lines.
+    const street = `rtrim(regexp_replace(${raw}, '[\\s,]*(\\n|\\\\n)[\\s,]*', ', ', 'g'), ', ')`;
     const words = `array_to_string(list_transform(string_split(upper(trim(${street})), ' '), lambda w: CASE
       WHEN regexp_matches(w, '[0-9]|^([A-Z]\\.)+$') THEN w
       ELSE array_to_string(list_transform(string_split(w, '-'), lambda p: p[1] || lower(p[2:])), '-') END), ' ')`;

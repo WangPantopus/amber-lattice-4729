@@ -220,6 +220,8 @@ function inferLocationType(input, cmraResult) {
 function foldAddressPart(part) {
   const cleaned = String(part == null ? '' : part)
     .toLowerCase()
+    // "Bayamón" is Bayamon.
+    .normalize('NFD').replace(/\p{M}+/gu, '')
     .replace(/[^a-z0-9 ]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();

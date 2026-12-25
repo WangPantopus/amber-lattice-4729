@@ -310,11 +310,18 @@ function join(a, b, reason, { groups, counts }) {
   if (groups.join(a, b, reason)) counts[reason] = (counts[reason] || 0) + 1;
 }
 
+/** A territory's street that doesn't start with its number is the same street only word for word. */
+function wordForWord(row) {
+  const zip = zip5(row);
+  if (!zip || !houseNumber(row.street, zip)) return null;
+  return `${String(row.street).toLowerCase().normalize('NFD').replace(/\p{M}+/gu, '').replace(/[^a-z0-9]+/g, ' ').trim()}|${zip}`;
+}
+
 /** Rule 1. The rows of one house number and ZIP: those of one street key meet, then those whose pins stand together. */
 function sameAddress(rows, ctx) {
   const byStreet = new Map();
   for (const row of rows) {
-    row.key = normalizeStreet(row.street, row.postcode);
+    row.key = normalizeStreet(row.street, row.postcode) || wordForWord(row);
     if (!row.key) continue;
     if (!byStreet.has(row.key)) byStreet.set(row.key, []);
     byStreet.get(row.key).push(row);
