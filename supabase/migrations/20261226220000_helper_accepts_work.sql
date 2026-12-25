@@ -1,5 +1,6 @@
 -- Backwards compatible: yes. One column that no older code reads or writes, an index, two new functions that only the new backend calls, a
--- switch that is off, and one trigger function that lets go of what a withdrawn automatic yes held. No existing column or row changes.
+-- switch that is off, a trigger function that lets go of what a withdrawn automatic yes held, and the clean-up function, which now keeps what
+-- is held beside a bid that waits (nothing held that before). No existing column or row changes.
 -- Apply after 20261226213000_item_automatic_yes.sql and before the backend that uses it.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -117,6 +118,33 @@ CREATE TRIGGER note_gig_bid_sent_by_rule AFTER UPDATE OF status, starts_at, ends
  FOR EACH ROW WHEN (OLD.sent_by_rule IS NOT NULL) EXECUTE FUNCTION public.note_automatic_bid();
 CREATE TRIGGER note_gig_bid_sent_by_rule_gone AFTER DELETE ON public."GigBid"
  FOR EACH ROW WHEN (OLD.sent_by_rule IS NOT NULL) EXECUTE FUNCTION public.note_automatic_bid();
+
+-- As in 20261226135414_deal_negotiation.sql, but for one thing: what is held beside a bid that still waits stays until its own end.
+CREATE OR REPLACE FUNCTION public.expire_deals(p_limit integer DEFAULT 200) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE row record; ended jsonb := '[]'::jsonb;
+BEGIN
+ FOR row IN SELECT id, state FROM public."DealThread" d WHERE d.state IN ('open', 'agreed') AND d.expires_at <= clock_timestamp()
+   -- A booking that has begun is settled by its payment, not by the clock.
+   AND NOT EXISTS (SELECT FROM public."DealClaim" c WHERE c.thread_id = d.id AND c.state = 'held' AND c.expires_at IS NULL AND c.bid_id IS NOT NULL)
+   ORDER BY d.expires_at LIMIT least(p_limit, 1000) FOR UPDATE SKIP LOCKED LOOP
+  IF public.deal_end_thread(row.id, 'expired', 'expired') THEN ended := ended || jsonb_build_object('id', row.id, 'was', row.state); END IF;
+ END LOOP;
+ -- What a note missed (it may never stop a booking, so it can be lost): the tasks and the bids themselves say how things stand.
+ FOR row IN SELECT d.id, o.accepted_by, CASE WHEN d.owner_side = 'opener' THEN d.responder_id ELSE d.opener_id END AS helper
+   FROM public."DealThread" d JOIN public."Gig" o ON o.id = d.subject_id WHERE d.subject_kind = 'gig' AND d.state IN ('open', 'agreed') AND o.status <> 'open' LIMIT least(p_limit, 1000) FOR UPDATE OF d SKIP LOCKED LOOP
+  PERFORM public.deal_end_thread(row.id, 'closed', CASE WHEN row.accepted_by IS NULL THEN 'subject_closed' WHEN row.accepted_by = row.helper THEN 'booked' ELSE 'taken' END);
+ END LOOP;
+ PERFORM public.deal_let_go(ARRAY(SELECT c.id FROM public."DealClaim" c WHERE c.state <> 'released' AND c.bid_id IS NOT NULL
+   AND NOT EXISTS (SELECT FROM public."GigBid" b WHERE b.id = c.bid_id AND (b.status IN ('pending_payment', 'accepted', 'assigned')
+    -- A bid that still waits, and has something held beside it until a time of its own.
+    OR (b.status IN ('pending', 'countered') AND c.expires_at > clock_timestamp()))) ORDER BY c.id LIMIT 1000 FOR UPDATE SKIP LOCKED), 'settled');
+ PERFORM public.deal_let_go(ARRAY(SELECT id FROM public."DealClaim" WHERE state = 'held' AND expires_at <= clock_timestamp() ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED), 'expired');
+ RETURN ended;
+END $$;
+
+REVOKE ALL ON FUNCTION public.expire_deals(integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.expire_deals(integer) TO service_role;
 
 INSERT INTO public."FeatureFlag" (flag_name, enabled_globally, enabled_for_internal_team, beta_user_ids, description)
 VALUES ('deal_auto_work', false, false, ARRAY[]::uuid[], 'A helper may let Pantopus say yes to jobs at the posted price, or send a settled bid, inside confirmed terms. The poster still picks and pays. Needs gig_scope, deal_agent and taken_care_of.')
