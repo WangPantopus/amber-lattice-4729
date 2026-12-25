@@ -82,7 +82,7 @@ function ResumeBody({ id, dealId, helper, onStarted, onClose, onEdit }: { id: st
           <>
             <Lines rows={preview.summary} testId="resume.summary" />
             <Permission words={preview} others={helper ? 'What the poster sees' : 'What helpers see'} />
-            <Note>{preview.ends_line}</Note>
+            {helper ? <Note>{preview.ends_line}</Note> : <InfoCard title="You’ll pick and pay." line={preview.ends_line} />}
             {preview.problems.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status testId="resume.problem" />)}
           </>
         )}

@@ -128,7 +128,7 @@ function SearchForm({ start, saved, othersSee, home, levels, onDone, onReload }:
   const [open, setOpen] = useState(!start.categories.length);
   const [when, setWhen] = useState(false);
   const [problems, setProblems] = useState<deals.DealProblem[]>([]);
-  const [failure, setFailure] = useState<{ words: string; id?: string; stale?: boolean } | null>(null);
+  const [failure, setFailure] = useState<{ words: string; id?: string; stale?: boolean; paused?: boolean } | null>(null);
   const [working, setWorking] = useState(false);
   const change = (part: Partial<Search>) => { setProblems([]); setFailure(null); setSearch({ ...search, ...part }); };
   const said = (...fields: string[]) => problems.find((problem) => fields.includes(problem.field ?? ''))?.line;
@@ -168,7 +168,7 @@ function SearchForm({ start, saved, othersSee, home, levels, onDone, onReload }:
       toast.success(saved ? 'Saved. I’m looking with these from now on.' : negotiating ? 'I’m looking. You send every bid yourself.' : 'I’m looking. You choose which bids to send.');
       onDone(rule.id);
     } catch (error) {
-      setFailure({ words: reasonOf(error), id: codeOf(error) === 'DEAL_EXISTS' ? (error as { data?: { rule_id?: string } }).data?.rule_id : undefined, stale: codeOf(error) === 'DEAL_CHANGED' });
+      setFailure({ words: reasonOf(error), id: codeOf(error) === 'DEAL_EXISTS' ? (error as { data?: { rule_id?: string } }).data?.rule_id : undefined, stale: codeOf(error) === 'DEAL_CHANGED', paused: codeOf(error) === 'PAUSED_ALL' });
     } finally {
       setWorking(false);
     }
@@ -262,7 +262,7 @@ function SearchForm({ start, saved, othersSee, home, levels, onDone, onReload }:
       {othersSee && !negotiating ? <Note>{othersSee}</Note> : null}
       <Note>{PROMISE}</Note>
       {others.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />)}
-      {failure ? <InfoCard tone="warn" title={failure.words} status testId="findWork.failure">{failure.id ? <Link href={dealPath(failure.id)} className={TEXT_BUTTON}>Open it</Link> : failure.stale ? <button type="button" onClick={onReload} className={TEXT_BUTTON} data-testid="findWork.reload">Show what’s saved</button> : null}</InfoCard> : null}
+      {failure ? <InfoCard tone="warn" title={failure.words} status testId="findWork.failure">{failure.id ? <Link href={dealPath(failure.id)} className={TEXT_BUTTON}>Open it</Link> : failure.paused ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : failure.stale ? <button type="button" onClick={onReload} className={TEXT_BUTTON} data-testid="findWork.reload">Show what’s saved</button> : null}</InfoCard> : null}
       {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
       <div className="space-y-1.5">
         <button type="submit" disabled={working || offline || !home || !readable || (negotiating && !back.settled)} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="findWork.find">{working ? 'Saving…' : 'Find matching jobs'}</button>
