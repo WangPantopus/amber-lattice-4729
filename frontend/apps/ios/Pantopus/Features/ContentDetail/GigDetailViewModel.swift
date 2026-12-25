@@ -368,7 +368,7 @@ public final class GigDetailViewModel {
         roomEvents: @escaping @MainActor (String) -> AsyncStream<GigRoomEvent> = { name in
             SocketClient.shared.events(named: name, as: GigRoomEvent.self)
         },
-        emitRoom: @escaping @MainActor (String, String) -> Void = { event, gigId in GigRoom.emit(event, gigId) },
+        emitRoom: @escaping @MainActor (String, String) -> Void = GigRoomPlace().say,
         roomConnection: @escaping @MainActor () -> AsyncStream<SocketClient.ConnectionState> = {
             SocketClient.shared.connectionStates()
         }

@@ -49,6 +49,14 @@ struct TakenCareFindWork: View {
     }
 }
 
+extension AITakenCareRowDTO {
+    /// The button on a row that is off. A deal of a kind this version doesn't know isn't started again from here: its page
+    /// says what can be done.
+    var ownButton: Control? {
+        buttons.first { $0.onRow == true && ($0.known != .dealResume || ["deal_work", "deal_bids"].contains(kind)) }
+    }
+}
+
 /// "Find work for me" over the list, and a deal's terms read once more before it starts again.
 struct TakenCareDealPages: ViewModifier {
     let viewModel: TakenCareOfViewModel

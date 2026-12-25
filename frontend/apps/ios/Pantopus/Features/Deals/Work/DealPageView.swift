@@ -164,7 +164,7 @@ struct DealPageView: View {
                         .accessibilityIdentifier("deal.sentence")
                 }
             }
-            if page.state != "on", let line = page.line {
+            if page.state != "on" || !page.isKnown, let line = page.line {
                 DealCard(title: line, tone: page.state == "paused" ? .warning : .plain, identifier: "deal.line")
             }
             if page.isHelpers, page.state == "on" { DealJobs(page: page) { over = .gig($0) } }
@@ -175,12 +175,13 @@ struct DealPageView: View {
     /// The person's own terms, what it promises, and what it did.
     private func terms(_ page: DealPageResponse) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            DealOverline(text: page.isHelpers ? "Your search" : "Only you see this")
+            DealOverline(text: page.isHelpers ? "Your search" : page.isKnown ? "Only you see this" : "What you set")
             DealRowGroup(rows: rows(page), identifier: "deal.terms")
             if let words = clock(page) { DealNote(text: words).accessibilityIdentifier("deal.clock") }
             if page.isHelpers, page.state == "on" { DealNote(text: "I never widen the distance or lower your minimum by myself.") }
             if !page.isHelpers, let promise = page.promise { DealNote(text: promise) }
-            if page.state == "on" { DealNote(text: DealWords.promise).accessibilityIdentifier("deal.promise") }
+            if page.isKnown, page.state == "on" { DealNote(text: DealWords.promise).accessibilityIdentifier("deal.promise") }
+            if !page.isKnown { DealNote(text: DealWords.newer).accessibilityIdentifier("deal.newer") }
             DealHistory(page: page)
             otherButtons(page)
         }
@@ -197,13 +198,14 @@ struct DealPageView: View {
 
     /// The person's own terms, without how they are written down.
     private func rows(_ page: DealPageResponse) -> [DealRowDTO] {
-        page.summary.isEmpty ? page.rows : page.summary
+        page.summary.isEmpty || !page.isKnown ? page.rows : page.summary
     }
 
     // MARK: Its buttons
 
     /// The filled one and the quiet one at the bottom: with nothing that fits, changing the search comes first.
     private func mainKinds(_ page: DealPageResponse) -> [AITakenCareRowDTO.Control.Kind] {
+        if !page.isKnown { return [.dealPause] }
         if page.none != nil { return [.dealEdit, .dealEnd] }
         if model.control(.dealPause) != nil { return page.isHelpers ? [.dealPause, .dealEdit] : [.dealOpen, .dealPause] }
         if model.control(.dealResume) != nil { return [.dealResume, .dealEdit] }
@@ -215,7 +217,7 @@ struct DealPageView: View {
         let main = mainKinds(page).compactMap(model.control)
         if let first = main.first {
             DealBottomBar(
-                primary: act(first, label: page.none?.actions?.first),
+                primary: act(first, label: page.isKnown ? page.none?.actions?.first : nil),
                 quiet: main.dropFirst().first.map { act($0, label: page.none?.actions?.dropFirst().first) }
             )
         }

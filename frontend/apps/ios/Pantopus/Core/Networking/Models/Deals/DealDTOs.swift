@@ -345,6 +345,14 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
         role == "helper"
     }
 
+    /// Later versions have more ("buyer", "seller"). One this app doesn't know is shown, paused and stopped here, and never
+    /// read back or changed as if it were one of these two.
+    public var isKnown: Bool {
+        isHelpers || role == "poster"
+    }
+
+    private static let always: [AITakenCareRowDTO.Control.Kind] = [.dealPause, .dealEnd, .deleteRule]
+
     private enum CodingKeys: String, CodingKey {
         case id, role, state, revision, title, sentence, line, rows, summary, promise, matches, none, terms, controls, history, link
         case statusLine = "status_line"
@@ -373,14 +381,16 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
         matchesLine = try container.decodeIfPresent(String.self, forKey: .matchesLine)
         matchesNote = try container.decodeIfPresent(String.self, forKey: .matchesNote)
         none = try container.decodeIfPresent(Nothing.self, forKey: .none)
-        controls = try container.decodeIfPresent([AITakenCareRowDTO.Control].self, forKey: .controls) ?? []
+        let given = try container.decodeIfPresent([AITakenCareRowDTO.Control].self, forKey: .controls) ?? []
+        let isKnown = role == "helper" || role == "poster"
+        controls = isKnown ? given : given.filter { control in control.known.map(Self.always.contains) == true }
         history = try container.decodeIfPresent([Time].self, forKey: .history) ?? []
         link = try container.decodeIfPresent(String.self, forKey: .link)
         gigId = try? container.nestedContainer(keyedBy: TermsKeys.self, forKey: .terms).decodeIfPresent(String.self, forKey: .gigId)
-        if role == "helper" {
-            terms = try container.decodeIfPresent(HelperTerms.self, forKey: .terms).map(Terms.helper)
-        } else {
-            terms = try container.decodeIfPresent(PosterTerms.self, forKey: .terms).map(Terms.poster)
+        terms = switch role {
+        case "helper": try container.decodeIfPresent(HelperTerms.self, forKey: .terms).map(Terms.helper)
+        case "poster": try container.decodeIfPresent(PosterTerms.self, forKey: .terms).map(Terms.poster)
+        default: nil
         }
     }
 }

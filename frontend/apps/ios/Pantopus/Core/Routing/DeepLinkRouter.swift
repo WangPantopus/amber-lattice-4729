@@ -849,7 +849,10 @@ final class DeepLinkRouter {
             return .dispatch(id: segments[1].lowercased())
         case "deals":
             guard segments.count == 2 else { return .unknown(url) }
-            if ["new", "find-work"].contains(segments[1]) { return .findWork }
+            if ["new", "find-work"].contains(segments[1]) {
+                // Other roles come later: a form for one of those isn't a search for work.
+                return ["helper", nil].contains(queryValue("role", in: comps)) ? .findWork : .unknown(url)
+            }
             guard UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
             return .deal(id: segments[1].lowercased())
         case "tables":

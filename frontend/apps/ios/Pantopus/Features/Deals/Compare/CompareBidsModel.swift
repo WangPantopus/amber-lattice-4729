@@ -117,7 +117,7 @@ final class CompareBidsModel {
                     guard let self else { return }
                     let now = state == .connected
                     if now, was == false {
-                        await GigRoom.emit("gig:join", gigId)
+                        await GigRoom.joinAgain(gigId)
                         await read()
                     }
                     was = now

@@ -301,7 +301,7 @@ struct TakenCareOfView: View {
                 if row.id != rows.first?.id { TakenCareDivider() }
                 // A deal's own page, open beside it, has the same button.
                 let isBesideIt = isBeside && row.dealId != nil && openPage == page(of: row)
-                let onRow = isOff && !isBesideIt ? row.buttons.first { $0.onRow == true } : nil
+                let onRow = isOff && !isBesideIt ? row.ownButton : nil
                 TakenCareRow(
                     look: isOff ? (isOver(row) ? .over : .off) : .of(row),
                     title: row.title,
