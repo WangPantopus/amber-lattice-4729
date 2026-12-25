@@ -302,7 +302,8 @@ final class BusinessOrdersViewModel {
 
     /// The order as it stands now, for a sheet that was opened about it.
     func shown(_ order: BusinessOrderDTO) -> BusinessOrderDTO {
-        open.first { $0.id == order.id } ?? finished.first { $0.id == order.id } ?? order
+        open.first { $0.id == order.id } ?? finished.first { $0.id == order.id }
+            ?? refundAsks?.first { $0.id == order.id } ?? order
     }
 
     func put(_ order: BusinessOrderDTO) {

@@ -39,8 +39,17 @@ extension BusinessOrdersViewModel {
             if let now = await read(order.id) { put(now) }
             guard let refusal, isSettled else { return .unsure }
             if let confirm = refusal.confirm { return .gone(confirm) }
-            return .refused(refusal.message ?? "Couldn't refund this order. Try again.")
+            let words = refusal.message ?? "Couldn't refund this order. Try again."
+            return Self.isOver(refusal) ? .over(words) : .refused(words)
         }
+    }
+
+    /// Whether the same refund would be refused again, whatever the amount.
+    private static func isOver(_ refusal: StorefrontFailure.Refusal) -> Bool {
+        [
+            "refund_state_changed", "ask_gone", "already_answered", "cant_refund", "refund_window_closed", "refund_needs_pantopus",
+            "not_refundable"
+        ].contains(refusal.code?.lowercased())
     }
 
     /// Whether this no says that the refund wasn't made. To a first try nearly every one does. To a second it says so only when

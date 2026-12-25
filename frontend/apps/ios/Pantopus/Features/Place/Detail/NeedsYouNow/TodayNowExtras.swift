@@ -99,13 +99,8 @@ struct TodayNowExtras {
             tabs.todayPickupLitHomeId = homeId
         case let .tell(ask):
             model.telling = ask
-        case let .table(move, requestId, change):
-            answerTable(thing, act, move, requestId: requestId, change: change)
-        case let .tableKeep(requestId, change):
-            Task { await model.keepTable(thing, act, requestId: requestId, change: change) }
-        case let .tableElsewhere(at, people, planId):
-            WantedTable.remember(at: at, people: people, planId: planId)
-            tabs.openOrderBookShop()
+        case .table, .tableKeep, .tableElsewhere:
+            actOnTable(thing, act)
         case let .weekNotNow(weekId):
             Task { await model.leaveWeek(thing, act, weekId: weekId) }
         case let .newTime(bookingId, startAt, accept):
@@ -123,12 +118,20 @@ struct TodayNowExtras {
         }
     }
 
-    private func answerTable(_ thing: NeedsYouThing, _ act: NeedsYouAct, _ move: TableMove, requestId: String, change: JSONValue?) {
-        if move == .letGo {
+    /// A café's table: take it, let it go, keep it, or ask another café.
+    private func actOnTable(_ thing: NeedsYouThing, _ act: NeedsYouAct) {
+        switch act.kind {
+        case let .table(.letGo, requestId, _):
             // It can't be taken back, so it is asked once.
             model.lettingGo = NeedsYouNowModel.LettingGo(thing: thing, act: act, requestId: requestId)
-        } else {
+        case let .table(move, requestId, change):
             Task { await model.answerTable(thing, act, move, requestId: requestId, change: change) }
+        case let .tableKeep(requestId, change):
+            Task { await model.keepTable(thing, act, requestId: requestId, change: change) }
+        case let .tableElsewhere(at, people, planId):
+            WantedTable.remember(at: at, people: people, planId: planId)
+            tabs.openOrderBookShop()
+        default: break
         }
     }
 
