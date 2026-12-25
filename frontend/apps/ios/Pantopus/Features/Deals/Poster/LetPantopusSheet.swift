@@ -41,10 +41,12 @@ struct LetPantopusSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .bringsRefusalIntoSight(model.refusal)
-            if model.stage == .ready { buttons }
+            // What it may do is read before it is allowed: then the buttons stand under it.
+            if model.stage == .ready, !model.negotiation.isOn { buttons }
         }
         .background(Theme.Color.appBg)
         .task { await model.read() }
+        .task(id: model.readBackKey) { await model.readBack() }
         .keepsTypedWords(model.isTouched, isBusy: model.isSaving)
         .closesOnEscape(enabled: !model.isTouched && !model.isSaving, perform: onClose)
         .cardIdealHeight(740)
@@ -54,31 +56,61 @@ struct LetPantopusSheet: View {
     }
 
     private var rows: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
+        let negotiates = model.negotiation.isOn
+        return VStack(alignment: .leading, spacing: Spacing.s3) {
             DealHeading(text: "What can I do for you?")
-            DealNote(text: DealWords.promise)
-            DealCard(
-                title: "Assist me",
-                line: DealWords.assist(isOffers: model.speaksOfOffers),
-                isChosen: true,
-                identifier: "letPantopus.assist"
-            )
+            if !negotiates { DealNote(text: DealWords.promise) }
+            DealLevels(choices: levels, chosen: model.negotiation.level, identifier: "letPantopus") { level in
+                Keyboard.close()
+                withAnimation(.easeInOut(duration: 0.2)) { model.negotiation.level = level }
+            }
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                 limit
+                if negotiates { NegotiatePrices(model: model) }
                 if !model.requirements.isEmpty {
                     PlaceRowDivider()
                     must
                 }
+                if negotiates { NegotiateTrades(model: model, onToggle: toggle) }
                 PlaceRowDivider()
                 until
             }
             DealOverline(text: "What matters most")
             DealSegments(choices: DealPriority.allCases, chosen: $model.priority, identifier: "letPantopus.priority") { $0.label }
-            DealNote(text: "Only you see this limit. Helpers see the task and the time window.")
-            DealCard(title: "You\u{2019}ll pick and pay.", line: model.startsWords, tone: .info, identifier: "letPantopus.pay")
+            if negotiates {
+                permission
+            } else {
+                DealNote(text: "Only you see this limit. Helpers see the task and the time window.")
+                DealCard(title: "You\u{2019}ll pick and pay.", line: model.startsWords, tone: .info, identifier: "letPantopus.pay")
+            }
             if let refusal = model.refusal {
                 DealCard(title: refusal, tone: .warning, identifier: "letPantopus.refusal").id(RefusalInSight.place)
             }
+            if negotiates { buttons }
+        }
+    }
+
+    /// Before the server said which there are, only the one that is always there.
+    private var levels: [DealLevelChoice] {
+        let assist = DealWords.assist(isOffers: model.speaksOfOffers)
+        return model.levels.isEmpty ? [DealLevelChoice(id: .assist, title: "Assist me", line: assist, isOffered: true)] : model.levels
+    }
+
+    /// 23B: what it may do and never does, in full, and what helpers see.
+    @ViewBuilder private var permission: some View {
+        if let words = model.permission {
+            // While newer terms are read back, these are about the older ones.
+            DealPermissionLists(words: words, others: "What helpers see")
+                .opacity(model.isReadBack ? 1 : 0.45)
+            DealCard(
+                title: "You\u{2019}ll pick and pay.",
+                line: [model.startsWords, words.endsLine].compactMap(\.self).joined(separator: " "),
+                tone: .info,
+                identifier: "letPantopus.pay"
+            )
+            DealNote(text: DealWords.promise)
+        } else if model.refusal == nil {
+            DealSkeleton(rows: 3)
         }
     }
 
@@ -160,7 +192,8 @@ struct LetPantopusSheet: View {
         DealBottomBar(
             primary: DealAct(
                 title: "Use these instructions",
-                isEnabled: model.subject == .draft || NetworkMonitor.shared.isOnline,
+                isEnabled: model.negotiation.isOn ? model.isReadBack && NetworkMonitor.shared.isOnline
+                    : model.subject == .draft || NetworkMonitor.shared.isOnline,
                 isBusy: model.isSaving,
                 identifier: "letPantopus.use"
             ) { use() },
@@ -168,13 +201,17 @@ struct LetPantopusSheet: View {
                 title: model.isChange ? "Keep them as they are" : "Keep it manual",
                 identifier: "letPantopus.manual",
                 run: onManual
-            )
+            ),
+            isInline: model.negotiation.isOn
         )
     }
 
     private func use() {
         Keyboard.close()
-        guard model.subject != .draft else { return onUse(model.terms) }
+        guard model.subject != .draft else {
+            if model.mayKeep() { onUse(model.terms) }
+            return
+        }
         Task { if await model.save() { onUse(model.terms) } }
     }
 }

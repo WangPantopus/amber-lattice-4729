@@ -405,7 +405,7 @@ struct LetPantopusCard: View {
         case "on":
             DealCard(
                 title: "Your instructions",
-                line: page.liveDeal?.level == "negotiate" ? "Negotiate for me." : "Assist me. \(DealWords.assist(isOffers: isOffers))",
+                line: page.liveDeal?.level == DealLevel.negotiate.rawValue ? "Negotiate for me." : "Assist me. \(DealWords.assist(isOffers: isOffers))",
                 opens: true,
                 identifier: identifier,
                 action: onOpen

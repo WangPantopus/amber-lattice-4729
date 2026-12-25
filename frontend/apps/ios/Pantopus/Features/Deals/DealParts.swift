@@ -371,8 +371,31 @@ struct DealBottomBar: View {
     var why: String?
     /// The reason is only the next step, nothing that went wrong.
     var isNextStep = false
+    /// At the end of what has to be read first, not pinned over it.
+    var isInline = false
 
     var body: some View {
+        if isInline {
+            buttons.padding(.top, Spacing.s2)
+        } else {
+            buttons
+                .padding(.horizontal, Spacing.s4)
+                .padding(.top, Spacing.s3)
+                .padding(.bottom, Spacing.s2)
+                .padBottomActionWidth()
+                // At the largest sizes the buttons would take half the page they belong to.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                .frame(maxWidth: .infinity)
+                .background(alignment: .top) {
+                    Theme.Color.appSurface
+                        .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1) }
+                        // Under the closed Duo's strip too: the bar is one with the sheet's edge.
+                        .ignoresSafeArea(edges: [.bottom, .horizontal])
+                }
+        }
+    }
+
+    private var buttons: some View {
         VStack(spacing: Spacing.s1) {
             if let primary { button(primary, rests: isOff(primary, beside: quiet)) }
             if let why {
@@ -387,19 +410,6 @@ struct DealBottomBar: View {
                     .accessibilityIdentifier("deal.why")
             }
             if let quiet { DealQuietButton(act: quiet, rests: isOff(quiet, beside: primary)) }
-        }
-        .padding(.horizontal, Spacing.s4)
-        .padding(.top, Spacing.s3)
-        .padding(.bottom, Spacing.s2)
-        .padBottomActionWidth()
-        // At the largest sizes the buttons would take half the page they belong to.
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        .frame(maxWidth: .infinity)
-        .background(alignment: .top) {
-            Theme.Color.appSurface
-                .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1) }
-                // Under the closed Duo's strip too: the bar is one with the sheet's edge.
-                .ignoresSafeArea(edges: [.bottom, .horizontal])
         }
     }
 

@@ -26,8 +26,8 @@ final class LetPantopusModel: Identifiable {
     }
 
     /// The row whose editor stands open.
-    enum Row: Hashable {
-        case limit, must, until
+    enum Row: String {
+        case limit, must, until, target, last, more, provide, questions
     }
 
     struct Requirement: Identifiable, Equatable {
@@ -35,11 +35,13 @@ final class LetPantopusModel: Identifiable {
         let label: String
         var short: String?
         var isCore = false
+        /// Someone brings it, so it can be the poster's.
+        var isSupply = false
     }
 
     let subject: Subject
-    private(set) var stage: Stage
-    private(set) var requirements: [Requirement]
+    var stage: Stage
+    var requirements: [Requirement]
     var limit = "" {
         didSet { if limit != oldValue { problems[.limit] = nil } }
     }
@@ -53,29 +55,48 @@ final class LetPantopusModel: Identifiable {
         didSet { if pickedUntil != oldValue { problems[.until] = nil } }
     }
 
-    private(set) var usualUntil: Date
+    var usualUntil: Date
     /// The task starts or closes then.
-    private(set) var latest: Date?
+    var latest: Date?
     var priority: DealPriority
+    /// "Negotiate for me", and what it adds. Never chosen at first.
+    var negotiation = NegotiateDraft() {
+        didSet {
+            if negotiation.target != oldValue.target { problems[.target] = nil }
+            if negotiation.last != oldValue.last { problems[.last] = nil }
+            if negotiation.more != oldValue.more { problems[.more] = nil }
+        }
+    }
+
+    /// The ways to be helped that there are for this task.
+    var levels: [DealLevelChoice] = []
+    /// "Typical: $40 to $70 for about 1 hour. Our estimate, for the work alone."
+    var typical: String?
+    /// What Pantopus may do with the terms that were read last.
+    var permission: DealPermission?
+    /// Those terms, what is wrong with them, and what turns them on.
+    var readTerms: PosterTerms?
+    @ObservationIgnored var found: [DealPreviewResponse<PosterTerms>.Problem] = []
+    @ObservationIgnored var cardId: String?
     var open: Row?
-    private(set) var problems: [Row: String] = [:]
+    var problems: [Row: String] = [:]
     /// Why it wasn't saved.
-    private(set) var refusal: String?
-    private(set) var isSaving = false
-    private(set) var isChange: Bool
-    @ObservationIgnored private var hasTouchedMust = false
-    @ObservationIgnored private var revision: Int?
-    @ObservationIgnored private var ruleId: String?
-    @ObservationIgnored private let api: APIClient
-    @ObservationIgnored private var opened: PosterTerms
+    var refusal: String?
+    var isSaving = false
+    var isChange: Bool
+    @ObservationIgnored var hasTouchedMust = false
+    @ObservationIgnored var revision: Int?
+    @ObservationIgnored var ruleId: String?
+    @ObservationIgnored let api: APIClient
+    @ObservationIgnored var opened: PosterTerms
     /// The clock at the task; this phone's until the server said it.
-    private(set) var zone = TimeZone.current
-    /// Instructions with more in them than this sheet has rows for: they are read as the server says them.
-    private(set) var whole: DealReviewModel?
+    var zone = TimeZone.current
+    /// Instructions of a later version, with more in them than this sheet has rows for: they are read as the server says them.
+    var whole: DealReviewModel?
     /// The task in the composer, for what the server says of a draft.
-    @ObservationIgnored private let task: DealTaskDraft?
+    @ObservationIgnored let task: DealTaskDraft?
     /// The poster names the price, so people make offers.
-    private(set) var speaksOfOffers = false
+    var speaksOfOffers = false
 
     nonisolated var id: ObjectIdentifier {
         ObjectIdentifier(self)
@@ -102,6 +123,7 @@ final class LetPantopusModel: Identifiable {
         latest = [starts, closes].compactMap(\.self).min()
         pickedUntil = DealTimes.date(terms.until)
         hasTouchedMust = terms.must != nil
+        negotiation = NegotiateDraft(terms)
     }
 
     /// For a task that is posted: read first, with every usual value filled in.
@@ -148,6 +170,7 @@ final class LetPantopusModel: Identifiable {
         }
         terms.until = pickedUntil.map(DealTimes.iso) ?? (subject == .draft ? nil : terms.until)
         terms.priority = priority
+        negotiation.fill(&terms, asked: requirements, must: must)
         return terms
     }
 
@@ -159,151 +182,6 @@ final class LetPantopusModel: Identifiable {
     /// Instructions it follows already are only changed.
     var startsWords: String? {
         isChange ? nil : subject == .draft ? "I\u{2019}ll start when you post the task." : "I\u{2019}ll start now."
-    }
-
-    // MARK: A posted task
-
-    func read() async {
-        guard case let .task(gigId, _) = subject else { return await readDraft() }
-        guard stage != .ready else { return }
-        stage = .reading
-        do {
-            async let detail: GigDetailResponse = api.request(GigsEndpoints.detail(id: gigId))
-            var given = try await kept()
-            guard whole == nil else { return }
-            var seen = try await preview(given, gigId: gigId)
-            // This task has instructions already: they are changed as they stand, not made twice.
-            if ruleId == nil, let known = seen.ruleId {
-                ruleId = known
-                given = try await kept()
-                guard whole == nil else { return }
-                seen = try await preview(given, gigId: gigId)
-            }
-            isChange = ruleId != nil
-            requirements = try await asked(of: detail.gig)
-            opened = seen.terms
-            limit = DealMoney.typed(cents: seen.terms.limitCents)
-            must = Set(seen.terms.must ?? requirements.map(\.id))
-            hasTouchedMust = false
-            priority = seen.terms.priority
-            if let until = DealTimes.date(seen.terms.until) { usualUntil = until }
-            let gig = try await detail.gig
-            latest = [gig.timeWindowStart ?? gig.scheduledStart, gig.deadline].compactMap { DealTimes.date($0) }.min()
-            zone = gig.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
-            opened = terms
-            speaksOfOffers = gig.priceStyle == .setPrice
-            show(seen.problems ?? [])
-            stage = .ready
-        } catch {
-            guard !Task.isCancelled else { return }
-            stage = .unread(DealWords.reading(error))
-        }
-    }
-
-    /// What the server says of a task that isn't posted: when comparing would end, on the clock at the task, and whether anything
-    /// stands in the way. Without an answer this phone's own reckoning stays.
-    private func readDraft() async {
-        guard let task else { return }
-        do {
-            let seen = try await Self.preview(terms, of: task, api: api)
-            if let until = DealTimes.date(seen.terms.until), pickedUntil == nil { usualUntil = until }
-            zone = seen.terms.zone.flatMap(TimeZone.init(identifier:)) ?? .current
-            show(seen.problems ?? [])
-        } catch {
-            // "Pantopus can handle 5 at a time. Stop one first."
-            if DealWords.code(of: error) != nil { refusal = DealWords.words(for: error) }
-        }
-    }
-
-    static func preview(_ terms: PosterTerms, of task: DealTaskDraft, api: APIClient) async throws -> DealPreviewResponse<PosterTerms> {
-        try await api.request(DealEndpoints.preview(DealPreviewBody(
-            role: "poster",
-            subject: DealPreviewBody.Subject(draft: task),
-            terms: terms,
-            deviceTimeZone: TimeZone.current.identifier,
-            ruleId: nil,
-            revision: nil
-        )))
-    }
-
-    /// The instructions this task has now, with the revision they were read at.
-    private func kept() async throws -> PosterTerms {
-        guard let ruleId else { return PosterTerms() }
-        let page: DealPageResponse = try await api.request(DealEndpoints.page(id: ruleId))
-        revision = page.revision
-        if !page.isEditable { whole = DealReviewModel(page: page, onlyLooks: page.state != "paused") }
-        guard case let .poster(terms)? = page.terms else { return PosterTerms() }
-        return terms
-    }
-
-    /// What helpers answer on this task, with the list's short words for "Must include".
-    private func asked(of gig: GigDTO) async throws -> [Requirement] {
-        let rows = (gig.requirements ?? []).filter { !$0.isPosters }
-        guard !rows.isEmpty, let category = gig.category else { return [] }
-        let list: GigRequirementsResponse? = try? await api.request(GigScopeEndpoints.requirements(category: category))
-        return rows.map { row in
-            let item = list?.items.first { $0.key == row.key }
-            return Requirement(id: row.key, label: row.label, short: item?.short, isCore: item?.core == true)
-        }
-    }
-
-    /// Reads the terms back and turns them on. True once the server said so.
-    func save() async -> Bool {
-        guard case let .task(gigId, _) = subject, !isSaving else { return false }
-        guard NetworkMonitor.shared.isOnline else {
-            refusal = DealWords.offline
-            return false
-        }
-        isSaving = true
-        refusal = nil
-        problems = [:]
-        defer { isSaving = false }
-        var wanted = terms
-        // What was shown is what is asked for, also where nobody changed it.
-        wanted.must = requirements.map(\.id).filter(must.contains)
-        wanted.mustAll = wanted.must?.count == requirements.count
-        wanted.until = DealTimes.iso(until)
-        do {
-            let seen = try await preview(wanted, gigId: gigId)
-            guard let card = seen.cardId else {
-                show(seen.problems ?? [])
-                return false
-            }
-            let _: DealRuleResponse = try await api.request(DealEndpoints.confirm(cardId: card))
-            return true
-        } catch {
-            refusal = DealWords.words(for: error)
-            // Another device changed it meanwhile: what it says now is read before anything is saved over it.
-            if DealWords.code(of: error) == "DEAL_CHANGED" {
-                stage = .reading
-                await read()
-            }
-            return false
-        }
-    }
-
-    private func preview(_ terms: PosterTerms, gigId: String) async throws -> DealPreviewResponse<PosterTerms> {
-        try await api.request(DealEndpoints.preview(DealPreviewBody(
-            role: "poster",
-            subject: DealPreviewBody.Subject(type: "gig", id: gigId),
-            terms: terms,
-            deviceTimeZone: TimeZone.current.identifier,
-            ruleId: ruleId,
-            revision: revision
-        )))
-    }
-
-    private func show(_ found: [DealPreviewResponse<PosterTerms>.Problem]) {
-        for problem in found {
-            switch problem.field {
-            case "limit_cents": problems[.limit] = problem.line
-            case "must": problems[.must] = problem.line
-            case "until":
-                problems[.until] = problem.line
-                open = .until
-            default: refusal = problem.line
-            }
-        }
     }
 }
 

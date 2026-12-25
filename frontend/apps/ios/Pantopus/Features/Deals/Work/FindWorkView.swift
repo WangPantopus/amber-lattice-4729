@@ -65,12 +65,14 @@ struct FindWorkView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .bringsRefusalIntoSight(model.refusal)
-            if model.stage == .ready { buttons }
+            // What it may do is read before it is allowed: then the buttons stand under it.
+            if model.stage == .ready, model.level != .negotiate { buttons }
         }
         .background(Theme.Color.appBg)
         .wideColumnsScreen()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await model.read() }
+        .task(id: model.readBackKey) { await model.readBack() }
         .sheet(isPresented: $editsTimes) {
             AvailabilitySheet(windows: model.terms.windows, until: DealTimes.date(model.terms.until), zone: model.zone) { windows, until in
                 model.terms.windows = windows
@@ -90,6 +92,13 @@ struct FindWorkView: View {
 
     private var jobs: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
+            if model.levels.count > 1 {
+                DealHeading(text: "What can I do for you?")
+                DealLevels(choices: model.levels, chosen: model.level, identifier: "findWork") { level in
+                    Keyboard.close()
+                    withAnimation(.easeInOut(duration: 0.2)) { model.level = level }
+                }
+            }
             DealHeading(text: "Which jobs fit?")
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                 categories
@@ -138,8 +147,12 @@ struct FindWorkView: View {
                 Keyboard.close()
                 model.usesEstimates.toggle()
             }
-            DealNote(text: model.endsText).accessibilityIdentifier("findWork.ends")
-            DealNote(text: "Nobody sees this search, your minimum or your travel numbers.")
+            if model.level == .negotiate {
+                FindWorkNegotiate(model: model, onToggle: toggle)
+            } else {
+                DealNote(text: model.endsText).accessibilityIdentifier("findWork.ends")
+                DealNote(text: "Nobody sees this search, your minimum or your travel numbers.")
+            }
             if let words = model.refusal {
                 DealCard(
                     title: words,
@@ -150,6 +163,7 @@ struct FindWorkView: View {
                 )
                 .id(RefusalInSight.place)
             }
+            if model.level == .negotiate { buttons }
         }
     }
 
@@ -228,14 +242,15 @@ struct FindWorkView: View {
         DealBottomBar(
             primary: DealAct(
                 title: "Find matching jobs",
-                isEnabled: NetworkMonitor.shared.isOnline,
+                isEnabled: NetworkMonitor.shared.isOnline && (model.level != .negotiate || model.isReadBack),
                 isBusy: model.isSaving,
                 identifier: "findWork.find"
             ) {
                 Keyboard.close()
                 Task { if let id = await model.save() { onFound(id) } }
             },
-            quiet: DealAct(title: "Edit availability", identifier: "findWork.editAvailability") { editTimes() }
+            quiet: DealAct(title: "Edit availability", identifier: "findWork.editAvailability") { editTimes() },
+            isInline: model.level == .negotiate
         )
     }
 }

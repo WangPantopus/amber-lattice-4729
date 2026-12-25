@@ -23,6 +23,41 @@ public enum DealPriority: String, Codable, Sendable, CaseIterable, Hashable {
     }
 }
 
+/// How much Pantopus does for someone (`docs/product/deal-agent/05-negotiation-contract.md`, section 7).
+public enum DealLevel: String, Codable, Sendable, Hashable {
+    /// It compares, or finds. The person writes and sends everything.
+    case assist
+    /// It makes offers for discussion inside the instruction. The person hires, or sends the bid.
+    case negotiate
+}
+
+/// What Pantopus may ask the other person about.
+public enum DealQuestion: String, Codable, Sendable, CaseIterable, Hashable {
+    case scope, supplies, time, duration
+
+    var label: String {
+        switch self {
+        case .scope: "What\u{2019}s included"
+        case .supplies: "Supplies"
+        case .time: "The time"
+        case .duration: "How long it takes"
+        }
+    }
+}
+
+/// What some more is worth to a poster, or what they can bring themself.
+public struct DealTrade: Codable, Sendable, Hashable {
+    /// `include` or `supply`.
+    public let kind: String
+    public let key: String
+    public let upToCents: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, key
+        case upToCents = "up_to_cents"
+    }
+}
+
 /// The terms this app has no row for, as the server gave them: they go back with an edit, so what was set up on another
 /// device isn't lost here.
 public struct DealTermsRest: Sendable, Hashable {
@@ -70,6 +105,11 @@ public struct PosterTerms: Codable, Sendable, Hashable {
     /// Nil until someone picks a time: the server's own then applies.
     public var until: String?
     public var priority: DealPriority
+    /// "Negotiate for me": the first offer, the last one, what more is worth, and what may be asked.
+    public var targetCents: Int?
+    public var lastCents: Int?
+    public var trades: [DealTrade]?
+    public var questions: [String]?
     /// The clock at the task, as the server says it.
     public private(set) var zone: String?
     var rest = DealTermsRest()
@@ -83,9 +123,11 @@ public struct PosterTerms: Codable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case level, must, until, priority, zone
+        case level, must, until, priority, zone, trades, questions
         case limitCents = "limit_cents"
         case mustAll = "must_all"
+        case targetCents = "target_cents"
+        case lastCents = "last_cents"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -96,6 +138,10 @@ public struct PosterTerms: Codable, Sendable, Hashable {
         mustAll = try container.decodeIfPresent(Bool.self, forKey: .mustAll)
         until = try container.decodeIfPresent(String.self, forKey: .until)
         priority = (try? container.decodeIfPresent(DealPriority.self, forKey: .priority)) ?? .bestValue
+        targetCents = try container.decodeIfPresent(Int.self, forKey: .targetCents)
+        lastCents = try container.decodeIfPresent(Int.self, forKey: .lastCents)
+        trades = try container.decodeIfPresent([DealTrade].self, forKey: .trades)
+        questions = try container.decodeIfPresent([String].self, forKey: .questions)
         zone = try container.decodeIfPresent(String.self, forKey: .zone)
         rest = try DealTermsRest(from: decoder, without: CodingKeys.allCases.map(\.rawValue))
     }
@@ -104,6 +150,10 @@ public struct PosterTerms: Codable, Sendable, Hashable {
         try rest.encode(to: encoder)
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(level, forKey: .level)
+        try container.encodeIfPresent(targetCents, forKey: .targetCents)
+        try container.encodeIfPresent(lastCents, forKey: .lastCents)
+        try container.encodeIfPresent(trades, forKey: .trades)
+        try container.encodeIfPresent(questions, forKey: .questions)
         try container.encodeIfPresent(limitCents, forKey: .limitCents)
         try container.encodeIfPresent(must, forKey: .must)
         try container.encodeIfPresent(mustAll, forKey: .mustAll)
@@ -133,8 +183,17 @@ public struct HelperTerms: Codable, Sendable, Hashable {
     public var until: String?
     /// The clock at their home, as the server says it.
     public private(set) var zone: String?
-    /// "assist", or what a later version set up.
-    public private(set) var level: String?
+    public var level: String?
+    /// "Negotiate for me": the first offer and the last one, after the fee, travel and costs.
+    public var targetCentsPerHour: Int?
+    public var lastCentsPerHour: Int?
+    /// What they do and bring. Pantopus never promises anything else.
+    public var covers: [String]
+    /// Setting up and disposal, on top of the trip.
+    public var otherMinutes: Int
+    /// Whether it begins discussions itself, and how many in a day.
+    public var startsTalks: Bool
+    public var perDay: Int
     var rest = DealTermsRest()
 
     public init() {
@@ -146,10 +205,19 @@ public struct HelperTerms: Codable, Sendable, Hashable {
         centsPerMile = 0
         bufferMinutes = 30
         until = nil
+        covers = []
+        otherMinutes = 0
+        startsTalks = true
+        perDay = 3
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case categories, windows, until, zone, level
+        case categories, windows, until, zone, level, covers
+        case targetCentsPerHour = "target_cents_per_hour"
+        case lastCentsPerHour = "last_cents_per_hour"
+        case otherMinutes = "other_minutes"
+        case startsTalks = "start_talks"
+        case perDay = "per_day"
         case radiusMiles = "radius_miles"
         case minNetCentsPerHour = "min_net_cents_per_hour"
         case tripMinutes = "trip_minutes"
@@ -170,6 +238,12 @@ public struct HelperTerms: Codable, Sendable, Hashable {
         until = try container.decodeIfPresent(String.self, forKey: .until)
         zone = try container.decodeIfPresent(String.self, forKey: .zone)
         level = try container.decodeIfPresent(String.self, forKey: .level)
+        targetCentsPerHour = try container.decodeIfPresent(Int.self, forKey: .targetCentsPerHour)
+        lastCentsPerHour = try container.decodeIfPresent(Int.self, forKey: .lastCentsPerHour)
+        covers = try container.decodeIfPresent([String].self, forKey: .covers) ?? []
+        otherMinutes = try container.decodeIfPresent(Int.self, forKey: .otherMinutes) ?? first.otherMinutes
+        startsTalks = try container.decodeIfPresent(Bool.self, forKey: .startsTalks) ?? first.startsTalks
+        perDay = try container.decodeIfPresent(Int.self, forKey: .perDay) ?? first.perDay
         rest = try DealTermsRest(from: decoder, without: CodingKeys.allCases.map(\.rawValue))
     }
 
@@ -177,6 +251,12 @@ public struct HelperTerms: Codable, Sendable, Hashable {
         try rest.encode(to: encoder)
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(level, forKey: .level)
+        try container.encodeIfPresent(targetCentsPerHour, forKey: .targetCentsPerHour)
+        try container.encodeIfPresent(lastCentsPerHour, forKey: .lastCentsPerHour)
+        try container.encode(covers, forKey: .covers)
+        try container.encode(otherMinutes, forKey: .otherMinutes)
+        try container.encode(startsTalks, forKey: .startsTalks)
+        try container.encode(perDay, forKey: .perDay)
         try container.encode(categories, forKey: .categories)
         try container.encode(radiusMiles, forKey: .radiusMiles)
         try container.encode(windows, forKey: .windows)
@@ -265,6 +345,41 @@ public struct DealPreviewBody<Terms: Encodable & Sendable>: Encodable, Sendable 
     }
 }
 
+/// One of the ways to be helped.
+public struct DealLevelDTO: Decodable, Sendable, Hashable {
+    public let id: String
+    public let title: String
+    public let line: String
+    /// One that isn't is only there with its reason, in gray.
+    public let offered: Bool
+    public let why: String?
+}
+
+/// What such work usually costs: a line to read. It fills nothing by itself.
+public struct DealTypicalDTO: Decodable, Sendable, Hashable {
+    public let line: String
+}
+
+/// What a helper can say they do and bring, for one kind of work.
+public struct DealCoversDTO: Decodable, Sendable, Hashable, Identifiable {
+    public let category: String
+    public let items: [DealCover]
+
+    public var id: String {
+        category
+    }
+}
+
+/// Something a helper can say they do or bring.
+public struct DealCover: Decodable, Sendable, Hashable, Identifiable {
+    public let key: String
+    public let label: String
+
+    public var id: String {
+        key
+    }
+}
+
 /// The terms as the server understood them, and what confirming would allow.
 public struct DealPreviewResponse<Terms: Decodable & Sendable & Hashable>: Decodable, Sendable, Hashable {
     public var needsAdultAnswer: Bool {
@@ -291,9 +406,13 @@ public struct DealPreviewResponse<Terms: Decodable & Sendable & Hashable>: Decod
     public let othersSee: String?
     public let endsLine: String?
     public let problems: [Problem]?
+    public let levels: [DealLevelDTO]?
+    public let typical: DealTypicalDTO?
+    public let coversOptions: [DealCoversDTO]?
 
     private enum CodingKeys: String, CodingKey {
-        case revision, title, terms, summary, allowed, never, problems
+        case revision, title, terms, summary, allowed, never, problems, levels, typical
+        case coversOptions = "covers_options"
         case cardId = "card_id"
         case ruleId = "rule_id"
         case othersSee = "others_see"
@@ -368,6 +487,25 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
         public let line: String?
     }
 
+    /// What Pantopus would have sent for a poster it only compares for. It sent nothing.
+    public struct WouldOffer: Decodable, Sendable, Hashable, Identifiable {
+        public let bidId: String
+        public let name: String
+        public let line: String
+        /// What the sheet for an offer starts with; nil for a question.
+        public let form: GigTalkForm?
+        public let about: [String]?
+
+        public var id: String {
+            bidId
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case name, line, form, about
+            case bidId = "bid_id"
+        }
+    }
+
     /// What the sheet opens with, by whose deal it is.
     public enum Terms: Sendable, Hashable {
         case poster(PosterTerms)
@@ -399,6 +537,9 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
     public let link: String?
     /// The task a poster's deal is about.
     public let gigId: String?
+    /// The discussions it speaks in, newest first.
+    public let talks: [GigTalkItem]
+    public let wouldOffer: [WouldOffer]
 
     public var isHelpers: Bool {
         role == "helper"
@@ -410,19 +551,24 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
         isHelpers || role == "poster"
     }
 
-    /// "Negotiate for me" is set up elsewhere: its rows aren't on this version's sheets, so it is read here, not changed.
-    public var isEditable: Bool {
+    /// How much Pantopus does here; nil for a level of a later version, which is read here and not changed.
+    public var level: DealLevel? {
         switch terms {
-        case let .poster(terms): terms.level == "assist"
-        case let .helper(terms): (terms.level ?? "assist") == "assist"
-        default: false
+        case let .poster(terms): DealLevel(rawValue: terms.level)
+        case let .helper(terms): DealLevel(rawValue: terms.level ?? DealLevel.assist.rawValue)
+        default: nil
         }
+    }
+
+    public var isEditable: Bool {
+        level != nil
     }
 
     private static let always: [AITakenCareRowDTO.Control.Kind] = [.dealPause, .dealEnd, .deleteRule]
 
     private enum CodingKeys: String, CodingKey {
-        case id, role, state, revision, title, sentence, line, rows, summary, promise, matches, none, terms, controls, history, link
+        case id, role, state, revision, title, sentence, line, rows, summary, promise, matches, none, terms, controls, history, link, talks
+        case wouldOffer = "would_offer"
         case statusLine = "status_line"
         case matchesLine = "matches_line"
         case matchesNote = "matches_note"
@@ -455,6 +601,8 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
         controls = isKnown ? given : given.filter { control in control.known.map(Self.always.contains) == true }
         history = try container.decodeIfPresent([Time].self, forKey: .history) ?? []
         link = try container.decodeIfPresent(String.self, forKey: .link)
+        talks = isKnown ? try container.decodeIfPresent([GigTalkItem].self, forKey: .talks) ?? [] : []
+        wouldOffer = isKnown ? try container.decodeIfPresent([WouldOffer].self, forKey: .wouldOffer) ?? [] : []
         gigId = try? container.nestedContainer(keyedBy: TermsKeys.self, forKey: .terms).decodeIfPresent(String.self, forKey: .gigId)
         terms = switch role {
         case "helper": try container.decodeIfPresent(HelperTerms.self, forKey: .terms).map(Terms.helper)
