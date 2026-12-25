@@ -1712,6 +1712,23 @@ async function releaseListingSlot(listing, context) {
   if (error) logger.warn('marketplace.slot_release_error', { error: error.message, listingId: listing.id, context });
 }
 
+/** Whether an item is on hold for an accepted offer. Unread counts as no: a slot is then claimed, as for any other. */
+async function heldByOffer(listing) {
+  if (listing.status !== 'pending_pickup') return false;
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id').eq('listing_id', listing.id).eq('status', 'accepted').limit(1);
+  if (error) logger.warn('marketplace.status.held_read_error', { error: error.message, listingId: listing.id });
+  return Boolean(data?.length);
+}
+/** takeListingBack, answered as the update beside it is: { data: listing or null when it changed meanwhile, error }. */
+async function takeBack(existing, status) {
+  try {
+    const done = await listingOfferService.takeListingBack({ listingId: existing.id, sellerId: existing.user_id, from: existing.status, to: status });
+    return { data: done?.listing || null, error: null };
+  } catch (error) {
+    return { data: null, error };
+  }
+}
+
 /**
  * PATCH /api/listings/:id/status
  * Change listing status (mark sold, archive, reactivate, etc.)
@@ -1746,7 +1763,8 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     // An address-attached listing holds one of its Home's inventory slots while
     // it is active: going back to active claims one (within the cap), and
     // leaving active gives it back, as the expiry job already does.
-    const reclaimsSlot = status === 'active' && existing.status !== 'active' && isAddressAttachedListing(existing);
+    // Held for an accepted offer it never gave the slot back, so there is none to claim.
+    const reclaimsSlot = status === 'active' && existing.status !== 'active' && isAddressAttachedListing(existing) && !(await heldByOffer(existing));
     if (reclaimsSlot) {
       const maxCount = INVENTORY_CAPS[existing.layer] || 10;
       const { data: claimed, error: claimErr } = await supabaseAdmin.rpc(
@@ -1772,7 +1790,9 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     if (status === 'sold' && !alreadySold) updates.sold_at = new Date().toISOString();
     if (status === 'archived') updates.archived_at = new Date().toISOString();
 
-    const { data: listing, error } = await supabaseAdmin
+    // Back on sale or put away: an offer that was accepted for it ends with that, in one step.
+    const takenBack = status !== existing.status && ['active', 'archived', 'draft'].includes(status);
+    const { data: listing, error } = takenBack ? await takeBack(existing, status) : await supabaseAdmin
       .from('Listing')
       .update(soldToBuyer ? { updated_at: updates.updated_at } : updates)
       .eq('id', id)
@@ -1793,8 +1813,8 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     if (existing.status === 'active' && status !== 'active' && isAddressAttachedListing(existing)) {
       await releaseListingSlot(existing, 'status_change');
     }
-    // Back on sale, put away, or sold to someone else: a buyer's card hold for it is let go.
-    if (status !== existing.status && status !== 'pending_pickup' && !soldToBuyer) await listingOfferService.releaseCheckouts(id);
+    // Sold to someone else: a buyer's card hold for it is let go. (Back on sale or put away, takeListingBack has done that.)
+    if (status !== existing.status && status !== 'pending_pickup' && !soldToBuyer && !takenBack) await listingOfferService.releaseCheckouts(id);
 
     res.json({ message: `Listing marked as ${status}`, listing });
   } catch (err) {
