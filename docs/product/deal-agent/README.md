@@ -52,6 +52,7 @@ Where the design left something open, or the app already does it another way.
 
 ## Kept for later phases
 
+- **Before this goes into `dev`: renumber the migrations.** Both are dated in the future (`20261226020000`, and phase 3's after it). Give them the real time to the second, in the same order, after the newest one on `dev`, or a release would refuse a later one from another session.
 - **A card hold lasts about a week**, and the app cancels an unstarted task when its hold is about to end. A bid taken for a day further away needs its hold placed later, as Need now does. To settle before Gigs is switched on.
 - **The seller alone can start the charge** of a Marketplace sale today. An automatic purchase (phase 5) needs the buyer's own confirmation.
 - **Relisting an item leaves the accepted offer accepted.** To repair before an agent sells (phase 4A).

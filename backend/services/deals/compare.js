@@ -87,12 +87,14 @@ function scopeWords(gig, bid, zone, reader = 'poster') {
   };
 }
 
-/** Why this bid can't be taken now, or null. */
-function whyNot(gig, bid, now) {
+/** Why this bid can't be taken now, or null. `paying`: the bid the poster has begun to pay for, if any. */
+function whyNot(gig, bid, now, paying = null) {
   if (gig.status !== 'open') return 'This task isn’t open any more.';
   // Begun, and maybe left: the same button goes on with it.
   if (bid.status === 'pending_payment') return null;
   if (!LIVE.includes(bid.status) || (bid.expires_at && Date.parse(bid.expires_at) <= now.toMillis())) return `This ${scope.offerWord(gig)} expired.`;
+  // One checkout at a time: a second would only be refused.
+  if (paying && paying.id !== bid.id) return `Finish or cancel ${firstName(paying)}’s ${words.dollars(totalOf(paying))} booking first.`;
   if (scope.isOutdated(gig, bid)) return `The task changed after this ${scope.offerWord(gig)}. ${firstName(bid)} has to confirm it first.`;
   if (bid.status === 'countered') return `You’ve asked ${firstName(bid)} for ${words.dollars(Number(bid.counter_amount) * 100)}. Take that back first to hire at ${words.dollars(centsOf(bid))}.`;
   return null;
@@ -104,9 +106,10 @@ function counterLine(bid) {
   return `${firstName(bid)} said ${bid.counter_status === 'accepted' ? 'yes' : 'no'} to ${words.dollars(Number(bid.counter_amount) * 100)}.`;
 }
 
-function bidView(gig, bid, { zone, now, hired, canCounter, talk = null, canTalk = false }) {
+function bidView(gig, bid, { zone, now, hired, canCounter, paying = null, talk = null, canTalk = false }) {
   const total = words.dollars(totalOf(bid));
-  const why = whyNot(gig, bid, now);
+  const why = whyNot(gig, bid, now, paying);
+  const outdated = scope.isOutdated(gig, bid);
   const { from } = words.taskTimes(gig, zone);
   const start = bid.starts_at ? words.at(bid.starts_at, zone) : null;
   const day = start || from;
@@ -116,7 +119,9 @@ function bidView(gig, bid, { zone, now, hired, canCounter, talk = null, canTalk 
     person: person(bid, hired),
     total_line: `${total} total · Fees included`, total_short: `${total} total`,
     ...(answered ? scopeWords(gig, bid, zone) : { scope_line: bid.proposed_time || null, scope_short: bid.proposed_time || null, rows: [] }),
-    scope_state: scope.scopeState(gig, bid),
+    // Said of the task as it was: not a yes to the one there is now.
+    ...(outdated ? { scope_short: [start ? words.hour(start) : null, 'Has to confirm the change'].filter(Boolean).join(' · ') } : {}),
+    scope_state: outdated ? 'unknown' : scope.scopeState(gig, bid),
     time_line: day ? `${words.longDay(day, now)}${start ? ` · ${words.range(start, words.at(bid.ends_at, zone))}` : ''}` : null,
     extras: (bid.scope?.extras || []).map((item) => {
       const row = scope.extrasFor(gig.category).find((one) => one.key === item.key);
@@ -237,6 +242,15 @@ async function readGig(gigId) {
 /** The bids that still count: waiting, asked for a change, or being paid for. */
 const shown = (bids) => bids.filter((bid) => ['pending', 'countered', 'pending_payment'].includes(bid.status));
 
+const GONE_MS = 24 * 60 * 60 * 1000;
+/** Those that ran out in the last day, once for each person who has no other: they stay in sight, at the end, and say why they can't be taken. */
+function justExpired(bids, live, now) {
+  const seen = new Set(live.map((bid) => bid.user_id));
+  return bids.filter((bid) => bid.status === 'expired' && Date.parse(bid.expires_at) > now - GONE_MS)
+    .sort((a, b) => Date.parse(b.expires_at) - Date.parse(a.expires_at))
+    .filter((bid) => !seen.has(bid.user_id) && seen.add(bid.user_id));
+}
+
 /**
  * GET /api/gigs/:id/compare. The caller has checked that this person may manage the task.
  * @param {{ limit_cents?: number, must?: string[], priority?: string, until?: string }|null} terms  The poster's instruction, or null
@@ -245,10 +259,14 @@ async function page(gig, { terms = null, deal = null, discussing = false, now: a
   if (gigPriceRules.priceStyle(gig) === 'need_now') throw new DealError(409, 'NOT_COMPARABLE', 'The first person who accepts gets this one, so there is nothing to compare.');
   const zone = places.gigZone(gig);
   const now = words.at(at, zone);
-  const bids = shown(await gigBidList.load(gig, { whole: true }));
-  const [hired, out] = await Promise.all([hiredBefore(gig.user_id, [...new Set(bids.map((bid) => bid.user_id))]), terms ? unavailable(gig, bids) : new Set()]);
+  const everyBid = await gigBidList.load(gig, { whole: true });
+  const bids = shown(everyBid);
+  const gone = gig.status === 'open' ? justExpired(everyBid, bids, at.getTime()) : [];
+  const paying = bids.find((bid) => bid.status === 'pending_payment') || null;
+  const [hired, out] = await Promise.all([hiredBefore(gig.user_id, [...new Set([...bids, ...gone].map((bid) => bid.user_id))]), terms ? unavailable(gig, bids) : new Set()]);
   const canCounter = gigPriceRules.priceStyle(gig) !== 'set_price' && gig.status === 'open';
-  const found = terms ? pick(gig, bids, terms, { now: at.getTime(), out }) : null;
+  // Once they have begun to book someone, the choice is made.
+  const found = terms && !paying ? pick(gig, bids, terms, { now: at.getTime(), out }) : null;
   const talks = require('./talk/talks');
   const [talking, reach] = await Promise.all([talks.forCompare(gig, bids, at), discussing ? talks.reachable(gig, [...new Set(bids.map((bid) => bid.user_id))]) : new Set()]);
   const { from } = words.taskTimes(gig, zone);
@@ -258,10 +276,10 @@ async function page(gig, { terms = null, deal = null, discussing = false, now: a
   return {
     as_of: at.toISOString(),
     gig_id: gig.id,
-    title: count ? countWords(gig, count, now, zone) : gigPriceRules.priceStyle(gig) === 'set_price' ? 'Compare helpers' : 'Compare bids',
+    title: count ? countWords(gig, count, now, zone) : gone.length ? `${words.capital(scope.offerWord(gig))}s that expired` : gigPriceRules.priceStyle(gig) === 'set_price' ? 'Compare helpers' : 'Compare bids',
     count_line: `${count} ${gigPriceRules.priceStyle(gig) === 'set_price' ? words.plural(count, 'person', 'people') : words.plural(count, 'bid')}`,
     subject_line: [from ? words.longDay(from, now) : null, gig.title].filter(Boolean).join(' · '),
-    bids: bids.map((bid) => bidView(gig, bid, { zone, now, hired, canCounter, talk: talking.byHelper.get(bid.user_id) || null, canTalk: reach.has(bid.user_id) })),
+    bids: [...bids, ...gone].map((bid) => bidView(gig, bid, { zone, now, hired, canCounter, paying, talk: talking.byHelper.get(bid.user_id) || null, canTalk: reach.has(bid.user_id) })),
     // People who suggested terms without a bid yet.
     talks: talking.others,
     // The poster's own instruction for this task, running or not, for "Let Pantopus handle it" or its page; null when there is none.
@@ -271,7 +289,7 @@ async function page(gig, { terms = null, deal = null, discussing = false, now: a
     review_line: closes.length ? `Review by ${words.longWhen(words.at(Math.min(...closes), zone), now)}.` : null,
     review_by: closes.length ? new Date(Math.min(...closes)).toISOString() : null,
     profiles_label: count === 1 ? 'See their profile' : count === 2 ? 'See both profiles' : count ? `See all ${count} profiles` : null,
-    empty: count ? null : { title: gigPriceRules.priceStyle(gig) === 'set_price' ? 'Nobody has said yes yet' : 'No bids yet', line: gigPriceRules.priceStyle(gig) === 'set_price' ? 'You’ll get a notification when someone says yes.' : 'You’ll get a notification when someone names a price.' },
+    empty: count || gone.length ? null : { title: gigPriceRules.priceStyle(gig) === 'set_price' ? 'Nobody has said yes yet' : 'No bids yet', line: gigPriceRules.priceStyle(gig) === 'set_price' ? 'You’ll get a notification when someone says yes.' : 'You’ll get a notification when someone names a price.' },
   };
 }
 

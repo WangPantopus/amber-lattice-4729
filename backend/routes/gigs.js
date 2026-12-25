@@ -51,6 +51,7 @@ const { DealError, scopeOn, scopeRoute, dealsOn } = require('../services/deals/s
 const { tellOutdated } = require('../services/deals/outdated');
 const dealTalks = require('../services/deals/talk/talks');
 const { gigZone } = require('../services/deals/places');
+const { dealQuestionLimiter } = require('../middleware/rateLimiter');
 const { dollars } = require('../services/deals/words');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
 const gigNewPrice = require('../services/gigNewPrice');
@@ -3193,7 +3194,7 @@ router.get('/requirements', verifyToken, scopeRoute((req, res) => {
 }));
 
 /** POST /api/gigs/requirements { category, text }: the same with the task's words, which don't belong in an address. */
-router.post('/requirements', verifyToken, validate(Joi.object({
+router.post('/requirements', verifyToken, dealQuestionLimiter, validate(Joi.object({
   category: Joi.string().max(100).required(), text: Joi.string().max(5000).allow('', null),
 }), { hide: ['text'] }), scopeRoute((req, res) => res.json(jobScope.catalogue(req.body.category, req.body.text || ''))));
 
@@ -4248,7 +4249,7 @@ router.get('/:gigId/bids/:bidId/counter-draft', verifyToken, scopeRoute(async (r
 }));
 
 /** POST /api/gigs/:gigId/bid-preview: what the helper would take home. Nothing is stored and nobody is told. */
-router.post('/:gigId/bid-preview', verifyToken, validate(bidPreviewSchema, { hide: ['trip'] }), scopeRoute(async (req, res) => {
+router.post('/:gigId/bid-preview', verifyToken, dealQuestionLimiter, validate(bidPreviewSchema, { hide: ['trip'] }), scopeRoute(async (req, res) => {
   const gig = await compareBids.readGig(req.params.gigId);
   if (gigBiddingClosed(gig)) throw new DealError(409, 'GIG_BID_CLOSED', 'This gig is no longer accepting bids');
   if (await blockService.isBlocked(gig.user_id, req.user.id)) throw new DealError(403, 'GIG_BID_BLOCKED', 'Cannot bid on this task');

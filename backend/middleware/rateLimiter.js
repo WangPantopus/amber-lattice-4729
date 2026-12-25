@@ -123,7 +123,11 @@ const isGuestOrderRead = (req) => req.method === 'POST' && pathOf(req) === '/api
 // Pulse's searches are POSTs for the same reason: the words typed never go in an address. They only read, one request a
 // pause in typing, and are capped on their own routes (routes/reinvented.js), so typing never spends a person's writes.
 const SEARCHES = new Set(['/api/reinvented/suggest', '/api/reinvented/map/ask', '/api/reinvented/atlas/search']);
-const isSearch = (req) => req.method === 'POST' && SEARCHES.has(pathOf(req));
+// What a helper would take home for a bid, and what a kind of job can include, are asked the same way while someone types a price or a
+// task (docs/product/deal-agent). Nothing is stored, and they have a limit of their own (dealQuestionLimiter), so a helper who tries a few
+// prices can still send the bid.
+const DEAL_QUESTION = /^\/api\/gigs\/(?:requirements|[0-9a-f-]{36}\/bid-preview)$/i;
+const isSearch = (req) => req.method === 'POST' && (SEARCHES.has(pathOf(req)) || DEAL_QUESTION.test(pathOf(req)));
 const ordinaryIpWriteLimiter = perIpWriteCap({ ...GLOBAL_WRITES, limit: 30, skip: (req) => isRead(req) || isGuestOrderRead(req) || isSearch(req) });
 const chatIpWriteLimiter = perIpWriteCap({ ...CHAT_WRITES, limit: 120 });
 const globalWriteLimiter = (req, res, next) => (chatTrafficKind(req)
@@ -134,6 +138,16 @@ const globalWriteLimiter = (req, res, next) => (chatTrafficKind(req)
  * (userWriteLimits) and per anonymous IP.
  */
 const financialWriteLimiter = perIpWriteCap(PAYMENT_WRITES);
+
+/** The questions of DEAL_QUESTION: 120 a minute for one person. Goes after sign-in. */
+const dealQuestionLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 120,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `deal-question:${req.user?.id || clientIpKey(req)}`,
+  message: { error: 'That was a lot at once. Try again in a moment.', code: 'RATE_LIMITED' },
+});
 
 /**
  * Coupon codes are typed by hand: 30 a minute for one person, over every route that takes one, so nobody can try them one
@@ -733,4 +747,5 @@ module.exports = {
   residencyClaimIssueLimiter,
   fridgeCardIssueLimiter,
   couponCodeLimiter,
+  dealQuestionLimiter,
 };
