@@ -86,24 +86,25 @@ Where the design left something open, or the app already does it another way.
 | 55 | "Review offer" on a buyer's goal opens the review (05A), not the form | The terms are the seller's own, so there is nothing to fill in; "Change terms" is there |
 | 56 | "Say yes for me" is off each time the sheet opens for a new permission | "Start unchecked" (6), and one yes is one decision (43) |
 | 57 | All eight drawings play on Wednesday, December 30, 2026 | The first ones had days that didn't agree with each other |
-| 58 | A preference decides only between two that are otherwise equal, and 08B says so: "When two cost the same, I put the one with delivery first." The design's example says "I ranked delivered items first" | "Use preferences for tie-breaks and form defaults" (22); a sum somebody would pay more for delivery has to be their own word for that search (11) |
-| 59 | Negotiating never reads a preference. A field that one had filled in and its owner confirmed is their own word from then on, as if they had typed it | It would shape an offer the other side reads (22) |
-| 60 | A source that is turned off puts aside what came from it, and leaves it in the list | "Remove derived ranking inputs" (22), while the privacy page says that only the person deletes what is remembered |
-| 61 | Forgetting a tie-breaker lets the search go on; forgetting what had filled in a field pauses it | "Pause any dependent automation needing a new choice" (15) |
-| 62 | "No thanks" is final until they ask for it again; "Just this time" and forgetting wait for two newer choices | "Respect refusals" (22), and nobody is asked again from the same evidence |
-| 63 | Nothing about work with children is ever suggested or kept | The privacy page keeps such facts private, and nobody asked for this one |
-| 64 | Something that repeats starts ordinary deals, one for each period, and has one row for all of them | One goal makes one purchase (12.1), and every guard there is holds without a second set |
-| 65 | Its caps are counted from purchases, bookings and tasks, by the moment they were agreed, not kept as a number. Reading it again keeps its first day | An edit, a pause or a search by hand could start a number again |
-| 66 | Twelve weeks at first, at most twenty-six, and never by itself | "No automatic renewal" (2); weekly plans have twelve |
-| 67 | A poster's is for tasks they post themselves. It never posts one | "Posting is still explicit" (2) |
-| 68 | A weekend plan only suggests; it doesn't negotiate. Between two jobs it leaves the time asked for and the way there and back | 10A: "Ask before booking each job"; 10B's hour between two jobs is thirty minutes of each |
-| 69 | "Paid so far" is what arrived. Finished work that isn't paid yet has a line of its own | "Show projected and settled earnings separately" (22) |
-| 70 | Where a poster names no price, the schedule counts the smallest bid that reaches the helper's minimum, and says so | Nothing is guessed, and the target can't be reached with a wish |
+| 58 | A held card is charged when its owner says they have the item, with the total in their yes. The seller can ask, or say they were paid another way | The seller alone could start it. "I can’t confirm delivery for you" (25), and nothing is charged because time passed (13) |
+| 59 | A preference decides only between two that are otherwise equal, and 08B says so: "When two cost the same, I put the one with delivery first." The design's example says "I ranked delivered items first" | "Use preferences for tie-breaks and form defaults" (22); a sum somebody would pay more for delivery has to be their own word for that search (11) |
+| 60 | Negotiating never reads a preference. A field that one had filled in and its owner confirmed is their own word from then on, as if they had typed it | It would shape an offer the other side reads (22) |
+| 61 | A source that is turned off puts aside what came from it, and leaves it in the list | "Remove derived ranking inputs" (22), while the privacy page says that only the person deletes what is remembered |
+| 62 | Forgetting a tie-breaker lets the search go on; forgetting what had filled in a field pauses it | "Pause any dependent automation needing a new choice" (15) |
+| 63 | "No thanks" is final until they ask for it again; "Just this time" and forgetting wait for two newer choices | "Respect refusals" (22), and nobody is asked again from the same evidence |
+| 64 | Nothing about work with children is ever suggested or kept | The privacy page keeps such facts private, and nobody asked for this one |
+| 65 | Something that repeats starts ordinary deals, one for each period, and has one row for all of them | One goal makes one purchase (12.1), and every guard there is holds without a second set |
+| 66 | Its caps are counted from purchases, bookings and tasks, by the moment they were agreed, not kept as a number. Reading it again keeps its first day | An edit, a pause or a search by hand could start a number again |
+| 67 | Twelve weeks at first, at most twenty-six, and never by itself | "No automatic renewal" (2); weekly plans have twelve |
+| 68 | A poster's is for tasks they post themselves. It never posts one | "Posting is still explicit" (2) |
+| 69 | A weekend plan only suggests; it doesn't negotiate. Between two jobs it leaves the time asked for and the way there and back | 10A: "Ask before booking each job"; 10B's hour between two jobs is thirty minutes of each |
+| 70 | "Paid so far" is what arrived. Finished work that isn't paid yet has a line of its own | "Show projected and settled earnings separately" (22) |
+| 71 | Where a poster names no price, the schedule counts the smallest bid that reaches the helper's minimum, and says so | Nothing is guessed, and the target can't be reached with a wish |
 
 ## Kept for later phases
 
 - **Before this goes into `dev`: renumber the migrations.** All of them are dated in the future (`20261226020000` and those after it). Give them the real time to the second, in the same order, after the newest one on `dev`, or a release would refuse a later one from another session.
 - **A card hold lasts about a week**, and the app cancels an unstarted task when its hold is about to end. A bid taken for a day further away needs its hold placed later, as Need now does. To settle before Gigs is switched on.
-- **The seller alone can start the charge** of a Marketplace sale today. An automatic purchase (phase 5) needs the buyer's own confirmation.
+- **Before the Marketplace goes on, every app needs the buyer's "I have it. Pay $230"** (contract 07, section 5.1): since December 25, 2026 nothing else charges a held card, and no app has the button yet.
 - **An item with a limited place on a home's list** that goes from on hold to sold or put away never gives that place back. An older fault, seen in phase 4A and left alone.
 - **Search, for the day the Marketplace goes on** ([the guide](../../seo/README.md), nothing done yet): a public page that says what the Marketplace is, with its title, description, share picture and questions; `/listing/<id>` readable with product data (name, price, condition, picture, whether it is still for sale) from the listing alone; a sold or removed listing answers "gone"; `GET /api/public/listings/{id}` answers since December 25, 2026, only while the Marketplace is on; its sibling `GET /api/public/gigs/{id}` still asks for columns the table doesn't have and answers 404 for every task; one cached list of listings for the sitemap; links from the homepage, `/help` and the footer; the store texts. Confirmed facts may go into the product data after a look at each of them. Never: a goal, an offer, a discussion, a question or who asked it, a match, a price from private matching, a seller's hours together with a place, an address.
