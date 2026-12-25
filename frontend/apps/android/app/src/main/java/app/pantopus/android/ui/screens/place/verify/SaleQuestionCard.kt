@@ -32,19 +32,13 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** The step for [homeId]'s [options]; null for everyone a sale doesn't ask, and for any answer but `version: 2`. */
-@Composable
-fun rememberSaleStep(
-    homeId: String?,
-    options: HomeVerifyOptions?,
-): SaleStep? {
-    val repository = rememberFastVerifyRepository()
-    return remember(repository, homeId, options) {
-        when {
-            homeId == null || options?.confirmsWithoutDocuments != true -> null
-            repository?.needsCheckAfterSale(homeId, options) == true -> SaleStep.ConfirmAgain
-            else -> options.saleQuestion?.let { SaleStep.Question(it.saleDate) }
-        }
+/** The step in a Home's [options]; null for everyone a sale doesn't ask, and for any answer but `version: 2`. */
+fun saleStep(options: HomeVerifyOptions?): SaleStep? {
+    val question = options?.takeIf { it.confirmsWithoutDocuments }?.saleQuestion
+    return when (question?.answer) {
+        null -> question?.let { SaleStep.Question(it.saleDate) }
+        "still_here" -> SaleStep.ConfirmAgain
+        else -> null
     }
 }
 
@@ -71,12 +65,12 @@ fun SaleQuestionCard(
     val scope = rememberCoroutineScope()
     var answering by remember(step) { mutableStateOf<Boolean?>(null) }
     var failed by remember(step) { mutableStateOf(false) }
-    val answer: (Boolean, String) -> Unit = { stillHere, saleDate ->
+    val answer: (Boolean) -> Unit = { stillHere ->
         if (repository != null && answering == null) {
             answering = stillHere
             failed = false
             scope.launch {
-                val result = repository.answerSale(homeId, stillHere, saleDate)
+                val result = repository.answerSale(homeId, stillHere)
                 failed = result is NetworkResult.Failure
                 // Leaving opens over this page, which reads the options again when the person comes back to it.
                 if (!failed) {
@@ -110,14 +104,14 @@ fun SaleQuestionCard(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     PrimaryButton(
                         title = "Yes, I live here",
-                        onClick = { answer(true, step.saleDate) },
+                        onClick = { answer(true) },
                         modifier = Modifier.fillMaxWidth().testTag("place.saleQuestion.yes"),
                         isLoading = answering == true,
                         isEnabled = answering == null,
                     )
                     GhostButton(
                         title = "I moved out",
-                        onClick = { answer(false, step.saleDate) },
+                        onClick = { answer(false) },
                         modifier = Modifier.fillMaxWidth().testTag("place.saleQuestion.no"),
                         isLoading = answering == false,
                         isEnabled = answering == null,
@@ -156,7 +150,7 @@ fun HomeSaleQuestion(
     modifier: Modifier = Modifier,
 ) {
     val options = rememberVerifyOptions(homeId)
-    val step = rememberSaleStep(homeId, options)
+    val step = saleStep(options)
     var showVerify by remember { mutableStateOf(false) }
     step?.let {
         SaleQuestionCard(homeId, it, onConfirm = { showVerify = true }, onLeaveHome = onLeaveHome, modifier = modifier)

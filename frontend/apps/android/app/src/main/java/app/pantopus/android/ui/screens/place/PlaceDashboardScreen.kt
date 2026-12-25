@@ -97,8 +97,8 @@ import app.pantopus.android.ui.screens.place.verify.LocationRecheckEffect
 import app.pantopus.android.ui.screens.place.verify.PlaceVerifyMethod
 import app.pantopus.android.ui.screens.place.verify.PlaceVerifySheet
 import app.pantopus.android.ui.screens.place.verify.SaleQuestionCard
-import app.pantopus.android.ui.screens.place.verify.rememberSaleStep
 import app.pantopus.android.ui.screens.place.verify.rememberVerifyOptions
+import app.pantopus.android.ui.screens.place.verify.saleStep
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -423,8 +423,8 @@ internal fun PlaceDashboardContent(
     // Header, home card, Worth a look and the first-week card come before the glance; a refresh line and a claim's
     // banner add one each.
     // The county recorded a sale: does the person still live here? (VERIFY2; null with its switch off.)
-    val saleStep = rememberSaleStep(homeId.takeIf { it.isNotBlank() && claim == null }, verifyOptions)
-    val glanceIndex = GLANCE_PRECEDING_ITEMS + listOf(refreshNotice != null, claim != null, saleStep != null).count { it }
+    val sale = saleStep(verifyOptions)
+    val glanceIndex = GLANCE_PRECEDING_ITEMS + listOf(refreshNotice != null, claim != null, sale != null).count { it }
     LaunchedEffect(scrollToBallot, ballot) {
         if (scrollToBallot) {
             if (ballot != null) {
@@ -480,11 +480,11 @@ internal fun PlaceDashboardContent(
                     )
                 }
             }
-            if (saleStep != null) {
+            if (sale != null) {
                 item {
                     SaleQuestionCard(
                         homeId = homeId,
-                        step = saleStep,
+                        step = sale,
                         onConfirm = onVerify,
                         onLeaveHome = onLeaveHome,
                         modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp),

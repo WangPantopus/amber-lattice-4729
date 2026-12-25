@@ -88,11 +88,9 @@ data class HomeNightCheck(
 data class HomeSaleQuestion(
     @Json(name = "sale_date") val saleDate: String,
     @Json(name = "answer_by") val answerBy: String? = null,
-    /** `still_here` when that was the answer and a check still has to pass; servers that don't say leave it out. */
+    /** Null while it asks; `still_here` once answered with a check still to pass. It goes away when one does. */
     val answer: String? = null,
-) {
-    val waitsForCheck: Boolean get() = answer == "still_here"
-}
+)
 
 /**
  * An owner's check by ID and the county record: `can_start`, `id_needed`, `id_processing`, `checking_title`, `waiting`,
@@ -106,8 +104,6 @@ data class HomeOwnerCheck(
     /** `waiting` only: when the owner's tools open (ISO 8601). */
     @Json(name = "opens_at") val opensAt: String? = null,
     val title: String? = null,
-    /** `waiting` only: other people at the home were told. Absent from servers that don't say. */
-    @Json(name = "people_told") val peopleTold: Boolean? = null,
     /** `person_review` only: nobody can decide before a document is in. */
     @Json(name = "needs_document") val needsDocument: Boolean = false,
 )

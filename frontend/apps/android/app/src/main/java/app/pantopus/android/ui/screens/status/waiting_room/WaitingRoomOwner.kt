@@ -143,7 +143,7 @@ internal object WaitingRoomOwner {
             "can_start", "id_needed" -> if (owner.idCheckAvailable) confirmWithId(claim) else null
             "id_processing" -> checking("Checking your ID", idConfirmed = false)
             "checking_title" -> checking("Checking the county record", idConfirmed = true)
-            "waiting" -> waiting(owner, claim)
+            "waiting" -> waiting(claim)
             // No match, or the record couldn't be asked: a person can't decide before a document is in.
             "person_review" -> if (owner.needsDocument) noMatch() else withPerson()
             else -> null
@@ -175,16 +175,13 @@ internal object WaitingRoomOwner {
         frame = WaitingRoomOwnerFrame(checks = if (idConfirmed) listOf(ID_CONFIRMED) else emptyList()),
     )
 
-    private fun waiting(
-        owner: HomeOwnerCheck,
-        claim: WaitingRoomOwnerClaim,
-    ): OwnerWords {
+    private fun waiting(claim: WaitingRoomOwnerClaim): OwnerWords {
         val opens = claim.opensOn?.let { "Your owner tools open on $it. " }.orEmpty()
-        val told = if (owner.peopleTold == true) "We told the people on Pantopus at this home. " else ""
         return OwnerWords(
             halo = StatusHalo(tone = HaloCircleTone.Success, icon = PantopusIcon.BadgeCheck),
             headline = "You're confirmed as the owner of record",
-            body = "$opens${told}If nobody objects, there's nothing else to do.",
+            // The same words whoever is at the home: a claimant mustn't learn whether anyone is.
+            body = "${opens}We tell anyone on Pantopus at this home. If nobody objects, there's nothing else to do.",
             frame =
                 WaitingRoomOwnerFrame(
                     checks =

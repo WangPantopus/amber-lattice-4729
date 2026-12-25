@@ -234,6 +234,8 @@ class WaitingRoomViewModel
                         if (url != null && ExternalLinks.isIdentityPage(url)) {
                             identityCheckOpened = true
                             _openUrl.value = url
+                        } else if (owner != null) {
+                            refresh()
                         } else {
                             checkIdentity(claim)
                         }

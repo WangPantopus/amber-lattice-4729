@@ -29,8 +29,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import java.time.Instant
-import java.time.OffsetDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -183,45 +181,12 @@ class HomeFastVerifyRepository
             note: String?,
         ): NetworkResult<OwnerObjectionResponse> = safeApiCall { api.objectToOwner(homeId, claimId, OwnerObjectionRequest(reason, note)) }
 
-        /**
-         * After a recorded sale (VERIFY2 3.6): [stillHere], or moved out. A mark that needs one more check is noted on the
-         * phone, because the next options no longer carry the question ([needsCheckAfterSale]).
-         */
+        /** After a recorded sale (VERIFY2 3.6): [stillHere], or moved out, which only opens the leave-this-home step. */
         suspend fun answerSale(
             homeId: String,
             stillHere: Boolean,
-            saleDate: String,
-        ): NetworkResult<SaleAnswerResponse> {
-            val noted = saleCheckKey(homeId)
-            val result = safeApiCall { api.answerSale(homeId, SaleAnswerRequest(if (stillHere) SALE_STILL_HERE else SALE_MOVED_OUT)) }
-            if (result is NetworkResult.Success && noted != null) {
-                val edit = prefs.edit()
-                if (stillHere && result.data.needsCheck) edit.putString(noted, "${Instant.now()}|$saleDate") else edit.remove(noted)
-                edit.apply()
-            }
-            return result
-        }
-
-        /**
-         * "Yes, I live here" still waits for a check at [homeId]: no check in [options] has passed since that answer, and
-         * they don't ask about another sale. It only reads: a note that is settled just stops matching.
-         */
-        fun needsCheckAfterSale(
-            homeId: String,
-            options: HomeVerifyOptions,
-        ): Boolean {
-            if (options.saleQuestion?.waitsForCheck == true) return true
-            val note = saleCheckKey(homeId)?.let { prefs.getString(it, null) } ?: return false
-            val answered = runCatching { Instant.parse(note.substringBefore('|')) }.getOrNull() ?: return false
-            val asksAgain = options.saleQuestion?.let { it.saleDate != note.substringAfter('|') } == true
-            val passed =
-                options.evidence.any { check ->
-                    runCatching { OffsetDateTime.parse(check.at).toInstant() }.getOrNull()?.isAfter(answered) == true
-                }
-            return options.isFast && !passed && !asksAgain
-        }
-
-        private fun saleCheckKey(homeId: String): String? = account()?.let { "$SALE_CHECK.$it.${homeId.lowercase()}" }
+        ): NetworkResult<SaleAnswerResponse> =
+            safeApiCall { api.answerSale(homeId, SaleAnswerRequest(if (stillHere) SALE_STILL_HERE else SALE_MOVED_OUT)) }
 
         private fun account(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
 
@@ -241,7 +206,6 @@ class HomeFastVerifyRepository
         private companion object {
             const val PREFS = "home_fast_verify"
             const val SHORT_ADD = "short_add_home"
-            const val SALE_CHECK = "sale_check"
             const val NIGHT_READING = "night_reading"
             const val SALE_STILL_HERE = "still_here"
             const val SALE_MOVED_OUT = "moved_out"
