@@ -3649,10 +3649,19 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // A card the reader joined for on screen (cards-next Wave 4.1): the notices and guidance cards wait for a visit
     // outside it.
     val joinedForCard by CardJoinedForOnScreen.showing.collectAsStateWithLifecycle()
+    // The first minutes in the app are the person's own: on the first open the notices wait three minutes, and then for
+    // the next arrival on Place or Today. That open still asks, since the notice is where notifications are allowed.
+    val guidance = LocalGuidance.current
+    var pastFirstMinutes by rememberSaveable { mutableStateOf(false) }
+    val firstOpen = (guidance?.repository?.state?.collectAsStateWithLifecycle()?.value?.opens ?: 0) < 2
+    LaunchedEffect(topRoute, firstOpen) {
+        if (!firstOpen || guidance?.repository?.firstMinutesOver() == true) pastFirstMinutes = true
+    }
     // With the simpler Today on, nothing lies over the first question of a first visit, nor over an open one.
     val firstVisitHolds = rememberNoticesHeld()
     val noticesMayShow =
-        joinedForCard == 0 &&
+        pastFirstMinutes &&
+            joinedForCard == 0 &&
             !firstVisitHolds &&
             topRoute in NOTICE_ROUTES &&
             !(topRoute == PantopusRoute.Place.path && placeArrivalOpen) &&
@@ -3671,12 +3680,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // Guidance cards (founder 2026-11-16) wait while the side menu is open, and on Place and Today until the briefings
     // notice has decided and closed, and while the name question is deciding or open.
     val briefingNoticeChecked by briefingNotice.checked.collectAsStateWithLifecycle()
-    val guidance = LocalGuidance.current
     val guidanceNoticesBusy =
         joinedForCard > 0 ||
             (topRoute in NOTICE_ROUTES && firstVisitHolds) ||
-            briefingNoticeShowing != null ||
-            (topRoute in NOTICE_ROUTES && !briefingNoticeChecked) ||
+            (pastFirstMinutes && briefingNoticeShowing != null) ||
+            (pastFirstMinutes && topRoute in NOTICE_ROUTES && !briefingNoticeChecked) ||
             namePromptDeciding ||
             namePromptForm != null ||
             firstPlanDeciding ||
@@ -8703,6 +8711,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         prefillAttachment = skyShareFile(appContext, entry.arguments?.getString(ChildRoutes.COMPOSE_ATTACHMENT_KEY)),
                         quotedPostId = entry.arguments?.getString(ChildRoutes.COMPOSE_QUOTE_KEY)?.takeIf { it.isNotBlank() },
                         newNames = pulseReinvented,
+                        opensOnWords = entry.arguments?.getString(MADE_FROM_KEY) == MADE_FROM_PULSE,
                     )
                 }
                 composable(

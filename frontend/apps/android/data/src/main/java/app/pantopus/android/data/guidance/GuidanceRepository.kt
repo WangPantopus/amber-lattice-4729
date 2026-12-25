@@ -100,6 +100,7 @@ class GuidanceRepository
         private val _state = MutableStateFlow<GuidanceState?>(null)
         private var started = false
         private var openSerial = 0
+        private var openBeganAt: Long? = null
         private var countedOpen = mutableMapOf<String, Int>()
         private var backgroundedAt: Long? = null
         private var otherCardOpen = 0
@@ -200,10 +201,14 @@ class GuidanceRepository
             change { it.copy(flags = it.flags + flag) }
         }
 
+        /** This app open is three minutes old: a notice may ask something of someone on their first open. */
+        fun firstMinutesOver(): Boolean = openBeganAt?.let { SystemClock.elapsedRealtime() - it >= FIRST_MINUTES_MS } == true
+
         private fun countOpen() {
             val id = _state.value?.userId ?: return
             if (countedOpen[id] == openSerial) return
             countedOpen[id] = openSerial
+            openBeganAt = SystemClock.elapsedRealtime()
             change { it.copy(opens = it.opens + 1, openSerial = openSerial) }
         }
 
@@ -347,6 +352,7 @@ class GuidanceRepository
 
             /** A return after this long in the background is a new app open (spec §2). */
             const val NEW_OPEN_AFTER_MS = 30 * 60 * 1000L
+            const val FIRST_MINUTES_MS = 3 * 60 * 1000L
             const val K_LOADED = "loaded"
             const val K_ENABLED = "enabled"
             const val K_NEW = "new_account"
