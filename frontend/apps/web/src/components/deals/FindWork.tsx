@@ -118,18 +118,21 @@ function SearchForm({ start, uses, suggestion, repeat: firstRepeat, repeated, sa
   const [working, setWorking] = useState(false);
   const change = (part: Partial<Search>) => { setProblems([]); setFailure(null); setSearch({ ...search, ...part }); };
   const said = (...fields: string[]) => problems.find((problem) => fields.includes(problem.field ?? ''))?.line;
-  const wrong = {
-    radius: !number(search.radius, 50) || Number(search.radius) < 1 ? 'From 1 to 50 miles.' : said('radius_miles'),
-    rate: search.rate.trim() && (centsOf(search.rate) === null || (centsOf(search.rate) as number) > 100000) ? 'Check this amount.' : said('min_net_cents_per_hour'),
-    trip: search.estimates && !number(search.trip, 480) ? 'Up to 480 minutes.' : said('trip_minutes'),
-    perMile: search.estimates && !(Number(search.perMile || '0') >= 0 && Number(search.perMile || '0') <= 10) ? 'Up to $10 a mile.' : said('cents_per_mile'),
-    buffer: !number(search.buffer, 480) ? 'Up to 480 minutes.' : said('buffer_minutes'),
-    ...(negotiating ? {
-      aim: search.aim.trim() && centsOf(search.aim) === null ? 'Check this amount.' : undefined, least: search.least.trim() && centsOf(search.least) === null ? 'Check this amount.' : undefined,
-      setup: !number(search.setup, 480) ? 'Up to 480 minutes.' : said('other_minutes'),
-    } : {}),
+  /** What can't be read as it is typed. What the server says about the rest stands at the same fields, and doesn't stop another try. */
+  const bad = {
+    radius: !number(search.radius, 50) || Number(search.radius) < 1 ? 'From 1 to 50 miles.' : undefined,
+    rate: search.rate.trim() && (centsOf(search.rate) === null || (centsOf(search.rate) as number) > 100000) ? 'Check this amount.' : undefined,
+    trip: search.estimates && !number(search.trip, 480) ? 'Up to 480 minutes.' : undefined,
+    perMile: search.estimates && !(Number(search.perMile || '0') >= 0 && Number(search.perMile || '0') <= 10) ? 'Up to $10 a mile.' : undefined,
+    buffer: !number(search.buffer, 480) ? 'Up to 480 minutes.' : undefined,
+    aim: negotiating && search.aim.trim() && centsOf(search.aim) === null ? 'Check this amount.' : undefined, least: negotiating && search.least.trim() && centsOf(search.least) === null ? 'Check this amount.' : undefined,
+    setup: negotiating && !number(search.setup, 480) ? 'Up to 480 minutes.' : undefined,
   };
-  const readable = !Object.values(wrong).some(Boolean) && !(repeating && Object.keys(repeatWrong(again)).length);
+  const wrong = {
+    radius: bad.radius ?? said('radius_miles'), rate: bad.rate ?? said('min_net_cents_per_hour'), trip: bad.trip ?? said('trip_minutes'), perMile: bad.perMile ?? said('cents_per_mile'), buffer: bad.buffer ?? said('buffer_minutes'),
+    aim: bad.aim, least: bad.least, setup: bad.setup ?? (negotiating ? said('other_minutes') : undefined),
+  };
+  const readable = !Object.values(bad).some(Boolean) && !(repeating && Object.keys(repeatWrong(again)).length);
   // Read back as it is written: what it may do stands above the button, and only that can be turned on.
   const terms = termsOf(repeating ? { ...search, auto: false } : search, saved?.until ?? null, !!automatic && !repeating);
   const clock = repeating ? repeatTerms(again, repeated?.zone ?? null, repeated) : null;
@@ -150,7 +153,7 @@ function SearchForm({ start, uses, suggestion, repeat: firstRepeat, repeated, sa
       if (preview.card_id && permits && !samePermission(back.read, preview)) { back.again(); setFailure({ words: 'What I may do has changed. Read it once more.' }); return; }
       if (!preview.card_id) {
         setProblems(preview.problems);
-        requestAnimationFrame(() => document.querySelector('[data-testid="findWork"] [data-problem], [data-testid="findWork"] [role="alert"]')?.scrollIntoView({ block: 'center' }));
+        requestAnimationFrame(() => document.querySelector('[data-testid="findWork"] :is([data-problem], [role="alert"], [id$="-hint"], [data-testid="findWork.autoProblem"])')?.scrollIntoView({ block: 'center' }));
         return;
       }
       const rule = await deals.startDeal(preview.card_id);
@@ -216,7 +219,9 @@ function SearchForm({ start, uses, suggestion, repeat: firstRepeat, repeated, sa
         </FieldRow>
         {small('Time between jobs', 'buffer', 'min', wrong.buffer)}
       </div>
-      <Choice on={search.estimates} title="Use my estimates" line="Start with twice the straight-line distance. I can edit the trip before I bid." onChange={(estimates) => change({ estimates })} testId="findWork.estimates" />
+      <Choice on={search.estimates} title="Use my estimates" line={`Start with twice the straight-line distance.${auto ? '' : ' I can edit the trip before I bid.'}`} onChange={(estimates) => change({ estimates })} testId="findWork.estimates" />
+      {/* Its own field is closed while travel isn’t counted. */}
+      {auto && !search.estimates && live('trip_minutes', false) ? <p data-problem role="status" className="px-1 text-[14px] font-semibold leading-5 text-app-warning">I need your travel to say yes for you. Turn on “Use my estimates”.</p> : null}
       {learning && (!saved || repeating) ? <RepeatFields role="helper" draft={again} always={!!saved} onChange={(part) => { setFailure(null); setProblems([]); setAgain((now) => ({ ...now, ...part })); }} problems={[...problems, ...(back.read?.problems ?? [])]} /> : null}
       {automatic && !repeating ? (
         <>

@@ -126,7 +126,7 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
       ) : null}
       {deal.none ? (
         <section aria-labelledby="deal-none" className="space-y-2.5" data-testid="deal.none">
-          <h3 id="deal-none" className="px-1 text-[19px] font-bold leading-7 text-app-text">{deal.none.title}</h3>
+          <h3 id="deal-none" className="px-1 text-[19px] font-bold leading-7 text-app-text">{deal.yeses?.length && deal.none.title === 'Nothing fits yet.' ? 'Nothing else fits yet.' : deal.none.title}</h3>
           <InfoCard title={deal.none.line} line="You hear of new jobs at most once a day, and only when something new fits." />
         </section>
       ) : null}

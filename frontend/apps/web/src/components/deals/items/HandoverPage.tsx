@@ -4,7 +4,7 @@
 // contract 09, section 5.1). Drawn from `reservation.now` alone: every sentence, button and time is the server's. Only the
 // buyer's own yes charges the card: here, or as a code they give the seller at a door without a connection.
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { dealItems, listings } from '@pantopus/api';
@@ -96,10 +96,10 @@ function CancelSheet({ cancel, seller, open, busy, onClose, onSend }: { cancel: 
  * The buyer's code, for a door without a connection: fetched while there is one, in memory alone (never in this browser's storage),
  * and shown from the handover time on without asking the server. It leaves the screen when the page goes to the background.
  */
-function CodeSheet({ code, held, open, onClose, onProblem }: { code: NonNullable<dealItems.HandoverNow['code']>; held: dealItems.HandoverCode | null; open: boolean; onClose: () => void; onProblem: (() => void) | null }) {
+function CodeSheet({ code, held, looking, none, open, onClose, onProblem }: { /** Whether it still counts is being asked. */ looking: boolean; /** Why there is none. */ none: string; code: NonNullable<dealItems.HandoverNow['code']>; held: dealItems.HandoverCode | null; open: boolean; onClose: () => void; onProblem: (() => void) | null }) {
   const [, tick] = useState(0);
   const from = Date.parse(held?.show_from ?? code.show_from ?? '');
-  const shown = !!held && Date.now() >= from;
+  const shown = !!held && !looking && Date.now() >= from;
   useEffect(() => {
     if (!open) return undefined;
     const hide = () => { if (document.hidden) onClose(); };
@@ -114,7 +114,7 @@ function CodeSheet({ code, held, open, onClose, onProblem }: { code: NonNullable
           <h2 id={id} tabIndex={-1} className="pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">Pay with a code instead</h2>
           <InfoCard tone="warn" title={held?.warning ?? code.warning ?? ''} testId="handover.codeWarning" />
           {shown ? <p className="rounded-2xl border border-app-border bg-app-surface py-5 text-center text-[34px] font-bold tabular-nums leading-10 tracking-[0.12em] text-app-text" data-testid="handover.digits" aria-label={held.code.split('').join(' ')}>{held.code.slice(0, 3)} {held.code.slice(3)}</p>
-            : <InfoCard tone="plain" title={held ? code.why ?? 'It isn’t time yet.' : 'The code isn’t on this device yet.'} line={held ? undefined : 'It comes as soon as you’re connected.'} status />}
+            : looking ? <p role="status" className="py-5 text-center text-[15px] text-app-text-secondary">One moment…</p> : <InfoCard tone="plain" title={held ? code.why ?? 'It isn’t time yet.' : none} status testId="handover.noCode" />}
           <Note>It works once. Nobody from Pantopus ever asks for it. If someone asks before you have it in front of you, don’t give it.</Note>
           <SheetButtons>
             <button type="button" onClick={onClose} className={`w-full ${QUIET_BUTTON}`}>Confirm on this phone instead</button>
@@ -162,19 +162,34 @@ function BuyerPart({ listingId, offer, now, act, busy, off }: { listingId: strin
   const [used, setUsed] = useState(0);
   const key = now.code?.fetch && confirm?.terms_key ? `${confirm.terms_key}:${confirm.total_cents}:${used}` : null;
   const mine = held && held.key === key ? held.code : null;
+  const [looking, setLooking] = useState(false);
   const asking = useRef<string | null>(null);
+  /** The one that counts now. A refusal takes the old one away; without a connection it stays. */
+  const fetchCode = useCallback(async () => {
+    if (!key || !confirm?.terms_key) return;
+    try { const code = await dealItems.getHandoverCode(listingId, offer.id, { total_cents: confirm.total_cents, terms_key: confirm.terms_key }); setHeld({ key, code }); } catch (error) { if (isRefusal(error)) setHeld(null); asking.current = null; }
+  }, [key, confirm, listingId, offer.id]);
   useEffect(() => {
-    if (!key || mine || !isOnline || !confirm?.terms_key || asking.current === key) return;
+    if (!key || mine || !isOnline || asking.current === key) return;
     asking.current = key;
-    dealItems.getHandoverCode(listingId, offer.id, { total_cents: confirm.total_cents, terms_key: confirm.terms_key }).then((code) => setHeld({ key, code }), () => { asking.current = null; /* The page says when there is none. */ });
-  }, [key, mine, isOnline, listingId, offer.id, confirm]);
+    void fetchCode();
+  }, [key, mine, isOnline, fetchCode]);
+  // The seller may have typed it while the bank was away: it is used up then, and another one counts. Asked for each time, for a few
+  // seconds at most, so that a poor connection at the door still shows the one that is here.
+  const openCode = () => {
+    setSheet('code');
+    if (!isOnline || !key) return;
+    setLooking(true);
+    void Promise.race([fetchCode(), new Promise((done) => { setTimeout(done, 3000); })]).finally(() => setLooking(false));
+  };
+  const noCode = offer.view?.outdated ? 'The seller corrected something. Look at your offer again first.' : isOnline ? 'We couldn’t load the code. Try again in a moment, or confirm here.' : 'The code isn’t on this device yet. It comes as soon as you’re connected.';
   const early = now.problem?.why ?? now.code?.why ?? null;
   const pay = async () => { if (confirm && !(await act('yes', () => listings.completeTransaction(listingId, offer.id, { confirm })))) setUsed((n) => n + 1); };
   const cancel = async () => {
     if (!now.cancel) return;
     if (now.cancel.reasons) { setSheet('cancel'); return; }
     // From the handover time on the seller is asked first, also without a reason.
-    const asksFirst = !!confirm?.opens_at && confirm.enabled !== false;
+    const asksFirst = !!offer.view?.terms?.window && now.problem?.enabled === true;
     if (await askFirst({ title: 'Cancel this purchase?', description: asksFirst ? 'We ask the seller whether they still have it. If they do, the hold on your card goes. Nothing is charged meanwhile.' : 'The hold on your card goes, and nothing is charged. The item is on sale again.', confirmLabel: now.cancel.label, cancelLabel: 'Keep it', variant: 'destructive' })) await act('cancel', () => dealItems.letGo(listingId, offer.id));
   };
   const goWithout = async () => {
@@ -186,14 +201,14 @@ function BuyerPart({ listingId, offer, now, act, busy, off }: { listingId: strin
       {offer.view?.outdated ? <InfoCard tone="warn" title="Look at your offer again" line={offer.view.outdated.line} href={listingPath(listingId)} testId="handover.outdated" /> : null}
       {confirm ? <ConfirmPart key={confirm.terms_key} confirm={confirm} why={early} off={off} busy={busy === 'yes'} onYes={() => { void pay(); }} /> : null}
       <div className="space-y-2.5">
-        {now.code ? <Quiet label={now.code.label} enabled={now.code.enabled || (!!mine && Date.now() >= Date.parse(mine.show_from))} why={confirm && !now.code.enabled && early === now.code.why ? null : now.code.why} off={busy !== null} onPress={() => setSheet('code')} testId="handover.code" /> : null}
+        {now.code ? <Quiet label={now.code.label} enabled={now.code.enabled || (!!mine && Date.now() >= Date.parse(mine.show_from))} why={confirm && !now.code.enabled && early === now.code.why ? null : now.code.why} off={busy !== null} onPress={openCode} testId="handover.code" /> : null}
         {now.problem ? <Quiet label={now.problem.label} enabled={now.problem.enabled !== false} why={now.problem.why} off={off} onPress={() => setSheet('problem')} testId="handover.problem" /> : null}
         {now.dont_have ? <Quiet label={now.dont_have.label} off={off} onPress={() => { void goWithout(); }} testId="handover.dontHave" /> : null}
         {now.cancel ? <Quiet label={busy === 'cancel' ? 'Saving…' : now.cancel.label} why={now.cancel.reasons ? null : now.cancel.line} off={off} danger onPress={() => { void cancel(); }} testId="handover.cancel" /> : null}
       </div>
       {now.problem ? <ProblemSheet problem={now.problem} open={sheet === 'problem'} busy={busy === 'problem'} onClose={() => setSheet(null)} onSend={(what, hasIt) => { void act('problem', () => dealItems.reportItemProblem(listingId, offer.id, what, hasIt)).then(() => setSheet(null)); }} /> : null}
       {now.cancel ? <CancelSheet cancel={now.cancel} seller={false} open={sheet === 'cancel'} busy={busy === 'cancel'} onClose={() => setSheet(null)} onSend={(reason) => { void act('cancel', () => dealItems.letGo(listingId, offer.id, reason)).then(() => setSheet(null)); }} /> : null}
-      {now.code ? <CodeSheet code={now.code} held={mine} open={sheet === 'code'} onClose={() => setSheet(null)} onProblem={now.problem?.enabled ? () => setSheet('problem') : null} /> : null}
+      {now.code ? <CodeSheet code={now.code} held={mine} looking={looking} none={noCode} open={sheet === 'code'} onClose={() => setSheet(null)} onProblem={now.problem?.enabled ? () => setSheet('problem') : null} /> : null}
     </>
   );
 }
@@ -214,6 +229,7 @@ function SellerPart({ listingId, offer, now, act, busy, off, said }: { listingId
   return (
     <>
       {now.still_have ? <button type="button" onClick={() => { void still(); }} disabled={off} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="handover.still">{busy === 'still' ? 'Saving…' : now.still_have.label}</button> : null}
+      {now.handed_over ? <Quiet label={busy === 'handed' ? 'Saving…' : now.handed_over.label} enabled={now.handed_over.enabled} why={now.handed_over.why} off={off} onPress={() => { void theyHaveIt(); }} testId="handover.handedOver" /> : null}
       {now.code ? (
         <div className="space-y-2">
           {typing && now.code.enabled ? (
@@ -224,13 +240,30 @@ function SellerPart({ listingId, offer, now, act, busy, off, said }: { listingId
               <p id="handover-code-note" className="px-1 text-[14px] leading-5 text-app-text-secondary">{said ?? `It charges their card. ${now.code.tries_left === 1 ? 'One try is' : `${now.code.tries_left ?? 5} tries are`} left.`}</p>
               <button type="submit" disabled={off || code.length !== 6} className={`w-full ${FILLED_BUTTON}`} data-testid="handover.codeSend">{busy === 'code' ? 'Checking payment…' : 'Confirm with this code'}</button>
             </form>
-          ) : <Quiet label={now.code.label} enabled={now.code.enabled} why={now.code.why} off={off} onPress={() => setTyping(true)} testId="handover.enterCode" />}
+          ) : (
+            <div className="text-center">
+              <button type="button" onClick={() => setTyping(true)} disabled={off || !now.code.enabled} aria-describedby={now.code.why ? 'handover-code-why' : undefined} className={TEXT_BUTTON} data-testid="handover.enterCode">{now.code.label}</button>
+              {now.code.why ? <p id="handover-code-why" className="px-1 text-[14px] leading-5 text-app-text-secondary">{now.code.why}</p> : null}
+            </div>
+          )}
         </div>
       ) : null}
-      {now.handed_over ? <Quiet label={busy === 'handed' ? 'Saving…' : now.handed_over.label} enabled={now.handed_over.enabled} why={now.code && !now.handed_over.enabled && now.handed_over.why === now.code.why ? null : now.handed_over.why} off={off} onPress={() => { void theyHaveIt(); }} testId="handover.handedOver" /> : null}
       {now.cancel ? <Quiet label={busy === 'cancel' ? 'Saving…' : now.cancel.label} why={now.cancel.reasons ? null : now.cancel.line} off={off} danger onPress={() => { void cancel(); }} testId="handover.cancel" /> : null}
       {now.cancel ? <CancelSheet cancel={now.cancel} seller open={sheet} busy={busy === 'cancel'} onClose={() => setSheet(false)} onSend={(reason) => { void act('cancel', () => dealItems.letGo(listingId, offer.id, reason)).then(() => setSheet(false)); }} /> : null}
     </>
+  );
+}
+
+/** No card is held, or not any more. It never reads as if anything was paid. */
+function Nothing({ listingId, offer, seller, said }: { listingId: string; offer: dealItems.SeenOffer | null; seller: boolean; said: string | null }) {
+  const kept = offer?.status === 'accepted';
+  const [title, line] = !offer ? ['There’s nothing to hand over here.', 'It may be someone else’s, or it’s gone.'] : kept ? ['No card is held for this right now.', seller ? 'You haven’t been paid in Pantopus. Don’t hand it over unless you were paid another way.' : 'Nothing was charged. Agree with the seller on how you pay before you take it.']
+    : offer.status === 'completed' ? ['This sale is done.', undefined] : ['This was let go.', seller ? 'Don’t hand it over.' : 'Your card isn’t charged for it.'];
+  return (
+    <div className="space-y-3">
+      {said ? <InfoCard tone="warn" title={said} status testId="handover.said" /> : null}
+      <InfoCard tone={kept && seller ? 'warn' : 'plain'} title={title} line={line} status testId="handover.none"><Link href={listingPath(listingId)} className={TEXT_BUTTON}>See the listing</Link></InfoCard>
+    </div>
   );
 }
 
@@ -258,8 +291,8 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
       went = false;
       const words = isRefusal(error) || NOTHING_HAPPENED.includes(codeOf(error) ?? '') ? (error as Error).message || reasonOf(error) : NOT_CONFIRMED;
       const next = (await again())?.reservation?.now;
-      // Somebody was first, or only the answer got lost: then the page as it is now says it all.
-      if (`${next?.state}:${next?.title}` === before) setSaid({ what, words }); else went = true;
+      // Somebody was first, or only the answer got lost: then the page as it is now says it all. Unless there is nothing left to say it.
+      if (!next || `${next.state}:${next.title}` === before) setSaid({ what, words }); else went = true;
     }
     if (went) await again();
     for (const queryKey of [[...INBOX_KEY, listingId], DEAL_KEY]) void client.invalidateQueries({ queryKey });
@@ -287,7 +320,7 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
     <PageFrame title={title} back={seller ? offerPath(listingId, offerId) : listingPath(listingId)} testId="handover.screen">
       {failed && ![403, 404].includes(statusOf(query.error) ?? 0) ? <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us." trying={query.isFetching} onRetry={() => { void query.refetch(); }} testId="handover.error" />
         : !query.data && !failed ? <RowsWaiting rows={3} label="Loading the handover" />
-          : !offer || !now ? <InfoCard tone="plain" title="There’s nothing to hand over here." line="It’s done, it was let go, or no card is held for it." status testId="handover.none"><Link href={listingPath(listingId)} className={TEXT_BUTTON}>See the listing</Link></InfoCard>
+          : !offer || !now ? <Nothing listingId={listingId} offer={offer} seller={seller} said={said?.words ?? null} />
             : (
               <div className="space-y-4" data-testid="handover" data-state={now.state} data-side={seller ? 'seller' : 'buyer'}>
                 <div role="status" className={`rounded-2xl border px-4 py-3.5 ${TONES[toneFor(now.state, seller)].box}`}>
