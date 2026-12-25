@@ -50,6 +50,9 @@ interface GigDraftQueue {
 
     companion object {
         const val MAX_DRAFTS: Int = 5
+
+        /** A draft goes after a month, as the privacy page says: thirty days from when it was last saved. */
+        const val KEPT_FOR_MS: Long = 30L * 24 * 60 * 60 * 1000
     }
 }
 
@@ -64,7 +67,7 @@ class GigDraftQueueImpl
             appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         }
 
-        private val _drafts = MutableStateFlow(load())
+        private val _drafts = MutableStateFlow(loadKept())
         override val drafts: StateFlow<List<GigQueuedDraft>> = _drafts.asStateFlow()
 
         override fun enqueue(draft: GigQueuedDraft) {
@@ -97,6 +100,13 @@ class GigDraftQueueImpl
                 }
                 prefs.edit().putString(KEY_QUEUE, array.toString()).apply()
             }.onFailure { Timber.w(it, "Failed to persist gig draft queue") }
+        }
+
+        /** What is older than a month goes from the phone too, not only from the list. */
+        private fun loadKept(): List<GigQueuedDraft> {
+            val all = load()
+            val oldest = System.currentTimeMillis() - GigDraftQueue.KEPT_FOR_MS
+            return all.filter { it.createdAtEpochMs >= oldest }.also { if (it.size < all.size) persist(it) }
         }
 
         private fun load(): List<GigQueuedDraft> {
