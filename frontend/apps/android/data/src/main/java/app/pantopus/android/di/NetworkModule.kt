@@ -172,6 +172,7 @@ import app.pantopus.android.data.api.services.StudioApi
 import app.pantopus.android.data.api.services.SupportFeedbackApi
 import app.pantopus.android.data.api.services.SupportTrainActionsApi
 import app.pantopus.android.data.api.services.SupportTrainsApi
+import app.pantopus.android.data.api.services.TableRequestsApi
 import app.pantopus.android.data.api.services.TenantApi
 import app.pantopus.android.data.api.services.TokenAcceptApi
 import app.pantopus.android.data.api.services.TransactionReviewsApi
@@ -827,6 +828,10 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideWeekApi(retrofit: Retrofit): WeekApi = retrofit.create(WeekApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideTableRequestsApi(retrofit: Retrofit): TableRequestsApi = retrofit.create(TableRequestsApi::class.java)
 
     @Provides
     @Singleton

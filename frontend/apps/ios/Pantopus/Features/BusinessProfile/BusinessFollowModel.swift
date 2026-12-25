@@ -34,6 +34,13 @@ final class BusinessFollowModel {
         followers = status.followerCount
     }
 
+    /// Saved took this business off, or put it back: whether they still follow it is read again. False for another's news.
+    func heard(_ change: SavedChange, businessId: String?) async -> Bool {
+        guard change.kind == "business", let businessId, change.id == businessId else { return false }
+        if change.saved != isFollowing { await read(businessId: businessId) }
+        return true
+    }
+
     /// Follows, or stops following. Returns what to tell the person when it didn't work.
     func toggle(businessId: String) async -> String? {
         guard !isSaving else { return nil }
@@ -47,6 +54,7 @@ final class BusinessFollowModel {
             )
             isFollowing = answer.following
             if answer.following != was { followers = followers.map { max(0, $0 + (answer.following ? 1 : -1)) } }
+            SavedChange.tell("business", businessId, saved: answer.following)
             return nil
         } catch {
             return was ? "Couldn't unfollow. Try again." : "Couldn't follow. Try again."

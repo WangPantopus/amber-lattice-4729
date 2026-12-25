@@ -30,6 +30,8 @@ data class OwnershipClaimDto(
     val approval: ClaimApprovalProgressDto? = null,
     /** What a Pantopus reviewer asked for while the claim waits (Request info); null when nothing is asked. */
     @Json(name = "info_request") val infoRequest: ClaimInfoRequestDto? = null,
+    /** Where the owner's ID and county record check stands (VERIFY2); absent while its switch is off. */
+    val owner: HomeOwnerCheck? = null,
 ) {
     /** Still in review: the server shows every open claim as `under_review`. */
     val isInReview: Boolean
@@ -104,7 +106,11 @@ data class ClaimIdentityCheckStartResponse(
 
 /** Reply to `GET …/identity-check`. */
 @JsonClass(generateAdapter = true)
-data class ClaimIdentityCheckResponse(val approval: ClaimApprovalProgressDto? = null)
+data class ClaimIdentityCheckResponse(
+    val approval: ClaimApprovalProgressDto? = null,
+    /** Where the owner's ID and county record check stands (VERIFY2); absent while its switch is off. */
+    val owner: HomeOwnerCheck? = null,
+)
 
 /** Envelope for `GET /api/homes/my-ownership-claims`. */
 @JsonClass(generateAdapter = true)

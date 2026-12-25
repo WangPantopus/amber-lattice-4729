@@ -79,7 +79,7 @@ import app.pantopus.android.ui.guidance.guidanceAnchor
 import app.pantopus.android.ui.screens.ballot.BallotGovernmentsSheet
 import app.pantopus.android.ui.screens.ballot.BallotPlacement
 import app.pantopus.android.ui.screens.homes.HomeCopyLifecycle
-import app.pantopus.android.ui.screens.homes.waitingLabel
+import app.pantopus.android.ui.screens.homes.reviewSentence
 import app.pantopus.android.ui.screens.place.components.JustMovedCard
 import app.pantopus.android.ui.screens.place.components.LocalPlaceFlatRows
 import app.pantopus.android.ui.screens.place.components.PlaceChip
@@ -99,7 +99,9 @@ import app.pantopus.android.ui.screens.place.messaging.PlaceMessagesActionRow
 import app.pantopus.android.ui.screens.place.verify.LocationRecheckEffect
 import app.pantopus.android.ui.screens.place.verify.PlaceVerifyMethod
 import app.pantopus.android.ui.screens.place.verify.PlaceVerifySheet
+import app.pantopus.android.ui.screens.place.verify.SaleQuestionCard
 import app.pantopus.android.ui.screens.place.verify.rememberVerifyOptions
+import app.pantopus.android.ui.screens.place.verify.saleStep
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -161,6 +163,8 @@ fun PlaceDashboardScreen(
     /** Add Home in two steps just made this Home: the verify sheet opens once the dashboard has loaded. */
     openVerify: Boolean = false,
     onVerifyOpened: () -> Unit = {},
+    /** "I moved out", after a recorded sale: the existing leave-this-home step. */
+    onLeaveHome: () -> Unit = {},
     viewModel: PlaceDashboardViewModel = hiltViewModel(key = "place-$homeId"),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -265,6 +269,10 @@ fun PlaceDashboardScreen(
                     unreadCount = unreadCount,
                     onOpenSwitcher = { showSwitcher = true },
                     onVerify = { showVerify = true },
+                    onLeaveHome = {
+                        viewModel.reloadOnReturn()
+                        onLeaveHome()
+                    },
                     onMailCode = {
                         viewModel.reloadOnReturn()
                         onStartVerify(PlaceVerifyMethod.MAIL, verifyAddress)
@@ -399,6 +407,8 @@ internal fun PlaceDashboardContent(
     onOpenRadon: (() -> Unit)? = null,
     /** "Mail me a code" under a fast check's mark: the postcard. */
     onMailCode: () -> Unit = {},
+    /** "I moved out", after a recorded sale: the existing leave-this-home step. */
+    onLeaveHome: () -> Unit = {},
 ) {
     val isVerified = intel.tier == PlaceTier.T4
     // Faster home verification (FASTVERIFY): the server's level here, read again with each fresh dashboard. Null while
@@ -423,7 +433,9 @@ internal fun PlaceDashboardContent(
     val ballotRequester = remember { BringIntoViewRequester() }
     // Header, home card, Worth a look and the first-week card come before the glance; a refresh line and a claim's
     // banner add one each.
-    val glanceIndex = GLANCE_PRECEDING_ITEMS + listOf(refreshNotice != null, claim != null).count { it }
+    // The county recorded a sale: does the person still live here? (VERIFY2; null with its switch off.)
+    val sale = saleStep(verifyOptions)
+    val glanceIndex = GLANCE_PRECEDING_ITEMS + listOf(refreshNotice != null, claim != null, sale != null).count { it }
     LaunchedEffect(scrollToBallot, ballot) {
         if (scrollToBallot) {
             if (ballot != null) {
@@ -474,8 +486,19 @@ internal fun PlaceDashboardContent(
                         onTap = onOpenClaimStatus,
                         modifier = Modifier.placeColumn().padding(horizontal = 16.dp).padding(top = 8.dp).testTag("place.claimBanner"),
                         icon = PantopusIcon.Clock,
-                        message = "Your claim is in review. ${claim.waitingLabel}.",
+                        message = claim.reviewSentence,
                         action = "Check claim status",
+                    )
+                }
+            }
+            if (sale != null) {
+                item {
+                    SaleQuestionCard(
+                        homeId = homeId,
+                        step = sale,
+                        onConfirm = onVerify,
+                        onLeaveHome = onLeaveHome,
+                        modifier = Modifier.placeColumn().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 6.dp),
                     )
                 }
             }

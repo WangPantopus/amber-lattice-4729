@@ -82,7 +82,7 @@ import app.pantopus.android.ui.screens.autopilot.ideas.ideaAnswerOver
 import app.pantopus.android.ui.screens.autopilot.ideas.rememberRightNow
 import app.pantopus.android.ui.screens.dispatch.WhatDoYouNeedCard
 import app.pantopus.android.ui.screens.homes.HomeCopyLifecycle
-import app.pantopus.android.ui.screens.homes.waitingLabel
+import app.pantopus.android.ui.screens.homes.reviewSentence
 import app.pantopus.android.ui.screens.mailbox.cards.ChristmasCardDoorsViewModel
 import app.pantopus.android.ui.screens.mailbox.cards.ChristmasCountdownCard
 import app.pantopus.android.ui.screens.mailbox.cards.ChristmasToday
@@ -1011,7 +1011,7 @@ private fun TodayClaimBanner(
         onTap = { onCheckClaim(claim.homeId) },
         modifier = Modifier.padding(bottom = 12.dp).testTag("today.claimBanner"),
         icon = PantopusIcon.Clock,
-        message = "Your claim is in review. ${claim.waitingLabel}.",
+        message = claim.reviewSentence,
         action = "Check claim status",
     )
 }
@@ -1021,5 +1021,7 @@ internal fun claimInReviewMessage(claim: OwnershipClaimDto): String {
     val home = claim.home
     val street = home?.street
     val claimed = if (home != null && street != null) "You claimed ${listOfNotNull(street, home.locality).joinToString(", ")}. " else ""
-    return claimed + "Today fills in here once a Pantopus reviewer approves your claim."
+    // An owner's claim (VERIFY2) can be approved without a reviewer.
+    val approved = if (claim.owner != null) "your claim is approved" else "a Pantopus reviewer approves your claim"
+    return claimed + "Today fills in here once $approved."
 }

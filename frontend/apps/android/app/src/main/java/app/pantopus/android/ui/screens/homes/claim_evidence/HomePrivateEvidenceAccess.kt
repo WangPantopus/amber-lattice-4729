@@ -67,10 +67,11 @@ class HomePrivateEvidenceAccess(
         name: String,
         mime: String,
         bytes: ByteArray,
+        personReads: Boolean = false,
     ): HomePrivateEvidenceDto {
         list()
         lastFastCheck = null
-        val answer = repository.upload(requireNotNull(server), uploadId, type, name, mime, bytes).value()
+        val answer = repository.upload(requireNotNull(server), uploadId, type, name, mime, bytes, personReads).value()
         val result = answer.evidence
         lastFastCheck = answer.fastCheck?.result
         session.requireCurrent()

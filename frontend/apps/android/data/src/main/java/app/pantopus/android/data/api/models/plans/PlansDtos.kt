@@ -1,5 +1,6 @@
 package app.pantopus.android.data.api.models.plans
 
+import app.pantopus.android.data.api.models.tables.TableQuestionDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import java.time.Instant
@@ -338,6 +339,8 @@ data class PlanDto(
     @Json(name = "pay_here") val payHere: PlanPayHereDto? = null,
     /** Business track B6: a tip after a paid plan, once, for 7 days after it ends. */
     @Json(name = "tip_later") val tipLater: PlanTipLaterDto? = null,
+    /** After a change of its time or place, while a café has a table for it: "Let the table go too?" */
+    @Json(name = "table_question") val tableQuestion: TableQuestionDto? = null,
 )
 
 /** `occasion` on a card (Plans for the holidays, H3). */
@@ -512,6 +515,7 @@ data class PlanRepeatInput(
 data class PlanCancelReply(
     @Json(name = "id") val id: String? = null,
     @Json(name = "next_plan_id") val nextPlanId: String? = null,
+    @Json(name = "table_question") val tableQuestion: TableQuestionDto? = null,
 )
 
 /** `nearest_elsewhere` (F4): the closest town with plans 5 to 15 miles away when the page is empty. */

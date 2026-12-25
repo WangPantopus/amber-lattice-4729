@@ -170,7 +170,7 @@ struct OrderTrackerView: View {
     /// The receipt, and Cancel while the order can be cancelled.
     @ViewBuilder
     private func receipt(_ order: StorefrontOrderDTO) -> some View {
-        OrderReceiptCard(order: order.core)
+        OrderReceiptCard(order: order.core, refund: order.refund)
         if let paid = order.paidWith {
             Text(paid)
                 .scaledFont(14)
@@ -350,7 +350,7 @@ private extension OrderTrackerView {
     var helpText: Binding<String> {
         @Bindable var help = model.help
         if case .team = help.step { return $help.letter }
-        return $help.own
+        return help.asksForDetail(on: model.order) ? $help.detail : $help.own
     }
 
     func standing(_ order: StorefrontOrderDTO) -> some View {
@@ -394,6 +394,12 @@ private extension OrderTrackerView {
         StorefrontTime.date(order.readyByAt).map { StorefrontTime.clock($0) }
     }
 
+    /// The bank sent the refund back: only the server knows where the money is, and its reason says it already.
+    private func sentBack(_ order: StorefrontOrderDTO) -> String? {
+        guard let refund = order.refund else { return nil }
+        return order.declineReason.flatMap { $0.isEmpty ? nil : $0 } ?? refund.sentence
+    }
+
     func detail(_ order: StorefrontOrderDTO) -> String? {
         let card = order.paymentMode == .prepaid
         switch order.status {
@@ -408,10 +414,10 @@ private extension OrderTrackerView {
                 .nilIfBlank
         case .declined, .expired:
             let why = order.declineReason.flatMap { $0.isEmpty ? nil : "\($0). " } ?? ""
-            return why + (card ? OrderMoneyWords.letGo(order) : "Nothing was charged.")
+            return sentBack(order) ?? why + (card ? OrderMoneyWords.letGo(order) : "Nothing was charged.")
         case .cancelled:
             let why = order.declineReason.flatMap { $0.isEmpty ? nil : "\($0). " } ?? ""
-            return why + OrderMoneyWords.cancelled(order)
+            return sentBack(order) ?? why + OrderMoneyWords.cancelled(order)
         case .completed, .noShow, .other:
             return order.receiptLine
         }

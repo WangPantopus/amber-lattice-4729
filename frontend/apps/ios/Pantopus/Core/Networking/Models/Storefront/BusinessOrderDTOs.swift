@@ -29,6 +29,8 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     public let isHeldForLater: Bool
     /// The customer asked for the money back, or left a note; for a member who may refund.
     public let refundAsk: OrderRefundAskDTO?
+    /// "The bank sent back $3.00 of Maya's refund. Pantopus is repaying it, so don't refund it again."
+    public let returnedNote: String?
 
     public enum Action: String, Sendable, Hashable {
         case accept, decline, preparing, ready, completed, cancel, refund
@@ -92,6 +94,7 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         case pickupPlace = "pickup_place"
         case isHeldForLater = "scheduled_hold"
         case refundAsk = "refund_ask"
+        case returnedNote = "returned_note"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -106,6 +109,7 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         pickupPlace = c.lenient(String.self, forKey: .pickupPlace)
         isHeldForLater = c.lenient(Bool.self, forKey: .isHeldForLater) ?? false
         refundAsk = c.lenient(OrderRefundAskDTO.self, forKey: .refundAsk)
+        returnedNote = c.lenient(String.self, forKey: .returnedNote)
     }
 }
 
@@ -117,6 +121,13 @@ public enum BusinessOrdersTab: String, CaseIterable, Sendable, Hashable {
     case inProgress = "in_progress"
     case ready
     case completed
+    /// What waits for the shop's answer about money, whatever stage the order is in (`order_help`).
+    case refundAsks = "refund_asks"
+
+    /// Not one of the stages an order goes through.
+    var isApart: Bool {
+        self == .completed || self == .refundAsks
+    }
 }
 
 /// `GET /api/businesses/:id/orders?status=`.
@@ -132,9 +143,12 @@ public struct BusinessOrdersResponse: Decodable, Sendable, Hashable {
         public let ready: Int
         /// Nil from a server without orders for later.
         public let scheduled: Int?
+        /// Nil for someone who may not refund, and with the switch off.
+        public let refundAsks: Int?
 
         private enum CodingKeys: String, CodingKey {
             case placed, ready, scheduled
+            case refundAsks = "refund_asks"
             case inProgress = "in_progress"
         }
 
@@ -144,6 +158,7 @@ public struct BusinessOrdersResponse: Decodable, Sendable, Hashable {
             inProgress = c.lenientCount(forKey: .inProgress) ?? 0
             ready = c.lenientCount(forKey: .ready) ?? 0
             scheduled = c.lenientCount(forKey: .scheduled)
+            refundAsks = c.lenientCount(forKey: .refundAsks)
         }
     }
 
@@ -266,9 +281,15 @@ public struct BusinessOrderRefundBody: Encodable, Sendable, Hashable {
     public let amountCents: Int?
     public let note: String?
     public let clientRequestId: String
+    /// The request it answers; nil for the shop's own refund.
+    public let askId: String?
+    /// The order's `refunded_cents` as the page showed it: nothing goes back when somebody refunded meanwhile.
+    public let expectedRefundedCents: Int?
 
     private enum CodingKeys: String, CodingKey {
         case note
+        case askId = "ask_id"
+        case expectedRefundedCents = "expected_refunded_cents"
         case amountCents = "amount_cents"
         case clientRequestId = "client_request_id"
     }

@@ -2,7 +2,7 @@
 //  ProfileSourcesPageParts.swift
 //  Pantopus
 //
-//  The profile's column on a wide screen, and how the page is cut beside a list.
+//  The profile's column on a wide screen, how the page is cut beside a list, and which blocks open its first tab.
 //
 
 import SwiftUI
@@ -19,6 +19,17 @@ struct ProfilePageStaysUnderListBar: ViewModifier {
         func path(in rect: CGRect) -> Path {
             let room: CGFloat = 2000
             return Path(CGRect(x: rect.minX - room, y: rect.minY, width: rect.width + 2 * room, height: rect.height + room))
+        }
+    }
+}
+
+extension ProfilePageBlockDTO {
+    /// Part of the first tab's opening run: drawn above the tabs, as board 1 does.
+    var isLead: Bool {
+        switch content {
+        case .notice, .cards, .linesForYou, .wall, .says, .knownFor, .knownForWrite, .knownForHidden, .inCommon, .doors: true
+        case .lines: id == "key_lines"
+        default: false
         }
     }
 }
