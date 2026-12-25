@@ -97,6 +97,8 @@ data class DecisionUi(
     val outlined: DecisionButton? = null,
     /** One quiet second choice; two for a business, which can offer another time or say it can't. */
     val quiet: List<DecisionButton> = emptyList(),
+    /** Under one another whatever they say just now: a label that changes while it works moves nothing. */
+    val stacksQuiet: Boolean = false,
     /** What happens if the person does nothing. */
     val ifNothing: String? = null,
     /** A business decides in violet. */
@@ -440,7 +442,8 @@ private fun DecisionButtons(
             enabled = button.enabled,
         )
     }
-    if (ui.quiet.size > 1 && !largestText && ui.quiet.none { it.label.length > HALF_WIDTH_LABEL }) {
+    val besides = !ui.stacksQuiet && ui.quiet.none { it.label.length > HALF_WIDTH_LABEL }
+    if (ui.quiet.size > 1 && !largestText && besides) {
         Row(modifier = Modifier.fillMaxWidth()) {
             ui.quiet.forEach { button -> QuietChoice(button, onButton, Modifier.weight(1f)) }
         }
