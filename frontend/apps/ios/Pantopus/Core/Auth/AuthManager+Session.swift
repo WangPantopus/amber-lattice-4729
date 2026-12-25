@@ -652,8 +652,6 @@ extension AuthManager {
         HolidayCardMediaStore.shared.clear()
         // And the card this account was writing (kept across the system closing the app), here or on a card's own page.
         HolidayCardDraftStore.clear()
-        // Tasks and bids saved without posting them. A session the server ended leaves them for the same person.
-        if !preservingContentArrival, apiClient === APIClient.shared { SavedDrafts.clear() }
         CardPageModel.signedOut(userID)
         // A Moment still posting was this account's: it stops and its files go.
         stopUploadsAndCards()
