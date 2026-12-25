@@ -91,7 +91,7 @@ Where the design left something open, or the app already does it another way.
 | 72 | A helper's automatic yes is an ordinary bid that waits. It can be taken back until the poster picks | The poster picks and pays (21, 5A). Nobody is held to something they never saw |
 | 73 | One yes for one poster in one search, and none for a week to a poster who asked for less than the minimum. The helper is shown those jobs instead | By trying one price after another a poster could find where the yes begins (9) |
 | 74 | It never answers a job that asks for something in words alone, has a description longer than 240 characters, is for a child, or comes from a poster without a verified home | "Any … uncertain fact" stops it (2). What a rule can't read, a person reads |
-| 75 | A booked job counts among the most jobs the helper allowed. When one is called off, the permission ends. A yes whose hours were booked by something else is taken back; one the helper rewrote is theirs and stays | The number is what they can take on. Something went wrong that they should look at first (2) |
+| 75 | A booked job counts among the most jobs the helper allowed. When one is called off, the permission ends. A yes whose hours were booked by something else is taken back, and so is one whose task was changed into another. One the helper rewrote is theirs and stays | The number is what they can take on. Something went wrong that they should look at first (2) |
 | 76 | Reserving a task's offer is a tap of its own, for two hours, once for each offer | Without a hold the helper waits for nothing in hand, so it has to be short, and nobody is kept waiting twice (21, 5B) |
 | 77 | Two hours from the server's clock, to the next five minutes. A second tap, another device or a checkout that was left never moves the end | "A retry cannot restart the clock" (13), and "2:30 PM" is a time people say |
 | 78 | While one is reserved, booking somebody else asks the poster to let go first | One winner (12), and nobody is dropped by a tap that didn't say so |
@@ -117,6 +117,7 @@ Where the design left something open, or the app already does it another way.
 | 98 | Nothing private is negotiated, and nobody says yes for its owner | A private offer has no counter, on purpose, and stays as it is (storage page, section 1) |
 | 99 | On a private thing, prices under the asking one are judged one at a time, and after an offer was taken back a lower one waits twelve hours. A higher one doesn't | By going down step by step, or with several at once, anybody could find the lowest price |
 | 100 | An offer that crosses a change of the thing is refused with "The owner just changed something about it" | It was made on terms that don't stand, and nobody could have accepted it |
+| 110 | A task that moves by more than half a mile is a changed task: bids, discussions and a reservation ask again, as for a new day | Who agreed to a job three miles away didn't agree to one thirty-seven miles away. A corrected pin isn't another task |
 
 ## Kept for later phases
 
