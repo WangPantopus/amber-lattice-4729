@@ -54,7 +54,9 @@ import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.RefreshFailedLine
 import app.pantopus.android.ui.components.RefreshOnStoreChange
+import app.pantopus.android.ui.screens.homes.HomeCopyLifecycle
 import app.pantopus.android.ui.screens.place.components.placeCard
+import app.pantopus.android.ui.screens.place.components.placeColumn
 import app.pantopus.android.ui.screens.place.detail.PlaceDetailHeader
 import app.pantopus.android.ui.screens.root.PullToRefreshUnderHeader
 import app.pantopus.android.ui.screens.root.ScrollAwayHeaderLayout
@@ -111,10 +113,7 @@ fun VerifiedHomesNearbyScreen(
     ReportContentShown("nearby", state is NearbyUiState.Loaded)
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val refreshNotice by viewModel.refreshNotice.collectAsStateWithLifecycle()
-    LifecycleResumeEffect(Unit) {
-        viewModel.load()
-        onPauseOrDispose { }
-    }
+    HomeCopyLifecycle(viewModel::load, {})
     RefreshOnStoreChange(viewModel::load)
     ScrollAwayHeaderLayout(
         header = {
@@ -230,7 +229,7 @@ internal fun NeighborhoodContent(
             NearbyUiState.Loading -> Placeholders()
             is NearbyUiState.Error -> ErrorState(message = current.message, onRetry = onRetry)
             is NearbyUiState.Loaded ->
-                Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(modifier = Modifier.placeColumn().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     if (current.meter.state == "no_place") {
                         NoPlaceCard(onClaim)
                     } else {
@@ -600,7 +599,7 @@ private fun NoPlaceCard(onClaim: () -> Unit) {
 
 @Composable
 private fun Placeholders() {
-    Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier = Modifier.placeColumn().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         listOf(240.dp, 112.dp, 80.dp).forEach { h ->
             Box(modifier = Modifier.fillMaxWidth().height(h).clip(RoundedCornerShape(16.dp)).background(PantopusColors.appSurfaceSunken))
         }

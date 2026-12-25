@@ -1063,6 +1063,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
         ['zip', 'ZIP', 'col-span-2', 'ZIP', 10],
       ] as const).map(([field, label, span, placeholder, maxLength]) => (
         <input
+          autoCorrect="off"
           key={field}
           aria-label={label}
           placeholder={placeholder}

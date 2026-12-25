@@ -46,6 +46,7 @@ import {
   Vote,
   Landmark,
   House,
+  ChevronLeft,
   ChevronRight,
   Sparkles,
 } from 'lucide-react';
@@ -62,7 +63,7 @@ import type {
   PlaceReading,
 } from '@pantopus/api';
 import type { PlaceBlockDensityData, PlaceSection } from '@pantopus/types';
-import { Group, SectionCard, LockedCard, DensityCard, PlaceHeader, TextButton, AhaCard } from '@/components/archetypes/place';
+import { Group, SectionCard, LockedCard, DensityCard, PlaceHeader, TextButton, AhaCard, HIT_AREA } from '@/components/archetypes/place';
 import { PantopusLockup } from '@/components/brand/PantopusMark';
 import { renderSection } from '@/components/place/presentation';
 import { ShimmerBlock } from '@/components/ui/Shimmer';
@@ -137,6 +138,7 @@ function HeroStep({
   onFallbackChange,
   onSubmit,
   canSubmit,
+  initialAddress,
   onBrowse,
   fromCard,
   invite,
@@ -149,6 +151,8 @@ function HeroStep({
   onFallbackChange: (address: string | null) => void;
   onSubmit: () => void;
   canSubmit: boolean;
+  /** The address just looked up, still in the field for someone who came back to it. */
+  initialAddress?: string;
   onBrowse: () => void;
   /** Opened from a mailed card (`/start?r=…`). */
   fromCard: boolean;
@@ -203,7 +207,7 @@ function HeroStep({
           </p>
 
           <div className="mt-6 flex flex-col gap-2.5">
-            <AddressAutocomplete onSelect={onSelect} onClear={onClear} onFallbackChange={onFallbackChange} onSubmit={onSubmit} autoFocus />
+            <AddressAutocomplete onSelect={onSelect} onClear={onClear} onFallbackChange={onFallbackChange} onSubmit={onSubmit} initialValue={initialAddress} autoFocus />
             <button
               type="button"
               onClick={onSubmit}
@@ -1263,6 +1267,21 @@ export default function StartFunnel({ invite, topic }: { invite?: StartInvite; t
   const [selected, setSelected] = useState<SelectedAddress | null>(null);
   const [fallbackAddress, setFallbackAddress] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState<string | null>(null);
+  // A lookup is a step of its own in the browser's history, so Back returns to the field. The address stays out of the
+  // entry: only this page's memory has it.
+  const lookedUp = useRef<string | null>(null);
+  const hasEntry = useRef(false);
+  useEffect(() => {
+    const step = (event: PopStateEvent) => {
+      const onPreview = !!(event.state as { startPreview?: boolean } | null)?.startPreview;
+      hasEntry.current = onPreview;
+      setSubmitted(onPreview ? lookedUp.current : null);
+    };
+    window.addEventListener('popstate', step);
+    return () => window.removeEventListener('popstate', step);
+  }, []);
+  // The link the page opened with names an address: the preview's skeleton shows while it is found, not the empty field.
+  const [resolving, setResolving] = useState(false);
 
   // Signed in (TABCARD 4b): the sentence speaks to your own home, and with an area kept in this browser
   // (Today's "Use my location") your city's sun right now takes the example's place once its answer comes.
@@ -1304,12 +1323,14 @@ export default function StartFunnel({ invite, topic }: { invite?: StartInvite; t
     }
     const address = (params.get('address') || '').trim();
     if (!address) return;
-    let cancelled = false;
+    setResolving(true);
+    const controller = new AbortController();
+    const cancelled = () => controller.signal.aborted;
     (async () => {
       try {
-        const res = await api.geo.autocompleteWithAbort(address, new AbortController().signal);
+        const res = await api.geo.autocompleteWithAbort(address, controller.signal);
         const first = res?.suggestions?.[0];
-        if (cancelled) return;
+        if (cancelled()) return;
         const lat = first?.center?.lat;
         const lng = first?.center?.lng;
         if (typeof lat !== 'number' || typeof lng !== 'number') throw new Error('No suggestion');
@@ -1318,13 +1339,15 @@ export default function StartFunnel({ invite, topic }: { invite?: StartInvite; t
       } catch {
         // Share links and homepage arrivals still have their preview allowance
         // when the separate suggestions allowance is exhausted.
-        if (!cancelled) {
+        if (!cancelled()) {
           setFallbackAddress(address);
           setSubmitted(address);
         }
+      } finally {
+        if (!cancelled()) setResolving(false);
       }
     })();
-    return () => { cancelled = true; };
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read once, from the link the page opened with
   }, []);
 
@@ -1466,10 +1489,35 @@ export default function StartFunnel({ invite, topic }: { invite?: StartInvite; t
 
   const submit = () => {
     const address = selected?.label ?? fallbackAddress;
-    if (address) setSubmitted(address);
+    if (!address) return;
+    window.history.pushState({ startPreview: true }, '');
+    hasEntry.current = true;
+    lookedUp.current = address;
+    setSubmitted(address);
+  };
+
+  // Back to an empty field, for another address.
+  const lookUpAnother = () => {
+    setSelected(null);
+    setFallbackAddress(null);
+    lookedUp.current = null;
+    setCompareOpen(false);
+    if (hasEntry.current) { window.history.back(); return; }
+    // Opened by a link that names an address: it leaves the page's own address too, or a reload would look it up again.
+    const params = new URLSearchParams(window.location.search);
+    ['address', 'compare'].forEach((name) => params.delete(name));
+    window.history.replaceState(null, '', `${window.location.pathname}${params.size ? `?${params}` : ''}`);
+    setSubmitted(null);
   };
 
   // Hero step.
+  if (resolving && !submitted) {
+    return (
+      <main className="min-h-screen bg-app-bg">
+        <div className="mx-auto w-full max-w-[480px] sm:max-w-[540px] px-5 pt-3"><PreviewSkeleton /></div>
+      </main>
+    );
+  }
   if (!submitted) {
     return (
       <main className="min-h-screen bg-app-bg">
@@ -1480,6 +1528,7 @@ export default function StartFunnel({ invite, topic }: { invite?: StartInvite; t
             onFallbackChange={setFallbackAddress}
             onSubmit={submit}
             canSubmit={!!selected || !!fallbackAddress}
+            initialAddress={lookedUp.current ?? undefined}
             onBrowse={goBrowse}
             fromCard={fromCard}
             invite={invite}
@@ -1517,29 +1566,36 @@ export default function StartFunnel({ invite, topic }: { invite?: StartInvite; t
                   <TextButton onClick={goWall}>Create a free account</TextButton>
                 )
               ) : (
-                <TextButton arrow={false} onClick={() => previewQuery.refetch()}>Try again</TextButton>
+                <div className="flex flex-wrap justify-center gap-x-5 gap-y-4">
+                  <TextButton arrow={false} onClick={() => previewQuery.refetch()}>Try again</TextButton>
+                  <TextButton arrow={false} onClick={lookUpAnother}>Try another address</TextButton>
+                </div>
               )}
             </div>
           </div>
         ) : preview && preview.status === 'could_not_place' ? (
-          <CouldNotPlace onRetry={() => { setSelected(null); setFallbackAddress(null); setSubmitted(null); }} />
+          <CouldNotPlace onRetry={lookUpAnother} />
         ) : preview && preview.status === 'unsupported_region' ? (
           <UnsupportedRegion onBrowse={goBrowse} />
         ) : preview ? (
           <>
             <div className="flex-1 motion-safe:animate-[fadeInUp_0.3s_ease-out_both]">
+              <button type="button" onClick={lookUpAnother} className={`mb-2 -ml-1 inline-flex items-center gap-0.5 text-[13px] font-semibold text-app-text-secondary hover:text-app-text ${HIT_AREA.text}`}>
+                <ChevronLeft size={16} strokeWidth={2.25} aria-hidden />
+                Look up another address
+              </button>
               <PlaceHeader
                 address={addressLabel}
                 status="none"
-                rightSlot={
+                rightSlot={liveSession ? <></> : (
                   <button
                     type="button"
                     onClick={() => continueWithPreview('/login')}
-                    className="text-sm font-semibold text-primary-600 hover:text-primary-700"
+                    className={`text-sm font-semibold text-primary-600 hover:text-primary-700 ${HIT_AREA.text}`}
                   >
                     Sign in
                   </button>
-                }
+                )}
               />
               {(preview.status === 'ready' || preview.status === 'partial') ? (
                 <>

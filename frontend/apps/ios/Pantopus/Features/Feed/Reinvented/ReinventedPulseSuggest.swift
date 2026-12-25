@@ -155,9 +155,13 @@ final class ReinventedPulseSuggestModel {
     var text = ""
     private(set) var result: PulseSuggestResponse?
     private(set) var loading = false
+    /// Why the words typed last found nothing: the read failed.
+    private(set) var problem: String?
     private(set) var recents: [String] = []
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var activeQuery = ""
+    /// What was asked last, for "Retry".
+    @ObservationIgnored private var asked: PulseSuggestBody?
 
     private static let recentsKeyPrefix = "pantopus.pulse.recentAsks."
     private static let maxRecents = 4
@@ -200,21 +204,32 @@ final class ReinventedPulseSuggestModel {
         let q = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
         activeQuery = q
         task?.cancel()
+        problem = nil
         guard q.count >= 2 else {
             result = nil
             loading = false
             return
         }
-        loading = true
         let box = region.map { ReinventedMapBox($0) }
-        let body = PulseSuggestBody(
+        ask(PulseSuggestBody(
             q: q,
             south: box?.south,
             west: box?.west,
             north: box?.north,
             east: box?.east,
             time: time
-        )
+        ))
+    }
+
+    func searchAgain() {
+        if let asked { ask(asked) }
+    }
+
+    private func ask(_ body: PulseSuggestBody) {
+        let q = body.q
+        asked = body
+        problem = nil
+        loading = true
         task = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(180))
             guard !Task.isCancelled, let self, activeQuery == q else { return }
@@ -223,7 +238,10 @@ final class ReinventedPulseSuggestModel {
                 guard !Task.isCancelled, activeQuery == q else { return }
                 result = res
             } catch {
-                // Keep existing state quietly on transient errors.
+                guard !Task.isCancelled, activeQuery == q else { return }
+                // The last words' finds aren't these words'.
+                result = nil
+                problem = SearchFailure.words(for: error)
             }
             if activeQuery == q { loading = false }
         }
@@ -233,6 +251,7 @@ final class ReinventedPulseSuggestModel {
         task?.cancel()
         activeQuery = ""
         result = nil
+        problem = nil
         loading = false
     }
 }

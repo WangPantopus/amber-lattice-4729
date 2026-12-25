@@ -36,6 +36,7 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -255,7 +256,7 @@ class MyHomesListViewModel
             _actionError.value = null
             _refreshing.value = false
             if (entries.all { it.showsInListBeforeRecheck }) return
-            store.remove(StoreKeys.myHomes)
+            // The shared copy stays: this list never shows it again without a re-check, and the person's own Homes need it.
             entries = emptyList()
             requests = emptyList()
             claims.clear()
@@ -296,25 +297,21 @@ class MyHomesListViewModel
                     try {
                         session.requireCurrent()
                         val mayReuse = repo.myHomesCopy()?.homes?.all { it.showsInListBeforeRecheck } == true
-                        val stored = repo.myHomesStored(force || !mayReuse)
-                        session.requireCurrent()
-                        if (!current(revision)) return@launch
-                        _refreshing.value = false
-                        _refreshNotice.value =
-                            RefreshNotice(stored.fetchedAt, ::refresh).takeIf { stored.showsRefreshFailure(StoreKind.HOMES) }
-                        val homes = stored.homesForPresentation(store)
-                        when {
-                            homes == null -> {
-                                entries = emptyList()
-                                homesError = (stored.failure ?: NetworkError.NotFound).displayMessage("Could not load your Homes. Retry.")
+                        coroutineScope {
+                            launch { claims.read(repo, force) }
+                            val stored = repo.myHomesStored(force || !mayReuse)
+                            session.requireCurrent()
+                            if (current(revision)) {
+                                _refreshing.value = false
+                                _refreshNotice.value =
+                                    RefreshNotice(stored.fetchedAt, ::refresh).takeIf { stored.showsRefreshFailure(StoreKind.HOMES) }
+                                val (homes, error) = stored.presented(store)
+                                entries = homes
+                                homesError = error
+                                // They show at once, while the claims and the residency requests are still coming.
+                                if (homes.isNotEmpty()) render(revision)
                             }
-                            !listChecksOut(homes) -> {
-                                entries = emptyList()
-                                homesError = "Your Home list could not be verified. Retry."
-                            }
-                            else -> entries = homes
                         }
-                        claims.read(repo, force)
                         session.requireCurrent()
                         loadHistory(revision, null)
                     } catch (error: CancellationException) {
@@ -653,6 +650,17 @@ private fun Stored<MyHomesResponse>.homesForPresentation(store: ScreenStore): Li
         return null
     }
     return rows
+}
+
+/** The Homes to list, or none and why. */
+private fun Stored<MyHomesResponse>.presented(store: ScreenStore): Pair<List<MyHome>, String?> {
+    val homes = homesForPresentation(store)
+    return when {
+        homes == null ->
+            emptyList<MyHome>() to (failure ?: NetworkError.NotFound).displayMessage("Could not load your Homes. Retry.")
+        !listChecksOut(homes) -> emptyList<MyHome>() to "Your Home list could not be verified. Retry."
+        else -> homes to null
+    }
 }
 
 private fun listChecksOut(homes: List<MyHome>): Boolean =

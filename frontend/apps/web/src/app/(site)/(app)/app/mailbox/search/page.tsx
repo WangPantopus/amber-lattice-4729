@@ -54,6 +54,7 @@ export default function MailSearchPage() {
           <label htmlFor="mail-search" className="sr-only">Search all mail</label>
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-app-text-muted" aria-hidden />
           <input
+            autoCorrect="off"
             ref={inputRef}
             id="mail-search"
             type="search"

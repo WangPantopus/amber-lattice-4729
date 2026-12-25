@@ -396,8 +396,8 @@ const createNextConfig = (phase) => ({
         source: '/api/:path*',
         destination: `${backendUrl}/api/:path*`,
       },
-      // Socket.IO must be same-origin as the page so httpOnly `pantopus_access` is sent
-      // (see SocketContext + backend/socket/chatSocketio.js cookie fallback for `__session__`).
+      // The live connection's way in when the direct one is closed (src/lib/liveConnection.ts): same-origin as the page,
+      // so httpOnly `pantopus_access` is sent (backend/socket/chatSocketio.js reads it for `__session__`).
       {
         source: '/socket.io/:path*',
         destination: `${backendUrl}/socket.io/:path*`,

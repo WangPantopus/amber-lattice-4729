@@ -2338,6 +2338,7 @@ export default function Studio({
               <label className="st-field">
                 Place nearby
                 <input
+                  autoCorrect="off"
                   value={venueTerm}
                   onChange={(e) => setVenueTerm(e.target.value)}
                   onKeyDown={(e) => {

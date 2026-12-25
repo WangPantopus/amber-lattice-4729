@@ -245,7 +245,7 @@ async function businessNameOf(booking) {
  * @param {'business'|'customer'} [by]  who did it; neither, when both agreed or it ran out
  * @returns {{ title: string, body: string, more: string }|null} title also heads the email, and `more` follows it there
  */
-function customerWords({ kind, name, service, when, proposed, by, back }) {
+function customerWords({ kind, name, service, when, proposed, by, back, nothing }) {
   const mine = by === 'customer';
   const its = by === 'business';
   const yours = `your ${service}`;
@@ -264,7 +264,7 @@ function customerWords({ kind, name, service, when, proposed, by, back }) {
     no_show: { title: `${name} marked ${yours} as missed`, body: `${back ? `${back} ` : ''}It was ${when}.`, more: back || '' },
     reschedule_proposed: {
       title: `${name} suggested a new time for ${yours}`, body: `${proposed || when}. Open your booking to accept it.`,
-      more: proposed ? `It would be ${proposed}.` : '',
+      more: [proposed ? `It would be ${proposed}.` : '', nothing].filter(Boolean).join(' '),
     },
   }[kind] || null;
 }
@@ -280,8 +280,9 @@ function customerWords({ kind, name, service, when, proposed, by, back }) {
  * @param {string} [args.manageToken]  raw token for the invitee manage link
  * @param {'business'|'customer'} [args.by]  who did it, for a business's customer
  * @param {string|null} [args.back]  what comes back to their card, in words (schedulingPaymentsService.backText)
+ * @param {string|null} [args.nothing]  reschedule_proposed: what happens when they don't answer
  */
-async function notifyBookingEvent({ booking: given, eventType, page, kind, manageToken, by, back = null }) {
+async function notifyBookingEvent({ booking: given, eventType, page, kind, manageToken, by, back = null, nothing = null }) {
   try {
     const { booking, onTeam } = await withCurrentTeam(given, { orOwners: true });
     const inviteeTz = booking.invitee_timezone || (page && page.timezone) || 'UTC';
@@ -367,7 +368,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
     const lengthMs = Date.parse(booking.end_at) - Date.parse(booking.start_at);
     const proposed = booking.proposed_start_at
       ? formatWhen(booking.proposed_start_at, new Date(Date.parse(booking.proposed_start_at) + lengthMs).toISOString(), inviteeTz) : null;
-    const words = businessName ? customerWords({ kind, name: businessName, service: eventName, when: whenInvitee, proposed, by, back }) : null;
+    const words = businessName ? customerWords({ kind, name: businessName, service: eventName, when: whenInvitee, proposed, by, back, nothing }) : null;
 
     const link = hostBookingLink(booking);
 

@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.homes.HomeVerifyOptions
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.homes.HomeFastVerifyRepository
 import app.pantopus.android.data.homes.HomeLocationProof
@@ -28,6 +29,8 @@ data class LocationCheckUiState(
     val miss: LocationMiss? = null,
     /** The server's words for a refusal ([LocationMiss.ERROR]). */
     val error: String? = null,
+    /** The request never reached the server, so the same check can simply be sent again. */
+    val canResend: Boolean = false,
     val renter: Boolean = false,
     val options: HomeVerifyOptions? = null,
 )
@@ -75,9 +78,12 @@ class LocationCheckViewModel
                 val challenge =
                     when (val result = repository.locationChallenge(homeId)) {
                         is NetworkResult.Success -> result.data.challenge
-                        is NetworkResult.Failure -> return@launch showMiss(LocationMiss.ERROR, fastCheckErrorWords(result.error))
+                        is NetworkResult.Failure -> return@launch showRefusal(result.error)
                     }
-                val reading = proof.read() ?: return@launch showMiss(LocationMiss.NO_LOCATION)
+                // With access given, no reading means the phone couldn't place itself: another try can help.
+                val reading =
+                    proof.read()
+                        ?: return@launch showMiss(if (proof.hasPermission()) LocationMiss.TOO_ROUGH else LocationMiss.NO_LOCATION)
                 val token = proof.integrityToken(challenge, reading)
                 when (val result = repository.checkLocation(homeId, challenge, reading, token)) {
                     is NetworkResult.Success ->
@@ -90,7 +96,7 @@ class LocationCheckViewModel
                             "not_counted" -> showMiss(LocationMiss.NOT_COUNTED)
                             else -> showMiss(LocationMiss.NO_MATCH)
                         }
-                    is NetworkResult.Failure -> showMiss(LocationMiss.ERROR, fastCheckErrorWords(result.error))
+                    is NetworkResult.Failure -> showRefusal(result.error)
                 }
             }
         }
@@ -98,11 +104,22 @@ class LocationCheckViewModel
         /** "Try again" from a miss: back to the ask. */
         fun again() = _state.update { it.copy(stage = LocationCheckStage.INTRO, miss = null, error = null) }
 
+        /** Back from Settings with location allowed: the page that asked for it goes back to the ask. */
+        fun returned() {
+            if (_state.value.miss == LocationMiss.NO_LOCATION && proof.hasPermission()) again()
+        }
+
+        private suspend fun showRefusal(error: NetworkError) =
+            showMiss(LocationMiss.ERROR, fastCheckErrorWords(error), canResend = error is NetworkError.Transport)
+
         private suspend fun showMiss(
             miss: LocationMiss,
             error: String? = null,
+            canResend: Boolean = false,
         ) {
             val options = repository.refresh(homeId)
-            _state.update { it.copy(stage = LocationCheckStage.MISS, miss = miss, error = error, options = options) }
+            _state.update {
+                it.copy(stage = LocationCheckStage.MISS, miss = miss, error = error, canResend = canResend, options = options)
+            }
         }
     }

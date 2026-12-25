@@ -32,8 +32,8 @@ struct StorefrontItem: Hashable, Identifiable {
         service.name
     }
 
-    func matches(_ words: String) -> Bool {
-        [name, service.detail ?? "", category ?? ""].contains { $0.localizedCaseInsensitiveContains(words) }
+    func matches(_ words: SearchWords) -> Bool {
+        words.match(name, service.detail, category)
     }
 }
 

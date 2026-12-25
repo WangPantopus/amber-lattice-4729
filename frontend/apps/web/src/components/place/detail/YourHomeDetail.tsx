@@ -13,6 +13,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import type { LucideIcon } from 'lucide-react';
 import { HomeValueCardRows } from '@/components/home/PropertyValueCard';
@@ -31,9 +32,11 @@ import {
   ChevronRight,
   Wrench,
 } from 'lucide-react';
-import { SectionCard, LockedCard, DetailHeader, DetailSectionLabel, SourceNote, InfoNote } from '@/components/archetypes/place';
-import { findPlaceSection, detailAddress } from './sections';
-import { usd, fmtMonthYear, statusToState } from './format';
+import { LockedCard, DetailHeader, DetailSectionLabel, SourceNote, InfoNote, HIT_AREA } from '@/components/archetypes/place';
+import { queryKeys } from '@/lib/query-keys';
+import { findPlaceSection, detailAddress, sectionReading } from './sections';
+import { usd, fmtMonthYear, apiErrorText } from './format';
+import SectionGap from './SectionGap';
 import { MoneyField, PrivacyNote, SkyButton, parseMoney, groupDigits } from './fields';
 import { useLocalDraft } from './useLocalDraft';
 
@@ -46,7 +49,7 @@ function FactRow({ icon: Icon, label, value, border }: { icon: LucideIcon; label
       </span>
       <div className="min-w-0">
         <div className="text-[11px] font-semibold tracking-[0.03em] uppercase text-app-text-muted">{label}</div>
-        <div className="text-[15px] font-semibold text-app-text mt-0.5 truncate">{value}</div>
+        <div className="text-[15px] font-semibold text-app-text mt-0.5">{value}</div>
       </div>
     </div>
   );
@@ -162,7 +165,7 @@ function PropertyRecordEntry({ homeId }: { homeId: string }) {
   return (
     <button
       type="button"
-      onClick={() => router.push(`/app/homes/${homeId}/property-details`)}
+      onClick={() => router.push(`/app/homes/${homeId}/property-details?return=place`)}
       className="w-full flex items-center gap-3 bg-app-surface border border-app-border rounded-2xl shadow-sm p-4 text-left hover:bg-app-hover transition"
     >
       <span className="w-10 h-10 rounded-[11px] bg-primary-100 flex items-center justify-center shrink-0">
@@ -314,7 +317,7 @@ function SystemRow({ system, onReplaced, isLast }: {
         <button
           type="button"
           onClick={() => onReplaced(system.key)}
-          className="text-[12px] font-semibold text-app-link hover:underline shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 rounded"
+          className={`text-[12px] font-semibold text-app-link hover:underline shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 rounded ${HIT_AREA.text}`}
         >
           It was replaced
         </button>
@@ -326,28 +329,28 @@ function SystemRow({ system, onReplaced, isLast }: {
 function SystemsCard({ data, homeId }: { data: PlaceHomeSystemsData; homeId: string | null }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [year, setYear] = useState('');
-  const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
 
-  async function save(key: string) {
-    if (!homeId) return;
-    const parsed = Number(year);
-    if (!Number.isInteger(parsed) || parsed < 1700 || parsed > new Date().getFullYear() + 1) {
+  // Saving lasts until the place is read again, so the row never goes back to the old year in between.
+  const saveMutation = useMutation({
+    mutationFn: async ({ key, installed }: { key: string; installed: number }) => {
+      await api.place.putHomeSystem(homeId as string, key, installed);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.placeIntelligence(homeId as string), exact: true });
+    },
+    onSuccess: () => { setEditing(null); setYear(''); },
+    onError: (err) => setError(apiErrorText(err, "That didn't save. Try again.")),
+  });
+
+  function save(key: string) {
+    if (!homeId || saveMutation.isPending) return;
+    const installed = Number(year);
+    if (!Number.isInteger(installed) || installed < 1700 || installed > new Date().getFullYear() + 1) {
       setError('Enter a four-digit year.');
       return;
     }
     setError(null);
-    try {
-      // Through the api client, not a raw fetch: cookie-session writes
-      // need the x-csrf-token header the client injects — the raw PUT
-      // 403'd on every attempt and "Try again" could never succeed.
-      await api.place.putHomeSystem(homeId, key, parsed);
-      setSaved(key);
-      setEditing(null);
-      setYear('');
-    } catch {
-      setError("That didn't save. Try again.");
-    }
+    saveMutation.mutate({ key, installed });
   }
 
   return (
@@ -359,7 +362,7 @@ function SystemsCard({ data, homeId }: { data: PlaceHomeSystemsData; homeId: str
             <SystemRow
               system={s}
               isLast={i === data.systems.length - 1 && editing !== s.key}
-              onReplaced={(k) => { setEditing(editing === k ? null : k); setYear(''); setError(null); }}
+              onReplaced={(k) => { saveMutation.reset(); setEditing(editing === k ? null : k); setYear(''); setError(null); }}
             />
             {editing === s.key ? (
               <div className="px-4 pb-3 flex items-center gap-2">
@@ -370,14 +373,15 @@ function SystemsCard({ data, homeId }: { data: PlaceHomeSystemsData; homeId: str
                   placeholder="Year replaced"
                   value={year}
                   onChange={(e) => setYear(e.target.value)}
-                  className="w-32 text-[13.5px] px-2.5 py-1.5 rounded-lg border border-app-border bg-app-surface text-app-text"
+                  className="w-32 text-[16px] md:text-[13.5px] px-2.5 py-1.5 rounded-lg border border-app-border bg-app-surface text-app-text"
                 />
                 <button
                   type="button"
                   onClick={() => save(s.key)}
-                  className="text-[13px] font-semibold px-3 py-1.5 rounded-lg bg-primary-600 text-white"
+                  disabled={saveMutation.isPending}
+                  className={`text-[13px] font-semibold px-3 py-1.5 rounded-lg bg-primary-600 text-white disabled:opacity-60 ${HIT_AREA.s36}`}
                 >
-                  Save
+                  {saveMutation.isPending ? 'Saving…' : 'Save'}
                 </button>
                 {error ? <span className="text-[12px] text-app-error">{error}</span> : null}
               </div>
@@ -385,8 +389,8 @@ function SystemsCard({ data, homeId }: { data: PlaceHomeSystemsData; homeId: str
           </div>
         ))}
       </div>
-      {saved ? (
-        <div className="text-[12.5px] text-app-success px-1">Saved. Reload to see the updated record.</div>
+      {saveMutation.isSuccess ? (
+        <div role="status" className="text-[12.5px] text-app-success px-1">Saved.</div>
       ) : null}
     </div>
   );
@@ -396,11 +400,8 @@ export default function YourHomeDetail({ intelligence, homeId }: { intelligence:
   const router = useRouter();
   const home = findPlaceSection(intelligence, 'your_home');
   const systems = findPlaceSection(intelligence, 'home_systems');
-  const systemsReady = systems
-    && (systems.status === 'ready' || systems.status === 'stale' || systems.status === 'partial')
-    && systems.data;
-  const ready = home && (home.status === 'ready' || home.status === 'stale' || home.status === 'partial') && home.data;
-  const data = ready ? (home!.data as PlaceYourHomeData) : null;
+  const systemsData = sectionReading(systems);
+  const data = sectionReading(home);
   // A home with only estimates has no facts to show: the empty grid would read as a record, and the estimate's own last
   // line names where its figures came from.
   const estimateOnly = Boolean(data?.estimate) && !(data?.year_built || data?.sqft || data?.bedrooms != null || data?.bathrooms != null || data?.lot_sqft);
@@ -442,7 +443,7 @@ export default function YourHomeDetail({ intelligence, homeId }: { intelligence:
                 {data.estimate ? <EstimateCard estimate={data.estimate} /> : null}
               </div>
             ) : (
-              <SectionCard icon={House} title="Property facts" state={home ? statusToState(home.status) : 'unavailable'} caption={home?.unavailable_reason ?? undefined} unavailableTitle={home?.unavailable_reason ?? undefined} onRetry={() => window.location.reload()} />
+              <SectionGap section={home} icon={House} title="Property facts" reasonLeads />
             )}
             {home?.provenance ? <SourceNote name={home.provenance.label} /> : null}
 
@@ -455,7 +456,7 @@ export default function YourHomeDetail({ intelligence, homeId }: { intelligence:
                     <AssessmentCard data={data} />
                   </div>
                 ) : (
-                  <SectionCard icon={Landmark} title="Estimated value" state={home ? statusToState(home.status) : 'unavailable'} caption={home?.unavailable_reason ?? undefined} unavailableTitle={home?.unavailable_reason ?? undefined} onRetry={() => window.location.reload()} />
+                  <SectionGap section={home} icon={Landmark} title="Estimated value" reasonLeads />
                 )}
               </>
             ) : valueAccess === 'pending' ? (
@@ -486,16 +487,16 @@ export default function YourHomeDetail({ intelligence, homeId }: { intelligence:
           </>
         )}
 
-        {systemsReady ? (
+        {systemsData ? (
           <>
             <DetailSectionLabel>Systems</DetailSectionLabel>
-            <SystemsCard data={systems!.data as PlaceHomeSystemsData} homeId={homeId} />
+            <SystemsCard data={systemsData} homeId={homeId} />
             {systems?.source ? <SourceNote name={systems.source} asOf="typical service life" /> : null}
           </>
         ) : systems?.access === 'locked' ? null : (
           <>
             <DetailSectionLabel>Systems</DetailSectionLabel>
-            <SectionCard icon={Wrench} title="Systems" state={systems ? statusToState(systems.status) : 'unavailable'} caption={systems?.unavailable_reason ?? undefined} onRetry={() => window.location.reload()} />
+            <SectionGap section={systems} icon={Wrench} title="Systems" />
           </>
         )}
 

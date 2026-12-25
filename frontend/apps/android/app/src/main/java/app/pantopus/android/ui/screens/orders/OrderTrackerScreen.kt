@@ -59,6 +59,7 @@ import app.pantopus.android.ui.screens.businesses.BusinessActionLink
 import app.pantopus.android.ui.screens.businesses.BusinessActionViewModel
 import app.pantopus.android.ui.screens.businesses.BusinessChat
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
+import app.pantopus.android.ui.screens.place.today.restsAfterAChange
 import app.pantopus.android.ui.screens.reviews.BusinessReviewSheetHost
 import app.pantopus.android.ui.screens.reviews.BusinessReviewViewModel
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
@@ -70,6 +71,7 @@ import app.pantopus.android.ui.theme.Spacing
 /** The pickup pass: the code to show at the counter, where the order stands, and what can be done about it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+@Suppress("LongParameterList") // its ways out, and the four things it is made of
 fun OrderTrackerScreen(
     onBack: () -> Unit,
     onOpenChat: (BusinessChat) -> Unit,
@@ -79,6 +81,9 @@ fun OrderTrackerScreen(
     viewModel: OrderTrackerViewModel = hiltViewModel(),
     review: BusinessReviewViewModel = hiltViewModel(),
     messages: BusinessActionViewModel = hiltViewModel(),
+    /** "Write to Pantopus": the feedback form, about this order. */
+    onWrite: (about: String) -> Unit = {},
+    help: OrderHelpViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
@@ -92,7 +97,15 @@ fun OrderTrackerScreen(
     LaunchedEffect(Unit) { messages.problems.collect { toast.error(it) } }
     LaunchedEffect(Unit) { review.notices.collect { toast.success(it) } }
     LaunchedEffect(Unit) { review.posted.collect { viewModel.refresh() } }
-    Box(modifier = Modifier.fillMaxSize().background(commercePalette.background).testTag("orderTracker")) {
+    LaunchedEffect(Unit) { help.changed.collect(viewModel::take) }
+    Box(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .restsAfterAChange(help, help::justChanged)
+                .background(commercePalette.background)
+                .testTag("orderTracker"),
+    ) {
         Column(modifier = Modifier.fillMaxSize()) {
             ContentDetailTopBar(title = "Your pickup pass", onBack = onBack)
             val order = ui.order
@@ -103,6 +116,7 @@ fun OrderTrackerScreen(
                         Tracker(
                             order = order,
                             cancelling = ui.cancelling,
+                            help = { OrderHelp(order, help, onWrite) },
                             actions =
                                 OrderTrackerActions(
                                     message = {
@@ -165,6 +179,7 @@ private fun Tracker(
     order: BuyerOrderDto,
     cancelling: Boolean,
     actions: OrderTrackerActions,
+    help: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     var asksCancel by remember { mutableStateOf(false) }
@@ -218,6 +233,7 @@ private fun Tracker(
                 }
             }
         }
+        if (order.help != null) help()
         ReceiptCard(order)
         if (!order.isOpen && order.status != OrderStatus.COMPLETED) {
             CommerceButton(
@@ -436,25 +452,37 @@ private fun ReceiptCard(order: BuyerOrderDto) {
         }
         order.customerNote?.takeIf { it.isNotBlank() }?.let { Text("Note: $it", color = palette.textSecondary, fontSize = 13.sp) }
         HorizontalDivider(color = palette.borderSubtle)
-        Column {
-            CommerceAmountRow("Subtotal", order.subtotalText ?: MoneyText.money(order.subtotalCents))
-            if (order.discountCents > 0) {
-                CommerceAmountRow(
-                    if (order.loyaltyRewardApplied == true) "Loyalty reward" else "Coupon",
-                    order.discountText ?: MoneyText.money(-order.discountCents),
-                    good = true,
-                )
-            }
-            if (order.taxCents > 0) CommerceAmountRow("Tax", order.taxText ?: MoneyText.money(order.taxCents))
-            if (order.tipCents > 0) CommerceAmountRow("Tip", order.tipText ?: MoneyText.money(order.tipCents))
-            CommerceAmountRow("Total", order.total, total = true)
-            GiftCardShare(order)
-            if ((order.refundedCents ?: 0) > 0) {
-                CommerceAmountRow("Refunded", order.refundedText ?: MoneyText.money(order.refundedCents ?: 0), good = true)
-            }
+        Amounts(order)
+        // While the card about the refund stands above, it says the same.
+        order.refund?.note?.takeIf { order.help == null }?.let { Text(it, color = palette.textSecondary, fontSize = 13.sp) }
+        listOfNotNull(order.paidWith, order.receiptLine).forEach {
+            Text(it, color = palette.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("orderTracker.paidLine"))
         }
     }
 }
+
+@Composable
+private fun Amounts(order: BuyerOrderDto) =
+    Column {
+        CommerceAmountRow("Subtotal", order.subtotalText ?: MoneyText.money(order.subtotalCents))
+        if (order.discountCents > 0) {
+            CommerceAmountRow(
+                if (order.loyaltyRewardApplied == true) "Loyalty reward" else "Coupon",
+                order.discountText ?: MoneyText.money(-order.discountCents),
+                good = true,
+            )
+        }
+        if (order.taxCents > 0) CommerceAmountRow("Tax", order.taxText ?: MoneyText.money(order.taxCents))
+        if (order.tipCents > 0) CommerceAmountRow("Tip", order.tipText ?: MoneyText.money(order.tipCents))
+        CommerceAmountRow("Total", order.total, total = true)
+        GiftCardShare(order)
+        val sentBack = order.refund
+        if (sentBack != null) {
+            sentBack.lines.forEach { CommerceAmountRow(it.label, it.text, good = it.key == "refunded") }
+        } else if ((order.refundedCents ?: 0) > 0) {
+            CommerceAmountRow("Refunded", order.refundedText ?: MoneyText.money(order.refundedCents ?: 0), good = true)
+        }
+    }
 
 /** The part a gift card paid, and what the buyer's card did; nothing without one. */
 @Composable

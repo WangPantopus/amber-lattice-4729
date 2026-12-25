@@ -911,7 +911,12 @@ private fun AddressCalendarCard(
 ) {
     // The editor opens on demand ("Set pickup days", the schedule toggle), never by itself; a save closes it.
     var picking by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(data.pickupVersion) { picking = false }
+    var openedVersion by rememberSaveable { mutableStateOf(data.pickupVersion) }
+    LaunchedEffect(data.pickupVersion) {
+        // Only a new schedule closes it, not the phone being turned.
+        if (openedVersion != data.pickupVersion) picking = false
+        openedVersion = data.pickupVersion
+    }
     LaunchedEffect(openTrigger) { if (openTrigger > 0) picking = true }
     val busy = viewModel?.calendarBusy?.collectAsStateWithLifecycle()?.value ?: false
     val errorText = viewModel?.calendarError?.collectAsStateWithLifecycle()?.value
@@ -927,6 +932,8 @@ private fun AddressCalendarCard(
         if (picking) {
             withFrameNanos { }
             editorTop.bringIntoView()
+        } else {
+            viewModel?.pickupEdits?.clear()
         }
     }
     LaunchedEffect(savedTitle != null, pickup.saves, nextPickup?.let(::pickupEntryKey)) {
@@ -1961,7 +1968,8 @@ private fun DailyForecast(
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     color = PantopusColors.appText,
-                    modifier = Modifier.width(56.dp),
+                    // The column grows with the text, so a day's name stays on one line.
+                    modifier = Modifier.width(with(LocalDensity.current) { 56.sp.toDp() }),
                 )
                 PantopusIconImage(conditionIcon(day.conditionCode, night = false), null, size = 18.dp, tint = PantopusColors.appTextStrong)
                 Text(rain.orEmpty(), fontSize = 12.5.sp, color = PantopusColors.primary600, modifier = Modifier.weight(1f))

@@ -5,13 +5,19 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { ChevronLeft, FileText, Upload, X } from 'lucide-react';
 import * as api from '@pantopus/api';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useClaimUploadSession } from '@/components/home/useClaimUploadSession';
 import { openInfoRequest } from '@/components/homes/ClaimApprovalChecklist';
 import ClaimInfoRequestNote from '@/components/homes/ClaimInfoRequestNote';
 import { myClaimsQuery } from '@/lib/myHomes';
 import { toast } from '@/components/ui/toast-store';
 import { useHomeAccess } from '@/hooks/useHomeAccess';
+import { invalidateVerifyOptions, useVerifyOptions } from '@/components/place/fastVerify/useVerifyOptions';
+import { isVersion2 } from '@/components/place/fastVerify/version2';
+import { startOwnerIdCheck } from '@/components/place/fastVerify/ownerCheck';
+import OwnerCheckPanel from '@/components/place/fastVerify/OwnerCheckPanel';
+import { failureMessage, shareFailure } from '@/components/home/share/shareFailure';
+import { queryKeys } from '@/lib/query-keys';
 
 type EvidenceType = 'deed' | 'closing_disclosure' | 'tax_bill' | 'utility_bill' | 'lease';
 
@@ -61,6 +67,57 @@ export default function ClaimEvidencePage() {
   const claimForNote = (myClaims.data?.claims ?? []).find((c) => sameHomeId(c.home_id, homeId) && c.claim_type === 'owner'
     && c.status === 'under_review' && (!existingClaimId || c.id === existingClaimId));
   const asked = claimForNote ? openInfoRequest(claimForNote) : null;
+
+  // VERIFY2: an owner's ID and title check comes before the upload, and the claim's page says where it stands. Someone
+  // who hasn't said they own the home yet says so by being here. Without version 2 this page is today's upload.
+  const queryClient = useQueryClient();
+  const verify = useVerifyOptions(homeId);
+  // A slow answer doesn't hold today's form: after a few seconds this visit goes on without the ID check.
+  const [tooLate, setTooLate] = useState(false);
+  useEffect(() => {
+    if (!verify.loading) return;
+    const timer = setTimeout(() => setTooLate(true), 4000);
+    return () => clearTimeout(timer);
+  }, [verify.loading]);
+  const waiting = verify.loading && !tooLate;
+  const idOff = verify.data?.options.some((option) => option.id === 'id' && (option.reason === 'UNAVAILABLE' || option.reason === 'OFF')) === true;
+  const ownerCheck = isVersion2(verify.data) && !tooLate
+    ? verify.data.owner ?? { claim_id: null, state: 'can_start' as const, id_check_available: !idOff, opens_at: null, title: null, needs_document: false } : null;
+  const [uploadInstead, setUploadInstead] = useState(searchParams.get('upload') === '1');
+  const [startingId, setStartingId] = useState(false);
+  // Back from Stripe, or the check turned out to be on its way already: read where it stands.
+  const [readAgain, setReadAgain] = useState(searchParams.get('returned') === '1' ? 1 : 0);
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      setStartingId(false);
+      // The claim may have been filed on the way out, so the home's answer comes first.
+      void invalidateVerifyOptions(queryClient, homeId).then(() => setReadAgain((n) => n + 1));
+    };
+    window.addEventListener('pageshow', restored);
+    return () => window.removeEventListener('pageshow', restored);
+  }, [queryClient, homeId]);
+  const canStart = ownerCheck?.state === 'can_start' || ownerCheck?.state === 'id_needed';
+  // A reviewer's request is answered with a document, and so is a home where no ID check can start.
+  const showUpload = !ownerCheck || uploadInstead || !!asked || (canStart && !ownerCheck.id_check_available);
+  const startId = async () => {
+    if (startingId || !uploadSession.scope) return;
+    setStartingId(true);
+    try {
+      await uploadSession.assertCurrent();
+      const { url } = await startOwnerIdCheck(homeId, ownerCheck?.claim_id ?? existingClaimId ?? null, uploadSession.scope.session_scope);
+      if (url) { window.location.assign(url); return; }
+      await Promise.all([verify.refetch(), queryClient.invalidateQueries({ queryKey: queryKeys.placeMyClaims() })]);
+      setReadAgain((n) => n + 1);
+    } catch (failure) {
+      const { code } = shareFailure(failure);
+      if (code === 'IDENTITY_CHECK_PROCESSING' || code === 'IDENTITY_ALREADY_CONFIRMED') {
+        await verify.refetch();
+        setReadAgain((n) => n + 1);
+      } else toast.error(failureMessage(failure, 'Your ID check couldn’t start. Please try again, or upload a deed or tax bill.'));
+    }
+    setStartingId(false);
+  };
 
   const [selectedDoc, setSelectedDoc] = useState<EvidenceType | null>(null);
   const [pickedFile, setPickedFile] = useState<File | null>(null);
@@ -154,14 +211,15 @@ export default function ClaimEvidencePage() {
         return;
       }
 
-      if (routingClassification === 'parallel_claim') {
+      // Whether anyone else owns or claims the home is never said once the new screens are on (VERIFY2).
+      if (routingClassification === 'parallel_claim' && !ownerCheck) {
         toast.info(
           'Another person has a pending claim on this address. You can still submit your own claim and your evidence will stay attached only to your claim.',
           6000,
         );
       }
 
-      if (routingClassification === 'challenge_claim') {
+      if (routingClassification === 'challenge_claim' && !ownerCheck) {
         toast.info('Someone already owns this home on Pantopus. Pantopus reviews your claim, and the current owner can’t see your documents.', 6000);
       }
 
@@ -174,10 +232,14 @@ export default function ClaimEvidencePage() {
       await api.upload.uploadOwnershipEvidence(homeId, claimId, pickedFile, selectedDoc, uploadOperation.current.id, uploadSession.scope.session_scope);
       await uploadSession.assertCurrent();
       setUploading(false);
+      if (ownerCheck) {
+        void invalidateVerifyOptions(queryClient, homeId);
+        void queryClient.invalidateQueries({ queryKey: queryKeys.placeMyClaims() });
+      }
 
       const submittedParams = new URLSearchParams();
-      if (routingClassification === 'parallel_claim') submittedParams.set('parallel', '1');
-      if (routingClassification === 'challenge_claim') submittedParams.set('challenge', '1');
+      if (routingClassification === 'parallel_claim' && !ownerCheck) submittedParams.set('parallel', '1');
+      if (routingClassification === 'challenge_claim' && !ownerCheck) submittedParams.set('challenge', '1');
       const submittedPath = submittedParams.toString()
         ? `/app/homes/${homeId}/claim-owner/submitted?${submittedParams.toString()}`
         : `/app/homes/${homeId}/claim-owner/submitted`;
@@ -189,10 +251,11 @@ export default function ClaimEvidencePage() {
       submitInFlight.current = false;
       setSubmitting(false);
     }
-  }, [homeId, existingClaimId, selectedDoc, pickedFile, uploadSession, router]);
+  }, [homeId, existingClaimId, selectedDoc, pickedFile, uploadSession, router, ownerCheck, queryClient]);
 
-  if (existingClaimId && !claimForNote && uploadSession.scope) {
-    if (myClaims.isFetching) return <p className="p-6" role="status">Checking your claim…</p>;
+  // An approved claim is closed too: its owner is told they are confirmed (VERIFY2, below).
+  if (existingClaimId && !claimForNote && uploadSession.scope && ownerCheck?.state !== 'confirmed') {
+    if (myClaims.isFetching || waiting) return <p className="p-6" role="status">Checking your claim…</p>;
     if (myClaims.isError) return <button className="p-6 underline" onClick={() => void myClaims.refetch()}>Retry claim status</button>;
     return <div className="space-y-3 p-6"><p>This claim is closed or unavailable.</p>
       <Link href="/app/homes" className="underline">Back to My Homes</Link></div>;
@@ -200,10 +263,46 @@ export default function ClaimEvidencePage() {
 
   if (!uploadSession.scope) return <div className="p-6"><p role="status">{uploadSession.error || 'Verifying your current session…'}</p>
     {uploadSession.error && <button type="button" onClick={uploadSession.retry}>Retry</button>}</div>;
+  if (waiting) return <div className="p-6"><p role="status">Verifying your current session…</p></div>;
+  if (ownerCheck && !showUpload) {
+    return (
+      <div className="min-h-screen bg-app-surface-raised">
+        <main className="max-w-xl mx-auto px-4 py-8" data-testid="owner-check">
+          <Link
+            href={noHomeAccess ? '/app/homes' : `/app/homes/${homeId}/dashboard`}
+            className="inline-flex items-center gap-1 text-sm text-app-text-secondary hover:text-app-text mb-6"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            {noHomeAccess ? 'Back to My Homes' : 'Back to dashboard'}
+          </Link>
+          <OwnerCheckPanel
+            key={readAgain}
+            homeId={homeId}
+            owner={{ ...ownerCheck, claim_id: ownerCheck.claim_id ?? existingClaimId ?? null }}
+            identity={claimForNote?.approval?.identity}
+            returned={readAgain > 0}
+            busy={startingId}
+            onStart={() => void startId()}
+            onUpload={() => setUploadInstead(true)}
+          />
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-app-surface-raised">
       <main className="max-w-xl mx-auto px-4 py-8">
+        {ownerCheck && uploadInstead ? (
+          <button
+            type="button"
+            onClick={() => setUploadInstead(false)}
+            className="-mt-3 mb-3 inline-flex min-h-11 items-center gap-1 text-sm text-app-text-secondary hover:text-app-text"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            Back
+          </button>
+        ) : (
         <Link
           href={noHomeAccess ? '/app/homes' : `/app/homes/${homeId}/dashboard`}
           className="inline-flex items-center gap-1 text-sm text-app-text-secondary hover:text-app-text mb-6"
@@ -211,6 +310,7 @@ export default function ClaimEvidencePage() {
           <ChevronLeft className="w-4 h-4" />
           {noHomeAccess ? 'Back to My Homes' : 'Back to dashboard'}
         </Link>
+        )}
 
         <h1 className="text-2xl font-bold text-app-text mb-2">Upload evidence</h1>
         <p className="text-app-text-secondary text-[15px] leading-relaxed mb-6">

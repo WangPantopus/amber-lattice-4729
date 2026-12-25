@@ -74,7 +74,7 @@ function PeoplePicker({ picked, onChange, leaveOut = [], max }: { picked: string
           ))}
         </div>
       )}
-      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your connections" aria-label="Search your connections" />
+      <input autoCorrect="off" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your connections" aria-label="Search your connections" />
       {people.isPending ? (
         <p className="cc-note">Reading your connections…</p>
       ) : people.isError && !people.data ? (

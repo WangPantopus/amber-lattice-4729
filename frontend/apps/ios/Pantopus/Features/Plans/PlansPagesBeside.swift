@@ -96,6 +96,11 @@ final class PlansPagesBeside {
         stack = ofPlan.filter { $0.route != route && isUnsaved($0) } + [page]
     }
 
+    /// A screen over the page that shows, on its own stack: a plan tapped in its chat.
+    func push(_ route: PlansRoute) {
+        if isOpen { stack[stack.count - 1].over.append(route) }
+    }
+
     func close() {
         if isOpen { stack = [] }
     }

@@ -18,7 +18,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { audit } = require('../businessActing');
 const { siteOf } = require('../businessEnrichment/links');
-const { buildJob, businessKindOf, htmlText, mergeLines } = require('./normalize');
+const { buildJob, businessKindOf, htmlText, mergeLines, missesChoices } = require('./normalize');
 const { SiteReader, websiteUrl } = require('./site');
 const { readWebsite } = require('./urlDetectors');
 const { readPagesWithAi } = require('./websiteAiExtractor');
@@ -54,7 +54,7 @@ function jobView(job) {
   const past = new Date(job.expires_at).getTime() < Date.now();
   const status = past && job.status !== 'published' ? 'expired' : job.status;
   const shown = !past && ['ready_for_review', 'published'].includes(status);
-  const items = shown ? job.extracted_items.map(({ ref: _ref, ...item }) => item) : [];
+  const items = shown ? job.extracted_items.map(({ ref: _ref, choices_left_out: _choices, ...item }) => item) : [];
   const failed = status === 'failed';
   return {
     id: job.id,
@@ -124,7 +124,9 @@ async function stageJob(job, { lines, confidence, businessKind, platform, notes 
   for (const item of built.items) {
     item.duplicate_of_item_id = match({ ...item, duplicate_of_item_id: null, category_name: names.get(item.category_temp_id) })?.id || null;
   }
-  const warnings = [...notes, ...(built.truncated ? [`We stopped at ${built.items.length} items.`] : [])];
+  const choices = built.items.filter(missesChoices).length;
+  const warnings = [...notes, ...(choices ? [`${plural(choices, 'item has', 'items have')} more sizes, colors or other choices than we could bring over. Customers can't order ${choices === 1 ? 'it' : 'them'} until you add the choices.`] : []),
+    ...(built.truncated ? [`We stopped at ${built.items.length} items.`] : [])];
   return changeJob(job.id, ['running'], {
     status: 'ready_for_review',
     detected_platform: platform,

@@ -15,12 +15,14 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.chats.ChatItemRepository
 import app.pantopus.android.data.network.NetworkMonitor
+import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.data.store.Stored
 import app.pantopus.android.data.takencare.TakenCareFeature
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -29,24 +31,29 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /** What was asked of someone at home (contract 12, section 7.1): its id is the message in their chat. */
 private const val TAKE_BACK = "take_back_ask"
 private const val TAKEN_BACK = "Yours again"
+
+/** Asking a shop for money back (contract 14, section 10): its id is the order. */
+private const val TAKE_BACK_REFUND = "take_back_refund"
 private const val NOT_SAVED = "That didn't save. Try again."
+private const val UNSURE = "We couldn't tell if that went through."
 
 /** The buttons this build knows how to press (contract section 4.1); one it doesn't is left out. */
 internal val AICareControlDto.isKnown: Boolean
     get() =
         when (kind) {
             "open" -> link?.let(DeepLinkRouter::canRoute) == true
-            "pause", "turn_on", "extend", "delete_rule", "cancel_check_back", "delete_alert", TAKE_BACK -> id != null
+            "pause", "turn_on", "extend", "delete_rule", "cancel_check_back", "delete_alert", TAKE_BACK, TAKE_BACK_REFUND -> id != null
             else -> false
         }
 
 /** Controls that take the thing away: its own page closes with it. */
-private val ENDS_IT = setOf("delete_rule", "cancel_check_back", "delete_alert", TAKE_BACK)
+private val ENDS_IT = setOf("delete_rule", "cancel_check_back", "delete_alert", TAKE_BACK, TAKE_BACK_REFUND)
 
 /** What is being saved now, on the page or on one thing. */
 data class TakenCareWork(
@@ -69,6 +76,7 @@ class TakenCareViewModel
         private val repo: AITakenCareRepository,
         private val feature: TakenCareFeature,
         private val chatItems: ChatItemRepository,
+        private val orders: StorefrontOrdersRepository,
         network: NetworkMonitor,
         savedState: SavedStateHandle,
     ) : ViewModel() {
@@ -159,21 +167,36 @@ class TakenCareViewModel
                         "delete_alert" -> repo.deleteAlert(id)
                         // Taken back on the card itself, for both of them.
                         TAKE_BACK -> chatItems.act(id, "cancel", emptyMap(), base = null)
+                        // Until the shop has answered; the order says what is so after that.
+                        TAKE_BACK_REFUND -> takeBackRefund(id)
                         else -> NetworkResult.Success(Unit)
                     }
                 val error = (result as? NetworkResult.Failure)?.error
                 // Already gone counts as done: the page is read again either way.
                 val ends = control.kind in ENDS_IT && (error == null || error == NetworkError.NotFound)
                 if (ends && control.kind == TAKE_BACK) repo.sayOnTheList(TAKEN_BACK)
+                if (ends && control.kind == TAKE_BACK_REFUND) repo.sayOnTheList("Taken back")
                 if (ends && thingId != null) _gone.value = true
                 // A refusal says why ("You already have a weekly plan…"); anything else, that it didn't save.
                 if (error != null && error != NetworkError.NotFound) {
-                    say(error.message.takeIf { (error.code ?: 0) in REFUSALS && it.isNotBlank() } ?: NOT_SAVED, ToastKind.Error)
+                    val otherwise = if (control.kind == TAKE_BACK_REFUND) UNSURE else NOT_SAVED
+                    say(error.message.takeIf { (error.code ?: 0) in REFUSALS && it.isNotBlank() } ?: otherwise, ToastKind.Error)
                 }
                 readNow(force = true)
                 _work.update { it.copy(control = null) }
             }
         }
+
+        /** Sent once pressed, also when the page is left. A lost answer isn't a no: the order says whether it went through. */
+        private suspend fun takeBackRefund(orderId: String): NetworkResult<Unit> =
+            withContext(NonCancellable) {
+                val answer = orders.takeBackHelp(orderId)
+                val error = answer.error ?: return@withContext NetworkResult.Success(Unit)
+                if ((error.code ?: 0) in REFUSALS) return@withContext NetworkResult.Failure(error)
+                val now = answer.order ?: (orders.order(orderId) as? NetworkResult.Success)?.data
+                val state = now?.help?.state
+                if (state != null && state != "asked") NetworkResult.Success(Unit) else NetworkResult.Failure(error)
+            }
 
         fun consumeToast() {
             _toast.value = null

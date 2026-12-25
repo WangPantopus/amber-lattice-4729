@@ -977,6 +977,7 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
             >
               <Search size={18} aria-hidden />
               <input
+                autoCorrect="off"
                 ref={searchInput}
                 type="search"
                 role="combobox"

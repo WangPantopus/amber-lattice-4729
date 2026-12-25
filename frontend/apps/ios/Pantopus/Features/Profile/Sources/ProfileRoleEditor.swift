@@ -270,6 +270,7 @@ private struct ProfileRolePlace: View {
                 chosen(typed, detail: "A typed name shows as Said.")
             } else {
                 TextField("A business on Pantopus, or a name", text: $model.search)
+                    .autocorrectionDisabled()
                     .textInputAutocapitalization(.words)
                     .submitLabel(.done)
                     .onChange(of: model.search) { _, _ in model.find() }

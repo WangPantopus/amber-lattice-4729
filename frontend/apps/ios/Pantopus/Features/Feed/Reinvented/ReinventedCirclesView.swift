@@ -309,11 +309,12 @@ struct ReinventedCirclePeoplePicker: View {
 
     var body: some View {
         let all = connections.people.filter { !leaveOut.contains($0.id) }
-        let words = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let shown = all.filter { words.isEmpty || $0.name.lowercased().contains(words) }.prefix(30)
+        let words = SearchWords(query)
+        let shown = all.lazy.filter { words.match($0.name) }.prefix(30)
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if showsPicked, !picked.isEmpty { ReinventedCirclePicked(picked: $picked) }
             TextField("Search your connections", text: $query)
+                .autocorrectionDisabled()
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("reinventedCircles.picker.search")
             if connections.reading == .reading || connections.reading == .idle {
@@ -326,6 +327,8 @@ struct ReinventedCirclePeoplePicker: View {
                         ? "Circles are made from the people you're connected with."
                         : "Everyone you're connected with is in it already."
                 )
+            } else if shown.isEmpty {
+                ReinventedCircleNote("No connection by that name. Try another name.")
             } else {
                 ForEach(Array(shown), id: \.id) { person in row(person) }
             }

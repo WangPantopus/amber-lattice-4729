@@ -312,14 +312,11 @@ enum TemplateVariableCatalog {
         .init(group: .links, label: "Join link", key: "join_link", sample: "meet.pantopus.co/ab12")
     ]
 
-    /// Catalog grouped + filtered by a search query (case-insensitive on label).
+    /// Catalog grouped + filtered by the words typed, on label and key.
     static func grouped(filter: String) -> [VariableSection] {
-        let needle = filter.trimmingCharacters(in: .whitespaces).lowercased()
+        let words = SearchWords(filter)
         return TemplateVariable.Group.allCases.compactMap { group in
-            let items = all.filter { variable in
-                variable.group == group &&
-                    (needle.isEmpty || variable.label.lowercased().contains(needle) || variable.key.contains(needle))
-            }
+            let items = all.filter { $0.group == group && words.match($0.label, $0.key) }
             return items.isEmpty ? nil : VariableSection(group: group, items: items)
         }
     }
