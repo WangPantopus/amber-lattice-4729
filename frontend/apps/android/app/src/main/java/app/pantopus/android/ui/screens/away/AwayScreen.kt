@@ -104,7 +104,11 @@ fun AwayScreen(
     CarePage(
         page?.title?.ifBlank { null } ?: "At home",
         onBack = onBack,
-        subtitle = page?.line,
+        subtitle =
+            listOfNotNull(page?.home?.let { it.line ?: it.name }, page?.line)
+                .filter { it.isNotBlank() }
+                .joinToString("\n")
+                .ifEmpty { null },
         pull = rememberCarePull(ui.reading, viewModel::load),
         modifier = Modifier.testTag("away.screen").restsAfterAChange(viewModel, viewModel::justChanged),
     ) {
@@ -171,6 +175,12 @@ private fun ColumnScope.AwayBody(
         if (page.goesOn.isNotEmpty()) {
             CareSectionTitle("Pantopus goes on with")
             CareRows(page.goesOn) { row -> RuleRow(row, ui, ready, onPause = { asks = row }, viewModel, onOpenLink) }
+        }
+    }
+    if (page.others.isNotEmpty()) {
+        CareRows(page.others, Modifier.testTag("away.others")) { other ->
+            val open: (() -> Unit)? = other.link?.takeIf(::opensFromAway)?.let { link -> { onOpenLink(link) } }
+            CareRow(PantopusIcon.Home, CareTone.Muted, other.title, other.line, open, Modifier.testTag("away.other"))
         }
     }
     page.actions.forEachIndexed { index, action ->

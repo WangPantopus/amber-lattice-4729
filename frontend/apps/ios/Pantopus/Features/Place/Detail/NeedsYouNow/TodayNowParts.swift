@@ -33,6 +33,27 @@ struct TodayAgeLine: View {
     }
 }
 
+/// The sky's shape while the page loads, as tall as the sky will be: the Ask bar under it stays where it is.
+private struct SkyShape: View {
+    @Environment(\.placeColumnsSplit) private var twoColumns
+    @Environment(\.todayScreenSpace) private var screenSpace
+
+    var body: some View {
+        let isLow = TodaySkyHero.isLow(on: screenSpace, twoColumns: twoColumns)
+        RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+            .fill(Theme.Color.appSurfaceSunken)
+            .frame(height: isLow ? TodaySkyHero.lowHeight : TodaySkyHero.height)
+            .overlay(alignment: .topLeading) {
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    Shimmer(width: 78, height: isLow ? 32 : 44, cornerRadius: Radii.md)
+                    Shimmer(width: 96, height: 14, cornerRadius: Radii.sm)
+                }
+                .padding(18)
+            }
+            .accessibilityHidden(true)
+    }
+}
+
 /// The page's shape the first time. The Ask bar works already.
 struct TodayNowSkeleton: View {
     let onAsk: () -> Void
@@ -46,17 +67,7 @@ struct TodayNowSkeleton: View {
                 }
                 VStack(spacing: Spacing.s4) {
                     if !typeSize.isAccessibilitySize {
-                        RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
-                            .fill(Theme.Color.appSurfaceSunken)
-                            .frame(height: 188)
-                            .overlay(alignment: .topLeading) {
-                                VStack(alignment: .leading, spacing: Spacing.s3) {
-                                    Shimmer(width: 78, height: 44, cornerRadius: Radii.md)
-                                    Shimmer(width: 96, height: 14, cornerRadius: Radii.sm)
-                                }
-                                .padding(18)
-                            }
-                            .accessibilityHidden(true)
+                        SkyShape()
                     }
                     TodayAskBar(onAsk: onAsk)
                 }

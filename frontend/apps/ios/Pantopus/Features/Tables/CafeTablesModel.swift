@@ -113,7 +113,7 @@ final class CafeTablesModel {
         let endpoint = TableRequestEndpoints.answer(businessId: businessId, requestId: request.id, body)
         do {
             let answer: CafeTableResponse = try await StorefrontAPI.send(endpoint, api: api)
-            put(answer.request, for: request)
+            put(answer.request, for: request, saying: answer.note)
             tellOthers()
             return true
         } catch {
@@ -128,7 +128,7 @@ final class CafeTablesModel {
             tellOthers()
             let state = now.requests.first { $0.id == request.id }?.state
             if refusal == nil, state == Self.leadsTo(body.answer, from: request) {
-                if state == nil { answered = request.saidNo }
+                if state == nil { answered = request.saidNo(nil) }
                 return true
             }
             // Gone meanwhile, by somebody else's answer: what this page showed isn't so any more.
@@ -148,9 +148,9 @@ final class CafeTablesModel {
         }
     }
 
-    private func put(_ now: CafeTableDTO?, for request: CafeTableDTO) {
+    private func put(_ now: CafeTableDTO?, for request: CafeTableDTO, saying note: String?) {
         // Only what leaves the list with this answer: one still on it is always as the list says.
-        answered = now == nil ? request.saidNo : nil
+        answered = now == nil ? request.saidNo(note) : nil
         requests = requests?.compactMap { $0.id == request.id ? now : $0 }
     }
 

@@ -731,7 +731,7 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
 
     public static let suggestionsTitle = "Suggestions from Pantopus"
     public static let suggestionsCaption =
-        "A morning brief with buttons, and at most two nudges a day, never during quiet hours."
+        "A morning brief with buttons, and at most two suggestions a day, never during quiet hours."
 
     // MARK: - Option catalogues (parity contract — mirrored on Android)
 

@@ -1547,7 +1547,7 @@ public final class PublicProfileViewModel {
         let ratingStat = NeighborStat(
             id: "rating",
             value: rating > 0 ? String(format: "%.1f", rating) : "—",
-            label: reviewCount > 0 ? "\(reviewCount) reviews" : "No reviews yet",
+            label: reviewCount > 0 ? "\(reviewCount) review\(reviewCount == 1 ? "" : "s")" : "No reviews yet",
             icon: .star,
             valueColor: reviewCount > 0 ? Theme.Color.appText : Theme.Color.appTextMuted,
             iconColor: reviewCount > 0 ? Theme.Color.warning : Theme.Color.appTextMuted

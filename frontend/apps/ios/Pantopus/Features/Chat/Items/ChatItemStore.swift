@@ -92,10 +92,11 @@ final class ChatItemStore {
         entries[item.messageId] = Entry(base: item.card, card: response.card)
     }
 
-    /// The server said no to an answer: the request may have closed, or been answered on another device.
-    func readAgain(_ item: ChatItemBubble) async {
+    /// An answer didn't go through, or got lost: the request may have closed, or been answered on another device. False when
+    /// it can't be read.
+    func readAgain(_ item: ChatItemBubble) async -> Bool {
         bases[item.messageId] = item.card
-        await read([item.messageId])
+        return await read([item.messageId])
     }
 
     /// Sign-out: the cards go with the account's chats.
@@ -132,14 +133,20 @@ final class ChatItemStore {
         }
     }
 
-    private func read(_ ids: [String]) async {
+    @discardableResult
+    private func read(_ ids: [String]) async -> Bool {
+        var isRead = true
         for start in stride(from: 0, to: ids.count, by: 100) {
             let page = Array(ids[start..<min(start + 100, ids.count)])
             // Offline or busy: what is on screen stays, and the next look asks again.
-            guard let response: ChatItemCardsResponse = try? await api.request(ChatItemEndpoints.cards(messageIds: page)) else { continue }
+            guard let response: ChatItemCardsResponse = try? await api.request(ChatItemEndpoints.cards(messageIds: page)) else {
+                isRead = false
+                continue
+            }
             for id in page {
                 entries[id] = Entry(base: bases[id], card: response.cards[id])
             }
         }
+        return isRead
     }
 }

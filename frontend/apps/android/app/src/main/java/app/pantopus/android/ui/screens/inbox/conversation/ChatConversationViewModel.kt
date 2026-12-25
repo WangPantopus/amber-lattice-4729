@@ -52,6 +52,7 @@ import app.pantopus.android.data.chats.ChatRepository
 import app.pantopus.android.data.chats.ChatSendTarget
 import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.data.ideas.AskWords
+import app.pantopus.android.data.ideas.HandedWords
 import app.pantopus.android.data.links.LinkPreview
 import app.pantopus.android.data.links.LinkPreviewRepository
 import app.pantopus.android.data.location.LocationProvider
@@ -262,6 +263,10 @@ class ChatConversationViewModel
         // AI assistant phase 1: the screen the thread was opened from ("About: …"), sent with its messages.
         private val _aiContext = MutableStateFlow<AIScreenContext?>(null)
         val aiContext: StateFlow<AIScreenContext?> = _aiContext.asStateFlow()
+
+        /** What an idea asks them to say, over the empty box until they send something. */
+        private val _aiAsks = MutableStateFlow<HandedWords?>(null)
+        val aiAsks: StateFlow<HandedWords?> = _aiAsks.asStateFlow()
 
         // That screen's starter prompts, offered until the person sends something.
         private val _aiStarters = MutableStateFlow<List<String>>(emptyList())
@@ -1370,8 +1375,10 @@ class ChatConversationViewModel
                 }
                 // Words an idea's "Ask Pantopus" handed over in memory.
                 "handed" -> {
-                    val words = askWords?.take()
+                    val handed = askWords?.take()
+                    val words = handed?.text
                     if (words != null && _composerText.value.isBlank()) setComposerText(words)
+                    _aiAsks.value = handed?.takeIf { it.question != null }
                     true
                 }
                 else -> false
@@ -1392,6 +1399,7 @@ class ChatConversationViewModel
         }
 
         fun send() {
+            _aiAsks.value = null
             // Files still being made ready belong to this message.
             attachmentJob?.takeIf { it.isActive }?.let { preparing ->
                 if (sendWhenReady) return

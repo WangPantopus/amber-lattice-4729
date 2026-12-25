@@ -91,10 +91,15 @@ extension ChatConversationView {
                     }
                     .onDisappear {
                         visibleReadMessageIds.remove(messageId)
-                        viewModel.setVisibleReadBoundaries(scenePhase == .active ? visibleReadMessageIds : [])
+                        readsWhatShows()
                     }
             }
         }
+    }
+
+    /// What is on the screen is read; nothing in a chat that isn't showing.
+    func readsWhatShows() {
+        viewModel.setVisibleReadBoundaries(scenePhase == .active && viewModel.isOnScreen ? visibleReadMessageIds : [])
     }
 
     func updateReadBoundary(_ messageId: String, frame: CGRect, viewportHeight: CGFloat) {
@@ -106,7 +111,7 @@ extension ChatConversationView {
         // is news for this view's state and the view model.
         guard visible != visibleReadMessageIds.contains(messageId) else { return }
         if visible { visibleReadMessageIds.insert(messageId) } else { visibleReadMessageIds.remove(messageId) }
-        viewModel.setVisibleReadBoundaries(scenePhase == .active ? visibleReadMessageIds : [])
+        readsWhatShows()
     }
 
     /// Force the thread to open at the latest message. The bottom anchor

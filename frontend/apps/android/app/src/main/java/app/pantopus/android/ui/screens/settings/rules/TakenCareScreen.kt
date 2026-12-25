@@ -23,7 +23,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -38,6 +40,8 @@ import app.pantopus.android.data.api.models.ai.AICareControlDto
 import app.pantopus.android.data.api.models.ai.AICareReceiptDto
 import app.pantopus.android.data.api.models.ai.AICareRowDto
 import app.pantopus.android.data.api.models.ai.AITakenCareResponse
+import app.pantopus.android.ui.components.CareButton
+import app.pantopus.android.ui.components.CareCard
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.CareTone
@@ -50,6 +54,7 @@ import app.pantopus.android.ui.screens.place.today.TellAsk
 import app.pantopus.android.ui.screens.place.today.UpdatingLine
 import app.pantopus.android.ui.screens.place.today.pageAgeWords
 import app.pantopus.android.ui.screens.place.today.restsAfterAChange
+import app.pantopus.android.ui.screens.root.HoldsNotices
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 
@@ -106,6 +111,7 @@ fun TakenCareScreen(
                     { place -> PauseAll(page, work, online, place, viewModel) { asksPause = true } }
                 },
         ) {
+            Unsure(viewModel, work, reading = stored.refreshing)
             when {
                 // Offline with nothing kept, there is nothing to wait for.
                 data == null && (stored.failure != null || !online) ->
@@ -127,8 +133,8 @@ fun TakenCareScreen(
                         data.toUi(work, pageAgeWords(stored.refreshing, stored.fetchedAt, online), online),
                         TakenCareActions(
                             onOpen = { row ->
-                                val receipt = data.doneToday.firstOrNull { it.id == row.id }
-                                if (receipt != null) receipt.link?.let(routes.onOpenLink) else routes.onOpenThing(row.id)
+                                val own = data.ownPage(row.id)
+                                if (own != null) routes.onOpenLink(own) else routes.onOpenThing(row.id)
                             },
                             onTurnOn = { row ->
                                 data.off.firstOrNull { it.id == row.id }?.let { thing ->
@@ -149,8 +155,8 @@ fun TakenCareScreen(
         CareQuestion(
             AICareConfirmDto(
                 "Pause everything?",
-                "Weekly and repeating plans, pickup reminders, check-backs and plan alerts stop. Your briefings stay on. " +
-                    "What is already posted stays up.",
+                "Weekly and repeating plans, pickup reminders, check-backs, plan alerts and forecast checks for your plans stop. " +
+                    "Your briefings stay on. What is already posted stays up.",
                 "Pause all",
                 "Not now",
             ),
@@ -211,6 +217,7 @@ fun CareThingScreen(
             pull = rememberCarePull(stored.refreshing, viewModel::load),
         ) {
             pageAgeWords(stored.refreshing, stored.fetchedAt, online)?.let { UpdatingLine(it, turning = online) }
+            Unsure(viewModel, work, reading = stored.refreshing)
             when {
                 shown != null ->
                     CareThingContent(
@@ -235,7 +242,7 @@ fun CareThingScreen(
                 else ->
                     CareEmpty(
                         PantopusIcon.Check,
-                        "This is no longer here",
+                        NOT_HERE,
                         "It was deleted, or it has finished.",
                         "Back to Taken care of",
                         routes.onBack,
@@ -256,6 +263,22 @@ fun CareThingScreen(
             },
             onNo = { asks = null },
         )
+    }
+}
+
+/** A tap nobody knows the end of, and the page couldn't be read since either. */
+@Composable
+private fun Unsure(
+    viewModel: TakenCareViewModel,
+    work: TakenCareWork,
+    reading: Boolean,
+) {
+    if (!work.unsure) return
+    CareCard(Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("takenCare.unsure")) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(UNSURE, fontSize = 16.sp, lineHeight = 22.sp, color = PantopusColors.appText)
+            CareButton("Check again", viewModel::load, Modifier.fillMaxWidth().testTag("takenCare.checkAgain"), busy = reading)
+        }
     }
 }
 
@@ -358,7 +381,10 @@ fun CareQuestion(
     onYes: () -> Unit,
     onNo: () -> Unit,
     destructive: Boolean = false,
+    /** Closed without an answer, where that isn't the same as [onNo]. */
+    onDismiss: () -> Unit = onNo,
 ) {
+    HoldsNotices()
     // The tap that opened it, or answered the question before it, isn't an answer to this one.
     val askedAt = remember(words.title, words.body) { SystemClock.uptimeMillis() }
     val answered: (() -> Unit) -> Unit = { answer ->
@@ -366,7 +392,7 @@ fun CareQuestion(
         answer()
     }
     AlertDialog(
-        onDismissRequest = { answered(onNo) },
+        onDismissRequest = { answered(onDismiss) },
         containerColor = PantopusColors.appSurface,
         title = { Text(words.title) },
         text = words.body?.let { { Text(it) } },
@@ -392,6 +418,16 @@ fun CareQuestion(
 
 // ---- the server's answer as the page draws it ----
 
+/** What a row opens in place of the page about it: what was done, and a table, which has a page of its own. */
+private fun AITakenCareResponse.ownPage(id: String): String? =
+    doneToday.firstOrNull { it.id == id }?.link
+        ?: comingUp
+            .firstOrNull { it.id == id && it.kind == "table" }
+            ?.controls
+            ?.firstOrNull { it.kind == "open" }
+            ?.link
+            ?.takeIf(DeepLinkRouter::canRoute)
+
 private val AICareRowDto.rowControl: AICareControlDto? get() = controls.firstOrNull { it.onRow && it.isKnown }
 
 private fun AITakenCareResponse.toUi(
@@ -400,7 +436,10 @@ private fun AITakenCareResponse.toUi(
     online: Boolean,
 ) = TakenCareUi(
     paused = paused?.line,
-    comingUp = comingUp.map { CareRowUi(it.id, careIcon(it.kind), careTone(it.kind), it.title, it.line, muted = it.state == "paused") },
+    comingUp =
+        comingUp.map {
+            CareRowUi(it.id, careIcon(it.kind, it.weather), careTone(it.kind), it.title, it.line, muted = it.state == "paused")
+        },
     doneToday = doneToday.map { it.toUi() },
     doneProblem = doneProblem,
     hasEarlier = hasEarlier,
@@ -458,16 +497,22 @@ private fun AICareRowDto.toThing(
 )
 
 /** A kind this build doesn't know gets the assistant's own sign and works like any other. */
-internal fun careIcon(kind: String): PantopusIcon =
+internal fun careIcon(
+    kind: String,
+    weather: String? = null,
+): PantopusIcon =
     when (kind) {
-        "weekly_plan" -> PantopusIcon.Users
-        "repeating_plan" -> PantopusIcon.ArrowsRepeat
+        "weekly_plan", "repeating_plan", "plan_weather" ->
+            when (weather) {
+                "dry" -> PantopusIcon.Sun
+                "likely" -> PantopusIcon.CloudRainWind
+                else -> PantopusIcon.CalendarDays
+            }
         "pickup_reminder", "home_ask" -> PantopusIcon.Trash2
         "check_back" -> PantopusIcon.Clock
         "refund_ask" -> PantopusIcon.CreditCard
         "plan_alert" -> PantopusIcon.Flag
         "card" -> PantopusIcon.Check
-        "plan_weather" -> PantopusIcon.Sun
         "table" -> PantopusIcon.Store
         else -> PantopusIcon.Sparkles
     }

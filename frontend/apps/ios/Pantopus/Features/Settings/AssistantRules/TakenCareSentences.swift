@@ -28,8 +28,8 @@ enum TakenCareSentences {
 
     static let pauseAll = "Pause all"
     static let pauseTitle = "Pause everything?"
-    static let pauseBody = "Weekly and repeating plans, pickup reminders, check-backs and plan alerts stop. "
-        + "Your briefings stay on. What is already posted stays up."
+    static let pauseBody = "Weekly and repeating plans, pickup reminders, check-backs, plan alerts and forecast checks for your "
+        + "plans stop. Your briefings stay on. What is already posted stays up."
     static let resume = "Resume"
     static let resumed = "Everything is back on. Nothing is sent late."
     static let pausedTitle = "Everything is paused"
@@ -41,6 +41,10 @@ enum TakenCareSentences {
     static let resuming = "Resuming\u{2026}"
     static let saving = "Saving\u{2026}"
     static let notSaved = "That didn\u{2019}t save. Try again."
+    static let unsure = "We couldn\u{2019}t tell if that went through."
+    static let checkAgain = "Check again"
+    static let gone = "That isn\u{2019}t here any more."
+
     static let pauseUnsure = "I couldn\u{2019}t confirm the pause. Check your active deals."
 
     static let findWork = "Find work for me"

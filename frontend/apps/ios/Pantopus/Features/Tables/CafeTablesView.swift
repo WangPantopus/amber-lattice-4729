@@ -32,12 +32,15 @@ struct CafeTablesView: View {
             onItemChanged: { Task { await model.load() } },
             list: { isBeside in
                 VStack(spacing: Spacing.s0) {
-                    TakenCareTopBar(title: "Table requests", onBack: onBack)
+                    bar
                     ScrollView {
-                        content(isBeside: isBeside)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, Spacing.s4)
-                            .padding(.bottom, Spacing.s10)
+                        VStack(alignment: .leading, spacing: Spacing.s0) {
+                            bar.scrolling
+                            content(isBeside: isBeside)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, Spacing.s4)
+                        .padding(.bottom, Spacing.s10)
                     }
                     .refreshable { await model.load() }
                     .onChange(of: isBeside, initial: true) { _, isBeside in fillSide(isBeside) }
@@ -59,6 +62,10 @@ struct CafeTablesView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityIdentifier("cafeTables.screen")
+    }
+
+    private var bar: TakenCareTopBar {
+        TakenCareTopBar(title: "Table requests", onBack: onBack, titleScrolls: true)
     }
 
     private func open(_ id: String?) {

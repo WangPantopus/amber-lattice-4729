@@ -160,10 +160,20 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
     public let controls: [Control]?
     /// A deal has a page of its own: this is its id.
     public let dealId: String?
+    /// On a plan's row: `dry`, `likely` (rain or snow), or nil.
+    public let weather: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, title, line, state, detail, lately, controls
+        case id, kind, title, line, state, detail, lately, controls, weather
         case dealId = "deal_id"
+    }
+
+    /// A table asked for at a café has a page of its own: the request's id.
+    public var tableId: String? {
+        guard kind == "table" else { return nil }
+        let link = controls?.first { $0.known == .open }?.link.flatMap(URL.init(string:))?.lastPathComponent
+        let target = controls?.first { $0.known == .tableWithdraw || $0.known == .tableLetGo }?.targetId
+        return [link, target].compactMap { $0.flatMap(UUID.init(uuidString:))?.uuidString.lowercased() }.first
     }
 
     /// The buttons this app has, in the server's order.

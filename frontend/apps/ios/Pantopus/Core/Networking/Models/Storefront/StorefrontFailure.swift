@@ -137,6 +137,8 @@ public enum StorefrontFailure: Error, Sendable {
         public let details: StorefrontRefusalDetails?
         /// A question to ask before trying again another way.
         public var confirm: Confirm?
+        /// "Ben refunded $2.00 a moment ago.": a refund nobody here had seen stopped this one, and nothing went back.
+        public var refundedSince: String?
 
         public var known: StorefrontRefusalCode? {
             code.flatMap(StorefrontRefusalCode.init(rawValue:))
@@ -176,9 +178,15 @@ enum StorefrontAPI {
         let field: String?
         let details: StorefrontRefusalDetails?
         let confirm: StorefrontFailure.Confirm?
+        let refundedSince: Since?
+
+        struct Since: Decodable {
+            let line: String?
+        }
 
         private enum CodingKeys: String, CodingKey {
             case error, message, code, field, details, confirm
+            case refundedSince = "refunded_since"
         }
 
         init(from decoder: any Decoder) throws {
@@ -189,6 +197,7 @@ enum StorefrontAPI {
             field = c.lenient(String.self, forKey: .field)
             details = c.lenient(StorefrontRefusalDetails.self, forKey: .details)
             confirm = c.lenient(StorefrontFailure.Confirm.self, forKey: .confirm)
+            refundedSince = c.lenient(Since.self, forKey: .refundedSince)
         }
     }
 
@@ -249,7 +258,8 @@ enum StorefrontAPI {
             message: readable,
             field: read?.field,
             details: read?.details,
-            confirm: read?.confirm
+            confirm: read?.confirm,
+            refundedSince: read?.refundedSince?.line
         )
     }
 }

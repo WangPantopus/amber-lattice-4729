@@ -235,7 +235,6 @@ private fun offerUi(
         warning = ui.warning(online),
         primary = ui.button(offered?.let { "Offer $it" } ?: "Offer this time", OFFER, online, fits),
         quiet = listOf(DecisionButton("Back", BACK, enabled = ui.busy == null)),
-        ifNothing = request.nothingLine,
         business = true,
     )
 }

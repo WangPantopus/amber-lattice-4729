@@ -186,6 +186,7 @@ class IconTest {
             // T6.3b — Maintenance category glyphs.
             "fan",
             "cloud-rain",
+            "cloud-rain-wind",
             "refrigerator",
             "bug",
             "trees",

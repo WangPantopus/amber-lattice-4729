@@ -215,8 +215,12 @@ public final class RootTabModel {
             // Another tab opened from there: Back is that tab's own.
             if selected != .place, selected != .messages { placeReturn = nil }
             if let back = chatReturn, selected != back.opensIn { chatReturn = nil }
+            if selected != .messages, oldValue == .messages { linkedChat = nil }
         }
     }
+
+    /// The chat a tap on another tab opened, while it shows: Back from it returns there (`PlaceReturn.swift`).
+    var linkedChat: LinkedChat?
 
     /// The tab a screen in the Place stack was opened from (🔍, Pay, a menu row, a "Needs you" row), while it shows:
     /// Back from it returns there (`PlaceReturn.swift`).
@@ -260,8 +264,9 @@ public final class RootTabModel {
     public var todayPickupLitHomeId: String?
     /// A link asked for "Your week": Today opens it, once it knows whose week it is.
     public var todayOpensWeek = false
-    /// `pantopus://away`: the same, for "Home while you're away".
+    /// `pantopus://away`: the same, for "Home while you're away", and which of two trips.
     public var todayOpensAway = false
+    var todayAwayTrip: String?
     /// The window these tabs are in (`\.appSceneID`, handed on to each tab's own hosting controller): with more than
     /// one window on an iPad, a link opens in the one the person is using (`AppScenes`).
     var sceneID: String?
@@ -338,7 +343,7 @@ public final class RootTabModel {
     /// What the pages that are showing do on ⌘F and ⌘N, the newest last (`offersKeys(search:create:)`).
     var pageKeys: [RootTabPageKeys] = []
     /// Screens showing that hide the drawn bar (`hidesTabBar()`).
-    var barHiders: Set<UUID> = []
+    var barHiders: [UUID: RootTabBarHider] = [:]
     /// The drawn bar has slid away while a page scrolls down
     /// (`RootTabBarScrollWatcher`); only `RootTabBar` reads it.
     var barScrolledAway = false
@@ -350,6 +355,8 @@ public final class RootTabModel {
     var headerAwayScreen: ObjectIdentifier?
     /// The selected tab tapped again, for the drawn bar's container.
     var reselection: RootTabReselection?
+    /// A search asked for one of +'s own ("write a post"): it opens as a tap on its tile does.
+    var createAsked: CreateOrAskTile?
     /// A screen from your own profile's "Your account" list, asked for where
     /// the profile was pushed in another tab: the profile cover opens on it.
     var profileCoverDestination: ProfileOwnerDestination?
@@ -366,6 +373,7 @@ public final class RootTabModel {
 
     /// The chat button: Messages over the tab you're on.
     func openMessages() {
+        linkedChat = nil
         selected = .messages
     }
 
@@ -1487,6 +1495,11 @@ extension RootTabView {
         drawnTabs
             // "Create or ask" and what its tiles open, above every tab (spec 2.1).
             .modifier(createOrAskHost)
+            .onChange(of: model.createAsked) { _, tile in
+                guard let tile else { return }
+                model.createAsked = nil
+                openCreated(tile)
+            }
             // What is going on now (Today's Needs you rows, the menu's Active now), for this account.
             .modifier(FollowsActiveNow(account: signedInUserID))
             // The Orders tab's badge follows the queue while Business Mode is on the screen.
@@ -1554,7 +1567,7 @@ extension RootTabView {
     private var drawnTabs: some View {
         let onBar = model.barTabs(plans: plansFlags.plans, moments: momentsOnBar)
         let hosted = model.hostedTabs(plans: plansFlags.plans, moments: momentsOnBar)
-        let showsBar = model.barHiders.isEmpty
+        let showsBar = !model.hidesBar
         return RootTabBarPlacementReader { verticalEdge in
             ZStack(alignment: verticalEdge.map { $0 == .leading ? .leading : .trailing } ?? .bottom) {
                 RootTabContainer(
@@ -1795,7 +1808,12 @@ public struct TodayTabRoot: View {
             briefingKind = nil
             showsNotificationSettings = false
             systemSheet = nil
-            if pending == .homeAway { rootTabs.todayOpensAway = true } else { rootTabs.todayOpensWeek = true }
+            if case let .homeAway(id) = pending {
+                rootTabs.todayAwayTrip = id
+                rootTabs.todayOpensAway = true
+            } else {
+                rootTabs.todayOpensWeek = true
+            }
             _ = router.consume()
         case let .todayStory(key):
             // Today's own day, with the story opened in Around you's reader.

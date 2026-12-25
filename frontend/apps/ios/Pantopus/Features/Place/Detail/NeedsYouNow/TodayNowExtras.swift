@@ -18,14 +18,14 @@ enum TodayNowPage: Hashable {
     case task(NeedsYouThing.TaskRef)
     /// "Your week".
     case week
-    /// "Home while you're away".
-    case away
+    /// "Home while you're away"; which one, for somebody with two trips.
+    case away(id: String?)
 
     /// `pantopus://week`: the page opens here, over Today or over the list, so Back comes back to it.
     @MainActor
     init?(link: String) {
-        if link == "pantopus://away" || link == "/app/at-home" {
-            self = .away
+        if case let .away(id)? = PageOver(link: link) {
+            self = .away(id: id)
             return
         }
         guard YourWeekFlags.shared.isOn, link == "pantopus://week" || link == "/app/today/week" else { return nil }
@@ -40,6 +40,8 @@ struct TodayNowExtras {
     /// The home Today shows, whose pickup days it can show.
     let homeId: String?
     let tabs: RootTabModel
+    /// Where a plan, a table or an order opens over this page.
+    let pages: PagesOver
     /// The pickup days are on Today itself: a page over it makes way.
     let onShowToday: () -> Void
 
@@ -48,18 +50,21 @@ struct TodayNowExtras {
         page: Binding<TodayNowPage?>,
         homeId: String?,
         tabs: RootTabModel,
+        pages: PagesOver,
         onShowToday: @escaping () -> Void = {}
     ) {
         self.model = model
         _page = page
         self.homeId = homeId
         self.tabs = tabs
+        self.pages = pages
         self.onShowToday = onShowToday
     }
 
     /// A task opens over Today; everything else through its link, and Back comes back here.
     func open(_ thing: NeedsYouThing) {
         guard !model.hasJustChanged else { return }
+        thing.wantItsBooking()
         if let task = thing.task {
             page = .task(task)
         } else if let link = thing.link, !link.isEmpty {
@@ -81,6 +86,7 @@ struct TodayNowExtras {
         guard !model.hasJustChanged else { return }
         switch act.kind {
         case let .open(link):
+            thing.wantItsBooking()
             if let task = thing.task, link == thing.link { page = .task(task) } else { openLink(link) }
         case let .markDone(task):
             model.markDone(thing, task)
@@ -93,11 +99,8 @@ struct TodayNowExtras {
             tabs.todayPickupLitHomeId = homeId
         case let .tell(ask):
             model.telling = ask
-        case let .table(move, requestId):
-            answerTable(thing, act, move, requestId: requestId)
-        case let .tableElsewhere(at, people, planId):
-            WantedTable.remember(at: at, people: people, planId: planId)
-            tabs.openOrderBookShop()
+        case .table, .tableKeep, .tableElsewhere:
+            actOnTable(thing, act)
         case let .weekNotNow(weekId):
             Task { await model.leaveWeek(thing, act, weekId: weekId) }
         case let .newTime(bookingId, startAt, accept):
@@ -115,17 +118,25 @@ struct TodayNowExtras {
         }
     }
 
-    private func answerTable(_ thing: NeedsYouThing, _ act: NeedsYouAct, _ move: TableMove, requestId: String) {
-        if move == .letGo {
+    /// A café's table: take it, let it go, keep it, or ask another café.
+    private func actOnTable(_ thing: NeedsYouThing, _ act: NeedsYouAct) {
+        switch act.kind {
+        case let .table(.letGo, requestId, _):
             // It can't be taken back, so it is asked once.
             model.lettingGo = NeedsYouNowModel.LettingGo(thing: thing, act: act, requestId: requestId)
-        } else {
-            Task { await model.answerTable(thing, act, move, requestId: requestId) }
+        case let .table(move, requestId, change):
+            Task { await model.answerTable(thing, act, move, requestId: requestId, change: change) }
+        case let .tableKeep(requestId, change):
+            Task { await model.keepTable(thing, act, requestId: requestId, change: change) }
+        case let .tableElsewhere(at, people, planId):
+            WantedTable.remember(at: at, people: people, planId: planId)
+            tabs.openOrderBookShop()
+        default: break
         }
     }
 
     private func openLink(_ link: String) {
-        if let own = TodayNowPage(link: link) { page = own } else { tabs.openLink(link) }
+        if let own = TodayNowPage(link: link) { page = own } else { PagesOver.open(link, over: pages, tabs: tabs) }
     }
 }
 
@@ -142,7 +153,7 @@ struct TodayNowSection: View {
             // Whose times they are, beside the times.
             if let clock = now.model.answer?.homeClock { TodayHomeClock(clock: clock) }
             NeedsYouNowCard(model: now.model, saysAllSet: saysAllSet, onOpen: now.open, onAct: now.act) { now.show(.needsYou) }
-            if let away = now.model.away { TodayAtHome(words: away) { now.show(.away) } }
+            if let away = now.model.away { TodayAtHome(words: away) { now.show(away.link.flatMap(TodayNowPage.init) ?? .away(id: nil)) } }
             if let answer = now.model.answer, let words = answer.takingCare {
                 if twoColumns, answer.takingCareCount > 0, screenSpace?.height ?? 0 >= TakingCareList.minimumHeight {
                     TakingCareList(words: words, readAt: now.model.readAt, isPaused: answer.isPaused, viewModel: care) { row in
@@ -170,6 +181,7 @@ struct TodayNowSection: View {
 struct TodayNowUpdates: ViewModifier {
     let model: NeedsYouNowModel
     @Binding var page: TodayNowPage?
+    let pages: PagesOver
     let account: String?
     let homeId: String?
     /// Today knows which place it shows.
@@ -211,7 +223,7 @@ struct TodayNowUpdates: ViewModifier {
                 if before == .week { model.homeChanged() }
                 Task { await model.load(.shown) }
             }
-            .modifier(OpensTodayPages(page: $page, account: account, isKnown: isKnown))
+            .modifier(OpensTodayPages(page: $page, pages: pages, account: account, isKnown: isKnown))
             .onChange(of: tabs.selected) { _, tab in
                 if tab != .today { model.settle() }
             }
@@ -229,9 +241,13 @@ struct TodayNowUpdates: ViewModifier {
             .onChange(of: isOn) { _, on in
                 if !on { page = nil }
             }
-            .needsYouToasts(model, isOnTop: page == nil)
+            .needsYouToasts(model, isOnTop: page == nil && !pages.isOpen)
             .navigationDestination(item: $page) { page in
                 TodayNowDestination(page: page, model: model, homeId: homeId) { self.page = nil }
+            }
+            .opens(pages) {
+                model.settle()
+                if isOn { Task { await model.load(.shown) } }
             }
     }
 }
@@ -239,6 +255,7 @@ struct TodayNowUpdates: ViewModifier {
 /// A link to one of the pages over Today, also one that came before Today knew its home or the switch.
 private struct OpensTodayPages: ViewModifier {
     @Binding var page: TodayNowPage?
+    let pages: PagesOver
     let account: String?
     let isKnown: Bool
     @Environment(RootTabModel.self) private var tabs
@@ -257,8 +274,9 @@ private struct OpensTodayPages: ViewModifier {
 
     /// Another page over Today makes way first: one can't become the other while it shows.
     private func open(_ next: TodayNowPage) async {
-        if page != nil, page != next {
+        if pages.isOpen || (page != nil && page != next) {
             page = nil
+            pages.close()
             try? await Task.sleep(for: .milliseconds(650))
         }
         page = next
@@ -273,7 +291,7 @@ private struct OpensTodayPages: ViewModifier {
         guard opensAway else { return }
         await TakenCareOfFlags.shared.askedOnce()
         guard !Task.isCancelled else { return }
-        if TakenCareOfFlags.shared.isOn { await open(.away) }
+        if TakenCareOfFlags.shared.isOn { await open(.away(id: tabs.todayAwayTrip)) }
         tabs.todayOpensAway = false
     }
 
@@ -294,18 +312,19 @@ private struct TodayNowDestination: View {
     @Environment(RootTabModel.self) private var tabs
     /// A page opened from "Needs you" lies over it, so Back goes back to the list.
     @State private var over: TodayNowPage?
+    @State private var pages = PagesOver()
 
     var body: some View {
         switch page {
         case .needsYou:
-            let now = TodayNowExtras(model: model, page: $over, homeId: homeId, tabs: tabs, onShowToday: onBack)
-            NeedsYouPage(model: model, isOnTop: over == nil, onBack: onBack, onOpen: now.open, onAct: now.act)
+            let now = TodayNowExtras(model: model, page: $over, homeId: homeId, tabs: tabs, pages: pages, onShowToday: onBack)
+            NeedsYouPage(model: model, isOnTop: over == nil && !pages.isOpen, onBack: onBack, onOpen: now.open, onAct: now.act)
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(item: $over) { page in
                     if case let .task(task) = page { TodayTaskPage(homeId: task.homeId, taskId: task.taskId) }
                     if case .week = page { YourWeekPage(homeId: homeId) { over = nil } }
-                    if case .away = page { HomeAwayPage { over = nil } }
+                    if case let .away(id) = page { HomeAwayPage(tripId: id) { over = nil } }
                 }
                 .onChange(of: over) { before, after in
                     model.settle()
@@ -313,6 +332,10 @@ private struct TodayNowDestination: View {
                     if before != nil, after == nil { Task { await model.load(.shown) } }
                 }
                 .onDisappear { model.settle() }
+                .opens(pages) {
+                    model.settle()
+                    Task { await model.load(.shown) }
+                }
         case let .takenCareOf(row):
             TakenCareOfView(opens: row, onBack: onBack)
                 .readableColumn()
@@ -321,8 +344,8 @@ private struct TodayNowDestination: View {
             TodayTaskPage(homeId: task.homeId, taskId: task.taskId)
         case .week:
             YourWeekPage(homeId: homeId, onBack: onBack)
-        case .away:
-            HomeAwayPage(onBack: onBack)
+        case let .away(id):
+            HomeAwayPage(tripId: id, onBack: onBack)
         }
     }
 }

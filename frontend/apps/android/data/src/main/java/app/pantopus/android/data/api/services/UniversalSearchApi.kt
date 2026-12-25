@@ -1,5 +1,6 @@
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.universalsearch.GoToResponse
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchBusinessesResponse
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchHomesResponse
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchItemsResponse
@@ -21,6 +22,12 @@ import retrofit2.http.Query
  * (`backend/routes/identitySearch.js:370`) → `GET api/identity/search`.
  */
 interface UniversalSearchApi {
+    /** `GET api/go-to?q=`: the screens these words ask for, for the person asking. Route `backend/routes/goTo.js:28`. */
+    @GET("api/go-to")
+    suspend fun goTo(
+        @Query("q") words: String,
+    ): GoToResponse
+
     /**
      * `GET api/users/search?q=&type=&limit=` — route
      * `backend/routes/users.js:2367` (mounted `backend/app.js:306`).

@@ -72,6 +72,16 @@ final class TakenCareOfViewModel {
 
     var toast: ToastMessage?
 
+    /// A change nobody can tell about yet: its answer was lost, and the page couldn't be read again.
+    enum Change: Equatable {
+        case turning(paused: Bool)
+        case control(AITakenCareRowDTO.Control)
+    }
+
+    private(set) var unsure: Change?
+    /// Taken off here: its page closes without a word.
+    @ObservationIgnored private var removedHere: Set<String> = []
+
     private(set) var earlier: [AITakenCareReceiptDTO] = []
     private(set) var earlierState = Earlier.unread
     /// Goes up with each stretch read: the end of the list asks for the next one.
@@ -130,9 +140,11 @@ final class TakenCareOfViewModel {
 
     // MARK: Reading
 
-    /// The saved page at once, then the server's.
-    func load() async {
-        guard !isShown else { return }
+    /// The saved page at once, then the server's. False when the server's couldn't be read. `anew`: after a tap, never with a
+    /// read that began before it.
+    @discardableResult
+    func load(anew: Bool = false) async -> Bool {
+        guard !isShown else { return true }
         let store = ScreenStore.store(for: api)
         let endpoint = AIEndpoints.takenCareOf()
         if page == nil, let saved = store.peek(endpoint, as: AITakenCareOfResponse.self) { page = saved.value }
@@ -142,24 +154,31 @@ final class TakenCareOfViewModel {
         isReading = true
         defer { if read == readNumber { isReading = false } }
         do {
-            let fresh = try await store.load(endpoint, as: AITakenCareOfResponse.self, kind: .notifications, force: true)
-            if turnsBefore != turns { Self.forgetKept(api) }
-            guard read == readNumber else { return }
-            take(fresh.value)
+            let fresh: AITakenCareOfResponse = anew
+                ? try await api.request(endpoint)
+                : try await store.load(endpoint, as: AITakenCareOfResponse.self, kind: .notifications, force: true).value
+            if anew || turnsBefore != turns { Self.forgetKept(api) }
+            guard read == readNumber else { return false }
+            take(fresh)
+            return true
         } catch is CancellationError {
-            return
+            return false
         } catch APIError.notFound {
             // The switch went off for this person: "What Pantopus does for you" shows in its place.
             TakenCareOfFlags.shared.wentOff()
+            return true
         } catch {
-            guard read == readNumber, !Task.isCancelled else { return }
+            guard read == readNumber, !Task.isCancelled else { return false }
             couldNotRead = page == nil
+            return false
         }
     }
 
     private func take(_ fresh: AITakenCareOfResponse) {
         page = fresh
         couldNotRead = false
+        // Whatever nobody could tell: this is how it stands.
+        unsure = nil
         TakenCareOfCount.shared.keep(fresh.count, isPaused: fresh.paused != nil)
     }
 
@@ -195,9 +214,10 @@ final class TakenCareOfViewModel {
     // MARK: Changing
 
     /// Pause all, once asked, or Resume. The answer is the whole page.
-    func turn(paused: Bool, saysFailure: Bool = true) async {
+    func turn(paused: Bool) async {
         guard !isTurning else { return }
         isTurning = true
+        unsure = nil
         defer { isTurning = false }
         do {
             let answer: AITakenCareOfResponse = try await api.request(AIEndpoints.takenCareOf(paused: paused))
@@ -211,7 +231,7 @@ final class TakenCareOfViewModel {
         } catch APIError.notFound {
             TakenCareOfFlags.shared.wentOff()
         } catch {
-            if saysFailure { toast = ToastMessage(text: TakenCareSentences.notSaved, kind: .error) }
+            await settle(.turning(paused: paused), after: error)
         }
     }
 
@@ -220,13 +240,67 @@ final class TakenCareOfViewModel {
         if page?.deals == true { showsPause = true } else { asksToPause = true }
     }
 
-    /// Pause all from its own sheet: true only once the server has confirmed it.
+    /// Pause all from its own sheet: true only once the page says it is paused. The sheet says it when it isn't.
     func pauseAll() async -> Bool {
         guard !isTurning else { return false }
         pauseFailed = false
-        await turn(paused: true, saysFailure: false)
+        await turn(paused: true)
         pauseFailed = !isPaused
+        if pauseFailed { toast = nil }
         return isPaused
+    }
+
+    /// No answer, or a no: the page is read again, and what it shows decides. It went through: nothing red.
+    private func settle(_ change: Change, after error: (any Error)?) async {
+        // A refusal in the server's own words ("It can't run: …").
+        var refusal: String?
+        if case let APIError.clientError(_, body)? = error { refusal = APIError.friendlyClientMessage(body) }
+        // Read while another read was on its way, it may give way to that one: once more.
+        var isRead = await load(anew: true)
+        if !isRead { isRead = await load(anew: true) }
+        guard isRead || refusal != nil else {
+            unsure = change
+            UIAccessibility.post(notification: .announcement, argument: TakenCareSentences.unsure)
+            return
+        }
+        unsure = nil
+        if refusal == nil, wentThrough(change) {
+            if change == .turning(paused: false) { toast = ToastMessage(text: TakenCareSentences.resumed, kind: .success) }
+            if case let .control(control) = change, control.known == .turnOn, isPaused { asksToResume = true }
+        } else {
+            if case let .control(control) = change { removedHere.subtract(rows(with: control)) }
+            toast = ToastMessage(text: refusal ?? TakenCareSentences.notSaved, kind: .error)
+        }
+    }
+
+    /// The page as it is now has what was asked for: a button that did its work isn't there any more.
+    private func wentThrough(_ change: Change) -> Bool {
+        switch change {
+        case let .turning(paused): isPaused == paused
+        case let .control(control): rows(with: control).isEmpty
+        }
+    }
+
+    private func rows(with control: AITakenCareRowDTO.Control) -> [String] {
+        guard let page else { return [] }
+        let rows = (page.comingUp + page.off).filter { row in
+            row.buttons.contains { $0.kind == control.kind && $0.targetId == control.targetId && $0.label == control.label }
+        }
+        return rows.map(\.id)
+    }
+
+    /// "Check again", on "We couldn't tell if that went through."
+    func checkAgain() async {
+        guard let unsure, busy == nil, !isTurning else { return }
+        isReading = true
+        await settle(unsure, after: nil)
+    }
+
+    /// The page of a thing that is gone has just closed. Said, unless it was taken off here.
+    func closedGone(_ id: String) {
+        guard removedHere.remove(id) == nil else { return }
+        toast = ToastMessage(text: TakenCareSentences.gone, kind: .neutral)
+        UIAccessibility.post(notification: .announcement, argument: TakenCareSentences.gone)
     }
 
     /// A button tapped: asked first where the server says so.
@@ -253,11 +327,12 @@ final class TakenCareOfViewModel {
     func run(_ control: AITakenCareRowDTO.Control, as other: TableMove? = nil) async {
         guard busy == nil, let kind = control.known, kind != .open, let id = control.targetId else { return }
         busy = Self.key(control)
+        unsure = nil
         defer { busy = nil }
         if let move = other ?? kind.tableMove {
             let outcome = await TableMoves.run(move, id: id, api: api)
             if let problem = outcome.problem, outcome.confirm == nil { toast = ToastMessage(text: problem, kind: .error) }
-            await load()
+            await load(anew: true)
             if let confirm = outcome.confirm {
                 // A question of its own may still be closing. Asked last: a yes finds nothing else on its way.
                 try? await Task.sleep(for: .milliseconds(650))
@@ -266,20 +341,15 @@ final class TakenCareOfViewModel {
             }
             return
         }
+        if kind.takesOff { removedHere.formUnion(rows(with: control)) }
         do {
             try await send(kind, id: id)
         } catch APIError.notFound {
-            // Gone already, on another device: the page says so.
+            // Gone already, on another device: its page closes and says so.
         } catch {
-            // A refusal in the server's own words ("It can't run: …"), else that it didn't save.
-            var words = TakenCareSentences.notSaved
-            if case let APIError.clientError(_, body) = error, let refusal = APIError.friendlyClientMessage(body) { words = refusal }
-            toast = ToastMessage(text: words, kind: .error)
-            // Answered or closed meanwhile: the row says what is so now, or its button would fail each time.
-            if kind == .takeBackAsk || kind == .takeBackRefund { await load() }
-            return
+            return await settle(.control(control), after: error)
         }
-        await load()
+        await load(anew: true)
     }
 
     /// Each button is sent to the route it already has.
@@ -313,6 +383,14 @@ final class TakenCareOfViewModel {
 }
 
 private extension AITakenCareRowDTO.Control.Kind {
+    /// It takes the thing off the page.
+    var takesOff: Bool {
+        switch self {
+        case .deleteRule, .cancelCheckBack, .deleteAlert, .takeBackAsk, .takeBackRefund: true
+        default: false
+        }
+    }
+
     var tableMove: TableMove? {
         switch self {
         case .tableWithdraw: .withdraw

@@ -50,6 +50,8 @@ final class OneIdeaModel {
     var town = ""
     /// Opens Ask Pantopus with these words in its box, not sent; from the screen that holds the model.
     @ObservationIgnored var onAsk: ((String?) -> Void)?
+    /// Opens Ask Pantopus at once, with these words above its empty box, where there is nothing to suggest.
+    @ObservationIgnored var onAskAtOnce: ((IdeaAnswerDTO.Message?) -> Void)?
     /// A card among other things, where only an idea is shown: with no other one, the one that shows stays.
     private let isCard: Bool
     private let api: APIClient
@@ -92,6 +94,11 @@ final class OneIdeaModel {
     /// The choice's own words, for the page until the server says its heading.
     var title: String {
         FindingChoice.all().first { $0.id == want?.rawValue }?.title ?? ""
+    }
+
+    /// The choice that was tapped, until there is something to show: its row says that it is working.
+    var working: String? {
+        isLooking && !hasPage && question == nil ? want?.rawValue : nil
     }
 
     /// There is something to show a page for.
@@ -195,7 +202,14 @@ final class OneIdeaModel {
         }
     }
 
-    /// "Use another place": asked over the answer, which stays.
+    /// Back from Settings, where the location was turned on: it can be asked for again.
+    func locationWasAllowed() {
+        guard couldNotLocate else { return }
+        couldNotLocate = false
+        asksForTown = false
+    }
+
+    /// "Change", behind the place's name: asked over the answer, which stays.
     func askWhere() {
         stop()
         forgetQuestion()
@@ -306,10 +320,19 @@ final class OneIdeaModel {
                 return
             }
         }
+        if fresh.state == "ask", fresh.atOnce == true, let onAskAtOnce {
+            close()
+            onAskAtOnce(fresh.message)
+            return
+        }
         if fresh.isQuestion {
             question = fresh
-            // The towns stand alone: what was typed, and that the phone can't say, are behind them.
-            if fresh.state == "which" { forgetQuestion() }
+            // The towns stand alone: that the phone can't say is behind them, and what was typed waits in the field.
+            if fresh.state == "which" {
+                let typed = town
+                forgetQuestion()
+                town = typed
+            }
             return
         }
         self.place = place

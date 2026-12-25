@@ -29,6 +29,8 @@ struct TakenCareOfView: View {
     /// What opens beside the list, or over it on a phone.
     enum Page: Hashable {
         case thing(String)
+        /// A table's own page, by its request.
+        case table(String)
         case earlier
     }
 
@@ -37,6 +39,8 @@ struct TakenCareOfView: View {
     @State private var beside: Page?
     /// Opened by itself, so the side isn't empty: a narrower screen goes back to the list.
     @State private var openedItself = false
+    /// Goes up when the thing beside the list is gone: the next one takes its place.
+    @State private var gone = 0
     /// Over the list, on an iPhone. An iPad and a Duo, folded or open, keep it in the list's own place for it: unfolded, it
     /// stands beside the list by itself.
     @State private var over: Page?
@@ -46,6 +50,9 @@ struct TakenCareOfView: View {
     /// A deal's terms, read once more before it starts again.
     @State private var reviewing: DealReviewModel?
     @State private var askTopic: AIAskTopic?
+    /// A plan or a table opened from here, over this page.
+    @State private var pages = PagesOver()
+    @Environment(RootTabModel.self) private var tabs: RootTabModel?
     private let opens: String?
     private let onBack: @MainActor () -> Void
     @Environment(\.scenePhase) private var scenePhase
@@ -91,6 +98,7 @@ struct TakenCareOfView: View {
             screen(page) { over = nil }
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
+                .opensPagesOver { Task { await viewModel.load() } }
         }
         .navigationDestination(item: $work) { _ in
             FindWorkScreen { work = nil }
@@ -119,6 +127,18 @@ struct TakenCareOfView: View {
                 .toolbar(.hidden, for: .navigationBar)
         }
         .askPantopus($askTopic)
+        .opens(pages) { Task { await viewModel.load() } }
+        .onChange(of: gonePage) { _, id in
+            guard let id else { return }
+            // Deleted, here or on another device: back to the list, which says so where it wasn't done here.
+            open(nil)
+            viewModel.closedGone(id)
+            gone += 1
+        }
+        .onChange(of: over) { before, after in
+            // A table may have been answered on its page.
+            if case .table? = before, after == nil { Task { await viewModel.load() } }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("takenCare.screen")
     }
@@ -129,6 +149,17 @@ struct TakenCareOfView: View {
     private var openPage: Page? {
         if case let .thing(id)? = beside, viewModel.row(id) == nil { return nil }
         return beside
+    }
+
+    /// The thing whose page is open beside the list, which doesn't have it any more. One that opened by itself makes way
+    /// unseen, and one over the list closes by itself.
+    private var gonePage: String? {
+        guard viewModel.page != nil, over == nil, !openedItself, case let .thing(id)? = beside, viewModel.row(id) == nil else { return nil }
+        return id
+    }
+
+    private func page(of row: AITakenCareRowDTO) -> Page {
+        row.tableId.map(Page.table) ?? .thing(row.id)
     }
 
     private func open(_ page: Page?) {
@@ -150,14 +181,20 @@ struct TakenCareOfView: View {
             } else {
                 TakenCareThingView(viewModel: viewModel, id: id, onBack: onBack)
             }
+        case let .table(id): TablePage(id: id, onBack: onBack).id(id)
         case .earlier: TakenCareEarlierView(viewModel: viewModel, onBack: onBack)
         }
     }
 
     // MARK: The list
 
-    private var bar: some View {
-        TakenCareTopBar(title: TakenCareSentences.title, onBack: onBack, button: viewModel.canTurn ? turnButton : nil)
+    private var bar: TakenCareTopBar {
+        TakenCareTopBar(
+            title: TakenCareSentences.title,
+            onBack: onBack,
+            button: viewModel.canTurn ? turnButton : nil,
+            titleScrolls: true
+        )
     }
 
     private var turnButton: TakenCareTopBar.Button {
@@ -182,6 +219,7 @@ struct TakenCareOfView: View {
     private func content(isBeside: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s0) {
+                bar.scrolling
                 if let page = viewModel.page {
                     if page.empty { empty } else { sections(page, isBeside: isBeside) }
                     if page.empty, page.deals { findWork }
@@ -206,6 +244,7 @@ struct TakenCareOfView: View {
         .refreshable { await viewModel.load() }
         .onChange(of: isBeside, initial: true) { _, isBeside in fillSide(isBeside) }
         .onChange(of: viewModel.page) { _, _ in fillSide(isBeside) }
+        .onChange(of: gone) { _, _ in fillSide(isBeside) }
     }
 
     /// Beside the list before anything is chosen: how much there is. A deal's terms are private, so none opens by itself.
@@ -242,9 +281,9 @@ struct TakenCareOfView: View {
         if !isBeside {
             if openedItself { open(nil) }
         } else if openPage == nil, let asked = opens.flatMap({ viewModel.row($0) }) {
-            open(.thing(asked.id))
+            open(self.page(of: asked))
         } else if openPage == nil, !page.deals, let first = page.comingUp.first ?? page.off.first {
-            beside = .thing(first.id)
+            beside = self.page(of: first)
             openedItself = true
         }
     }
@@ -292,7 +331,7 @@ struct TakenCareOfView: View {
     private func away(_ row: AITakenCareOfResponse.AwayRow) -> some View {
         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
             TakenCareRow(look: .of("away_ready"), title: row.title, line: row.line, identifier: "takenCare.away") {
-                if !viewModel.hasJustClosed { DeepLinkRouter.shared.handle(path: row.link) }
+                if !viewModel.hasJustClosed { PagesOver.open(row.link, over: pages, tabs: tabs) }
             }
         }
         .padding(.top, Spacing.s5)
@@ -304,27 +343,34 @@ struct TakenCareOfView: View {
                 if row.id != rows.first?.id { TakenCareDivider() }
                 let onRow = isOff ? row.buttons.first { $0.onRow == true } : nil
                 TakenCareRow(
-                    look: isOff ? .off : .of(row.kind),
+                    look: isOff ? .off : .of(row),
                     title: row.title,
                     line: row.line,
-                    isOpen: isBeside && openPage == .thing(row.id),
+                    isOpen: isBeside && openPage == page(of: row),
                     button: onRow.map { control in
                         TakenCareRow.RowButton(
                             title: control.label,
                             isBusy: viewModel.isBusy(control),
                             isEnabled: NetworkMonitor.shared.isOnline
-                        ) { tap(control) }
+                        ) { press(control) }
                     },
                     isMuted: row.state == "paused",
                     identifier: "takenCare.row.\(row.kind)"
-                ) { show(.thing(row.id), isBeside: isBeside) }
+                ) { show(page(of: row), isBeside: isBeside) }
             }
         }
     }
 
-    private func tap(_ control: AITakenCareRowDTO.Control) {
-        guard control.known == .dealResume, let id = control.targetId else { return viewModel.tap(control) }
-        if !viewModel.hasJustClosed { reviewing = DealReviewModel(dealId: id) }
+    /// A row's own button: one that only opens something ("Open notification settings") opens it, and a deal's terms are read
+    /// once more before it starts again.
+    private func press(_ control: AITakenCareRowDTO.Control) {
+        if control.known == .open, let link = control.link {
+            PagesOver.open(link, over: pages, tabs: tabs)
+        } else if control.known == .dealResume, let id = control.targetId {
+            if !viewModel.hasJustClosed { reviewing = DealReviewModel(dealId: id) }
+        } else {
+            viewModel.tap(control)
+        }
     }
 
     private func show(_ page: Page, isBeside: Bool) {
@@ -368,7 +414,17 @@ struct TakenCareQuestions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .bottom) {
-                if showsToast, let toast = viewModel.toast {
+                if showsToast, viewModel.unsure != nil {
+                    ToastView(
+                        message: ToastMessage(text: TakenCareSentences.unsure, kind: .neutral),
+                        action: ToastAction(title: TakenCareSentences.checkAgain, accessibilityIdentifier: "takenCare.checkAgain") {
+                            Task { await viewModel.checkAgain() }
+                        }
+                    )
+                    .padding(.bottom, Spacing.s6)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .accessibilityIdentifier("takenCare.unsure")
+                } else if showsToast, let toast = viewModel.toast {
                     ToastView(message: toast)
                         .padding(.bottom, Spacing.s6)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -377,6 +433,7 @@ struct TakenCareQuestions: ViewModifier {
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: viewModel.toast)
+            .animation(.easeInOut(duration: 0.2), value: viewModel.unsure)
             .sheet(isPresented: $viewModel.showsPause) {
                 PauseAllSheet(viewModel: viewModel) { viewModel.showsPause = false }
             }

@@ -32,7 +32,8 @@ struct AsksForTable: ViewModifier {
     /// Nil for the business's own team, and for someone signed out.
     let businessId: String?
     let name: String?
-    @State private var asked: String?
+    @State private var asked: TableRequestDTO?
+    @Environment(PagesOver.self) private var pages: PagesOver?
 
     private var key: String {
         "\(businessId ?? "")|\(name ?? "")|\(TableRequestsFlags.shared.isOn)"
@@ -43,7 +44,7 @@ struct AsksForTable: ViewModifier {
             .task(id: key) { await model.read(businessId: businessId, name: name) }
             .sheet(isPresented: $model.isAsking, onDismiss: { open() }, content: {
                 if let target = model.target {
-                    AskForTableSheet(target: target) { asked = $0.id }
+                    AskForTableSheet(target: target) { asked = $0 }
                 }
             })
     }
@@ -52,7 +53,7 @@ struct AsksForTable: ViewModifier {
     private func open() {
         guard let asked else { return }
         self.asked = nil
-        DeepLinkRouter.shared.handle(path: "/tables/\(asked)")
+        PagesOver.openTable(asked, over: pages)
     }
 }
 

@@ -133,8 +133,26 @@ public struct HomeAwayDTO: Decodable, Sendable, Hashable {
         public let line: String?
     }
 
+    public struct Home: Decodable, Sendable, Hashable {
+        public let id: String
+        public let name: String
+        /// "14 Alder Lane, Camas"; nil from an older server.
+        public let line: String?
+    }
+
+    /// Dates for another home too: its own page.
+    public struct Other: Decodable, Sendable, Hashable, Identifiable {
+        public let id: String
+        public let title: String
+        public let line: String?
+        public let link: String
+    }
+
     /// `none` (no dates), `ahead` or `away`.
     public let state: String
+    /// The one the dates are for.
+    public let home: Home?
+    public let others: [Other]
     /// Sent back with every tap.
     public let id: String?
     public let title: String
@@ -160,6 +178,8 @@ public struct HomeAwayDTO: Decodable, Sendable, Hashable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         state = try c.decode(String.self, forKey: .state)
         id = try c.decodeIfPresent(String.self, forKey: .id)
+        home = c.lenient(Home.self, forKey: .home)
+        others = c.lossyList(Other.self, forKey: .others)
         title = try c.decode(String.self, forKey: .title)
         line = try c.decodeIfPresent(String.self, forKey: .line)
         rows = c.lossyList(Row.self, forKey: .rows)
@@ -177,7 +197,7 @@ public struct HomeAwayDTO: Decodable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case state, id, title, line, rows, plans, alone, problem, actions
+        case state, id, home, others, title, line, rows, plans, alone, problem, actions
         case askedLine = "asked_line"
         case mailLine = "mail_line"
         case goesOn = "goes_on"

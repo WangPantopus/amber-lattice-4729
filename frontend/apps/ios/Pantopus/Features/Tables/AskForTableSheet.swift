@@ -24,6 +24,14 @@ struct AskForTableSheet: View {
             Group {
                 if let step = model.step {
                     DecisionView(decision: model.decision(step), choice: .constant(nil)) { model.tapped($0) }
+                } else if model.isOpening {
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        Shimmer(width: 220, height: 24, cornerRadius: Radii.sm)
+                        Shimmer(height: 60, cornerRadius: Radii.lg)
+                        Shimmer(height: 52, cornerRadius: Radii.xl)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Checking what \(model.target.businessName) would see")
                 } else {
                     form
                 }

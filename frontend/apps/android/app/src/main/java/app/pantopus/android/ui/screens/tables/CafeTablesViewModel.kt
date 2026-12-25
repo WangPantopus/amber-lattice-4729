@@ -158,7 +158,7 @@ class CafeTablesViewModel
                         problem = moved.problem,
                         // Also once a colleague was faster: there is nothing left to offer another time for.
                         draft = if (moved.problem == null || (now != null && now.state != request.state)) CafeDraft() else ui.draft,
-                        answered = if (left) request.answeredNo() else now ?: ui.answered,
+                        answered = if (left) request.answeredNo(moved.note) else now ?: ui.answered,
                         requests =
                             when {
                                 now != null -> list.map { if (it.id == now.id) now else it }
@@ -171,11 +171,12 @@ class CafeTablesViewModel
             }
         }
 
-        private fun CafeTableDto.answeredNo() =
+        private fun CafeTableDto.answeredNo(told: String?) =
             copy(
                 state = "said_no",
                 title = title.removeSuffix("?"),
-                note = "$firstName knows you can't",
+                // Told, which isn't known: the notice may not have been seen yet.
+                note = told ?: "$firstName was told that you can't",
                 answerLine = null,
                 nothingLine = null,
                 actions = emptyList(),

@@ -28,10 +28,29 @@ struct NeedsYouThing: Identifiable, Equatable {
     var link: String?
     var task: TaskRef?
 
-    /// Under its title on a row: until when, or what it is about. Two tables held at one café differ only in their day.
+    /// Under its title on a row: what it is about, then until when. Two new times for one business differ only in them.
     var rowWords: String? {
-        guard kind == "table_answer" else { return line ?? subtitle }
-        return [subtitle, line].compactMap(\.self).joined(separator: "\n")
+        let words = [subtitle, line].compactMap(\.self).filter { !$0.isEmpty }
+        return words.isEmpty ? nil : words.joined(separator: "\n")
+    }
+
+    /// "New time for Gutter cleaning" opens My bookings, with this booking on top.
+    @MainActor
+    func wantItsBooking() {
+        if kind == "booking_new_time", let id = id.split(separator: ":").last { BookingNewTimeWanted.want(String(id)) }
+    }
+
+    /// It can be answered where it stands: a row shows its buttons under it. One button that only opens it is the row itself.
+    var hasButtons: Bool {
+        guard let first = acts.first else { return false }
+        return acts.count > 1 || !first.opens
+    }
+
+    /// One of its buttons opens what the row is about ("See the task"). "Change the plan" on a table doesn't.
+    var hasOpener: Bool {
+        acts.contains { act in
+            if case let .open(link) = act.kind { link == self.link } else { false }
+        }
     }
 
     /// It can't wait: closes, or is due, within three hours.
@@ -65,7 +84,9 @@ struct NeedsYouAct: Identifiable, Equatable {
         /// "Tell the group": opens the message with its words, and sends nothing itself.
         case tell(PlanTellAsk)
         /// "Take it", "Let it go": an answer about a table a café holds.
-        case table(TableMove, requestId: String)
+        case table(TableMove, requestId: String, change: JSONValue? = nil)
+        /// "Keep it": the table stays, though its plan has changed.
+        case tableKeep(requestId: String, change: JSONValue)
         /// "Ask somewhere else", with what was wanted.
         case tableElsewhere(at: String?, people: Int?, planId: String?)
     }
@@ -79,10 +100,15 @@ struct NeedsYouAct: Identifiable, Equatable {
         label
     }
 
+    /// It only opens something.
+    var opens: Bool {
+        if case .open = kind { true } else { false }
+    }
+
     /// It tells the server something, so it waits for a connection.
     var sends: Bool {
         switch kind {
-        case .markDone, .stillComing, .weekNotNow, .newTime, .table: true
+        case .markDone, .stillComing, .weekNotNow, .newTime, .table, .tableKeep: true
         case .open, .showPickupDays, .tell, .tableElsewhere: false
         }
     }
@@ -97,7 +123,8 @@ struct NeedsYouAct: Identifiable, Equatable {
         case .weekNotNow: "notNow"
         case let .newTime(_, _, accept): accept ? "newTime.yes" : "newTime.no"
         case .tell: "tell"
-        case let .table(move, _): "table.\(move.rawValue)"
+        case let .table(move, _, _): "table.\(move.rawValue)"
+        case .tableKeep: "table.keep"
         case .tableElsewhere: "table.elsewhere"
         }
     }
@@ -117,6 +144,7 @@ struct NeedsYouAnswer: Equatable {
     struct Words: Equatable {
         let title: String
         let line: String?
+        var link: String?
     }
 
     var standing: Standing
@@ -155,7 +183,8 @@ extension NeedsYouThing {
         line = item.line
         hideAfter = AssistantMemoryViewModel.parse(item.hideAfter)
         group = item.group.flatMap { groups[$0] }
-        acts = (item.actions ?? []).prefix(2).compactMap(NeedsYouAct.init)
+        // One this app doesn't know makes way for the next.
+        acts = Array((item.actions ?? []).compactMap(NeedsYouAct.init).prefix(2))
         link = item.link
         isSoon = item.group == "soon"
         if item.subject?.type == "task", let taskId = item.subject?.id, let homeId = item.subject?.homeId {
@@ -205,11 +234,14 @@ extension NeedsYouAct {
         case "table_ask_again":
             // The table's own page: nobody gives the old table back without having read what becomes of it.
             return action.requestId.map { .open(link: "pantopus://tables/\($0)") }
+        case "table_keep":
+            guard let id = action.requestId, let change = action.change else { return nil }
+            return .tableKeep(requestId: id, change: change)
         case "table_elsewhere":
             return .tableElsewhere(at: action.at, people: action.people, planId: action.planId)
         default:
             guard let move = TableMove(TableActionDTO.Kind(rawValue: action.kind)), let id = action.requestId else { return nil }
-            return .table(move, requestId: id)
+            return .table(move, requestId: id, change: action.change)
         }
     }
 }
@@ -237,7 +269,7 @@ extension NeedsYouAnswer {
         takingCare = response.takingCare?.line
         takingCareCount = response.takingCare?.count ?? 0
         isPaused = response.takingCare?.paused ?? false
-        away = response.away.map { Words(title: $0.title, line: $0.line) }
+        away = response.away.map { Words(title: $0.title, line: $0.line, link: $0.link) }
         homeClock = response.homeClock
     }
 }
@@ -278,6 +310,16 @@ struct NeedsYouLook: Equatable {
         return kind.hasPrefix("dispatch_") ? business(.calendarCheck) : NeedsYouLook(.sparkles, Theme.Color.magicInk, Theme.Color.magicBg)
     }
 
+    /// On "Taken care of": a plan's picture is what the server says of its weather, never what the words say.
+    static func of(_ row: AITakenCareRowDTO) -> NeedsYouLook {
+        guard ["weekly_plan", "repeating_plan", "plan_weather"].contains(row.kind) else { return of(row.kind) }
+        return switch row.weather {
+        case "dry": NeedsYouLook(.sun, Theme.Color.warning, Theme.Color.warmAmberBg)
+        case "likely": sky(.cloudRain)
+        default: sky(.calendar)
+        }
+    }
+
     private static let looks: [String: NeedsYouLook] = [
         "business_orders": business(.store),
         "order_help": amber(.receiptText),
@@ -315,6 +357,7 @@ struct NeedsYouLook: Equatable {
         "plan_weather": sky(.cloudRain),
         "table": business(.store),
         "table_answer": business(.store),
+        "table_unfit": amber(.store),
         "table_no": NeedsYouLook(.store, Theme.Color.appTextSecondary, Theme.Color.appHover),
         "table_lost": amber(.users),
         "table_request": business(.store),

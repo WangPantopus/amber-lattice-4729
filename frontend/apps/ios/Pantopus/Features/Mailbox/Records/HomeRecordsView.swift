@@ -58,11 +58,12 @@ public struct HomeRecordsView: View {
                 get: { viewModel.pendingLinkMailId != nil },
                 set: { if !$0 { viewModel.cancelLink() } }
             ),
-            titleVisibility: .visible
-        ) {
+            titleVisibility: .visible,
+            presenting: viewModel.pendingLinkMailId
+        ) { mailId in
             ForEach(viewModel.allAssets) { asset in
                 Button(asset.name) {
-                    Task { await viewModel.linkPendingMail(to: asset) }
+                    Task { await viewModel.linkPendingMail(mailId, to: asset) }
                 }
                 .accessibilityIdentifier("homeRecords_linkTo_\(asset.id)")
             }

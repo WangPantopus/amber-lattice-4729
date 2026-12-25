@@ -55,6 +55,8 @@ data class AskForTableUi(
     val people: Int = FEWEST,
     val step: TableStep? = null,
     val busy: Boolean = false,
+    /** Opened by the plan's own row, which knows the time and the number. */
+    val fromPlan: Boolean = false,
     val problem: String? = null,
     /** It may have arrived: until that is known only the same request can go again. */
     val maybe: Boolean = false,
@@ -130,6 +132,7 @@ class AskForTableViewModel
                     open = true,
                     planId = ask.planId,
                     people = ask.people,
+                    fromPlan = true,
                 )
             }
             readPlans(ask.planId)
@@ -185,7 +188,7 @@ class AskForTableViewModel
         fun people(count: Int) = choose { it.copy(people = count.coerceIn(AskForTableUi.FEWEST, AskForTableUi.MOST)) }
 
         /** Back to the day and the time. */
-        fun change() = _ui.update { if (it.busy || it.maybe) it else it.copy(step = null, problem = null) }
+        fun change() = _ui.update { if (it.busy || it.maybe) it else it.copy(step = null, problem = null, fromPlan = false) }
 
         fun next() {
             val ui = _ui.value
