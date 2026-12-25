@@ -404,6 +404,8 @@ async function runTalks({ now = Date.now() } = {}) {
   await items().store.settle().catch((err) => logger.warn('deals.item_talks_not_settled', { error: err.message }));
   // Before anyone is answered: what a seller allowed to be accepted (items/auto.js).
   await require('../items/auto').runAll(now).catch((err) => logger.warn('deals.auto_yes_failed', { error: err.message }));
+  // And what a helper allowed to be said yes to (accept.js).
+  await require('../accept').runAll(now).catch((err) => logger.warn('deals.auto_work_failed', { error: err.message }));
   await sweep(now).catch((err) => logger.warn('deals.talk_sweep_failed', { error: err.message }));
   const owners = new Map();
   /** { owner, spent } while they may be spoken for, else null. Read once a run. */
@@ -468,4 +470,4 @@ async function sweep(now) {
   }
 }
 
-module.exports = { runTalks, begin, stopIfChanged, wouldSend, decide, turn, openings, ANSWER_AFTER_MS, STEPS_A_DAY, PROBES };
+module.exports = { helperFacts, runTalks, begin, stopIfChanged, wouldSend, decide, turn, openings, ANSWER_AFTER_MS, STEPS_A_DAY, PROBES };

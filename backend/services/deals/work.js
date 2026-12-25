@@ -101,24 +101,31 @@ function judge(gig, { home, terms, booked, feePct, now }) {
   if (!priced) return { ...base, fit: 'yes', least: takeHome.leastFor(terms.min_net_cents_per_hour, given) };
   const found = takeHome.sums({ ...given, totalCents: Math.round(Number(gig.price) * 100) });
   if (found.net <= 0 || !takeHome.reaches(found, terms.min_net_cents_per_hour)) return null;
-  return { ...base, fit: 'yes', perHour: found.perHour };
+  return { ...base, fit: 'yes', perHour: found.perHour, sums: found };
 }
 
 const value = (item) => (item.perHour ?? -1);
 const bestFirst = (a, b) => value(b) - value(a) || a.start - b.start || (a.gig.id < b.gig.id ? -1 : 1);
 
-/** Everything that fits this search now: { fits, ask }, best first. Rules alone. */
-async function matchesFor(row, { now = Date.now() } = {}) {
+/** What a search is judged with: { near, home, booked, feePct }, or { noHome } or { adult } when it can't find anything. */
+async function gather(row) {
   const terms = row.config;
   const home = await places.homeOf(row.user_id);
-  if (!home) return { fits: [], ask: [], noHome: true };
+  if (!home) return { noHome: true };
   // The same for every task, so asked once: old enough for any, and a verified home for Need now.
   const [adult, verified] = await Promise.all([gigEligibility.adultRefusal(row.user_id, 'take tasks'), gigPriceRules.needNowRefusal(row.user_id)]);
   if (adult?.status === 503 || verified?.status === 503) throw new Error('Eligibility could not be checked');
-  if (adult) return { fits: [], ask: [], adult: adult.body };
+  if (adult) return { adult: adult.body };
   const [near, booked, feePct] = await Promise.all([openNearby(row.user_id, home, terms), places.bookedOf(row.user_id), stripeService.getEffectiveFeeRate(row.user_id)]);
-  const gigs = verified ? near.filter((gig) => gigPriceRules.priceStyle(gig) !== 'need_now') : near;
-  const judged = gigs.map((gig) => judge(gig, { home, terms, booked, feePct, now })).filter(Boolean).sort(bestFirst);
+  return { near: verified ? near.filter((gig) => gigPriceRules.priceStyle(gig) !== 'need_now') : near, home, booked, feePct };
+}
+
+/** Everything that fits this search now: { fits, ask }, best first. Rules alone. */
+async function matchesFor(row, { now = Date.now() } = {}) {
+  const terms = row.config;
+  const { near, home, booked, feePct, ...without } = await gather(row);
+  if (!near) return { fits: [], ask: [], ...without };
+  const judged = near.map((gig) => judge(gig, { home, terms, booked, feePct, now })).filter(Boolean).sort(bestFirst);
   // The licence last: it is read for each task, and only for the ones that would be shown.
   const allowed = [];
   for (const item of judged) {
@@ -148,4 +155,4 @@ function matchView(item, terms, now) {
   };
 }
 
-module.exports = { matchesFor, matchView, judge, firstRoom, hoursOn, SHOWN };
+module.exports = { gather, matchesFor, matchView, judge, bestFirst, firstRoom, hoursOn, SHOWN };

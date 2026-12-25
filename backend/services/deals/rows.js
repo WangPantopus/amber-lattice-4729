@@ -18,7 +18,7 @@ const { hasPermission } = require('../../utils/businessPermissions');
 // Buying and selling items has rows of its own (items/board.js), with the same controls.
 const board = require('./items/board');
 
-const RUN_KINDS = ['deal_found', 'deal_compared', 'deal_ended', 'deal_offered', 'deal_questioned', 'deal_settled', 'deal_passed', 'deal_left', ...board.RUN_KINDS];
+const RUN_KINDS = ['deal_found', 'deal_compared', 'deal_ended', 'deal_offered', 'deal_questioned', 'deal_settled', 'deal_passed', 'deal_left', 'deal_said_yes', ...board.RUN_KINDS];
 const link = (row) => `pantopus://deals/${row.id}`;
 const control = (kind, label, more = {}) => ({ kind, label, style: 'plain', id: null, link: null, on_row: false, confirm: null, ...more });
 
@@ -28,11 +28,12 @@ const GIG_FIELDS = 'id, user_id, title, status, category, accepted_by, requireme
 async function readFor(rows) {
   const gigIds = [...new Set(rows.map((row) => row.config.gig_id).filter(isUuid))];
   const helperId = rows.find((row) => row.config.role === 'helper' && row.enabled)?.user_id;
-  const [gigs, bids, booked, talking] = await Promise.all([
+  const [gigs, bids, booked, talking, yeses] = await Promise.all([
     gigIds.length ? supabaseAdmin.from('Gig').select(GIG_FIELDS).in('id', gigIds) : { data: [] },
     gigIds.length ? supabaseAdmin.from('GigBid').select('id, gig_id, user_id, status, expires_at').in('gig_id', gigIds).in('status', ['pending', 'countered', 'accepted', 'pending_payment']) : { data: [] },
     helperId ? places.bookedOf(helperId) : [],
     require('./talk/brief').countsOf(rows.filter((row) => row.config.level === 'negotiate')),
+    require('./accept').standingYes(rows.filter((row) => row.config.role === 'helper').map((row) => row.id)),
   ]);
   if (gigs.error || bids.error) throw new Error(`Deals’ tasks read failed: ${(gigs.error || bids.error).message}`);
   // Someone who no longer manages a business's tasks learns nothing more of one: its deal reads as closed, and the job ends it.
@@ -48,6 +49,8 @@ async function readFor(rows) {
     firstLapse: (gigId) => live(gigId).map((bid) => Date.parse(bid.expires_at)).filter(Number.isFinite).sort((a, b) => a - b)[0] || null,
     hiredName: (gig) => (gig?.accepted_by ? String(names.get(String(gig.accepted_by)) || '').split(/\s+/)[0] || null : null),
     booked,
+    // What a helper's search has said yes to, and still waits for the poster.
+    yeses: (row) => yeses.filter((bid) => bid.sent_by_rule === row.id && bid.status !== 'accepted'),
     // What an instruction to negotiate is in the middle of: { open, settled, name }.
     talking: (row) => talking.get(row.id) || { open: 0, settled: null, sent: false, name: null },
   };
@@ -86,12 +89,14 @@ function view(row, read, { now: at, paused }) {
   const miles = `${config.radius_miles} ${words.plural(config.radius_miles, 'mile')}`;
   const talking = read.talking(row);
   const booked = helper ? read.booked.filter((item) => item.from < until.toMillis()).length : 0;
+  const yeses = helper ? read.yeses(row) : [];
   let line;
   if (over) line = offLine(row, over, { gig, name: read.hiredName(gig), now });
   else if (withAll) line = 'Paused with everything else';
   else if (!row.enabled) line = row.paused_reason !== 'review' ? 'You paused it.' : gig && compare.changedSince(config, gig) ? 'The task changed. Review it to start again.' : 'Paused. Review it to start again.';
   else if (talking.settled) line = `Terms settled with ${talking.name}. ${talking.sent ? (helper ? 'They pick and pay next' : 'Their bid is in: you pick and pay') : helper ? 'Send your bid' : 'They send the bid next'}. Nothing is booked.`;
   else if (talking.open) line = `Discussing terms with ${words.numberWord(talking.open).toLowerCase()} ${helper ? words.plural(talking.open, 'poster') : words.plural(talking.open, 'helper')}. Ends ${words.shortWhen(until, now)}.${helper ? '' : ' You pick and pay.'}`;
+  else if (yeses.length) line = `I said yes to ${words.numberWord(yeses.length).toLowerCase()} ${words.plural(yeses.length, 'job')}. ${yeses.length === 1 ? 'The poster picks' : 'The posters pick'}.${booked ? ` ${booked} booked.` : ''}`;
   else if (helper) {
     line = config.found ? `${words.numberWord(config.found)} ${words.plural(config.found, 'job fits', 'jobs fit')} within ${miles}.${booked ? ` ${booked} booked.` : ''}`
       : `Looking for ${terms.jobWords(config)} within ${miles}. ${booked ? `${booked} booked.` : 'No bookings yet.'}`;
@@ -114,7 +119,7 @@ function view(row, read, { now: at, paused }) {
     detail: {
       sentence: said ? said.sentence : 'The task this was about is gone.',
       next: state === 'on' ? `Ends ${words.shortWhen(until, now)}` : null,
-      note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : config.level === 'negotiate' ? (helper ? 'You send every bid yourself. Nobody sees your minimum or your aim.' : 'You pick and pay. Nobody sees your limit.') : helper ? 'You choose which bids to send. Nobody sees your minimum or your travel numbers.' : 'You pick and pay. Only you see your limit.',
+      note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : helper && config.auto ? 'I say yes only inside what you allowed. Nobody sees your minimum or your travel numbers.' : config.level === 'negotiate' ? (helper ? 'You send every bid yourself. Nobody sees your minimum or your aim.' : 'You pick and pay. Nobody sees your limit.') : helper ? 'You choose which bids to send. Nobody sees your minimum or your travel numbers.' : 'You pick and pay. Only you see your limit.',
     },
     lately: [], controls,
   };
@@ -147,6 +152,7 @@ function receiptOf(run, time) {
   if (run.kind === 'deal_compared') return { kind: 'deal', title: `Compared ${words.numberWord(run.outcome?.count || 2).toLowerCase()} ${words.plural(run.outcome?.count || 2, run.outcome?.word === 'offer' ? 'offer' : 'bid')}: ${about}`, line: time, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}/bids` : to };
   const talk = isUuid(run.outcome?.talk_id) && isUuid(run.outcome?.listing_id) ? `pantopus://listings/${run.outcome.listing_id}/talks/${run.outcome.talk_id}` : isUuid(run.outcome?.talk_id) && isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}/talks/${run.outcome.talk_id}` : to;
   const name = clip(run.outcome?.name, 40) || 'someone';
+  if (run.kind === 'deal_said_yes') return { kind: 'deal', title: `${run.outcome?.settled ? 'Sent your settled bid' : 'Said yes for you'}: ${about}`, line: `${[run.outcome?.price, run.outcome?.when].filter(Boolean).join(', ')} · ${time}`, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}` : to };
   const said = { deal_offered: `Made ${name} an offer`, deal_questioned: `Asked ${name} a question`, deal_settled: `Settled terms with ${name}`, deal_passed: `Passed on ${name}`, deal_left: `Left ${name} to you` }[run.kind];
   if (said) return { kind: 'deal', title: `${said}: ${about}`, line: run.kind === 'deal_settled' ? `Nothing is ${run.outcome?.listing_id ? 'sold' : 'booked'} · ${time}` : time, link: talk };
   return { kind: 'deal', title: `${run.outcome?.role === 'poster' ? 'Comparison' : 'Search'} ended: ${about}`, line: time, link: to };

@@ -147,6 +147,8 @@ function bidView(gig, bid, { zone, now, hired, canCounter, paying = null, talk =
   return {
     id: bid.id, user_id: bid.user_id, status: bid.status, updated_at: bid.updated_at, amount_cents: centsOf(bid),
     person: person(bid, hired),
+    // Said as in a discussion: nobody should think a person wrote it.
+    ...(bid.by_pantopus ? { by_pantopus: true, by_line: `Pantopus, for ${firstName(bid)}` } : {}),
     total_line: `${total} total · Fees included`, total_short: `${total} total`,
     ...(answered ? scopeWords(gig, bid, zone) : { scope_line: bid.proposed_time || null, scope_short: bid.proposed_time || null, rows: [] }),
     // Said of the task as it was: not a yes to the one there is now.

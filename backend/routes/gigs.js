@@ -1808,7 +1808,8 @@ router.get('/my-bids', verifyToken, async (req, res) => {
         ends_at,
         scope,
         scope_version,
-        counter_include
+        counter_include,
+        sent_by_rule
       `
       )
       .eq('user_id', userId)
@@ -4200,8 +4201,8 @@ function bidScopeFields(gig, body, totalCents) {
 }
 
 /** A bid as its helper's or the poster's app reads it, the same from every route: on a task that asks for nothing, as before. */
-function ownBid(gig, { starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include, ...bid }) {
-  return { ...bid, ...jobScope.bidScope(gig, { ...bid, starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include }) };
+function ownBid(gig, { starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include, sent_by_rule: _rule, ...bid }) {
+  return { ...bid, ...(_rule ? { by_pantopus: true } : {}), ...jobScope.bidScope(gig, { ...bid, starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include }) };
 }
 
 /** Whether the bid, held for checkout now, still says what it said when it was read. Only a task with a list has answers to compare. */
@@ -7551,7 +7552,7 @@ router.get('/:id/my-bid', verifyToken, async (req, res) => {
     const { data, error } = await supabaseAdmin
       .from('GigBid')
       .select(
-        'id, gig_id, user_id, bid_amount, posted_price, message, proposed_time, status, created_at, updated_at, expires_at, starts_at, ends_at, scope, scope_version, counter_include, counter_amount, counter_message, counter_status'
+        'id, gig_id, user_id, bid_amount, posted_price, message, proposed_time, status, created_at, updated_at, expires_at, starts_at, ends_at, scope, scope_version, counter_include, counter_amount, counter_message, counter_status, sent_by_rule'
       )
       .eq('gig_id', gigId)
       .eq('user_id', userId)

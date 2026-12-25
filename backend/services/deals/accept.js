@@ -1,0 +1,337 @@
+'use strict';
+
+/**
+ * "Handle everything" for a helper's search (docs/product/deal-agent/09-commitment-contract.md, section 3), on a switch of its own: Pantopus says yes
+ * to jobs at the poster's own price, or sends the bid two people settled, up to the number of jobs the helper named. It is an ordinary
+ * bid that waits: the poster still picks and pays, and nobody is charged. Rules choose; the database checks it all once more and writes it,
+ * or doesn't (send_bid_by_rule). Never Need now, licensed or open-ended work, nor a job that leaves anything open. What is in doubt stays a
+ * match for the helper to answer.
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const gigEligibility = require('../gigEligibility');
+const gigPriceRules = require('../gigPriceRules');
+const homes = require('../dispatch/homes');
+const pauses = require('../ai/pauses');
+const standing = require('../ai/rules');
+const notificationService = require('../notificationService');
+const { isFeatureEnabled, isFeatureEnabledOrThrow } = require('../featureFlagService');
+const { loadTaskPersonName } = require('../../utils/listingCreatorIdentity');
+const { DealError, dealsOn, dealsOnOrThrow } = require('./switches');
+const dealStore = require('./store');
+const compare = require('./compare');
+const places = require('./places');
+const scope = require('./scope');
+const takeHome = require('./takeHome');
+const words = require('./words');
+const work = require('./work');
+const packet = require('./talk/packet');
+const talks = require('./talk/talks');
+const talkStore = require('./talk/store');
+
+const AUTO = 'deal_auto_work';
+const autoOn = async (user) => await dealsOn(user) && isFeatureEnabled(AUTO, user);
+/** For a job: a switch that can't be read stops this run, and says nothing about the switch. */
+const autoOnOrThrow = async (user) => await dealsOnOrThrow(user) && isFeatureEnabledOrThrow(AUTO, user);
+
+const MINUTE = 60 * 1000;
+const DAY_MS = 24 * 60 * MINUTE;
+// A yes at once would tell a poster who tries one price after another where it begins. The same five minutes as every answer.
+const WAIT_MS = 5 * MINUTE;
+// A poster whose price was under the helper's minimum gets no automatic yes for a week, whatever they ask next: the helper is shown the job.
+const PASSED_MS = 7 * DAY_MS;
+const PASSED_KEPT = 200;
+const PAGE = 100;
+const RUN_MS = 60 * 1000;
+const LIVE = ['pending', 'countered', 'pending_payment', 'accepted'];
+// Somebody looks after a child: that is read before it is promised.
+const NEVER = ['Child Care'];
+
+// ─── What may be said yes to ───────────────────────────────────────────────
+
+const MORE = 'id, created_at, updated_at, requires_insurance, deposit_required, required_tools, special_instructions, recurrence, schedule_pattern';
+const said = (value) => (Array.isArray(value) ? value.length > 0 : Boolean(value && String(value).trim() && !['none', 'one_time', 'once'].includes(String(value).trim().toLowerCase())));
+
+/** Why this job isn't known well enough to promise, or null: what it includes, its day and length, and nothing asked for in words alone. Pure. */
+function inDoubt(gig, more, covers) {
+  const style = gigPriceRules.priceStyle(gig);
+  if (style === 'need_now' || NEVER.includes(scope.catalogue(gig.category).category) || gigEligibility.licencesNeeded(gig)) return 'kind';
+  if (!Array.isArray(gig.requirements) || (!gig.requirements.length && scope.catalogue(gig.category).items.length)) return 'scope';
+  if (scope.asked(gig).some((item) => !covers.includes(item.key))) return 'covers';
+  if (!(Number(gig.estimated_duration) > 0) || !(gig.time_window_start || gig.scheduled_start)) return 'time';
+  return more.requires_insurance || more.deposit_required || said(more.required_tools) || said(more.special_instructions) || said(more.recurrence) || said(more.schedule_pattern) ? 'words' : null;
+}
+
+/** The poster can be counted on as far as we can see: an adult with a home we verified. A failed read is no yes. */
+async function posterStands(userId) {
+  if (await gigEligibility.adultRefusal(userId, 'post tasks')) return false;
+  return (await homes.verifiedHomeIds(userId)).length > 0;
+}
+
+/** The yes to a job at its own price, as terms: everything asked for, in the first free hours. Null when it doesn't fit after all. */
+function yesTo(gig, facts, config) {
+  const room = facts.room(null);
+  if (!room) return null;
+  const terms = {
+    schema: 1, currency: 'USD', total_cents: Math.round(Number(gig.price) * 100), duration_minutes: Math.round(Number(gig.estimated_duration) * 60), window: room,
+    answers: gig.requirements.map((item) => ({ key: item.key, answer: item.by === 'poster' ? 'poster' : 'included' })), extras: [], reason_codes: [],
+  };
+  return inside(gig, terms, facts, config) ? terms : null;
+}
+
+/** Inside what the helper confirmed: their minimum after fee and travel, their hours and the search's own end. */
+function inside(gig, terms, facts, config) {
+  if (!terms.window || !config.min_net_cents_per_hour || !facts.pays(terms, config.min_net_cents_per_hour) || !facts.allows(terms) || Date.parse(terms.window.end) > Date.parse(config.until)) return false;
+  try { scope.cleanTime(gig, terms.window.start, terms.window.end); return true; } catch (err) { if (err instanceof DealError) return false; throw err; }
+}
+
+/** The bid as it is stored, by the same rules as one sent by hand. */
+async function bidOf(gig, terms, version) {
+  const { bid_amount: amount, scope: given, ...time } = packet.asBid(terms);
+  const clean = scope.cleanTime(gig, time.starts_at, time.ends_at);
+  return {
+    bid_amount: amount, ...clean, ...scope.cleanAnswers(gig, { version, ...given }, terms.total_cents), proposed_time: scope.timeText(gig, clean), expires_at: await gigPriceRules.offerExpiry(gig),
+    ...(gigPriceRules.priceStyle(gig) === 'set_price' ? { posted_price: gig.price } : {}),
+  };
+}
+
+// ─── What it has said yes to already ───────────────────────────────────────
+
+/** This instruction's own bids, newest first, each with its task. */
+async function sentBy(ruleIds) {
+  if (!ruleIds.length) return [];
+  const { data, error } = await supabaseAdmin.from('GigBid').select('id, gig_id, status, bid_amount, posted_price, starts_at, ends_at, expires_at, created_at, sent_by_rule, user_id, gig:gig_id(id, title, status, user_id, accepted_by, scheduled_start, time_window_start, time_window_end, deadline, exact_location, approx_location)')
+    .in('sent_by_rule', ruleIds).order('created_at', { ascending: false }).limit(100);
+  if (error) throw new Error(`Automatic bids read failed: ${error.message}`);
+  return data || [];
+}
+const isLive = (bid) => LIVE.includes(bid.status) && !(bid.status === 'pending' && Date.parse(bid.expires_at) <= Date.now());
+
+/** One of these was booked and then called off by either side: something the helper has to look at before anything else is promised. */
+async function fellThrough(sent) {
+  if (!sent.length) return null;
+  const { data, error } = await supabaseAdmin.from('GigStopRequest').select('gig_id, terms').eq('state', 'completed').in('gig_id', [...new Set(sent.map((bid) => bid.gig_id))]).limit(200);
+  if (error) throw new Error(`Called-off tasks read failed: ${error.message}`);
+  return sent.find((bid) => (data || []).some((stop) => stop.terms?.acceptedBidId === bid.id)) || null;
+}
+
+// ─── One instruction ───────────────────────────────────────────────────────
+
+const STOPS = ['STOPPED', 'FULL'];
+/** Asks the database to write it. Answers { bid } when it is new, else { error }. */
+async function send(row, gig, updatedAt, bid, thread = null) {
+  const { data, error } = await supabaseAdmin.rpc('send_bid_by_rule', { p_rule_id: row.id, p_rule_revision: row.revision, p_gig_id: gig.id, p_gig_updated_at: updatedAt, p_bid: bid, p_thread_id: thread?.id || null, p_thread_revision: thread?.agreed_revision ?? null });
+  if (error) throw new Error(`Automatic bid failed: ${error.message}`);
+  if (data.error) logger.info('deals.auto_work_refused', { ruleId: row.id, gigId: gig.id, kind: data.error });
+  return data.reused ? { error: 'REUSED' } : data;
+}
+
+async function stillOn(row) {
+  const now = await dealStore.find(row.user_id, row.id);
+  return Boolean(now && now.enabled && now.revision === row.revision && now.config.auto && !dealStore.isOver(now) && !(await pauses.isPaused(row.user_id)));
+}
+
+async function moreOf(gigId) {
+  const { data, error } = await supabaseAdmin.from('Gig').select(MORE).eq('id', gigId).maybeSingle();
+  if (error || !data) throw new Error('Task read failed');
+  return data;
+}
+
+/** The bids two people settled, where this instruction spoke for the helper: sent as they are, once nobody answered by hand for five minutes. */
+async function sendSettled(row, owner, now, left) {
+  const { data: spoke, error } = await supabaseAdmin.from('DealProposal').select('thread_id').eq('rule_id', row.id).order('created_at', { ascending: false }).limit(200);
+  if (error) throw new Error(`Settled terms read failed: ${error.message}`);
+  if (!spoke?.length || !(await talks.talkOnOrThrow(owner))) return 0;
+  const { data: threads, error: threadsError } = await supabaseAdmin.from('DealThread').select(talkStore.THREAD).in('id', [...new Set(spoke.map((step) => step.thread_id))]).eq('subject_kind', 'gig').eq('state', 'agreed')
+    .gt('expires_at', new Date(now).toISOString()).lte('updated_at', new Date(now - WAIT_MS).toISOString()).order('updated_at', { ascending: true }).limit(20);
+  if (threadsError) throw new Error(`Settled terms read failed: ${threadsError.message}`);
+  let done = 0;
+  for (const thread of threads || []) {
+    if (done >= left) break;
+    let ctx;
+    try { ctx = await talks.open(owner, thread.subject_id, thread.id); } catch (err) { if (err instanceof DealError) continue; throw err; }
+    // Taken over by hand: the bid is theirs to send too.
+    if (ctx.role !== 'helper' || talkStore.manualAt(ctx.thread, 'helper')) continue;
+    const more = await moreOf(thread.subject_id);
+    const { gig } = ctx;
+    const offer = ctx.steps.find((step) => step.revision === ctx.thread.agreed_revision);
+    if (!offer || offer.facts_version !== (gig.scope_version ?? 1) || offer.terms.answers.some((item) => item.answer === 'unsure')) continue;
+    const covers = [...(row.config.covers || []), ...offer.terms.answers.filter((item) => item.answer !== 'included').map((item) => item.key)];
+    if (inDoubt(gig, more, covers) || (await talks.helperRefusal(gig, row.user_id)) || !(await posterStands(gig.user_id))) continue;
+    const { data: own, error: ownError } = await supabaseAdmin.from('GigBid').select('id').eq('gig_id', gig.id).eq('user_id', row.user_id).in('status', LIVE).limit(1);
+    if (ownError) throw new Error(`Bids read failed: ${ownError.message}`);
+    // A bid of their own waits there: changing it is theirs.
+    if (own.length || !inside(gig, offer.terms, await helperFacts(row, gig, now), row.config) || !(await stillOn(row))) continue;
+    const answer = await send(row, gig, more.updated_at, await bidOf(gig, offer.terms, offer.facts_version), ctx.thread);
+    if (STOPS.includes(answer.error)) break;
+    if (!answer.bid) continue;
+    done += 1;
+    await tell(row, gig, answer.bid, { settled: true });
+  }
+  return done;
+}
+// Read late: the negotiation's job reads this file too.
+const helperFacts = (row, gig, now) => require('./talk/run').helperFacts(row, gig, now);
+
+/** The jobs at a named price that fit, best first, and whose posters asked for less than the minimum: remembered, so that a higher price next isn't answered. */
+async function candidates(row, now) {
+  const { config } = row;
+  const found = await work.gather(row, { now });
+  if (!found.near) return { fits: [], passed: null };
+  const fits = [];
+  const passed = Object.fromEntries(Object.entries(config.auto_passed || {}).filter(([, at]) => at > now - PASSED_MS));
+  const before = JSON.stringify(passed);
+  for (const gig of found.near.filter((one) => gigPriceRules.priceStyle(one) === 'set_price')) {
+    // Without the minimum first: under it is remembered, whatever else is open about the job.
+    const item = work.judge(gig, { ...found, terms: { ...config, min_net_cents_per_hour: null }, now });
+    if (!item || item.fit !== 'yes') continue;
+    if (!takeHome.reaches(item.sums, config.min_net_cents_per_hour)) passed[gig.user_id] = now;
+    else fits.push(item);
+  }
+  const kept = Object.fromEntries(Object.entries(passed).sort((a, b) => b[1] - a[1]).slice(0, PASSED_KEPT));
+  return { fits: fits.sort(work.bestFirst), passed: kept, changed: JSON.stringify(kept) !== before };
+}
+
+/** Yes to jobs at the poster's own price. */
+async function sayYes(row, sent, now, left) {
+  const { fits, passed, changed } = await candidates(row, now);
+  if (changed) {
+    // Remembered before anything is said, or nothing is.
+    const { data, error } = await supabaseAdmin.from('AgentRule').update({ config: { ...row.config, auto_passed: passed }, updated_at: new Date().toISOString() }).eq('id', row.id).eq('revision', row.revision).eq('updated_at', row.updated_at).select('config, updated_at').maybeSingle();
+    if (error || !data) return 0;
+    Object.assign(row, data);
+  }
+  const had = new Set(sent.map((bid) => bid.gig?.user_id));
+  let done = 0;
+  for (const { gig: { id, user_id: posterId } } of fits) {
+    if (done >= left) break;
+    if (had.has(posterId) || passed?.[posterId]) continue;
+    const more = await moreOf(id);
+    if (Math.max(Date.parse(more.created_at), Date.parse(more.updated_at)) > now - WAIT_MS) continue;
+    const gig = await compare.readGig(id);
+    if (gigPriceRules.priceStyle(gig) !== 'set_price' || inDoubt(gig, more, row.config.covers || [])) continue;
+    // Answered by hand before, also when it was taken back: theirs.
+    const { data: own, error } = await supabaseAdmin.from('GigBid').select('id').eq('gig_id', id).eq('user_id', row.user_id).limit(1);
+    if (error) throw new Error(`Bids read failed: ${error.message}`);
+    if (own.length || (await talks.helperRefusal(gig, row.user_id)) || !(await posterStands(posterId))) continue;
+    const terms = yesTo(gig, await helperFacts(row, gig, now), row.config);
+    if (!terms || !(await stillOn(row))) continue;
+    const answer = await send(row, gig, more.updated_at, await bidOf(gig, terms, gig.scope_version ?? 1));
+    if (STOPS.includes(answer.error)) break;
+    if (!answer.bid) continue;
+    had.add(posterId);
+    done += 1;
+    await tell(row, gig, answer.bid);
+  }
+  return done;
+}
+
+/** One helper's permission: settled bids first, then jobs that fit. Answers how many it sent. */
+async function consider(row, now = Date.now()) {
+  const { config } = row;
+  if (!row.enabled || !config.auto || dealStore.isOver(row) || await pauses.isPaused(row.user_id)) return 0;
+  const owner = await talks.accountOf(row.user_id);
+  if (!owner) throw new Error('Owner read failed');
+  if (!(await autoOnOrThrow(owner))) { await withdraw(row, 'off'); return 0; }
+  const sent = await sentBy([row.id]);
+  const fell = await fellThrough(sent);
+  if (fell) { await withdraw(row, 'called_off', fell.gig?.title); return 0; }
+  await tellLeft(row, sent, now);
+  const left = config.auto.most_jobs - sent.filter(isLive).length;
+  if (left <= 0) return 0;
+  const settled = await sendSettled(row, owner, now, left);
+  return settled + (left > settled ? await sayYes(row, sent, now, left - settled) : 0);
+}
+
+// ─── What is said about it ─────────────────────────────────────────────────
+
+const priceOf = (bid) => words.dollars(Math.round(Number(bid.bid_amount) * 100));
+function whenOf(gig, bid) {
+  const zone = places.gigZone(gig);
+  const [from, to, now] = [words.at(bid.starts_at, zone), words.at(bid.ends_at, zone), words.at(Date.now(), zone)];
+  return `${words.longDay(from, now)}, ${words.range(from, to)}`;
+}
+
+/** A receipt in the instruction's own history, a notice to its owner, and the notice every poster gets of a bid. */
+async function tell(row, gig, bid, { settled = false } = {}) {
+  const name = String(await loadTaskPersonName(gig.user_id, 'The poster')).split(/\s+/)[0];
+  const [price, when] = [priceOf(bid), whenOf(gig, bid)];
+  await standing.recordRun({ ...row, kind: 'deal_said_yes' }, { ok: true, name: 'deal_said_yes', summary: `${settled ? 'Sent the settled bid' : 'Said yes'}: ${gig.title}, ${price}`, outcome: { gig_id: gig.id, bid_id: bid.id, about: gig.title, name, price, when, settled } });
+  await standing.notify(row.user_id, {
+    title: settled ? `I sent your ${price} bid` : `I said yes to a ${price} job`, body: `${gig.title}, ${when}. ${name} still picks and pays. You can take it back until then.`,
+    link: `pantopus://gigs/${gig.id}`, key: `deal:${row.id}:yes:${bid.id}`, ruleId: row.id, kind: 'deal_said_yes', expiresAt: Date.parse(bid.expires_at),
+  });
+  try {
+    if (gigPriceRules.priceStyle(gig) === 'set_price') await gigPriceRules.notifyOffer(gig, bid);
+    else {
+      const [bidderName, count] = await Promise.all([loadTaskPersonName(row.user_id, 'Someone'), supabaseAdmin.from('GigBid').select('id', { count: 'exact', head: true }).eq('gig_id', gig.id).in('status', ['pending', 'accepted', 'countered'])]);
+      await notificationService.notifyBidReceived({ gigOwnerId: gig.user_id, bidderName, gigTitle: gig.title || 'your gig', gigId: gig.id, isFirstBid: count.count === 1 });
+    }
+  } catch (err) {
+    logger.warn('deals.auto_work_poster_not_told', { gigId: gig.id, error: err.message });
+  }
+}
+
+/** The server stopped between a yes and saying so: said now, once. A yes of the last two minutes is still being said by whoever wrote it. */
+async function tellLeft(row, sent, now) {
+  const fresh = sent.filter((bid) => isLive(bid) && Date.parse(bid.created_at) < now - 2 * MINUTE && Date.parse(bid.created_at) > now - DAY_MS);
+  if (!fresh.length) return;
+  const { data, error } = await supabaseAdmin.from('AgentRequest').select('outcome').eq('rule_id', row.id).eq('kind', 'deal_said_yes').in('outcome->>bid_id', fresh.map((bid) => bid.id));
+  if (error) throw new Error(`Receipts read failed: ${error.message}`);
+  const told = new Set((data || []).map((run) => run.outcome?.bid_id));
+  for (const bid of fresh.filter((one) => !told.has(one.id))) await tell(row, await compare.readGig(bid.gig_id), bid, { settled: bid.posted_price == null });
+}
+
+const WHY = {
+  off: () => 'That isn’t available right now. I go on finding jobs, and you answer them.',
+  called_off: (title) => `${title || 'A job'} was called off. Look at it, then allow it again if you still want it. I go on finding jobs.`,
+};
+/** The switch went off, or a booked job fell through: the permission goes and has to be given anew, so that nothing that came meanwhile is promised. */
+async function withdraw(row, why, title = null) {
+  const { auto_passed: _passed, ...config } = row.config;
+  if (!(await dealStore.change(row, { config: { ...config, auto: null } }))) return;
+  await standing.notify(row.user_id, { title: 'I won’t say yes by myself', body: WHY[why](title), link: `pantopus://deals/${row.id}`, key: `deal:${row.id}:auto-off:${row.revision}`, ruleId: row.id, kind: 'deal_auto_off', expiresAt: Date.now() + DAY_MS });
+}
+
+/** What it has said yes to and still stands, for the deal's page: [{ gig_id, bid_id, title, line, state, state_line, link }]. */
+function viewOf(bid, now = Date.now()) {
+  const zone = places.gigZone(bid.gig);
+  const booked = bid.status === 'accepted';
+  const by = words.at(bid.expires_at, zone);
+  return {
+    gig_id: bid.gig_id, bid_id: bid.id, title: bid.gig.title, line: `${priceOf(bid)} · ${whenOf(bid.gig, bid)}`, state: booked ? 'booked' : bid.status === 'countered' ? 'asked' : 'waiting',
+    state_line: booked ? 'Booked.' : bid.status === 'countered' ? 'They asked for a change. Answer them yourself.' : bid.status === 'pending_payment' ? 'They’re arranging payment. Wait for the booking before you set off.' : `They pick by ${words.shortWhen(by, words.at(now, zone))}. Nothing is booked yet.`,
+    link: `pantopus://gigs/${bid.gig_id}`,
+  };
+}
+const standingYes = async (ruleIds) => (await sentBy(ruleIds)).filter((bid) => bid.gig && isLive(bid) && (bid.status !== 'accepted' || ['assigned', 'in_progress', 'completed'].includes(bid.gig.status)));
+
+// ─── The job ───────────────────────────────────────────────────────────────
+
+/** Every 2 minutes, before the negotiations are answered (services/deals/talk/run.js). */
+async function runAll(now = Date.now()) {
+  const startedAt = Date.now();
+  let count = 0;
+  for (let after = null; Date.now() - startedAt < RUN_MS;) {
+    let query = supabaseAdmin.from('AgentRule').select(dealStore.FIELDS).eq('kind', dealStore.KIND).eq('enabled', true).eq('config->>role', 'helper').not('config->>auto', 'is', null).gt('ends_at', new Date().toISOString()).order('id').limit(PAGE);
+    if (after) query = query.gt('id', after);
+    const { data, error } = await query;
+    if (error) throw new Error(`Permissions read failed: ${error.message}`);
+    for (const row of data) {
+      try { count += await consider(row, now); } catch (err) { logger.warn('deals.auto_work_failed', { ruleId: row.id, error: err.message }); }
+    }
+    if (data.length < PAGE) break;
+    after = data[data.length - 1].id;
+  }
+  return count;
+}
+
+/** Whether this person can be paid at all: a yes to a paid job needs it. */
+async function canBePaid(userId) {
+  const { data, error } = await supabaseAdmin.from('StripeAccount').select('stripe_account_id').eq('user_id', userId).maybeSingle();
+  if (error) throw new Error('Payout setup could not be checked');
+  return Boolean(data?.stripe_account_id);
+}
+
+module.exports = { AUTO, WAIT_MS, autoOn, inDoubt, consider, runAll, viewOf, standingYes, canBePaid };
