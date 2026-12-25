@@ -68,8 +68,7 @@ final class TablePageModel {
             guard mine == reads, busy == nil else { return }
             show(answer.request)
             // The old table is given back already: asking again went through, or stopped halfway. Either way, once more.
-            let isOver = answer.request.known?.waits != true && answer.request.known != .taken
-            if let again, again.from == id, isOver { await askAgain(again.body) }
+            if let again, again.from == id, isOver(answer.request) { await askAgain(again.body) }
         } catch {
             guard mine == reads, !Task.isCancelled, !(error is CancellationError) else { return }
             if (error as? StorefrontFailure)?.refusal?.status == 404 { isGone = true } else { couldNotRead = true }
@@ -142,19 +141,34 @@ final class TablePageModel {
             settledAt = Date()
         }
         do {
-            let answer: TableRequestResponse = try await StorefrontAPI.send(TableRequestEndpoints.askAgain(id: id, body), api: api)
-            again = nil
-            // The new request has a page of its own: this one becomes it.
-            id = answer.request.id
-            show(answer.request)
-            PlansStoreReads.changed(planId: answer.request.planId)
+            try await sendAgain(body)
         } catch {
             let failure = error as? StorefrontFailure
-            if failure?.isPlainNo == true { again = nil }
-            problem = failure?.isPlainNo == true ? failure?.message(or: TableWords.didNotSend) : TableWords.unsure
-            if let now = await TableMoves.read(id, api: api) { show(now) }
+            let isNo = failure?.isPlainNo == true
+            if isNo { again = nil }
+            let now = await TableMoves.read(id, api: api)
+            if let now { show(now) }
+            if !isNo, let now, isOver(now) {
+                // The old table went back, so it was asked, and only the answer was lost: the same once more brings the new one.
+                try? await sendAgain(body)
+                return
+            }
+            problem = isNo ? failure?.message(or: TableWords.didNotSend) : TableWords.unsure
         }
         if let problem { UIAccessibility.post(notification: .announcement, argument: problem) }
+    }
+
+    private func sendAgain(_ body: TableAgainBody) async throws {
+        let answer: TableRequestResponse = try await StorefrontAPI.send(TableRequestEndpoints.askAgain(id: id, body), api: api)
+        again = nil
+        // The new request has a page of its own: this one becomes it.
+        id = answer.request.id
+        show(answer.request)
+        PlansStoreReads.changed(planId: answer.request.planId)
+    }
+
+    private func isOver(_ request: TableRequestDTO) -> Bool {
+        request.known?.waits != true && request.known != .taken
     }
 }
 
