@@ -22,8 +22,8 @@ function catalogue(category, text = '') {
   return {
     category: name,
     max: MAX_REQUIREMENTS,
-    items: requirementsFor(name).map(({ key, kind, label, owner, says }) => ({
-      key, kind, label, poster_label: owner || null, picked: Boolean(words && says?.test(words) && ++picked <= MAX_REQUIREMENTS),
+    items: requirementsFor(name).map(({ key, kind, label, short, core, owner, says }) => ({
+      key, kind, label, short, core: Boolean(core), poster_label: owner || null, picked: Boolean(words && says?.test(words) && ++picked <= MAX_REQUIREMENTS),
     })),
     extras: extrasFor(name),
   };
@@ -73,6 +73,13 @@ const notable = (items) => (items.some((item) => !item.core) ? items.filter((ite
 /** Without what follows from something else that is left out: no haul-away is no disposal either. */
 const withoutImplied = (items) => items.filter((item) => !item.with || !items.some((one) => one.key === item.with));
 
+/** After "No": "No kitchen", "No warranty". */
+const bare = (noun) => noun.replace(/^(?:the|an?|all the|their) /, '');
+const MANY = /(?:[^s]s|files)$/;
+const ONE = /^(?:clearing|moving|carrying|asking|tidying)\b/;
+/** "haul-away is", "the bathrooms are", "haul-away and disposal are". */
+const isAre = (items) => (items.length > 1 || (MANY.test(items[0]?.noun || '') && !ONE.test(items[0].noun)) ? 'are' : 'is');
+
 /** The answers and extras to store with a bid: { scope, scope_version }. Throws what the apps show. */
 function cleanAnswers(gig, scope, totalCents) {
   if (scope === undefined || scope === null) return { scope: null, scope_version: gig.scope_version ?? 1 };
@@ -93,13 +100,19 @@ function cleanAnswers(gig, scope, totalCents) {
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > row.max_quantity || !Number.isInteger(cents) || cents < 1) throw bad('EXTRA_INVALID', `Check the number and the price for ${row.label.toLowerCase()}.`);
     extras.push({ key, quantity, amount_cents: cents });
   }
-  if (extras.reduce((sum, item) => sum + item.amount_cents, 0) >= totalCents && extras.length) {
-    throw bad('EXTRAS_ABOVE_TOTAL', 'The extras are part of your total, so they have to be less than it.');
-  }
+  assertExtrasFit({ extras }, totalCents);
   return {
     scope: { answers: [...keys].map((key) => ({ key, answer: answers.get(key) || 'unsure' })), extras },
     scope_version: gig.scope_version ?? 1,
   };
+}
+
+/** The extras of a bid whose total was lowered: still less than it, or what the helper is told. */
+function assertExtrasFit(scope, totalCents) {
+  const extras = scope?.extras || [];
+  if (extras.length && extras.reduce((sum, item) => sum + item.amount_cents, 0) >= totalCents) {
+    throw bad('EXTRAS_ABOVE_TOTAL', 'The extras are part of your total, so they have to be less than it.');
+  }
 }
 
 /** Whether a bid says it includes this: included, excluded or unsure. */
@@ -120,7 +133,8 @@ const isOutdated = (gig, bid) => Array.isArray(gig.requirements) && ['pending', 
 
 /** What every answer about a bid says of its scope. */
 function bidScope(gig, bid) {
-  if (!Array.isArray(gig?.requirements)) return {};
+  const time = bid.starts_at ? { starts_at: bid.starts_at, ends_at: bid.ends_at } : {};
+  if (!Array.isArray(gig?.requirements)) return time;
   return {
     starts_at: bid.starts_at ?? null,
     ends_at: bid.ends_at ?? null,
@@ -140,7 +154,9 @@ function counterRows(gig, bid) {
 /** After a yes to a counter that asked for these too: the answers, against the task as it is now. */
 function withIncluded(gig, bid, keys) {
   const answers = asked(gig).map((item) => ({ key: item.key, answer: keys.includes(item.key) ? 'included' : answerOf(bid, item.key) }));
-  return { scope: { answers, extras: bid.scope?.extras || [] }, counter_include: null };
+  const extras = bid.scope?.extras || [];
+  const fits = extras.reduce((sum, item) => sum + item.amount_cents, 0) < Math.round(Number(bid.counter_amount ?? bid.bid_amount) * 100);
+  return { scope: { answers, extras: fits ? extras : [] }, counter_include: null };
 }
 
 /** The bid's time in words, for apps that only know the note: "Sat, Jan 9 · 10–11 AM". */
@@ -165,5 +181,5 @@ function cleanTime(gig, startsAt, endsAt) {
 }
 
 module.exports = {
-  ANSWERS, catalogue, cleanRequirements, keptFor, requirementRows, asked, notable, withoutImplied, cleanAnswers, answerOf, scopeState, isOutdated, bidScope, counterRows, withIncluded, timeText, cleanTime, extrasFor: (category) => extrasFor(canonicalGigCategory(category) || category),
+  ANSWERS, catalogue, cleanRequirements, keptFor, requirementRows, asked, notable, withoutImplied, bare, isAre, cleanAnswers, assertExtrasFit, answerOf, scopeState, isOutdated, bidScope, counterRows, withIncluded, timeText, cleanTime, extrasFor: (category) => extrasFor(canonicalGigCategory(category) || category),
 };

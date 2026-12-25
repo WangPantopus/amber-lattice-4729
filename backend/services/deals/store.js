@@ -23,15 +23,16 @@ const OVER = ['ended', 'fulfilled', 'closed'];
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 const FIELDS = 'id, user_id, home_id, kind, summary, config, enabled, paused_reason, revision, ends_at, next_run_at, last_run_at, run_count, created_at, updated_at';
 
-const isOver = (row) => !row.enabled && OVER.includes(row.paused_reason);
-const stateOf = (row) => (row.enabled ? 'on' : isOver(row) ? 'over' : 'paused');
+// Past its end it is over, whether or not the job has said so.
+const isOver = (row) => (!row.enabled && OVER.includes(row.paused_reason)) || Date.parse(row.ends_at) <= Date.now();
+const stateOf = (row) => (isOver(row) ? 'over' : row.enabled ? 'on' : 'paused');
 
 /** A person's deals, newest first; those over for a month are left out. Throws when unread. */
 async function mine(userId) {
   const { data, error } = await supabaseAdmin.from('AgentRule').select(FIELDS).eq('user_id', userId).eq('kind', KIND)
     .order('created_at', { ascending: false }).limit(60);
   if (error) throw new Error(`Deals read failed: ${error.message}`);
-  return (data || []).filter((row) => !isOver(row) || Date.parse(row.updated_at) > Date.now() - KEEP_MS);
+  return (data || []).filter((row) => !isOver(row) || Math.max(Date.parse(row.updated_at), Date.parse(row.ends_at)) > Date.now() - KEEP_MS);
 }
 
 /** One of this person's deals, or null: anyone else's doesn't exist. */
@@ -56,9 +57,12 @@ async function helperPrefs(userId) {
   return row && row.config;
 }
 
-/** Changes a deal only while it is as it was read. The row, or null when something changed it meanwhile. */
+/**
+ * Changes a deal only while it is as it was read. The row, or null when something changed it meanwhile. Being paused or stopped is a new
+ * revision too: an edit that was previewed before it can't start the deal again.
+ */
 async function change(row, fields) {
-  const { data, error } = await supabaseAdmin.from('AgentRule').update({ ...fields, updated_at: new Date().toISOString() })
+  const { data, error } = await supabaseAdmin.from('AgentRule').update({ ...fields, revision: row.revision + 1, updated_at: new Date().toISOString() })
     .eq('id', row.id).eq('user_id', row.user_id).eq('revision', row.revision).eq('enabled', row.enabled).select(FIELDS).maybeSingle();
   if (error) throw new Error(`Deal change failed: ${error.message}`);
   return data;
@@ -73,11 +77,18 @@ async function finish(row, reason) {
 
 /** Pause all, and a switch that went off: every running deal waits for its owner to read it again. Throws when it can't be sure. */
 async function suspendAll(userId) {
-  const { data, error } = await supabaseAdmin.from('AgentRule').update({ enabled: false, paused_reason: 'review', updated_at: new Date().toISOString() })
-    .eq('user_id', userId).eq('kind', KIND).eq('enabled', true).select('id');
-  if (error) throw new Error(`Deals not paused: ${error.message}`);
-  if (data?.length) logger.info('deals.suspended', { userId, count: data.length });
-  return (data || []).length;
+  let count = 0;
+  // One by one, each a new revision; one that changes meanwhile is read again.
+  for (let round = 0; round < 5; round += 1) {
+    const { data, error } = await supabaseAdmin.from('AgentRule').select(FIELDS).eq('user_id', userId).eq('kind', KIND).eq('enabled', true).limit(60);
+    if (error) throw new Error(`Deals not paused: ${error.message}`);
+    if (!data?.length) {
+      if (count) logger.info('deals.suspended', { userId, count });
+      return count;
+    }
+    for (const row of data) if (await change(row, { enabled: false, paused_reason: 'review' })) count += 1;
+  }
+  throw new Error('Deals not paused: they kept changing');
 }
 
 module.exports = { KIND, LIMIT, OVER, FIELDS, isOver, stateOf, mine, find, forGig, helperPrefs, change, finish, suspendAll };

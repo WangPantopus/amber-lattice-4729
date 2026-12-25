@@ -122,7 +122,7 @@ async function preview({ gig, userId, body, prefs = null, now: at = new Date() }
       line: `${words.dollars(found.net)} for ${found.minutes} minutes${trip.minutes ? ' after travel' : ''}.${!minimum ? '' : enough ? ` Your minimum is ${words.dollars(minimum)} per hour.` : ` That’s under your ${words.dollars(minimum)} minimum.`}`,
       tone: enough && found.perHour >= 0 ? 'info' : 'warn',
     },
-    note: 'Based on straight-line distance and your travel allowances.',
+    note: trip.miles ? 'Based on straight-line distance and your travel allowances.' : trip.minutes ? 'Based on your travel allowances.' : 'Add your trip to see what is left after travel.',
     trip,
     least_cents: enough ? null : leastFor(minimum, numbers),
     warnings: await warningsFor({ gig, userId, time, zone, now, given, prefs }),

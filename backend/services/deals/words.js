@@ -12,7 +12,7 @@ const at = (value, zone) => DateTime.fromMillis(value instanceof Date ? value.ge
 const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 const numberWord = (count) => NUMBERS[count] || String(count);
 const plural = (count, one, many = `${one}s`) => (count === 1 ? one : many);
-const listed = (words) => (words.length <= 1 ? words[0] || '' : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
+const listed = (words, last = 'and') => (words.length <= 1 ? words[0] || '' : `${words.slice(0, -1).join(', ')} ${last} ${words[words.length - 1]}`);
 const capital = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const lower = (text) => `${text.charAt(0).toLowerCase()}${text.slice(1)}`;
 

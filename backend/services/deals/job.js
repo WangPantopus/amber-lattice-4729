@@ -19,6 +19,7 @@ const { dealsOnOrThrow } = require('./switches');
 
 const BATCH = 50;
 const LEASE_MS = 15 * 60 * 1000;
+const RUN_MS = 8 * 60 * 1000;
 const LOOK_MS = 30 * 60 * 1000;
 const TELL_EVERY_MS = 24 * 60 * 60 * 1000;
 const BEFORE_END_MS = 3 * 60 * 60 * 1000;
@@ -37,12 +38,14 @@ async function claimDue(now) {
   return mine;
 }
 
-/** Written only while the deal runs and is as it was read. */
+/** Written only while the deal runs and nothing else wrote to it since it was read; then the claim runs out and it is looked at again. */
 async function moveOn(row, { nextMs, config = null, ran = false }, now) {
-  const { error } = await supabaseAdmin.from('AgentRule').update({
-    next_run_at: iso(nextMs), ...(config ? { config: { ...row.config, ...config } } : {}), ...(ran ? { last_run_at: iso(now), run_count: (row.run_count || 0) + 1 } : {}),
-  }).eq('id', row.id).eq('enabled', true).eq('revision', row.revision);
+  const { data, error } = await supabaseAdmin.from('AgentRule').update({
+    next_run_at: iso(nextMs), ...(config ? { config: { ...row.config, ...config } } : {}), ...(ran ? { last_run_at: iso(now), run_count: (row.run_count || 0) + 1 } : {}), updated_at: new Date().toISOString(),
+  }).eq('id', row.id).eq('enabled', true).eq('revision', row.revision).eq('updated_at', row.updated_at).select('config, updated_at, run_count').maybeSingle();
   if (error) throw new Error(`Deal move failed: ${error.message}`);
+  if (data) Object.assign(row, data);
+  return Boolean(data);
 }
 
 /** Still on, unpaused and allowed, right now. */
@@ -69,13 +72,16 @@ async function runHelper(row, now) {
   const before = await told(row);
   const fresh = fits.filter((item) => !before.ids.has(item.gig.id));
   const nextMs = Math.min(now + LOOK_MS, Date.parse(row.ends_at));
-  if (!fresh.length || now - before.lastAt < TELL_EVERY_MS) return moveOn(row, { nextMs, config: { found: fits.length } }, now);
+  if (!fresh.length || now - before.lastAt < TELL_EVERY_MS) {
+    await moveOn(row, { nextMs, config: { found: fits.length, fresh: Math.min(row.config.fresh || 0, fits.length) || null } }, now);
+    return undefined;
+  }
   if (!(await stillOn(row))) return undefined;
   const title = terms.helperTitle(row.config);
   const count = fresh.length;
   // Recorded before it is said: a stop in between costs one notice, never a second one.
   await runRecord(row, 'deal_found', `Found ${count} ${words.plural(count, 'job that fits', 'jobs that fit')}`, { count, about: title, gig_ids: fresh.map((item) => item.gig.id) });
-  await moveOn(row, { nextMs, config: { found: fits.length, fresh: count }, ran: true }, now);
+  if (!(await moveOn(row, { nextMs, config: { found: fits.length, fresh: count }, ran: true }, now))) return undefined;
   await standing.notify(row.user_id, {
     title: `${count} ${words.plural(count, 'job fits', 'jobs fit')} your ${title === 'Weekend work' ? 'weekend' : 'search'}`, body: 'Open it to see when and how far.', link: rows.link(row),
     key: `deal:${row.id}:found:${new Date(now).toISOString().slice(0, 13)}`, ruleId: row.id, kind: 'deal_found', expiresAt: Math.min(now + TELL_EVERY_MS, Date.parse(row.ends_at)),
@@ -90,17 +96,21 @@ async function runPoster(row, now) {
   if (over) return finish(row, over, gig?.title);
   const ends = Date.parse(row.ends_at);
   const remindAt = ends - BEFORE_END_MS;
-  if (now < remindAt) return moveOn(row, { nextMs: Math.min(remindAt, now + LOOK_MS) }, now);
+  if (now < remindAt) {
+    await moveOn(row, { nextMs: Math.min(remindAt, now + LOOK_MS) }, now);
+    return undefined;
+  }
   const count = read.waiting(gig.id);
   if (count && !row.config.told && (await stillOn(row))) {
     await runRecord(row, 'deal_compared', `Compared ${count} ${words.plural(count, 'bid')}`, { count, about: gig.title, gig_id: gig.id });
-    await moveOn(row, { nextMs: Math.min(now + LOOK_MS, ends), config: { told: true }, ran: true }, now);
+    if (!(await moveOn(row, { nextMs: Math.min(now + LOOK_MS, ends), config: { told: true }, ran: true }, now))) return undefined;
     await standing.notify(row.user_id, {
       title: `${words.numberWord(count)} ${words.plural(count, 'bid')} to compare`, body: gig.title, link: `pantopus://gigs/${gig.id}/bids`, key: `deal:${row.id}:compare:${row.revision}`, ruleId: row.id, kind: 'deal_compared', expiresAt: ends,
     });
     return 'told';
   }
-  return moveOn(row, { nextMs: Math.min(now + LOOK_MS, ends) }, now);
+  await moveOn(row, { nextMs: Math.min(now + LOOK_MS, ends) }, now);
+  return undefined;
 }
 
 async function finish(row, reason, about) {
@@ -112,9 +122,21 @@ async function finish(row, reason, about) {
 
 /** Every 10 minutes (jobs/index.js). A switch that can't be read stops nothing for good: the claim runs out and it is tried again. */
 async function runDeals({ now = Date.now() } = {}) {
-  const due = await claimDue(now);
-  const done = { claimed: due.length, told: 0, finished: 0, suspended: 0 };
+  const done = { claimed: 0, told: 0, finished: 0, suspended: 0 };
   const people = new Map();
+  const startedAt = Date.now();
+  // Batch after batch until nothing is due, well inside the lease of the first.
+  while (Date.now() - startedAt < RUN_MS) {
+    const due = await claimDue(now);
+    done.claimed += due.length;
+    await runBatch(due, { now, done, people });
+    if (due.length < BATCH) break;
+  }
+  if (done.claimed) logger.info('deals.run', done);
+  return done;
+}
+
+async function runBatch(due, { now, done, people }) {
   for (const row of due) {
     try {
       if (!people.has(row.user_id)) {
@@ -131,8 +153,6 @@ async function runDeals({ now = Date.now() } = {}) {
       logger.warn('deals.run_failed', { ruleId: row.id, error: err.message });
     }
   }
-  if (due.length) logger.info('deals.run', done);
-  return done;
 }
 
 module.exports = { runDeals };

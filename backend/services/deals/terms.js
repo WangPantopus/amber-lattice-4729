@@ -29,6 +29,7 @@ const posterSchema = Joi.object({
   limit_cents: MONEY.allow(null).default(null),
   must: Joi.array().items(Joi.string().max(40)).max(6).unique().allow(null).default(null),
   until: Joi.date().iso().allow(null).default(null),
+  must_all: Joi.boolean(),
   priority: Joi.string().valid(...compare.PRIORITIES).default('best_value'),
 });
 const helperSchema = Joi.object({
@@ -113,7 +114,7 @@ function forPoster(gig, given, now) {
   const problems = [];
   const asked = scope.asked(gig);
   const keys = asked.map((item) => item.key);
-  const must = given.must ? keys.filter((key) => given.must.includes(key)) : keys;
+  const must = given.must && !given.must_all ? keys.filter((key) => given.must.includes(key)) : keys;
   const closest = defaultUntil(gig, zone, local);
   const until = given.until ? words.at(given.until, zone) : closest;
   const { from } = words.taskTimes(gig, zone);
@@ -123,7 +124,7 @@ function forPoster(gig, given, now) {
   if (until.toMillis() <= local.toMillis()) problems.push({ field: 'until', line: 'That time has passed. Choose a later one.' });
   else if (from && until > from) problems.push({ field: 'until', line: `The task starts ${words.shortWhen(from, local)}. Choose an earlier time.` });
   else if (Number.isFinite(deadline) && until.toMillis() > deadline) problems.push({ field: 'until', line: `The task closes ${words.shortWhen(words.at(deadline, zone), local)}. Choose an earlier time.` });
-  const terms = { role: 'poster', gig_id: gig.id, level: 'assist', limit_cents: given.limit_cents, must, until: until.toUTC().toISO(), priority: given.priority, zone };
+  const terms = { role: 'poster', gig_id: gig.id, level: 'assist', limit_cents: given.limit_cents, must, must_all: must.length === keys.length, until: until.toUTC().toISO(), priority: given.priority, zone };
   return { terms, problems, title: gig.title, ends: until, local, ...posterWords(gig, terms, local) };
 }
 
@@ -136,7 +137,7 @@ function mustText(items) {
 
 const PRIORITY_WORDS = { best_value: 'Best value', lowest_cost: 'Lowest cost', soonest: 'Soonest' };
 function posterWords(gig, terms, now) {
-  const asked = scope.asked(gig).filter((item) => (terms.must || []).includes(item.key));
+  const asked = scope.asked(gig).filter((item) => terms.must_all || (terms.must || []).includes(item.key));
   const until = words.at(terms.until, terms.zone);
   return {
     summary: [
@@ -154,8 +155,10 @@ function posterWords(gig, terms, now) {
 }
 
 /** The helper's search: from their home, in its zone. */
-function forHelper(home, given, now) {
+function forHelper(home, given, now, { adult = null } = {}) {
   const problems = [];
+  // Asked once, the way a first bid asks; a search for someone who can't take a task would only ever find nothing.
+  if (adult) problems.push({ field: null, code: adult.body.code, line: adult.body.error });
   const zone = home?.zone || 'America/Los_Angeles';
   const local = words.at(now, zone);
   const categories = [...new Set(given.categories.map((name) => canonicalGigCategory(name)).filter((name) => GIG_CATEGORIES.includes(name)))];

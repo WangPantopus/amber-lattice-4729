@@ -13,6 +13,7 @@ const words = require('./words');
 const places = require('./places');
 const scope = require('./scope');
 const { dealsOn, scopeOn } = require('./switches');
+const { hasPermission } = require('../../utils/businessPermissions');
 
 const RUN_KINDS = ['deal_found', 'deal_compared', 'deal_ended'];
 const link = (row) => `pantopus://deals/${row.id}`;
@@ -30,10 +31,14 @@ async function readFor(rows) {
     helperId ? places.bookedOf(helperId) : [],
   ]);
   if (gigs.error || bids.error) throw new Error(`Deals’ tasks read failed: ${(gigs.error || bids.error).message}`);
-  const names = await require('../../utils/identityProfiles').localDisplayNames([...new Set((gigs.data || []).map((gig) => gig.accepted_by).filter(Boolean))]).catch(() => new Map());
+  // Someone who no longer manages a business's tasks learns nothing more of one: its deal reads as closed, and the job ends it.
+  const owners = new Map(rows.map((row) => [row.config.gig_id, row.user_id]));
+  const seen = (await Promise.all((gigs.data || []).map(async (gig) => (gig.user_id === owners.get(gig.id)
+    || await hasPermission(gig.user_id, owners.get(gig.id), 'gigs.manage').catch(() => false) ? gig : null)))).filter(Boolean);
+  const names = await require('../../utils/identityProfiles').localDisplayNames([...new Set(seen.map((gig) => gig.accepted_by).filter(Boolean))]).catch(() => new Map());
   const live = (gigId) => (bids.data || []).filter((bid) => bid.gig_id === gigId && ['pending', 'countered'].includes(bid.status) && !(Date.parse(bid.expires_at) <= Date.now()));
   return {
-    gigOf: new Map((gigs.data || []).map((gig) => [gig.id, gig])),
+    gigOf: new Map(seen.map((gig) => [gig.id, gig])),
     waiting: (gigId) => live(gigId).length,
     // When the first of them lapses, in ms, or null.
     firstLapse: (gigId) => live(gigId).map((bid) => Date.parse(bid.expires_at)).filter(Number.isFinite).sort((a, b) => a - b)[0] || null,
@@ -44,7 +49,7 @@ async function readFor(rows) {
 
 /** Whether what a poster's deal works on is over, though the job hasn't looked yet: 'fulfilled', 'closed', 'ended' or null. */
 function overNow(row, gig, now) {
-  if (store.isOver(row)) return row.paused_reason;
+  if (!row.enabled && store.OVER.includes(row.paused_reason)) return row.paused_reason;
   if (row.config.role === 'poster' && gig?.status !== 'open') return gig?.accepted_by ? 'fulfilled' : 'closed';
   return Date.parse(row.ends_at) <= now ? 'ended' : null;
 }
@@ -58,15 +63,17 @@ function offLine(row, over, { gig, name, now }) {
 }
 
 /** One row of Taken care of, with the page about it. */
-function view(row, read, { now, paused }) {
+function view(row, read, { now: at, paused }) {
   const { config } = row;
+  const now = at.setZone(config.zone);
   const helper = config.role === 'helper';
   const gig = helper ? null : read.gigOf.get(config.gig_id);
   const over = overNow(row, gig, now.toMillis());
   // Pause all stopped it, and is still on: it stands with everything else that is paused.
   const withAll = paused && !over && row.paused_reason === 'review';
   const state = over ? 'off' : withAll ? 'paused' : row.enabled ? 'on' : 'off';
-  const until = words.at(config.until, config.zone).setZone(now.zoneName);
+  // By the clock where the work is, as on the deal's own page and in Compare bids.
+  const until = words.at(config.until, config.zone);
   const title = helper ? terms.helperTitle(config) : clip(gig?.title, 80) || 'A task of yours';
   const count = helper ? 0 : read.waiting(config.gig_id);
   const miles = `${config.radius_miles} ${words.plural(config.radius_miles, 'mile')}`;

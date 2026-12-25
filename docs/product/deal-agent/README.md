@@ -33,7 +33,9 @@ Where the design left something open, or the app already does it another way.
 | 9 | Deal pages use the design's short times ("Fri at 4 PM"); the older rows on Taken care of keep theirs | The design's words are shown as written |
 | 10 | "Verified home", "Hired before", stars and miles are read when the page is, never stored with the bid | They can change |
 | 11 | Categories keep the app's names: "Gardening", where the design writes "Yard work" | One name for one thing across the app |
-| 12 | No new table in the pilot, only columns | 24, choice 8 |
+| 12 | While a payment is under way, what the task asks for can't change | Otherwise a helper could be booked for work they never agreed to |
+| 13 | A person's private terms are kept once, in the deal. Previews go after a day, and with the deal | A limit shouldn't outlive the thing it was for |
+| 14 | No new table in the pilot, only columns | 24, choice 8 |
 
 ## Kept for later phases
 

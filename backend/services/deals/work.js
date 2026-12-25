@@ -112,13 +112,18 @@ async function matchesFor(row, { now = Date.now() } = {}) {
   const terms = row.config;
   const home = await places.homeOf(row.user_id);
   if (!home) return { fits: [], ask: [], noHome: true };
-  const [gigs, booked, feePct] = await Promise.all([openNearby(row.user_id, home, terms), places.bookedOf(row.user_id), stripeService.getEffectiveFeeRate(row.user_id)]);
+  // The same for every task, so asked once: old enough for any, and a verified home for Need now.
+  const [adult, verified] = await Promise.all([gigEligibility.adultRefusal(row.user_id, 'take tasks'), gigPriceRules.needNowRefusal(row.user_id)]);
+  if (adult?.status === 503 || verified?.status === 503) throw new Error('Eligibility could not be checked');
+  if (adult) return { fits: [], ask: [], adult: adult.body };
+  const [near, booked, feePct] = await Promise.all([openNearby(row.user_id, home, terms), places.bookedOf(row.user_id), stripeService.getEffectiveFeeRate(row.user_id)]);
+  const gigs = verified ? near.filter((gig) => gigPriceRules.priceStyle(gig) !== 'need_now') : near;
   const judged = gigs.map((gig) => judge(gig, { home, terms, booked, feePct, now })).filter(Boolean).sort(bestFirst);
-  // Age and licence last: they are read for each task, and only for the ones that would be shown.
+  // The licence last: it is read for each task, and only for the ones that would be shown.
   const allowed = [];
   for (const item of judged) {
     if (allowed.length >= SHOWN) break;
-    const refusal = await gigEligibility.takeRefusal(row.user_id, item.gig);
+    const refusal = await gigEligibility.licenceRefusal(row.user_id, item.gig);
     if (refusal?.status === 503) throw new Error('Eligibility could not be checked');
     if (!refusal && !(await onBusinessSide(item.gig.user_id, row.user_id))) allowed.push(item);
   }

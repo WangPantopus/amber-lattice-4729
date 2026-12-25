@@ -154,7 +154,7 @@ const UNTAKEN = new Set([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHOR
 /** The buyer's payments for this offer, newest first. Throws (503) when they can't be read. */
 async function checkoutPayments(offer) {
   const { data, error } = await supabaseAdmin.from('Payment')
-    .select('id, payer_id, payee_id, amount_total, payment_status, stripe_payment_intent_id, metadata')
+    .select('id, payer_id, payee_id, amount_total, amount_platform_fee, payment_status, stripe_payment_intent_id, metadata')
     .eq('payment_type', 'gig_payment').is('gig_id', null)
     .contains('metadata', { type: 'listing_offer_checkout', listing_id: offer.listing_id, offer_id: offer.id })
     .order('created_at', { ascending: false }).limit(20);
@@ -262,7 +262,7 @@ async function claimSale(offer, { anyStatus = false } = {}) {
 async function reopenOffer(offerId, at) {
   const { data, error } = await supabaseAdmin.from('ListingOffer').update({
     status: 'accepted', completed_at: null, updated_at: new Date().toISOString(),
-    final_item_cents: null, final_fee_cents: null, payment_evidence: null, sale_payment_id: null,
+    final_item_cents: null, final_fee_cents: null, payment_evidence: null, sale_payment_id: null, reversal: null, reversed_at: null,
   })
     .eq('id', offerId).eq('status', 'completed').eq('completed_at', at).select('id');
   if (error) logger.error('Failed to reopen offer after a failed sale', { error: error.message, offerId });
@@ -956,7 +956,10 @@ async function settleSale(offer) {
   // Any other hold of theirs isn't for this sale.
   for (const hold of payments.filter((p) => UNTAKEN.has(p.payment_status))) await letGo(hold).catch(() => {});
   // One taken before its sale was claimed had its notices then (sellTo): only the note is missing.
-  if (payment && takenBefore && !isClaimedFor(payment, offer)) await noteSaleOnPayment(payment.id, offer.completed_at);
+  if (payment && takenBefore && !isClaimedFor(payment, offer)) {
+    await recordSale(offer, payment);
+    await noteSaleOnPayment(payment.id, offer.completed_at);
+  }
   else if (payment) await afterSale(offer, payment, offer.completed_at, { late: true });
   return { payment };
 }
@@ -1077,12 +1080,18 @@ async function settleUnfinishedSales({ olderThanMs = 10 * 60 * 1000 } = {}) {
  * delivery isn't known here, so it stays empty. A refund or a dispute is noted by the database (note_listing_sale_reversal). Never
  * stops a sale.
  */
+// The same words the database uses for a change that comes later.
+const REVERSALS = { [PAYMENT_STATES.REFUNDED_FULL]: 'refunded', [PAYMENT_STATES.REFUND_PENDING]: 'refunded', [PAYMENT_STATES.REFUNDED_PARTIAL]: 'part_refunded',
+  [PAYMENT_STATES.DISPUTED]: 'disputed', [PAYMENT_STATES.CANCELED]: 'cancelled' };
 async function recordSale(offer, payment) {
+  const reversal = REVERSALS[payment?.payment_status] || null;
   const { error } = await supabaseAdmin.from('ListingOffer').update({
-    final_item_cents: Math.round(Number(offer.amount) * 100) || 0,
+    // An offer without an amount was a sale at a price nobody wrote down.
+    final_item_cents: offer.amount == null ? null : Math.round(Number(offer.amount) * 100),
     final_fee_cents: payment ? payment.amount_platform_fee ?? null : null,
     payment_evidence: payment ? 'confirmed' : 'self_reported',
     sale_payment_id: payment?.id || null,
+    ...(reversal ? { reversal, reversed_at: new Date().toISOString() } : {}),
   }).eq('id', offer.id).eq('status', 'completed');
   if (error) logger.warn('A sale was not recorded', { offerId: offer.id, error: error.message });
 }

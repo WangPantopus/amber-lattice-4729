@@ -21,6 +21,7 @@ const words = require('./words');
 const places = require('./places');
 const compare = require('./compare');
 const work = require('./work');
+const gigEligibility = require('../gigEligibility');
 
 const CARD = 'deal_save';
 const CARD_MS = 30 * 60 * 1000;
@@ -45,13 +46,21 @@ async function understood(user, { role, subject, given }, now) {
     const gig = await gigFor(user.id, subject?.id);
     return { ...terms.forPoster(gig, given, now), gig };
   }
-  const home = await places.homeOf(user.id);
-  return { ...terms.forHelper(home, given, now), home };
+  const [home, adult] = await Promise.all([places.homeOf(user.id), gigEligibility.adultRefusal(user.id, 'take tasks')]);
+  return { ...terms.forHelper(home, given, now, { adult }), home };
 }
 
 // The database keeps an object's fields in its own order, so a window is compared by what it says.
 const searchKey = (one) => JSON.stringify([[...one.categories].sort(), one.radius_miles, one.windows.map(({ days, from, to }) => `${days.join('')} ${from} ${to}`).sort()]);
 const sameSearch = (a, b) => searchKey(a) === searchKey(b);
+
+/** Whether a new one may start: not the same search twice, and at most five. Asked at the preview and again when it is turned on. */
+async function roomFor(userId, wanted) {
+  const rows = (await store.mine(userId)).filter((one) => !store.isOver(one));
+  const same = wanted.role === 'helper' && rows.find((one) => one.config.role === 'helper' && sameSearch(one.config, wanted));
+  if (same) throw new DealError(409, 'DEAL_EXISTS', 'You already have this search.', { rule_id: same.id });
+  if (rows.length >= store.LIMIT) throw new DealError(409, 'DEAL_LIMIT', `Pantopus can handle ${store.LIMIT} at a time. Stop one first.`);
+}
 
 /** POST /api/ai/deals/preview */
 async function preview(user, { role, subject = null, terms: raw = {}, rule_id: ruleId = null, revision = null }, now = new Date()) {
@@ -64,12 +73,7 @@ async function preview(user, { role, subject = null, terms: raw = {}, rule_id: r
     if (revision != null && row.revision !== revision) throw changed();
   } else if (role === 'poster') row = await store.forGig(user.id, subject?.id);
   const read = await understood(user, { role, subject: role === 'poster' ? { id: row?.config.gig_id || subject?.id } : null, given }, now);
-  if (!row) {
-    const rows = (await store.mine(user.id)).filter((one) => !store.isOver(one));
-    const same = role === 'helper' && rows.find((one) => one.config.role === 'helper' && sameSearch(one.config, read.terms));
-    if (same) throw new DealError(409, 'DEAL_EXISTS', 'You already have this search.', { rule_id: same.id });
-    if (rows.length >= store.LIMIT) throw new DealError(409, 'DEAL_LIMIT', `Pantopus can handle ${store.LIMIT} at a time. Stop one first.`);
-  }
+  if (!row) await roomFor(user.id, read.terms);
   const next = row ? row.revision + 1 : 1;
   const expiresAt = new Date(now.getTime() + CARD_MS).toISOString();
   const cardId = read.problems.length ? null : await storeCard(user.id, {
@@ -109,7 +113,7 @@ const nextRun = (now) => new Date(now.getTime() + FIRST_RUN_MS).toISOString();
 async function confirm(user, card, now = new Date()) {
   if (!(await dealsOn(user))) throw OFF.deals();
   const { deal, id: cardId } = card.payload;
-  const targetId = deal.rule_id || cardId;
+  const targetId = card.result?.ref || deal.rule_id || cardId;
   const row = await store.find(user.id, targetId);
   // The same tap again: what it did the first time, as it stands now. It never switches anything back on.
   if (row && row.config.card_id === cardId) return { status: 200, rule: ruleView(row) };
@@ -119,6 +123,7 @@ async function confirm(user, card, now = new Date()) {
   // The task or the home may have changed since the preview.
   const again = await understood(user, { role: deal.terms.role, subject: { id: deal.terms.gig_id }, given: deal.terms }, now);
   if (again.problems.length) throw new DealError(409, 'TERMS_CHANGED', again.problems[0].line);
+  if (!deal.rule_id) await roomFor(user.id, deal.terms);
   const fields = {
     summary: deal.summary, config: { ...deal.terms, card_id: cardId }, home_id: deal.home_id, enabled: true, paused_reason: null, ends_at: deal.ends_at, next_run_at: nextRun(now), updated_at: now.toISOString(),
   };
@@ -140,7 +145,11 @@ async function confirm(user, card, now = new Date()) {
     if (error) throw new Error(`Deal save failed: ${error.message}`);
     saved = data;
   }
-  const { error: markError } = await supabaseAdmin.from('AgentStep').update({ status: 'done', done_at: now.toISOString(), updated_at: now.toISOString(), result: { ref: saved.id } }).eq('id', card.id);
+  const { error: markError } = await supabaseAdmin.from('AgentStep').update({
+    status: 'done', done_at: now.toISOString(), updated_at: now.toISOString(), result: { ref: saved.id },
+    // What was private is kept once, in the deal itself.
+    payload: { id: cardId, card: CARD, title: card.payload.title, expires_at: card.payload.expires_at, deal: { rule_id: saved.id } },
+  }).eq('id', card.id);
   if (markError) logger.warn('deals.card_mark_failed', { userId: user.id, error: markError.message });
   logger.info('deals.turned_on', { ruleId: saved.id, role: saved.config.role, revision: saved.revision });
   return { status: deal.rule_id ? 200 : 201, rule: ruleView(saved) };
@@ -167,8 +176,10 @@ async function end(user, id) {
   return { rule: ruleView(saved) };
 }
 
-/** DELETE /api/ai/rules/:id for a deal: gone, with what it did. Bids, bookings and payments are not its to delete. */
+/** DELETE /api/ai/rules/:id for a deal: gone, with what it did and every preview that wasn't used. Bids, bookings and payments stay. */
 async function remove(row) {
+  const { error: previews } = await supabaseAdmin.from('AgentRequest').delete().eq('user_id', row.user_id).eq('origin', 'chat').eq('kind', 'deal_preview');
+  if (previews) throw new Error(`Deal previews delete failed: ${previews.message}`);
   const { error } = await supabaseAdmin.from('AgentRule').delete().eq('id', row.id).eq('user_id', row.user_id).eq('kind', store.KIND);
   if (error) throw new Error(`Deal delete failed: ${error.message}`);
 }
@@ -201,7 +212,8 @@ async function page(user, id, at = new Date()) {
   const found = helper && row.enabled && !paused ? await work.matchesFor(row, { now: at.getTime() }) : null;
   // Seen: Needs you stops saying so. Not a change of the terms, so the revision stays.
   if (found && config.fresh) {
-    const { error } = await supabaseAdmin.from('AgentRule').update({ config: { ...config, fresh: null } }).eq('id', row.id).eq('revision', row.revision);
+    const { error } = await supabaseAdmin.from('AgentRule').update({ config: { ...config, fresh: null }, updated_at: new Date().toISOString() })
+      .eq('id', row.id).eq('updated_at', row.updated_at);
     if (error) logger.warn('deals.seen_not_saved', { ruleId: row.id, error: error.message });
   }
   const said = helper ? terms.helperWords(config, now) : gig ? terms.posterWords(gig, config, now) : null;
@@ -218,7 +230,7 @@ async function page(user, id, at = new Date()) {
     matches: found ? [...found.fits, ...found.ask].map((item) => work.matchView(item, config, now)) : [],
     matches_line: found && count ? `${words.numberWord(count)} ${words.plural(count, 'job fits', 'jobs fit')}` : null,
     none: found && !count ? {
-      title: found.noHome ? 'Add your home to search near it.' : 'Nothing fits yet.', line: `I’ll keep looking until ${until.toFormat('ccc, LLL d')}.`, actions: ['Change search', 'Stop'],
+      title: found.noHome ? 'Add your home to search near it.' : found.adult ? found.adult.error : 'Nothing fits yet.', code: found.adult?.code || null, line: `I’ll keep looking until ${until.toFormat('ccc, LLL d')}.`, actions: ['Change search', 'Stop'],
     } : null,
     // What the sheet opens with; its owner's alone.
     terms: { ...config, card_id: undefined }, summary: said ? said.summary : [],
@@ -226,11 +238,16 @@ async function page(user, id, at = new Date()) {
   };
 }
 
-/** The poster's running instruction for one task, for Compare bids: its terms, or null. */
-async function termsFor(user, gigId) {
-  if (!(await dealsOn(user))) return null;
-  const row = await store.forGig(user.id, gigId);
-  return row && row.enabled && Date.parse(row.ends_at) > Date.now() && !(await pauses.isPaused(user.id)) ? row.config : null;
+/**
+ * The poster's own instruction for one task, for Compare bids: { terms, deal }. `terms` only while it runs; `deal`, { id, state, revision },
+ * also while it is paused or over. Both null when there is none, or without the switch.
+ */
+async function forTask(user, gigId) {
+  const row = await dealsOn(user) ? await store.forGig(user.id, gigId) : null;
+  if (!row) return { terms: null, deal: null };
+  const ended = Date.parse(row.ends_at) <= Date.now();
+  const runs = row.enabled && !ended && !(await pauses.isPaused(user.id));
+  return { terms: runs ? row.config : null, deal: { id: row.id, state: runs ? 'on' : store.isOver(row) || ended ? 'over' : 'paused', revision: row.revision } };
 }
 
-module.exports = { preview, cardOf, confirm, change, end, remove, page, termsFor, ruleView, DAY_MS };
+module.exports = { preview, cardOf, confirm, change, end, remove, page, forTask, ruleView, DAY_MS };

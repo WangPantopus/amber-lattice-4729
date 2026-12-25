@@ -70,10 +70,10 @@ function scopeWords(gig, bid, zone) {
   if (bring.length) parts.push(`Brings ${words.listed(bring.map((item) => item.bring))}.`);
   if (does.length === 1 && left.length) parts.push(`${words.capital(does[0].noun)} only.`);
   else if (does.length) parts.push(`Includes ${words.listed(does.map((item) => item.noun))}.`);
-  if (left.length) parts.push(`No ${words.listed(left.map((item) => item.noun)).replace(/ and /, ' or ')}.`);
+  if (left.length) parts.push(`No ${words.listed(left.map((item) => scope.bare(item.noun)), 'or')}.`);
   if (unknown.length && unknown.length === rows.length) parts.push('Hasn’t said what’s included.');
-  else if (unknown.length) parts.push(`Hasn’t said if ${words.listed(unknown.map((item) => item.noun))} ${unknown.length === 1 ? 'is' : 'are'} included.`);
-  const short = !rows.length ? null : left.length ? `No ${left[0].noun}${left.length > 1 ? `, no ${left[1].noun}` : ''}` : unknown.length ? unknown.length === rows.length ? 'Hasn’t said what’s included' : 'Not everything is said' : 'All work included';
+  else if (unknown.length) parts.push(`Hasn’t said if ${words.listed(unknown.map((item) => item.noun))} ${scope.isAre(unknown)} included.`);
+  const short = !rows.length ? null : left.length ? `No ${scope.bare(left[0].noun)}${left.length > 1 ? `, no ${scope.bare(left[1].noun)}` : ''}` : unknown.length ? unknown.length === rows.length ? 'Hasn’t said what’s included' : 'Not everything is said' : 'All work included';
   return {
     scope_line: [clock, parts.join(' ')].filter(Boolean).join(' · ') || null,
     scope_short: [from ? words.hour(from) : null, short].filter(Boolean).join(' · ') || null,
@@ -87,7 +87,8 @@ function scopeWords(gig, bid, zone) {
 /** Why this bid can't be taken now, or null. */
 function whyNot(gig, bid, now) {
   if (gig.status !== 'open') return 'This task isn’t open any more.';
-  if (bid.status === 'pending_payment') return 'You’ve started this booking. Finish the payment first.';
+  // Begun, and maybe left: the same button goes on with it.
+  if (bid.status === 'pending_payment') return null;
   if (!LIVE.includes(bid.status) || (bid.expires_at && Date.parse(bid.expires_at) <= now.toMillis())) return 'This bid expired.';
   if (scope.isOutdated(gig, bid)) return `The task changed after this bid. ${firstName(bid)} has to confirm it first.`;
   if (bid.status === 'countered') return `You’ve asked ${firstName(bid)} for ${words.dollars(Number(bid.counter_amount) * 100)}. Take that back first to hire at ${words.dollars(centsOf(bid))}.`;
@@ -114,7 +115,7 @@ function bidView(gig, bid, { zone, now, hired, canCounter }) {
     }).filter(Boolean),
     fee_line: { label: `Total with ${words.dollars(POSTER_FEE_CENTS)} poster fee`, value: total },
     message: bid.message || null,
-    review: { label: `Review ${total} booking`, enabled: !why, why },
+    review: { label: `${bid.status === 'pending_payment' ? 'Finish' : 'Review'} ${total} booking`, enabled: !why, why },
     counter: canCounter && bid.status === 'pending' && !why ? { label: 'Ask for a change' } : null,
   };
 }
@@ -131,6 +132,12 @@ const ORDERS = {
   soonest: (a, b) => less(endOf(a), endOf(b)) || totalOf(a) - totalOf(b) || cameFirst(a, b),
 };
 
+/** What this poster can't do without: everything the task asks for now, or the ones they kept. */
+const mustKeys = (gig, terms) => {
+  const all = scope.asked(gig).map((item) => item.key);
+  return terms.must_all || !terms.must ? all : all.filter((key) => terms.must.includes(key));
+};
+
 /** Whether a bid's time lies in the task's window; a bid without a time is taken to fit it. */
 function inWindow(gig, bid) {
   if (!bid.starts_at) return true;
@@ -143,7 +150,7 @@ function inWindow(gig, bid) {
  * `out` are bidders who can't take it any more. `terms`: { limit_cents, must, priority }.
  */
 function pick(gig, bids, terms, { now = Date.now(), out = new Set() } = {}) {
-  const must = terms.must || scope.asked(gig).map((item) => item.key);
+  const must = mustKeys(gig, terms);
   const live = bids.filter((bid) => bid.status === 'pending' && !out.has(bid.user_id) && !(Date.parse(bid.expires_at) <= now) && !scope.isOutdated(gig, bid) && inWindow(gig, bid));
   const complete = live.filter((bid) => ['complete', 'none'].includes(scope.scopeState(gig, bid, must)));
   const fits = complete.filter((bid) => !terms.limit_cents || totalOf(bid) <= terms.limit_cents);
@@ -155,13 +162,14 @@ function pick(gig, bids, terms, { now = Date.now(), out = new Set() } = {}) {
 
 function recommendationWords(gig, { bid, others, live }, terms) {
   const name = firstName(bid);
-  const must = terms.must || scope.asked(gig).map((item) => item.key);
-  const asksForThings = scope.asked(gig).some((item) => must.includes(item.key));
-  const parts = [asksForThings ? `${name} confirmed every requirement.` : null];
+  const must = mustKeys(gig, terms);
+  // Said of everything the task asks, or else only of what the poster marked: never more than this bid says.
+  const said = { complete: `${name} confirmed every requirement.`, none: null }[scope.scopeState(gig, bid)];
+  const parts = [said === undefined ? must.length ? `${name} covers everything you marked as a must.` : null : said];
   if (others.length) {
-    const same = others.length === 1 ? 'the two that do' : `the ${words.numberWord(others.length + 1).toLowerCase()} that do`;
-    if (terms.priority === 'soonest' && endOf(bid) < Math.min(...others.map(endOf))) parts.push('They can be done first.');
-    else if (totalOf(bid) < Math.min(...others.map(totalOf))) parts.push(asksForThings ? `It’s the lowest total of ${same}.` : 'It’s the lowest total.');
+    const same = `the ${words.numberWord(others.length + 1).toLowerCase()} bids that fit`;
+    if (terms.priority === 'soonest' && endOf(bid) < Math.min(...others.map(endOf))) parts.push(`It’s done first of ${same}.`);
+    else if (totalOf(bid) < Math.min(...others.map(totalOf))) parts.push(`It’s the lowest total of ${same}.`);
   }
   parts.push(`You pay ${words.dollars(totalOf(bid))} including ${words.dollars(POSTER_FEE_CENTS)} in poster fees.`);
   // A cheaper bid that isn't the pick says why, so the list explains itself.
@@ -171,7 +179,7 @@ function recommendationWords(gig, { bid, others, live }, terms) {
     const left = missing.filter((item) => scope.answerOf(cheaper, item.key) === 'excluded');
     parts.push(left.length ? `${firstName(cheaper)}’s ${words.dollars(totalOf(cheaper))} bid leaves out ${words.listed(scope.withoutImplied(left).map((item) => item.noun))}.`
       : missing.length === scope.asked(gig).length ? `${firstName(cheaper)}’s ${words.dollars(totalOf(cheaper))} bid doesn’t say what’s included.`
-      : `${firstName(cheaper)}’s ${words.dollars(totalOf(cheaper))} bid doesn’t say if ${words.listed(missing.map((item) => item.noun))} ${missing.length === 1 ? 'is' : 'are'} included.`);
+      : `${firstName(cheaper)}’s ${words.dollars(totalOf(cheaper))} bid doesn’t say if ${words.listed(missing.map((item) => item.noun))} ${scope.isAre(missing)} included.`);
   }
   return { bid_id: bid.id, title: `Why I’d pick ${name}`, line: parts.filter(Boolean).join(' ') };
 }
@@ -212,7 +220,7 @@ const shown = (bids) => bids.filter((bid) => ['pending', 'countered', 'pending_p
  * GET /api/gigs/:id/compare. The caller has checked that this person may manage the task.
  * @param {{ limit_cents?: number, must?: string[], priority?: string, until?: string }|null} terms  The poster's instruction, or null
  */
-async function page(gig, { terms = null, now: at = new Date() } = {}) {
+async function page(gig, { terms = null, deal = null, now: at = new Date() } = {}) {
   if (gigPriceRules.priceStyle(gig) === 'need_now') throw new DealError(409, 'NOT_COMPARABLE', 'The first person who accepts gets this one, so there is nothing to compare.');
   const zone = places.gigZone(gig);
   const now = words.at(at, zone);
@@ -231,6 +239,8 @@ async function page(gig, { terms = null, now: at = new Date() } = {}) {
     count_line: `${count} ${words.plural(count, 'bid')}`,
     subject_line: [from ? words.longDay(from, now) : null, gig.title].filter(Boolean).join(' · '),
     bids: bids.map((bid) => bidView(gig, bid, { zone, now, hired, canCounter })),
+    // The poster's own instruction for this task, running or not, for "Let Pantopus handle it" or its page; null when there is none.
+    deal,
     recommendation: found?.bid ? recommendationWords(gig, found, terms) : null,
     no_pick: found && !found.bid ? noPickWords(found, terms) : null,
     review_line: closes.length ? `Review by ${words.longWhen(words.at(Math.min(...closes), zone), now)}.` : null,

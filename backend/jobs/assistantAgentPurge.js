@@ -76,6 +76,13 @@ async function purgeEmptyChatRequests(cutoff) {
   return removed;
 }
 
+// A deal's preview (services/deals/instructions.js) holds what the person typed, a private limit too, and is good for half an hour.
+async function purgeDealPreviews(cutoff) {
+  const { data, error } = await supabaseAdmin.from('AgentRequest').delete().eq('origin', 'chat').eq('kind', 'deal_preview').lt('created_at', cutoff).select('id');
+  if (error) throw new Error(`Old deal previews delete failed: ${error.message}`);
+  return (data || []).length;
+}
+
 // A rule's runs older than a year; their action steps go with them (cascade).
 async function purgeRuleRuns(cutoff) {
   let removed = 0;
@@ -122,8 +129,9 @@ async function assistantAgentPurge({ now = Date.now() } = {}) {
   const weeks = await purgeKinds(['your_week', 'house_job', 'home_ask'], cutoff);
   const refunds = await purgeKinds(['refund_ask'], new Date(now - RULE_RUNS_KEEP_MS).toISOString());
   const tables = await purgeKinds(['table_ask'], cutoff, 'outcome->>at');
-  if (steps || requests || ruleRuns || weeks || refunds || tables) logger.info('[assistantAgentPurge] Deleted old assistant records', { steps, requests, ruleRuns, weeks, refunds, tables });
-  return { steps, requests, ruleRuns, weeks, refunds, tables };
+  const dealPreviews = await purgeDealPreviews(new Date(now - 24 * 60 * 60 * 1000).toISOString());
+  if (steps || requests || ruleRuns || weeks || refunds || tables || dealPreviews) logger.info('[assistantAgentPurge] Deleted old assistant records', { steps, requests, ruleRuns, weeks, refunds, tables, dealPreviews });
+  return { steps, requests, ruleRuns, weeks, refunds, tables, dealPreviews };
 }
 
 module.exports = assistantAgentPurge;
