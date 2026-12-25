@@ -67,6 +67,8 @@ export interface PaidSpot {
   leave_text?: string | null;
   leave_back_cents?: number;
   receipt?: Receipt | null;
+  /** What became of a refund that this person's bank sent back; shown under the amount. */
+  refund_note?: string | null;
 }
 export interface TipChoice {
   label: string;

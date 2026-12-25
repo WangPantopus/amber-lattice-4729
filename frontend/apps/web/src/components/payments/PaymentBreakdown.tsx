@@ -2,6 +2,7 @@
 
 import type { Payment, PaymentGigFee } from '@pantopus/types';
 import { verifiedSettlement } from './payeeRelease';
+import RefundNote from '@/components/money/RefundNote';
 
 interface PaymentBreakdownProps {
   payment: Payment;
@@ -81,6 +82,7 @@ export default function PaymentBreakdown({
             <span>-{formatCents(refunded)}</span>
           </div>
         )}
+        <RefundNote note={payment.refund_note} className="text-xs" />
       </div>
     );
   }
@@ -161,6 +163,7 @@ export default function PaymentBreakdown({
               <span>{perspective === 'payer' ? 'Refunded' : 'Refunded to payer'}</span>
               <span>-{formatCents(refunded)}</span>
             </div>
+            <RefundNote note={payment.refund_note} />
             {perspective === 'payer' && <div className="flex justify-between font-semibold">
               <span className="text-app-text">Net</span>
               <span>{formatCents(total - refunded)}</span>

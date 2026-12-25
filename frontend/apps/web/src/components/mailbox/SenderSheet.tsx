@@ -46,7 +46,7 @@ function trail(piece: MailItemV2): Step[] {
     { label: 'Opened', when: trailTime(piece.first_opened_at || piece.opened_at), done: Boolean(piece.first_opened_at || piece.opened_at || piece.viewed) },
   ];
   if (piece.removed?.action === 'deleted') steps.push({ label: 'Shredded', when: trailTime(piece.removed.at), done: true });
-  else if (piece.invoice?.state) steps.push({ label: piece.invoice.state === 'refunded' ? 'Refunded' : 'Partly refunded', when: null, done: true });
+  else if (piece.invoice?.state) steps.push({ label: piece.invoice.state === 'refunded' ? 'Refunded' : 'Partly refunded', when: piece.invoice.refund_note ?? null, done: true });
   else if (piece.invoice?.status === 'paid') steps.push({ label: 'Paid', when: null, done: true });
   else if (piece.lifecycle === 'filed') steps.push({ label: 'Filed in the Vault', when: null, done: true });
   else if (piece.acknowledged_at) steps.push({ label: 'Acknowledged', when: trailTime(piece.acknowledged_at), done: true });

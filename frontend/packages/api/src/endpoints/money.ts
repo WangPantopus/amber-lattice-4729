@@ -34,6 +34,8 @@ export interface MoneyCard {
   label: string;
   paid_at: string | null;
   refunded_cents: number;
+  /** What became of a refund that this person's bank sent back; shown under the amount. */
+  refund_note?: string | null;
   actions: { pay: boolean; decline: boolean; cancel: boolean; refund: boolean };
   /** The person paid, on their newest payment, once people have paid them twice and they own no business. */
   offer_business?: boolean;
