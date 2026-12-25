@@ -326,7 +326,7 @@ private struct FindItemMusts: View {
     @ViewBuilder
     private func fact(_ fact: ItemFactList.Fact) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text(fact.type == "yes_no" ? fact.question : fact.type == "count" ? "\(fact.label), at least" : "\(fact.label), at most, in inches")
+            Text(asked(fact))
                 .scaledFont(15)
                 .foregroundStyle(Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -359,6 +359,14 @@ private struct FindItemMusts: View {
                     }
                 }
             }
+        }
+    }
+
+    private func asked(_ fact: ItemFactList.Fact) -> String {
+        switch fact.type {
+        case "yes_no": fact.question
+        case "count": "\(fact.label), at least"
+        default: "\(fact.label), at most, in inches"
         }
     }
 

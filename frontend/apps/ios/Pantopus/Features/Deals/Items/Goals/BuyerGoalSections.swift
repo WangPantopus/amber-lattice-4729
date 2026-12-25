@@ -44,24 +44,28 @@ struct BuyerGoalSections: View {
             if !others.isEmpty {
                 DealOverline(text: item.proposal?.kind == "match" ? "Compare others" : page.matchesLine ?? "What fits")
                 ForEach(others) { match in
-                    ItemMatchCard(match: match, wantsDelivery: wantsDelivery, isAsking: false, onOpen: onOpen, onReview: onReview, onAsk: onAsk)
+                    card(match)
                 }
             }
             if !item.ask.isEmpty {
                 DealOverline(text: "Would fit, but it isn\u{2019}t said")
                 ForEach(item.ask) { match in
-                    ItemMatchCard(
-                        match: match,
-                        wantsDelivery: wantsDelivery,
-                        isAsking: asking == match.id,
-                        onOpen: onOpen,
-                        onReview: onReview,
-                        onAsk: onAsk
-                    )
+                    card(match)
                 }
             }
             if let note = page.matchesNote { DealNote(text: note).accessibilityIdentifier("deal.matchesNote") }
         }
+    }
+
+    private func card(_ match: ItemMatch) -> some View {
+        ItemMatchCard(
+            match: match,
+            wantsDelivery: wantsDelivery,
+            isAsking: asking == match.id,
+            onOpen: onOpen,
+            onReview: onReview,
+            onAsk: onAsk
+        )
     }
 
     private func go(_ proposal: ItemProposal) {
@@ -169,6 +173,11 @@ private struct ItemMatchCard: View {
         return wantsDelivery ? "\(headline), before delivery" : headline
     }
 
+    /// What the headline doesn't say: which item, or its price; and where.
+    private var under: String {
+        [match.fits ? match.title : price, match.placeLine].compactMap(\.self).joined(separator: " \u{00B7} ")
+    }
+
     private var lines: [String] {
         [[match.whenLine, match.condition].compactMap(\.self).joined(separator: " \u{00B7} ")].filter { !$0.isEmpty }
             + match.has.map(\.line)
@@ -184,7 +193,7 @@ private struct ItemMatchCard: View {
                         Text((match.fits ? match.headline ?? match.title : match.title).dotsStay)
                             .scaledFont(16, weight: .semibold)
                             .foregroundStyle(Theme.Color.appText)
-                        Text([match.fits ? match.title : price, match.placeLine].compactMap(\.self).joined(separator: " \u{00B7} ").dotsStay)
+                        Text(under.dotsStay)
                             .scaledFont(14, weight: .semibold)
                             .foregroundStyle(Theme.Color.appText)
                         ForEach(lines, id: \.self) { line in

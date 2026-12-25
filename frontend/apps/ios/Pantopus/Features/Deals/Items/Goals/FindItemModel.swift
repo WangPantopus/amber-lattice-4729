@@ -126,7 +126,7 @@ final class FindItemModel: Identifiable {
         } catch {
             guard !Task.isCancelled else { return }
             if case APIError.notFound = error { await ItemDealsFlags.shared.recheck() }
-            if DealWords.code(of: error) == "DEAL_EXISTS", case let APIError.clientError(_, body) = error, let id = DealWords.ruleId(in: body) {
+            if let id = DealWords.existing(error) {
                 stage = .exists(id)
             } else {
                 stage = DealWords.isFull(error) ? .full(DealWords.reading(error)) : .unread(DealWords.reading(error))
@@ -199,8 +199,8 @@ final class FindItemModel: Identifiable {
 
     func readList() async {
         guard let key = neededList, key != listKey, let category else { return }
-        guard let fresh: ItemFactList = try? await api.request(ListingItemEndpoints.facts(category: category, kind: kind, words: "")) else { return }
-        guard !Task.isCancelled else { return }
+        let endpoint = ListingItemEndpoints.facts(category: category, kind: kind, words: "")
+        guard let fresh: ItemFactList = try? await api.request(endpoint), !Task.isCancelled else { return }
         (list, listKey) = (fresh, key)
         // What was said about another kind isn't sent.
         terms.must = musts()

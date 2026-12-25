@@ -100,6 +100,12 @@ enum DealWords {
         code(of: error) == "DEAL_LIMIT"
     }
 
+    /// The one they have already with the same terms, where that is why it was refused.
+    static func existing(_ error: any Error) -> String? {
+        guard code(of: error) == "DEAL_EXISTS", case let APIError.clientError(_, body) = error else { return nil }
+        return ruleId(in: body)
+    }
+
     /// The instructions a refusal is about.
     static func ruleId(in body: String?) -> String? {
         guard let data = body?.data(using: .utf8),

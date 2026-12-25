@@ -118,8 +118,6 @@ final class ItemGoalReader<Terms: Codable & Sendable & Hashable> {
         refusal = reading ? DealWords.reading(error) : DealWords.words(for: error)
         isFull = DealWords.isFull(error)
         isStale = DealWords.code(of: error) == "DEAL_CHANGED"
-        if DealWords.code(of: error) == "DEAL_EXISTS", case let APIError.clientError(_, body) = error {
-            existing = DealWords.ruleId(in: body)
-        }
+        existing = DealWords.existing(error)
     }
 }

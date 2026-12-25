@@ -220,7 +220,8 @@ struct FindItemView: View {
             if !model.isChange {
                 DealNote(text: model.start.savedSearchId != nil
                     ? "Then it stays the alert it is."
-                    : "An alert keeps the words, the kind of thing, the price and the distance. It doesn\u{2019}t know what it must have, or by when.")
+                    : "An alert keeps the words, the kind of thing, the price and the distance. "
+                    + "It doesn\u{2019}t know what it must have, or by when.")
             }
         }
     }

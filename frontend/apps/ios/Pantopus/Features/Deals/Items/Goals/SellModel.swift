@@ -244,9 +244,8 @@ final class SellModel: Identifiable {
     /// same about the listing as it is now. Anything else is shown first.
     static func start(_ selling: Selling, listingId: String, api: APIClient) async -> Bool {
         let reader = ItemGoalReader<SellerTerms>(role: "seller", subject: .init(type: "listing", id: listingId), api: api)
-        guard let now = try? await reader.preview(selling.terms), let card = now.cardId, DealPermission(now).isSame(as: selling.shown) else {
-            return false
-        }
+        guard let now = try? await reader.preview(selling.terms), let card = now.cardId,
+              DealPermission(now).isSame(as: selling.shown) else { return false }
         let saved: DealRuleResponse? = try? await api.request(DealEndpoints.confirm(cardId: card))
         return saved != nil
     }
