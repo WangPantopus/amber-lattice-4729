@@ -470,7 +470,9 @@ private fun RefundStepSheet(
     val working = order.id in ui.working
     val unsure = step as? RefundStep.Unsure
     val gone = step as? RefundStep.Gone
-    val amount = (unsure?.sent?.amountCents ?: gone?.amountCents)?.let(MoneyText::money)
+    // "All of it" is sent without an amount: it was all that was left when the sheet opened, as its button said.
+    val all = unsure?.sent?.expectedCents?.let { order.totalCents - it }
+    val amount = (unsure?.sent?.amountCents ?: gone?.amountCents ?: all)?.let(MoneyText::money)
     val cameAt = remember(step) { SystemClock.uptimeMillis() }
     OrdersSheetFrame(
         title = "Refund ${order.orderNumber}",
