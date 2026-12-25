@@ -359,7 +359,7 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
     show_stripe_unlock_prompt: order.payment_mode === 'pay_at_pickup' && order.status === 'completed' && !payoutReady,
   };
   const seesRefunds = perms.finance || perms.refund;
-  if (seesRefunds && payment?.returned) out.returned_note = returnedRefunds.shopNote(payment.returned, out.customer.first_name, { disputed: Boolean(payment.dispute_id) });
+  if (seesRefunds && payment?.returned) out.returned_note = returnedRefunds.shopNote(payment.returned, out.customer.first_name);
   if (seesRefunds) Object.assign(out, givenBack(payment, gift));
   else if (out.gift_card) {
     // What went back isn't for everyone who runs the queue, to a gift card as to a card.

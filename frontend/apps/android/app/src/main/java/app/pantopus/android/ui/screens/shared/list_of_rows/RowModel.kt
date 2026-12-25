@@ -496,6 +496,8 @@ data class RowModel(
     val metaTail: String? = null,
     /** Italic block quote rendered below the row body (offer notes). */
     val note: String? = null,
+    /** A sentence that must be read whole, under the row over the card's full width: what became of a refund. */
+    val statement: String? = null,
     /** Optional visual highlight wrapping the row. */
     val highlight: RowHighlight? = null,
     /** Optional in-card footer with 1–3 compact buttons. */

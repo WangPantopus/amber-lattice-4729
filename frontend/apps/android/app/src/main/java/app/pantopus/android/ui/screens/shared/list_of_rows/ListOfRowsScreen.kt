@@ -111,6 +111,7 @@ import app.pantopus.android.ui.components.NavigationMenuButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.RefreshFailedLine
 import app.pantopus.android.ui.components.RefreshNotice
+import app.pantopus.android.ui.components.RefundNote
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.StatusChip
 import app.pantopus.android.ui.components.VerifiedBadge
@@ -1321,6 +1322,7 @@ internal fun RowView(
                 rowTitle = row.accessibleName(),
             )
         }
+        row.statement?.let { RefundNote(it) }
         if (row.note != null) {
             NoteBlock(row.note)
         }

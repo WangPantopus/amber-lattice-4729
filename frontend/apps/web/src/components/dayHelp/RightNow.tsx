@@ -5,7 +5,7 @@ import Link from '@/components/takenCareOf/OnlineLink';
 import { ChevronRight } from 'lucide-react';
 import { ActionButton } from '@/components/decision/Decision';
 import type { DecisionButton } from '@/components/decision/types';
-import { FactsAndSource, type SourceLine } from './FirstVisit';
+import { FactsAndSource, QuietButtons, type SourceLine } from './FirstVisit';
 import { FILLED_BUTTON, FOCUS, Row, RowList, SOFT_BUTTON, Tile, type Look } from '@/components/takenCareOf/parts';
 
 interface IdeaPanelProps {
@@ -13,11 +13,14 @@ interface IdeaPanelProps {
   /** What the name itself opens. */
   href?: string | null;
   /** The first filled, the rest quiet. */
-  buttons: DecisionButton[]; status?: ReactNode; nameId?: string;
+  buttons: DecisionButton[];
+  /** Other ways on, under those. */
+  under?: DecisionButton[];
+  status?: ReactNode; nameId?: string;
 }
 
 /** One idea: what it is, what we know and from whom, and its buttons. */
-export function IdeaPanel({ look, title, lines, facts = [], source = null, href, buttons, status, nameId }: IdeaPanelProps) {
+export function IdeaPanel({ look, title, lines, facts = [], source = null, href, buttons, under = [], status, nameId }: IdeaPanelProps) {
   return (
     <div className="rounded-2xl border border-app-border bg-app-surface p-4">
       <div className="flex items-start gap-3.5" aria-live="polite">
@@ -29,7 +32,8 @@ export function IdeaPanel({ look, title, lines, facts = [], source = null, href,
         </div>
       </div>
       {status}
-      {buttons.length ? <div className="mt-4 flex flex-wrap gap-2.5">{buttons.map((button, i) => <ActionButton key={button.label} button={button} look={i === 0 ? FILLED_BUTTON : SOFT_BUTTON} className="min-w-0 flex-1 basis-32" />)}</div> : null}
+      {buttons.length ? <div className="mt-4 flex flex-wrap gap-2.5">{buttons.map((button, i) => <ActionButton key={button.label} button={button} look={i === 0 ? FILLED_BUTTON : SOFT_BUTTON} className={`min-w-0 flex-1 ${under.length ? 'basis-28 !px-2' : 'basis-32'}`} />)}</div> : null}
+      <QuietButtons buttons={under} />
     </div>
   );
 }

@@ -420,6 +420,8 @@ export interface IdeaAnswer {
   nearest: Idea | null;
   /** With "which". */
   places: { id: string; label: string }[];
+  /** With "which", under the list: what to do when the right one isn't there. */
+  places_line?: string | null;
   actions: IdeaAction[];
   /** With "ask": there is nothing to choose from, so Ask Pantopus opens at once, with `message` above its empty box. */
   at_once?: boolean;

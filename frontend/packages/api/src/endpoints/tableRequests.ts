@@ -155,6 +155,6 @@ export type CafeAnswer =
 export async function getCafeTables(businessId: string): Promise<{ requests: CafeTableRequest[]; as_of: string }> {
   return get(`/api/businesses/${encodeURIComponent(businessId)}/table-requests`, undefined, QUIET);
 }
-export async function answerTable(businessId: string, requestId: string, answer: CafeAnswer): Promise<CafeTableRequest | null> {
-  return (await post<{ request: CafeTableRequest | null }>(`/api/businesses/${encodeURIComponent(businessId)}/table-requests/${encodeURIComponent(requestId)}/answer`, answer, QUIET)).request;
+export async function answerTable(businessId: string, requestId: string, answer: CafeAnswer): Promise<{ request: CafeTableRequest | null; note?: string | null }> {
+  return post<{ request: CafeTableRequest | null; note?: string | null }>(`/api/businesses/${encodeURIComponent(businessId)}/table-requests/${encodeURIComponent(requestId)}/answer`, answer, QUIET);
 }

@@ -214,4 +214,7 @@ function cafeMovedOn(row, { state, firstName, who, ranOut = false, now }) {
   return state === 'over' ? 'The day of this table has passed.' : 'This has moved on. It has been brought up to date.';
 }
 
-module.exports = { forPerson, forCafe, clockOf, whichOf, movedOf, unfitOf, awayOf, keepButton, personMovedOn, cafeMovedOn, friendsLine, lostActions, inZone };
+/** What the café reads after its no, when the card has nothing more to do. Told, not known: the notice may wait until the evening. */
+const afterNo = (firstName) => `${firstName} was told that you can't`;
+
+module.exports = { afterNo, forPerson, forCafe, clockOf, whichOf, movedOf, unfitOf, awayOf, keepButton, personMovedOn, cafeMovedOn, friendsLine, lostActions, inZone };

@@ -18,7 +18,7 @@ import AgeLine from '@/components/takenCareOf/AgeLine';
 import { PageFrame, Row, RowList } from '@/components/takenCareOf/parts';
 import { ASSISTANT_PATH, webPathForAppLink } from '@/lib/appLinks';
 import { choiceIn, choiceInAddress, eatLabel, leadAskWith, WORDS } from '@/lib/findingThings';
-import { Looking, MessageCard, TroubleCard, TroubleLine, useAnother, useIdeaButtons, useKeyboardKept, useNameInSight, type IdeaButton, OrderInstead } from './parts';
+import { Looking, MessageCard, TroubleCard, TroubleLine, useAnother, useIdeaButtons, useKeyboardKept, NearLine, useNameInSight, OrderInstead } from './parts';
 import { forgetAnswer } from './keptAnswers';
 import OrderAnswer from './OrderAnswer';
 import PlaceQuestion from './PlaceQuestion';
@@ -157,20 +157,18 @@ export default function FindSomething({ base, want, onLeave, children }: { base:
   const answerPage = () => {
     const idea = answer?.idea;
     const said = answer?.message;
-    // "Use another place", once this answer used one.
-    const elsewhere: IdeaButton | null = answer?.near && want !== 'done' ? { label: WORDS.elsewhere, filled: false, disabled: !isOnline, onPress: ideas.askWhere } : null;
     return (
-      <PageFrame title={answer?.heading || label} note={answer?.near?.label} back={base} onBack={onLeave} testId="ideas.answer">
+      <PageFrame title={answer?.heading || label} note={answer?.near ? <NearLine answer={answer} onChange={ideas.askWhere} fixed={want === 'done'} /> : null} back={base} onBack={onLeave} testId="ideas.answer">
         {idea ? <AgeLine readAt={ideas.readAt} updating={false} /> : null}
         {idea ? (
           <OneAnswer headingId={ANSWER} picture={<KindPicture look={idea.look} />} name={idea.title} line={idea.line} facts={idea.facts} source={idea.source} href={webPathForAppLink(idea.link)} busy={busy}
-            go={buttonsOf(idea.actions)} another={another} elsewhere={elsewhere} status={looking ?? (trouble && !busy && !question && isOnline ? <TroubleLine trouble={trouble} /> : null)} />
+            go={buttonsOf(idea.actions)} another={another} status={looking ?? (trouble && !busy && !question && isOnline ? <TroubleLine trouble={trouble} /> : null)} />
         ) : trouble && !question && (!answer || over) ? <TroubleCard headingId={ANSWER} trouble={trouble} busy={busy} slow={slow} onAgain={ideas.again} onStop={ideas.stop} />
           : over ? <MessageCard headingId={ANSWER} title={WORDS.over.title} line={WORDS.over.line} status={looking ? <div className="mt-3">{looking}</div> : null}
             buttons={[{ label: WORDS.another, filled: true, disabled: !isOnline, working: busy && !question ? WORDS.another : undefined, onPress: ideas.another }]} />
             : <MessageCard headingId={ANSWER} title={said?.title ?? WORDS.unavailable.title} line={said ? said.line : WORDS.unavailable.line} note={said?.note} nearest={answer?.nearest}
               status={looking || (trouble && !busy && !question) ? <div className="mt-3">{looking ?? <TroubleLine trouble={trouble!} />}</div> : null}
-              buttons={[...buttonsOf(answer?.nearest?.actions), ...(said ? buttonsOf(answer?.actions) : [{ label: WORDS.tryAgain, filled: false, working: busy ? WORDS.tryAgain : undefined, onPress: ideas.again }]), ...(elsewhere ? [elsewhere] : [])]} />}
+              buttons={[...buttonsOf(answer?.nearest?.actions), ...(said ? buttonsOf(answer?.actions) : [{ label: WORDS.tryAgain, filled: false, working: busy ? WORDS.tryAgain : undefined, onPress: ideas.again }])]} />}
         {over || question ? null : <OrderInstead answer={answer} onOrder={onOrder} />}
       </PageFrame>
     );

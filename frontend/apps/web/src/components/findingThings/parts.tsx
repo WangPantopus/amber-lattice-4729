@@ -11,7 +11,7 @@ import type { DecisionButton } from '@/components/decision/types';
 import { SourceWords } from '@/components/dayHelp/FirstVisit';
 import { LOOKS } from '@/components/dayHelp/looks';
 import { IdeaPanel } from '@/components/dayHelp/RightNow';
-import { FILLED_BUTTON, QUIET_BUTTON, SOFT_BUTTON, TEXT_BUTTON, type Look } from '@/components/takenCareOf/parts';
+import { FILLED_BUTTON, FOCUS, QUIET_BUTTON, SOFT_BUTTON, TEXT_BUTTON, type Look } from '@/components/takenCareOf/parts';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { ASSISTANT_PATH, webPathForAppLink } from '@/lib/appLinks';
 import { handToAsk, WORDS } from '@/lib/findingThings';
@@ -47,7 +47,7 @@ export function useIdeaButtons(handlers: Handlers): (actions: IdeaAction[] | und
     const page = (href: string | null, outside = false) => (href ? { href, outside } : null);
     switch (action.kind) {
       case 'directions': return page(mapsHref(action), true);
-      case 'checkout': case 'choose': return page(shopPath(action.link));
+      case 'checkout': case 'choose': case 'order_from': return page(shopPath(action.link));
       case 'open': return page(webPathForAppLink(action.link));
       case 'web': return page(safeHttpUrl(action.url), true);
       case 'start_plan': return page(webPathForAppLink('pantopus://plans/new'));
@@ -121,6 +121,18 @@ export function MessageCard({ headingId, title, line, note, nearest, buttons, st
   );
 }
 
+/** "Near Camas, WA · Change": where the answer is for, and the way to another place. `fixed`: this answer isn't about a place. */
+export function NearLine({ answer, onChange, fixed = false }: { answer: IdeaAnswer | null; onChange: () => void; fixed?: boolean }) {
+  const { isOnline } = useOnlineStatus();
+  if (!answer?.near) return null;
+  return (
+    <>
+      {answer.near.label}
+      {fixed ? null : <> · <button type="button" onClick={onChange} disabled={!isOnline} aria-label={`${WORDS.change} the place`} data-testid="ideas.changePlace" className={`-my-3 inline-flex min-h-[44px] items-center rounded-lg px-1 font-semibold text-primary-600 hover:underline disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}>{WORDS.change}</button></>}
+    </>
+  );
+}
+
 /** "Another idea", as every screen has it: it shows at once that it is at it, and waits when the server asked for that. */
 export function useAnother(ideas: Ideas): IdeaButton | null {
   const { isOnline } = useOnlineStatus();
@@ -148,11 +160,11 @@ export function useKeyboardKept(box: RefObject<HTMLElement | null>, headingId: s
   });
 }
 
-/** "Order something to pick up": one quiet line under the answer, only when the server says a shop nearby could take an order now. */
+/** "Order something to pick up": one quiet line under "nothing", only when the server says a shop nearby could take an order now. */
 export function OrderInstead({ answer, onOrder }: { answer: IdeaAnswer | null; onOrder: () => void }) {
   const { isOnline } = useOnlineStatus();
   const label = answer?.actions.find((action) => action.kind === 'order_instead')?.label;
-  if (!label) return null;
+  if (!label || answer?.idea) return null;
   return (
     <button type="button" onClick={onOrder} disabled={!isOnline} data-testid="ideas.orderInstead" className={`mt-3 gap-2 ${TEXT_BUTTON} text-[15px] max-sm:w-full max-sm:justify-center`}>
       <ShoppingBag aria-hidden className="h-[18px] w-[18px] shrink-0" />{label}
