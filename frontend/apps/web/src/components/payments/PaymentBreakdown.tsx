@@ -2,7 +2,7 @@
 
 import type { Payment, PaymentGigFee } from '@pantopus/types';
 import { verifiedSettlement } from './payeeRelease';
-import RefundNote from '@/components/money/RefundNote';
+import RefundNote, { REFUND_SENT } from '@/components/money/RefundNote';
 
 interface PaymentBreakdownProps {
   payment: Payment;
@@ -78,7 +78,7 @@ export default function PaymentBreakdown({
         </div>
         {refunded > 0 && (
           <div className="flex justify-between text-red-600">
-            <span>Refunded</span>
+            <span>{payment.refund_note ? REFUND_SENT : 'Refunded'}</span>
             <span>-{formatCents(refunded)}</span>
           </div>
         )}
@@ -160,11 +160,12 @@ export default function PaymentBreakdown({
           <>
             <div className="border-t border-app-border-subtle my-1" />
             <div className="flex justify-between text-red-600">
-              <span>{perspective === 'payer' ? 'Refunded' : 'Refunded to payer'}</span>
+              <span>{payment.refund_note ? REFUND_SENT : perspective === 'payer' ? 'Refunded' : 'Refunded to payer'}</span>
               <span>-{formatCents(refunded)}</span>
             </div>
             <RefundNote note={payment.refund_note} />
-            {perspective === 'payer' && <div className="flex justify-between font-semibold">
+            {/* What they are out of pocket isn't known while a refund the bank sent back is being looked at. */}
+            {perspective === 'payer' && !payment.refund_note && <div className="flex justify-between font-semibold">
               <span className="text-app-text">Net</span>
               <span>{formatCents(total - refunded)}</span>
             </div>}

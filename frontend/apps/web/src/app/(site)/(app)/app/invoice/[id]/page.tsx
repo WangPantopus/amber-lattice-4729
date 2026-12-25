@@ -209,7 +209,7 @@ function InvoiceContent() {
             <p className="text-xs text-app-text-muted">{canPay ? 'Amount Due' : 'Invoice Amount'}</p>
             <p className="text-3xl font-extrabold text-app-text">{formatCents(invoice.total_cents)}</p>
           </div>
-          <span className={`text-xs font-semibold px-3 py-1 rounded-full ${sc.bg} ${sc.color}`}>{sc.label}</span>
+          <span className={`text-xs font-semibold px-3 py-1 rounded-full ${sc.bg} ${sc.color}`}>{(invoice.refund_note && invoice.label) || sc.label}</span>
         </div>
 
         {canPay && invoice.due_date && (

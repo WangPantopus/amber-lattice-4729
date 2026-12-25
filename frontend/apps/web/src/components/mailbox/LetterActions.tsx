@@ -108,10 +108,10 @@ export default function LetterActions({ piece, atEnd = false }: { piece: MailIte
         {error ? <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
 
         <RefundNote note={invoice?.refund_note} className="text-center text-sm" />
-        {invoice?.state ? (
+        {invoice?.state && invoice.refund_note && !invoice.refunded_cents ? null : invoice?.state ? (
           <p className="flex items-center justify-center gap-1.5 rounded-xl border border-app-border bg-app-surface py-3 text-sm font-semibold text-app-text-strong">
             <RotateCcw className="h-4 w-4" aria-hidden />{' '}
-            {invoice.state === 'refunded' ? `Refunded · ${money(invoice.total_cents, invoice.currency)}`
+            {invoice.state === 'refunded' && !invoice.refund_note ? `Refunded · ${money(invoice.total_cents, invoice.currency)}`
               : `Partly refunded · ${money(invoice.refunded_cents || 0, invoice.currency)} of ${money(invoice.total_cents, invoice.currency)}`}
           </p>
         ) : invoice?.status === 'paid' ? (
