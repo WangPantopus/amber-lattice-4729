@@ -156,9 +156,8 @@ private struct GigTalkPages: ViewModifier {
     }
 
     private var endsDiscussion: String {
-        let talk = viewModel.helperTalk
-        let name = talk?.with.first ?? "the poster"
-        let settled = talk?.state == "agreed" && (!viewModel.viewerCanEditBid || talk?.waitingOn == "you")
+        let name = viewModel.helperTalk?.with.first ?? "the poster"
+        let settled = viewModel.helperTalk?.state == "agreed" && !viewModel.viewerCanEditBid
         return (settled ? "You both like the terms you settled on, and that bid is sent from the discussion. " : "")
             + "A bid you send or change by hand ends the discussion with \(name)."
     }

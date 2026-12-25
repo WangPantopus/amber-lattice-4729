@@ -97,7 +97,7 @@ all repaired.
 
 | Decision | Why |
 |---|---|
-| While a discussion is open, the task page's main button is "See the discussion", with a quiet "Send a bid without it", or "Change my bid by hand", that first says that it ends the discussion. Once the settled bid is sent it is "Update bid" again | Two forms for one price side by side, and one quietly ends the other. An answer that waits lay below the map |
+| While a discussion is open, the task page's main button is "See the discussion", with a quiet "Send a bid without it", or "Change my bid by hand", that first says that it ends the discussion | Two forms for one price side by side, and one quietly ends the other. An answer that waits lay below the map |
 | A sheet that is open while the other person answers closes, and the page says so; if they passed, it says "Nothing was sent." | What was being written was about an older offer |
 | When a step's answer got lost, the page is read before anything is said: it is there, or it wasn't sent, or nobody knows yet | An offer uses a turn. A second try carries the same number, so it can't count twice |
 | An offer whose answer got lost, and whose check failed too, counts as sent when the page shows it later | "There's a newer answer" stood over one's own offer |
