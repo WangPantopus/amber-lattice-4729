@@ -531,7 +531,7 @@ function legacyRequestId(paymentId, amount, reason, actorId, actorMode) {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 async function create({ paymentId, amount = null, reason, description = null, actorId, actorMode = 'payer', requestId, selfService = false,
-  businessPartial = false, beforePayout = false }) {
+  businessPartial = false, beforePayout = false, refundedBefore = null }) {
   let request;
   try {
     if (amount !== null && (!Number.isSafeInteger(amount) || amount <= 0)) throw fail('Refund amount must be a positive integer.', 400);
@@ -574,7 +574,9 @@ async function create({ paymentId, amount = null, reason, description = null, ac
     // never race the payout (reserve_business_payment_refund); every other refund reserves as before.
     const reserved = await rpc(beforePayout ? 'reserve_business_payment_refund' : 'reserve_payment_refund', { p_payment_id: paymentId, p_request_key: id,
       p_actor_id: actorId, p_actor_mode: actorMode, p_amount: amount, p_reason: reason, p_description: description,
-      p_expected: snapshot(payment), p_operation: release ? 'release' : 'refund' });
+      // What was refunded when whoever asks looked at it, for a business's own refund: compared under the same lock.
+      p_expected: beforePayout && refundedBefore !== null ? { ...snapshot(payment), refunded_before: refundedBefore } : snapshot(payment),
+      p_operation: release ? 'release' : 'refund' });
     request = reserved.request; payment = reserved.payment;
     if (!['pending', 'requires_action'].includes(request.status)) return response(paymentId, request.id);
     if (!release) {
