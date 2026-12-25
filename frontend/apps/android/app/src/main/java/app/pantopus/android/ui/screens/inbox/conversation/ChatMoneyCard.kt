@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.money.MoneyCardDto
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
+import app.pantopus.android.ui.components.RefundNote
 import app.pantopus.android.ui.components.StatusChip
 import app.pantopus.android.ui.components.StatusChipVariant
 import app.pantopus.android.ui.theme.PantopusColors
@@ -185,6 +186,7 @@ internal fun ChatMoneyCardRow(
                         modifier = Modifier.testTag("chatMoneyCard.status"),
                     )
                 }
+                card.refundNote?.let { RefundNote(it) }
             }
             val buttons = card.actions
             if (buttons.any) {

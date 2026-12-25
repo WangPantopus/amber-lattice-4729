@@ -52,6 +52,8 @@ data class MoneyCardDto(
     val label: String = "",
     @Json(name = "paid_at") val paidAt: String? = null,
     @Json(name = "refunded_cents") val refundedCents: Int = 0,
+    /** The payer's bank sent a refund back: what became of the money, in a sentence. */
+    @Json(name = "refund_note") val refundNote: String? = null,
     val actions: MoneyCardActionsDto = MoneyCardActionsDto(),
     /** The person paid, on their newest payment, once people have paid them twice and they own no business. */
     @Json(name = "offer_business") val offerBusiness: Boolean = false,

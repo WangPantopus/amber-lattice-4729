@@ -54,9 +54,16 @@ data class StorefrontItem(
         )
     }
 
-    /** What is picked when its sheet opens: the first choice of each group that has to have one. */
+    /**
+     * What is picked when its sheet opens: the first choice of each group that has to have one, when it costs nothing
+     * more. Nobody pays for oat milk they never picked.
+     */
     val startingChoices: Set<String>
-        get() = choices.filter { it.required == true }.mapNotNull { it.options?.firstOrNull()?.id }.toSet()
+        get() =
+            choices
+                .filter { it.required == true }
+                .mapNotNull { group -> group.options?.firstOrNull()?.takeIf { (it.priceDeltaCents ?: 0) <= 0 }?.id }
+                .toSet()
 
     /** Only what leaves nothing to choose: Pantopus suggested the thing, and never chooses for them (contract 14, rule 6). */
     val onlyChoices: Set<String>
