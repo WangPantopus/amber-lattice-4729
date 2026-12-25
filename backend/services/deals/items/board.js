@@ -25,6 +25,8 @@ const privately = () => require('./private/find');
 const watches = () => require('./private/watches');
 const asks = () => require('./private/asks');
 const privateGoal = () => require('./private/goal');
+// Lazily: a search that is shared at home (../household.js) reads this file's goals.
+const household = () => require('../household');
 // Lazily: discussing an item is behind a switch of its own, and its run reads this file's goals.
 const talk = () => ({ talks: require('./talk/talks'), run: require('./talk/run'), store: require('./talk/store'), view: require('./talk/view'), tell: require('./talk/tell') });
 
@@ -409,6 +411,7 @@ async function runBuyer(row, now, kit) {
   if (kept || find.agreedIn(found)) {
     const hidden = found.private?.mine.find((offer) => offer.status === 'accepted');
     await kit.moveOn(row, { nextMs, config: { agreed: true, agreed_in: hidden?.ref.id || (kept ? row.config.agreed_in : null), fresh: null } }, now);
+    await household().tellReserved(row, household().agreedOn(found) || row.config.agreed_in).catch((err) => logger.warn('deals.home_not_told', { ruleId: row.id, error: err.message }));
     return undefined;
   }
   await askFor(row, found, kit);
@@ -470,4 +473,4 @@ async function run(row, now, kit) {
   return row.config.role === 'buyer' ? runBuyer(row, now, kit) : runSeller(row, now, kit);
 }
 
-module.exports = { ROLES, RUN_KINDS, isItemRole, rowsOf, receiptOf, page, dealFor, dealForPrivate, waitingFor, run, view, readFor, overNow };
+module.exports = { keptBeside, ROLES, RUN_KINDS, isItemRole, rowsOf, receiptOf, page, dealFor, dealForPrivate, waitingFor, run, view, readFor, overNow };

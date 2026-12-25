@@ -45,7 +45,9 @@ const memory = require('../services/ai/memory');
 const { needsYou } = require('../services/ai/needsYou');
 const { needsYouToday } = require('../services/ai/needsYouToday');
 const deals = require('../services/deals/instructions');
-const { DealError, dealsOn, itemDealsOn, dealRoute, itemsOn, OFF } = require('../services/deals/switches');
+const { DealError, dealsOn, itemDealsOn, dealRoute, itemsOn, householdOn, OFF } = require('../services/deals/switches');
+const household = () => require('../services/deals/household');
+const homeRoute = (handler) => dealRoute(householdOn, OFF.household, handler);
 // Either side's switches open these; each asks for its own inside (services/deals/instructions.js).
 const dealsRoute = (handler) => dealRoute(async (user) => await dealsOn(user) || itemDealsOn(user), OFF.deals, handler);
 const itemFacts = require('../services/deals/items/facts');
@@ -912,6 +914,8 @@ const dealPreviewSchema = Joi.object({
   terms: Joi.object().unknown(true).default({}),
   // "Repeat this" (10-learning-contract.md, section 8): its clock and caps, checked where they are read.
   repeat: Joi.object().unknown(true).allow(null),
+  // A buyer's search: "Just mine" or "Our home's" (11-household-search-contract.md, section 3). Not said, it stays as it is, and a new one is theirs alone.
+  share_home: Joi.boolean(),
   device_time_zone: Joi.string().max(60).allow(null),
   rule_id: Joi.string().uuid().allow(null),
   revision: Joi.number().integer().min(1).allow(null),
@@ -924,6 +928,21 @@ router.post('/deals/preview', verifyToken, validate(dealPreviewSchema), dealsRou
 router.get('/deals/:id', verifyToken, dealsRoute(async (req, res) => {
   // `private=1`: this app draws private matches (08-private-matches-contract.md, section 3).
   res.json(await deals.page(req.user, req.params.id, new Date(), { all: req.query.private === '1' }));
+}));
+
+// A search shared with the people one lives with (docs/product/deal-agent/11-household-search-contract.md).
+router.put('/deals/:id/home', verifyToken, validate(Joi.object({ shared: Joi.boolean().required() })), dealsRoute(async (req, res) => {
+  res.json(await household().setShared(req.user, req.params.id, req.body.shared));
+}));
+router.post('/home-searches/:id/join', verifyToken, homeRoute(async (req, res) => {
+  res.json(await household().join(req.user, req.params.id));
+}));
+router.get('/home-searches/:id', verifyToken, homeRoute(async (req, res) => {
+  res.json(await household().page(req.user, req.params.id));
+}));
+router.delete('/home-searches/:id', verifyToken, homeRoute(async (req, res) => {
+  await household().leave(req.user, req.params.id);
+  res.status(204).end();
 }));
 
 router.post('/deals/:id/end', verifyToken, ruleRoute(async (req, res) => {

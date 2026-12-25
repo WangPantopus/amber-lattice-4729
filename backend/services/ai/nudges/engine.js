@@ -436,6 +436,8 @@ async function pausedSince(row) {
   if (error) throw new Error(`Rule read failed: ${error.message}`);
   // A deal that was paused, stopped or deleted meanwhile says nothing more.
   if (String(row.metadata?.kind || '').startsWith('deal_') && !rule?.enabled) return true;
+  // About a search of their home: not once they moved out, it isn't shared any more, or what was reserved fell through.
+  if (row.metadata?.kind === 'deal_home_reserved' && !(await require('../../deals/household').stillTrue(row.metadata.rule_id))) return true;
   return Boolean(rule) && pauses.isPaused(rule.user_id);
 }
 

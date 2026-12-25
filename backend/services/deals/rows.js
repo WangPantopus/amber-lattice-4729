@@ -146,7 +146,10 @@ async function rowsOf(user, { now, paused }) {
   const rows = gigs ? all.filter((row) => !board.isItemRole(row)) : [];
   const read = rows.length ? await readFor(rows) : null;
   const shown = new Map([...rows.map((row) => view(row, read, { now, paused: Boolean(paused) })), ...(items ? await board.rowsOf(user, all, { now, paused: Boolean(paused) }) : [])].map((one) => [one.deal_id, one]));
-  const views = [...(repeating || []), ...all.map((row) => shown.get(row.id)).filter(Boolean)];
+  // What others at home can see of it, and the searches of the home this person joined.
+  const [shared, joined] = items ? await Promise.all([require('./household').sharedNow(user), require('./household').rowsOf(user)]) : [new Set(), []];
+  for (const one of shown.values()) if (shared.has(one.deal_id)) one.home_line = 'Shared with your home';
+  const views = [...(repeating || []), ...all.map((row) => shown.get(row.id)).filter(Boolean), ...joined];
   return { on: true, coming: views.filter((one) => one.state !== 'off'), off: views.filter((one) => one.state === 'off') };
 }
 

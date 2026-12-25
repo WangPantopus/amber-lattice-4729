@@ -368,6 +368,10 @@ function accessFor(row, invite, { accessKind = null, accessInstructions = null }
   };
 }
 
+/** Whoever at their home joined the search it came from hears that something is reserved (services/deals/household.js); without that switch, nobody. */
+// eslint-disable-next-line global-require
+const atHomeOf = (userId) => require('../../deals/household').heardYes(userId);
+
 /**
  * The database's approval and the move to `scheduled`, for an offer whose every condition is met (a free or lent
  * item at the owner's tap; a paid one once every hold is authorized). Safe to repeat: each step answers a repeat.
@@ -407,6 +411,7 @@ async function book(row, invite, access, patch = {}) {
     // What they were watching for is found.
     // eslint-disable-next-line global-require
     await require('./wants').found(invite.candidate_id, booked).catch((err) => logger.warn('dispatch.goods.watch_not_closed', { error: err.message }));
+    await atHomeOf(invite.candidate_id);
   }
   return booked;
 }
@@ -455,6 +460,7 @@ async function approve({ user, dispatchId, offerId, termsDigest, accessKind = nu
   const { error } = await supabaseAdmin.from('DispatchInvite').update({ expires_at: noted.scope_packet.deal.pay_by }).eq('id', invite.id).eq('status', 'quoted');
   if (error) logger.warn('dispatch.goods.pay_window_not_set', { inviteId: invite.id, error: error.message });
   await notices.offerApproved(noted, invite, noted.scope_packet.deal.pay_by);
+  await atHomeOf(invite.candidate_id);
   return noted;
 }
 

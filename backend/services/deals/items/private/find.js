@@ -165,6 +165,19 @@ function mineAmong(invites, row) {
     && (Date.parse(invite.responded_at || invite.sent_at) >= began || (row.config.before && status !== 'pending')))
     .map(({ item, invite, status }) => ({ id: invite.id, ref: ref(item.id), status, item, invite }));
 }
+/** The same for one goal, without looking for anything new. */
+const mineOf = async (row) => mineAmong(await invitesOf(row.user_id), row);
+/**
+ * Which private things that answer these terms somebody finds by themself, from the home the search is about: Dispatch's own search as them, with
+ * their own standing, blocks and age. A Set of ids. For the others at home (services/deals/household.js), who are told of nothing else.
+ */
+async function foundAlsoBy(user, homeId, terms) {
+  const { home } = await standing(user.id, homeId);
+  const asked = home?.point && String(home.id) === String(homeId) && askedBy(terms);
+  if (!asked) return new Set();
+  const near = await wants().seenNear(user, { home, modes: MODES, miles: asked.radius_miles, fits: (item, miles) => answers(item, miles, asked, terms) });
+  return new Set(near.map(({ item }) => item.id));
+}
 /** What stood before a goal begins: the ids of every private thing this person had agreed on, whatever it is: a goal may be changed later. */
 async function agreedBefore(user) {
   if (!(await privateOn(user))) return null;
@@ -248,4 +261,4 @@ async function toldByWatch(userId, ids) {
   return new Set((data || []).map((row) => row.metadata.dispatch_id));
 }
 
-module.exports = { MODES, MOST_MILES, asItem, standing, lineOf, matchesFor, agreedBefore, agreement, tookBetween, fitOf, picturesOf, matchView, proposalView, offerView, toldByWatch, link, ref };
+module.exports = { MODES, MOST_MILES, asItem, standing, lineOf, matchesFor, agreedBefore, agreement, mineOf, foundAlsoBy, tookBetween, fitOf, picturesOf, matchView, proposalView, offerView, toldByWatch, link, ref };

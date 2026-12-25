@@ -648,7 +648,7 @@ async function canSendToMailHome(homeId, userId) {
   return true;
 }
 
-module.exports = { hasVerifiedSenderHome, canSendToMailHome, MAIL_TRUSTED_VERIFICATION_STATUSES, MAIL_PROVEN_SOURCES, getAccessibleHomeIds, trustedHomeIdsOrThrow,
+module.exports = { householdOccupancies, availableMailHome, hasVerifiedSenderHome, canSendToMailHome, MAIL_TRUSTED_VERIFICATION_STATUSES, MAIL_PROVEN_SOURCES, getAccessibleHomeIds, trustedHomeIdsOrThrow,
   mailReaderIdsOrThrow, householdHomeIds, householdHomeIdsOrThrow, mailHomesOrThrow, mailboxHomesDirect, homeMailNeedsProof, sendMailUnavailable,
   onlyDelivered,
   isDeliveredMail,
