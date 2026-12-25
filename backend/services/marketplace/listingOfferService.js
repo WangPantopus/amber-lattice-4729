@@ -282,12 +282,15 @@ const chargeable = (offer, payments) => payments.filter((p) => UNTAKEN.has(p.pay
  * the captured one, or null when they never started paying in Pantopus (they settled it between them). Throws, with
  * nothing sold and nothing charged, when the listing is gone or the payment hasn't gone through; PAYMENT_PENDING, with the
  * listing sold and the offer completed, while Stripe may still be taking the money (settleSale finishes it).
- * @param {{ paidAnotherWay?: boolean }} [opts]  the seller was paid outside Pantopus, so a hold is let go, never captured
+ * @param {{ paidAnotherWay?: boolean, bySeller?: boolean }} [opts]  paidAnotherWay: the seller was paid outside Pantopus, so a hold is let go,
+ *   never captured. bySeller: it is the seller who marks it done, so the buyer's own yes to a correction is still needed
  */
-async function sellTo(offer, { paidAnotherWay = false } = {}) {
+async function sellTo(offer, { paidAnotherWay = false, bySeller = false } = {}) {
   const payments = await checkoutPayments(offer);
   let payment = payments.find(isTaken) || null;
   const toCharge = payment || paidAnotherWay ? [] : chargeable(offer, payments);
+  // Nobody is charged for something other than they agreed to: a buyer looks at what the seller corrected first.
+  if (bySeller && toCharge.length && await isUnread(offer)) throw ACCEPT_REFUSED.OUTDATED(null, { byBuyer: false });
   if (payments.length && !payment && !paidAnotherWay && !toCharge.length) throw PAYMENT_NOT_READY();
 
   const holds = () => payments.filter((p) => UNTAKEN.has(p.payment_status));
@@ -350,7 +353,7 @@ async function sellToPayingBuyer(listingId, { paidAnotherWay } = {}) {
       throw Object.assign(refusal(409, 'BUYER_CARD_HELD', "A buyer's card is held for this listing. Say whether to charge it, or that you were paid another way."),
         { details: { buyer_name: await getUserName(offer.buyer_id), amount_cents: held.amount_total } });
     }
-    await sellTo(offer);
+    await sellTo(offer, { bySeller: true });
     return true;
   }
   // Tapped twice: the first tap sold it, and its payment says how that stands.
@@ -401,13 +404,16 @@ function offerRefusal(listing, amount) {
 }
 const duplicateOffer = () => refusal(409, 'OFFER_EXISTS', 'You already have an active offer on this listing');
 
-/** @param {object} [args.terms]  How it changes hands, checked field by field (deals/items/offers.js); `buyer` is then the signed-in person. */
-async function createOffer({ listingId, buyerId, amount, message, terms = null, buyer = null }) {
-  if (terms && !(await itemsOn(buyer))) throw OFF.items();
+/**
+ * @param {object} [args.terms]  How it changes hands, checked field by field (deals/items/offers.js); `buyer` is then the signed-in person.
+ * @param {object} [args.talk]  { id, revision }: the terms two people settled on (deals/items/talk). They come from the record, not from the app.
+ */
+async function createOffer({ listingId, buyerId, amount, message, terms = null, talk = null, buyer = null }) {
+  if ((terms || talk) && !(await itemsOn(buyer))) throw OFF.items();
   // 1. Fetch listing and validate
   const { data: listing, error: listingErr } = await supabaseAdmin
     .from('Listing')
-    .select(terms ? '*' : 'id, user_id, title, status, active_offer_count, is_wanted, is_free, listing_type, expires_at')
+    .select(terms || talk ? '*' : 'id, user_id, title, status, active_offer_count, is_wanted, is_free, listing_type, expires_at')
     .eq('id', listingId)
     .single();
 
@@ -417,7 +423,7 @@ async function createOffer({ listingId, buyerId, amount, message, terms = null, 
     throw err;
   }
 
-  const refused = offerRefusal(listing, terms ? null : amount);
+  const refused = offerRefusal(listing, terms || talk ? null : amount);
   if (refused) throw refused;
   let price = amount != null && !isFreeItem(listing) ? Number(amount) : null;
 
@@ -438,11 +444,22 @@ async function createOffer({ listingId, buyerId, amount, message, terms = null, 
     .in('status', ['pending', 'accepted', 'countered'])
     .maybeSingle();
 
-  if (existing) throw duplicateOffer();
+  if (existing && !talk) throw duplicateOffer();
 
   // What the buyer pays is worked out here, delivery included: an app never names two prices.
-  const said = terms ? await dealItems().built(buyer, listing, terms) : null;
+  const said = talk ? await require('../deals/items/talk/talks').settledFor(buyer, listing, talk) : terms ? await dealItems().built(buyer, listing, terms) : null;
   if (said) price = isFreeItem(listing) && !said.terms.total_cents ? null : said.amount;
+
+  // The offer the seller answered with other terms becomes the one they settled on: still one offer for each buyer and item.
+  if (existing) {
+    // Sent again after it worked: it says this already.
+    const { data: sent } = await supabaseAdmin.from('ListingOffer').select('*').eq('id', existing.id).maybeSingle();
+    if (sent?.status === 'pending' && sent.facts_version === said.facts_version && require('../deals/items/talk/packet').isSame(sent.terms, said.terms)) return { offer: sent };
+    const { offer: changed, error: changeErr } = await moveOffer(existing.id, 'pending', { amount: price, terms: said.terms, facts_version: said.facts_version, expires_at: said.expires_at, updated_at: new Date().toISOString() }, 'This offer changed. Look at it again.');
+    if (changeErr) throw changeErr;
+    tellOffered(listing, changed, buyerId, price);
+    return { offer: changed };
+  }
 
   // 3. Insert offer
   const { data: offer, error: insertErr } = await supabaseAdmin
@@ -474,6 +491,11 @@ async function createOffer({ listingId, buyerId, amount, message, terms = null, 
     .eq('id', listingId);
 
   // 5. Notify seller
+  await tellOffered(listing, offer, buyerId, price);
+
+  return { offer };
+}
+async function tellOffered(listing, offer, buyerId, price) {
   const buyerName = await getUserName(buyerId);
   notificationService.createNotification({
     userId: listing.user_id,
@@ -481,13 +503,11 @@ async function createOffer({ listingId, buyerId, amount, message, terms = null, 
     title: price != null ? `New offer on ${listing.title}` : `Someone wants ${listing.title}`,
     body: price != null ? `${buyerName} offered $${price}` : `${buyerName} is interested`,
     icon: '💰',
-    link: `/listing/${listingId}`,
-    metadata: { listingId, offerId: offer.id },
+    link: `/listing/${listing.id}`,
+    metadata: { listingId: listing.id, offerId: offer.id },
   }).catch((err) => {
     logger.warn('Offer notification failed (non-blocking)', { error: err.message });
   });
-
-  return { offer };
 }
 
 // ─── counterOffer ────────────────────────────────────────────
@@ -522,13 +542,17 @@ async function counterOffer({ offerId, sellerId, counterAmount, counterMessage }
     throw refusal(400, 'COUNTER_TOO_LOW', `That’s less than the delivery in it, $${(brings / 100).toFixed(2).replace(/\.00$/, '')}. Name the whole price.`);
   }
 
+  // Open for two days, and never past the hour that is part of it.
+  const starts = Date.parse(offer.terms?.window?.start);
+  if (starts <= Date.now()) throw refusal(409, 'TIME_PASSED', 'The time in this offer has passed. Pass on it, or suggest another one.');
+
   const { offer: updated, error: updateErr, refused } = await moveOffer(offerId, 'pending', {
     status: 'countered',
     counter_amount: Number(counterAmount),
     counter_message: counterMessage || null,
     responded_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
-    expires_at: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
+    expires_at: new Date(Math.min(Date.now() + 48 * 60 * 60 * 1000, starts || Infinity)).toISOString(),
   }, 'Only pending offers can be countered');
 
   if (updateErr) {
@@ -558,19 +582,29 @@ async function counterOffer({ offerId, sellerId, counterAmount, counterMessage }
 const ACCEPT_REFUSED = {
   NOT_FOUND: () => refusal(404, 'OFFER_NOT_FOUND', 'Offer not found'),
   // Said to whoever can't say yes now: a counter is the buyer's to answer, anything else the seller's.
-  NOT_YOURS: (status) => refusal(403, 'NOT_YOURS_TO_ACCEPT', status === 'countered' ? 'Only the buyer can accept a counter-offer' : 'Only the seller can accept a pending offer'),
+  // One that is over, or went to someone else a moment ago, is nobody's to accept any more.
+  NOT_YOURS: (status) => (!['pending', 'countered'].includes(status) ? refusal(409, 'OFFER_OVER', ['accepted', 'completed'].includes(status) ? 'This offer has been accepted already.' : 'This offer isn’t open any more.')
+    : refusal(403, 'NOT_YOURS_TO_ACCEPT', status === 'countered' ? 'Only the buyer can accept a counter-offer' : 'Only the seller can accept a pending offer')),
   EXPIRED: () => refusal(409, 'OFFER_EXPIRED', 'This offer has expired'),
   UNAVAILABLE: () => refusal(409, 'LISTING_UNAVAILABLE', 'Listing is no longer available'),
   OUTDATED: (_status, { byBuyer }) => refusal(409, 'OFFER_OUTDATED', byBuyer ? 'The seller corrected something about this item. Look at it first.' : 'You corrected something after this offer. They have to look at it first.'),
   CHANGED: () => refusal(409, 'LISTING_CHANGED', 'This listing changed a moment ago. Look at it again.'),
 };
 
+/** Whether the seller corrected something about this item that the offer's buyer hasn't looked at yet. */
+async function isUnread(offer) {
+  if (offer.facts_version == null || !(await itemsOn(offer.seller_id))) return false;
+  const { data: listing, error } = await supabaseAdmin.from('Listing').select('item_facts, handoff, condition, price, is_free, facts_version, facts_changed').eq('id', offer.listing_id).maybeSingle();
+  if (error) throw PAYMENT_UNCHECKED();
+  return Boolean(listing) && itemFacts().isOutdated(listing, offer);
+}
+
 /** The database's yes. An offer that knew the item's facts is only taken while they are still so, asked again under the item's lock. */
 async function sayYes(offer, userId) {
   const yes = (more = {}) => supabaseAdmin.rpc('accept_listing_offer', { p_offer_id: offer.id, p_actor_id: userId, ...more });
-  if (offer.facts_version == null || !(await itemsOn({ id: userId }))) return yes();
+  if (offer.facts_version == null || !(await itemsOn(userId))) return yes();
   for (let round = 0; ; round += 1) {
-    const { data: listing, error } = await supabaseAdmin.from('Listing').select('item_facts, facts_version, facts_changed').eq('id', offer.listing_id).maybeSingle();
+    const { data: listing, error } = await supabaseAdmin.from('Listing').select('item_facts, handoff, condition, price, is_free, facts_version, facts_changed').eq('id', offer.listing_id).maybeSingle();
     if (error) return { error };
     if (listing && itemFacts().isOutdated(listing, offer)) return { data: { error: 'OUTDATED' } };
     const done = await yes({ p_facts_version: listing?.facts_version ?? 1 });
@@ -620,7 +654,27 @@ async function acceptOffer({ offerId, userId }) {
   if (done.error) throw (ACCEPT_REFUSED[done.error] || ACCEPT_REFUSED.UNAVAILABLE)(done.status, { byBuyer: userId === offer.buyer_id });
   // The same yes again: it did all of this the first time.
   if (done.reused) return { offer: done.offer };
+  await afterYes(offer, done);
+  return { offer: done.offer };
+}
 
+/**
+ * The seller's yes, said by the instruction they confirmed (services/deals/items/auto.js): the same yes, with every term asked again by the database.
+ * Answers { offer }, or { error } when something came first or it isn't covered.
+ */
+async function acceptByRule({ offer, rule, factsVersion }) {
+  const { data: done, error } = await supabaseAdmin.rpc('accept_listing_offer_by_rule', {
+    p_offer_id: offer.id, p_offer_updated_at: offer.updated_at, p_rule_id: rule.id, p_rule_revision: rule.revision, p_facts_version: factsVersion,
+  });
+  if (error) throw error;
+  if (done.error) return { error: done.error };
+  await afterYes(offer, done);
+  return { offer: done.offer };
+}
+
+/** After a yes, whoever said it: everyone else is let go and told, and the other one hears it. */
+async function afterYes(offer, done) {
+  const offerId = offer.id;
   const title = done.title || 'a listing';
   await letOthersGo(offer.listing_id, title, done.declined);
   const byBuyer = done.by === 'buyer';
@@ -638,8 +692,6 @@ async function acceptOffer({ offerId, userId }) {
   }).catch((err) => {
     logger.warn('Accept notification failed (non-blocking)', { error: err.message });
   });
-
-  return { offer: done.offer };
 }
 
 // ─── takeListingBack ─────────────────────────────────────────
@@ -839,7 +891,7 @@ async function completeTransaction({ offerId, completedBy, paidAnotherWay = fals
   // Completing marks the seller's listing sold and asks both people for a review.
   await assertListingInteractionAllowed(offer.buyer_id, offer.seller_id);
 
-  const { offer: completed, payment } = await sellTo(offer, { paidAnotherWay });
+  const { offer: completed, payment } = await sellTo(offer, { paidAnotherWay, bySeller: offer.seller_id === completedBy });
   return answer(completed, payment);
 }
 
@@ -1249,12 +1301,14 @@ const tellAbout = (offer, userId, { type, title, body, icon }) => notificationSe
   userId, type, title, body, icon, link: `/listing/${offer.listing_id}`, metadata: { listingId: offer.listing_id, offerId: offer.id },
 }).catch((err) => logger.warn('Accepted-offer notification failed (non-blocking)', { error: err.message }));
 
-/** "Saturday at 3 PM", by this person's own clock. */
+/** "Saturday at 3 PM", "Friday, January 1 at 8:43 AM", by this person's own clock. */
 async function untilWords(userId, until) {
   const at = new Date(until);
   const timeZone = await require('../ai/chatContext').userTimeZone(userId);
   const time = at.toLocaleTimeString('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).replace(':00', '');
-  return `${at.toLocaleDateString('en-US', { timeZone, weekday: 'long' })} at ${time}`;
+  // A week from now has today's name: then with its date.
+  const far = at.getTime() - Date.now() > 6 * 24 * 60 * 60 * 1000;
+  return `${at.toLocaleDateString('en-US', { timeZone, weekday: 'long', ...(far ? { month: 'long', day: 'numeric' } : {}) })} at ${time}`;
 }
 
 /** A day before the end: both are asked, once. */
@@ -1323,9 +1377,11 @@ async function expireStaleOffers() {
 
 module.exports = {
   buyerCheckoutSummary,
+  offerRefusal,
   createOffer,
   counterOffer,
   acceptOffer,
+  acceptByRule,
   takeListingBack,
   reviewOffer,
   declineOffer,

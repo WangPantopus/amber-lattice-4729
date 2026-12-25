@@ -55,7 +55,7 @@ async function gigFor(userId, gigId) {
 
 /** Terms read again for the person: what the sheet shows, with every default filled in. */
 async function understood(user, { role, subject, given, draft = null }, now) {
-  if (isItem(role)) return goals.understood(user, { role, subject, given }, now, { negotiation: false });
+  if (isItem(role)) return goals.understood(user, { role, subject, given }, now, { negotiation: await require('./items/talk/talks').talkOn(user) });
   const negotiation = await talks().talkOn(user);
   if (draft) return { ...terms.forPoster(draft, given, now, { negotiation }), gig: draft };
   if (role === 'poster') {
@@ -117,11 +117,23 @@ async function previewDraft(user, { subject, terms: raw = {}, device_time_zone: 
   };
 }
 
+/** The seller's sheet beside the form for a listing: what the terms would mean. Posting it, then reading the same terms once more, turns it on. */
+async function previewListingDraft(user, { subject, given }, now) {
+  const read = await understood(user, { role: 'seller', subject, given }, now);
+  await roomFor(user.id, read.terms);
+  const { listing_id: _id, item_key: _key, ...shown } = read.terms;
+  return {
+    card_id: null, expires_at: null, rule_id: null, revision: null, draft: true, title: read.title, terms: shown, summary: read.summary, allowed: read.allowed, never: read.never, others_see: read.others_see, ends_line: read.ends_line, problems: read.problems,
+    levels: read.levels, strategies: read.strategies, gross_cents: read.gross_cents, automatic: read.automatic,
+  };
+}
+
 async function preview(user, { role, subject = null, terms: raw = {}, rule_id: ruleId = null, revision = null, device_time_zone: deviceZone = null }, now = new Date()) {
   if (!(await roleOn(user, role))) throw OFF.deals();
   if (subject?.type === 'draft') return previewDraft(user, { subject, terms: raw, device_time_zone: deviceZone }, now);
   const { value: given, error } = SCHEMAS[role].validate(raw || {}, { abortEarly: true, stripUnknown: true });
   if (error) throw new DealError(400, 'TERMS_INVALID', 'Something in these instructions isn’t right. Check them again.', { field: error.details[0]?.path?.[0] ?? null });
+  if (subject?.type === 'listing_draft') return previewListingDraft(user, { subject, given }, now);
   let row = null;
   if (ruleId) {
     row = await store.find(user.id, ruleId);
@@ -142,7 +154,7 @@ async function preview(user, { role, subject = null, terms: raw = {}, rule_id: r
     card_id: cardId, expires_at: cardId ? expiresAt : null, rule_id: row?.id || null, revision: next, title: read.title,
     terms: read.terms, summary: read.summary, allowed: read.allowed, never: read.never, others_see: read.others_see, ends_line: read.ends_line, problems: read.problems,
     levels: read.levels, ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(read.gig ? { typical: await typicalFor(read.gig) } : {}),
-    ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents } : {}),
+    ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents, automatic: read.automatic } : {}),
   };
 }
 
@@ -177,10 +189,11 @@ async function cardOf(userId, cardId) {
 const nextRun = (now) => new Date(now.getTime() + FIRST_RUN_MS).toISOString();
 
 /** POST /api/ai/rules with a deal's card: turns it on, or changes it, exactly as it was shown. */
-/** How many jobs fit a search as it is turned on, so that Taken care of says the same as its page before the job's first pass. Unread: nothing is said. */
+/** How many jobs or items fit a search as it is turned on, so that Taken care of says the same as its page before the job's first pass. Unread: nothing is said. */
 async function foundNow(user, config, now) {
-  if (config.role !== 'helper') return {};
+  if (!['helper', 'buyer'].includes(config.role)) return {};
   try {
+    if (config.role === 'buyer') return { found: (await require('./items/find').matchesFor({ user_id: user.id, config, created_at: now.toISOString() }, { now: now.getTime() })).fits.length };
     return { found: (await work.matchesFor({ user_id: user.id, config }, { now: now.getTime() })).fits.length };
   } catch (err) {
     logger.warn('deals.first_count_failed', { userId: user.id, error: err.message });

@@ -60,7 +60,7 @@ async function about({ kind, condition = null, point, except = null }, now = Dat
   const sold = condition ? await sales({ kind, condition, point, now }) : [];
   const said = (basis, prices, line) => ({ basis, count: prices.length, days: basis === 'sales' ? DAYS : null, median_cents: median(prices), low_cents: Math.min(...prices), high_cents: Math.max(...prices), line });
   if (sold.length >= LEAST_SALES) {
-    return said('sales', sold, `${words.numberWord(sold.length)} ${label}s in ${facts.CONDITIONS[condition]} condition sold around here in the last ${DAYS} days. The middle price was ${words.dollars(median(sold))}.`);
+    return said('sales', sold, `${words.numberWord(sold.length)} ${label}s ${facts.inCondition(condition)} sold around here in the last ${DAYS} days. The middle price was ${words.dollars(median(sold))}.`);
   }
   const asked = await asking({ kind, point, except, now });
   if (asked.length < LEAST_ASKING) return none;
