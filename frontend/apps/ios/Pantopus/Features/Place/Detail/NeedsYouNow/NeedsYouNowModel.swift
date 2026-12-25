@@ -105,7 +105,8 @@ final class NeedsYouNowModel {
     /// A newer list with another thing first, kept until Today next shows.
     @ObservationIgnored private var waiting: NeedsYouAnswer?
     @ObservationIgnored private var readNumber = 0
-    private let api: APIClient
+    /// Read by `NeedsYouNowModel+Answers`, too.
+    let api: APIClient
 
     init(api: APIClient = .shared) {
         self.api = api
