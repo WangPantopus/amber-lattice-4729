@@ -3,23 +3,29 @@
 On December 25, 2026 the founder asked how well Pantopus shows businesses and people how their things are doing, then
 said to follow a five-phase plan in full. This is that plan as a design and a build list, checked against `dev` at
 `5546ecab51`. **Nothing here is built yet.** The screens are drawn on
-[one canvas](https://claude.ai/artifact/ECby7zE8QKJzVxjjncTNea) (the founder's, private), 39 of them, a page for each phase. The businesses, people and numbers on them are made up. A
-fresh reviewer checked the first set and every finding was applied.
+[one canvas](https://claude.ai/artifact/ECby7zE8QKJzVxjjncTNea) (the founder's, private), 73 of them, a page for each phase. The businesses, people and numbers on them are made up. Two
+reviews checked the set; what each found is applied, or answered under "Where the design differs from the reviews".
 
 Every page answers three questions in this order: **what happened, was it worth it, what should I do next.** The first
 card answers in one sentence. The detail is one tap below it. No marketing words: never ROAS, CTR, funnel or attribution.
 
 ## Decisions in force
 
-The plan recommended an answer to six decisions, and the founder said to follow it. They stand unless the founder changes one.
+The plan recommended an answer to each, and the founder said to follow it. The first two are locked (December 25). The rest
+stand unless the founder changes one.
 
-1. **Paid reads are exact** on a paid campaign, because they are the business's bill.
-2. **Coupon uses and recorded sales are exact**, even from 1 to 9. The business already made those sales.
-3. **The smallest budget fits the reach:** the larger of $5 and (reach × $0.20), and never more than $25.
-4. **Counting never changes a fee.** Visits from mail are recorded as `mail_offer` or `mail_note`, for counting only. Only a
+1. **Locked. Paid reads and what was spent are exact** on a paid campaign, from the first read, because they are the
+   business's bill. Everything else a home did stays private under 10. The footer on every results page: "Your bill, orders,
+   and coupon scans are always exact. Mailbox activity, taps, and repeat rates stay private below 10 homes."
+2. **Locked. Sales you missed comes in two steps.** 4a: orders started and not finished, and orders turned down as sold out.
+   4b: times people wanted and couldn't have. Its row stays out until every app counts it, and whenever booking is off.
+3. **Coupon uses and recorded sales are exact**, even from 1 to 9. The business already made those sales.
+4. **The smallest budget fits the reach:** the larger of $5 and (reach × $0.20), and never more than $25.
+5. **Counting never changes a fee.** Visits from mail are recorded as `mail_offer` or `mail_note`, for counting only. Only a
    redeemed coupon counts as a customer Pantopus brought; a free customer note never does.
-5. **Notices start as templates** in the postcard and the customer note. A separate Important notice comes in phase 5.
-6. **A person's insights are private to them**, and there is no general count of profile visits.
+6. **Notices start as templates** in the postcard and the customer note. A separate Important notice comes in phase 5.
+7. **A person's insights are private to them.** Money shows only in Pay & Wallet, never on a profile, and there is no general
+   count of profile visits.
 
 ## Privacy
 
@@ -59,12 +65,12 @@ The plan recommended an answer to six decisions, and the founder said to follow 
 | Visited your page, website, Directions, clipped, started an order, opened the code | The first time each home did it. Not steps of one path |
 | Coupons used | Redeemed in store or on Pantopus |
 | Recorded sales | After the discount, from receipts typed in store and payments captured online. "At least" when a use has no amount |
-| Booked, not yet collected | The rest of a booking's price when only a deposit was taken |
+| Booked, collected, still to collect | Booked is the price after the discount. Collected is shown before and after refunds. Still to collect is booked less collected |
 | Discounts you gave, refunds | Their own lines, never folded into sales |
-| Left after costs | Full price of the recorded sales, less the discount, less goods and labor **as a share of the full price**, less advertising. The plan took costs from the discounted price, which hides a discount that is too deep: its $127.50 is about $60 |
+| Left after costs | Full price of the recorded sales, less the discount, less goods and labor **as a share of the full price**, less advertising. The plan took costs from the discounted price, which hides a discount that is too deep: its $127.50 is about $60. "Or more" when some uses have no amount and each sale leaves something after its discount; otherwise "about". Before payment fees and overhead |
 | Extra sales that cover it | Likely cost ÷ what is left of one sale after this offer's discount |
-| New, already a customer | Only people we can match to a use. A use in store by someone in the home is counted apart |
-| Cost per use | Advertising ÷ coupons used. Never called cost per customer |
+| New, already a customer | Uses by accounts that have paid on Pantopus. An in-store scan names the account that clipped it, not who came in, so it is counted apart |
+| Cost per use | What the coupons cost ÷ coupons used. A postcard's cost is never in it. Never called cost per customer |
 | Paid reads | Reads of 8 seconds or more that were billed. Homes that cost nothing are delivered less these |
 | Came back | A captured payment, a finished order or booking, or a punch-card stamp after the coupon was used, never that purchase itself. Only people whose 30, 60 or 90 days have passed |
 
@@ -113,6 +119,21 @@ their Mail.
 
 Ask Pantopus AI about the business, always from the server's own totals. Important notice, for customers only and never an
 offer. A held-back group for mailings of 1,000 homes or more. Comparison with similar businesses, from 10 businesses up.
+
+## States every page has
+
+Loading (its own shape in gray), nothing yet, loaded, and an error with Try again; one part that failed says so and the rest
+stays; offline, the last answer with its time. Staff with `insights.view` and without `finance.view` see no dollar amounts
+anywhere: the Revenue tile gives its place to Reviews, the Sales columns and the revenue card go, and lists sort by count.
+
+## Big screens and dark
+
+- **iPad and the open Duo** use the shared pieces in the [iOS guide](../../../frontend/apps/ios/CLAUDE.md): `ListBesideDetail` for
+  Mail & Offers (no Back on the results beside it), `WizardShell` with its live preview for the composer, `WideColumns` for
+  Insights and Pay & Wallet, a column on each side of the Duo's fold, and the sidebar from 1,024 pt.
+- **Dark:** iPhone uses the app's own dark colors (`#0D1117` ground, `#161B22` cards), and the website uses its slate ones in
+  `globals.css`. They differ on purpose. Android shows light colors only today. The busy-hours grid runs from dark to bright.
+- **Where they open:** Business Mode, Customers: Insights has its own tab there, and Mail & Offers is under Loyalty & Offers.
 
 ## Suggestions
 
@@ -171,11 +192,19 @@ Mail campaigns were switched on in production on December 17, so these can alrea
       has the same fee.**
 - [ ] The offer links to the business's page on iPhone, as on web and Android. Dismiss on the shelf on both phones. Share with
       household does more than save to the Vault. The web composer gets the postcard button and a choice of location.
-- [ ] The results page for each format, the amounts at the counter, and the first suggestions.
+- [ ] One `checkout_started` event for every order page, with the business, the delivery if there is one, and the bag's
+      subtotal. Phase 4a reads the same event. Nothing records an order being started today: `BusinessOrder` begins when it is
+      placed.
+- [ ] When homes opened, as first day, days 2 and 3, and day 4 or later.
+- [ ] The results page for each format and state (1 to 9 reads, nobody used it, on hold for a payment dispute), choosing
+      campaigns to compare, the amounts and the refusals at the counter, and the first suggestions.
 
 ### 2. Mail intelligence and the resident's side
 
-- [ ] Everything under screens 2 and all the suggestions. Your savings adds up `discount_applied_cents` and rewards.
+- [ ] `default_margin_pct`, a new empty column: what the business keeps of a full-price sale, asked once.
+- [ ] Who came back in 30, 60 and 90 days, and without another discount, counting only people whose days have passed.
+- [ ] Everything under screens 2 and all the suggestions. Your savings adds up `discount_applied_cents` and
+      rewards. Money for reading mail is earned, never part of savings, and shows only where rewards are open.
 
 ### 3. People and their money
 
@@ -184,13 +213,19 @@ Mail campaigns were switched on in production on December 17, so these can alrea
       Earn has its own wallet filter.
 - [ ] Seller totals really cover 30 days (`marketplace.js` adds up all time); task views; `bid-stats` gets a screen.
 - [ ] Post opens and saves for the author; a Moment's totals stay after it ends, without names; plan views.
+- [ ] A plan's page counts yes, maybe, no, no answer and waiting for the host's OK. **How many came** isn't known on a free plan
+      (only a paid one has `checked_in_at`; others have the people who said how it went), so the host is asked once, in one tap.
+- [ ] One listing and all your listings are two pages. Listings wait for `marketplace`, and tasks for `open_gigs`.
 
 ### 4. Business Insights
 
 - [ ] Repairs: the web's "Inquiries & quotes" is really button taps; a page refresh counts once (`businessPublicPage.js`);
       scheduling stops at 200 bookings; the wording of quotes waiting; pay-at-pickup and gift-card orders count as sales and
       visits while the payout figures stay exact; the gaps between iPhone and Android.
-- [ ] The new cards and the owner's letter.
+- [ ] 4a: the new cards and the owner's letter, beside every card, link and button today's page has. Revenue goes by week over 90
+      days and by day over 7 or 30. A sold-out decline keeps its reason and its items, so the top item can be named.
+- [ ] 4a: `mcp_agent` stays on a tap, a new customer and an order, not only on a page view.
+- [ ] 4b: a booking page that opens with no free times notes the service and the day, never who. On all three apps.
 
 ### 5. Later
 
@@ -207,14 +242,23 @@ For each part, on the web, an iPhone, an iPad, the open Duo and Android, as the 
 5. The fee on an order, a booking and a quote is what it was before.
 6. Large text, dark mode and a screen reader.
 
+## Where the design differs from the reviews
+
+- **iPhone dark colors stay as drawn.** The review took them for GitHub's. They are the app's own, in
+  `Assets.xcassets/Colors/Neutral`. The website's slate colors are drawn on the website's screens.
+- **"About $60 or more", not "At least $60".** The sum is $59.57.
+- **The customer's words on an in-store scan** say we can't match it to a later visit. The code does know which account clipped it.
+- **"Update roll box stock"** replaces Saturday's stock: an item has one stock number, not one for each weekday.
+
 ## Not drawn
 
 Built from the same pieces, and still to be looked at in the apps: the all-time view and its small-town version, web versions
-of the postcard, note and scan pages, Android, large text, a profile's own summary page, Year in Mail, rewards for reading
+of the postcard, note, scan and composer pages, Android (the same order as iPhone), large text, Year in Mail, rewards for reading
 mail inside Earned, the monthly version of the owner's letter, and the mail types after notices.
 
 ## The founder's own steps
 
 - The business ad terms and the privacy policy line about totals (EG1 in `NEXT_STEPS.md`). The policy says nothing about
   either today, and mail is already on.
+- **How fast someone at Pantopus reads an Important notice.** The screen has a blank for it: a recall can't wait for a weekday.
 - A word on each piece of phase 5 before it starts.
