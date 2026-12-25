@@ -99,7 +99,7 @@ function ItemTalkView({ talk, back }: { talk: dealItems.ItemTalk; back: { href: 
       case 'talk_send_offer': { const { send } = talk; if (send) await outside(control.kind, () => dealItems.sendSettledOffer(send), 'Offer sent.', (now) => now.state === 'agreed' && !now.send); break; }
       case 'talk_accept': {
         const offerId = control.offer_id;
-        if (offerId && await askFirst({ title: `${control.label.replace(/^Accept /, 'Accept ' + name + '’s ')}?`, description: `Everyone else is told. ${name} still has to pay.`, confirmLabel: 'Accept', cancelLabel: 'Not yet' })) await outside(control.kind, () => listings.acceptOffer(listingId, offerId), 'Accepted. Everyone else is told.', (now) => now.state === 'committed');
+        if (offerId && await askFirst({ title: `${control.label.replace(/^Accept /, 'Accept ' + name + '’s ')}?`, description: `Everyone else is told. ${name} still has to pay.`, confirmLabel: 'Accept', cancelLabel: 'Not yet' })) await outside(control.kind, () => listings.acceptOffer(listingId, offerId, { termsKey: control.terms_key }), 'Accepted. Everyone else is told.', (now) => now.state === 'committed');
         break;
       }
       case 'talk_edit': if (talk.form) setOffering({ form: talk.form, about: { talk_id: id }, title: `Suggest a change to ${name}`, buyer: !seller, table: table?.offer ? { label: 'On the table', value: table.offer.price_line } : null }); break;
