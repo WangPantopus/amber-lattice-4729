@@ -226,13 +226,19 @@ final class TakenCareOfViewModel {
             isReading = false
             Self.forgetKept(api)
             take(answer)
-            if !paused { toast = ToastMessage(text: TakenCareSentences.resumed, kind: .success) }
-            UIAccessibility.post(notification: .announcement, argument: answer.paused?.line ?? TakenCareSentences.resumed)
+            if !paused { toast = ToastMessage(text: resumedWords, kind: .success) }
+            UIAccessibility.post(notification: .announcement, argument: answer.paused?.line ?? resumedWords)
         } catch APIError.notFound {
             TakenCareOfFlags.shared.wentOff()
         } catch {
             await settle(.turning(paused: paused), after: error)
         }
+    }
+
+    /// After Resume: a deal never starts again by itself.
+    private var resumedWords: String {
+        let waits = page?.off.contains { $0.buttons.contains { $0.known == .dealResume } } == true
+        return waits ? TakenCareSentences.resumedButDeals : TakenCareSentences.resumed
     }
 
     /// Pause all asks first: someone with deals reads what stops and what doesn't.
@@ -265,7 +271,7 @@ final class TakenCareOfViewModel {
         }
         unsure = nil
         if refusal == nil, wentThrough(change) {
-            if change == .turning(paused: false) { toast = ToastMessage(text: TakenCareSentences.resumed, kind: .success) }
+            if change == .turning(paused: false) { toast = ToastMessage(text: resumedWords, kind: .success) }
             if case let .control(control) = change, control.known == .turnOn, isPaused { asksToResume = true }
         } else {
             if case let .control(control) = change { removedHere.subtract(rows(with: control)) }

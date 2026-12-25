@@ -23,6 +23,8 @@ struct DealPageView: View {
     @State private var changing: FindWorkModel?
     @State private var instructing: LetPantopusModel?
     @State private var reviewing: DealReviewModel?
+    /// What the list beside it knows of this deal: when that changes, the page is read again.
+    private let known: String
     private let onBack: @MainActor () -> Void
     /// Paused, changed or stopped: the list beside it reads again.
     private let onChanged: @MainActor () -> Void
@@ -30,8 +32,9 @@ struct DealPageView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
 
-    init(id: String, onBack: @escaping @MainActor () -> Void, onChanged: @escaping @MainActor () -> Void = {}) {
+    init(id: String, known: String = "", onBack: @escaping @MainActor () -> Void, onChanged: @escaping @MainActor () -> Void = {}) {
         _model = State(initialValue: DealPageModel(id: id))
+        self.known = known
         self.onBack = onBack
         self.onChanged = onChanged
     }
@@ -41,16 +44,19 @@ struct DealPageView: View {
             if !isBeside { DealTopBar(title: model.page?.title ?? "", onBack: onBack) }
             ScrollView {
                 content
-                    .padding(.horizontal, Spacing.s4)
+                    .wideColumnsMargins()
                     .padding(.top, isBeside ? Spacing.s5 : Spacing.s1)
                     .padding(.bottom, Spacing.s8)
             }
             .refreshable { await model.read() }
+            .overlay(alignment: .bottom) { toast }
             if let page = model.page { buttons(page) }
         }
         .background(Theme.Color.appBg)
-        .overlay(alignment: .bottom) { toast }
+        .wideColumnsScreen()
         .task { await model.read() }
+        // Started again, or paused, from the list.
+        .onChange(of: known) { Task { await model.read() } }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.read() } } }
         // Changed on another device, or an answer that got lost: the page behind a sheet is read again when it closes.
         .onChange(of: changing == nil && instructing == nil && reviewing == nil) { _, closed in
@@ -109,7 +115,7 @@ struct DealPageView: View {
     @ViewBuilder private var toast: some View {
         if let message = model.toast {
             ToastView(message: message)
-                .padding(.bottom, 96)
+                .padding(.bottom, Spacing.s3)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .dismissToast(after: message) { model.toast = nil }
                 .accessibilityIdentifier("deal.toast")
@@ -135,13 +141,22 @@ struct DealPageView: View {
         }
     }
 
+    /// On a big screen what was found stands beside what the person set, one each side of the Duo's fold.
     private func sections(_ page: DealPageResponse) -> some View {
+        WideColumns {
+            doing(page).placeColumn(.leading, order: 0)
+            terms(page).placeColumn(.trailing, order: 1)
+        }
+    }
+
+    /// What it is doing, and what it found.
+    private func doing(_ page: DealPageResponse) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             VStack(alignment: .leading, spacing: Spacing.s1) {
                 if let status = page.statusLine { DealOverline(text: status, isHeader: false).accessibilityIdentifier("deal.status") }
                 if isBeside { DealHeading(text: page.title) }
                 if let sentence = page.sentence {
-                    Text(sentence)
+                    Text(sentence.dotsStay)
                         .scaledFont(16)
                         .foregroundStyle(Theme.Color.appTextStrong)
                         .fixedSize(horizontal: false, vertical: true)
@@ -153,6 +168,13 @@ struct DealPageView: View {
                 DealCard(title: line, tone: page.state == "paused" ? .warning : .plain, identifier: "deal.line")
             }
             if page.isHelpers, page.state == "on" { DealJobs(page: page) { over = .gig($0) } }
+        }
+        .padding(.bottom, Spacing.s3)
+    }
+
+    /// The person's own terms, what it promises, and what it did.
+    private func terms(_ page: DealPageResponse) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
             DealOverline(text: page.isHelpers ? "Your search" : "Only you see this")
             DealRowGroup(rows: rows(page), identifier: "deal.terms")
             if page.isHelpers, page.state == "on" { DealNote(text: "I never widen the distance or lower your minimum by myself.") }

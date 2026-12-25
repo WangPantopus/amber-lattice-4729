@@ -40,6 +40,8 @@ struct GigOwnerBidsPanel: View {
     var isRefreshing = false
     /// On a set price the rows are offers to pick from or pass on, in the server's order.
     var style: GigPriceStyle = .openBids
+    /// Off beside Compare bids: there is one recommendation, not two.
+    var saysBestMatch = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
@@ -171,7 +173,7 @@ struct GigOwnerBidsPanel: View {
                 }
             }
             Spacer(minLength: Spacing.s2)
-            if rankings[bid.id]?.isRecommended == true {
+            if saysBestMatch, rankings[bid.id]?.isRecommended == true {
                 Text("BEST MATCH")
                     .font(.system(size: 9, weight: .bold))
                     .kerning(0.5)

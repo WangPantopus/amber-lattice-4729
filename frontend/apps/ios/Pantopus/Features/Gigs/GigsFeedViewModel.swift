@@ -292,18 +292,9 @@ public final class GigsFeedViewModel {
         isPostingDraft = true
         defer { isPostingDraft = false }
         do {
-            let posted = try await GigAdultAsk.send(GigsEndpoints.magicPost(body: body), api: api, as: MagicPostResponse.self)
+            _ = try await GigAdultAsk.send(GigsEndpoints.magicPost(body: body), api: api, as: MagicPostResponse.self)
             draftQueue.remove(id: draft.id)
             toast = ToastMessage(text: "Draft posted", kind: .success)
-            // Its instructions start now that the task is up, as they do from the composer; never before.
-            let isCompared = DealAgentFlags.shared.isOn && GigMagicPostBuilder.priceStyle(for: draft.form) != .needNow
-            if isCompared, let terms = draft.form.instructions {
-                let saver = DealInstructionSaver(api: api)
-                await saver.save(terms, gigId: posted.gig.id)
-                if case .failed = saver.stage {
-                    toast = ToastMessage(text: "Your task is posted. I couldn\u{2019}t save your instructions.", kind: .error)
-                }
-            }
             await fetch()
         } catch {
             // A refusal says what to fix (a card that expired since); the draft stays either way.

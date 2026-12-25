@@ -13,7 +13,12 @@ import SwiftUI
 struct GigDealPages {
     var form: BidFormTarget?
     var asking: GigBidDTO?
-    var comparing: OpenedPage?
+    var comparing: GigComparing?
+}
+
+/// Compare bids, on one of them where that was tapped.
+struct GigComparing: Hashable {
+    var bidId: String?
 }
 
 struct GigDealSheets: ViewModifier {
@@ -50,9 +55,10 @@ struct GigDealSheets: ViewModifier {
                     Task { await viewModel.refreshSilently() }
                 }
             }
-            .navigationDestination(item: $pages.comparing) { _ in
+            .navigationDestination(item: $pages.comparing) { page in
                 CompareBidsScreen(
                     gigId: viewModel.gigId,
+                    opensBid: page.bidId,
                     onBack: { pages.comparing = nil },
                     onOpenProfile: { id in
                         if let onOpenProfile { onOpenProfile(id) } else { DeepLinkRouter.shared.handle(path: "/user/\(id)") }
@@ -60,7 +66,7 @@ struct GigDealSheets: ViewModifier {
                 )
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
-                .pushedPage(viewModel.gigId)
+                .pushedPage([viewModel.gigId, page.bidId])
             }
             .onChange(of: pages.comparing) { before, after in
                 // Someone may have been hired there, or asked for a change.
@@ -89,7 +95,7 @@ struct GigCompareEntry: View {
                 tone: .info,
                 opens: true,
                 identifier: "gigDetail.compareBids"
-            ) { pages.comparing = OpenedPage() }
+            ) { pages.comparing = GigComparing() }
             if let page, DealAgentFlags.shared.isOn {
                 LetPantopusCard(page: page, identifier: "gigDetail.letPantopus") {
                     instructing = LetPantopusModel(gigId: viewModel.gigId, ruleId: page.liveDeal?.id)

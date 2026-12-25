@@ -83,25 +83,33 @@ public struct GigDetailView: View {
     }
 
     public var body: some View {
-        TransactionalDetailShell(
-            state: viewModel.displayState,
-            overflowItems: overflowItems,
-            topBarAccessory: topBarAccessories,
-            onBack: onBack,
-            onPrimaryAction: { presentPrimaryAction() },
-            onSecondaryAction: { openChat() },
-            onQuietAction: {
-                if viewModel.usesScope {
-                    deals.form = BidFormTarget(gigId: viewModel.gigId, kind: .suggest)
-                } else {
-                    namedPrice = .suggestion
-                }
-            },
-            onRetry: { Task { await viewModel.load() } },
-            onOpenCounterparty: onOpenProfile,
-            onMessageCounterparty: { openChat() },
-            scrollFooter: { lifecycleFooter }
-        )
+        ScrollViewReader { proxy in
+            TransactionalDetailShell(
+                state: viewModel.displayState,
+                overflowItems: overflowItems,
+                topBarAccessory: topBarAccessories,
+                onBack: onBack,
+                onPrimaryAction: {
+                    if viewModel.answersBelow {
+                        withAnimation { proxy.scrollTo("yourBid", anchor: .center) }
+                    } else {
+                        presentPrimaryAction()
+                    }
+                },
+                onSecondaryAction: { openChat() },
+                onQuietAction: {
+                    if viewModel.usesScope {
+                        deals.form = BidFormTarget(gigId: viewModel.gigId, kind: .suggest)
+                    } else {
+                        namedPrice = .suggestion
+                    }
+                },
+                onRetry: { Task { await viewModel.load() } },
+                onOpenCounterparty: onOpenProfile,
+                onMessageCounterparty: { openChat() },
+                scrollFooter: { lifecycleFooter }
+            )
+        }
         .safeAreaInset(edge: .bottom) {
             if viewModel.stopRecovery.available {
                 Button("Task action status") { presentSavedStop() }
@@ -357,7 +365,14 @@ public struct GigDetailView: View {
                 GigOwnerBidsPanel(
                     bids: viewModel.ownerBids,
                     inFlightBidId: viewModel.bidActionInFlight,
-                    onAccept: { bid in Task { await acceptBid(bid) } },
+                    onAccept: { bid in
+                        // What a bid leaves out is read before a yes: Compare bids has it.
+                        if viewModel.comparesBids, bid.status?.lowercased() == "pending" {
+                            deals.comparing = GigComparing(bidId: bid.id)
+                        } else {
+                            Task { await acceptBid(bid) }
+                        }
+                    },
                     onCounter: { bid in
                         if viewModel.usesScope { deals.asking = bid } else { counterTarget = GigCounterSheetTarget(id: bid.id, bid: bid) }
                     },
@@ -369,7 +384,8 @@ public struct GigDetailView: View {
                     readError: viewModel.ownerBidsReadError,
                     onRetry: { Task { await viewModel.retryOwnerBids() } },
                     isRefreshing: viewModel.ownerBidsRefreshing,
-                    style: viewModel.priceStyle
+                    style: viewModel.priceStyle,
+                    saysBestMatch: !viewModel.comparesBids
                 )
             }
             // Urgent / starts-asap live stepper (RN `ActiveTaskPanel`).
@@ -407,6 +423,7 @@ public struct GigDetailView: View {
                         toast = ToastMessage(text: message, kind: isError ? .error : .success)
                     }
                 )
+                .id("yourBid")
             }
             if let note = viewModel.needNowNote {
                 GigNoteCard(title: "Need now", text: note, identifier: "gigDetail.needNow") {}

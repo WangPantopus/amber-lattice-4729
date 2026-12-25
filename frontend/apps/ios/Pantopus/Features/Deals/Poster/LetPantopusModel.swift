@@ -149,8 +149,9 @@ final class LetPantopusModel: Identifiable {
         stage == .ready && terms != opened
     }
 
-    var startsWords: String {
-        subject == .draft ? "I\u{2019}ll start when you post the task." : "I\u{2019}ll start now."
+    /// Instructions it follows already are only changed.
+    var startsWords: String? {
+        isChange ? nil : subject == .draft ? "I\u{2019}ll start when you post the task." : "I\u{2019}ll start now."
     }
 
     // MARK: A posted task

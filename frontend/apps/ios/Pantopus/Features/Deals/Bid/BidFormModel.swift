@@ -203,6 +203,7 @@ final class BidFormModel {
             return false
         }
         isLooking = true
+        refusal = nil
         defer { isLooking = false }
         do {
             let answer: GigBidPreviewResponse = try await api.request(GigScopeEndpoints.bidPreview(
@@ -235,6 +236,7 @@ final class BidFormModel {
             return false
         }
         isSending = true
+        refusal = nil
         defer { isSending = false }
         let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let body = PlaceBidBody(

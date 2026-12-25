@@ -160,8 +160,10 @@ struct TakenCareOfView: View {
     private func screen(_ page: Page, onBack: @escaping @MainActor () -> Void) -> some View {
         switch page {
         case let .thing(id):
-            if let dealId = viewModel.row(id)?.dealId {
-                DealPageView(id: dealId, onBack: onBack) { Task { await viewModel.load() } }
+            if let row = viewModel.row(id), let dealId = row.dealId {
+                DealPageView(id: dealId, known: "\(row.state ?? "") \(row.revision ?? 0)", onBack: onBack) {
+                    Task { await viewModel.load() }
+                }
             } else {
                 TakenCareThingView(viewModel: viewModel, id: id, onBack: onBack)
             }
@@ -297,7 +299,9 @@ struct TakenCareOfView: View {
         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
             ForEach(rows) { row in
                 if row.id != rows.first?.id { TakenCareDivider() }
-                let onRow = isOff ? row.buttons.first { $0.onRow == true } : nil
+                // A deal's own page, open beside it, has the same button.
+                let isBesideIt = isBeside && row.dealId != nil && openPage == page(of: row)
+                let onRow = isOff && !isBesideIt ? row.buttons.first { $0.onRow == true } : nil
                 TakenCareRow(
                     look: isOff ? .off : .of(row),
                     title: row.title,
@@ -336,7 +340,8 @@ struct TakenCareOfView: View {
 
     @ViewBuilder
     private func done(_ page: AITakenCareOfResponse, isBeside: Bool) -> some View {
-        let earlier = TakenCareHeading.Action(title: TakenCareSentences.earlier, identifier: "takenCare.earlier") {
+        let words = page.deals ? TakenCareSentences.viewEarlier : TakenCareSentences.earlier
+        let earlier = TakenCareHeading.Action(title: words, identifier: "takenCare.earlier") {
             show(.earlier, isBeside: isBeside)
         }
         TakenCareHeading(title: TakenCareSentences.doneToday, action: page.hasEarlier ? earlier : nil)

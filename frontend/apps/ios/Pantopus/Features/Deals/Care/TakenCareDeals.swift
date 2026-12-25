@@ -38,7 +38,8 @@ struct TakenCareFindWork: View {
     var body: some View {
         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
             TakenCareRow(
-                look: .of("deal_work"),
+                // A way to begin, not one that runs: those have the wrench.
+                look: NeedsYouLook(.plus, Theme.Color.primaryInk, Theme.Color.primary100),
                 title: TakenCareSentences.findWork,
                 identifier: "takenCare.findWork",
                 onOpen: onOpen

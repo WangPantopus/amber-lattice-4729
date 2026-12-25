@@ -42,6 +42,16 @@ final class FindWorkModel: Identifiable {
         didSet { if perMile != oldValue { terms.centsPerMile = min(DealMoney.cents(typed: perMile) ?? 0, 1000) } }
     }
 
+    /// "Use my estimates": off, travel isn't counted.
+    var usesEstimates = true {
+        didSet {
+            guard usesEstimates != oldValue else { return }
+            refusal = nil
+            if usesEstimates, terms.tripMinutes == 0, terms.centsPerMile == 0 { terms.tripMinutes = 30 }
+            if open == .trip { open = nil }
+        }
+    }
+
     var open: Row?
     private(set) var problems: [String: String] = [:]
     private(set) var refusal: String?
@@ -79,13 +89,24 @@ final class FindWorkModel: Identifiable {
     }
 
     var isTouched: Bool {
-        opened != nil && terms != opened
+        opened != nil && chosen != opened
+    }
+
+    /// The terms as they are sent.
+    private var chosen: HelperTerms {
+        var chosen = terms
+        if !usesEstimates {
+            chosen.tripMinutes = 0
+            chosen.centsPerMile = 0
+        }
+        return chosen
     }
 
     private func fill(_ given: HelperTerms) {
         terms = given
         rate = DealMoney.typed(cents: given.minNetCentsPerHour)
         perMile = given.centsPerMile == 0 ? "" : DealMoney.typed(cents: given.centsPerMile)
+        usesEstimates = !isChange || given.tripMinutes > 0 || given.centsPerMile > 0
         problems = [:]
         opened = terms
     }
@@ -201,17 +222,17 @@ final class FindWorkModel: Identifiable {
         problems = [:]
         defer { isSaving = false }
         do {
-            var seen = try await preview(terms)
+            var seen = try await preview(chosen)
             if seen.needsAdultAnswer {
                 let line = seen.problems?.first { $0.code != nil }?.line
-                if try await GigAdultAsk.confirm(line, api: api) { seen = try await preview(terms) }
+                if try await GigAdultAsk.confirm(line, api: api) { seen = try await preview(chosen) }
             }
             guard let card = seen.cardId else {
                 show(seen.problems ?? [])
                 return nil
             }
             let saved: DealRuleResponse = try await api.request(DealEndpoints.confirm(cardId: card))
-            opened = terms
+            opened = chosen
             return saved.rule.id
         } catch {
             refusal = DealWords.words(for: error)

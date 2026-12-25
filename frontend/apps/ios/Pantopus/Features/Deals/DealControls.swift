@@ -34,6 +34,7 @@ struct DealSheetBar: View {
         .padding(.horizontal, Spacing.s1)
         .padding(.top, Spacing.s4)
         .padding(.bottom, Spacing.s2)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .background(Theme.Color.appBg)
     }
 
@@ -81,7 +82,8 @@ struct DealAmountRow: View {
                     .accessibilityHidden(true)
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     if !text.isEmpty || isTyping, !prefix.isEmpty { words(prefix) }
-                    TextField(placeholder, text: $text)
+                    // A placeholder keeps its own width under a shorter number, so it goes once one is there.
+                    TextField(text.isEmpty ? placeholder : "", text: $text)
                         .keyboardType(wholeOnly ? .numberPad : .decimalPad)
                         .scaledFont(isStrong ? 17 : 15, weight: isStrong ? .bold : .semibold)
                         .foregroundStyle(isStrong ? Theme.Color.primaryInkStrong : Theme.Color.appText)
@@ -96,6 +98,13 @@ struct DealAmountRow: View {
                         .accessibilityLabel(unit.map { "\(label), \($0)" } ?? label)
                         .accessibilityIdentifier(identifier)
                     if !text.isEmpty || isTyping, let unit { words(unit) }
+                    // It can be typed in, as a chevron says that a row opens.
+                    Icon(.pencil, size: 13, strokeWidth: 2.2, color: Theme.Color.appTextMuted)
+                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                        .padding(.leading, Spacing.s2)
+                        .opacity(isTyping ? 0 : 1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
                 .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .leading : .trailing)
             }

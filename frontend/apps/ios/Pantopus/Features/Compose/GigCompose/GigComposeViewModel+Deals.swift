@@ -23,9 +23,10 @@ extension GigComposeViewModel {
         return category != .other && !includes.isEmpty(for: category.backendLabel)
     }
 
-    /// The steps before the last, in order.
+    /// The steps before the last, in order. Nearly every kind of work has a list, so it counts before one is chosen.
     var steps: [GigComposeStep] {
-        asksWhatItIncludes ? [.describe, .fillGaps, .includes, .budget, .review] : [.describe, .fillGaps, .budget, .review]
+        let hasList = asksWhatItIncludes || (usesScope && form.category == nil)
+        return hasList ? [.describe, .fillGaps, .includes, .budget, .review] : [.describe, .fillGaps, .budget, .review]
     }
 
     func number(of step: GigComposeStep) -> Int? {
@@ -71,6 +72,15 @@ extension GigComposeViewModel {
         }
     }
 
+    /// Opens the draft "Go on" was tapped for in the task list, every choice as it was.
+    func opensAskedDraft() -> Bool {
+        let asked = GigDraftQueue.shared.opensNext
+        GigDraftQueue.shared.opensNext = nil
+        guard usesScope, let asked, let draft = GigDraftQueue.shared.drafts.first(where: { $0.id == asked }) else { return false }
+        open(draft)
+        return true
+    }
+
     /// "Skip this": the task asks for nothing in particular.
     func skipIncludes() {
         requirements = []
@@ -84,6 +94,11 @@ extension GigComposeViewModel {
     }
 
     // MARK: When
+
+    static var nextFullHour: Date {
+        let soon = Date().addingTimeInterval(3600)
+        return Calendar.current.nextDate(after: soon, matching: DateComponents(minute: 0), matchingPolicy: .nextTime) ?? soon
+    }
 
     var starts: Date? {
         form.scheduleType == .oneTime ? DealTimes.date(form.scheduledStartISO) : nil

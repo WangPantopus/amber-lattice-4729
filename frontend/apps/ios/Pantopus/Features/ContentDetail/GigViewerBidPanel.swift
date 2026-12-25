@@ -91,6 +91,19 @@ struct GigViewerBidPanel: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("gigDetail.yourBid.counterAsks")
                 }
+                if let words = viewModel.counterWords {
+                    Text(words)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Theme.Color.appTextStrong)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("gigDetail.yourBid.counterWords")
+                }
+                if viewModel.usesScope {
+                    Text("A yes isn\u{2019}t a booking yet. They still pick and pay.")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 counterActions
             } else if viewModel.viewerBidIsOutdated {
                 outdatedNote

@@ -26,6 +26,7 @@ struct BidReviewPage: View {
                         .padding(.bottom, Spacing.s6)
                 }
             }
+            .bringsRefusalIntoSight(model.refusal)
             if let preview = model.preview {
                 DealBottomBar(
                     primary: DealAct(
@@ -50,6 +51,7 @@ struct BidReviewPage: View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             DealHeading(text: preview.title)
             DealRowGroup(rows: preview.work, identifier: "bidReview.work")
+            words
             DealOverline(text: "Your \(model.noun)")
             DealRowGroup(rows: preview.money, identifier: "bidReview.money")
             if let rate = preview.rate {
@@ -66,6 +68,21 @@ struct BidReviewPage: View {
             }
             estimate(preview.note)
             BidRefusal(model: model, onSetUpPayouts: onSetUpPayouts)
+        }
+    }
+
+    /// What goes with it in the helper's own words.
+    @ViewBuilder private var words: some View {
+        let note = model.note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !note.isEmpty {
+            DealOverline(text: model.target.kind == .suggest ? "Why this price" : "Your note")
+            Text(note)
+                .scaledFont(15)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .dealBox()
+                .accessibilityIdentifier("bidReview.note")
         }
     }
 
@@ -112,7 +129,8 @@ struct BidTripPage: View {
         // The field reads a point as its decimal mark, whatever the phone's region.
         let style = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...1)).grouping(.never)
         _miles = State(initialValue: trip.map { $0.miles.formatted(style.locale(Locale(identifier: "en_US"))) } ?? "")
-        _perMile = State(initialValue: DealMoney.typed(cents: trip?.centsPerMile))
+        // Nothing yet is an empty field, so a number typed there isn't put behind a 0.
+        _perMile = State(initialValue: DealMoney.typed(cents: trip.flatMap { $0.centsPerMile > 0 ? $0.centsPerMile : nil }))
     }
 
     var body: some View {
@@ -129,14 +147,18 @@ struct BidTripPage: View {
                         PlaceRowDivider()
                         time("Setup and disposal time", $otherMinutes, identifier: "bidTrip.other")
                     }
+                    DealNote(text: "The miles start as twice the straight-line distance.")
                     DealNote(text: "Only you see this.")
-                    if let words = model.refusal { DealCard(title: words, tone: .warning, identifier: "bidTrip.refusal") }
+                    if let words = model.refusal {
+                        DealCard(title: words, tone: .warning, identifier: "bidTrip.refusal").id(RefusalInSight.place)
+                    }
                 }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s2)
                 .padding(.bottom, Spacing.s6)
             }
             .scrollDismissesKeyboard(.interactively)
+            .bringsRefusalIntoSight(model.refusal)
             DealBottomBar(primary: DealAct(
                 title: "Use for this \(model.noun)",
                 isEnabled: NetworkMonitor.shared.isOnline,

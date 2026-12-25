@@ -83,8 +83,9 @@ struct CompareBidsView: View {
         self.onOpenProfile = onOpenProfile
     }
 
+    /// Once someone is hired there is nothing left to compare.
     private var bids: [GigCompareBid] {
-        model.page?.bids ?? []
+        model.hired == nil ? model.page?.bids ?? [] : []
     }
 
     var body: some View {
@@ -114,10 +115,9 @@ struct CompareBidsView: View {
         )
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .task {
-            await model.read()
-            openAsked()
-        }
+        .task { await model.read() }
+        // Whichever read brings the bids: one that a newer read overtook brings none.
+        .onChange(of: bids.map(\.id), initial: true) { openAsked() }
         .modifier(CompareBidsFollower(model: model))
         .navigationDestination(item: $pushed) { page in
             CompareBidPage(
@@ -177,6 +177,7 @@ struct CompareBidsView: View {
                 .refreshable { await model.read() }
                 .arrowKeysMove(selection: $highlighted, through: bids.map(\.id), scrollingWith: proxy) { open($0) }
             }
+            .overlay(alignment: .bottom) { CompareBidsToast(model: model) }
             if !isBeside, let bid = model.picked, model.hired == nil {
                 DealBottomBar(primary: DealAct(
                     title: bid.review.label,
@@ -238,7 +239,7 @@ struct CompareBidsView: View {
                 DealCard(title: words, tone: .info, identifier: "compareBids.noPick")
             }
             if let line = page.reviewLine { DealNote(text: line).accessibilityIdentifier("compareBids.reviewBy") }
-            if !isBeside, model.picked == nil || model.hired != nil, let label = page.profilesLabel {
+            if !isBeside, model.picked == nil, let label = page.profilesLabel {
                 // Where no button for a booking stands at the bottom, it ends the list.
                 DealQuietButton(act: profiles(label))
             }
@@ -278,23 +279,27 @@ struct CompareBidsView: View {
 }
 
 /// Keeps the page of whichever screen is on top: it is read again when a bid comes or changes, when one closes and when the
-/// app comes back, and it says what came of a tap. The list under an iPhone's open bid stops doing so while it is covered.
+/// app comes back. The list under an iPhone's open bid stops doing so while it is covered.
 struct CompareBidsFollower: ViewModifier {
     let model: CompareBidsModel
     @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
         content
-            .overlay(alignment: .bottom) { toast }
             .task { await model.follow() }
             .task(id: model.page?.reviewBy) { await model.readWhenDue() }
             .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.read() } } }
     }
+}
 
-    @ViewBuilder private var toast: some View {
+/// What came of a tap, above the buttons.
+struct CompareBidsToast: View {
+    let model: CompareBidsModel
+
+    var body: some View {
         if let message = model.toast {
             ToastView(message: message)
-                .padding(.bottom, 96)
+                .padding(.bottom, Spacing.s3)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .dismissToast(after: message) { model.toast = nil }
                 .accessibilityIdentifier("compareBids.toast")
@@ -319,8 +324,8 @@ struct LetPantopusCard: View {
         switch page.liveDeal?.state {
         case "on":
             DealCard(
-                title: "Assist me",
-                line: DealWords.assist(isOffers: page.speaksOfOffers),
+                title: "Your instructions",
+                line: "Assist me. \(DealWords.assist(isOffers: page.speaksOfOffers))",
                 opens: true,
                 identifier: identifier,
                 action: onOpen
@@ -391,7 +396,7 @@ private struct CompareBidCard: View {
             .multilineTextAlignment(.leading)
             DealCard(
                 title: bid.totalLine,
-                line: [bid.scopeLine, bid.counterLine].compactMap(\.self).joined(separator: "\n"),
+                line: [bid.scopeLine, bid.counterLine].compactMap(\.self).joined(separator: "\n").dotsStay,
                 isChosen: isPicked,
                 isComplete: bid.isComplete,
                 opens: true

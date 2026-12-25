@@ -25,10 +25,37 @@ extension GigDetailViewModel {
         return "They also ask you to: \(rows.map(\.label).joined(separator: " \u{00B7} "))"
     }
 
+    /// "Answer $90": the counter-offer stands further down the page, and the button at the bottom goes there.
+    var answersBelow: Bool {
+        usesScope && viewerHasPendingCounter
+    }
+
+    /// The button at the bottom while the viewer's bid waits for something from them.
+    var waitingButton: ContentDetailDockButton? {
+        if answersBelow, let amount = viewerBid?.counterAmount {
+            return ContentDetailDockButton(label: "Answer \(GigOwnerBidsPanel.amountLabel(amount))")
+        }
+        guard viewerBidIsOutdated else { return nil }
+        return ContentDetailDockButton(label: priceStyle == .setPrice ? "Check your offer" : "Check your bid")
+    }
+
+    /// The poster's own words with it, never the app's: they stand in quotation marks.
+    var counterWords: String? {
+        guard usesScope, viewerHasPendingCounter,
+              let words = viewerBid?.counterMessage?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty else { return nil }
+        return "\u{201C}\(words)\u{201D}"
+    }
+
     /// The poster can compare the bids side by side. Need now has none.
     var comparesBids: Bool {
         GigScopeFlags.shared.isOn && LaunchFeatures.openGigs && viewerIsOwner && priceStyle != .needNow
             && rawGig?.status?.lowercased() == "open"
+    }
+
+    /// "Get bids" in the composer. Licensed work, and a task from before the list, are asked for quotes.
+    static func getsBids(_ gig: GigDTO) -> Bool {
+        gig.requirements != nil && GigScopeFlags.shared.isOn
+            && GigComposeCategory.from(backendCategory: gig.category)?.isLicensedWork != true
     }
 
     /// The bid as the poster sees it here, to go with a yes to it.
@@ -93,7 +120,8 @@ extension BidDTO {
             scope: scope ?? other.scope,
             scopeState: scopeState ?? other.scopeState,
             scopeOutdated: scopeOutdated ?? other.scopeOutdated,
-            counterInclude: counterInclude ?? other.counterInclude
+            counterInclude: counterInclude ?? other.counterInclude,
+            counterMessage: counterMessage ?? other.counterMessage
         )
     }
 }

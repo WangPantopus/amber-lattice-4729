@@ -128,13 +128,14 @@ struct AskForChangeSheet: View {
                 .padding(.bottom, Spacing.s6)
             }
             .scrollDismissesKeyboard(.interactively)
+            .bringsRefusalIntoSight(model.refusal)
             if model.stage == .ready { buttons }
         }
         .background(Theme.Color.appBg)
         .task { await model.read() }
         .keepsTypedWords(model.isTouched, isBusy: model.isSending)
         .closesOnEscape(enabled: !model.isTouched && !model.isSending) { onDone(nil) }
-        .cardIdealHeight(640)
+        .cardIdealHeight(720)
         .presentationDetentsFittingContentOnIPad([.large])
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("askForChange")
@@ -176,7 +177,9 @@ struct AskForChangeSheet: View {
                 .accessibilityIdentifier("askForChange.message")
             let after = [draft.after, draft.expiresLine].compactMap(\.self).joined(separator: " ")
             if !after.isEmpty { DealNote(text: after) }
-            if let words = model.refusal { DealCard(title: words, tone: .warning, identifier: "askForChange.refusal") }
+            if let words = model.refusal {
+                DealCard(title: words, tone: .warning, identifier: "askForChange.refusal").id(RefusalInSight.place)
+            }
         }
     }
 

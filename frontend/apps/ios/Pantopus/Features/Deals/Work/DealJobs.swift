@@ -53,7 +53,7 @@ struct DealJobs: View {
                     Text(match.title)
                         .scaledFont(16, weight: .semibold)
                         .foregroundStyle(Theme.Color.appText)
-                    Text([match.whenLine, match.placeLine].compactMap(\.self).joined(separator: " · "))
+                    Text([match.whenLine, match.placeLine].compactMap(\.self).joined(separator: " · ").dotsStay)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                     if match.asksFirst, let why = match.why {
                         Text(why).foregroundStyle(Theme.Color.appTextSecondary)

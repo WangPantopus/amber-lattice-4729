@@ -300,9 +300,15 @@ public struct GigsFeedView: View {
                 .lineLimit(1)
             Spacer(minLength: Spacing.s1)
             Button {
-                Task { await viewModel.postPendingDraft() }
+                if GigScopeFlags.shared.isOn {
+                    // Nothing is posted from here: the composer opens it, and its last step posts it.
+                    GigDraftQueue.shared.opensNext = GigDraftQueue.shared.drafts.first?.id
+                    onCompose(.all)
+                } else {
+                    Task { await viewModel.postPendingDraft() }
+                }
             } label: {
-                Text("Post now")
+                Text(GigScopeFlags.shared.isOn ? "Go on" : "Post now")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Theme.Color.warning)
                     .frame(minHeight: 32)

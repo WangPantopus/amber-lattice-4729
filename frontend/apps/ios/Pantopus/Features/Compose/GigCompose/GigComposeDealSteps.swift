@@ -52,6 +52,9 @@ struct GigDealPriceStep: View {
                 job: viewModel.priceJob,
                 asksLength: false
             ) { $0.scopeWords(isLicensed: viewModel.form.category?.isLicensedWork == true) }
+            if viewModel.priceStyle.hasPostersPrice, viewModel.form.pricing.length ?? .notSure == .notSure {
+                DealNote(text: "Say how long it takes to see a typical price.").accessibilityIdentifier("gigPrice.noRange")
+            }
             if viewModel.canHandle { handle }
         }
         // After a relaunch on this step the list isn't here yet, and the instructions name its rows.
@@ -88,11 +91,11 @@ struct GigDealReviewStep: View {
                     }
                 }
                 PlaceRowDivider()
-                DealRow(label: "Category", value: viewModel.form.category?.label ?? "Other", identifier: "gigReview.category")
-                PlaceRowDivider()
                 DealRow(label: "Photos", value: photos, identifier: "gigReview.photos")
             }
             words
+            // Public too; the category is said there.
+            GigComposeOptionsBlock(viewModel: viewModel)
             if let hold { DealCard(title: hold, tone: .info, identifier: "gigReview.hold") }
             if viewModel.canHandle, viewModel.form.instructions != nil { mine }
             DealNote(
@@ -118,7 +121,7 @@ struct GigDealReviewStep: View {
         let words = style.scopeWords(isLicensed: viewModel.form.category?.isLicensedWork == true)
         guard style.hasPostersPrice, let amount = viewModel.form.pricing.amount else { return words.label }
         let price = GigOwnerBidsPanel.amountLabel(amount)
-        return style == .needNow ? "\(price) · \(words.label)" : price
+        return style == .needNow ? "\(words.label) · \(price)" : "Set price · \(price)"
     }
 
     private var photos: String {

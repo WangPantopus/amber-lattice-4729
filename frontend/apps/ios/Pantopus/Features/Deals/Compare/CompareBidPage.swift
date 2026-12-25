@@ -30,6 +30,8 @@ struct CompareBidPage: View {
                 }
             }
             .refreshable { await model.read() }
+            // Beside the list, the list says it.
+            .overlay(alignment: .bottom) { if !isBeside { CompareBidsToast(model: model) } }
             if let bid = model.bid(bidId), model.hired == nil { buttons(bid) }
         }
         .background(Theme.Color.appBg)
@@ -112,6 +114,13 @@ struct CompareBidPage: View {
         }
     }
 
+    /// A payment that was begun and not finished books nobody.
+    private func unfinished(_ bid: GigCompareBid) -> String? {
+        guard bid.isBeingPaid, model.busy == nil else { return nil }
+        let name = bid.person.name.split(separator: " ").first.map(String.init) ?? bid.person.name
+        return "The payment isn\u{2019}t finished, so \(name) isn\u{2019}t booked yet."
+    }
+
     private func buttons(_ bid: GigCompareBid) -> some View {
         let isBusy = model.busy == bid.id
         let mayTap = NetworkMonitor.shared.isOnline && model.busy == nil
@@ -135,7 +144,7 @@ struct CompareBidPage: View {
                 identifier: "compareBid.review"
             ) { Task { await model.book(bid) } },
             quiet: quiet,
-            why: NetworkMonitor.shared.isOnline ? bid.review.why : DealWords.offline
+            why: NetworkMonitor.shared.isOnline ? bid.review.why ?? unfinished(bid) : DealWords.offline
         )
     }
 }
@@ -143,10 +152,12 @@ struct CompareBidPage: View {
 /// "✓ Haul away all bags", "✕ Haul away all bags: not included", "? …: not said".
 private struct CompareBidRow: View {
     let row: GigCompareBid.Row
+    /// The mark grows with the words beside it.
+    @ScaledMetric(relativeTo: .body) private var mark: CGFloat = 16
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.s3) {
-            Icon(icon, size: 16, strokeWidth: 2.6, color: tint)
+            Icon(icon, size: mark, strokeWidth: 2.6, color: tint)
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
                 .accessibilityHidden(true)
             Text(row.text)

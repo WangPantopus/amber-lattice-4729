@@ -32,13 +32,14 @@ struct LetPantopusSheet: View {
                 .padding(.bottom, Spacing.s6)
             }
             .scrollDismissesKeyboard(.interactively)
+            .bringsRefusalIntoSight(model.refusal)
             if model.stage == .ready { buttons }
         }
         .background(Theme.Color.appBg)
         .task { await model.read() }
         .keepsTypedWords(model.isTouched, isBusy: model.isSaving)
         .closesOnEscape(enabled: !model.isTouched && !model.isSaving, perform: onClose)
-        .cardIdealHeight(660)
+        .cardIdealHeight(740)
         .presentationDetentsFittingContentOnIPad([.large])
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("letPantopus")
@@ -68,7 +69,7 @@ struct LetPantopusSheet: View {
             DealNote(text: "Only you see this limit. Helpers see the task and the time window.")
             DealCard(title: "You\u{2019}ll pick and pay.", line: model.startsWords, tone: .info, identifier: "letPantopus.pay")
             if let refusal = model.refusal {
-                DealCard(title: refusal, tone: .warning, identifier: "letPantopus.refusal")
+                DealCard(title: refusal, tone: .warning, identifier: "letPantopus.refusal").id(RefusalInSight.place)
             }
         }
     }

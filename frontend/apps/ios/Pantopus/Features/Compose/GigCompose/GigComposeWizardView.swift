@@ -57,7 +57,8 @@ public struct GigComposeWizardView: View {
         // `activePickerSheet` so the E.1 picker sheets present via
         // `.sheet(item:)`.
         @Bindable var bindable = viewModel
-        return WizardShell(model: viewModel) {
+        // Each step starts at its top: the review would open halfway down after a long one.
+        return WizardShell(model: viewModel, scrollResetID: viewModel.usesScope ? viewModel.currentStep : nil) {
             stepContent
             if let info = viewModel.infoMessage {
                 GigComposeInfoBanner(message: info)
@@ -147,7 +148,6 @@ public struct GigComposeWizardView: View {
             if viewModel.usesScope {
                 GigDealReviewStep(viewModel: viewModel)
                     .task { await viewModel.readIncludes(ticks: false) }
-                GigComposeOptionsBlock(viewModel: viewModel)
             } else {
                 ReviewStep(viewModel: viewModel)
             }
@@ -158,6 +158,7 @@ public struct GigComposeWizardView: View {
     private func restoreIfNeeded() {
         guard !hasRestored else { return }
         hasRestored = true
+        if viewModel.opensAskedDraft() { return }
         if let words, !words.isEmpty {
             viewModel.setDescribeText(words)
             return
@@ -496,7 +497,7 @@ private struct OneTimeDatePicker: View {
                 // plausible value but the form only counts as valid once
                 // the user actually taps it (we only mirror the binding
                 // setter, never the getter, into the form state).
-                return Date().addingTimeInterval(3600)
+                return viewModel.usesScope ? GigComposeViewModel.nextFullHour : Date().addingTimeInterval(3600)
             },
             set: { viewModel.setScheduledStart($0) }
         )
@@ -1464,7 +1465,7 @@ private struct ReviewStep: View {
 /// Tappable field rows on the Review step that open the composer picker
 /// sheets and reflect their bound values. Mirrors the design's composer
 /// field list (Category · Deadline · Cancellation policy · Urgency · Tags).
-private struct GigComposeOptionsBlock: View {
+struct GigComposeOptionsBlock: View {
     @Bindable var viewModel: GigComposeViewModel
 
     var body: some View {

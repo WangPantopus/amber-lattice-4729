@@ -110,6 +110,11 @@ struct DealReviewSheet: View {
     private var terms: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             DealHeading(text: model.title)
+            DealNote(
+                text: model.page?.isHelpers == true
+                    ? "I\u{2019}ll find matches. You choose which bids to send." : "You\u{2019}ll pick and pay."
+            )
+            .accessibilityIdentifier("dealReview.level")
             if let words = model.refusal ?? model.problem {
                 DealCard(title: words, tone: .warning, identifier: "dealReview.problem")
             }

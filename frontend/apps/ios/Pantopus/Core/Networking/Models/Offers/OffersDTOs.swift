@@ -91,6 +91,8 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
     public let scopeOutdated: Bool?
     /// The rows a waiting counter-offer also asks for.
     public let counterInclude: [GigCounterInclude]?
+    /// What the poster wrote with a counter-offer.
+    public let counterMessage: String?
 
     public init(
         id: String,
@@ -120,7 +122,8 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
         scope: GigBidScope? = nil,
         scopeState: String? = nil,
         scopeOutdated: Bool? = nil,
-        counterInclude: [GigCounterInclude]? = nil
+        counterInclude: [GigCounterInclude]? = nil,
+        counterMessage: String? = nil
     ) {
         self.id = id
         self.gigId = gigId
@@ -150,6 +153,7 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
         self.scopeState = scopeState
         self.scopeOutdated = scopeOutdated
         self.counterInclude = counterInclude
+        self.counterMessage = counterMessage
     }
 
     /// The helper suggested another price than the posted one.
@@ -183,6 +187,7 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
         case scopeState = "scope_state"
         case scopeOutdated = "scope_outdated"
         case counterInclude = "counter_include"
+        case counterMessage = "counter_message"
     }
 }
 

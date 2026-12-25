@@ -268,6 +268,9 @@ public final class GigDetailViewModel {
                 primary: ContentDetailDockButton(label: "Start task", icon: .lock, enabled: false)
             )))
         }
+        if let waitingButton {
+            return .loaded(content.replacing(dock: ContentDetailDock(secondary: content.dock.secondary, primary: waitingButton)))
+        }
         guard hasTipOriginal, content.dock.primary == Self.tipDock.primary else { return state }
         return .loaded(content.replacing(dock: ContentDetailDock(
             secondary: content.dock.secondary,
@@ -2540,9 +2543,8 @@ extension GigDetailViewModel {
             )
         case .quotes:
             guard offer == nil else { return nil }
-            let isBid = gig.requirements != nil && GigScopeFlags.shared.isOn
-                && GigComposeCategory.from(backendCategory: gig.category)?.isLicensedWork != true
-            return ContentDetailDock(secondary: message, primary: ContentDetailDockButton(label: isBid ? "Send a bid" : "Send a quote"))
+            let label = getsBids(gig) ? "Send a bid" : "Send a quote"
+            return ContentDetailDock(secondary: message, primary: ContentDetailDockButton(label: label))
         case .openBids:
             return nil
         }
@@ -3039,6 +3041,7 @@ extension GigDetailViewModel {
             let mode = switch gig.priceStyle {
             case .setPrice: "Set price"
             case .needNow: "Need now"
+            case .quotes where getsBids(gig): "Bids"
             default: engagement.replacingOccurrences(of: "_", with: " ").capitalized
             }
             out.append(ContentDetailStat(top: mode, bottom: "mode"))

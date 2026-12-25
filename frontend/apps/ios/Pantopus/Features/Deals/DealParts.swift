@@ -47,12 +47,42 @@ struct DealNote: View {
     let text: String
 
     var body: some View {
-        Text(text)
+        Text(text.dotsStay)
             .scaledFont(14)
             .foregroundStyle(Theme.Color.appTextSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 2)
+    }
+}
+
+extension View {
+    /// On a form's scroll view: a refusal is brought into sight and read out. It stands at the end, below what is seen.
+    func bringsRefusalIntoSight(_ words: String?) -> some View {
+        modifier(RefusalInSight(words: words))
+    }
+}
+
+struct RefusalInSight: ViewModifier {
+    /// The `id` of what says why.
+    static let place = "deal.refusal"
+    let words: String?
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content.onChange(of: words) { _, words in
+                guard let words else { return }
+                withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(Self.place, anchor: .bottom) }
+                AccessibilityNotification.Announcement(words).post()
+            }
+        }
+    }
+}
+
+extension String {
+    /// "Sat–Sun · 9–5": the dot stays with what it follows, never first on a line.
+    var dotsStay: String {
+        replacingOccurrences(of: " · ", with: "\u{00A0}· ")
     }
 }
 
@@ -195,6 +225,7 @@ struct DealCard: View {
         } else {
             box
                 .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(isChosen ? .isSelected : [])
                 .accessibilityIdentifier(identifier ?? "deal.card")
         }
     }
@@ -338,6 +369,7 @@ struct DealBottomBar: View {
 
     var body: some View {
         VStack(spacing: Spacing.s1) {
+            if let primary { button(primary, rests: isOff(primary, beside: quiet)) }
             if let why {
                 Text(why)
                     .scaledFont(14, weight: .medium)
@@ -345,21 +377,23 @@ struct DealBottomBar: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity)
-                    .padding(.bottom, Spacing.s1)
+                    .padding(.top, Spacing.s1)
                     .accessibilityIdentifier("deal.why")
             }
-            if let primary { button(primary, rests: isOff(primary, beside: quiet)) }
             if let quiet { DealQuietButton(act: quiet, rests: isOff(quiet, beside: primary)) }
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s2)
         .padBottomActionWidth()
+        // At the largest sizes the buttons would take half the page they belong to.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .frame(maxWidth: .infinity)
         .background(alignment: .top) {
             Theme.Color.appSurface
                 .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1) }
-                .ignoresSafeArea(edges: .bottom)
+                // Under the closed Duo's strip too: the bar is one with the sheet's edge.
+                .ignoresSafeArea(edges: [.bottom, .horizontal])
         }
     }
 
@@ -392,11 +426,12 @@ struct DealUnread: View {
     let retry: () async -> Void
 
     var body: some View {
+        // What is gone doesn't come back with another try.
         EmptyState(
-            icon: .cloudOff,
+            icon: words == DealWords.gone ? .sparkles : .cloudOff,
             headline: words,
             subcopy: "",
-            cta: EmptyState.CTA(title: DealWords.tryAgain) { await retry() }
+            cta: words == DealWords.gone ? nil : EmptyState.CTA(title: DealWords.tryAgain) { await retry() }
         )
         .frame(maxWidth: .infinity)
         .accessibilityIdentifier("deal.unread")

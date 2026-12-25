@@ -108,12 +108,22 @@ extension BidFormModel {
         return Coverage(title: title, line: "Review your take-home estimate next.", tone: .info)
     }
 
-    /// The price is one that can be sent; a suggested one is more than the posted price and says why.
+    /// The price the poster set, for someone who suggests another: "$85".
+    var postedText: String? {
+        target.kind == .suggest ? gig?.price.map { DealMoney.text(cents: Int(($0 * 100).rounded())) } : nil
+    }
+
+    /// What a suggested price still needs, once one is typed: it is more than the posted one and says why.
+    var stillNeeds: String? {
+        guard target.kind == .suggest, let totalCents, let price = gig?.price else { return nil }
+        if totalCents <= Int((price * 100).rounded()) { return "Enter more than \(postedText ?? "")." }
+        if note.trimmingCharacters(in: .whitespacesAndNewlines).count < 5 { return "Say why, in a few words." }
+        return nil
+    }
+
+    /// The price is one that can be sent.
     var canReview: Bool {
-        guard let totalCents, !isLooking, !isSending else { return false }
-        guard target.kind == .suggest else { return true }
-        let posted = Int(((gig?.price ?? 0) * 100).rounded())
-        return totalCents > posted && !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        totalCents != nil && stillNeeds == nil && !isLooking && !isSending
     }
 
     var draft: BidDraft {

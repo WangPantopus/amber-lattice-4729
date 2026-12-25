@@ -109,6 +109,7 @@ private struct BidFormPage: View {
                 .padding(.bottom, Spacing.s6)
             }
             .scrollDismissesKeyboard(.interactively)
+            .bringsRefusalIntoSight(model.refusal)
             if model.stage == .ready { buttons }
         }
         .background(Theme.Color.appBg)
@@ -128,11 +129,14 @@ private struct BidFormPage: View {
                 } else {
                     DealAmountRow(
                         label: model.target.kind == .bid ? "Total bid" : "Your price",
-                        placeholder: "$0",
+                        placeholder: model.postedText.map { "More than \($0)" } ?? "$0",
                         text: $model.total,
                         identifier: "bidForm.total"
                     )
                 }
+            }
+            if model.target.kind == .suggest, !model.isEditing {
+                DealNote(text: "You can do this once. They\u{2019}ll say yes or pass.").accessibilityIdentifier("bidForm.once")
             }
             if !model.rows.isEmpty {
                 DealOverline(text: "What will you provide?")
@@ -147,10 +151,11 @@ private struct BidFormPage: View {
                     }
                 }
             }
-            note
             if !model.rows.isEmpty {
-                DealNote(text: "Each row opens Included, Excluded or Unsure. You can add notes about access or equipment.")
+                DealNote(text: "Each row opens Included, Excluded or Unsure."
+                    + (model.target.kind == .suggest ? "" : " You can add notes about access or equipment."))
             }
+            note
             if let coverage = model.coverage {
                 DealCard(title: coverage.title, line: coverage.line, tone: coverage.tone, identifier: "bidForm.coverage")
             }
@@ -236,7 +241,7 @@ private struct BidFormPage: View {
             TextField(
                 "",
                 text: $model.note,
-                prompt: Text(model.target.kind == .suggest ? "Why this price" : "Access, equipment, anything they should know"),
+                prompt: Text(model.target.kind == .suggest ? "What makes it cost more" : "Anything they should know"),
                 axis: .vertical
             )
             .scaledFont(15)
@@ -262,7 +267,7 @@ private struct BidFormPage: View {
                 Task { await model.review() }
             },
             quiet: DealAct(title: "Save draft", identifier: "bidForm.saveDraft", run: onSaveDraft),
-            why: NetworkMonitor.shared.isOnline ? nil : DealWords.offline
+            why: NetworkMonitor.shared.isOnline ? model.stillNeeds : DealWords.offline
         )
     }
 }
@@ -275,6 +280,7 @@ struct BidRefusal: View {
     var body: some View {
         if let words = model.refusal {
             DealCard(title: words, tone: .warning, identifier: "bidForm.refusal")
+                .id(RefusalInSight.place)
             if model.needsPayouts {
                 DecisionButton(act: Decision.Act(id: "wallet", title: "Go to Wallet", style: .outlined), action: onSetUpPayouts)
                     .accessibilityIdentifier("bidForm.wallet")

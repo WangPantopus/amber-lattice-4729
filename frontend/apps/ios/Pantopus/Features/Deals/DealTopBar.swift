@@ -36,6 +36,7 @@ struct DealTopBar<Trailing: View>: View {
         }
         .padding(.vertical, Spacing.s2)
         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .background(Theme.Color.appBg)
         .topBarSpansWindow()
     }

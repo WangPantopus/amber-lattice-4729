@@ -65,6 +65,9 @@ public final class GigDraftQueue: GigDraftQueueing {
         return all.filter { $0.owner == account }
     }
 
+    /// The draft the task list asked to go on with: the composer opens it.
+    @ObservationIgnored var opensNext: String?
+
     private let defaults: UserDefaults
 
     public init(defaults: UserDefaults = .standard) {

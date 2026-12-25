@@ -160,11 +160,13 @@ public struct AITakenCareRowDTO: Decodable, Sendable, Hashable, Identifiable {
     public let controls: [Control]?
     /// A deal has a page of its own: this is its id.
     public let dealId: String?
+    /// Counts up with each change of a deal's terms or state.
+    public let revision: Int?
     /// On a plan's row: `dry`, `likely` (rain or snow), or nil.
     public let weather: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, title, line, state, detail, lately, controls, weather
+        case id, kind, title, line, state, detail, lately, controls, weather, revision
         case dealId = "deal_id"
     }
 

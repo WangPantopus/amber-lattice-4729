@@ -64,6 +64,7 @@ struct FindWorkView: View {
                 .padding(.bottom, Spacing.s8)
             }
             .scrollDismissesKeyboard(.interactively)
+            .bringsRefusalIntoSight(model.refusal)
             if model.stage == .ready { buttons }
         }
         .background(Theme.Color.appBg)
@@ -121,17 +122,22 @@ struct FindWorkView: View {
             DealOverline(text: "Travel estimates")
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                 minutes("Round-trip time allowance", $model.terms.tripMinutes, row: .trip, identifier: "findWork.trip")
+                    .modifier(RestsWhile(isOff: !model.usesEstimates))
                 PlaceRowDivider()
                 DealAmountRow(label: "Cost per mile", placeholder: "$0", text: $model.perMile, identifier: "findWork.perMile")
+                    .modifier(RestsWhile(isOff: !model.usesEstimates))
                 PlaceRowDivider()
                 minutes("Time between jobs", $model.terms.bufferMinutes, row: .buffer, identifier: "findWork.buffer")
             }
             DealCard(
                 title: "Use my estimates",
                 line: "Start with twice the straight-line distance. I can edit the trip before I bid.",
-                tone: .info,
+                isChosen: model.usesEstimates,
                 identifier: "findWork.estimates"
-            )
+            ) {
+                Keyboard.close()
+                model.usesEstimates.toggle()
+            }
             DealNote(text: model.endsText).accessibilityIdentifier("findWork.ends")
             DealNote(text: "Nobody sees this search, your minimum or your travel numbers.")
             if let words = model.refusal {
@@ -142,6 +148,7 @@ struct FindWorkView: View {
                     identifier: "findWork.refusal",
                     action: model.existing.map { id in { onFound(id) } }
                 )
+                .id(RefusalInSight.place)
             }
         }
     }
@@ -396,5 +403,16 @@ private struct AvailabilityWindow: View {
             get: { FindWorkModel.clock(window[keyPath: key]) ?? Date() },
             set: { window[keyPath: key] = FindWorkModel.text(clock: $0) }
         )
+    }
+}
+
+/// A row that isn't counted now: it keeps what it says.
+private struct RestsWhile: ViewModifier {
+    let isOff: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isOff ? 0.45 : 1)
+            .disabled(isOff)
     }
 }

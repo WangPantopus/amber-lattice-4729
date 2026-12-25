@@ -719,8 +719,8 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     public func acceptCounter(_ dto: BidDTO) async {
         guard let gigId = dto.gigId, let counter = dto.counterAmount,
               let index = bids.firstIndex(where: { $0.id == dto.id }) else { return }
-        if GigScopeFlags.shared.isOn, dto.counterInclude?.isEmpty == false {
-            // What else is asked for is read on the task's page before anyone says yes to it.
+        if GigScopeFlags.shared.isOn, dto.counterInclude?.isEmpty == false || dto.counterMessage?.isEmpty == false {
+            // What else is asked for, in rows or in words, is read on the task's page before anyone says yes to it.
             onOpenBid(dto)
             return
         }
