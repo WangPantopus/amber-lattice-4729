@@ -55,7 +55,7 @@ All need a session; all answers are `private, no-store`. `{t}` is the talk's id.
 | `POST …/{t}/ask` | `{ request_id, revision, about }` | Asks what the offer leaves open: ids from `can_ask`. Once for each side |
 | `POST …/{t}/answer` | `{ request_id, revision, answer }` | `answer`: `{ answers, starts_at?, ends_at?, duration_minutes? }`, only for what was asked; `unsure` is allowed here |
 | `POST …/{t}/agree` | `{ request_id, revision }` | "I like these terms". Books nothing |
-| `POST …/{t}/pass` | `{ request_id, revision }` | Ends it for good. Any time until a booking stands on it |
+| `POST …/{t}/pass` | `{ request_id, revision }` | Ends it for good. Any time until a booking on it has begun |
 | `POST …/{t}/take-over` | | This person writes from now on, Pantopus doesn't |
 
 Every write answers with the whole page. **A `409` has the newest page in `talk`**: show `error`, then draw that page. Never keep an offer to send later.
@@ -140,7 +140,7 @@ In the order to show them; the one with `style: "filled"` is the main button. `e
 `send.body` is today's body of a bid with `talk: { id, revision }` in it. `POST` or `PUT` it to `send.path`. The server takes the total, the time, the answers and the extras from what was settled, whatever the body says, and does everything else as for any bid. The answer is today's bid. Then read the page again: "You sent the $85 bid. Maya picks and pays next."
 
 - What the poster agreed to bring is `{ "key": "yard_tools", "answer": "excluded", "by": "poster" }` in a bid's `scope.answers`. In Compare bids its row reads "You have: rake and bags" with a green check, and the bid counts as complete.
-- **A bid that is sent, changed, countered or withdrawn by hand meanwhile ends the discussion:** "This discussion has ended." (the same words as for a closed task or a block, on purpose).
+- **A bid that is sent, changed, countered or withdrawn by hand meanwhile ends the discussion**, as does a task that gets a set price: "This discussion has ended." (the same words as for a closed task or a block, on purpose).
 - **Calling it off** after the bid was sent leaves the bid: the question before it says so. During a checkout nobody can call it off: `BOOKING_BEGUN`.
 
 ### 5.3 An older app
@@ -223,18 +223,18 @@ As in contract 02: preview, then `POST /api/ai/rules` with the card. New refusal
 
 What the person's own Pantopus is about to answer isn't in Needs you; what it left to them is.
 
-**Notifications,** type `deal_talk`, link `/gigs/{id}/talks/{t}`: "Alex suggests terms for your task" · "Maya suggests a change" · "Maya has a question" · "Alex answered your question" · "Maya likes the terms" · "Terms settled with Alex" · "Maya passed" · "Maya called it off" · "Time ran out: …" · "Already taken: …" · "The task was closed: …" · "Jamie isn’t free any more". From one's own Pantopus: "Your answer: Leaf cleanup". None names a price, a limit or an address. Whoever lets Pantopus answer gets none for a single offer, but always hears of settled terms and of a call-off.
+**Notifications,** type `deal_talk`, link `/gigs/{id}/talks/{t}`: "Alex suggests terms for your task" · "Maya suggests a change" · "Maya has a question" · "Alex answered your question" · "Maya likes the terms" · "Terms settled with Alex" · "Maya passed" · "Maya called it off" · "Time ran out: …" · "Already taken: …" · "Terms are off: …" · "Jamie isn’t free any more". From one's own Pantopus: "Your answer: Leaf cleanup". None names a price, a limit or an address. Whoever lets Pantopus answer gets none for a single offer, but always hears of settled terms and of a call-off.
 
 ## 9. What Pantopus does by itself
 
 Rules, no model. It looks at one side at a time: that side's instruction, the offers both see and that side's own facts.
 
-1. **Begins:** for a poster, with up to five waiting bids that leave something out or cost more than the aim; for a helper, with jobs that fit, `per_day` at most, at a start on the half hour and at least three hours ahead. It never speaks where its owner has spoken by hand, nor on a bid they sent themself.
+1. **Begins:** for a poster, with up to five waiting bids that leave something out or cost more than the aim; for a helper, with jobs that fit, `per_day` at most, at least three hours ahead, on the half hour or right after another job. It never speaks where its owner has spoken by hand, nor on a bid they sent themself.
 2. **Asks** once, when an offer doesn't say something that matters, if that kind of question is allowed.
 3. **Offers** the aim first, then the last offer. Never another number, never a middle. A supply its owner can provide is offered when the helper left it out.
 4. **Says yes** to terms that meet the aim, or, when it has nothing left to offer, to anything inside the limit. Without a limit or a minimum, the last offer (else the aim) is the limit. Once terms are settled with one helper it says nothing more to the others.
-5. **Passes** when the last terms are over the limit, leave out a must, don't fit the time, or another waiting bid is better. The other person reads the same "Maya passed" for all of these, the same time after their offer.
-6. **Leaves it to its owner** when it has no price to go by, someone asks a question, an offer has no time, the job asks for something the helper hasn't said they do, or the day's steps are used up.
+5. **Passes** when it has nothing left to offer and the last terms are over the limit, leave out a must, don't fit the time, or lose to another waiting bid. The other person reads the same "Maya passed" for all of these, the same time after their offer.
+6. **Leaves it to its owner** when it has no price to go by, someone asks a question, an offer has no time or still leaves something unsaid, the job asks for something the helper hasn't said they do, an offer meets the aim but another waiting bid is better, the task changed, the hours are taken, terms are settled with someone else, or the day's steps are used up. The other person is told nothing then.
 
 It answers about five minutes after an offer, whatever the answer. At most 20 steps a day for one instruction. Two people who ended three discussions in a week without a booking get the pass at once.
 

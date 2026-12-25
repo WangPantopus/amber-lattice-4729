@@ -281,6 +281,9 @@ async function page(gig, { terms = null, deal = null, discussing = false, now: a
 const taskKey = (gig) => createHash('sha256').update(JSON.stringify([gig.category, gig.schedule_type, Number(gig.estimated_duration) || null, ...[gig.scheduled_start, gig.time_window_start, gig.time_window_end].map((value) => (value ? Date.parse(value) : null)),
   (gig.requirements || []).map((item) => [item.key, item.by])])).digest('hex').slice(0, 16);
 
+/** Whether the task is another one than the poster read when they let Pantopus negotiate: what it asks for, its length, its time or its version. */
+const changedSince = (config, gig) => Boolean(config.task_key) && (config.task_key !== taskKey(gig) || config.scope_version !== (gig.scope_version ?? 1));
+
 /** The labeled price for work of this kind and length, in cents and in words, or null: { low_cents, high_cents, line }. */
 async function typicalPrice(gig) {
   const point = places.shownPoint(gig);
@@ -319,4 +322,4 @@ async function counterDraft(gig, bidId, { must = null, now: at = new Date() } = 
   };
 }
 
-module.exports = { taskKey, typicalPrice, GIG_FIELDS, PRIORITIES, POSTER_FEE_CENTS, ORDERS, readGig, page, pick, counterDraft, firstName, whyNot, totalOf, shown, countWords, scopeWords, mustKeys, person, hiredBefore, unavailable };
+module.exports = { taskKey, changedSince, typicalPrice, GIG_FIELDS, PRIORITIES, POSTER_FEE_CENTS, ORDERS, readGig, page, pick, counterDraft, firstName, whyNot, totalOf, shown, countWords, scopeWords, mustKeys, person, hiredBefore, unavailable };

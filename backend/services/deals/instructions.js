@@ -145,7 +145,7 @@ async function confirm(user, card, now = new Date()) {
   if (!deal.rule_id) await roomFor(user.id, deal.terms);
   await oneVoice(user.id, deal.terms);
   // Reviewed for the task as it was: one that asks for something else since is read again.
-  if (deal.terms.task_key && deal.terms.task_key !== compare.taskKey(again.gig)) throw new DealError(409, 'TERMS_CHANGED', 'The task changed. Read the instructions once more.');
+  if (again.gig && compare.changedSince(deal.terms, again.gig)) throw new DealError(409, 'TERMS_CHANGED', 'The task changed. Read the instructions once more.');
   const fields = {
     summary: deal.summary, config: { ...deal.terms, card_id: cardId }, home_id: deal.home_id, enabled: true, paused_reason: null, ends_at: deal.ends_at, next_run_at: nextRun(now), updated_at: now.toISOString(),
   };

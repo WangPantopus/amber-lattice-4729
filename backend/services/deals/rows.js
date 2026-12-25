@@ -87,7 +87,7 @@ function view(row, read, { now: at, paused }) {
   let line;
   if (over) line = offLine(row, over, { gig, name: read.hiredName(gig), now });
   else if (withAll) line = 'Paused with everything else';
-  else if (!row.enabled) line = row.paused_reason !== 'review' ? 'You paused it.' : gig && config.task_key && config.task_key !== compare.taskKey(gig) ? 'The task changed. Review it to start again.' : 'Paused. Review it to start again.';
+  else if (!row.enabled) line = row.paused_reason !== 'review' ? 'You paused it.' : gig && compare.changedSince(config, gig) ? 'The task changed. Review it to start again.' : 'Paused. Review it to start again.';
   else if (talking.settled) line = `Terms settled with ${talking.name}. ${talking.sent ? (helper ? 'They pick and pay next' : 'Their bid is in: you pick and pay') : helper ? 'Send your bid' : 'They send the bid next'}. Nothing is booked.`;
   else if (talking.open) line = `Discussing terms with ${words.numberWord(talking.open).toLowerCase()} ${helper ? words.plural(talking.open, 'poster') : words.plural(talking.open, 'helper')}. Ends ${words.shortWhen(until, now)}.${helper ? '' : ' You pick and pay.'}`;
   else if (helper) {

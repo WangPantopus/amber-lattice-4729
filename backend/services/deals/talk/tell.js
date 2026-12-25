@@ -43,12 +43,15 @@ async function notice(userId, thread, key, { title, body }) {
   if (!userId) return null;
   return require('../../notificationService').createNotification({
     userId, type: 'deal_talk', title, body, icon: '💬', link: path(thread), metadata: { gig_id: thread.subject_id, talk_id: thread.id }, idempotencyKey: `deal-talk:${thread.id}:${key}:${userId}`,
+    // Not saved: it isn't marked as told, and the job tries again.
+    orThrow: true,
   });
 }
 
 /** One step, told to the other person; and to the owner of an instruction when it settled terms for them. */
 async function step(ctx, made) {
-  await tellStep(ctx, made);
+  // Silent because an instruction answers: not told, so that a stop in the next minutes still brings it up.
+  if (!(await tellStep(ctx, made))) return;
   if (ctx.thread.told_revision < made.revision) await store.told(ctx.thread.id, { told_revision: made.revision });
 }
 async function tellStep(ctx, made) {
@@ -63,14 +66,15 @@ async function tellStep(ctx, made) {
     const body = (role) => (role === 'helper' ? `${about}. Send your bid by ${until}. Nothing is booked yet.` : `${about}. They send the bid next. Nothing is booked yet.`);
     await notice(reader, thread, made.revision, { title: `${name} likes the terms`, body: body(to) });
     if (made.origin === 'agent') await notice(store.personOn(thread, by), thread, made.revision, { title: `Terms settled with ${them}`, body: body(by) });
-    return;
+    return true;
   }
   // Terms that were settled and are called off are told to whoever counted on them, also when Pantopus had settled them.
   if (made.intent === 'pass' && thread.agreed_revision) {
     await notice(reader, thread, made.revision, { title: `${name} called it off`, body: `${about}. The terms you had settled on are off. Nothing was booked.` });
-    return;
+    return true;
   }
-  if (thread.revision !== made.revision || (await answersFor(thread, to))) return;
+  if (thread.revision !== made.revision) return true;
+  if (await answersFor(thread, to)) return false;
   const said = {
     proposal: { title: made.turn === 1 ? `${name} suggests terms for your task` : `${name} suggests a change`, body: `${about}. For discussion: nothing is booked.` },
     question: { title: `${name} has a question`, body: `${about}. Your answer completes your offer.` },
@@ -78,6 +82,7 @@ async function tellStep(ctx, made) {
     pass: { title: `${name} passed`, body: `${about}. That discussion has ended.` },
   }[made.intent];
   await notice(reader, thread, made.revision, said);
+  return true;
 }
 
 /** Ends nobody tapped: settled terms that ran out, a task that closed or went to someone else, hours that were booked. Never a block. */
@@ -93,7 +98,7 @@ async function tellEnd(gig, thread) {
   } else if (thread.state === 'closed' && thread.ended_reason === 'taken') {
     await notice(store.personOn(thread, 'helper'), thread, 'taken', { title: `Already taken: ${gig.title}`, body: 'The poster booked someone else, so this discussion has ended.' });
   } else if (thread.state === 'closed' && thread.ended_reason === 'subject_closed' && thread.agreed_revision) {
-    await notice(store.personOn(thread, 'helper'), thread, 'closed', { title: `The task was closed: ${gig.title}`, body: 'The terms you had settled on are off. Nothing was booked.' });
+    await notice(store.personOn(thread, 'helper'), thread, 'closed', { title: `Terms are off: ${gig.title}`, body: 'The task was closed or changed. Nothing was booked.' });
   } else if (thread.state === 'closed' && thread.ended_reason === 'hours_taken') {
     await notice(store.personOn(thread, 'poster'), thread, 'hours', { title: `${await firstOf(store.personOn(thread, 'helper'))} isn’t free any more`, body: `${gig.title}. That discussion has ended.` });
   }

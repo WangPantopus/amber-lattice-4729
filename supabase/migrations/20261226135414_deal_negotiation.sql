@@ -40,6 +40,7 @@ CREATE TABLE public."DealThread" (
 -- One for a pair and a subject, for good, whoever began: opening it again can't start the count again.
 CREATE UNIQUE INDEX deal_thread_pair ON public."DealThread" (subject_kind, subject_id, least(opener_id, responder_id), greatest(opener_id, responder_id))
   WHERE opener_id IS NOT NULL AND responder_id IS NOT NULL;
+CREATE INDEX deal_thread_subject_idx ON public."DealThread" (subject_kind, subject_id);
 CREATE INDEX deal_thread_opener_idx ON public."DealThread" (opener_id, updated_at DESC);
 CREATE INDEX deal_thread_responder_idx ON public."DealThread" (responder_id, updated_at DESC);
 CREATE INDEX deal_thread_live_idx ON public."DealThread" (expires_at) WHERE state IN ('open', 'agreed');
@@ -183,6 +184,12 @@ CREATE TRIGGER remove_deal_threads_of_user BEFORE DELETE ON public."User"
 CREATE FUNCTION public.deal_gig_ends(g public."Gig") RETURNS timestamptz
 LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
  SELECT least(g.deadline, coalesce(g.time_window_start, g.scheduled_start))
+$$;
+
+-- Whether the poster named the price (set price, Need now), as priceStyle in backend/services/gigPriceRules.js: nothing to discuss then.
+CREATE FUNCTION public.deal_gig_is_fixed(g public."Gig") RETURNS boolean
+LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
+ SELECT coalesce(g.engagement_mode = 'instant_accept' OR (g.engagement_mode IS DISTINCT FROM 'quotes' AND g.price > 0 AND coalesce(g.pay_type::text, '') NOT IN ('offers', 'hourly')), false)
 $$;
 
 -- The hours a booked task takes: the bid's own, else the task's start and length (one hour when it isn't said). NULL: no day.
@@ -369,7 +376,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
  IF g.status IS DISTINCT FROM 'open' OR coalesce(g.deadline <= clock_timestamp(), false) THEN RETURN 'CLOSED'; END IF;
  IF coalesce(public.deal_gig_ends(g) <= clock_timestamp(), false) THEN RETURN 'STARTED'; END IF;
- IF g.engagement_mode = 'instant_accept' OR (g.engagement_mode IS DISTINCT FROM 'quotes' AND g.price > 0 AND coalesce(g.pay_type::text, '') NOT IN ('offers', 'hourly')) THEN RETURN 'NO_COUNTER'; END IF;
+ IF public.deal_gig_is_fixed(g) THEN RETURN 'NO_COUNTER'; END IF;
  IF EXISTS (SELECT FROM public."UserBlock" WHERE (blocker_user_id = g.user_id AND blocked_user_id = p_helper) OR (blocker_user_id = p_helper AND blocked_user_id = g.user_id)) THEN RETURN 'BLOCKED'; END IF;
  IF g.scope_version <> p_facts_version THEN RETURN 'FACTS_CHANGED'; END IF;
  RETURN NULL;
@@ -402,6 +409,8 @@ BEGIN
   IF done.thread_id IS DISTINCT FROM t.id OR done.intent <> p_intent OR done.terms_digest <> p_digest THEN RETURN jsonb_build_object('error', 'REQUEST_REUSED'); END IF;
   RETURN jsonb_build_object('thread', to_jsonb(t), 'proposal', to_jsonb(done), 'reused', true);
  END IF;
+ -- One that ended says only that, before anything else is looked at: a block reads like any other end.
+ IF t.state NOT IN ('open', 'agreed') THEN RETURN jsonb_build_object('error', 'OVER', 'thread', to_jsonb(t)); END IF;
  refusal := public.deal_gig_refusal(g, helper, p_facts_version);
  IF refusal IS NOT NULL THEN RETURN jsonb_build_object('error', refusal); END IF;
  IF p_rule_id IS NOT NULL AND NOT public.deal_rule_is_current(p_rule_id, g) THEN RETURN jsonb_build_object('error', 'STOPPED'); END IF;
@@ -434,8 +443,8 @@ BEGIN
   END IF;
  ELSE
   mine := CASE WHEN t.opener_id = p_sender THEN 'opener' ELSE 'responder' END;
-  IF p_expected_revision = 0 THEN RETURN jsonb_build_object('error', CASE WHEN t.state IN ('open', 'agreed') THEN 'EXISTS' ELSE 'OVER' END, 'thread', to_jsonb(t)); END IF;
-  IF t.state <> 'open' THEN RETURN jsonb_build_object('error', CASE WHEN t.state = 'agreed' THEN 'AGREED' ELSE 'OVER' END, 'thread', to_jsonb(t)); END IF;
+  IF p_expected_revision = 0 THEN RETURN jsonb_build_object('error', 'EXISTS', 'thread', to_jsonb(t)); END IF;
+  IF t.state <> 'open' THEN RETURN jsonb_build_object('error', 'AGREED', 'thread', to_jsonb(t)); END IF;
   IF t.revision <> p_expected_revision THEN RETURN jsonb_build_object('error', 'STALE', 'thread', to_jsonb(t)); END IF;
   IF t.expires_at <= clock_timestamp() THEN RETURN jsonb_build_object('error', 'EXPIRED', 'thread', to_jsonb(t)); END IF;
   IF p_rule_id IS NOT NULL AND (CASE mine WHEN 'opener' THEN t.manual_opener_at ELSE t.manual_responder_at END) IS NOT NULL THEN RETURN jsonb_build_object('error', 'STOPPED'); END IF;
@@ -563,7 +572,7 @@ END $$;
 -- in here is left for expire_deals and for claim_deal, which reads the bookings themselves again.
 
 CREATE FUNCTION public.note_gig_bid_for_deals() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '3s' AS $$
 DECLARE b public."GigBid"; g public."Gig"; t public."DealThread"; other record; was text := ''; now_is text := ''; same boolean; changed boolean; booked boolean; agreed jsonb;
 BEGIN
  IF TG_OP = 'DELETE' THEN b := OLD; ELSE b := NEW; now_is := NEW.status; END IF;
@@ -588,8 +597,10 @@ BEGIN
     PERFORM public.deal_end_thread(other.id, 'closed', 'taken');
    END LOOP;
    PERFORM public.deal_let_go(ARRAY(SELECT id FROM public."DealClaim" WHERE subject_kind = 'gig' AND subject_id = b.gig_id AND state <> 'released' AND claimant_id <> b.user_id AND kind <> 'goal'), 'taken');
+   -- The hours that were booked, which needn't be those that were settled, and without the time between jobs.
+   PERFORM public.deal_let_go(ARRAY(SELECT id FROM public."DealClaim" WHERE kind = 'slot' AND subject_kind = 'gig' AND subject_id = b.gig_id AND claimant_id = b.user_id AND state <> 'released'), 'booked');
   END IF;
-  UPDATE public."DealClaim" SET bid_id = b.id, by_hand = true, expires_at = NULL, state = CASE WHEN booked THEN 'firm' ELSE 'held' END,
+  UPDATE public."DealClaim" SET bid_id = b.id, by_hand = by_hand OR booked, expires_at = NULL, state = CASE WHEN booked THEN 'firm' ELSE 'held' END,
     payment_id = CASE WHEN b.pending_payment_intent_id ~* '^[0-9a-f]{8}-[0-9a-f-]{27}$' THEN b.pending_payment_intent_id::uuid ELSE payment_id END, updated_at = clock_timestamp()
    WHERE subject_kind = 'gig' AND subject_id = b.gig_id AND state <> 'released' AND (claimant_id = b.user_id OR (kind = 'goal' AND thread_id = t.id));
   IF NOT EXISTS (SELECT FROM public."DealClaim" WHERE kind = 'item' AND subject_kind = 'gig' AND subject_id = b.gig_id AND state <> 'released') THEN
@@ -607,19 +618,19 @@ BEGIN
 
  IF was IN ('pending_payment', 'accepted', 'assigned') THEN
   -- A checkout that was let go, or a booking that ended. What was agreed is held a little longer, if it still stands.
-  IF now_is = 'pending' AND t.state = 'agreed' AND same AND t.expires_at > clock_timestamp() THEN
+  -- Whichever of their bids it was for: settled terms don't depend on it.
+  IF now_is = 'pending' AND t.state = 'agreed' AND t.expires_at > clock_timestamp() THEN
    UPDATE public."DealClaim" SET state = 'held', bid_id = NULL, payment_id = NULL, expires_at = t.expires_at, updated_at = clock_timestamp()
-    WHERE bid_id = b.id AND state <> 'released';
-  ELSE
-   PERFORM public.deal_let_go(ARRAY(SELECT id FROM public."DealClaim" WHERE bid_id = b.id AND state <> 'released'), CASE WHEN now_is = '' THEN 'deleted' ELSE now_is END);
+    WHERE bid_id = b.id AND thread_id = t.id AND proposal_revision IS NOT NULL AND state <> 'released';
   END IF;
+  PERFORM public.deal_let_go(ARRAY(SELECT id FROM public."DealClaim" WHERE bid_id = b.id AND state <> 'released'), CASE WHEN now_is = '' THEN 'deleted' ELSE now_is END);
   RETURN NULL;
  END IF;
 
  IF t.id IS NULL OR t.state NOT IN ('open', 'agreed') THEN RETURN NULL; END IF;
  IF now_is = 'pending' AND t.state = 'agreed' AND same THEN
   -- The bid that was agreed is sent: it waits as long as any bid does, and the hold with it.
-  UPDATE public."DealThread" SET expires_at = coalesce(least(b.expires_at, public.deal_gig_ends(o)), t.expires_at), updated_at = clock_timestamp() FROM public."Gig" o WHERE "DealThread".id = t.id AND o.id = b.gig_id RETURNING "DealThread".expires_at INTO t.expires_at;
+  UPDATE public."DealThread" SET expires_at = coalesce(least(b.expires_at, b.starts_at, public.deal_gig_ends(o)), t.expires_at), updated_at = clock_timestamp() FROM public."Gig" o WHERE "DealThread".id = t.id AND o.id = b.gig_id RETURNING "DealThread".expires_at INTO t.expires_at;
   UPDATE public."DealClaim" SET expires_at = t.expires_at, updated_at = clock_timestamp() WHERE thread_id = t.id AND state = 'held' AND bid_id IS NULL;
  ELSIF now_is = 'expired' THEN
   RETURN NULL; -- Its own end ends the negotiation that came from it.
@@ -635,7 +646,7 @@ CREATE TRIGGER note_gig_bid_for_deals AFTER INSERT OR UPDATE OF status, bid_amou
  FOR EACH ROW EXECUTE FUNCTION public.note_gig_bid_for_deals();
 
 CREATE FUNCTION public.note_gig_for_deals() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '3s' AS $$
 DECLARE other record; b public."GigBid";
 BEGIN
  IF TG_OP = 'DELETE' THEN
@@ -651,6 +662,11 @@ BEGIN
   IF NEW.status IN ('cancelled', 'completed') THEN
    PERFORM public.deal_let_go(ARRAY(SELECT id FROM public."DealClaim" WHERE subject_kind = 'gig' AND subject_id = NEW.id AND state <> 'released' AND (NEW.status = 'cancelled' OR kind = 'slot')), NEW.status);
   END IF;
+ ELSIF NEW.status = 'open' AND public.deal_gig_is_fixed(NEW) AND NOT public.deal_gig_is_fixed(OLD) THEN
+  -- A set price now: there is nothing left to discuss.
+  FOR other IN SELECT id FROM public."DealThread" WHERE subject_kind = 'gig' AND subject_id = NEW.id AND state IN ('open', 'agreed') ORDER BY id LOOP
+   PERFORM public.deal_end_thread(other.id, 'closed', 'subject_closed');
+  END LOOP;
  ELSIF NEW.accepted_by IS NOT NULL AND NEW.status IN ('assigned', 'in_progress') THEN
   -- Moved after it was booked: the hours move with it.
   SELECT * INTO b FROM public."GigBid" WHERE gig_id = NEW.id AND user_id = NEW.accepted_by AND status IN ('accepted', 'assigned') ORDER BY created_at DESC LIMIT 1;
@@ -664,12 +680,12 @@ EXCEPTION WHEN OTHERS THEN
  RAISE WARNING 'A task was not noted for deals: %', SQLERRM;
  RETURN NULL;
 END $$;
-CREATE TRIGGER note_gig_for_deals AFTER UPDATE OF status, scheduled_start, time_window_start, estimated_duration OR DELETE ON public."Gig"
+CREATE TRIGGER note_gig_for_deals AFTER UPDATE OF status, scheduled_start, time_window_start, estimated_duration, price, pay_type, engagement_mode OR DELETE ON public."Gig"
  FOR EACH ROW EXECUTE FUNCTION public.note_gig_for_deals();
 
 -- A sale by hand: the newest yes is the one. Nothing negotiates about items yet; the note is here so that it sees them all when it does.
 CREATE FUNCTION public.note_listing_offer_for_deals() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '3s' AS $$
 DECLARE was text := ''; now_is text := ''; o public."ListingOffer";
 BEGIN
  IF TG_OP = 'DELETE' THEN o := OLD; ELSE o := NEW; now_is := NEW.status::text; END IF;
@@ -691,7 +707,7 @@ CREATE TRIGGER note_listing_offer_for_deals AFTER INSERT OR UPDATE OF status OR 
 
 -- Blocking ends what the two were discussing at once, about a business's tasks too. Neither is told why.
 CREATE FUNCTION public.end_deals_on_block() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '3s' AS $$
 DECLARE one record;
 BEGIN
  FOR one IN SELECT id FROM public."DealThread" WHERE state IN ('open', 'agreed') AND ((opener_id = NEW.blocker_user_id AND responder_id = NEW.blocked_user_id) OR (opener_id = NEW.blocked_user_id AND responder_id = NEW.blocker_user_id)) ORDER BY id LOOP
@@ -705,7 +721,7 @@ END $$;
 CREATE TRIGGER end_deals_on_block AFTER INSERT ON public."UserBlock"
  FOR EACH ROW EXECUTE FUNCTION public.end_deals_on_block();
 
-REVOKE ALL ON FUNCTION public.deal_terms_ok(text, jsonb), public.deal_proposal_is_final(), public.remove_deal_threads_of_user(), public.deal_gig_ends(public."Gig"),
+REVOKE ALL ON FUNCTION public.deal_terms_ok(text, jsonb), public.deal_proposal_is_final(), public.remove_deal_threads_of_user(), public.deal_gig_ends(public."Gig"), public.deal_gig_is_fixed(public."Gig"),
  public.deal_gig_hours(public."Gig", public."GigBid"), public.deal_bid_is_as_agreed(jsonb, public."GigBid"), public.deal_rule_may_act(uuid, integer, uuid), public.deal_let_go(uuid[], text),
  public.deal_end_thread(uuid, text, text), public.deal_note_hours(uuid, uuid, tstzrange, text, uuid, uuid, boolean), public.claim_deal(uuid, integer, uuid, timestamptz, boolean, uuid), public.deal_rule_is_current(uuid, public."Gig"), public.release_deal_claim(uuid, text),
  public.deal_gig_refusal(public."Gig", uuid, integer), public.propose_deal(text, uuid, uuid, uuid, integer, uuid, text, jsonb, text, integer, timestamptz, uuid, integer, jsonb),

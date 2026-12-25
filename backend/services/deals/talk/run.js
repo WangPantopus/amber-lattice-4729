@@ -66,12 +66,13 @@ async function helperFacts(rule, gig, now) {
   const { config } = rule;
   const [home, booked, feePct, held] = await Promise.all([
     places.homeOf(rule.user_id), places.bookedOf(rule.user_id, { except: gig.id }), stripeService.getEffectiveFeeRate(rule.user_id),
-    supabaseAdmin.from('DealClaim').select('during, subject_id').eq('claimant_id', rule.user_id).eq('kind', 'slot').neq('state', 'released').neq('subject_id', gig.id).limit(200),
+    supabaseAdmin.from('DealClaim').select('during, by_hand, subject_id').eq('claimant_id', rule.user_id).eq('kind', 'slot').neq('state', 'released').neq('subject_id', gig.id).limit(200),
   ]);
   if (held.error) throw new Error(`Held hours read failed: ${held.error.message}`);
   const taken = (held.data || []).map((row) => {
     const [from, to] = row.during.replace(/[[\]()"]/g, '').split(',').map((text) => Date.parse(text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00')));
-    return { from, to };
+    // What Pantopus holds has the time between jobs in it already.
+    return { from, to: row.by_hand ? to : to - (config.buffer_minutes || 0) * 60000 };
   }).filter((item) => item.from < item.to);
   const straight = places.milesBetween(home, places.shownPoint(gig));
   const trip = { minutes: config.trip_minutes || 0, miles: straight == null ? 0 : Math.ceil(straight * 4) / 2, cents_per_mile: config.cents_per_mile || 0, other_minutes: config.other_minutes || 0 };
@@ -109,6 +110,12 @@ async function helperFacts(rule, gig, now) {
 
 const nounsOf = (gig, keys) => words.listed(scope.asked(gig).filter((item) => keys.includes(item.key)).map((item) => (item.kind === 'supply' ? item.bring : item.noun)));
 
+/** "haul-away is", "a rake and bags are", "everything is" */
+function unsaidOf(gig, offer) {
+  const keys = (offer?.answers || []).filter((item) => item.answer === 'unsure').map((item) => item.key);
+  return keys.length ? `${nounsOf(gig, keys)} ${scope.isAre(scope.asked(gig).filter((item) => keys.includes(item.key)))}` : 'everything is';
+}
+
 /** Why it did what it did, in a sentence for its owner alone. */
 function ownLine(role, gig, decision, { name, offer, config }) {
   const price = offer && words.dollars(offer.total_cents);
@@ -130,7 +137,7 @@ function ownLine(role, gig, decision, { name, offer, config }) {
   }
   return {
     question: `${name} asked something only you can answer.`, no_basis: role === 'poster' ? `${name} asks ${price}. Tell me what to aim for, or answer yourself.` : `${name} offers ${price}. Tell me what to aim for, or answer yourself.`,
-    unsaid: `${name} hasn’t said if ${offer ? nounsOf(gig, offer.answers.filter((item) => item.answer === 'unsure').map((item) => item.key)) || 'everything' : 'everything'} is included. Answer yourself.`,
+    unsaid: `${name} hasn’t said if ${unsaidOf(gig, offer)} included. Answer yourself.`,
     no_time: `${name}’s offer has no time, so I can’t keep one free for you. Answer yourself.`, busy: `That’s all I do in a day for one instruction. Answer ${name} yourself.`,
     unsure_scope: `${name} asks for something you haven’t said you do. Answer yourself.`, beaten: `${name}’s ${price} fits, but another bid you have is better. Compare them.`,
     task_changed: 'The task changed, so I stopped here. Answer yourself.', taken: role === 'poster' ? 'You’ve settled terms with someone else, so I left this one to you.' : 'Someone else settled this one first.', hours: `That time isn’t free any more. Answer ${name} yourself.`, not_eligible: 'You can’t take this task right now. Open it to see why.',
@@ -171,6 +178,8 @@ async function decide(rule, ctx, now) {
   if (refused) return role === 'poster' ? { do: 'pass', why: 'not_eligible' } : { do: 'owner', why: 'not_eligible' };
   if (await probing(ctx, now)) return { do: 'pass', why: 'probing' };
   if (role === 'poster') {
+    // Settled with someone: not another word to the others, a pass included. They may still be wanted.
+    if ((await store.ofGig(gig.id)).some((thread) => thread.id !== ctx.thread.id && thread.state === 'agreed' && Date.parse(thread.expires_at) > now)) return { do: 'owner', why: 'taken' };
     const bids = compare.shown(await gigBidList.load(gig, { whole: true }));
     return engine.forPoster({ gig, steps, strategy: posterStrategy(gig, config), allows: guard.forPoster(config, { feeCents: compare.POSTER_FEE_CENTS }), beaten: beatenBy(gig, bids, config, helperId, now) });
   }
@@ -198,6 +207,9 @@ async function stillOn(rule) {
   return row && row.enabled && row.revision === rule.revision && negotiates(row) && !dealStore.isOver(row) && !(await pauses.isPaused(rule.user_id)) ? row : null;
 }
 
+// Refusals that trying again won't change: the owner hears of them. The others mean that something came first, or that it is over.
+const LEAVES = { TAKEN: 'taken', UNSAID: 'unsaid', FACTS_CHANGED: 'task_changed', TIME_PASSED: 'no_time', REPEAT: 'unsure', NO_TURNS: 'unsure', ASKED_ALREADY: 'unsaid', NO_BID: 'unsure', BID_CHANGED: 'unsure' };
+
 async function turn(rule, owner, thread, now, { spent = false } = {}) {
   const role = rule.config.role === 'poster' ? 'poster' : 'helper';
   let ctx;
@@ -218,7 +230,7 @@ async function turn(rule, owner, thread, now, { spent = false } = {}) {
   if (decision.do !== 'owner') {
     const done = await act(rule, ctx, decision, { now });
     if (done.refused === 'HOURS_TAKEN') decision = role === 'helper' ? { do: 'owner', why: 'hours' } : { do: 'pass', why: 'time' };
-    else if (done.refused === 'TAKEN') decision = { do: 'owner', why: 'taken' };
+    else if (LEAVES[done.refused]) decision = { do: 'owner', why: LEAVES[done.refused] };
     else if (done.refused) { logger.info('deals.talk_refused', { threadId: thread.id, kind: done.refused }); return null; }
     if (done.refused && decision.do === 'pass') { const again = await act(rule, ctx, decision, { now }); if (again.refused) return null; made = again.ctx; } else if (done.ctx) made = done.ctx;
     if (done.ctx?.reused) return null;
@@ -240,7 +252,7 @@ function fitsTask(gig, terms) {
  * the instruction stops and its owner hears it once. True when it did, or was stopped already.
  */
 async function stopIfChanged(rule, gig) {
-  if (!negotiates(rule) || rule.config.role !== 'poster' || rule.config.task_key === compare.taskKey(gig)) return false;
+  if (!negotiates(rule) || rule.config.role !== 'poster' || !compare.changedSince(rule.config, gig)) return false;
   if (await dealStore.change(rule, { enabled: false, paused_reason: 'review' })) {
     await standing.notify(rule.user_id, { title: 'Review your instructions', body: `${gig.title} changed, so I stopped negotiating.`, link: `pantopus://deals/${rule.id}`, key: `deal:${rule.id}:changed:${rule.revision}`, ruleId: rule.id, kind: 'negotiation_stopped', expiresAt: Date.parse(rule.ends_at) });
   }

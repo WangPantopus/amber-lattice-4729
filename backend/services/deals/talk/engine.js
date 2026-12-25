@@ -30,12 +30,13 @@ function posterPrice(base, offer, strategy) {
   return base + extra;
 }
 
-/** Everything the owner can't do without, and for each: included, theirs to bring, open, or left out. */
+/** What an offer still leaves open, and which of the owner's musts it leaves out. */
 function posterGaps(offer, strategy) {
   const canBring = new Set(strategy.trades.filter((trade) => trade.kind === 'supply').map((trade) => trade.key));
   const said = strategy.must.map((key) => ({ key, answer: packet.answerIn(offer, key), canBring: canBring.has(key) }));
   return {
-    open: said.filter((item) => item.answer === 'unsure').map((item) => item.key),
+    // Also what isn't a must: nobody can like terms that leave something unsaid.
+    open: offer.answers.filter((item) => item.answer === 'unsure').map((item) => item.key),
     missing: said.filter((item) => (item.answer === 'excluded') || (item.answer === 'poster' && !item.canBring)).map((item) => item.key),
   };
 }

@@ -100,7 +100,8 @@ const ENDED = {
   hours_taken: ({ role, name }) => (role === 'poster' ? `${name} isn’t free then any more.` : 'You’re booked then now.'),
 };
 /** Whether the booking a negotiation led to still stands: the task itself says so. */
-const stillBooked = (gig, thread) => gig.accepted_by === personOn(thread, 'helper') && gig.status !== 'cancelled';
+const stillBooked = (gig, thread, steps) => Boolean(gig.accepted_by) && gig.accepted_by === personOn(thread, 'helper') && gig.status !== 'cancelled'
+  && Math.round(Number(gig.price) * 100) === steps.find((step) => step.revision === thread.agreed_revision)?.terms.total_cents;
 /** Whose turn it is, or null once it is over: 'you' or 'them'. */
 const waitingOn = (thread, steps, role) => (thread.state !== 'open' ? null : steps[steps.length - 1].side === role ? 'them' : 'you');
 const turnsLeft = (steps, role) => packet.TURNS / 2 - steps.filter((step) => step.side === role && step.intent === 'proposal').length;
@@ -109,7 +110,7 @@ const isLive = (thread, now) => ['open', 'agreed'].includes(thread.state) && Dat
 /** { label, line } for the top of the page. */
 function standing(gig, thread, steps, { role, name, now, bid }) {
   const until = (iso) => words.shortWhen(words.at(iso, now.zoneName), now);
-  if (thread.state === 'committed' && !stillBooked(gig, thread)) return { label: 'ENDED', line: 'That booking has ended.' };
+  if (thread.state === 'committed' && !stillBooked(gig, thread, steps)) return { label: 'ENDED', line: 'That booking has ended.' };
   if (thread.state === 'committed') return { label: 'BOOKED', line: role === 'poster' ? `You booked ${name} on these terms.` : `${name} booked you on these terms.` };
   if (!isLive(thread, now)) {
     const last = steps[steps.length - 1];
