@@ -181,4 +181,7 @@ BEGIN
 END;
 $function$;
 
+REVOKE ALL ON FUNCTION public.mutate_home_member(uuid, uuid, uuid, text, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.mutate_home_member(uuid, uuid, uuid, text, jsonb) TO service_role;
+
 COMMIT;
