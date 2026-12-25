@@ -322,7 +322,7 @@ struct StorefrontSettingsSheet: View {
         if let old = settings.scheduledPickup, let schedule, schedule != old {
             patch.scheduledPickup = .init(from: old, to: schedule)
         }
-        if settings.tableRequestsOff != nil { patch.tableRequestsOff = changed(!takesTableRequests, from: settings.tableRequestsOff == true) }
+        if let wasOff = settings.tableRequestsOff { patch.tableRequestsOff = changed(!takesTableRequests, from: wasOff) }
         return addTexts(to: patch)
     }
 
