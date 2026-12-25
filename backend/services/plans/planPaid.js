@@ -203,13 +203,16 @@ function paidAmountText(request) {
  * What a guest who paid reads on the plan: "Paid $18.00" (once a part came back and they are still in, "Paid $18.00 ·
  * $4.00 back", contract 10.2), the receipt, and what leaving gives back.
  */
-function paidView(plan, request, receiptMailId = null, { keep = 0 } = {}) {
+function paidView(plan, request, receiptMailId = null, { keep = 0, returned = null } = {}) {
   if (!request || !request.payment_id || !request.paid_cents) return null;
   const back = leaveBackCents(request, { plan, keep });
+  // What reached them, when their bank sent a refund back. `refunded_cents` stays what was given back: a tip later goes by it.
+  const reads = require('../returnedRefunds').payerReads(request.refunded_cents, returned);
   return {
     cents: request.paid_cents,
-    text: `Paid ${paidAmountText(request)}`,
+    text: `Paid ${paidAmountText({ ...request, refunded_cents: reads.cents })}`,
     refunded_cents: request.refunded_cents || 0,
+    refund_note: reads.note && `${reads.note}.`,
     refund_until: request.refund_until,
     leave_back_cents: back,
     leave_text: back > 0 ? `You'll get ${moneyText(back)} back.` : 'There is no refund now.',

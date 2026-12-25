@@ -8,6 +8,7 @@
  *
  * `repaid`: refunds made by hand at Stripe in its place, in one or more parts. `extra`: what was refunded there beyond what was owed
  * and can't be recorded. `settled`: an admin said that so much of it was settled another way; whatever is owed beyond that, is owed.
+ * `settled.dispute`: the part of it that a lost dispute paid (paymentRefundService.coveredByDispute).
  * `rev` goes up with every change: a change is saved only on the note as it was read.
  *
  * Payment.refunded_amount never goes down: it is what the payee gave back, and their share is worked out from it. So it isn't what
@@ -15,6 +16,7 @@
  */
 
 const supabaseAdmin = require('../config/supabaseAdmin');
+const logger = require('../utils/logger');
 
 const PENDING = ['pending', 'requires_action'];
 const FAILED = ['failed', 'canceled'];
@@ -73,6 +75,39 @@ async function ofPayments(payments) {
   }
   return out;
 }
+
+/** The same by payment ids alone, for whoever keeps a copy of what was refunded (an invoice, a spot at a plan). Throws when unread. */
+async function byPaymentId(ids) {
+  const { readByIds } = require('./businessMoney/shared');
+  const rows = await readByIds((ids || []).filter(Boolean), (some) => supabaseAdmin.from('Refund').select(FIELDS).in('payment_id', some).not('metadata->>returned', 'is', null));
+  const byPayment = new Map();
+  for (const row of rows) byPayment.set(row.payment_id, [...(byPayment.get(row.payment_id) || []), row]);
+  return new Map([...byPayment].map(([id, refunds]) => [id, standOfAll(refunds)]));
+}
+
+/** byPaymentId for lists and cards that are shown whatever happens: unread, they say what they said before, and the log does. */
+async function shownFor(ids) {
+  try {
+    return await byPaymentId(ids);
+  } catch (err) {
+    logger.warn('Returned refunds not read for a view', { error: err.message });
+    return new Map();
+  }
+}
+
+/**
+ * What a payer reads where a place shows `refunded` cents of one payment: { cents, note }. `cents`: what reached them; `note`: a sentence
+ * about the rest, without its period, or null when nothing came back. Only for words: what may still be refunded or is paid out goes by
+ * the payment itself. Pure.
+ */
+function payerReads(refunded, returned) {
+  if (!returned) return { cents: refunded || 0, note: null };
+  const cents = Math.max(0, (refunded || 0) - returned.cents + returned.made + returned.extra);
+  return { cents, note: customerLines(returned, cents).words };
+}
+
+/** The word for how a refund stands once none of it is with the payer: "Your bank sent the refund back". Pure. */
+const stateText = (returned) => (returned.owed > 0 ? 'Your bank sent the refund back' : returned.again > 0 ? 'Being refunded again' : 'Settled another way');
 
 /** What of a payment's refunds reached the customer, in cents, with what was refunded by hand beyond what was owed. `returned`: its standOfAll, or null. Pure. */
 const reachedOf = (payment, returned) => (returned ? Math.min(payment?.amount_total ?? Infinity, Math.max(0, (payment?.refunded_amount || 0) - returned.cents + returned.made + returned.extra))
@@ -140,9 +175,9 @@ async function listForAdmins({ id = null, limit = 100 } = {}) {
       id: row.id, refund_id: row.stripe_refund_id, payment_id: row.payment_id, about: number ? `Order ${number}` : String(row.payment?.sold_type || row.payment?.payment_type || 'payment').replace(/_/g, ' '),
       returned_at: note.at, ...stand, cents_text: money(stand.cents), owed_text: money(stand.owed), settled_cents: stand.settled, settled: Boolean(note.settled), owed_cents: stand.owed,
       can_settle: stand.owed > 0, dispute: row.payment?.dispute_status || null, repaid: (note.repaid || []).map((one) => ({ refund_id: one.id, status: one.status, cents: one.cents, text: money(one.cents) })),
-      log: steps(row).map((step) => ({ did: step.did, text: step.cents ? money(step.cents) : null, at: step.at, by: nameOf.get(step.by) || 'An admin', note: step.note || null })),
+      log: steps(row).map((step) => ({ did: step.did, text: step.cents ? money(step.cents) : null, at: step.at, by: step.by ? nameOf.get(step.by) || 'An admin' : 'Pantopus', note: step.note || null })),
     };
   }).sort((a, b) => (b.owed > 0) - (a.owed > 0));
 }
 
-module.exports = { listForAdmins, lastReachedAt, PENDING, FAILED, FIELDS, standOf, standOfAll, ofPayments, reachedOf, asReached, customerLines, shopNote };
+module.exports = { listForAdmins, lastReachedAt, byPaymentId, shownFor, payerReads, stateText, PENDING, FAILED, FIELDS, standOf, standOfAll, ofPayments, reachedOf, asReached, customerLines, shopNote };

@@ -24,6 +24,7 @@
  */
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const returnedRefunds = require('../returnedRefunds');
 const logger = require('../../utils/logger');
 const walletService = require('../walletService');
 const { publicGigFee, capturedFeeCents, paymentRowAmounts } = require('../../stripe/gigPaymentProof');
@@ -575,14 +576,16 @@ function walletWords(payment, credit, zone, now) {
   return null;
 }
 
-function paymentForModel(payment, { userId, zone, now, names, refunds, credits }) {
+function paymentForModel(payment, { userId, zone, now, names, refunds, credits, returned }) {
   const paid = String(payment.payer_id) === String(userId);
   const { payerCents, payeeCents } = paymentRowAmounts(payment);
   const fee = publicGigFee(payment);
   const title = clip(payment.gig?.title, 80) || clip(payment.description, 80);
   const requests = paid ? refunds.get(payment.id) || [] : [];
   const credit = paid ? null : credits.get(payment.id) || null;
-  const refundedCents = Number(payment.refunded_amount || 0);
+  // What reached them, when their bank sent a refund back.
+  const back = returnedRefunds.payerReads(Number(payment.refunded_amount || 0), paid ? returned.get(payment.id) : null);
+  const refundedCents = back.cents;
   const platformFee = Number(payment.amount_platform_fee || 0);
   const wallet = paid ? null : walletWords(payment, credit, zone, now);
   return {
@@ -591,33 +594,35 @@ function paymentForModel(payment, { userId, zone, now, names, refunds, credits }
     for: purposeOf(payment),
     ...(title ? { title_text: title } : {}),
     ...cash('amount', paid ? payerCents : payeeCents),
-    status: statusLabel(payment.payment_status),
+    status: back.note ? 'Refund sent back by the bank' : statusLabel(payment.payment_status),
     ...(names.get(String(otherSideId(payment, userId))) || {}),
     ...dayOf(payment.created_at, zone),
     ...(fee ? { charged_fee: `${fee.kind === 'poster_no_show' ? 'No-show fee' : 'Cancellation fee'} ${money(fee.fee_cents)} charged · ${money(fee.released_cents)} released` } : {}),
     ...(!fee && platformFee > 0 ? cash('platform_fee', platformFee) : {}),
     ...(Number(payment.tip_amount || 0) > 0 ? cash('tip', payment.tip_amount) : {}),
     ...(refundedCents > 0 ? cash('refunded', refundedCents) : {}),
-    ...(requests.length ? { refund: refundWords(requests[0]), ...(requests.length > 1 ? { refund_requests: requests.length } : {}) } : {}),
+    ...(back.note ? { refund: `${back.note}.` } : requests.length ? { refund: refundWords(requests[0]), ...(requests.length > 1 ? { refund_requests: requests.length } : {}) } : {}),
     ...(payment.dispute_id || payment.payment_status === 'disputed' ? { dispute: disputeWords(payment, paid) } : {}),
     ...(wallet ? { wallet } : {}),
   };
 }
 
 /** Totals for the period, counted as GET /api/payments/spending and /earnings count them. */
-function totalsOf(rows, userId, direction) {
+function totalsOf(rows, userId, direction, returned) {
   const paid = { payments: 0, spent: 0, refunded: 0, net: 0 };
   const received = { payments: 0, earned: 0, released: 0 };
   for (const row of rows) {
     if (!COUNTED_STATUSES.has(String(row.payment_status || ''))) continue;
     const refunded = Number(row.refunded_amount || 0) || 0;
     if (String(row.payer_id) === String(userId)) {
+      // Without what their bank sent back: that isn't with them.
+      const reached = returnedRefunds.payerReads(refunded, returned.get(row.id)).cents;
       // A charged poster-fault fee spent only the captured fee, not the authorized amount.
       const amount = capturedFeeCents(row) ?? (Number(row.amount_total || 0) || 0);
       paid.payments += 1;
       paid.spent += amount;
-      paid.refunded += refunded;
-      paid.net += Math.max(0, amount - refunded);
+      paid.refunded += reached;
+      paid.net += Math.max(0, amount - reached);
     } else {
       // A charged poster-fault fee earns only the worker share of the fee.
       const toPayee = Number(row.amount_to_payee || 0) || 0;
@@ -767,7 +772,8 @@ async function findPayments(args, ctx) {
   const shownPayments = shown.filter((entry) => entry.payment).map((entry) => entry.payment);
   const paidIds = shownPayments.filter((p) => String(p.payer_id) === String(userId)).map((p) => p.id);
   const receivedIds = shownPayments.filter((p) => String(p.payer_id) !== String(userId)).map((p) => p.id);
-  const [names, refundRows, creditRows] = await Promise.all([
+  const [returned, names, refundRows, creditRows] = await Promise.all([
+    returnedRefunds.byPaymentId(rows.filter((p) => String(p.payer_id) === String(userId) && p.refunded_amount > 0).map((p) => p.id)),
     namesOf(shownPayments.map((p) => otherSideId(p, userId))),
     paidIds.length
       ? supabaseAdmin.from('PaymentRefundRequest').select('payment_id, operation, amount_cents, status, created_at')
@@ -795,7 +801,7 @@ async function findPayments(args, ctx) {
 
   const now = new Date();
   const items = shown.map((entry) => (entry.payment
-    ? paymentForModel(entry.payment, { userId, zone, now, names, refunds, credits })
+    ? paymentForModel(entry.payment, { userId, zone, now, names, refunds, credits, returned })
     : { ...entry.purchase.view, status: entry.purchase.revoked ? 'Refunded or disputed' : 'Paid', ...dayOf(entry.purchase.created_at, zone) }));
   const meanings = Object.fromEntries([...new Set(items.map((item) => item.status))]
     .map((label) => [label, STATUS_MEANINGS[label]]).filter(([, meaning]) => meaning));
@@ -807,7 +813,7 @@ async function findPayments(args, ctx) {
     ...(items.some((item) => item.title_text) ? { note: OTHERS_WORDS } : {}),
     period: period.label,
     totals: {
-      ...totalsOf(rows, userId, direction),
+      ...totalsOf(rows, userId, direction, returned),
       ...(direction !== 'received' && boughtCount ? {
         bought_from_pantopus: { purchases: boughtCount, ...cash('total', boughtTotal), note: 'Stamp books at their listed price and review packets; refunded or disputed ones left out.' },
       } : {}),

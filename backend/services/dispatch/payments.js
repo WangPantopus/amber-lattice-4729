@@ -704,9 +704,15 @@ async function viewFor(dispatch, viewerUserId) {
   for (const payment of await paymentsOf(dispatch)) {
     const state = await stateOf(payment.id, dispatch);
     const payee = same(state.payee_id, viewerUserId);
+    // For whoever paid, when their bank sent a refund back.
+    const returnedRefunds = require('../returnedRefunds');
+    // eslint-disable-next-line no-await-in-loop -- one or two payments, and only a refunded one
+    const returned = !payee && state.refunded_cents > 0 ? (await returnedRefunds.shownFor([payment.id])).get(payment.id) : null;
+    const note = returned ? returnedRefunds.payerReads(state.refunded_cents, returned).note : null;
     out.push({
       role: state.role, state: state.state, amount_cents: state.amount_cents, amount_text: state.amount_text,
       captured_cents: state.captured_cents, refunded_cents: state.refunded_cents, hold_expires_at: state.hold_expires_at,
+      ...(note ? { refund_note: `${note}.` } : {}),
       ...(payee ? { payout_after: state.paid_out ? null : state.payout_after, paid_out: state.paid_out, fee_cents: state.fee_cents, payee_gets_cents: state.payee_gets_cents, payee_gets_text: state.payee_gets_text } : { payout_after: null }),
     });
   }
