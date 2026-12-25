@@ -161,14 +161,14 @@ fun CareTextAction(
             lineHeight = 20.sp,
             fontWeight = FontWeight.SemiBold,
             color = if (enabled) PantopusColors.primary600 else PantopusColors.appTextMuted,
-            modifier = saidAs.replacesWords(),
+            modifier = Modifier.saidAs(saidAs),
         )
     }
 }
 
-/** On a button's words: said in their place, not after them. */
-private fun String?.replacesWords(): Modifier =
-    if (this == null) Modifier else Modifier.clearAndSetSemantics { contentDescription = this@replacesWords }
+/** On a button's words: a screen reader says [words] in their place, not after them; null leaves them as they are. */
+private fun Modifier.saidAs(words: String?): Modifier =
+    if (words == null) this else clearAndSetSemantics { contentDescription = words }
 
 /** One thing in a list: what it is, one line about it, and the way to it (or a quiet action of its own). */
 @Composable
@@ -339,7 +339,7 @@ fun CareButton(
             fontWeight = FontWeight.SemiBold,
             color = color,
             textAlign = TextAlign.Center,
-            modifier = saidAs.replacesWords(),
+            modifier = Modifier.saidAs(saidAs),
         )
     }
 }

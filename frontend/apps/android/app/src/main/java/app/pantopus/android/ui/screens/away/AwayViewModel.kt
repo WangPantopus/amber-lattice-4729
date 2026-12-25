@@ -167,7 +167,9 @@ class AwayViewModel
             val person = ui.person?.takeIf { it.says != null } ?: return
             val id = ui.page?.id.orEmpty()
             val asks = action.kind == ASK
-            run(SEND, inSheet = row.id, done = if (asks) "${person.name} has been asked" else "${person.name} has it") {
+            // Whether Sam does it, nobody knows yet: the row's own words, and no more.
+            val done = if (asks) "${person.name} has been asked" else "It's on ${person.name}'s list"
+            run(SEND, inSheet = row.id, done = done) {
                 if (asks) {
                     repo.ask(id, row.id, person.userId).answer()
                 } else {
