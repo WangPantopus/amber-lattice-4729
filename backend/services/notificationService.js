@@ -248,7 +248,7 @@ const HOME_TYPES = new Set([
   // An owner confirmed by ID and the county record, and the question after a recorded sale (VERIFY2; home_verify_v2 only).
   'home_owner_waiting', 'home_owner_check_person', 'home_sale_question',
   // Tasks
-  'task_assigned', 'task_completed',
+  'task_assigned', 'task_completed', 'task_repeat_stopped',
   'bill_reminder', 'home_update',
   // Ownership / residency
   'residency_claim', 'residency_approved', 'residency_rejected',

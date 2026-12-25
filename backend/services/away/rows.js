@@ -13,6 +13,7 @@ const { nextHouseholdPickup } = require('../addressCalendarService');
 const homeRecordService = require('../homeRecordService');
 const homeAsks = require('../homeAsks');
 const { currentOccupancy } = require('../../utils/homeAccessPolicy');
+const { readByIds } = require('../businessMoney/shared');
 const { clip, firstNameOf } = require('../ai/assistantKit');
 const { dayAndTime } = require('../ai/plainTimes');
 const store = require('./store');
@@ -24,7 +25,7 @@ const SEEN_BY_ALL = ['public', 'members'];
 // What somebody gets who is given a task: the fixed words of that notice.
 const TASK_NOTICE = 'A Home task was assigned to you. Open Pantopus to view the current task details.';
 const NO_NAME = 'Waiting for an answer';
-const COMES_BACK = (name) => `If you give this one to ${name}, the ones after it stop. Better: add a task for each day.`;
+const COMES_BACK = (name) => `If you give this one to ${name}, ${name} has only this one. The ones after it stay as they are.`;
 
 const listed = (words) => (words.length <= 1 ? words[0] || '' : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
 const dayOf = (at) => at.toFormat('cccc, LLLL d');
@@ -66,8 +67,15 @@ function daysWords(days, schedule) {
 
 // ─── The household's tasks ─────────────────────────────────────────────────
 
+/** Whom each repeat that is on is for, by its first task: a new person on that task has only that one. Throws when it can't be read. */
+async function repeatsFor(tasks) {
+  const rows = await readByIds(tasks.filter((task) => task.automatic_recurrence?.state === 'active').map((task) => task.id),
+    (ids) => supabaseAdmin.from('HomeTaskRecurrence').select('source_task_id, notes').in('source_task_id', ids));
+  return new Map(rows.map((row) => [row.source_task_id, row.notes.assigned_to]));
+}
+
 /** @returns {object[]} rows with `at` (ms), and `row` as the person reads it. */
-function taskRows({ tasks, trip, me, names, people, there }) {
+function taskRows({ tasks, repeats, trip, me, names, people, there }) {
   const { zone, first, back, home, now } = trip;
   const local = (value) => DateTime.fromISO(value, { zone: 'utc' }).setZone(zone);
   const within = (at) => at >= first && at < back;
@@ -105,7 +113,7 @@ function taskRows({ tasks, trip, me, names, people, there }) {
     taken.add(task.id);
     const days = [
       ...made.map((one) => ({ at: local(one.due_at), who: holder(one, local(one.due_at)) })),
-      ...nextTimes(schedule, back).map((at) => ({ at: at.setZone(zone), who: holder(task, at) })),
+      ...nextTimes(schedule, back).map((at) => ({ at: at.setZone(zone), who: holder({ assigned_to: repeats.get(task.id) }, at) })),
       // A day of it that went by is over, done or not.
     ].filter(({ at }) => within(at) && at >= now.startOf('day')).sort((a, b) => a.at - b.at);
     if (!days.length) continue;
@@ -199,7 +207,7 @@ async function rowsFor({ userId, trip, record, canAsk, plans }) {
   const names = new Map(others.map((id) => [id, firstNameOf({ name: read.get(id) }) || 'Somebody at home']));
   const tasks = list?.records || [];
   const bins = await binRows({ pickups, asks, tasks, trip, me, names, people, there, canAsk, plans });
-  const found = [...taskRows({ tasks, trip, me, names, people, there }), ...bins].sort((a, b) => a.at - b.at);
+  const found = [...taskRows({ tasks, repeats: await repeatsFor(tasks), trip, me, names, people, there }), ...bins].sort((a, b) => a.at - b.at);
   const hidden = new Set(record?.outcome.hidden || []);
   const shown = ({ row }) => (row.state === 'open' && hidden.has(store.fingerprint(trip.id, keyOf(row.id)))
     ? { ...row, who: 'You said it can wait', state: 'hidden', actions: [button('away_show', 'Undo')] } : row);
