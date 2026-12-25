@@ -246,7 +246,10 @@ class StorefrontCheckoutViewModel
                     tip = kept?.tip ?: TipChoice.None,
                     // The page's word that the store takes no orders for later now (switched off, or paused) wins over
                     // what was read before.
-                    pickup = kept?.pickup?.takeIf { time -> time.offered && (commerce == null || fresh.offered) } ?: fresh,
+                    pickup =
+                        (kept?.pickup?.takeIf { time -> time.offered && (commerce == null || fresh.offered) } ?: fresh)
+                            // Until its window is read, a link that asked for one isn't an order for now.
+                            .let { time -> if (askedPickupAt != null && time.offered) time.copy(later = true) else time },
                     giftCode = kept?.giftCode,
                 )
             }
@@ -624,11 +627,9 @@ class StorefrontCheckoutViewModel
 
         // ---- placing it ----
 
-        /** The one thing somebody wants to know at that moment comes with it. */
-        private fun declinedWords(said: String?): String {
-            val words = said ?: "Your card was declined. Try another one."
-            return if (words.contains("charged", ignoreCase = true)) words else "$words You weren't charged."
-        }
+        /** The one thing somebody wants to know at that moment. */
+        private fun notCharged(words: String): String =
+            if (words.contains("charged", ignoreCase = true)) words else "${words.trimEnd('.', ' ')}. You weren't charged."
 
         /** One order at a time: the button is off from the first tap until the server has answered. */
         fun place() {
@@ -699,7 +700,9 @@ class StorefrontCheckoutViewModel
             ui: StorefrontCheckoutUi,
             totalCents: Int,
         ): PendingCheckout {
-            val cart = previewOf(ui, ui.preview?.tipCents ?: 0).hashCode().toString() + ui.bag.note.trim().hashCode()
+            // What the bag was suggested with, or found by, doesn't make it another order.
+            val asked = previewOf(ui, ui.preview?.tipCents ?: 0).copy(seenTotalCents = null, wayIn = null)
+            val cart = asked.hashCode().toString() + ui.bag.note.trim().hashCode()
             val before = pending.read(accountId, subject)
             if (before != null && before.memo == cart && before.amountCents == totalCents) return before
             before?.invoiceId?.let { orders.cancel(it) }
@@ -776,7 +779,7 @@ class StorefrontCheckoutViewModel
             when (outcome) {
                 CheckoutOutcome.Paid -> viewModelScope.launch { settle(sure = true) }
                 CheckoutOutcome.Canceled -> letGo("Your card wasn't charged. Your bag is still here.", askFirst = false)
-                is CheckoutOutcome.Declined -> letGo(declinedWords(outcome.message), askFirst = true)
+                is CheckoutOutcome.Declined -> letGo(outcome.message ?: "Your card was declined. Try another one.", askFirst = true)
             }
         }
 
@@ -795,8 +798,9 @@ class StorefrontCheckoutViewModel
                     (orders.confirmAuth(orderId) as? NetworkResult.Success)?.let { return@launch finish(it.data) }
                 }
                 withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
-                orderId?.let { orders.cancel(it) }
-                refusedWith(message, repriced = true)
+                // Only an order the server called off is sure to hold nothing: then that is said too.
+                val released = orderId == null || orders.cancel(orderId) is NetworkResult.Success
+                refusedWith(if (askFirst && released) notCharged(message) else message, repriced = true)
             }
         }
 

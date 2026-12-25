@@ -128,6 +128,7 @@ fun ideaAnswerOver(
 ): Boolean {
     val state by ideas.state.collectAsStateWithLifecycle()
     val online by ideas.online.collectAsStateWithLifecycle()
+    ClosesItsOrder(state)
     if (state.want == null) return false
     val shown = state.answer != null || state.over || (state.trouble != null && state.question == null)
     val locate = rememberLocate(ideas)

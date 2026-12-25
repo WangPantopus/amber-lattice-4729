@@ -108,7 +108,7 @@ data class StorefrontBag(
         lines.size == other.size && lines.map { it.key to it.quantity }.toSet() == other.map { it.key to it.quantity }.toSet()
 
     /**
-     * What Pantopus suggested goes in, in place of what was there; a coupon they brought here stays theirs. Nothing moves
+     * What Pantopus suggested goes in, in place of what was there; a coupon or a gift card they chose here stays theirs. Nothing moves
      * when it holds just that already.
      */
     fun suggested(
@@ -116,7 +116,8 @@ data class StorefrontBag(
         placeId: String?,
         seenCents: Int?,
     ): StorefrontBag {
-        val theirs = StorefrontBag(offerDeliveryId = offerDeliveryId, couponCode = couponCode)
+        val theirs =
+            StorefrontBag(offerDeliveryId = offerDeliveryId, couponCode = couponCode, useReward = useReward, giftCardId = giftCardId)
         val bag = if (holdsJust(with)) this else with.fold(theirs, StorefrontBag::adding)
         return bag.copy(wayIn = SUGGESTED, locationId = placeId ?: bag.locationId, seenCents = seenCents)
     }
@@ -186,7 +187,7 @@ class StorefrontBagStore
             runCatching {
                 context.storefrontBags.edit { prefs ->
                     val next = change(read(prefs[key]))
-                    if (next.isEmpty && next.offerDeliveryId == null && next.locationId == null) {
+                    if (next.isEmpty && next.offerDeliveryId == null) {
                         prefs.remove(key)
                     } else {
                         prefs[key] = adapter.toJson(next.copy(at = System.currentTimeMillis()))
