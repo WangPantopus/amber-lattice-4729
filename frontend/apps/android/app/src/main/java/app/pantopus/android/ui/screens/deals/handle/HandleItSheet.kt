@@ -185,6 +185,21 @@ fun HandleItSheet(
         onClose = onClose,
         takesKeyboard = true,
         picture = {
+            val until: @Composable () -> Unit = {
+                DealRow(
+                    "Compare until",
+                    untilWords(terms.until ?: ui.untilShown, ui.zone)?.let {
+                        it +
+                            ui.zone.otherClock()?.let {
+                                    name ->
+                                "\n$name"
+                            }.orEmpty()
+                    } ?: "Choose",
+                    Modifier.testTag("handleIt.until"),
+                    onClick = { pickingUntil = true },
+                    does = "Choose another time",
+                )
+            }
             DealGroup {
                 DealChoice(
                     DealWords.ASSIST,
@@ -217,30 +232,14 @@ fun HandleItSheet(
                                     )
                                 }
                             },
+                            until.takeUnless { choosingMust },
                         ),
                 )
-                // The choices open under their own row.
-                if (choosingMust) MustChoices(ui, onTerms)
-                DealRowsCard(
-                    rows =
-                        listOf(
-                            {
-                                DealRow(
-                                    "Compare until",
-                                    untilWords(terms.until ?: ui.untilShown, ui.zone)?.let {
-                                        it +
-                                            ui.zone.otherClock()?.let {
-                                                    name ->
-                                                "\n$name"
-                                            }.orEmpty()
-                                    } ?: "Choose",
-                                    Modifier.testTag("handleIt.until"),
-                                    onClick = { pickingUntil = true },
-                                    does = "Choose another time",
-                                )
-                            },
-                        ),
-                )
+                // The choices open under their own row, and the one after it moves down.
+                if (choosingMust) {
+                    MustChoices(ui, onTerms)
+                    DealRowsCard(rows = listOf(until))
+                }
                 ui.problemOf("until")?.let { DealProblem(it, Modifier.padding(horizontal = 2.dp)) }
                 DealLabel("What matters most", Modifier.padding(top = 4.dp))
                 DealSegments(
