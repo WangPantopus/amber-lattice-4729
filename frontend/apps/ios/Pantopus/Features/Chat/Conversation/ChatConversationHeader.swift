@@ -35,6 +35,9 @@ struct ChatConversationHeader: View {
     var momentsUserId: String?
     /// The other person of a person DM, for the phone button; it shows only where the server lets the two call each other.
     var callUserId: String?
+    /// A group chat people started: its second line ("12 people"), and its page, opened from the mark and the name.
+    var groupLine: String?
+    var onOpenGroup: (@MainActor () -> Void)?
     @State private var callable: CallPersonDTO?
 
     var body: some View {
@@ -92,6 +95,12 @@ struct ChatConversationHeader: View {
                 .buttonStyle(.plain)
                 .pointerHighlightsWords()
                 .accessibilityHint("Opens their profile")
+        } else if let onOpenGroup {
+            Button(action: onOpenGroup) { identityContent.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .pointerHighlightsWords()
+                .accessibilityHint("Opens the group's page")
+                .accessibilityIdentifier("chatGroupOpen")
         } else {
             identityContent
         }
@@ -130,6 +139,9 @@ struct ChatConversationHeader: View {
                             }
                         } else {
                             presenceLine(presence)
+                        }
+                        if onOpenGroup != nil {
+                            Icon(.chevronRight, size: 10, strokeWidth: 2.5, color: Theme.Color.appTextSecondary)
                         }
                     }
                 }
@@ -181,6 +193,8 @@ struct ChatConversationHeader: View {
                 let isBig = WideLayout.isBigScreen
                 ChatPersonAvatar(initials: initials, verified: verified, online: online, size: isBig ? 32 : 36, imageURL: avatarURL)
                     .momentsRing(of: momentsUserId, lineWidth: isBig ? 1.5 : 2, gap: isBig ? 1.5 : 2)
+            case .group where groupLine != nil:
+                GroupMark(size: 36)
             case let .group(name, _):
                 ChatPersonAvatar(initials: groupInitials(name), verified: false, online: false, size: 36)
             case .ai:
@@ -304,6 +318,8 @@ struct ChatConversationHeader: View {
             let status: String? = online ? "Active now" : (verified ? "Verified home" : nil)
             let parts = [status, locality].compactMap { $0 }
             return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        case .group where groupLine != nil:
+            return groupLine
         case let .group(_, memberCount):
             return memberCount.map { planContext == nil ? "\($0) members" : "\($0) \($0 == 1 ? "person" : "people")" }
         case .ai:
