@@ -262,6 +262,7 @@ class BusinessOwnerViewModel
                 }
                 val dashboard = (dash as NetworkResult.Success).data
                 waiting?.noteRefunds(businessId, dashboard.refundAsks)
+                waiting?.noteTables(businessId, dashboard.tableRequests)
                 val access = dashboard.access ?: BusinessAccessDto()
                 val publicData = publicRead.await()
                 val renderData =

@@ -133,6 +133,7 @@ import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.screens.shared.media.MediaViewerDialog
 import app.pantopus.android.ui.screens.shared.media.PostMediaItem
 import app.pantopus.android.ui.screens.shared.media.PostMediaKind
+import app.pantopus.android.ui.screens.tables.AskForTable
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -175,6 +176,8 @@ fun BusinessProfileScreen(
     opening: StorefrontOpening = StorefrontOpening(),
     /** An order was placed: its tracker, by the order's id. */
     onOpenOrder: (String) -> Unit = {},
+    /** A table was asked for: its own page, by the request's id. */
+    onOpenTable: ((String) -> Unit)? = null,
     /** Where the person verifies their home, for pay at pickup. */
     onVerifyHome: () -> Unit = {},
     viewModel: BusinessProfileViewModel = hiltViewModel(),
@@ -373,6 +376,10 @@ fun BusinessProfileScreen(
                         onRetryReviews = viewModel::retryReviews,
                         onDockHeightChanged = { dockHeightPx = it },
                         upcomingPlans = upcomingPlans,
+                        askForTable =
+                            onOpenTable?.takeUnless { current.content.viewerOnTeam }?.let { open ->
+                                { AskForTable(current.content.businessId, current.content.header.displayName, onAsked = open) }
+                            },
                         onOpenPlan = onOpenPlan,
                         onAskForQuote =
                             { serviceId: String? ->
@@ -688,6 +695,8 @@ internal fun BusinessProfileLoadedFrame(
     onDockHeightChanged: (Int) -> Unit = {},
     // The business's upcoming plans (B6); the owner preview has none, so its page is unchanged.
     upcomingPlans: List<PlanDto> = emptyList(),
+    // "Ask for a table", where this person may ask; the owner preview has none.
+    askForTable: (@Composable () -> Unit)? = null,
     onOpenPlan: (String) -> Unit = {},
     // "Ask for a quote" (Wave C), about a service by its id or in general; null leaves the page as it was.
     onAskForQuote: ((serviceId: String?) -> Unit)? = null,
@@ -755,6 +764,7 @@ internal fun BusinessProfileLoadedFrame(
                     onReport = onReport,
                     onRetryReviews = onRetryReviews,
                     upcomingPlans = upcomingPlans,
+                    askForTable = askForTable,
                     onOpenPlan = onOpenPlan,
                     onAskForQuote = onAskForQuote,
                     onBookService = onBookService,
@@ -869,6 +879,8 @@ private fun Sections(
     storefrontActions: StorefrontActions? = null,
     onBuyGiftCard: () -> Unit = {},
     servicesPlace: StorefrontMenuPlace? = null,
+    /** "Ask for a table", where this person may ask. */
+    askForTable: (@Composable () -> Unit)? = null,
 ) {
     if (content.isNewlyClaimed) {
         JustOpenedNote(isVerified = content.header.isVerified, modifier = Modifier.padding(bottom = Spacing.s1))
@@ -877,6 +889,8 @@ private fun Sections(
         categories = content.categories,
         modifier = Modifier.padding(top = if (content.isNewlyClaimed) Spacing.s2 else Spacing.s0),
     )
+
+    askForTable?.invoke()
 
     // Plans with businesses (B6): its upcoming plans, right under the page's top, only when there are any.
     BusinessUpcomingPlans(upcomingPlans, onOpenPlan)

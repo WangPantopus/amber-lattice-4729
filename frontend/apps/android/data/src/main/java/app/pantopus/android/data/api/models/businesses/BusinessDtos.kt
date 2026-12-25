@@ -478,6 +478,17 @@ data class BusinessDashboardResponse(
     @Json(name = "pending_orders_count") val pendingOrdersCount: Int? = null,
     /** Customers who asked for their money back and wait; only for a person who may refund. */
     @Json(name = "refund_asks") val refundAsks: BusinessRefundAsksDto? = null,
+    /** People who asked for a table and wait; only for a person who may answer. */
+    @Json(name = "table_requests") val tableRequests: BusinessTableRequestsDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class BusinessTableRequestsDto(
+    val count: Int = 0,
+    /** "A table for 7 on Saturday?", or "3 table requests". */
+    val line: String = "",
+    /** The one there is; null with several. */
+    @Json(name = "request_id") val requestId: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

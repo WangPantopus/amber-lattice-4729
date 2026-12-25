@@ -56,6 +56,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import javax.inject.Inject
@@ -229,7 +230,7 @@ data class PlanChangeUi(
 class PlanChangeViewModel
     @Inject
     constructor(
-        savedStateHandle: SavedStateHandle,
+        private val savedStateHandle: SavedStateHandle,
         private val repository: PlansRepository,
         private val feature: PlansFeature,
         private val locations: PlanLocationResolver,
@@ -283,6 +284,7 @@ class PlanChangeViewModel
                                 gift = PlanChangeGift.of(plan, feature.flags.value.giftOn, zone),
                             )
                         }
+                        fillIn(zone)
                         lookForOrigin()
                     }
                     is NetworkResult.Failure -> _ui.update { it.copy(error = result.error.planMessage) }
@@ -301,6 +303,13 @@ class PlanChangeViewModel
             val home = locations.home()?.takeIf { it.source == PlanLocation.Source.HOME }
             val origin = home?.let { it.latitude to it.longitude } ?: locations.gpsFix()?.let { it.latitude to it.longitude }
             _ui.update { it.copy(online = it.online.copy(origin = origin, originLooked = true)) }
+        }
+
+        /** What opened the page asked for: a better time that is still ahead, or its list of places. Nothing changes until Save. */
+        private fun fillIn(zone: ZoneId) {
+            val asked = PlanFormat.instant(savedStateHandle.get<String>(PlansRoutes.STARTS_KEY))?.takeIf { it.isAfter(Instant.now()) }
+            asked?.let { setStart(it.atZone(zone).toLocalDateTime()) }
+            if (savedStateHandle.get<Boolean>(PlansRoutes.PLACE_KEY) == true) openPlaces()
         }
 
         /** A new start keeps the plan's length. */
