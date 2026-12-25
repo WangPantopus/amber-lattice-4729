@@ -22,6 +22,13 @@ struct DealProblemPlace: Equatable {
     let words: String
     /// Each try brings it into sight again.
     let tries: Int
+
+    /// At the top of a sheet whose terms were read again because they changed elsewhere: looking again begins there.
+    static func changed(_ words: String, after last: DealProblemPlace?) -> DealProblemPlace {
+        DealProblemPlace(id: changedElsewhere, words: words, tries: (last?.tries ?? 0) + 1)
+    }
+
+    static let changedElsewhere = "deal.changedElsewhere"
 }
 
 extension View {

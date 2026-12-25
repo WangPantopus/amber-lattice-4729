@@ -65,7 +65,7 @@ struct FindWorkView: View {
                 .padding(.bottom, Spacing.s8)
             }
             .scrollDismissesKeyboard(.interactively)
-            .bringsRefusalIntoSight(model.said)
+            .bringsRefusalIntoSight(model.refusal)
             .bringsProblemIntoSight(model.stoppedAt)
             // What it may do is read before it is allowed: then the buttons stand under it.
             if model.stage == .ready, model.level != .negotiate { buttons }
@@ -94,6 +94,9 @@ struct FindWorkView: View {
 
     private var jobs: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
+            if let changed = model.changedElsewhere {
+                DealCard(title: changed, tone: .warning, identifier: "findWork.changed").id(DealProblemPlace.changedElsewhere)
+            }
             if model.levels.count > 1 {
                 DealHeading(text: "What can I do for you?")
                 DealLevels(choices: model.levels, chosen: model.level, identifier: "findWork") { level in
@@ -157,7 +160,7 @@ struct FindWorkView: View {
                 DealNote(text: model.endsText).accessibilityIdentifier("findWork.ends")
                 DealNote(text: "Nobody sees this search, your minimum or your travel numbers.")
             }
-            if let words = model.said {
+            if let words = model.refusal {
                 DealCard(
                     title: words,
                     tone: .warning,

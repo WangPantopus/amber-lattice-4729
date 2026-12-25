@@ -88,6 +88,7 @@ extension FindWorkModel {
         stage = .reading
         await read()
         changedElsewhere = words
+        stoppedAt = .changed(words, after: stoppedAt)
     }
 
     /// What was read is about other terms, or too old.

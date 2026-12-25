@@ -42,7 +42,7 @@ struct LetPantopusSheet: View {
                 .padding(.bottom, Spacing.s6)
             }
             .scrollDismissesKeyboard(.interactively)
-            .bringsRefusalIntoSight(model.said)
+            .bringsRefusalIntoSight(model.refusal)
             .bringsProblemIntoSight(model.stoppedAt)
             // What it may do is read before it is allowed: then the buttons stand under it.
             if model.stage == .ready, !model.negotiation.isOn { buttons }
@@ -61,6 +61,9 @@ struct LetPantopusSheet: View {
     private var rows: some View {
         let negotiates = model.negotiation.isOn
         return VStack(alignment: .leading, spacing: Spacing.s3) {
+            if let changed = model.changedElsewhere {
+                DealCard(title: changed, tone: .warning, identifier: "letPantopus.changed").id(DealProblemPlace.changedElsewhere)
+            }
             DealHeading(text: "What can I do for you?")
             if !negotiates { DealNote(text: DealWords.promise) }
             DealLevels(choices: levels, chosen: model.negotiation.level, identifier: "letPantopus") { level in
@@ -86,8 +89,8 @@ struct LetPantopusSheet: View {
                 DealNote(text: "Only you see this limit. Helpers see the task and the time window.")
                 DealCard(title: "You\u{2019}ll pick and pay.", line: model.startsWords, tone: .info, identifier: "letPantopus.pay")
             }
-            if let said = model.said {
-                DealCard(title: said, tone: .warning, identifier: "letPantopus.refusal").id(RefusalInSight.place)
+            if let refusal = model.refusal {
+                DealCard(title: refusal, tone: .warning, identifier: "letPantopus.refusal").id(RefusalInSight.place)
                 if model.isFull {
                     DealQuietButton(act: DealAct(title: DealWords.seeRunning, identifier: "letPantopus.running") { seesRunning = true })
                         .showsWhatRuns($seesRunning) { await model.readAgain() }

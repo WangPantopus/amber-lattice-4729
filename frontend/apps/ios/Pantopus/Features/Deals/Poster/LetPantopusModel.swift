@@ -114,11 +114,6 @@ final class LetPantopusModel: Identifiable {
     /// These instructions were changed or paused elsewhere, and what stands here now was read after that.
     var changedElsewhere: String?
 
-    /// What stands over the buttons.
-    var said: String? {
-        refusal ?? changedElsewhere
-    }
-
     func refuse(_ words: String, for error: any Error) {
         refusal = words
         isFull = DealWords.isFull(error)

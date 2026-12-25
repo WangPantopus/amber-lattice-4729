@@ -89,12 +89,6 @@ final class FindWorkModel: Identifiable {
     var refusal: String?
     /// This search was changed or paused elsewhere, and what stands here now was read after that.
     var changedElsewhere: String?
-
-    /// What stands over the buttons.
-    var said: String? {
-        refusal ?? changedElsewhere
-    }
-
     /// The search they have already with the same terms.
     private(set) var existing: String?
     var isSaving = false
