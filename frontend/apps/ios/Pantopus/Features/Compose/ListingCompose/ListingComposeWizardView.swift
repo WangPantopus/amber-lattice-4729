@@ -45,7 +45,8 @@ public struct ListingComposeWizardView: View {
     }
 
     public var body: some View {
-        WizardShell(model: viewModel) {
+        // The steps with facts and hours are long: each starts at its top.
+        WizardShell(model: viewModel, scrollResetID: DealItemsFlags.shared.isOn ? viewModel.currentStep : nil) {
             if viewModel.isLoadingExisting {
                 ListingComposeLoadingBlock()
             } else {
