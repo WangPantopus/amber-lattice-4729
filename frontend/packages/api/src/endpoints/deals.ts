@@ -393,6 +393,25 @@ const changing = (rule?: Changing | null) => (rule ? { rule_id: rule.id, revisio
 export async function previewForTask(gigId: string, terms: Partial<PosterTerms>, rule?: Changing | null): Promise<PosterPreview> {
   return post<PosterPreview>('/api/ai/deals/preview', { role: 'poster', subject: { type: 'gig', id: gigId }, terms, ...changing(rule), ...deviceZone() }, QUIET);
 }
+/** A task as it is being written: enough to say what an instruction would mean. */
+export interface DraftSubject {
+  category: string;
+  requirements: Requirement[] | null;
+  estimated_duration: number | null;
+  schedule_type: string;
+  scheduled_start: string | null;
+  time_window_start: string | null;
+  time_window_end: string | null;
+  deadline: string | null;
+  engagement_mode: 'quotes';
+  pay_type: 'offers';
+  /** Only for the clock there and a typical price. */
+  location: { latitude: number; longitude: number } | null;
+}
+/** The same reading before there is a task. It never has a `card_id`: nothing is stored, and nothing can be turned on. */
+export async function previewDraft(task: DraftSubject, terms: Partial<PosterTerms>): Promise<PosterPreview> {
+  return post<PosterPreview>('/api/ai/deals/preview', { role: 'poster', subject: { type: 'draft', ...task }, terms, ...deviceZone() }, QUIET);
+}
 export async function previewSearch(terms: Partial<HelperTerms>, rule?: Changing | null): Promise<HelperPreview> {
   return post<HelperPreview>('/api/ai/deals/preview', { role: 'helper', subject: null, terms, ...changing(rule), ...deviceZone() }, QUIET);
 }

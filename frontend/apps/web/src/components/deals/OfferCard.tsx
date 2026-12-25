@@ -30,7 +30,7 @@ export default function OfferCard({ by, automatic = false, when, offer, title, w
       {why.map((line) => <OwnReason key={line}>{line}</OwnReason>)}
       {offer.time_line ? <p className="mt-2.5 break-words text-[16px] leading-6 text-app-text" data-testid="offer.time">{offer.time_line}</p> : <p className="mt-2.5 text-[15px] leading-6 text-app-text-secondary" data-testid="offer.time">No time said yet</p>}
       {offer.rows.length ? <div className="mt-2"><MarkedRows rows={offer.rows} small /></div> : null}
-      {offer.extras.length ? <div className="mt-3"><Lines rows={offer.extras} /></div> : null}
+      {offer.extras.length ? <div className="mt-3"><p className="mb-1.5 text-[14px] leading-5 text-app-text-secondary">Part of the total</p><Lines rows={offer.extras} /></div> : null}
     </article>
   );
 }

@@ -1,7 +1,8 @@
 'use client';
 
-// "Find work for me" (screen 09A): the jobs that fit, when they can, and their own travel numbers. The defaults, the note and
-// the problems are the server's; nothing looks for work until "Find matching jobs" is pressed. The same form changes a search.
+// "Find work for me" (screens 09A and 24): the jobs that fit, when they can, and their own travel numbers; with "Negotiate
+// for me" also what to aim for, and what they do and bring. The defaults, the note, the permission and the problems are the
+// server's; nothing looks for work until "Find matching jobs" is pressed. The same form changes a search.
 
 import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
@@ -15,14 +16,15 @@ import { needsYouChanged } from '@/components/takenCareOf/keys';
 import Link from '@/components/takenCareOf/OnlineLink';
 import { CouldNotLoad, FILLED_BUTTON, FOCUS, PageFrame, QUIET_BUTTON, RowsWaiting, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { toast } from '@/components/ui/toast-store';
-import { TAKEN_CARE_OF_PATH, useDealAgent } from '@/lib/takenCareOf';
+import { TAKEN_CARE_OF_PATH, useDealAgent, useNegotiation } from '@/lib/takenCareOf';
 import { previewAsking } from './adult';
 import { useDealPage } from './guard';
 import { DEAL_KEY } from './keys';
-import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, SheetButtons, centsOf } from './parts';
+import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OpenRow, SheetButtons, centsOf, numberWord } from './parts';
 import { dealPath } from './paths';
+import Permission, { Levels, samePermission, useReadBack } from './Permission';
 import { fromField, toField } from './times';
-import { NOT_LOADED, OFFLINE_NOT_SENT, PROMISE, codeOf, reasonOf } from './words';
+import { NOT_LOADED, OFFLINE_NOT_SENT, PROMISE, codeOf, isRefusal, reasonOf } from './words';
 
 const MOST_CATEGORIES = 8;
 const MOST_WINDOWS = 7;
@@ -38,15 +40,24 @@ interface Search {
   estimates: boolean; trip: string; perMile: string; buffer: string;
   /** "2027-01-08": the last day. */
   until: string;
+  level: deals.Level;
+  /** By the hour, after the fee, travel and costs: the first offer and the last one. */
+  aim: string; least: string;
+  /** What they do and bring: Pantopus promises nothing else. */
+  covers: string[]; setup: string; starts: boolean; perDay: string;
 }
+const PER_DAY = ['1', '2', '3', '4', '5'];
+const dollars = (cents: number | null | undefined) => (cents ? String(cents / 100) : '');
 /** Their travel is off when both of its numbers are none: a search is never without a trip by accident. */
 const typed = (terms: deals.HelperTerms, saved: boolean): Search => ({
   categories: terms.categories, radius: String(terms.radius_miles), windows: terms.windows, rate: terms.min_net_cents_per_hour ? String(terms.min_net_cents_per_hour / 100) : '',
   estimates: !saved || terms.trip_minutes > 0 || terms.cents_per_mile > 0, trip: String(terms.trip_minutes || TRIP_MINUTES), perMile: terms.cents_per_mile ? (terms.cents_per_mile / 100).toFixed(2) : '', buffer: String(terms.buffer_minutes), until: toField(terms.until).slice(0, 10),
+  level: terms.level ?? 'assist', aim: dollars(terms.target_cents_per_hour), least: dollars(terms.last_cents_per_hour), covers: terms.covers ?? [], setup: String(terms.other_minutes ?? 0), starts: terms.start_talks ?? true, perDay: String(terms.per_day ?? 3),
 });
 /** `was`: the end as it is saved; only another day changes it. */
 const termsOf = (search: Search, was: string | null): deals.HelperTerms => ({
-  level: 'assist', categories: search.categories, radius_miles: Number(search.radius) || 0, windows: search.windows, min_net_cents_per_hour: search.rate.trim() ? centsOf(search.rate) : null,
+  ...(search.level === 'negotiate' ? { level: 'negotiate' as const, target_cents_per_hour: search.aim.trim() ? centsOf(search.aim) : null, last_cents_per_hour: search.least.trim() ? centsOf(search.least) : null, covers: search.covers, other_minutes: Number(search.setup) || 0, start_talks: search.starts, per_day: Number(search.perDay) || 3 } : { level: 'assist' as const }),
+  categories: search.categories, radius_miles: Number(search.radius) || 0, windows: search.windows, min_net_cents_per_hour: search.rate.trim() ? centsOf(search.rate) : null,
   trip_minutes: search.estimates ? Number(search.trip) || 0 : 0, cents_per_mile: search.estimates ? Math.round((Number(search.perMile) || 0) * 100) : 0, buffer_minutes: Number(search.buffer) || 0,
   until: was && toField(was).slice(0, 10) === search.until ? was : fromField(`${search.until}T21:00`)?.toISOString() ?? null,
 });
@@ -105,10 +116,15 @@ function Availability({ id, search, onSave, onBack }: { id: string; search: Sear
 
 const number = (text: string, most: number) => /^\d+$/.test(text) && Number(text) <= most;
 
-function SearchForm({ start, saved, othersSee, home, onDone, onReload }: { onReload: () => void; start: Search; saved: { id: string; revision: number; until: string | null } | null; othersSee: string | null; /** Without one there is nothing to search near. */ home: boolean; onDone: (id: string) => void }) {
+function SearchForm({ start, saved, othersSee, home, levels, onDone, onReload }: { onReload: () => void; levels: deals.HelperPreview['levels'] | null; start: Search; saved: { id: string; revision: number; until: string | null } | null; othersSee: string | null; /** Without one there is nothing to search near. */ home: boolean; onDone: (id: string) => void }) {
   const client = useQueryClient();
   const offline = !useOnlineStatus().isOnline;
-  const [search, setSearch] = useState(start);
+  const [typedNow, setSearch] = useState(start);
+  // With its switch off there is only the one way to be helped.
+  const negotiation = useNegotiation().on;
+  const search: Search = negotiation ? typedNow : { ...typedNow, level: 'assist' };
+  const negotiating = search.level === 'negotiate';
+  const [tried, setTried] = useState(false);
   const [open, setOpen] = useState(!start.categories.length);
   const [when, setWhen] = useState(false);
   const [problems, setProblems] = useState<deals.DealProblem[]>([]);
@@ -122,20 +138,34 @@ function SearchForm({ start, saved, othersSee, home, onDone, onReload }: { onRel
     trip: search.estimates && !number(search.trip, 480) ? 'Up to 480 minutes.' : said('trip_minutes'),
     perMile: search.estimates && !(Number(search.perMile || '0') >= 0 && Number(search.perMile || '0') <= 10) ? 'Up to $10 a mile.' : said('cents_per_mile'),
     buffer: !number(search.buffer, 480) ? 'Up to 480 minutes.' : said('buffer_minutes'),
+    ...(negotiating ? {
+      aim: search.aim.trim() && centsOf(search.aim) === null ? 'Check this amount.' : undefined, least: search.least.trim() && centsOf(search.least) === null ? 'Check this amount.' : undefined,
+      setup: !number(search.setup, 480) ? 'Up to 480 minutes.' : said('other_minutes'),
+    } : {}),
   };
+  const readable = !Object.values(wrong).some(Boolean);
+  // Read back as it is written: what it may do stands above the button, and only that can be turned on.
+  const terms = termsOf(search, saved?.until ?? null);
+  const back = useReadBack(negotiating && readable ? JSON.stringify([terms, saved]) : null, () => deals.previewSearch(terms, saved));
+  const options = back.read?.covers_options ?? [];
+  const covered = options.flatMap((group) => group.items).filter((item) => search.covers.includes(item.key)).length;
+  const live = (field: string, filled: boolean) => (negotiating && (tried || filled) ? back.read?.problems.find((problem) => problem.field === field)?.line : undefined) ?? said(field);
   const last = fromField(`${search.until}T21:00`);
-  const others = problems.filter((problem) => !['categories', 'radius_miles', 'windows', 'until', 'min_net_cents_per_hour', 'trip_minutes', 'cents_per_mile', 'buffer_minutes'].includes(problem.field ?? ''));
+  const others = problems.filter((problem) => !['categories', 'radius_miles', 'windows', 'until', 'min_net_cents_per_hour', 'trip_minutes', 'cents_per_mile', 'buffer_minutes', ...(negotiating ? ['target_cents_per_hour', 'last_cents_per_hour', 'covers', 'other_minutes'] : [])].includes(problem.field ?? ''));
   const find = async () => {
-    if (working || Object.values(wrong).some(Boolean)) return;
+    if (working || !readable) return;
+    setTried(true);
     if (!search.categories.length) { setOpen(true); setProblems([{ field: 'categories', line: 'Choose at least one kind of job.' }]); return; }
     setWorking(true); setProblems([]); setFailure(null);
     try {
-      const preview = await previewAsking(() => deals.previewSearch(termsOf(search, saved?.until ?? null), saved));
+      const shown = negotiating && back.settled ? back.read : null;
+      const preview = shown?.card_id && Date.parse(shown.expires_at ?? '') > Date.now() + 60_000 ? shown : await previewAsking(() => deals.previewSearch(terms, saved));
+      if (preview.card_id && negotiating && !samePermission(back.read, preview)) { back.again(); setFailure({ words: 'What I may do has changed. Read it once more.' }); return; }
       if (!preview.card_id) { setProblems(preview.problems); if (preview.problems.some((problem) => problem.field === 'categories')) setOpen(true); return; }
       const rule = await deals.startDeal(preview.card_id);
       void client.invalidateQueries({ queryKey: DEAL_KEY });
       needsYouChanged(client);
-      toast.success(saved ? 'Saved. I’m looking with these from now on.' : 'I’m looking. You choose which bids to send.');
+      toast.success(saved ? 'Saved. I’m looking with these from now on.' : negotiating ? 'I’m looking. You send every bid yourself.' : 'I’m looking. You choose which bids to send.');
       onDone(rule.id);
     } catch (error) {
       setFailure({ words: reasonOf(error), id: codeOf(error) === 'DEAL_EXISTS' ? (error as { data?: { rule_id?: string } }).data?.rule_id : undefined, stale: codeOf(error) === 'DEAL_CHANGED' });
@@ -143,14 +173,25 @@ function SearchForm({ start, saved, othersSee, home, onDone, onReload }: { onRel
       setWorking(false);
     }
   };
-  const small = (label: string, key: 'radius' | 'trip' | 'buffer', unit: string, hint?: string, off = false) => (
+  const small = (label: string, key: 'radius' | 'trip' | 'buffer' | 'setup', unit: string, hint?: string, off = false) => (
     <FieldRow label={label} hint={hint}>
       {(field) => <span className="flex items-center gap-1.5 text-[15px] text-app-text-secondary"><input id={field} inputMode="numeric" autoComplete="off" disabled={off} value={search[key]} aria-describedby={`${field}-unit`} onChange={(event) => change({ [key]: event.target.value.replace(/\D/g, '').slice(0, 3) })} className={`w-20 text-right disabled:opacity-60 ${FIELD}`} data-testid={`findWork.${key}`} /><span id={`${field}-unit`}>{unit}</span></span>}
+    </FieldRow>
+  );
+  const hourly = (label: string, key: 'aim' | 'least', note: string, hint?: string) => (
+    <FieldRow label={label} note={note} hint={hint}>
+      {(field) => <span className="flex items-center gap-1.5 text-[15px] text-app-text-secondary"><span aria-hidden>$</span><input id={field} inputMode="decimal" autoComplete="off" placeholder={key === 'aim' ? '' : 'None'} value={search[key]} aria-describedby={`${field}-unit`} onChange={(event) => change({ [key]: event.target.value.replace(/[^\d.]/g, '').slice(0, 7) })} className={`w-20 text-right ${FIELD}`} data-testid={`findWork.${key}`} /><span id={`${field}-unit`}>/ hour</span></span>}
     </FieldRow>
   );
   return (
     <form className="space-y-4" data-testid="findWork" onSubmit={(event) => { event.preventDefault(); void find(); }}>
       {home ? null : <InfoCard tone="warn" title="Add your home to search near it." line="The distance is counted from your home. Nobody sees it." testId="findWork.noHome"><Link href="/app/homes/new" className={TEXT_BUTTON}>Add your home</Link></InfoCard>}
+      {negotiation && levels ? (
+        <>
+          <h2 id="find-work-level" className="px-1 text-[21px] font-bold leading-7 text-app-text">What can I do for you?</h2>
+          <Levels id="find-work-level" levels={levels} value={search.level} onChange={(level) => change({ level })} />
+        </>
+      ) : null}
       <h2 className="px-1 text-[21px] font-bold leading-7 text-app-text">Which jobs fit?</h2>
       <div className={FIELDS}>
         <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex min-h-[60px] w-full flex-wrap items-center justify-between gap-x-4 px-3.5 py-2 text-left transition hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500" data-testid="findWork.categories">
@@ -189,14 +230,42 @@ function SearchForm({ start, saved, othersSee, home, onDone, onReload }: { onRel
         {small('Time between jobs', 'buffer', 'min', wrong.buffer)}
       </div>
       <Choice on={search.estimates} title="Use my estimates" line="Start with twice the straight-line distance. I can edit the trip before I bid." onChange={(estimates) => change({ estimates })} testId="findWork.estimates" />
-      <Note testId="findWork.note">I’ll find matches{last ? ` until ${last.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}. You choose which bids to send.</Note>
-      {othersSee ? <Note>{othersSee}</Note> : null}
+      {negotiating ? (
+        <>
+          <Caption>How I negotiate</Caption>
+          <div className={FIELDS}>
+            {hourly('Aim for, by the hour', 'aim', 'My first offer. After the fee, travel and costs.', wrong.aim ?? live('target_cents_per_hour', !!search.aim.trim()))}
+            {hourly('Last offer, by the hour', 'least', 'My second and last one. It can stay empty.', wrong.least ?? live('last_cents_per_hour', !!search.least.trim()))}
+            <OpenRow label="What I do and bring" value={covered ? `${numberWord(covered)} ${covered === 1 ? 'thing' : 'things'}` : 'Choose'} hint={live('covers', false)} testId="findWork.covers">
+              {options.length ? <Note>I never promise anything you don’t tick.</Note> : <Note>{search.categories.length ? back.settled ? 'These kinds of jobs have no list. I only say what the task says.' : 'Loading…' : 'Choose what kinds of jobs first.'}</Note>}
+              {options.map((group) => (
+                <div key={group.category} role="group" aria-label={group.category} className="space-y-2">
+                  <Caption>{group.category}</Caption>
+                  {group.items.map((item) => <Choice key={item.key} on={search.covers.includes(item.key)} title={item.label} onChange={(on) => change({ covers: on ? [...search.covers, item.key] : search.covers.filter((key) => key !== item.key) })} testId={`findWork.covers.${item.key}`} />)}
+                </div>
+              ))}
+            </OpenRow>
+            {small('Setup and disposal time', 'setup', 'min', wrong.setup)}
+            <div className="p-3"><Choice on={search.starts} title="Start discussions for me" line="Off: I only answer in the ones there are." onChange={(starts) => change({ starts })} testId="findWork.starts" /></div>
+            {search.starts ? (
+              <FieldRow label="At most a day">
+                {(field) => <select id={field} value={search.perDay} onChange={(event) => change({ perDay: event.target.value })} className={FIELD} data-testid="findWork.perDay">{PER_DAY.map((n) => <option key={n} value={n}>{n}</option>)}</select>}
+              </FieldRow>
+            ) : null}
+          </div>
+          {back.read ? <div aria-busy={!back.settled} className={back.settled ? '' : 'opacity-60'}><Permission words={back.read} others="What the poster sees" /></div>
+            : back.error ? <InfoCard tone="warn" title={isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED} status testId="findWork.unread"><button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button></InfoCard>
+              : <p role="status" className="px-1 text-[15px] text-app-text-secondary">{readable ? 'Reading them back…' : 'Check the amounts above first.'}</p>}
+        </>
+      ) : null}
+      <Note testId="findWork.note">{negotiating && back.read ? back.read.ends_line : <>I’ll find matches{last ? ` until ${last.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}. You choose which bids to send.</>}</Note>
+      {othersSee && !negotiating ? <Note>{othersSee}</Note> : null}
       <Note>{PROMISE}</Note>
       {others.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />)}
       {failure ? <InfoCard tone="warn" title={failure.words} status testId="findWork.failure">{failure.id ? <Link href={dealPath(failure.id)} className={TEXT_BUTTON}>Open it</Link> : failure.stale ? <button type="button" onClick={onReload} className={TEXT_BUTTON} data-testid="findWork.reload">Show what’s saved</button> : null}</InfoCard> : null}
       {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
       <div className="space-y-1.5">
-        <button type="submit" disabled={working || offline || !home || Object.values(wrong).some(Boolean)} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="findWork.find">{working ? 'Saving…' : 'Find matching jobs'}</button>
+        <button type="submit" disabled={working || offline || !home || !readable || (negotiating && !back.settled)} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="findWork.find">{working ? 'Saving…' : 'Find matching jobs'}</button>
         <button type="button" onClick={() => setWhen(true)} className={`w-full ${QUIET_BUTTON}`} data-testid="findWork.edit">Edit availability</button>
       </div>
       <DecisionSheet onClose={() => setWhen(false)} opened={when ? { kind: 'other', name: 'availability', body: (id) => <Availability id={id} search={search} onBack={() => setWhen(false)} onSave={(windows, until) => { change({ windows, until }); setWhen(false); }} /> } : null} />
@@ -210,7 +279,7 @@ export default function FindWork({ id = null }: { id?: string | null }) {
   const client = useQueryClient();
   const pathname = usePathname();
   const allowed = useDealPage(useDealAgent(), pathname, '/app/gigs');
-  const [read, setRead] = useState<{ start: Search; saved: { id: string; revision: number; until: string | null } | null; othersSee: string | null; home: boolean } | null>(null);
+  const [read, setRead] = useState<{ start: Search; saved: { id: string; revision: number; until: string | null } | null; othersSee: string | null; home: boolean; levels: deals.HelperPreview['levels'] | null } | null>(null);
   const [failed, setFailed] = useState(false);
   const [round, setRound] = useState(0);
   useEffect(() => {
@@ -222,7 +291,7 @@ export default function FindWork({ id = null }: { id?: string | null }) {
       if (now && now.role !== 'helper') { router.replace(dealPath(now.id)); return; }
       // What the server would fill in: its defaults, or what is saved. It gives no permission.
       const first = await deals.previewSearch(now ? now.terms : {}, now ? { id: now.id, revision: now.revision } : null);
-      if (current) setRead({ start: typed(first.terms, !!now), saved: now ? { id: now.id, revision: now.revision, until: now.terms.until } : null, othersSee: first.others_see, home: !first.problems.some((problem) => problem.field === 'radius_miles') });
+      if (current) setRead({ start: typed(first.terms, !!now), saved: now ? { id: now.id, revision: now.revision, until: now.terms.until } : null, othersSee: first.others_see, home: !first.problems.some((problem) => problem.field === 'radius_miles'), levels: first.levels ?? null });
     })().catch((error) => {
       if (!current) return;
       if (codeOf(error) === 'DEALS_OFF') void client.invalidateQueries({ queryKey: ['featureFlag', 'deal_agent'] });

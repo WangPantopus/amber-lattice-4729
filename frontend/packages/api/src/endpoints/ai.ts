@@ -606,6 +606,8 @@ export interface TakenCareRow {
   /** On a deal's row ("deal_work", "deal_bids"): its id, which change of it this is, and its own page. */
   deal_id?: string;
   revision?: number;
+  /** "assist", or "negotiate" when it also makes offers for discussion. */
+  level?: string;
   link?: string | null;
 }
 
