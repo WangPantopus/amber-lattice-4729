@@ -130,10 +130,12 @@ export default function HoldMailPage() {
   const [problem, setProblem] = useState<string | null>(null);
   // With Home while you're away on, the dates are also about a home: it is named, and can be another.
   const { on, known } = useHomeWhileAway();
-  const away = on && known;
-  const { homes, shown } = useMyHomesForDates(away);
+  const away = on;
+  const { homes, shown, known: homesKnown } = useMyHomesForDates(away);
   const [pickedHome, setPickedHome] = useState<string | null>(null);
-  const homeId = away ? pickedHome ?? shown?.id ?? home.homeId : home.homeId;
+  const homeId = away ? pickedHome ?? shown?.id ?? '' : home.homeId;
+  // Not before the home stands there: the dates never go out for one nobody has named.
+  const ready = known && (!away || homesKnown);
   const [forAway] = useState(() => openedFor('/app/mailbox/travel', 'away'));
 
   // The person's own calendar day (toISOString is the UTC day).
@@ -209,7 +211,7 @@ export default function HoldMailPage() {
             <p className="text-sm text-app-text-secondary">Special deliveries still come right away, and Home mail keeps coming for your household.</p>
             {home.isError ? <p role="alert" className="text-sm text-red-700">Couldn&apos;t load your home. {mailLoadMessage(null)}</p> : null}
             {problem ? <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{problem}</p> : null}
-            <button type="submit" disabled={create.isPending} className="min-h-[48px] w-full rounded-xl bg-primary-600 px-4 text-base font-semibold text-white hover:bg-primary-700 disabled:opacity-60">
+            <button type="submit" disabled={create.isPending || !ready} className="min-h-[48px] w-full rounded-xl bg-primary-600 px-4 text-base font-semibold text-white hover:bg-primary-700 disabled:opacity-60">
               {create.isPending ? 'Holding your mail…' : start && end && end >= start ? `Hold my mail, ${shortDay(start)} to ${shortDay(end)}` : 'Hold my mail'}
             </button>
           </form>

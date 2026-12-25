@@ -258,7 +258,7 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
     // An offer is refused, a held table is let go: the item's own words say which.
     if (busy || !(await mayMove(action.kind, /^no\b/i.test(action.label)))) return;
     setBusy(`${item.id}:${i}`);
-    const { request, problem: words } = await moveTable(client, action.kind, action.request_id as string);
+    const { request, problem: words } = await moveTable(client, action.kind, action.request_id as string, action.change);
     if (words) toast.error(words);
     if (request) {
       if (!words && (request.id !== action.request_id || request.actions.some((next) => next.kind === 'plan_change'))) router.push(`${TABLES_PATH}/${request.id}`);

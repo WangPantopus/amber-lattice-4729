@@ -303,7 +303,9 @@ function WeekBody({ week, online, seven, beside, onWeek, onAgain }: { week: ai.W
   const banner = added?.line ? <><Added headingId={ADDED} title={added.line} line={added.seen_line} problem={partly} onUndo={added.can_undo && online && !unsure ? () => { void undo(); } : null} undoing={busy === 'undo'} />{problem?.at === 'added' ? <div className="-mt-4 mb-6 px-1">{say('added')}</div> : null}</> : null;
   // The server's own lines, also when the page is opened again; an older one says it only right after the tap.
   const waiting = week.asked ?? (asked ? [{ id: 'just', title: `${asked} has been asked`, line: `Still yours unless ${asked} says yes.`, link: null }] : []);
-  const askedLine = waiting.length ? <>{waiting.map((one, i) => <AskedLine key={one.id} headingId={i === 0 ? ASKED : undefined} title={one.title} line={one.line ?? ''} href={webPathForAppLink(one.link) ?? TAKEN_CARE_OF_PATH} label="See it" />)}</> : null;
+  // Right after a tap the keyboard goes to the one just asked.
+  const newest = Math.max(0, waiting.findIndex((one) => !!asked && one.title.startsWith(`${asked} `)));
+  const askedLine = waiting.length ? <>{waiting.map((one, i) => <AskedLine key={one.id} headingId={i === newest ? ASKED : undefined} title={one.title} line={one.line ?? ''} href={webPathForAppLink(one.link) ?? TAKEN_CARE_OF_PATH} label="See it" />)}</> : null;
   const done = !question && (!!added?.line || open.length === 0) && (!!added || rows.length > 0);
   const end = week.end ?? (done ? SET : null);
   const alreadyThere = others ? <p role="status" className="mb-4 px-1 text-[15px] leading-6 text-app-text" data-testid="week.others">Already on the list. Someone at home added them.</p> : null;

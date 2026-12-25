@@ -34,10 +34,10 @@ export default function ItemMessage({ view }: { view: ChatMessageView }) {
   const [time, setTime] = useState('');
   // Answered after all, or by now: the line about failing goes with the buttons it was about.
   const stands = card ? `${card.title}|${card.detail ?? ''}|${card.note ?? ''}|${card.actions.map((action) => action.id).join()}` : null;
-  const before = useRef(stands);
+  const standsNow = useRef(stands);
   useEffect(() => {
-    if (before.current === stands) return;
-    before.current = stands;
+    if (standsNow.current === stands) return;
+    standsNow.current = stands;
     setProblem(null);
   }, [stands]);
 
@@ -55,6 +55,7 @@ export default function ItemMessage({ view }: { view: ChatMessageView }) {
   }
 
   const answer = async (action: Action, input?: Record<string, unknown>) => {
+    const at = standsNow.current;
     setBusy(action.id);
     setProblem(null);
     try {
@@ -63,7 +64,8 @@ export default function ItemMessage({ view }: { view: ChatMessageView }) {
       setAsking(null);
     } catch (error) {
       const status = (error as { statusCode?: number } | null)?.statusCode;
-      setProblem(apiError(error).message);
+      // The card may have been faster than the answer: then it says itself how it stands.
+      if (standsNow.current === at) setProblem(apiError(error).message);
       // Answered, taken back or closed meanwhile, or only the answer was lost: the card says how it stands now.
       if (!status || status >= 500 || status === 408 || status === 409) readCard(msg.id);
     } finally {

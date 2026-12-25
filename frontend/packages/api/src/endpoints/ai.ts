@@ -410,7 +410,7 @@ export interface NeedAction {
   /** With "booking_new_time_yes" and "booking_new_time_no": the time that was on the screen. */
   booking_id?: string;
   start_at?: string;
-  /** With "table_keep": which change of the plan they keep the table in spite of. */
+  /** With "table_keep", and with "table_take" beside a plan that has moved: which change of the plan they do it in spite of. */
   change?: string;
 }
 

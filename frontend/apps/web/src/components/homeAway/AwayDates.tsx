@@ -16,11 +16,12 @@ const NOT_LIVING = new Set(['guest', 'service_provider']);
 export const homeLine = (home: Pick<Home, 'address' | 'city' | 'name'> | null | undefined): string | null => [home?.address || home?.name, home?.city].filter(Boolean).join(', ') || null;
 
 /** The homes they live at, the one Today shows first. */
-export function useMyHomesForDates(enabled = true): { homes: Home[]; shown: Home | null } {
+export function useMyHomesForDates(enabled = true): { homes: Home[]; shown: Home | null; /** The list is here. */ known: boolean } {
   const primary = usePrimaryHome({ enabled }).data?.home?.id ?? null;
-  const all = useQuery({ ...myHomesQuery(), enabled }).data?.homes ?? [];
-  const mine = all.filter((home) => home.access_kind !== 'verification' && !NOT_LIVING.has(home.role_base ?? '')).sort((a, b) => Number(b.id === primary) - Number(a.id === primary));
-  return { homes: mine, shown: mine[0] ?? null };
+  const read = useQuery({ ...myHomesQuery(), enabled });
+  // One they own and don't live in has no occupancy of theirs: the server takes no travel dates for it.
+  const mine = (read.data?.homes ?? []).filter((home) => !!home.occupancy && home.access_kind !== 'verification' && !NOT_LIVING.has(home.role_base ?? '')).sort((a, b) => Number(b.id === primary) - Number(a.id === primary));
+  return { homes: mine, shown: mine[0] ?? null, known: !!read.data };
 }
 
 /** "For 14 Alder Lane, Camas · Change", above the dates. */

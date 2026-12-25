@@ -27,7 +27,7 @@ export interface TableAction {
   /** With "table_elsewhere": what to ask another café for. */
   at?: string;
   people?: number;
-  /** With "table_keep": which change of the plan they keep it in spite of. */
+  /** With "table_keep", and with "table_take" beside a plan that has moved: which change of the plan they do it in spite of. */
   change?: string;
 }
 
@@ -93,8 +93,9 @@ export async function getTable(id: string): Promise<TableRequest> {
 }
 /** Each answers with the request as it stands. A 409 (REQUEST_MOVED_ON) carries it as `data.request`, or null when nothing is left of it for the café. */
 export type TableMove = 'take' | 'let-go' | 'withdraw';
-export async function moveTable(id: string, move: TableMove): Promise<TableRequest> {
-  return (await post<{ request: TableRequest }>(`${one(id)}/${move}`, {}, { ...QUIET, params: deviceZone() })).request;
+/** `change`: with "take", the plan's change that stood on the button ("Take it for 10:00 AM"), so nobody asks about it again. */
+export async function moveTable(id: string, move: TableMove, change?: string): Promise<TableRequest> {
+  return (await post<{ request: TableRequest }>(`${one(id)}/${move}`, change ? { change } : {}, { ...QUIET, params: deviceZone() })).request;
 }
 /** Asked first, in these words: the café said yes while the person took the request back. */
 export interface TableConfirm { title: string; line: string | null; yes: string; no: string }

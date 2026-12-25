@@ -46,10 +46,10 @@ export interface Moved { request: tableRequests.TableRequest | null; problem: st
 /** Letting a table go can't be taken back, so it asks once. `offered`: the café has only offered another time. */
 export async function mayMove(kind: string, offered = false): Promise<boolean> {
   if (kind === 'table_let_go' && offered) return askFirst({ title: 'Say no to this time?', confirmLabel: 'Say no', cancelLabel: 'Not yet', givesUp: true });
-  return kind !== 'table_let_go' || askFirst({ title: 'Let the table go?', confirmLabel: 'Let it go', cancelLabel: 'Keep it', variant: 'destructive' });
+  return kind !== 'table_let_go' || askFirst({ title: 'Let the table go?', confirmLabel: 'Let it go', cancelLabel: 'Not now', variant: 'destructive' });
 }
 
-export async function moveTable(client: QueryClient, kind: string, id: string): Promise<Moved> {
+export async function moveTable(client: QueryClient, kind: string, id: string, change?: string): Promise<Moved> {
   const read = (request: tableRequests.TableRequest | null) => {
     // By its own id: a table that was exchanged meanwhile answers with the request that took its place.
     if (request) client.setQueryData(tableKey(request.id), request);
@@ -57,7 +57,7 @@ export async function moveTable(client: QueryClient, kind: string, id: string): 
     void client.invalidateQueries({ queryKey: ['plans'] });
   };
   try {
-    const request = await tableRequests.moveTable(id, MOVES[kind]);
+    const request = await tableRequests.moveTable(id, MOVES[kind], kind === 'table_take' ? change : undefined);
     read(request);
     return { request, problem: null };
   } catch (error) {
