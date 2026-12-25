@@ -384,7 +384,8 @@ async function screenOf({ row, payment: paid, businessId, payer, lines }) {
   const refunded = payment.refunded_amount || 0;
   const { amount_total: amount } = payment;
   return {
-    state: payment.payment_status === 'refunded_full' ? 'refunded' : 'paid',
+    // Never "paid" again: a screen like that is shown to staff.
+    state: paid.payment_status === 'refunded_full' ? 'refunded' : 'paid',
     amount_cents: amount, amount_text: `Paid ${money(amount)}`, payer, paid_text: paidText, business_name: name,
     method_text: payment.metadata?.method_text || 'Card',
     lines: [...lines, { key: 'total', label: 'Paid', cents: amount }].map((line) => ({ ...line, text: line.text || money(line.cents) })),

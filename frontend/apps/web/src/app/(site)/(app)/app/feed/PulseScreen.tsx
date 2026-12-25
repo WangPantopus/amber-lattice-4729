@@ -534,6 +534,7 @@ export default function FeedPage() {
             {area.showAreaPicker && (
               <div className="mt-2 space-y-2">
                 <input
+                  autoCorrect="off"
                   value={area.areaQuery}
                   onChange={(e) => area.setAreaQuery(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter' && !area.areaSearching && area.areaSuggestions[0]) area.selectAreaSuggestion(area.areaSuggestions[0]); }}

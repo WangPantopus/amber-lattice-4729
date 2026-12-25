@@ -281,16 +281,16 @@ struct ManualBookingView: View {
     ///   `badge-check` glyph badge, and trailing `check-circle-2`. Followed by
     ///   an optional note field.
     ///
-    /// • **Frame 4 — unregistered** (lines 210–234): blue info banner
-    ///   ("Not on Pantopus yet — invite them to book"), then the "Invite by"
+    /// • **Frame 4 — unregistered** (lines 210–234): the "Invite by"
     ///   card-row selector (Phone / Email) and the matching contact field.
+    ///   Nothing looks the name up, so nothing says whether they are on Pantopus.
     ///
     /// The directory search that populates `inviteeResolution` is deferred
     /// (no invitee-directory API yet); the VM defaults to `.unregistered`.
     @ViewBuilder private var detailsStep: some View {
         @Bindable var viewModel = viewModel
         stepTitle("Who's it for?")
-        searchField($viewModel.inviteeName)
+        labeledField(label: "Name", icon: .user, placeholder: "Their name", text: $viewModel.inviteeName)
 
         switch viewModel.inviteeResolution {
         case let .verified(neighborLabel):
@@ -302,7 +302,6 @@ struct ManualBookingView: View {
                 text: $viewModel.note
             )
         case .unregistered:
-            notOnPantopusBanner
             ExtrasOverline(text: "Invite by")
             VStack(spacing: Spacing.s2 + 1) {
                 inviteByRow(
@@ -378,50 +377,6 @@ struct ManualBookingView: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg + 2, style: .continuous))
         .accessibilityIdentifier("manualBooking.verifiedInviteeCard")
-    }
-
-    /// Frame 4 — "Not on Pantopus yet" info banner (onbehalf-frames.jsx
-    /// lines 217–220). Blue50 background, Blue200 border, Blue600 user-plus
-    /// glyph. Maps to `Theme.Color.primary50 / primary200 / primary600`.
-    private var notOnPantopusBanner: some View {
-        HStack(alignment: .center, spacing: Spacing.s2) {
-            Icon(.userPlus, size: 16, color: Theme.Color.primaryInk)
-            Text("Not on Pantopus yet — invite them to book")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.Color.appTextStrong)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, Spacing.s3)
-        .padding(.vertical, Spacing.s2 + 2)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.primary50)
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .strokeBorder(Theme.Color.primary200, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .accessibilityIdentifier("manualBooking.notOnPantopusBanner")
-    }
-
-    /// Design step-3 invitee search field — `search` glyph on a sunken fill.
-    private func searchField(_ text: Binding<String>) -> some View {
-        HStack(spacing: Spacing.s2 + 1) {
-            Icon(.search, size: 16, color: Theme.Color.appTextMuted)
-                .allowsHitTesting(false)
-            TextField("Search or enter a name", text: text)
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(Theme.Color.appText)
-                .textInputAutocapitalization(.words)
-        }
-        .padding(.horizontal, Spacing.s3)
-        .frame(height: 42)
-        .typesInFieldOnTap()
-        .background(Theme.Color.appSurfaceSunken)
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
     }
 
     /// A single "Invite by" channel selector row — pillar-accented when on, with

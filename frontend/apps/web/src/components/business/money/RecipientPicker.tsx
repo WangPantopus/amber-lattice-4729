@@ -66,7 +66,7 @@ export default function RecipientPicker({ businessId, inputId, query, onQuery, o
 
   return (
     <>
-      <input id={inputId} type="text" value={query} onChange={(e) => onQuery(e.target.value)} placeholder="Search people you know"
+      <input autoCorrect="off" id={inputId} type="text" value={query} onChange={(e) => onQuery(e.target.value)} placeholder="Search people you know"
         autoComplete="off"
         className="w-full text-sm px-3 py-2 border border-app-border rounded-lg bg-app-surface text-app-text placeholder:text-app-text-muted focus:outline-none focus:ring-1 focus:ring-violet-500" />
       <div className="mt-1 max-h-48 overflow-y-auto border border-app-border-subtle rounded-lg divide-y divide-app-border-subtle">

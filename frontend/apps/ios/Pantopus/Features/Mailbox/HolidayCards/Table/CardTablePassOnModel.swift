@@ -147,6 +147,7 @@ final class CardTablePassOnModel {
             search = .idle
             return
         }
+        search = search.whileLooking
         searchTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
@@ -154,11 +155,15 @@ final class CardTablePassOnModel {
         }
     }
 
+    /// "Try again" under a search that couldn't be read.
+    func searchAgain() {
+        scheduleSearch()
+    }
+
     private func runSearch(_ text: String) async {
-        search = .looking
         do {
             let response: MailComposeRecipientsResponse = try await api.request(
-                MailComposeEndpoints.recipients(query: text, peopleOnly: true)
+                MailComposeEndpoints.recipients(query: text, homeId: HomesStoreReads.knownHomeId, peopleOnly: true)
             )
             guard !Task.isCancelled else { return }
             search = .found(response.recipients)

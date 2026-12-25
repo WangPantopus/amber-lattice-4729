@@ -176,6 +176,7 @@ export default function SmartSearch({ value, onChange, onSearch }: SmartSearchPr
       </svg>
 
       <input
+        autoCorrect="off"
         ref={inputRef}
         value={value}
         onChange={(e) => onChange(e.target.value)}

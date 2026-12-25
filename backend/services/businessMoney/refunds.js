@@ -300,6 +300,8 @@ function amountRefusal(refundable, amountCents = null) {
     : fail(422, 'SESSIONS_USED', 'Some sessions of this package were used, so it can be refunded only for the unused ones.', { field: 'amount_cents' });
 }
 
+const refundedSince = () => fail(409, 'REFUND_STATE_CHANGED', 'This payment changed since you opened it. Check what was refunded and try again.');
+
 /**
  * Refunds a business payment. `amountCents` null (or all that is left) is all of it. Answers { refund, payment,
  * refundable }. Throws errors with statusCode/code/message safe to show.
@@ -317,13 +319,12 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
   // A refund already made with this request id answers again (the same frozen operation), whatever happened since.
   const requestId = requestIdFor(payment.id, clientRequestId);
   const { data: priorRequest } = await supabaseAdmin.from('PaymentRefundRequest')
-    .select('id, status, requested_amount, reason, description').eq('id', requestId).maybeSingle();
+    .select('id, status, requested_amount, reason, description, actor_id').eq('id', requestId).maybeSingle();
   // A new refund asked from a screen that no longer shows what was refunded (one went through, then its answer was
   // lost) is refused, so a retry under a fresh id can't refund twice. A retry of the same request is answered as above.
-  if (!priorRequest && expectedRefundedCents !== null && expectedRefundedCents !== undefined
-    && Number(expectedRefundedCents) !== (payment.refunded_amount || 0)) {
-    throw fail(409, 'REFUND_STATE_CHANGED', 'This payment changed since you opened it. Check what was refunded and try again.');
-  }
+  // It is compared once more while the payment is locked (reserve_business_payment_refund).
+  const refundedBefore = priorRequest || expectedRefundedCents === null || expectedRefundedCents === undefined ? null : Number(expectedRefundedCents);
+  if (refundedBefore !== null && refundedBefore !== (payment.refunded_amount || 0)) throw refundedSince();
   const credit = await packageCreditOf(payment);
   const refundable = refundableOf(payment, credit);
   if (!priorRequest && !refundable.can_refund) throw closedRefund(refundable);
@@ -369,7 +370,8 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
       paymentId: payment.id, amount,
       reason: priorRequest ? priorRequest.reason : (['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer'),
       description: priorRequest ? priorRequest.description : (note ? `${BUSINESS_REFUND}: ${String(note).slice(0, 200)}` : BUSINESS_REFUND),
-      actorId, actorMode: 'policy', requestId, businessPartial: true, beforePayout: true,
+      // The same refund is finished as it was started, also when a colleague sends it again: it stays the first person's.
+      actorId: priorRequest ? priorRequest.actor_id : actorId, actorMode: 'policy', requestId, businessPartial: true, beforePayout: true, refundedBefore,
     });
   } catch (err) {
     // The held sessions follow this request's own row: given back when it failed, kept held while it is still going
@@ -383,7 +385,9 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
         PAID_OUT: [409, 'refund_window_closed', 'This payment has already been paid out. Contact Pantopus support to issue a post-payout refund.'],
         REFUND_ACTIVE: [409, 'refund_in_progress', 'Another refund of this payment is still going through. Try again in a moment.'],
         PROVIDER_REFUND_PENDING: [409, 'refund_in_progress', 'Another refund of this payment is still going through. Try again in a moment.'],
-        REQUEST_CONFLICT: [409, 'request_reused', 'This refund request was already used for a different amount.'],
+        // Two people sent the same one at the same moment: from the next look on it is known, and answered.
+        REQUEST_CONFLICT: [409, 'request_reused', 'Somebody on your team just started this refund. Look again in a moment.'],
+        REFUNDED_SINCE: [409, refundedSince().code, refundedSince().message],
         PAYMENT_CHANGED: [409, 'payment_changed', 'This payment just changed. Open it again.'] };
       const [status, code, message] = map[err.code] || [err.statusCode, err.code, err.message];
       throw fail(status, code, message);

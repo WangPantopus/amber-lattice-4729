@@ -48,6 +48,8 @@ const GROUP_LABELS = {
 };
 
 const DUPLICATE_RADIUS_M = 100;
+// All of a downtown block: some have over a thousand listings.
+const DUPLICATE_READ_MOST = 6000;
 
 // Where an approved listing comes from, as its card says it.
 const SOURCE_LABEL = 'Suggested on Pantopus';
@@ -246,7 +248,7 @@ async function findDuplicateNearby({ name, lat, lng, addressHash, except = null 
   if (map) {
     const view = catalog.viewOf({ south: lat - dLat, north: lat + dLat, west: lng - dLng, east: lng + dLng });
     if (view) {
-      const { rows } = catalog.rowsInView(map.handle, view, { most: 200 });
+      const { rows } = catalog.rowsInView(map.handle, view, { most: DUPLICATE_READ_MOST });
       for (const { row } of rows) {
         if (row.open_status === 'closed' || row.pantopus_id === except) continue;
         if (!Number.isFinite(row.lat) || !Number.isFinite(row.lng)) continue;

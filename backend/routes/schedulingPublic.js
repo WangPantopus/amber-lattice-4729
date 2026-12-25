@@ -33,6 +33,7 @@ const guestCheckout = require('../services/guestCheckout');
 const { couponFrom } = require('../services/coupons/savedCoupons');
 const { buildIcs } = require('../services/scheduling/icsService');
 const { cancelOutcome, ifCancelled, moneyShown } = require('../services/scheduling/bookingMoney');
+const newTime = require('../services/scheduling/newTime');
 const { businessNameOf } = require('../services/scheduling/bookingNotifyService');
 const { isBlocked } = require('../services/blockService');
 const { bookingWhere, customerAddress, eventTypeWhere, placeForGuest, placesFor, serviceNameOf, whereTextFor, withoutAddress } = require('../services/scheduling/bookingPlace');
@@ -750,6 +751,8 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
       previous_start_at: booking.previous_start_at,
       cancel_reason: booking.cancel_reason,
       policy_snapshot: booking.policy_snapshot || null,
+      // The new time the business suggested, and the two answers to it (14-ordering-contract.md, section 9).
+      ...await newTime.forLink(ctx.booking, page),
     },
     actions: closed ? readOnlyActions(await bookingActionState(booking, eventType, taken)) : await bookingActionState(booking, eventType, taken),
     read_only: closed,
@@ -944,9 +947,42 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
 }));
 
 // ---------- proposed-reschedule accept / decline (invitee, via manage token) ----------
+
+/** The booking after an answer to a suggested time, as the link's page shows it. */
+async function answeredBooking(bookingId) {
+  const { booking, page } = await bookingService.getBookingContext(bookingId);
+  return { id: booking.id, status: booking.status, start_at: booking.start_at, end_at: booking.end_at, ...await newTime.forLink(booking, page) };
+}
+
+/**
+ * An answer to a suggested time by the rules the apps have (services/scheduling/newTime.js). Answers false when they don't hold
+ * for this booking, and nothing was sent. Every answer carries the booking as it stands, a refusal too.
+ */
+async function answerNewTime(res, ctx, said) {
+  try {
+    if (!(await newTime.answerByLink(ctx.booking, ctx.page, said))) return false;
+  } catch (err) {
+    if (!err.statusCode) throw err;
+    const booking = await answeredBooking(ctx.booking.id).catch(() => null);
+    res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message, ...(booking ? { booking } : {}) });
+    return true;
+  }
+  res.json({ booking: await answeredBooking(ctx.booking.id) });
+  return true;
+}
+
+// Their yes or no to the time that was on the page (14-ordering-contract.md, section 9).
+router.post('/booking/:token/new-time', bookingWriteLimiter, validate(Joi.object({ start_at: Joi.string().isoDate().required(), accept: Joi.boolean().required() })), asyncHandler(async (req, res) => {
+  const ctx = await loadByManageToken(req.params.token);
+  if (ctx && await answerNewTime(res, ctx, { startAt: req.body.start_at, accept: req.body.accept })) return;
+  res.status(404).json({ error: 'NOT_FOUND', message: 'This booking link is invalid or expired.' });
+}));
+
+// The two older answers name no time: they are for the one suggested now.
 router.post('/booking/:token/accept-reschedule', bookingWriteLimiter, asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND' });
+  if (await answerNewTime(res, ctx, { accept: true })) return;
   try {
     const updated = await bookingService.acceptProposedReschedule(ctx.booking.id, ctx.booking.invitee_user_id);
     res.json({ booking: { id: updated.id, status: updated.status, start_at: updated.start_at, end_at: updated.end_at } });
@@ -958,6 +994,7 @@ router.post('/booking/:token/accept-reschedule', bookingWriteLimiter, asyncHandl
 router.post('/booking/:token/decline-reschedule', bookingWriteLimiter, asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND' });
+  if (await answerNewTime(res, ctx, { accept: false })) return;
   const updated = await bookingService.declineProposedReschedule(ctx.booking.id);
   res.json({ booking: { id: updated.id, status: updated.status } });
 }));

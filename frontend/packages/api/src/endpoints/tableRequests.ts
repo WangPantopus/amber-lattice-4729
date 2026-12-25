@@ -77,7 +77,7 @@ const one = (id: string) => `/api/table-requests/${encodeURIComponent(id)}`;
 export async function getTable(id: string): Promise<TableRequest> {
   return (await get<{ request: TableRequest }>(one(id), undefined, QUIET)).request;
 }
-/** Each answers with the request as it stands. A 409 (REQUEST_MOVED_ON) carries it as `data.request`. */
+/** Each answers with the request as it stands. A 409 (REQUEST_MOVED_ON) carries it as `data.request`, or null when nothing is left of it for the café. */
 export type TableMove = 'take' | 'let-go' | 'withdraw';
 export async function moveTable(id: string, move: TableMove): Promise<TableRequest> {
   return (await post<{ request: TableRequest }>(`${one(id)}/${move}`, {}, QUIET)).request;
@@ -93,6 +93,8 @@ export interface CafeTableRequest {
   line: string;
   /** "Maya, group of 7". */
   from: string;
+  /** Which of the café's places it is for; the café's own name where there is only one. */
+  place?: string | null;
   /** Where it stands ("Held for Maya until Friday at noon"). */
   note?: string | null;
   answer_line?: string | null;

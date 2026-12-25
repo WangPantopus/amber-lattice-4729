@@ -230,7 +230,6 @@ fun PublicProfileScreen(
             )
         }
     val sheetState = rememberModalBottomSheetState()
-    val reportSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showReportSheet by remember { mutableStateOf(false) }
     var showBlockConfirm by remember { mutableStateOf(false) }
     var showUnblockConfirm by remember { mutableStateOf(false) }
@@ -667,7 +666,6 @@ fun PublicProfileScreen(
                     userId = loaded.content.profile.id,
                     handle = loaded.content.header.handle,
                     displayName = loaded.content.header.displayName,
-                    sheetState = reportSheetState,
                     onDismiss = { showReportSheet = false },
                     onSubmitted = {
                         showReportSheet = false

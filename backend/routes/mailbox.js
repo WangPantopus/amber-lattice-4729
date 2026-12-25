@@ -5471,6 +5471,11 @@ router.post('/send', verifyToken, validate(sendMailSchema), async (req, res) => 
         return res.status(400).json({ error: 'Only a letter can go to someone who isn’t on Pantopus yet.', code: 'MAIL_TYPE_NOT_ALLOWED' });
       }
 
+      // A letter to a phone number is only ever announced by a text. Without a way to text, nobody would learn of it.
+      if (!req.body.recipientEmail && !smsService.isAvailable()) {
+        return res.status(422).json({ error: 'Pantopus can’t send texts yet, so they wouldn’t hear about your letter. Use their email address instead.', code: 'MAIL_TEXT_UNAVAILABLE' });
+      }
+
       // Rate limit check
       const rateCheck = await checkEscrowRateLimits(senderId, escrowContact);
       if (!rateCheck.allowed) {
@@ -5577,10 +5582,11 @@ router.post('/send', verifyToken, validate(sendMailSchema), async (req, res) => 
             }
           } else {
             const until = new Date(escrowExpiresAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
-            await smsService.sendSms({
+            const sent = await smsService.sendSms({
               to: escrowContact,
               body: `${senderDisplayName} sent you a letter on Pantopus. Open it by ${until}: ${claimLink}`,
             });
+            if (!sent?.success) logger.warn('Escrow letter text not delivered', { mailId: escrowMail.id, error: sent?.error || null });
           }
         } catch (notifErr) {
           logger.warn('Escrow notification failed (non-blocking)', {

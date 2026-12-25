@@ -176,6 +176,11 @@ app.set('trust proxy', trustProxy);
 // Web requests arrive through Vercel; recover the visitor's address before logging and limits.
 app.use(require('./middleware/edgeClientIp'));
 
+// The iPhone app's WebSocket library names the address it connects to as its Origin (wss://api.pantopus.com), and was
+// refused for it: every iPhone stayed on repeated requests. A browser always names the page's own http or https address,
+// so no web page can send such an Origin. It says what a missing one says, that this isn't a web page.
+const isAppSocketOrigin = (origin) => /^wss?:\/\//i.test(origin || '');
+
 // Initialize Socket.io
 const io = socketIo(server, {
   // Accept /socket.io as well as /socket.io/ (engine.io matches this path as
@@ -190,7 +195,7 @@ const io = socketIo(server, {
   pingTimeout: 10_000,
   cors: {
     origin: (origin, callback) => {
-      if (isAllowedOrigin(origin)) return callback(null, true);
+      if (isAllowedOrigin(origin) || isAppSocketOrigin(origin)) return callback(null, true);
       return callback(new Error('Not allowed by CORS'));
     },
     methods: ['GET', 'POST'],
@@ -669,7 +674,8 @@ app.use('/api/activities/support-trains', supportTrainRoutes); // Support Train 
 // Make io accessible to route handlers via req.app.get('io')
 app.set('io', io);
 
-chatSocketio(io);
+// A live pass is good only from a page on our own web addresses, so a missing Origin doesn't count here.
+chatSocketio(io, { isWebOrigin: (origin) => Boolean(origin) && isAllowedOrigin(origin) });
 
 // ============ ERROR HANDLING ============
 

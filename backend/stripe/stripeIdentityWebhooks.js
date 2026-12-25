@@ -39,7 +39,8 @@ router.post('/', async (req, res) => {
   }
 
   try {
-    const result = await identity.handleWebhookEvent(event);
+    // A resident's ID check (VERIFY2) carries its own purpose; every other session is a claim's.
+    const result = await require('../services/fastCheck/idCheck').handleWebhookEvent(event) || await identity.handleWebhookEvent(event);
     logger.info('Identity webhook processed', { type: event.type, eventId: event.id, handled: result.handled });
     return res.json({ received: true });
   } catch (err) {

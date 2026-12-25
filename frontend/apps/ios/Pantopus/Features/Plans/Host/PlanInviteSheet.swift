@@ -278,7 +278,9 @@ extension PlanInviteSheet {
         VStack(alignment: .leading, spacing: 0) {
             Text.planOverline(viewModel.searchText.isEmpty ? "People you know" : "People")
                 .padding(.bottom, Spacing.s1)
-            if viewModel.people.isEmpty {
+            if let problem = viewModel.peopleProblem {
+                RefreshNotice(text: problem) { Task { await viewModel.search() } }
+            } else if viewModel.people.isEmpty {
                 Text(viewModel.searchText.isEmpty
                     ? "Your connections and people who came to your plans show here. Anyone else: type their email."
                     : "No one you know by that name. Type their email to invite them.")

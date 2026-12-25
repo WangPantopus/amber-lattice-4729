@@ -6,7 +6,7 @@
  * "BusinessCatalogItem".
  *
  * A snapshot is
- *   { full, categories: [{ external_id, name }],
+ *   { full, knows: { modifiers, stock }, categories: [{ external_id, name }],
  *     items: [{ external_id, external_variation_id, name, description, kind, price_cents, category_external_id,
  *               image_url, modifiers, track_inventory, stock_quantity, in_stock, external_version }],
  *     removed: [{ external_id, external_variation_id }] }
@@ -14,10 +14,12 @@
  * (a webhook's changes) removes only what `removed` names; `external_variation_id: undefined` there means every
  * variation of that item.
  *
+ * `knows` says what the provider has no answer for (Stripe: neither options nor stock); left out, it knows both.
+ *
  * Rules:
  *  - An item is matched by (business, provider, external_id, external_variation_id), so running it twice changes nothing.
- *  - The provider owns name, description, price, modifiers, category (when it names one), stock and the photo. Pantopus
- *    owns is_featured, tags, sort_order and whether the item can be ordered: those are set once, when the item first
+ *  - The provider owns name, description (when it has one), price, modifiers and stock (when it knows them), category (when
+ *    it names one) and the photo. Pantopus owns is_featured, tags, sort_order and whether the item can be ordered: those are set once, when the item first
  *    arrives, and never touched again. So a Moment's chip, a coupon's target or an owner's choice survives every sync.
  *  - An item removed at the provider is archived and marked out of stock, never deleted: past orders keep their lines.
  *    One this engine archived comes back if the provider lists it again; one the owner archived stays archived.
@@ -30,6 +32,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { clip } = require('./shared');
+const { syncServiceBookings } = require('../scheduling/serviceBooking');
 
 const KINDS = new Set(['service', 'product', 'menu_item', 'class', 'rental', 'membership', 'event', 'other']);
 const ORDERABLE_KINDS = new Set(['product', 'menu_item']);
@@ -40,7 +43,7 @@ const MAX_PHOTOS_A_RUN = 50;
 const PAGE = 1000;
 // Item writes of one sync that go to the database at a time: a menu repriced at the provider is a write for every item.
 const WRITES_AT_ONCE = 8;
-const ITEM_COLUMNS = 'id, category_id, name, description, kind, price_cents, status, image_url, modifiers, track_inventory, '
+const ITEM_COLUMNS = 'id, category_id, name, description, kind, price_cents, price_max_cents, status, image_url, modifiers, track_inventory, '
   + 'stock_quantity, in_stock, external_id, external_variation_id, external_version, details';
 
 const keyOf = (externalId, variationId) => `${externalId}\u0000${variationId || ''}`;
@@ -128,9 +131,9 @@ async function readAll(build) {
 /**
  * Copies providers' photos into Pantopus's own storage, all at once (the importer's copier: guarded fetch, real image
  * bytes only, our own WebP). `wanted` is [{ key, url }]; answers key → { url, hash } for those that were copied. A photo
- * that can't be copied is left out, and its item keeps the photo it had. Never throws.
+ * that can't be copied is left out, and its item keeps the photo it had: `failed` gets its key. Never throws.
  */
-async function copyPhotos(businessUserId, wanted) {
+async function copyPhotos(businessUserId, wanted, failed) {
   const copied = new Map();
   if (!wanted.length) return copied;
   try {
@@ -140,7 +143,10 @@ async function copyPhotos(businessUserId, wanted) {
     const skipped = {};
     for (const [key, result] of results) {
       if (result?.url) copied.set(key, { url: result.url, hash: result.hash || hashOf(wanted.find((w) => w.key === key)?.url) });
-      else skipped[result?.skipped || 'unknown'] = (skipped[result?.skipped || 'unknown'] || 0) + 1;
+      else {
+        failed.add(key);
+        skipped[result?.skipped || 'unknown'] = (skipped[result?.skipped || 'unknown'] || 0) + 1;
+      }
     }
     // Why photos were left out (robots, too large, not a picture, storage): counts only, never an address.
     if (Object.keys(skipped).length) logger.warn('posSync.photos_skipped', { businessUserId, copied: copied.size, skipped });
@@ -210,13 +216,29 @@ async function syncCategories(businessUserId, provider, categories, mayWrite) {
   return new Map([...[...byExternal].filter(([, row]) => row.is_active !== false).map(([externalId, row]) => [externalId, row.id]), ...reused]);
 }
 
+/** Brings the online booking of these items, for those that have one, in line with their name, price and status. */
+async function followBookings(itemIds) {
+  for (let i = 0; i < itemIds.length; i += 100) {
+    const ids = itemIds.slice(i, i + 100);
+    const { data: links, error } = await supabaseAdmin.from('EventType').select('catalog_item_id').in('catalog_item_id', ids);
+    if (error) throw new Error(error.message);
+    if (!links?.length) continue;
+    const { data: items, error: itemsError } = await supabaseAdmin.from('BusinessCatalogItem').select('*')
+      .in('id', [...new Set(links.map((link) => link.catalog_item_id))]);
+    if (itemsError) throw new Error(itemsError.message);
+    await syncServiceBookings(items || []);
+  }
+}
+
 /**
  * Writes one snapshot. `settings` is the connection's { sync_catalog, sync_inventory }.
- * Answers { created_count, updated_count, archived_count, synced_items_count }.
+ * Answers { created_count, updated_count, archived_count, synced_items_count, cut_off }; `cut_off`: it had more items than one
+ * sync writes.
  */
 async function applySnapshot({ businessUserId, provider, snapshot, settings = {} }) {
   const syncCatalog = settings.sync_catalog !== false;
   const syncInventory = settings.sync_inventory !== false;
+  const knows = { modifiers: true, stock: true, ...snapshot.knows };
   const now = new Date().toISOString();
   const incoming = new Map();
   // More items than one run writes: what was cut off is not "removed at the provider".
@@ -265,12 +287,16 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
       fresh.splice(fresh.indexOf(item), 1);
     }
   }
-  // Photos: a new item's, and one whose address changed since it was last copied. All copied together, before any write.
-  const photos = await copyPhotos(businessUserId, !syncCatalog ? [] : [...incoming].filter(([key, item]) => {
+  // Photos: a new item's, and one whose address changed since it was last copied. All copied together, before any write. A
+  // run copies only so many, so those that couldn't be copied last time come after the rest.
+  const failedPhotos = new Set();
+  const triedBefore = ({ key, url }) => have.get(key)?.details?.external_image_failed === hashOf(url);
+  const wantedPhotos = !syncCatalog ? [] : [...incoming].filter(([key, item]) => {
     if (!item.image_url) return false;
     const row = have.get(key);
     return !row || row.details?.external_image_hash !== hashOf(item.image_url);
-  }).map(([key, item]) => ({ key, url: item.image_url })));
+  }).map(([key, item]) => ({ key, url: item.image_url }));
+  const photos = await copyPhotos(businessUserId, [...wantedPhotos.filter((w) => !triedBefore(w)), ...wantedPhotos.filter(triedBefore)], failedPhotos);
   if (fresh.length) {
     const { data: last, error: lastError } = await supabaseAdmin.from('BusinessCatalogItem').select('sort_order')
       .eq('business_user_id', businessUserId).order('sort_order', { ascending: false }).limit(1);
@@ -292,7 +318,8 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
         modifiers: item.modifiers, track_inventory: item.track_inventory, stock_quantity: item.stock_quantity, in_stock: item.in_stock,
         external_provider: provider, external_id: item.external_id, external_variation_id: item.external_variation_id,
         external_version: item.external_version, last_synced_at: now,
-        details: photo ? { external_image_hash: photo.hash } : {},
+        details: photo ? { external_image_hash: photo.hash }
+          : failedPhotos.has(keyOf(item.external_id, item.external_variation_id)) ? { external_image_failed: hashOf(item.image_url) } : {},
       });
     }
     for (let i = 0; i < rows.length; i += 200) {
@@ -302,6 +329,7 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
     }
   }
 
+  const changedIds = [];
   // Items already here: only what the provider owns, and only when it differs.
   await inTurns([...incoming], async ([key, item]) => {
     const row = have.get(key);
@@ -311,9 +339,12 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
     let detailsChanged = false;
     if (syncCatalog) {
       if (row.name !== item.name) change.name = item.name;
-      if ((row.description || null) !== item.description) change.description = item.description;
+      // Nothing written there says nothing about what the business wrote here.
+      if (item.description && row.description !== item.description) change.description = item.description;
       if (row.price_cents !== item.price_cents) change.price_cents = item.price_cents;
-      if (!same(row.modifiers, item.modifiers)) change.modifiers = item.modifiers;
+      // The provider's price is one amount: a range from before it was connected goes.
+      if (row.price_max_cents != null) change.price_max_cents = null;
+      if (knows.modifiers && !same(row.modifiers, item.modifiers)) change.modifiers = item.modifiers;
       const categoryId = categoryIds.get(item.category_external_id);
       if (categoryId && row.category_id !== categoryId) change.category_id = categoryId;
       if (row.status === 'archived' && details.archived_by_sync === true) {
@@ -325,12 +356,19 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
       if (photo) {
         change.image_url = photo.url;
         details.external_image_hash = photo.hash;
+        delete details.external_image_failed;
+        detailsChanged = true;
+      } else if (failedPhotos.has(key) && details.external_image_failed !== hashOf(item.image_url)) {
+        details.external_image_failed = hashOf(item.image_url);
         detailsChanged = true;
       }
       if ((row.external_version || null) !== item.external_version) change.external_version = item.external_version;
     }
     const comesBack = change.status === 'active';
-    if (syncInventory || comesBack) {
+    if (!knows.stock) {
+      // Archived here, it was taken out of stock: back, it is as its own count says.
+      if (comesBack) change.in_stock = !(row.track_inventory && row.stock_quantity === 0);
+    } else if (syncInventory || comesBack) {
       if (row.track_inventory !== item.track_inventory) change.track_inventory = item.track_inventory;
       if ((row.stock_quantity ?? null) !== item.stock_quantity) change.stock_quantity = item.stock_quantity;
       // Never back in stock while it stays archived.
@@ -341,6 +379,7 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
     if (!Object.keys(change).length) return;
     const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ ...change, updated_at: now }).eq('id', row.id);
     if (error) throw new Error(error.message);
+    if (['name', 'description', 'price_cents', 'price_max_cents', 'status'].some((key) => change[key] !== undefined)) changedIds.push(row.id);
     if (!adopted.has(row.id)) updated += 1;
   });
   // Every live item of this provider was looked at just now (one write for all of them, changed or not).
@@ -369,11 +408,14 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
         .update({ status: 'archived', in_stock: false, details: { ...(row.details || {}), archived_by_sync: true }, last_synced_at: now, updated_at: now })
         .eq('id', row.id);
       if (error) throw new Error(error.message);
+      changedIds.push(row.id);
       archived += 1;
     });
   }
+  // What customers book follows its service. A sync of everything looks at all of them, so one that failed here is put right.
+  await followBookings(everything ? existing.map((row) => row.id) : changedIds);
 
-  return { created_count: created, updated_count: updated, archived_count: archived, synced_items_count: await syncedCount(businessUserId, provider) };
+  return { cut_off: (snapshot.items || []).length > MAX_ITEMS, created_count: created, updated_count: updated, archived_count: archived, synced_items_count: await syncedCount(businessUserId, provider) };
 }
 
 /**

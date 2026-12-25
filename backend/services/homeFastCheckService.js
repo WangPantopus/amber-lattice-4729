@@ -41,6 +41,9 @@ const REFUSALS = Object.freeze({
   PHONE_IN_USE: [409, 'This number already verified another account. Use a different way.'],
   PHONE_INVALID: [400, 'Check the number and try again.'],
   PHONE_CHECK_UNAVAILABLE: [503, "The phone check isn't available right now. Verify another way."],
+  // The ID check (VERIFY2, services/fastCheck/idCheck.js).
+  ID_CHECK_PROCESSING: [409, 'Stripe is still checking your ID. This usually takes under a minute.'],
+  ID_CHECK_UNAVAILABLE: [503, "The ID check isn't available right now. Pick another way."],
   MAIL_PROOF_REQUIRED: [403, 'This needs a mailed code. Ask for the postcard in Place.'],
   HOME_NOT_FOUND: [404, 'Home not found.'],
   FAST_CHECK_UNAVAILABLE: [503, 'Could not check this right now. Please retry.'],
@@ -69,9 +72,11 @@ const flagOn = (flag, user) => featureFlagService.isFeatureEnabled(flag, user).c
 // ── Counting (SPEC section 3): one AddressVerificationEvent row per try, no person, home or number in it ──────────
 
 const TRY_STATUSES = new Set(['pass', 'miss', 'refused', 'error']);
+// 'id' and 'title' (the owner of record) are VERIFY2's.
+const COUNTED = new Set([...KINDS, 'id', 'title']);
 /** Count one try. `reasons` are codes. Never throws. */
 async function countTry(kind, status, reasons = []) {
-  if (!KINDS.includes(kind) || !TRY_STATUSES.has(status)) return;
+  if (!COUNTED.has(kind) || !TRY_STATUSES.has(status)) return;
   try {
     const { error } = await db.from('AddressVerificationEvent').insert({
       address_id: null, event_type: 'fast_check', provider: kind, status,
@@ -158,8 +163,9 @@ async function provenBy(userId, homeIds) {
   const [cards, leases, claims] = await Promise.all([
     db.from('HomePostcardCode').select('home_id, verified_at, updated_at').eq('user_id', userId).eq('status', 'verified').in('home_id', ids),
     db.from('HomeLease').select('home_id, start_at, updated_at, created_at').eq('primary_resident_user_id', userId).eq('state', 'active').in('home_id', ids),
-    db.from('HomeOwnershipClaim').select('home_id, state, claim_phase_v2, reviewed_at, updated_at').eq('claimant_user_id', userId)
-      .eq('claim_type', 'resident').in('home_id', ids),
+    // An owner whose ID matched the owner of record (VERIFY2) was proven by that; only home_verify_v2 ever writes 'confirmed'.
+    db.from('HomeOwnershipClaim').select('home_id, claim_type, state, claim_phase_v2, reviewed_at, updated_at').eq('claimant_user_id', userId)
+      .or('claim_type.eq.resident,owner_check_state.eq.confirmed').in('home_id', ids),
   ]);
   const rows = (read) => (read && !read.error ? read.data || [] : []);
   const offer = (homeId, kind, at) => {
@@ -171,13 +177,13 @@ async function provenBy(userId, homeIds) {
   for (const row of rows(cards)) offer(row.home_id, 'mail', row.verified_at || row.updated_at);
   for (const row of rows(leases)) offer(row.home_id, 'landlord', row.start_at || row.updated_at || row.created_at);
   for (const row of rows(claims)) {
-    if (row.state === 'approved' || row.claim_phase_v2 === 'verified') offer(row.home_id, 'document', row.reviewed_at || row.updated_at);
+    if (row.state === 'approved' || row.claim_phase_v2 === 'verified') offer(row.home_id, row.claim_type === 'owner' ? 'id' : 'document', row.reviewed_at || row.updated_at);
   }
   return by;
 }
 
 // SPEC section 4 names the fast kinds as the apps show them: a document check reads as "bill".
-const FAST_BY = Object.freeze({ phone: 'phone', location: 'location', document: 'bill' });
+const FAST_BY = Object.freeze({ phone: 'phone', location: 'location', document: 'bill', id: 'id' });
 
 /** The fast check of a Verified-by-fast-check occupancy, as the apps show it. */
 function fastView(occupancy) {
@@ -247,8 +253,9 @@ async function phoneDailyCeilingReached(now = Date.now()) {
 /**
  * The person's level at this Home and the ways they can verify it. `platform` is 'ios', 'android' or null (web).
  * Throws FastCheckError FAST_CHECK_OFF (home_fast_verify off for them) or HOME_NOT_FOUND (nothing of theirs here).
+ * `withId` adds the ID check's row (VERIFY2; services/homeVerifyV2.js asks for it, with its switch on for the person).
  */
-async function verifyOptions({ homeId, user, platform = null }) {
+async function verifyOptions({ homeId, user, platform = null, withId = false }) {
   if (!UUID.test(homeId || '') || !UUID.test(user?.id || '')) throw new FastCheckError('HOME_NOT_FOUND');
   const userId = user.id;
   const flagNames = Object.values(FLAGS);
@@ -288,6 +295,8 @@ async function verifyOptions({ homeId, user, platform = null }) {
   const documentRead = !proven && !nonResident ? settle(documentInReview(homeId, userId)) : null;
   const landlordRead = !proven && !nonResident ? settle(landlordDoor(homeId, userId)) : null;
   const provenRead = proven ? settle(provenBy(userId, [homeId])) : null;
+  // eslint-disable-next-line global-require
+  const idRead = withId && claimish ? settle(require('./fastCheck/idCheck').reasonFor(userId)) : null;
 
   const fast = !proven && access.hasAccess && await used(fastRead);
   const level = proven ? 'proven' : fast ? 'fast' : access.hasAccess ? 'added' : 'none';
@@ -331,6 +340,12 @@ async function verifyOptions({ homeId, user, platform = null }) {
     options.push({ id, available: reason === null, reason });
   }
 
+  if (withId) {
+    const adult = !occupancy?.age_band || occupancy.age_band === 'adult';
+    const reason = !flags[FLAGS.claim] ? 'OFF' : !claim || !adult ? 'NEEDS_CLAIM' : elsewhere ? 'ONE_HOME' : reported ? 'IN_REVIEW' : await used(idRead);
+    options.push({ id: 'id', available: reason === null, reason });
+  }
+
   let verifiedBy = null;
   let verifiedAt = null;
   if (proven) {
@@ -363,7 +378,10 @@ async function verifyOptions({ homeId, user, platform = null }) {
  */
 async function admit({ homeId, user, kind, countLimit = true }) {
   if (!UUID.test(homeId || '') || !UUID.test(user?.id || '')) throw new FastCheckError('HOME_NOT_FOUND');
-  const [base, kindOn, claimOn] = await Promise.all([flagOn(FLAGS.base, user), flagOn(FLAGS[kind], user), flagOn(FLAGS.claim, user)]);
+  // The ID check has no switch of its own: it is part of home_verify_v2.
+  // eslint-disable-next-line global-require
+  const kindFlag = kind === 'id' ? require('./homeVerifyV2').FLAG : FLAGS[kind];
+  const [base, kindOn, claimOn] = await Promise.all([flagOn(FLAGS.base, user), flagOn(kindFlag, user), flagOn(FLAGS.claim, user)]);
   if (!base || !kindOn || !claimOn) throw new FastCheckError('FAST_CHECK_OFF');
   let access;
   try {

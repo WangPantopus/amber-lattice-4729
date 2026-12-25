@@ -116,6 +116,7 @@ export interface MailItemV2 {
     state?: 'refunded' | 'partly_refunded' | null;
     paid_at?: string | null;
     refunded_cents?: number;
+    refund_note?: string | null;
   } | null;
   /** Detail only: what's in the envelope; fetch a short-lived link per enclosure. */
   enclosures?: { id: string; name: string; mime_type: string; size_bytes: number }[];

@@ -105,6 +105,7 @@ function AreaPicker({
         <label className="mo-search">
           <Search size={18} />
           <input
+            autoCorrect="off"
             autoFocus
             value={term}
             onChange={(e) => setTerm(e.target.value)}

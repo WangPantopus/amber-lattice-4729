@@ -163,7 +163,7 @@ The answer of Finding things, with two additions.
 | `total_cents`, `total_text` | `1240`, "$12.40" |
 | `total_note` | "With tax. You can add a tip." Without the first part when the shop adds no tax, without the second when it is paid at pickup. |
 | `ready_line` | "About 15 minutes once they accept" · "Pickup 12:15 to 12:30 PM" |
-| `care_line` | "We can't check ingredients. Ask Pier Kitchen about allergies." Always there for food. With something in `avoid`: "We left out dishes whose menu mentions fish or nuts. We can't check ingredients. Ask Pier Kitchen." It says what was done, never that a dish is safe. |
+| `care_line` | "We can't check ingredients. Ask Pier Kitchen about allergies." Always there for food. With something in `avoid`: "We left out dishes whose menu mentions fish or nuts. We can't check ingredients. Ask Pier Kitchen." It says what was done, never that a dish is safe. **It is always there** when a dish is suggested after somebody named something they avoid. In Ask Pantopus, without a card, the server adds the line itself when the answer leaves it out. |
 | `nothing_line` | "If you do nothing, nothing is ordered." |
 | `by_line` | "We can't tell how long the way takes." when there was a `by`, else `null` |
 
@@ -276,7 +276,9 @@ A line without an amount is left out. `note` is `null` when nothing is left to s
 - **The shop's order** keeps what the shop gave back, with "(sent back by the bank)" behind it in `refunded_text`. `returned_note`, for people who may refund or see the money: "The bank sent back $3.00 of Maya's refund. Pantopus is repaying it, so don't refund it again." ("is looking at it" when there was a dispute.) **Show it on the order and at the top of the refund sheet.** It stays once it was repaid, in other words.
 - **Never twice:** a refund made by hand at Stripe counts as the repayment until all of it is made good, in one or in parts, and isn't taken from the shop a second time. One that is larger than what is still owed counts wholly as a refund of its own, which the shop bears. The team hears at once of such a one, when the shop refunds the same payment again, when a repayment fails, when a dispute changes what to do, and when something may have been paid twice.
 - **More was refunded at Stripe than the payment has left:** the shop can't refund the rest. `409 REFUND_NEEDS_PANTOPUS`, with a sentence.
-- **Not covered yet:** a booking's, an invoice's, a package's and a plan's page, the list of payments, and what Ask Pantopus says of a payment still say "Refunded". The receipts say the truth. After a lost dispute over the same payment, the order counts what was sent back as missing, though the bank may have paid it.
+- **Everywhere else that is paid through Pantopus** says the same since December 24: an invoice, a request in a chat, a pay link, the bill in Mail, a booking, a package, a quote's deposit, a spot or a check at a plan, the list of payments, a task's payment and its refunds, paid help, "Orders & receipts" and Ask Pantopus. Each has **`refund_note`**, a sentence or nothing: "Your bank sent $3.00 back, and Pantopus has to look at it." **Show it under the amount.** Their statuses and the numbers that decisions use stay as they are, so an app that writes "Refunded" from a status shows the note beside it.
+- **When a lost dispute already paid it,** nothing more is owed: that part is "settled another way".
+- **Not covered:** the yearly total under Payments, and the small status on a task's card.
 
 ---
 
@@ -390,7 +392,7 @@ In Business Mode, on the order and in its list. Only for people on the team who 
 - **Doing nothing:** the request ends at its time, and the customer is told.
 - **A note without a request** has `note_only: true` and no buttons.
 - **Business Home** gets one more line: "1 refund asked for" (`refund_asks` on the dashboard: `{ "count", "line", "order_id" }`). `order_id` only when `count` is 1, else `null`: then the line opens the orders below.
-- **On Today,** several of them open `pantopus://businesses/{business}/orders?status=refund_asks`, the same list. An app that doesn't know the filter opens the orders.
+- **On Today,** several of them open `pantopus://businesses/{business}/orders?status=refund_asks`, the same list: the orders whose refund was asked for. An app that doesn't know the filter opens the usual list of orders, as the iPhone and Android do today. In `opens` it is `business_orders`, like the link without it.
 - **"Refunds asked for":** `GET /api/businesses/{business}/orders?status=refund_asks` answers the orders whose request waits, the first to end first, up to 100 and all at once. `counts.refund_asks` is beside the other counts in every list. For people who may not refund: `403`, and no such count.
 - The team is told once when it comes, and once more a day before it ends, unless it came less than two hours before that. When its refund fails, it is told that too.
 
@@ -403,12 +405,14 @@ In Business Mode, on the order and in its list. Only for people on the team who 
 
 Only an answer with `confirm` asks something; every other refusal is a sentence to show. Each carries `order` as it stands. The same refund sent again with its own `client_request_id` answers as the first time, never a second refund.
 
+**Never on top of a refund they haven't seen.** Every refund of an order, with or without `ask_id`, may carry `expected_refunded_cents`: the order's `refunded_cents` as the page showed it, a gift card's part included. When something else was refunded since, nothing goes back and it answers `409 REFUND_STATE_CHANGED` with a sentence and `order`: show both, drop the kept refund, and start anew with a new `client_request_id`. It is compared while the payment is locked. For a refund the server knows already it doesn't matter, so a kept one can always be sent again as it was. **A colleague may finish it too:** the same `client_request_id` from somebody else on the team who may refund answers as the first time. An app that doesn't send the field gets what it gets today.
+
 ### 8.1 For the team at Pantopus
 
 Only for admins. The email about a refund that came back links to `/app/admin/refunds?refund={id}`, a page the website builds.
 
 - `GET /api/admin/payment-ops/returned-refunds`, or with `?refund={id}` for one: `{ "refunds": [ … ] }`, those still owed first. Each has `id`, `about` ("Order P-1042"), `refund_id` and `payment_id` to look up, `returned_at`, `cents_text`, `owed_text`, `owed_cents`, `again`, `settled` (yes or no) with `settled_cents`, `over` (cents that may have been paid twice), `can_settle`, `dispute` (Stripe's word for it, or `null`), `repaid: [{ "refund_id", "status", "text" }]` and `log: [{ "did": "settled" | "undone", "text", "at", "by", "note" }]`. No customer is named.
-- `POST /api/admin/payment-ops/returned-refunds/{id}/settled` with `{ "settled": true, "owed_cents": 300, "note": "Paid by check" }`, or `{ "settled": false }` to undo all of it. It answers `{ "refund" }`. A note is needed to settle, up to 500 letters, and `owed_cents` as the page showed it: `409 OWED_CHANGED` when something else is owed by now, `409 NOTHING_OWED` when it was repaid meanwhile. Only that amount is settled: what comes back later is owed again, so `can_settle` and `settled` can both be true. **It only records, and moves no money. The page says so.** Who, when and why stays on the refund.
+- `POST /api/admin/payment-ops/returned-refunds/{id}/settled` with `{ "settled": true, "owed_cents": 300, "note": "Paid by check" }`, or `{ "settled": false }` to undo all of it. It answers `{ "refund" }`. A note is needed to settle, up to 500 letters, and `owed_cents` as the page showed it: `409 OWED_CHANGED` when something else is owed by now, `409 NOTHING_OWED` when it was repaid meanwhile. Only that amount is settled: what comes back later is owed again, so `can_settle` and `settled` can both be true. **It only records, and moves no money. The page says so.** Who, when and why stays on the refund. Undoing answers `409 PAID_BY_DISPUTE`, a sentence to show, where the bank paid it in a dispute the shop lost: nobody settled that by hand.
 
 ---
 
@@ -434,6 +438,7 @@ Both send `POST /api/scheduling/my-bookings/{id}/new-time` with `{ "start_at", "
 - **A suggestion goes away** when the booking is moved in any other way.
 - **"Keep Thursday" tells the business.** Today a no reaches nobody. It is told too when a yes came too late.
 - **Only for a business's bookings**, and only until either time has passed.
+- **On the booking's own link** (`/booking/{token}`, all that a guest without an account has) it is the same, with the same words. `GET /api/public/booking/{token}` carries `booking.new_time`, and `POST /api/public/booking/{token}/new-time` takes `{ "start_at", "accept" }`. The answer is `{ "booking" }` with `id`, `status`, `start_at`, `end_at` and `new_time`, and a refusal carries it too. With the switch on, a guest's email about the suggestion has the link, and says what happens without an answer. **The page has to show it before the switch goes on.** The older `accept-reschedule` and `decline-reschedule`, which no page uses, follow the same rules for the time suggested now. A guest has it only once the switch is on for everyone.
 - **Not said:** the weather, unless the business wrote it. "See other days" is left out, because a business suggests one time.
 
 Crew days have their own page for a new day, with the price and until when to answer. They stay as they are.

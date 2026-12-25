@@ -777,7 +777,7 @@ private fun TopLine(
                         singleLine = true,
                         textStyle = TextStyle(fontSize = 15.sp, color = PantopusColors.appText),
                         cursorBrush = SolidColor(PantopusColors.primary600),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { search() }),
                         modifier =
                             Modifier

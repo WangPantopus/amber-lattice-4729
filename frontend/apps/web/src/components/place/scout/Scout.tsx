@@ -164,6 +164,7 @@ export default function Scout() {
             scope note does not cover and the reader did not agree to.
           */}
           <input
+            autoCorrect="off"
             id="scout-address"
             value={address}
             onChange={(e) => setAddress(e.target.value)}
