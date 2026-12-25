@@ -4214,7 +4214,7 @@ function bidScopeFields(gig, body, totalCents) {
 
 /** A bid as its helper's or the poster's app reads it, the same from every route: on a task that asks for nothing, as before. */
 function ownBid(gig, { starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include, sent_by_rule: _rule, by_hand_at: _byHand, ...bid }) {
-  return { ...bid, ...(_rule && !_byHand ? { by_pantopus: true } : {}), ...jobScope.bidScope(gig, { ...bid, starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include }) };
+  return { ...bid, ...(_rule && !_byHand ? { by_pantopus: true, by_line: 'Pantopus, for you' } : {}), ...jobScope.bidScope(gig, { ...bid, starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include }) };
 }
 
 /** Whether the bid, held for checkout now, still says what it said when it was read. Only a task with a list has answers to compare. */

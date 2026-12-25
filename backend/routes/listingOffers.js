@@ -161,7 +161,7 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
         // With an agreed time it opens half an hour before that. Without one it works as it always did.
         const opens = held && offer.terms?.window?.start ? handover.handoverFrom(offer, held) : null;
         if (held && checkout?.confirm) checkout.confirm = { ...checkout.confirm, opens_at: opens, enabled: !opens || Date.parse(opens) <= Date.now(), title: 'Have you received and looked at it?', checks: await handover.checksFor(req.user, listing), yes: `Confirm receipt and pay ${checkout.confirm.yes.split(' ').pop()}` };
-        const kept = reserving ? itemReserve.view(listing, offer, { reader, state: isSeller ? views.get(offer.id).payment?.state : checkout?.state, name: isSeller ? name : null }) : null;
+        const kept = reserving ? itemReserve.view(listing, offer, { reader, state: isSeller ? views.get(offer.id).payment?.state : checkout?.state, name: isSeller ? name : String(serializeTaskPerson(people[i].buyer.creator)?.displayName || '').split(/\s+/)[0] || null }) : null;
         return {
         ...shownOffer(offer, userId),
         ...(views ? { view: views.get(offer.id) } : {}),
