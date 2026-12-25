@@ -42,17 +42,17 @@ struct AvailabilityScheduleListView: View {
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .task { await viewModel.load() }
             .accessibilityIdentifier("scheduling.availability.scheduleList")
-            .alert("Rename schedule", isPresented: renamePresented) {
+            .alert("Rename schedule", isPresented: renamePresented, presenting: viewModel.renameTarget) { schedule in
                 TextField("Schedule name", text: $viewModel.renameText)
-                Button("Save") { Task { await viewModel.commitRename() } }
+                Button("Save") { Task { await viewModel.commitRename(schedule) } }
                 Button("Cancel", role: .cancel) { viewModel.renameTarget = nil }
             }
             .alert(
                 "Delete schedule?",
                 isPresented: deletePresented,
                 presenting: viewModel.deleteTarget
-            ) { _ in
-                Button("Delete", role: .destructive) { Task { await viewModel.confirmDelete() } }
+            ) { schedule in
+                Button("Delete", role: .destructive) { Task { await viewModel.confirmDelete(schedule) } }
                 Button("Cancel", role: .cancel) { viewModel.deleteTarget = nil }
             } message: { schedule in
                 Text("\u{201C}\(schedule.name ?? "This schedule")\u{201D} and its hours will be removed. This can't be undone.")

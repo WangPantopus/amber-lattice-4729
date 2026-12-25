@@ -363,8 +363,10 @@ public final class CommunityMailViewModel {
         return items.first { $0.id == pendingFlagItemId }?.title
     }
 
-    public func confirmFlag() async {
-        guard let itemId = pendingFlagItemId else { return }
+    /// The dialog passes the item it is about: its dismissal clears
+    /// `pendingFlagItemId` before this runs.
+    public func confirmFlag(_ presentedId: String? = nil) async {
+        guard let itemId = presentedId ?? pendingFlagItemId else { return }
         pendingFlagItemId = nil
         do {
             let response: CommunityFlagResponse = try await api.request(

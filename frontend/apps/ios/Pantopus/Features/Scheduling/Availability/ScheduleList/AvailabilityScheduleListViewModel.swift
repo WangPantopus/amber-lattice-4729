@@ -195,8 +195,9 @@ final class AvailabilityScheduleListViewModel: ListOfRowsDataSource {
         }
     }
 
-    func commitRename() async {
-        guard let target = renameTarget else { return }
+    /// The alert passes the schedule it presented, here as in Delete: its dismissal clears the target before this runs.
+    func commitRename(_ presented: AvailabilityScheduleDTO? = nil) async {
+        guard let target = presented ?? renameTarget else { return }
         let name = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
         renameTarget = nil
         guard !name.isEmpty, name != target.name else { return }
@@ -229,8 +230,8 @@ final class AvailabilityScheduleListViewModel: ListOfRowsDataSource {
         }
     }
 
-    func confirmDelete() async {
-        guard let target = deleteTarget else { return }
+    func confirmDelete(_ presented: AvailabilityScheduleDTO? = nil) async {
+        guard let target = presented ?? deleteTarget else { return }
         deleteTarget = nil
         await mutate {
             try await self.client.send(SchedulingEndpoints.deleteSchedule(id: target.id))

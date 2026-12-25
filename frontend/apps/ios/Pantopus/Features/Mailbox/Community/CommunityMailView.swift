@@ -49,7 +49,7 @@ public struct CommunityMailView: View {
             titleVisibility: .visible
         ) {
             Button("Flag", role: .destructive) {
-                Task { await viewModel.confirmFlag() }
+                Task { await viewModel.confirmFlag(id) }
             }
             .accessibilityIdentifier("communityMail_flagConfirm")
             Button("Cancel", role: .cancel) { viewModel.cancelFlag() }
