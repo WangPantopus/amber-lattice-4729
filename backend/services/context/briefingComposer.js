@@ -47,7 +47,8 @@ const TEMPLATES = {
 
   calendar: (s) => s.detail,
 
-  mail: (s) => `You have ${s.data.urgent_count} urgent mail item${s.data.urgent_count > 1 ? 's' : ''} to review.`,
+  // The signal's own sentence: today's mail can stand here with nothing in it that needs the person today.
+  mail: (s) => s.detail,
 
   gig: (s) => s.detail,
 

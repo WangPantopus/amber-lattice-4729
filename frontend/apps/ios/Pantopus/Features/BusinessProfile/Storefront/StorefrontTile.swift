@@ -39,7 +39,11 @@ struct StorefrontTile: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
         .pointerCardHover()
+        .overlay(alignment: .topTrailing) {
+            SaveProductButton(id: item.id, name: item.name, look: .onPhoto).padding(Spacing.s2)
+        }
         .accessibilityElement(children: .contain)
+        .markedOnPage(actions.marked == item.id)
         .accessibilityIdentifier("storefront.item.\(item.id)")
     }
 

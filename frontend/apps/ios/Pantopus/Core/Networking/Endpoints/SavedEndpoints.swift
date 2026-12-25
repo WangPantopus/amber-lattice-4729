@@ -31,4 +31,14 @@ public enum SavedEndpoints {
     public static func savePlan(id: String) -> Endpoint {
         Endpoint(method: .put, path: "/api/saved/plan/\(id)")
     }
+
+    /// `PUT /api/saved/product/:id` — saves one product or service of a business. Route `backend/routes/saved.js`.
+    public static func saveProduct(id: String) -> Endpoint {
+        Endpoint(method: .put, path: "/api/saved/product/\(id)")
+    }
+
+    /// `GET /api/saved/products` — which of a business's products and services are saved, for its page. Route `backend/routes/saved.js`.
+    public static func products(businessId: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/saved/products", query: ["business_id": businessId])
+    }
 }

@@ -28,12 +28,23 @@ final class StorefrontPresenter {
     @ObservationIgnored var suggestedPlace: String?
     /// The page's menu with what a suggestion named from further down it.
     @ObservationIgnored var menu: Storefront?
+    /// The thing a link or Saved asked for, marked on the page; and what it took from further down the menu than the page has.
+    private(set) var marked: String?
+    private(set) var further: [StorefrontItem] = []
+    /// Asked for by the screen that opened the page.
+    @ObservationIgnored private var marksNext: String?
+
+    init(marking itemId: String? = nil) {
+        marksNext = itemId
+    }
 
     func actions(for page: BusinessProfileContent, viewModel: BusinessProfileViewModel) -> StorefrontActions {
         StorefrontActions(
             onAdd: { self.add(StorefrontBagLine(one: $0), to: page, viewModel: viewModel) },
             onOpen: { self.item = $0 },
-            canBuy: !page.viewerOnTeam
+            canBuy: !page.viewerOnTeam,
+            marked: marked,
+            further: further
         )
     }
 
@@ -80,11 +91,15 @@ final class StorefrontPresenter {
 
     /// What was asked for before the page was here: the bag, one item, or what a link named.
     func openWanted(on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
+        if let itemId = marksNext {
+            marksNext = nil
+            return mark(itemId, on: page, viewModel: viewModel)
+        }
         guard !page.viewerOnTeam,
               let wanted = StorefrontOpening.take(for: [page.businessId, page.header.handle], opened: openedAt) else { return }
         switch wanted {
         case .bag: openBagIfAny(page)
-        case let .item(id): open(itemId: id, on: page)
+        case let .item(id): open(itemId: id, on: page, viewModel: viewModel)
         case let .link(link):
             if let suggestion = link.suggestion {
                 Task { await openSuggested(link, suggestion, on: page, viewModel: viewModel) }
@@ -98,11 +113,25 @@ final class StorefrontPresenter {
         if StorefrontBags.shared.bag(page.businessId) != nil { openBag(page) }
     }
 
-    private func open(itemId: String, on page: BusinessProfileContent) {
-        if let found = page.storefront?.item(itemId), found.canOrder {
-            if found.inStock { item = found }
+    private func open(itemId: String, on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
+        if let found = page.storefront?.item(itemId), found.canOrder, found.inStock {
+            item = found
         } else {
             booking = page.services.first { $0.id == itemId }?.booking
+            if booking == nil { mark(itemId, on: page, viewModel: viewModel) }
+        }
+    }
+
+    /// Marks one thing on the page, which brings it into view. One from further down the menu than the page has is asked for.
+    private func mark(_ itemId: String, on page: BusinessProfileContent, viewModel: BusinessProfileViewModel) {
+        guard !page.services.contains(where: { $0.id == itemId }) else {
+            marked = itemId
+            return
+        }
+        Task {
+            guard let more = await viewModel.menuItems([itemId], places: page.storefront?.places ?? []), !more.isEmpty else { return }
+            further = more
+            marked = itemId
         }
     }
 
@@ -118,7 +147,7 @@ final class StorefrontPresenter {
             )
             openBag(page, pickupAt: link.pickupAt)
         } else if let itemId = link.itemId {
-            open(itemId: itemId, on: page)
+            open(itemId: itemId, on: page, viewModel: viewModel)
         } else if link.opensBag {
             openBagIfAny(page)
         }

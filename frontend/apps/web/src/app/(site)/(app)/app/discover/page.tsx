@@ -35,6 +35,7 @@ function DiscoverBusinessesPage() {
     homeLoading,
     hasHome,
     noLocation,
+    useMyLocation,
     homeCenter,
     areaLabel,
     gpsCenter,
@@ -131,6 +132,7 @@ function DiscoverBusinessesPage() {
           hasHome={hasHome}
           homeLoading={homeLoading}
           noLocation={noLocation}
+          useMyLocation={useMyLocation}
           homeCenter={homeCenter}
           areaLabel={areaLabel}
           gpsCenter={gpsCenter}
@@ -183,6 +185,7 @@ function DiscoverBusinessesPage() {
           showBusinessUI={showBusinessUI}
           showUniversalUI={showUniversalUI}
           noLocation={noLocation}
+          useMyLocation={useMyLocation}
           center={homeCenter ? { lat: homeCenter[0], lng: homeCenter[1] } : null}
           homeLoading={homeLoading}
           hasHome={hasHome}
