@@ -246,7 +246,7 @@ const HOME_TYPES = new Set([
   // Someone who proved the address said a past tenant moved out; Pantopus decides (services/homeMovedOutService.js).
   'home_moved_out_report', 'home_moved_out_decided',
   // Tasks
-  'task_assigned', 'task_completed',
+  'task_assigned', 'task_completed', 'task_repeat_stopped',
   'bill_reminder', 'home_update',
   // Ownership / residency
   'residency_claim', 'residency_approved', 'residency_rejected',
