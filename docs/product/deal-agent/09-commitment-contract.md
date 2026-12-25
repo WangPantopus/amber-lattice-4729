@@ -123,6 +123,8 @@ A button that is `null` isn't drawn. One with `enabled: false` is drawn quietly 
 - **`now.code`**: the small way beside it. `POST …/code/confirm` with `{ "code": "123456" }` answers `{ offer, payment }` as a confirmation does.
 - **`now.cancel`** with the seller's reasons. They can cancel until it is paid, at any hour: the hold goes at once.
 
+A buyer who confirmed and whose charge didn't go through has said that they have it: canceling is no longer there for them, and a person looks if they try.
+
 **While `checking`** nothing starts a payment: whatever else is tapped is refused, and the server asks Stripe again by itself. Read the page again every few seconds.
 
 **Without anybody:** after the agreed time both are asked once. The hold is let go a day after it, or a day after the seller was asked and said nothing; nothing is charged, and both read the same. Without an agreed time the hold stays until an hour before the bank ends it. When the seller says that they have it, or something is wrong, it also stays that long, for whoever looks at it. It is never charged because it is about to end. A buyer who doesn't answer "They have it" for a day: a person looks.
@@ -136,7 +138,7 @@ A button that is `null` isn't drawn. One with `enabled: false` is drawn quietly 
 | 409 | `PAYMENT_PENDING` | It’s being paid already. (For the seller: It’s being paid right now. Don’t hand it over until you see that it’s paid.) |
 | 409 | `SALE_DONE`, `ALREADY_CHARGED`, `OFFER_OVER`, `NOTHING_ASKED` | As written: read the page again |
 | 409 | `TOO_EARLY` | That’s possible from Saturday at 3:30 PM. With `from` |
-| 409 | `TOO_LATE` | It’s more than two days since this was paid. Ask for your money back on its receipt. |
+| 409 | `TOO_LATE` | It’s more than two days since this was paid. Contact support about it. |
 | 409 | `CODE_WRONG` | That isn’t the code. 3 tries are left. With `left` |
 | 409 | `CODE_LOCKED` | Too many wrong codes. The buyer can still confirm on their own phone. |
 | 409 | `CODE_CLOSED` | There’s no code for this right now. Ask the buyer to open it again, or to confirm on their own phone. |

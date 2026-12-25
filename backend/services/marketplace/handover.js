@@ -85,6 +85,8 @@ function view(listing, offer, { reader, held = null, name = null, now: ms = Date
   const from = handoverFrom(offer, held);
   const open = Date.parse(from) <= ms;
   const given = Boolean(hand.handed_over_at);
+  // They confirmed, and the charge didn't go through: they have it all the same.
+  const received = Boolean(hand.received_at);
   const asked = hand.cancel && !hand.cancel.answer ? hand.cancel : null;
   const freeUntil = new Date(Date.parse(held.held_at) + FREE_MS).toISOString();
   // Leaving because the seller corrected something needs no reason.
@@ -95,7 +97,7 @@ function view(listing, offer, { reader, held = null, name = null, now: ms = Date
   const early = `From ${clock(from)}.`;
   const reason = asked ? reasonLine(asked.why) : null;
   // A buyer who canceled is waiting for the seller; one whom the seller says has it isn't let go by canceling.
-  const cancel = !seller && (given || problem || asked) ? null : {
+  const cancel = !seller && (given || received || problem || asked) ? null : {
     label: late ? 'Cancel' : 'Cancel for free', free_until: freeUntil,
     line: late ? `There’s no fee. Say why, and ${seller ? 'the buyer' : 'the seller'} reads it.${!seller && (offer.terms?.window?.start ? open : late) ? ' We ask them whether they still have it, and then the hold goes.' : ''}` : changed ? 'The seller changed something, so no reason is needed.' : `No reason needed until ${clock(freeUntil)}.`,
     // `late_line` is for a card that Pantopus held by itself. Something reserved by hand is canceled with a reason, and counts for nothing.
@@ -147,7 +149,7 @@ function endedView(offer, { seller, who, price, problem, ms }) {
   const why = reasonLine(note.why);
   // Whoever canceled knows it. The other one reads the reason, never that it was late, and nothing of a block.
   const said = ['buyer', 'seller'].includes(note.by) && note.by !== (seller ? 'seller' : 'buyer') && why ? `${who} said: “${why}” ` : '';
-  const card = { letting_go: note.unclear_at ? 'We’re checking that the hold on your card is gone.' : 'We’re letting go of the hold on your card.', let_go: 'Your card isn’t charged.', closed: 'Nothing was charged.' }[offer.ending];
+  const card = note.why === 'still_have' ? 'The seller still has it, so you don’t pay for it. If your card was charged, all of it goes back to you.' : { letting_go: note.unclear_at ? 'We’re checking that the hold on your card is gone.' : 'We’re letting go of the hold on your card.', let_go: 'Your card isn’t charged.', closed: 'Nothing was charged.' }[offer.ending];
   return { state: 'canceled', title: 'This was canceled', line: `${said}${seller ? 'Don’t hand it over.' : card}` };
 }
 
@@ -174,7 +176,7 @@ async function decide(offer, what, side, { why = null, more = {}, listing }) {
   if (done.error === 'PROBLEM') throw new DealError(409, 'PROBLEM_OPEN', 'We’re looking at a problem with this. You can still confirm on your own phone.');
   if (done.error === 'CODE_CLOSED') throw new DealError(409, 'CODE_CLOSED', 'There’s no code while you’re canceling. If you have it, confirm here.');
   if (done.error === 'NOT_ASKED') throw new DealError(409, 'NOTHING_ASKED', 'That isn’t open any more. Read the page again.');
-  if (done.error === 'TOO_LATE') throw new DealError(409, 'TOO_LATE', 'It’s more than two days since this was paid. Ask for your money back on its receipt.');
+  if (done.error === 'TOO_LATE') throw new DealError(409, 'TOO_LATE', 'It’s more than two days since this was paid. Contact support about it.');
   if (done.error === 'CODE_LOCKED') throw new DealError(409, 'CODE_LOCKED', 'Too many wrong codes were typed. Confirm on your own phone instead.');
   if (done.error === 'CHARGED') throw new DealError(409, 'ALREADY_CHARGED', 'Your card was charged for this, or is being charged right now. Message the seller about giving it back.');
   if (done.error) throw NO_CARD();

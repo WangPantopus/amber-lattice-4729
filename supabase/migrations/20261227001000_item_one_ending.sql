@@ -13,7 +13,7 @@ ALTER TABLE public."ListingOffer" ADD COLUMN IF NOT EXISTS ending text;
 ALTER TABLE public."ListingOffer" ADD COLUMN IF NOT EXISTS ending_at timestamptz;
 -- { what, by, actor, why, late, from, sold_at, unclear_at }. Never leaves the server as it is: `late` and a block are nobody else's business.
 ALTER TABLE public."ListingOffer" ADD COLUMN IF NOT EXISTS ending_note jsonb;
--- { handed_over_at, cancel: { by, why, at, answer }, code: { opened_at, for, tries, locked_at, used_at }, problem: { what, by, at, solved_at },
+-- { handed_over_at, received_at, cancel: { by, why, at, answer }, code: { opened_at, for, tries, locked_at, used_at }, problem: { what, by, at, solved_at },
 --   still_have_at }. The code itself is nowhere.
 ALTER TABLE public."ListingOffer" ADD COLUMN IF NOT EXISTS handover jsonb;
 ALTER TABLE public."ListingOffer" ADD CONSTRAINT listing_offer_ending CHECK (
@@ -96,6 +96,8 @@ BEGIN
  END IF;
  -- Its seller marked the item sold, and the buyer's hold went with that. Saying that it was sold to this buyer is still theirs, for the record.
  IF p_what = 'sell' AND o.status = 'accepted' AND o.ending IN ('letting_go', 'let_go') THEN
+  UPDATE public."Payment" SET metadata = metadata || jsonb_build_object('sale_completed_at', stamp) WHERE payment_type = 'gig_payment' AND gig_id IS NULL AND payer_id = o.buyer_id
+   AND metadata @> jsonb_build_object('type', 'listing_offer_checkout', 'offer_id', o.id) AND payment_status::text IN ('authorized', 'authorize_pending', 'authorization_failed');
   UPDATE public."ListingOffer" SET status = 'completed', completed_at = at, updated_at = at WHERE id = o.id RETURNING * INTO o;
   UPDATE public."Listing" SET status = 'sold', sold_at = at, updated_at = at WHERE id = l.id;
   RETURN jsonb_build_object('won', true, 'offer', to_jsonb(o), 'title', l.title, 'at', o.ending_at, 'ending', o.ending, 'back', false, 'late', false, 'held', false);
@@ -190,8 +192,8 @@ BEGIN
    IF p_why IS NULL THEN RETURN jsonb_build_object('error', 'REASON'); END IF;
    late := p_why NOT IN ('changed', 'pantopus');
   END IF;
-  IF p_what = 'problem' AND coalesce((p_more->>'has_it')::boolean, false) OR (card = 'held' AND (p_what = 'problem' OR p_by IN ('buyer', 'block')) AND (wrong OR hand->>'handed_over_at' IS NOT NULL)) THEN
-   -- They have it, or the seller says so: canceling can't take the money away as well. Somebody looks at it, and the hold stays.
+  IF p_what = 'problem' AND coalesce((p_more->>'has_it')::boolean, false) OR (card = 'held' AND (p_what = 'problem' OR p_by IN ('buyer', 'block')) AND (wrong OR hand->>'handed_over_at' IS NOT NULL OR hand->>'received_at' IS NOT NULL)) THEN
+   -- They have it (a confirmation whose charge failed says so too), or the seller says so: canceling can't take the money away as well. Somebody looks at it, and the hold stays.
    IF NOT wrong THEN hand := hand || jsonb_build_object('problem', jsonb_build_object('what', coalesce(p_why, 'canceled'), 'by', p_by, 'at', stamp, 'has_it', coalesce((p_more->>'has_it')::boolean, false))); END IF;
    IF asked THEN hand := hand || jsonb_build_object('cancel', (hand->'cancel') || jsonb_build_object('answer', 'problem', 'answered_at', stamp)); END IF;
    UPDATE public."ListingOffer" SET handover = hand WHERE id = o.id RETURNING * INTO o;
@@ -212,7 +214,7 @@ BEGIN
     -- While something is open, or the seller says they gave it away, not before the bank's own end. Else a day after the agreed time, or after the seller
     -- was asked, and never before a whole day with the card held. Without an agreed time and a question only the bank's end counts.
     free := (money->>'ends_at')::timestamptz <= at + interval '1 hour';
-    IF NOT coalesce(free, false) AND NOT wrong AND hand->>'handed_over_at' IS NULL THEN
+    IF NOT coalesce(free, false) AND NOT wrong AND hand->>'handed_over_at' IS NULL AND hand->>'received_at' IS NULL THEN
      free := greatest((o.terms->'window'->>'end')::timestamptz, CASE WHEN asked THEN (hand->'cancel'->>'at')::timestamptz END, CASE WHEN o.terms->'window'->>'end' IS NOT NULL THEN (money->>'held_at')::timestamptz END) + interval '1 day' <= at;
     END IF;
    ELSE free := card = 'none' AND o.accepted_until <= at AND l.status = 'pending_pickup'; END IF;
@@ -233,6 +235,7 @@ BEGIN
  IF p_what IN ('charge', 'sell') THEN
   IF wrong THEN hand := hand || jsonb_build_object('problem', (hand->'problem') || jsonb_build_object('solved_at', stamp, 'solved', 'confirmed')); END IF;
   IF asked THEN hand := hand || jsonb_build_object('cancel', (hand->'cancel') || jsonb_build_object('answer', 'confirmed', 'answered_at', stamp)); END IF;
+  IF p_what = 'charge' THEN hand := hand || jsonb_build_object('received_at', stamp); END IF;
   IF p_more->>'via' = 'code' THEN hand := hand || jsonb_build_object('code', (hand->'code') || jsonb_build_object('used_at', stamp)); END IF;
   UPDATE public."ListingOffer" SET status = 'completed', completed_at = at, updated_at = at, ending = next, ending_at = at, ending_note = note, handover = nullif(hand, '{}'::jsonb) WHERE id = o.id RETURNING * INTO o;
   UPDATE public."Listing" SET status = 'sold', sold_at = at, updated_at = at WHERE id = l.id;
@@ -277,7 +280,8 @@ BEGIN
   END IF;
   -- The code was used for this one try: the next one has other digits (`round`). The tries and the lock stay.
   UPDATE public."ListingOffer" SET status = 'accepted', completed_at = NULL, updated_at = clock_timestamp(), ending = NULL, ending_at = NULL, ending_note = NULL,
-    handover = CASE WHEN handover->'code' IS NULL THEN handover ELSE handover || jsonb_build_object('code', jsonb_strip_nulls(jsonb_build_object('tries', handover->'code'->'tries', 'locked_at', handover->'code'->'locked_at', 'round', coalesce((handover->'code'->>'round')::integer, 0) + 1))) END,
+    handover = (CASE WHEN handover->'problem'->>'solved' = 'confirmed' THEN handover || jsonb_build_object('problem', (handover->'problem') - 'solved_at' - 'solved') ELSE coalesce(handover, '{}'::jsonb) END)
+     || CASE WHEN handover->'code' IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('code', jsonb_strip_nulls(jsonb_build_object('tries', handover->'code'->'tries', 'locked_at', handover->'code'->'locked_at', 'round', coalesce((handover->'code'->>'round')::integer, 0) + 1))) END,
     final_item_cents = NULL, final_delivery_cents = NULL, final_fee_cents = NULL, payment_evidence = NULL, sale_payment_id = NULL, reversal = NULL, reversed_at = NULL WHERE id = o.id RETURNING * INTO o;
  ELSE
   UPDATE public."ListingOffer" SET ending = p_outcome, ending_note = ending_note - 'unclear_at' WHERE id = o.id RETURNING * INTO o;

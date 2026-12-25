@@ -119,6 +119,8 @@ Every change of a fact, the handoff, the price or the condition raises `facts_ve
 
 Until December 25, 2026 the seller alone could start the charge of a held card. Now only its owner can, for this offer and this total.
 
+- **While the seller corrected something that the buyer hasn't looked at**, `confirm` is `null` and `complete` answers `409 OFFER_OUTDATED`: nobody pays over that. After "Keep my offer" (section 3.4) it is there again.
+
 - While the buyer's card is held, their own offer in `GET /api/listings/{id}/offers` has `checkout: { state: "authorized", confirm: { total_cents: 23000, terms_key: "9f2c…", title: "Do you have it?", body: "Look it over first. Your card is charged $230 when you confirm.", yes: "I have it. Pay $230", no: "Not yet" } }`. **No app had this button. Without it a card sale can't be finished, so it has to be in every app before the Marketplace goes on**: on the buyer's listing page, and where the notice below leads.
 - The yes is `POST /api/listings/{id}/offers/{o}/complete` with `{ "total_cents": 23000, "terms_key": "9f2c…" }`, both from `confirm`. The yes counts for this offer, this total and these terms only: any change of them needs another one. It charges the card, marks it sold and answers `{ offer, payment: { state, amount_cents } }`. After it the screen says "Paid", never before.
 - The seller's own `complete`, and marking the listing sold with `paid_another_way: false`, ask the buyer (one notice a day) and answer `409 BUYER_CONFIRMS`. That isn't a failure: show its sentence, and leave the listing as it is. `BUYER_CARD_HELD` has `confirmed`, which is always `false`. A yes whose charge didn't go through isn't kept: the buyer is asked again.
