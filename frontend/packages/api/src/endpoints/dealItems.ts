@@ -156,8 +156,39 @@ export interface OfferView {
   /** Once it is accepted. null: it isn't paid in Pantopus. */
   payment?: { state: string; confirmed: boolean; line: string } | null;
 }
+interface Asks { label: string; title?: string; body?: string; yes?: string; no?: string }
+/** How an item with a held card is handed over, and for two days what became of it (contract 09, section 5.1). Every sentence is the server's; a part that is null isn't drawn. */
+export interface HandoverNow {
+  /** "held", "asked", "problem", "checking", "paid" or "canceled". */
+  state: string;
+  title: string;
+  line: string;
+  /** The seller's, in bold, all the time. */
+  warning?: string | null;
+  cancel?: { label: string; free_until: string; line: string; reasons: { key: string; label: string }[] | null; late_line: string | null } | null;
+  /** The buyer's has `fetch`, `show_from` and `warning`; the seller's `tries_left`. */
+  code?: { label: string; enabled: boolean; why: string | null; fetch?: boolean; show_from?: string; warning?: string; tries_left?: number } | null;
+  problem?: { label: string; enabled?: boolean; why?: string | null; title: string; choices: { key: string; label: string }[]; has_it: { question: string; yes: string; no: string }; line: string } | null;
+  dont_have?: Asks | null;
+  still_have?: Asks | null;
+  handed_over?: (Asks & { done: boolean; enabled: boolean; why: string | null }) | null;
+}
+/** An item that is kept for a buyer: until when, and what happens then. After it ended only `now` is left. */
+export interface ItemReservation {
+  state?: string;
+  until?: string;
+  title?: string;
+  lead?: string;
+  line?: string;
+  what_happens?: { title: string; line: string };
+  cancel?: { label: string } | null;
+  others_see?: { title: string; line: string };
+  now?: HandoverNow | null;
+}
 export interface SeenOffer extends ListingOffer {
   view?: OfferView;
+  /** With `deal_reserve`; absent without it. */
+  reservation?: ItemReservation | null;
   /** An accepted one holds the item until then. */
   accepted_until?: string | null;
   facts_version?: number | null;
@@ -169,6 +200,39 @@ export async function getSeenOffers(listingId: string): Promise<{ offers: SeenOf
 /** After a correction: keeps the offer as it is, or leaves one that was accepted. A waiting one is taken back with `withdrawOffer`. */
 export async function reviewItemOffer(listingId: string, offerId: string, body: { facts_version: number; keep: boolean }): Promise<{ offer: SeenOffer }> {
   return post<{ offer: SeenOffer }>(`${at(listingId)}/offers/${encodeURIComponent(offerId)}/review`, body, QUIET);
+}
+
+const offerAt = (listingId: string, offerId: string, what: string) => `${at(listingId)}/offers/${encodeURIComponent(offerId)}/${what}`;
+/** What became of a step: the other one is asked first, or somebody at Pantopus looks. The page as it is read next says it whole. */
+export interface HandoverAnswer { offer: SeenOffer; asked?: boolean; problem?: boolean }
+/** Cancels an item that is kept, for either side. `409 REASON_NEEDED` once a card has been held for half an hour. */
+export async function letGo(listingId: string, offerId: string, reason: string | null = null): Promise<HandoverAnswer> {
+  return post<HandoverAnswer>(offerAt(listingId, offerId, 'let-go'), reason ? { reason } : {}, QUIET);
+}
+/** The buyer: something is wrong. `hasIt`: whether they took it. */
+export async function reportItemProblem(listingId: string, offerId: string, what: string, hasIt: boolean): Promise<HandoverAnswer> {
+  return post<HandoverAnswer>(offerAt(listingId, offerId, 'problem'), { what, has_it: hasIt }, QUIET);
+}
+/** The buyer goes home without it while nobody knows whether they paid. */
+export async function dontHaveItem(listingId: string, offerId: string): Promise<HandoverAnswer> {
+  return post<HandoverAnswer>(offerAt(listingId, offerId, 'dont-have'), {}, QUIET);
+}
+/** The seller still has it. */
+export async function stillHaveItem(listingId: string, offerId: string): Promise<HandoverAnswer> {
+  return post<HandoverAnswer>(offerAt(listingId, offerId, 'still-have'), {}, QUIET);
+}
+/** The seller: they have it and haven't confirmed. Nothing is charged by it. */
+export async function handedOver(listingId: string, offerId: string): Promise<HandoverAnswer> {
+  return post<HandoverAnswer>(offerAt(listingId, offerId, 'handed-over'), {}, QUIET);
+}
+/** The buyer's code for a door without a connection. Kept in memory alone, and shown only from `show_from`. */
+export interface HandoverCode { code: string; show_from: string; total_cents: number; warning: string }
+export async function getHandoverCode(listingId: string, offerId: string, confirm: { total_cents: number; terms_key: string }): Promise<HandoverCode> {
+  return post<HandoverCode>(offerAt(listingId, offerId, 'code'), confirm, QUIET);
+}
+/** The seller types it: it is the buyer's yes, and charges their card. */
+export async function confirmHandoverCode(listingId: string, offerId: string, code: string): Promise<{ offer: SeenOffer; payment: { state: string; amount_cents: number } }> {
+  return post(offerAt(listingId, offerId, 'code/confirm'), { code }, QUIET);
 }
 
 /** A buyer as a listing names people. */
