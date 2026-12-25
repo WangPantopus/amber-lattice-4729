@@ -154,3 +154,44 @@ Run on December 25, 2026, once more in full after the last change, against a rea
 **What neither side can learn.** Read as the other person, during and after: every answer about the discussion, the task, Needs you and all notices: no limit, aim, minimum, travel number or instruction. An offer over the limit and one that leaves out a must end in the same words, at the same step. In 20,000 made-up negotiations, two owners who differed only in their secret limit sent exactly the same offers and questions; only the last yes or pass differed. The log has ids and counts, no amounts.
 
 What an offer does tell: the aim and the last offer, once they are made, and one yes or no about the last terms. That is what an offer is.
+
+## 7. Phase 4A: what items add
+
+No new table. The founder's word of December 25, 2026 covers the columns.
+
+| Where | What | Why there |
+|---|---|---|
+| `Listing` | `item_facts`, `handoff`, `facts_version`, `facts_changed` | What a seller confirmed belongs to the listing. A trigger counts the version, so every way of editing counts |
+| `ListingOffer` | `terms`, `facts_version`, `accepted_until`, `accepted_reminded_at` | `amount` stays the whole price; a trigger keeps the parts adding up to it, also through a counter |
+| `ListingQuestion` | `fact_key`, `wanted_by`, `fact_state`, `fact_value` | One row for each person who wants to know. `asked_by` holds the seller, so no older read can name a buyer |
+| `AgentRule` | Roles `buyer` and `seller` in `config` | The same standing rule as the pilot's. One for each listing and seller, by an index |
+| `DealThread`, `DealProposal`, `DealClaim` | `subject_kind = 'listing'`, terms of an item | As planned in section 2. The goal's claim now has its use: one purchase for one goal |
+
+The functions: `accept_listing_offer`, `take_listing_back`, `end_accepted_offer`, `review_listing_offer` (a yes, going back on sale, the end of a week, a correction, each in one step), `propose_item_deal`, `answer_item_deal`, `settle_item_deals` (discussions), `accept_listing_offer_by_rule` (one automatic yes). All are the server's alone. Locks: the instruction, the item, the buyer's offer, the discussion, claims.
+
+Run on December 25, 2026 against a real local database (Postgres 17) and the local backend, with a stand-in for Stripe:
+
+| Case | Expected | Seen |
+|---|---|---|
+| Two offers accepted in the same second, by hand | One winner | One `200`, one `409`; everyone else declined and told. Four times out of four |
+| A yes that stops half way | Nothing of it stays | The item still on sale, the offer still waiting |
+| An item put back on sale after a yes | The accepted offer ends with it, and what was begun to be paid is let go | As expected; the first buyer's payment page answers `409` |
+| Two that a permission covers and a yes by hand, at once | One winner | One, four times out of four |
+| A correction and a yes in the same moment | Never a yes to what isn't so | Whichever came first; the other `OFFER_OUTDATED`, or an accepted offer that is looked at before it is paid |
+| $215 for the desk, $15 for delivery | $230 everywhere | On the form, in the offer, in the charge; the fee the seller was shown is the fee that is taken |
+| A counter-offer on it | The delivery stays $15 | $225 is $210 and $15 |
+| Three people ask the same thing at once | One question | One notice, "Three people want to know", and no name or id in anything the seller reads |
+| Page 31, both by their instructions | $330, $410, $370 and loading, $385, yes | To the dollar in the engine; live with $320 to begin with |
+| A correction, then another change that is none | Still a correction for whoever hasn't looked | Seen; before the review it was hidden |
+| A goal that settled with one seller by the buyer's own tap, and another seller's yes | Refused, without saying why | `409 NOT_NOW` |
+| Sold, then on sale again | Nothing holds it | The claim is let go |
+| An offer the permission covers, beside terms settled with someone else | It waits for the seller | Still waiting |
+| 20,000 made-up negotiations about items | Never over a limit, a fifth offer or a repeat; nothing depends on the limit but the last word | None in 20,000 |
+| Four confirmed sales, or five by four sellers | Not enough | Asking prices or "Not enough local evidence." |
+| The fifth is given back, not confirmed, or 100 days old | Left out | Left out each time |
+| The switch goes off and on while offers come in | Nothing of it is taken automatically | The permission is gone; its owner is told |
+| Every switch off | Today's Marketplace | The same fields, the new addresses `404`, and what an app sends of it is left out |
+
+Two fresh reviews read the whole of it afterwards. They found three serious faults (a later change hid a correction; the buyer's page kept proposing the full price beside settled terms; a seller could find a buyer's home by trying distances) and some thirty smaller ones, among them that a held card could be charged after a correction. They are repaired, and the ones that could go wrong for a person were played again. Two stay as they are: the seller sees on the offer that the buyer's card is held but gets no notice of it, and after going back to an older server a question about a fact would stand among the open ones, without who asked or what was answered.
+
+**Not part of it:** real Stripe, a hosted database, phone notifications, many people at once, and the apps.

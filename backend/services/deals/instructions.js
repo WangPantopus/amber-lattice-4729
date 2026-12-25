@@ -55,7 +55,7 @@ async function gigFor(userId, gigId) {
 
 /** Terms read again for the person: what the sheet shows, with every default filled in. */
 async function understood(user, { role, subject, given, draft = null }, now) {
-  if (isItem(role)) return goals.understood(user, { role, subject, given }, now, { negotiation: false });
+  if (isItem(role)) return goals.understood(user, { role, subject, given }, now, { negotiation: await require('./items/talk/talks').talkOn(user) });
   const negotiation = await talks().talkOn(user);
   if (draft) return { ...terms.forPoster(draft, given, now, { negotiation }), gig: draft };
   if (role === 'poster') {
@@ -117,11 +117,23 @@ async function previewDraft(user, { subject, terms: raw = {}, device_time_zone: 
   };
 }
 
+/** The seller's sheet beside the form for a listing: what the terms would mean. Posting it, then reading the same terms once more, turns it on. */
+async function previewListingDraft(user, { subject, given }, now) {
+  const read = await understood(user, { role: 'seller', subject, given }, now);
+  await roomFor(user.id, read.terms);
+  const { listing_id: _id, item_key: _key, ...shown } = read.terms;
+  return {
+    card_id: null, expires_at: null, rule_id: null, revision: null, draft: true, title: read.title, terms: shown, summary: read.summary, allowed: read.allowed, never: read.never, others_see: read.others_see, ends_line: read.ends_line, problems: read.problems,
+    levels: read.levels, strategies: read.strategies, gross_cents: read.gross_cents, automatic: read.automatic,
+  };
+}
+
 async function preview(user, { role, subject = null, terms: raw = {}, rule_id: ruleId = null, revision = null, device_time_zone: deviceZone = null }, now = new Date()) {
   if (!(await roleOn(user, role))) throw OFF.deals();
   if (subject?.type === 'draft') return previewDraft(user, { subject, terms: raw, device_time_zone: deviceZone }, now);
   const { value: given, error } = SCHEMAS[role].validate(raw || {}, { abortEarly: true, stripUnknown: true });
   if (error) throw new DealError(400, 'TERMS_INVALID', 'Something in these instructions isn’t right. Check them again.', { field: error.details[0]?.path?.[0] ?? null });
+  if (subject?.type === 'listing_draft') return previewListingDraft(user, { subject, given }, now);
   let row = null;
   if (ruleId) {
     row = await store.find(user.id, ruleId);
@@ -142,7 +154,7 @@ async function preview(user, { role, subject = null, terms: raw = {}, rule_id: r
     card_id: cardId, expires_at: cardId ? expiresAt : null, rule_id: row?.id || null, revision: next, title: read.title,
     terms: read.terms, summary: read.summary, allowed: read.allowed, never: read.never, others_see: read.others_see, ends_line: read.ends_line, problems: read.problems,
     levels: read.levels, ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(read.gig ? { typical: await typicalFor(read.gig) } : {}),
-    ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents } : {}),
+    ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents, automatic: read.automatic } : {}),
   };
 }
 
@@ -177,10 +189,11 @@ async function cardOf(userId, cardId) {
 const nextRun = (now) => new Date(now.getTime() + FIRST_RUN_MS).toISOString();
 
 /** POST /api/ai/rules with a deal's card: turns it on, or changes it, exactly as it was shown. */
-/** How many jobs fit a search as it is turned on, so that Taken care of says the same as its page before the job's first pass. Unread: nothing is said. */
+/** How many jobs or items fit a search as it is turned on, so that Taken care of says the same as its page before the job's first pass. Unread: nothing is said. */
 async function foundNow(user, config, now) {
-  if (config.role !== 'helper') return {};
+  if (!['helper', 'buyer'].includes(config.role)) return {};
   try {
+    if (config.role === 'buyer') return { found: (await require('./items/find').matchesFor({ user_id: user.id, config, created_at: now.toISOString() }, { now: now.getTime() })).fits.length };
     return { found: (await work.matchesFor({ user_id: user.id, config }, { now: now.getTime() })).fits.length };
   } catch (err) {
     logger.warn('deals.first_count_failed', { userId: user.id, error: err.message });
@@ -278,7 +291,6 @@ async function historyOf(row, now) {
   return (data || []).map((run) => ({ at: new Date(run.closed_at).toISOString(), day: pastDay(words.at(run.closed_at, now.zoneName), now), line: run.summary }));
 }
 
-const STATUS = { on: 'SEARCH IN PROGRESS', paused: 'PAUSED', over: 'ENDED' };
 
 /** GET /api/ai/deals/:id */
 async function page(user, id, at = new Date()) {
@@ -311,17 +323,17 @@ async function page(user, id, at = new Date()) {
   const negotiating = config.level === 'negotiate';
   return {
     id: row.id, role: config.role, level: config.level, talks: discussed.talks, would_offer: discussed.would, state: over ? 'over' : view.state === 'paused' ? 'paused' : store.stateOf(row), revision: row.revision,
-    title: view.title, status_line: over ? 'ENDED' : helper ? STATUS[store.stateOf(row)] : { on: negotiating ? 'NEGOTIATING FOR YOU' : 'COMPARING BIDS', paused: 'PAUSED' }[store.stateOf(row)],
+    title: view.title, status_line: over ? 'ENDED' : store.stateOf(row) === 'on' ? (negotiating ? 'NEGOTIATING FOR YOU' : helper ? 'SEARCH IN PROGRESS' : 'COMPARING BIDS') : 'PAUSED',
     line: view.line, sentence: said ? said.sentence : view.detail.sentence,
     rows: [
-      ...(said ? said.summary.filter((item) => (helper ? ['Minimum net rate', 'Aim for'].includes(item.label) : ['Total limit, with fees', 'Must include', 'Aim for', 'Last offer'].includes(item.label))) : []),
+      ...(said ? said.summary.filter((item) => (helper ? ['Minimum net rate', 'Aim for', 'Last offer', 'What you do and bring', 'New discussions a day'].includes(item.label) : ['Total limit, with fees', 'Must include', 'Aim for', 'Last offer'].includes(item.label))) : []),
       { label: over ? (helper ? 'Search ended' : 'Compared until') : helper ? 'Search ends' : 'Compare until', value: helper ? until.toFormat('ccc, LLL d') : `${words.shortDay(until, now)} · ${words.hour(until)}` },
     ],
     promise: over ? null : helper ? (negotiating ? 'You send every bid yourself.' : 'You choose which bids to send.') : 'You pick and pay.',
     matches: found ? [...found.fits, ...found.ask].map((item) => work.matchView(item, config, now)) : [],
     matches_line: found && count ? `${words.numberWord(count)} ${words.plural(count, 'job fits', 'jobs fit')}` : null,
     // Under the list, whether or not something fits yet.
-    matches_note: found && !found.noHome && !found.adult ? `I’ll keep looking until ${until.toFormat('ccc, LLL d')}. You choose which bids to send.` : null,
+    matches_note: found && !found.noHome && !found.adult ? `I’ll keep looking until ${until.toFormat('ccc, LLL d')}.${negotiating ? '' : ' You choose which bids to send.'}` : null,
     none: found && !count ? {
       title: found.noHome ? 'Add your home to search near it.' : found.adult ? found.adult.error : 'Nothing fits yet.', code: found.adult?.code || null, line: `I’ll keep looking until ${until.toFormat('ccc, LLL d')}.`, actions: ['Change search', 'Stop'],
     } : null,
@@ -341,7 +353,7 @@ async function forTask(user, gigId) {
   if (!row) return { terms: null, deal: null, discussing };
   const ended = Date.parse(row.ends_at) <= Date.now();
   const runs = row.enabled && !ended && !(await pauses.isPaused(user.id));
-  return { discussing, terms: runs ? row.config : null, deal: { id: row.id, state: runs ? 'on' : store.isOver(row) || ended ? 'over' : 'paused', revision: row.revision } };
+  return { discussing, terms: runs ? row.config : null, deal: { id: row.id, state: runs ? 'on' : store.isOver(row) || ended ? 'over' : 'paused', level: row.config.level, revision: row.revision } };
 }
 
 module.exports = { preview, cardOf, confirm, change, end, remove, page, forTask, ruleView, DAY_MS };

@@ -42,7 +42,16 @@ function rows(listing) {
 /** What nobody has said yet: what a person may ask. */
 const missing = (listing) => factsOf(kindOf(listing)).filter((fact) => valueOf(listing, fact.key) == null);
 
-const CHANGED_WORDS = { price: 'The price changed', handoff: 'Pickup or delivery changed', kind: 'It’s listed as something else now' };
+/** The version of the last change of one key that people with an offer should look at (listing_review_version in the database). */
+const reviewAt = (one) => one?.rv ?? (one?.review ? one.v : 0);
+/** The newest version at which this item became something else to agree on: a correction, or other hours (deal_item_moved in the database). */
+const movedAt = (listing) => Math.max(0, ...Object.entries(listing.facts_changed || {}).map(([key, one]) => Math.max(reviewAt(one), key === 'handoff' ? one.v : 0)));
+const CHANGED_WORDS = {
+  price: (listing) => (listing.is_free ? 'It’s free now' : listing.price ? `The price is ${words.dollars(Number(listing.price) * 100)} now` : 'The price changed'),
+  // Named, so that an app that still has the old hours can show both.
+  handoff: (listing) => { const now = require('./handoff').view(listing); return now ? `Now: ${[now.pickup?.line, now.delivery && `${now.delivery.line}, ${now.delivery.when}`].filter(Boolean).join('; ')}` : 'Pickup and delivery aren’t said any more'; },
+  kind: () => 'It’s listed as something else now',
+};
 const CONDITIONS = { new: 'new', like_new: 'like new', good: 'good', fair: 'fair', for_parts: 'for parts' };
 /** What changed after `version`, newest first: [{ key, line, review }]. `review`: people who made an offer before it look again. */
 function changesSince(listing, version) {
@@ -50,8 +59,8 @@ function changesSince(listing, version) {
   return Object.entries(listing.facts_changed || {}).filter(([, one]) => one.v > version).sort(([, a], [, b]) => b.v - a.v).map(([key, one]) => {
     const fact = factOf(kindOf(listing), key);
     const value = fact && valueOf(listing, key);
-    const line = key === 'condition' ? `Condition: ${CONDITIONS[listing.condition] || 'not said'}` : CHANGED_WORDS[key] || (fact ? (value == null ? `${fact.label}: no longer confirmed` : textOf(fact, value)) : 'Something about it changed');
-    return { key, line, review: Boolean(one.review) };
+    const line = key === 'condition' ? `Condition: ${CONDITIONS[listing.condition] || 'not said'}` : CHANGED_WORDS[key]?.(listing) || (fact ? (value == null ? `${fact.label}: no longer confirmed` : textOf(fact, value)) : 'Something about it changed');
+    return { key, line, review: reviewAt(one) > version };
   });
 }
 /** Whether something people should know changed after this offer was made or last kept (listing_offer_is_outdated in the database). */
@@ -170,4 +179,7 @@ const conditionText = (listing) => (listing.condition ? `${words.capital(CONDITI
 /** Whether an item is in this condition or better. Not said is not better. */
 const conditionReaches = (listing, least) => !least || (Boolean(listing.condition) && LISTING_CONDITIONS.indexOf(listing.condition) <= LISTING_CONDITIONS.indexOf(least));
 
-module.exports = { KINDS, kindOf, kindFits, nounOf, valueOf, factOf, factsOf, textOf, seesOf, confirmedOf, rows, missing, changesSince, isOutdated, clean, cleanValue, catalogue, plain, meets, mustText, cleanMusts, conditionText, conditionReaches, CONDITIONS };
+/** "in good condition", "new", "for parts": after the name of a thing. */
+const inCondition = (condition) => ({ new: 'that were new', for_parts: 'for parts' }[condition] || `in ${CONDITIONS[condition]} condition`);
+
+module.exports = { reviewAt, movedAt, inCondition, KINDS, kindOf, kindFits, nounOf, valueOf, factOf, factsOf, textOf, seesOf, confirmedOf, rows, missing, changesSince, isOutdated, clean, cleanValue, catalogue, plain, meets, mustText, cleanMusts, conditionText, conditionReaches, CONDITIONS };

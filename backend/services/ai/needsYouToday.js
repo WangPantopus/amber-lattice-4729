@@ -67,7 +67,7 @@ const LINKS = [
   ['table', /^pantopus:\/\/tables\/[^/]+$/], ['business_tables', /^pantopus:\/\/business\/[^/]+\/tables(?:\/[^/]+)?$/],
   ['away', /^pantopus:\/\/away(?:\?id=[0-9a-f-]{36})?$/],
   ['talk', /^pantopus:\/\/gigs\/[^/?]+\/talks\/[^/?]+$/], ['bid', /^pantopus:\/\/gigs\/[^/?]+\/bids\/[^/?]+$/],
-  ['listing_offers', /^pantopus:\/\/listings\/[^/?]+\/offers$/], ['listing', /^pantopus:\/\/listings\/[^/?]+$/],
+  ['listing_talk', /^pantopus:\/\/listings\/[^/?]+\/talks\/[^/?]+$/], ['listing_offers', /^pantopus:\/\/listings\/[^/?]+\/offers$/], ['listing', /^pantopus:\/\/listings\/[^/?]+$/],
   ['listing_ask', /^pantopus:\/\/listings\/[^/?]+\/ask\/[^/?]+$/],
   ['bids', /^pantopus:\/\/gigs\/[^/?]+\/bids$/], ['deal', /^pantopus:\/\/deals\/[^/?]+$/], ['gig', /^pantopus:\/\/gigs\/[^/?]+$/],
 ];
@@ -626,7 +626,12 @@ async function dealItems(read) {
 async function itemItems(read) {
   const [asked, found] = await Promise.all([require('../deals/items/questions').waitingFor(read.account), require('../deals/items/board').waitingFor(read.account, read.now.toMillis())]);
   const at = (value) => inZone(value, read.timeZone);
-  return [...found.outdated.map((item) => ({
+  return [...found.talks.map((item) => {
+    const [title, line, button] = {
+      offer: [`${item.name} suggests terms: ${item.title}`, 'For discussion. Nothing is sold', 'See the offer'], send: [`Send your ${item.price} offer: ${item.title}`, `${item.name} likes these terms. Nothing is bought yet`, 'See the terms'], accept: [`Review the ${item.price} offer: ${item.title}`, `${item.name} sent the offer you settled on`, 'Review it'],
+    }[item.kind];
+    return { id: `listing_talk:${item.talk_id}:${item.kind}`, type: 'listing_talk', step: STEP.waiting, closes: true, title, subtitle: null, line, deadline: at(item.until), hideAfter: at(item.until), link: item.link, subject: { type: 'listing', id: item.listing_id }, actions: [open(button, item.link)] };
+  }), ...found.outdated.map((item) => ({
     id: `offer_outdated:${item.offer_id}`, type: 'offer_outdated', step: STEP.waiting, closes: true, title: `Look at your offer again: ${item.title}`, subtitle: null, line: 'The seller corrected something', deadline: at(item.until), hideAfter: at(item.until),
     link: item.link, subject: { type: 'listing', id: item.listing_id }, actions: [open('Look at it', item.link)],
   })), ...found.offers.map((item) => ({

@@ -12,6 +12,7 @@ Pantopus AI as each person's own agent for hiring, finding work, buying and sell
 | [04-storage-proposal.md](./04-storage-proposal.md) | What phase 3 has to store, the smallest way, and what was seen when it ran |
 | [05-negotiation-contract.md](./05-negotiation-contract.md) | Phase 3: offers for discussion and "Negotiate for me", the server's fields and the apps' words |
 | [06-six-screens.html](./06-six-screens.html) | Phase 3's screens the design describes but doesn't draw |
+| [07-items-contract.md](./07-items-contract.md) | Phase 4A: buying and selling items, the server's fields and the apps' words |
 
 ## How it is built
 
@@ -58,10 +59,27 @@ Where the design left something open, or the app already does it another way.
 | 31 | A poster's discussion opens beside the bids on a wide window. A helper's is a page of its own | The helper has no list to put beside it (30) |
 | 32 | The typical price is a line to read under "Aim for". It fills nothing | It is for the work alone, and an aim has to be the person's own (11.5) |
 | 33 | After a step in a discussion its buttons wait for a second and a half | "Send $85 bid" takes the place of "I like these terms". A second press on the yes sent the bid, seen on the web. "Commitment and payment each require separate consent" (2) |
+| 34 | "I'm interested" stays on something free: an offer without a price. A price on it is refused | It is how people take a free thing in every app today (phase 4A's first repair) |
+| 35 | An accepted offer holds an item for a week, and both are asked a day before | Most sales are paid in cash and end only when someone says so; a card can't be held longer |
+| 36 | The delivery's price is the seller's. An offer changes the price of the item | One number to discuss, and the total stays what the checkout charges (14.4) |
+| 37 | A new fact puts offers up for review only when it is a drawback. A corrected one always does | "Legs come off" is good news to everybody; asking each buyer again would only cost sales (06.5) |
+| 38 | Who wants to know is stored in a column of its own, which no older code reads | Nobody learns who asked, also after going back to an older server (06.3) |
+| 39 | After "Answer once", somebody who asks later is a new question | The seller agreed to tell only the people who had asked |
+| 40 | A buyer's goal for something over their total still says a first word when it negotiates, up to half as much again | Page 31's seller asks $450 of a buyer with $400. Nothing is ever settled over the total |
+| 41 | Items have no questions inside a discussion | One place to ask, once for everyone (06.3) |
+| 42 | A seller's instruction doesn't answer an offer that only names a price | There is no day or hour to answer. The seller counters it by hand, as today |
+| 43 | An automatic yes is used up by the first one, also when the sale falls through | "Exclusive claims, explicit terms": another sale is another decision (20.4) |
+| 44 | When its switch goes off, an automatic yes is taken back and has to be given again | "Re-enabling never replays work that came due while disabled" (23.1) |
+| 45 | A seller's minimum is counted with the card fee, also when the buyer pays cash | The strictest reading of "after fees". In cash they are left with more |
+| 46 | Every price a seller names is for the item alone; the delivery comes on top | The asking price is, and a minimum that a delivery fills up would sell the item for less than they meant |
+| 47 | An automatic yes waits five minutes, and never takes somebody who let an earlier offer go | At once it would tell whoever tries one price after another where it begins (9) |
+| 48 | A seller who suggests a delivery isn't told whether it reaches the buyer | By moving the distance they could find the buyer's home (07.5) |
+| 49 | A buyer's other sellers read "This can’t be settled right now." while the buyer has settled on something else | What else somebody looks at is theirs |
 
 ## Kept for later phases
 
-- **Before this goes into `dev`: renumber the migrations.** Both are dated in the future (`20261226020000`, and phase 3's after it). Give them the real time to the second, in the same order, after the newest one on `dev`, or a release would refuse a later one from another session.
+- **Before this goes into `dev`: renumber the migrations.** All of them are dated in the future (`20261226020000` and those after it). Give them the real time to the second, in the same order, after the newest one on `dev`, or a release would refuse a later one from another session.
 - **A card hold lasts about a week**, and the app cancels an unstarted task when its hold is about to end. A bid taken for a day further away needs its hold placed later, as Need now does. To settle before Gigs is switched on.
 - **The seller alone can start the charge** of a Marketplace sale today. An automatic purchase (phase 5) needs the buyer's own confirmation.
-- **Relisting an item leaves the accepted offer accepted.** To repair before an agent sells (phase 4A).
+- **An item with a limited place on a home's list** that goes from on hold to sold or put away never gives that place back. An older fault, seen in phase 4A and left alone.
+- **Search, for the day the Marketplace goes on** ([the guide](../../seo/README.md), nothing done yet): a public page that says what the Marketplace is, with its title, description, share picture and questions; `/listing/<id>` readable with product data (name, price, condition, picture, whether it is still for sale) from the listing alone; a sold or removed listing answers "gone"; `GET /api/public/listings/{id}` repaired first, since it asks for columns the table doesn't have and answers 404 for every listing; one cached list of listings for the sitemap; links from the homepage, `/help` and the footer; the store texts. Confirmed facts may go into the product data after a look at each of them. Never: a goal, an offer, a discussion, a question or who asked it, a match, a price from private matching, a seller's hours together with a place, an address.
