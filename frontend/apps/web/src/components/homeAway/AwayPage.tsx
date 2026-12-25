@@ -262,7 +262,9 @@ export function Home({ page, onPage, onAgain, onChanged }: { page: homeAway.Away
                     </>
                   ) : null} />;
               })}</RowList>
-            ) : page.nothing_line ? <p className="px-1 text-[15px] leading-6 text-app-text-secondary">{page.nothing_line}</p> : null}
+            ) : null}
+            {/* Also under the rows there are, when a part of the household's list isn't theirs to see. */}
+            {page.nothing_line ? <p className={`px-1 text-[15px] leading-6 text-app-text-secondary ${rows.length ? 'mt-3' : ''}`} data-testid="away.nothingLine">{page.nothing_line}</p> : null}
             {page.alone ? <p className="mt-3 px-1 text-[15px] leading-6 text-app-text">{page.alone.line} {webPathForAppLink(page.alone.link) ? <Link href={webPathForAppLink(page.alone.link) as string} className={`-my-2.5 ${TEXT_BUTTON}`}>{page.alone.label}</Link> : null}</p> : null}
             {[[Users, page.asked_line], [Mail, page.mail_line]].map(([icon, words], i) => {
               const Icon = icon as typeof Users;
