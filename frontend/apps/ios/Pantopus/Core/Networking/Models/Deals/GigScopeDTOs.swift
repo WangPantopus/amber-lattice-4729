@@ -319,6 +319,14 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
         /// "Verified home", "Hired before".
         public let badges: [String]?
 
+        /// Someone who made an offer on an item: their name and photo alone.
+        init(name: String, photoUrl: String?) {
+            self.name = name
+            self.photoUrl = photoUrl
+            (userId, handle, initials) = (nil, nil, nil)
+            (ratingLine, ratingShort, badges) = (nil, nil, nil)
+        }
+
         private enum CodingKeys: String, CodingKey {
             case name, handle, initials, badges
             case userId = "user_id"

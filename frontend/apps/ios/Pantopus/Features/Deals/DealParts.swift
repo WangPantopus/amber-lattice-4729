@@ -355,6 +355,8 @@ struct DealQuietButton: View {
 struct DealBottomBar: View {
     var primary: DealAct?
     var quiet: DealAct?
+    /// Beside the quiet one, where both fit: a third answer.
+    var last: DealAct?
     /// Why the filled one is gray.
     var why: String?
     /// The reason is only the next step, nothing that went wrong.
@@ -397,8 +399,21 @@ struct DealBottomBar: View {
                     .padding(.bottom, quiet == nil ? Spacing.s2 : 0)
                     .accessibilityIdentifier("deal.why")
             }
-            if let quiet { DealQuietButton(act: quiet, rests: isOff(quiet, beside: primary)) }
+            if let quiet, let last {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Spacing.s2) { answers(quiet, last) }
+                    VStack(spacing: Spacing.s1) { answers(quiet, last) }
+                }
+            } else if let quiet {
+                DealQuietButton(act: quiet, rests: isOff(quiet, beside: primary))
+            }
         }
+    }
+
+    @ViewBuilder
+    private func answers(_ quiet: DealAct, _ last: DealAct) -> some View {
+        DealQuietButton(act: quiet, rests: isOff(quiet, beside: primary) || last.isBusy)
+        DealQuietButton(act: last, rests: isOff(last, beside: primary) || quiet.isBusy)
     }
 
     /// Off by itself, on its way, or while the other one is.

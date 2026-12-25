@@ -15,12 +15,43 @@ import SwiftUI
 public struct ListingOffersView: View {
     @State private var viewModel: ListingOffersViewModel
     @Environment(\.openBeside) private var openBeside
+    @Environment(\.dismiss) private var dismiss
 
     public init(viewModel: ListingOffersViewModel) {
         _viewModel = State(initialValue: viewModel)
     }
 
     public var body: some View {
+        @Bindable var bindable = viewModel
+        return Group {
+            if DealItemsFlags.shared.isOn { itemOffers } else { list }
+        }
+        .sheet(item: $bindable.leaveReviewTarget) { target in
+            TransactionReviewSheetView(
+                target: target,
+                onSubmit: { draft in
+                    await viewModel.submitLeaveReview(draft)
+                },
+                onClose: { viewModel.cancelLeaveReview() }
+            )
+            .presentationDetentsFittingContentOnIPad([.medium, .large])
+        }
+    }
+
+    /// In the seller's own order, each offer with its day, hour and loading (`deal_items`).
+    private var itemOffers: some View {
+        ItemOffersView(
+            listingId: viewModel.listingId,
+            places: ItemOffersPlaces(
+                onBack: { dismiss() },
+                onOpenProfile: { viewModel.openBuyer(of: $0.asListingOffer) },
+                onMessage: { viewModel.messageBuyer(of: $0.asListingOffer) },
+                onReview: { viewModel.requestLeaveReview($0.asListingOffer) }
+            )
+        )
+    }
+
+    private var list: some View {
         @Bindable var bindable = viewModel
         return ListOfRowsView(dataSource: viewModel)
             .opensBeside(openBeside, placeholder: "Pick an offer to see who made it.", icon: .handCoins) { row in
@@ -38,16 +69,6 @@ public struct ListingOffersView: View {
                     }
                 )
                 .presentationDetentsFittingContentOnIPad([.medium])
-            }
-            .sheet(item: $bindable.leaveReviewTarget) { target in
-                TransactionReviewSheetView(
-                    target: target,
-                    onSubmit: { draft in
-                        await viewModel.submitLeaveReview(draft)
-                    },
-                    onClose: { viewModel.cancelLeaveReview() }
-                )
-                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
             .overlay(alignment: .bottom) { errorToast }
     }

@@ -343,7 +343,7 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
 
     // MARK: - Dependencies
 
-    private let listingId: String
+    let listingId: String
     private let listingTitleHint: String?
     private let api: APIClient
     private let onShareListing: @MainActor () -> Void
@@ -558,6 +558,15 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
     /// The buyer whose profile an offer's row opens; nil for an offer read without its buyer.
     func buyerId(ofOffer id: String) -> String? {
         offers.first { $0.id == id }?.buyer?.id
+    }
+
+    /// From an offer's own page (`deal_items`), to where its row leads too.
+    func openBuyer(of offer: ListingOfferDTO) {
+        if let buyer = offer.buyer { onOpenBuyer(buyer) }
+    }
+
+    func messageBuyer(of offer: ListingOfferDTO) {
+        onMessageBuyer(offer)
     }
 
     private func callbacks(for dto: ListingOfferDTO) -> RowCallbacks {

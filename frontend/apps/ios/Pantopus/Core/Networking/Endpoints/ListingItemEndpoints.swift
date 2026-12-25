@@ -41,4 +41,9 @@ public enum ListingItemEndpoints {
     public static func offerPreview(listingId: String, terms: ItemTerms) -> Endpoint {
         Endpoint(method: .post, path: "/api/listings/\(listingId)/offer-preview", body: ItemTermsBody(terms: terms))
     }
+
+    /// `GET /api/listings/:id/inbox` — a seller's offers in their own order. Route `backend/routes/listingItems.js:58`.
+    public static func inbox(listingId: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/listings/\(listingId)/inbox")
+    }
 }
