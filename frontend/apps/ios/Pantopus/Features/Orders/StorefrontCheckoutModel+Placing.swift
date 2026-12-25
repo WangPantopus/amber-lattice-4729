@@ -85,7 +85,10 @@ extension StorefrontCheckoutModel {
             await confirm(order)
         case .canceled:
             await letGo(order.id, saying: nil)
-        case let .declined(text), let .failed(text):
+        case let .declined(text):
+            if await isHeld(order.id) { return }
+            await letGo(order.id, saying: "\(text) You weren\u{2019}t charged.")
+        case let .failed(text):
             // The sheet can also end badly when the answer to a hold was lost on the way: the server is asked first.
             if await isHeld(order.id) { return }
             await letGo(order.id, saying: text)

@@ -145,7 +145,11 @@ struct OrderReceiptCard: View {
                 if !order.needsNoCard, let due = order.amountDueText { amount("Your card", due) }
                 if gift.refundedCents > 0, let back = gift.refundedText { amount("Back on the gift card", back) }
             }
-            if order.refundedCents > 0, let text = order.refundedText { amount("Refunded", text) }
+            if let refund = order.refund {
+                ForEach(refund.lines) { amount($0.label, $0.text) }
+            } else if order.refundedCents > 0, let text = order.refundedText {
+                amount("Refunded", text)
+            }
             if let note = order.customerNote, !note.isEmpty {
                 Text("Note: \(note)")
                     .scaledFont(13)
