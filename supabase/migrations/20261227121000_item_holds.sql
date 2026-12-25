@@ -16,8 +16,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS agent_watch_one_permission_idx ON public."Agen
 
 /*
  Writes what somebody allowed, in the words they saw: Pantopus may send one offer for this search (`permission.reserve`), and, when `permission.card` is
- there, hold that card once. Answers { ok: true, watch } or { ok: false, code }: SWITCH_OFF, TRIAL_OVER, PAUSED, SEARCH_CHANGED, BUSY (a hold of this search is
- still open). The proof that it is them is checked before; `permission.proof` says what it was.
+ there, hold that card once. Answers { ok: true, watch } or { ok: false, code }: SWITCH_OFF, TRIAL_OVER, PAUSED, SEARCH_CHANGED, MANDATE_OFF (they
+ turned shopping off, or allow less for it: `most`), BUSY (a hold of this search is still open). The proof that it is them is checked before; `permission.proof` says what it was.
 */
 CREATE FUNCTION public.allow_item_hold(p_user_id uuid, p_rule_id uuid, p_rule_revision integer, p_title text, p_permission jsonb, p_expires_at timestamptz) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
@@ -30,6 +30,7 @@ BEGIN
  IF paused IS NOT NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'PAUSED'); END IF;
  SELECT * INTO r FROM public."AgentRule" WHERE id = p_rule_id AND user_id = p_user_id FOR UPDATE;
  IF r.id IS NULL OR NOT r.enabled OR r.ends_at <= at OR r.revision <> p_rule_revision OR r.config->>'role' IS DISTINCT FROM 'buyer' THEN RETURN jsonb_build_object('ok', false, 'code', 'SEARCH_CHANGED'); END IF;
+ IF p_permission->'card' IS NOT NULL AND jsonb_typeof(p_permission->'card') = 'object' AND NOT public.item_permission_is_whole(p_permission) THEN RAISE EXCEPTION 'allow_item_hold: something is missing' USING ERRCODE = '22023'; END IF;
  IF p_expires_at IS NULL OR p_expires_at > r.ends_at OR p_permission->>'rule_id' IS DISTINCT FROM p_rule_id::text OR (p_permission->>'rule_revision')::integer IS DISTINCT FROM p_rule_revision THEN
   RAISE EXCEPTION 'allow_item_hold: not for this search' USING ERRCODE = '22023';
  END IF;
@@ -39,11 +40,15 @@ BEGIN
  IF p_permission->'card' IS NOT NULL AND jsonb_typeof(p_permission->'card') = 'object' THEN
   per_tx := (p_permission->>'per_purchase_cents')::integer; per_month := (p_permission->>'month_cents')::integer;
   IF per_tx IS NULL OR per_month IS NULL OR per_tx NOT BETWEEN 1 AND 25000 OR per_month NOT BETWEEN per_tx AND 50000 THEN RAISE EXCEPTION 'allow_item_hold: over the trial''s limits' USING ERRCODE = '22023'; END IF;
-  -- The person's one mandate for shopping. One they had taken back comes back for this alone: the businesses on its list are gone.
+  -- The person's one mandate for shopping: as wide as the trial, since each permission has its own limits. One that is there keeps its numbers, and one that they
+  -- turned off stays off.
+  SELECT * INTO m FROM public."AgentSpendMandate" WHERE user_id = p_user_id AND identity_context = 'personal' AND category = 'shopping' FOR UPDATE;
+  IF m.revoked_at IS NOT NULL OR m.paused_at IS NOT NULL OR m.per_tx_cap_cents < per_tx OR m.calendar_month_cap_cents < per_month THEN
+   RETURN jsonb_build_object('ok', false, 'code', 'MANDATE_OFF', 'most', CASE WHEN m.revoked_at IS NULL AND m.paused_at IS NULL THEN least(m.per_tx_cap_cents, m.calendar_month_cap_cents) END);
+  END IF;
   INSERT INTO public."AgentSpendMandate" AS x (user_id, category, initiative_mode, authority_mode, per_tx_cap_cents, calendar_month_cap_cents, cap_timezone, seller_scope)
-   VALUES (p_user_id, 'shopping', 'prepare', 'rule_binding', per_tx, per_month, p_permission->>'zone', 'public_listings')
-   ON CONFLICT (user_id, identity_context, category) DO UPDATE SET per_tx_cap_cents = least(excluded.per_tx_cap_cents, x.daily_cap_cents, x.rolling_7d_cap_cents), calendar_month_cap_cents = excluded.calendar_month_cap_cents,
-    cap_timezone = excluded.cap_timezone, seller_scope = 'public_listings', allowed_business_ids = CASE WHEN x.revoked_at IS NULL THEN x.allowed_business_ids ELSE ARRAY[]::uuid[] END, revoked_at = NULL, paused_at = NULL, updated_at = at
+   VALUES (p_user_id, 'shopping', 'prepare', 'rule_binding', 25000, 50000, p_permission->>'zone', 'public_listings')
+   ON CONFLICT (user_id, identity_context, category) DO UPDATE SET seller_scope = 'public_listings', updated_at = at
    RETURNING * INTO m;
  END IF;
  UPDATE public."AgentWatch" SET status = 'cancelled', updated_at = at WHERE user_id = p_user_id AND permission->>'rule_id' = p_rule_id::text AND status = 'active';
@@ -59,7 +64,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS listing_offer_one_by_rule_idx ON public."Listi
 -- A search may send one only while its permission stands, asked under a lock in the same step. And `sent_by_rule` says that this is exactly what it sent: one
 -- that anybody changed since is the buyer's own.
 CREATE FUNCTION public.guard_rule_offer() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
-DECLARE s public."FeatureFlag"; r public."AgentRule"; paused timestamptz; allowed uuid;
+DECLARE s public."FeatureFlag"; r public."AgentRule"; paused timestamptz; allowed uuid; most integer;
 BEGIN
  IF TG_OP = 'UPDATE' THEN
   IF NEW.sent_by_rule IS NOT NULL AND NEW.sent_by_rule IS DISTINCT FROM OLD.sent_by_rule THEN RAISE EXCEPTION 'RULE_OFFER_LATER' USING ERRCODE = '23514'; END IF;
@@ -69,14 +74,29 @@ BEGIN
  SELECT * INTO s FROM public."FeatureFlag" WHERE flag_name = 'deal_auto_hold' FOR SHARE;
  SELECT autopilot_paused_at INTO paused FROM public."UserNotificationPreferences" WHERE user_id = NEW.buyer_id FOR SHARE;
  SELECT * INTO r FROM public."AgentRule" WHERE id = NEW.sent_by_rule AND user_id = NEW.buyer_id FOR SHARE;
- SELECT w.id INTO allowed FROM public."AgentWatch" w WHERE w.user_id = NEW.buyer_id AND w.status = 'active' AND w.expires_at > clock_timestamp() AND w.permission->>'rule_id' = NEW.sent_by_rule::text
+ SELECT w.id, (w.permission->>'per_purchase_cents')::integer INTO allowed, most FROM public."AgentWatch" w WHERE w.user_id = NEW.buyer_id AND w.status = 'active' AND w.expires_at > clock_timestamp() AND w.permission->>'rule_id' = NEW.sent_by_rule::text
   AND (w.permission->>'rule_revision')::integer = r.revision AND coalesce((w.permission->>'reserve')::boolean, false) FOR SHARE;
  IF s.id IS NULL OR s.enabled_globally OR NOT NEW.buyer_id = ANY(s.beta_user_ids) OR paused IS NOT NULL OR r.id IS NULL OR NOT r.enabled OR r.ends_at <= clock_timestamp() OR allowed IS NULL
-  OR NEW.terms->'window'->>'start' IS NULL OR r.config->>'limit_cents' IS NULL OR round(NEW.amount * 100) > (r.config->>'limit_cents')::integer THEN RAISE EXCEPTION 'RULE_OFFER_NOT_ALLOWED' USING ERRCODE = '23514'; END IF;
+  OR NEW.terms->'window'->>'start' IS NULL OR r.config->>'limit_cents' IS NULL OR NOT coalesce(round(NEW.amount * 100) BETWEEN 1 AND least((r.config->>'limit_cents')::integer, most, 25000) AND most IS NOT NULL, false) OR public.item_goal_met(r, NEW.id) THEN RAISE EXCEPTION 'RULE_OFFER_NOT_ALLOWED' USING ERRCODE = '23514'; END IF;
  RETURN NEW;
 END $$;
 CREATE TRIGGER guard_rule_offer_made BEFORE INSERT ON public."ListingOffer" FOR EACH ROW WHEN (NEW.sent_by_rule IS NOT NULL) EXECUTE FUNCTION public.guard_rule_offer();
 CREATE TRIGGER guard_rule_offer BEFORE UPDATE ON public."ListingOffer" FOR EACH ROW WHEN (NEW.sent_by_rule IS NOT NULL) EXECUTE FUNCTION public.guard_rule_offer();
+
+-- ─── Paying by hand beside it ──────────────────────────────────────────────
+
+-- The checkout by hand takes the same lock on the offer as reserve_item_hold. Whichever is second sees the first, so that a card is never held twice for one
+-- item: here while Pantopus asks the bank, or once it holds. Nothing for an offer that no search sent.
+CREATE FUNCTION public.guard_item_payment() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+DECLARE sent uuid;
+BEGIN
+ SELECT sent_by_rule INTO sent FROM public."ListingOffer" WHERE id::text = NEW.metadata->>'offer_id' FOR UPDATE;
+ IF sent IS NOT NULL AND EXISTS (SELECT FROM public."AgentAttempt" WHERE provider_kind = 'pantopus_native' AND provider_ref = NEW.metadata->>'offer_id' AND (dispatch_state = 'claiming' OR processor_payment_state IN ('authorized', 'settled'))) THEN
+  RAISE EXCEPTION 'ITEM_BEING_HELD' USING ERRCODE = '23514';
+ END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER guard_item_payment BEFORE INSERT ON public."Payment" FOR EACH ROW WHEN (NEW.metadata->>'type' = 'listing_offer_checkout' AND NOT NEW.metadata ? 'agent_attempt_id') EXECUTE FUNCTION public.guard_item_payment();
 
 -- ─── What became of the hold ───────────────────────────────────────────────
 
@@ -107,10 +127,22 @@ END $$;
 CREATE TRIGGER follow_item_hold AFTER UPDATE OF payment_status ON public."Payment"
  FOR EACH ROW WHEN (NEW.metadata ? 'agent_attempt_id' AND NEW.payment_status IS DISTINCT FROM OLD.payment_status) EXECUTE FUNCTION public.follow_item_hold();
 
+-- Whatever ended without its attempt hearing of it: once more, for all that are open. Answers how many.
+CREATE FUNCTION public.catch_up_item_holds() RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+DECLARE one record; p public."Payment"; n integer := 0;
+BEGIN
+ FOR one IN SELECT t.id AS attempt, x.id AS payment FROM public."AgentAttempt" t JOIN public."Payment" x ON x.id = t.payment_id WHERE t.provider_kind = 'pantopus_native' AND t.spend_category = 'shopping' AND t.reservation_state = 'reserved'
+   AND (x.payment_status::text IN ('canceled', 'refunded_full') OR (t.processor_payment_state = 'authorized' AND x.payment_status::text IN ('captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred'))) LIMIT 100 LOOP
+  SELECT * INTO p FROM public."Payment" WHERE id = one.payment;
+  PERFORM public.follow_item_hold(one.attempt, p); n := n + 1;
+ END LOOP;
+ RETURN n;
+END $$;
+
 /*
  Writes what Stripe said to one hold, once. p_said:
   held     the bank said yes, and p_payment_id is our record of it. Everything that can have changed on the way is asked again: `keep` says whether it may
-           stay, and `why` not: OFFER_OVER, BY_HAND (the buyer is paying it themself), SWITCH_OFF, PAUSED, TAKEN_BACK, SEARCH_CHANGED, CHANGED, HOURS, TOO_SHORT.
+           stay, and `why` not: OFFER_OVER, BY_HAND (the buyer is paying it themself), GOAL_MET (they have another one), SWITCH_OFF, PAUSED, TAKEN_BACK, SEARCH_CHANGED, CHANGED, HOURS, TOO_SHORT.
            Then the caller lets it go, and asks the buyer.
   nothing  Stripe holds nothing and never will under this key: declined, or never asked. p_ref: Stripe's word for it; p_why: declined, needs_you, stopped
  Either way the permission is used. Answers { done, keep, why, attempt }; `done` false when it was written before, with what was written then.
@@ -144,13 +176,15 @@ BEGIN
  SELECT listing_id INTO l.id FROM public."ListingOffer" WHERE id = a.provider_ref::uuid;
  SELECT * INTO l FROM public."Listing" WHERE id = l.id FOR SHARE;
  SELECT * INTO o FROM public."ListingOffer" WHERE id = a.provider_ref::uuid FOR SHARE;
- SELECT * INTO p FROM public."Payment" WHERE id = p_payment_id;
+ -- Held still, so that a cancellation in the same moment is either seen here or follows after.
+ SELECT * INTO p FROM public."Payment" WHERE id = p_payment_id FOR SHARE;
  IF p.id IS NULL OR p.metadata->>'agent_attempt_id' IS DISTINCT FROM a.id::text OR p.payer_id IS DISTINCT FROM a.user_id OR p.amount_total <> a.reserved_cents OR p.payment_status::text NOT IN ('authorized', 'canceled') THEN
   RAISE EXCEPTION 'settle_item_hold: not the payment of this hold' USING ERRCODE = '22023';
  END IF;
  why := CASE WHEN o.id IS NULL OR o.status <> 'accepted' OR o.ending IS NOT NULL THEN 'OFFER_OVER'
   WHEN EXISTS (SELECT FROM public."Payment" x WHERE x.id <> p.id AND x.payment_type = 'gig_payment' AND x.gig_id IS NULL AND x.payer_id = a.user_id AND x.metadata @> jsonb_build_object('type', 'listing_offer_checkout', 'offer_id', o.id)
    AND x.payment_status::text NOT IN ('canceled', 'failed')) THEN 'BY_HAND'
+  WHEN r.id IS NOT NULL AND public.item_goal_met(r, o.id) THEN 'GOAL_MET'
   WHEN s.id IS NULL OR s.enabled_globally OR NOT a.user_id = ANY(s.beta_user_ids) THEN 'SWITCH_OFF'
   WHEN paused IS NOT NULL THEN 'PAUSED'
   WHEN w.status <> 'active' THEN 'TAKEN_BACK'
@@ -174,13 +208,13 @@ END $$;
 /*
  The second look found something that nobody allowed (services/marketplace/holdWatchman.js, which shares nothing with what places a hold): the switch goes off for
  everybody, the purchase keeps the reason, and, once it was charged or the handover time has begun, a person has to look, all in one step. Before that the
- caller lets the hold go. p_attempt_id is null for a payment that has none. Answers { first, person, offer_id }: `first` once for each purchase.
+ caller lets the hold go. p_why null: it was stopped before, and only the last of these is asked for, as letting go hasn't worked. p_attempt_id is null for a payment that has none. Answers { first, person, offer_id }: `first` once for each purchase.
 */
 CREATE FUNCTION public.stop_for_item_hold(p_attempt_id uuid, p_payment_id uuid, p_why text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE a public."AgentAttempt"; o public."ListingOffer"; p public."Payment"; at timestamptz := clock_timestamp(); said boolean; person boolean := false; about uuid;
 BEGIN
- PERFORM public.stop_item_holds(p_why);
+ IF p_why IS NOT NULL THEN PERFORM public.stop_item_holds(p_why); END IF;
  SELECT * INTO a FROM public."AgentAttempt" WHERE id = p_attempt_id;
  SELECT * INTO p FROM public."Payment" WHERE id = p_payment_id;
  about := coalesce(p.metadata->>'offer_id', a.provider_ref)::uuid;
@@ -193,13 +227,13 @@ BEGIN
  IF p.id IS NOT NULL AND NOT said THEN UPDATE public."Payment" SET metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('hold_stopped_at', to_jsonb(at)) WHERE id = p.id; END IF;
  IF a.id IS NOT NULL AND NOT said THEN UPDATE public."AgentAttempt" SET events = events || jsonb_build_array(jsonb_build_object('did', 'stopped', 'at', to_jsonb(at), 'why', left(p_why, 200))), updated_at = at WHERE id = a.id; END IF;
  person := o.id IS NOT NULL AND (coalesce(o.ending IN ('charging', 'charged'), false) OR (o.ending IS NULL AND o.status = 'accepted' AND public.item_offer_money(o)->>'state' = 'held' AND coalesce(public.item_handover_from(o, public.item_offer_money(o)) <= at, false)));
- IF person AND NOT said AND (o.handover->'problem' IS NULL OR o.handover->'problem'->>'solved_at' IS NOT NULL) THEN
+ IF person AND (o.handover->'problem' IS NULL OR (o.handover->'problem'->>'solved_at' IS NOT NULL AND o.handover->'problem'->>'what' <> 'pantopus')) THEN
   UPDATE public."ListingOffer" SET handover = coalesce(handover, '{}'::jsonb) || jsonb_build_object('problem', jsonb_strip_nulls(jsonb_build_object('what', 'pantopus', 'by', 'pantopus', 'at', to_jsonb(at), 'has_it', false, 'after', CASE WHEN ending = 'charged' THEN true END))) WHERE id = o.id;
  END IF;
  RETURN jsonb_build_object('first', NOT said, 'person', person, 'offer_id', o.id);
 END $$;
 
-REVOKE ALL ON FUNCTION public.stop_for_item_hold(uuid, uuid, text), public.allow_item_hold(uuid, uuid, integer, text, jsonb, timestamptz), public.guard_rule_offer(), public.follow_item_hold(uuid, public."Payment"), public.follow_item_hold(),
+REVOKE ALL ON FUNCTION public.catch_up_item_holds(), public.guard_item_payment(), public.stop_for_item_hold(uuid, uuid, text), public.allow_item_hold(uuid, uuid, integer, text, jsonb, timestamptz), public.guard_rule_offer(), public.follow_item_hold(uuid, public."Payment"), public.follow_item_hold(),
  public.settle_item_hold(uuid, text, uuid, text, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.stop_for_item_hold(uuid, uuid, text), public.allow_item_hold(uuid, uuid, integer, text, jsonb, timestamptz), public.settle_item_hold(uuid, text, uuid, text, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.catch_up_item_holds(), public.stop_for_item_hold(uuid, uuid, text), public.allow_item_hold(uuid, uuid, integer, text, jsonb, timestamptz), public.settle_item_hold(uuid, text, uuid, text, text) TO service_role;
 COMMIT;

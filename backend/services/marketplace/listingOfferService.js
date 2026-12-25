@@ -401,7 +401,7 @@ const CODE_REFUSED = {
   CODE_WRONG: ({ left }) => Object.assign(refusal(409, 'CODE_WRONG', `That isn’t the code. ${left === 1 ? 'One try is left' : `${left} tries are left`}.`), { details: { left } }),
   CODE_LOCKED: () => refusal(409, 'CODE_LOCKED', 'Too many wrong codes. The buyer can still confirm on their own phone.'),
   CODE_CLOSED: () => refusal(409, 'CODE_CLOSED', 'There’s no code for this right now. Ask the buyer to open it again, or to confirm on their own phone.'),
-  PROBLEM: () => refusal(409, 'PROBLEM_OPEN', 'The buyer said that something is wrong. Only they can confirm now.'),
+  PROBLEM: () => refusal(409, 'PROBLEM_OPEN', 'Something is wrong with this sale, and we’re looking at it. Only the buyer can confirm now.'),
   NO_CARD: PAYMENT_NOT_READY,
 };
 

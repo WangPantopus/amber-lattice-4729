@@ -6,6 +6,7 @@
  * number for each version; the database writes the permission (allow_item_hold) and asks it again before every use.
  */
 
+const { createHash } = require('crypto');
 const Joi = require('joi');
 const supabaseAdmin = require('../../../config/supabaseAdmin');
 const logger = require('../../../utils/logger');
@@ -21,16 +22,16 @@ const DAY_HOURS = { from: '08:00', to: '21:00' };
 const TEXT_VERSION = 1;
 // Never changed once somebody may have read it: another text is another number.
 const TEXTS = {
-  1: ({ card, thing, until, purchase, month, hours }) => `Pantopus may hold my ${card} once by itself, without me being there: for one ${thing}, until ${until}, for ${purchase} at most. The amount is the price and the delivery that were agreed with the seller, and nothing is added to it. `
-    + `It does that only ${hours}, and never when I would pass ${month} this month with everything I pay by card in Pantopus. A hold is not a charge: I am charged only when I confirm that I have it. I can cancel for free without a reason for 30 minutes, and after that until the handover with one. `
+  1: ({ card, thing, until, purchase, month, hours }) => `Pantopus may agree on one ${thing} in my name by itself, and hold my ${card} for it once, without me being there: until ${until}, and for ${purchase} at most. The amount is the price and the delivery that were agreed with the seller, and nothing is added to it. `
+    + `It holds the card only ${hours}, and never when I would pass ${month} in one month with what else I pay by card in Pantopus. Stamps, appeal packets and memberships don’t count there. A hold is not a charge: I am charged only when I confirm that I have it. I can cancel for free without a reason for 30 minutes, and after that until the handover with one. `
     + 'Until the card is held I can take this back at any time in “Taken care of”.',
 };
-const RESERVE_TEXT = ({ thing, until, purchase }) => `Pantopus may agree on one ${thing} for me by itself, until ${until}, for ${purchase} at most. It asks me before anything is held on a card.`;
+const RESERVE_TEXT = ({ thing, until, purchase }) => `Pantopus may agree on one ${thing} in my name by itself, until ${until}, for ${purchase} at most. It asks me before anything is held on a card.`;
 
 const time = Joi.string().pattern(/^([01]\d|2[0-3]):(00|15|30|45)$/);
 const range = Joi.object({ from: time.required(), to: time.required() });
 const giveSchema = Joi.object({
-  revision: Joi.number().integer().min(1).required(), reserve: Joi.boolean().valid(true).required(),
+  revision: Joi.number().integer().min(1).required(), text_key: Joi.string().max(80).allow(null).default(null), reserve: Joi.boolean().valid(true).required(),
   // Null: "Ask me before any hold".
   hold: Joi.object({ card_id: Joi.string().uuid().required(), per_purchase_cents: Joi.number().integer().min(100).max(MOST.purchase).required(), month_cents: Joi.number().integer().min(100).max(MOST.month).required(), hours: Joi.object({ week: range.required(), weekend: range.required() }).required(), text_version: Joi.number().integer().required() }).allow(null).required(),
   // How the phone knew them. A passcode, or not saying, isn't enough: then they sign in again.
@@ -140,7 +141,7 @@ async function sheet(user, id, { now = Date.now() } = {}) {
   const thing = thingOf(config);
   const [cards, { data: month, error }, given] = await Promise.all([cardsOf(user.id), supabaseAdmin.rpc('person_card_month', { p_user_id: user.id, p_zone: config.zone }), forPage(user, row)]);
   if (error) throw new Error(`Month read failed: ${error.message}`);
-  const most = Math.min(config.limit_cents || MOST.purchase, MOST.purchase);
+  const most = mostOf(config);
   const must = config.must.map((one) => facts.mustText(config.kind, one));
   const hours = { week: DAY_HOURS, weekend: DAY_HOURS };
   return {
@@ -164,12 +165,17 @@ async function sheet(user, id, { now = Date.now() } = {}) {
   };
 }
 
+const mostOf = (config) => Math.min(config.limit_cents || MOST.purchase, MOST.purchase);
+/** Says which words were shown: sent back with their yes, so that what is kept is what they read. */
+const keyOf = (text) => createHash('sha256').update(text).digest('hex').slice(0, 32);
 /** The very words for what they chose, to be read before they prove who they are. The same ones are kept. */
 function textFor(row, hold, card, now) {
   const at = words.at(now, row.config.zone);
-  const until = words.near(words.at(row.ends_at, row.config.zone), at);
+  // The whole date: it is read again weeks later.
+  const end = words.at(row.ends_at, row.config.zone);
+  const until = `${end.toFormat('cccc, LLLL d, yyyy')} at ${words.hour(end)}`;
   const thing = thingOf(row.config);
-  if (!hold) return RESERVE_TEXT({ thing, until, purchase: words.dollars(row.config.limit_cents) });
+  if (!hold) return RESERVE_TEXT({ thing, until, purchase: words.dollars(mostOf(row.config)) });
   return TEXTS[hold.text_version]({ card: cardName(card), thing, until, purchase: words.dollars(hold.per_purchase_cents), month: words.dollars(hold.month_cents), hours: hoursText(hold.hours, at) });
 }
 /** Checks what they chose. Throws in words; answers the row, the card and the text. */
@@ -193,30 +199,37 @@ async function chosen(user, id, body, now) {
 }
 async function preview(user, id, body) {
   const { text } = await chosen(user, id, body, Date.now());
-  return { text, text_version: body.hold ? body.hold.text_version : TEXT_VERSION, button: body.hold ? 'Verify and allow one hold' : 'Verify and let me reserve one' };
+  return { text, text_key: keyOf(text), text_version: body.hold ? body.hold.text_version : TEXT_VERSION, button: body.hold ? 'Verify and allow one hold' : 'Verify and let me reserve one' };
 }
 
 const NOT_GIVEN = {
   SWITCH_OFF: () => OFF.items(), TRIAL_OVER: () => new DealError(409, 'TRIAL_OVER', 'This isn’t available any more.'), PAUSED: () => new DealError(409, 'PAUSED', 'Everything is paused. Start it again first.'),
-  SEARCH_CHANGED: () => new DealError(409, 'SEARCH_CHANGED', 'Your search has changed. Read it again first.'), BUSY: () => new DealError(409, 'HOLD_OPEN', 'Something is held for this search already.'),
+  SEARCH_CHANGED: () => new DealError(409, 'SEARCH_CHANGED', 'Your search has changed. Read it again first.'), MANDATE_OFF: ({ most }) => new DealError(409, 'MANDATE_OFF', most ? `You allow Pantopus ${words.dollars(most)} at most for shopping.` : 'You turned shopping off for Pantopus. Turn it on again first.'),
+  BUSY: () => new DealError(409, 'HOLD_OPEN', 'Something is held for this search already.'),
 };
 /** Their yes, once they have proved that it is them (`proof`: the step-up of this request). */
 async function give(user, id, body, proof) {
   const now = Date.now();
   // A phone's own check counts only with a face or a finger; it says which it was. Everything else is signing in again.
-  if (proof.method !== 'password' && !['face', 'fingerprint'].includes(body.verified_by)) throw new DealError(403, 'STEP_UP_REQUIRED', 'Sign in again to allow this.', { purpose: 'allow_item_hold', methods: ['password'] });
+  if (proof.method !== 'password' && !['face', 'fingerprint'].includes(body.verified_by)) {
+    // Somebody who signs in with Apple or Google has no password to say: then it takes a phone that knows them.
+    const has = (await require('../../authDeviceService').availableStepUpMethods({ userId: user.id, sessionRow: null, purpose: 'allow_item_hold' })).includes('password');
+    throw new DealError(403, 'STEP_UP_REQUIRED', has ? 'Sign in again to allow this.' : 'This takes a phone that knows you by your face or finger, or a password for your account.', { purpose: 'allow_item_hold', methods: has ? ['password'] : [] });
+  }
   const { row, card, text } = await chosen(user, id, body, now);
+  if (body.text_key !== keyOf(text)) throw new DealError(409, 'TEXT_CHANGED', 'The words have changed. Read them again first.');
   const { hold } = body;
   const { config } = row;
   const permission = {
     text_version: hold ? hold.text_version : TEXT_VERSION, text, given_at: new Date(now).toISOString(), rule_id: row.id, rule_revision: row.revision, reserve: true, until: new Date(row.ends_at).toISOString(), zone: config.zone,
     wants: { kind: config.kind, must: config.must, condition: config.condition, handoff: config.handoff, by: config.by, limit_cents: config.limit_cents },
+    per_purchase_cents: mostOf(config),
     ...(hold ? { per_purchase_cents: hold.per_purchase_cents, month_cents: hold.month_cents, hours: hold.hours, card: { id: card.id, stripe_id: card.stripe_payment_method_id, brand: card.card_brand, last4: card.card_last4, funding: card.card_funding } } : {}),
     proof: { method: proof.method, by: proof.method === 'password' ? 'password' : body.verified_by, at: new Date(now).toISOString(), device: proof.device || null },
   };
   const { data: done, error } = await supabaseAdmin.rpc('allow_item_hold', { p_user_id: user.id, p_rule_id: row.id, p_rule_revision: row.revision, p_title: `Reserve one ${thingOf(config)}`, p_permission: permission, p_expires_at: permission.until });
   if (error) throw new Error(`Permission not written: ${error.message}`);
-  if (!done.ok) throw NOT_GIVEN[done.code]();
+  if (!done.ok) throw NOT_GIVEN[done.code](done);
   logger.info('deals.hold_allowed', { ruleId: row.id, card: Boolean(hold) });
   // What was settled before they allowed it is theirs to send now.
   require('./reserve').forGoal(row).catch((err) => logger.warn('deals.reserve_failed', { ruleId: row.id, error: err.message }));
@@ -225,7 +238,9 @@ async function give(user, id, body, proof) {
 
 /** Taken back: at once, also while the card is being asked (settle_item_hold lets that one go). An offer that waits for the seller goes with it. */
 async function takeBack(user, id) {
-  const row = await mine(user, id);
+  // Also while the switch is off: what they gave is theirs to take back.
+  const row = await dealStore.find(user.id, id);
+  if (!row || row.config.role !== 'buyer') throw new DealError(404, 'DEAL_NOT_FOUND', 'This isn’t here any more.');
   const { error } = await supabaseAdmin.from('AgentWatch').update({ status: 'cancelled', updated_at: new Date().toISOString() }).eq('user_id', user.id).eq('permission->>rule_id', row.id).eq('status', 'active');
   if (error) throw new Error(`Permission not taken back: ${error.message}`);
   const { data: sent, error: sentError } = await supabaseAdmin.from('ListingOffer').select('id').eq('sent_by_rule', row.id).in('status', ['pending', 'countered']);

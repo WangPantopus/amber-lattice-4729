@@ -327,11 +327,12 @@ async function resolveGigCheckout({ payerId, gigId }) {
   };
 }
 
+const BEING_HELD = 'Your card is being held for this right now. Look again in a moment.';
 /** Pantopus is asking the bank for this very item right now, as its buyer allowed (services/deals/spend/hold.js): never a second hold beside it. */
 async function assertNotBeingHeld(offerId) {
-  const { data, error } = await supabaseAdmin.from('AgentAttempt').select('id').eq('provider_ref', offerId).eq('dispatch_state', 'claiming').limit(1);
+  const { data, error } = await supabaseAdmin.from('AgentAttempt').select('id').eq('provider_ref', offerId).or('dispatch_state.eq.claiming,processor_payment_state.in.(authorized,settled)').limit(1);
   if (error) throw paymentRouteError(503, 'Payment status is unavailable. Please check the status and try again.');
-  if (data.length) throw paymentRouteError(409, 'Your card is being held for this right now. Look again in a moment.');
+  if (data.length) throw paymentRouteError(409, BEING_HELD);
 }
 
 async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
@@ -532,11 +533,7 @@ async function linkGigCheckoutPayment({ checkout, result }) {
 /** The seller may have taken the item back while Stripe was asked: a payment for an offer that ended is let go, not handed over. */
 async function assertStillAccepted({ checkout, result }) {
   if (!checkout.offerId || !result?.paymentId) return;
-  const { data: offer, error } = await supabaseAdmin.from('ListingOffer').select('status, ending, sent_by_rule').eq('id', checkout.offerId).maybeSingle();
-  if (offer?.sent_by_rule) {
-    // Both began in the same moment: this one gives way, as the other does when it finds this one (settle_item_hold).
-    try { await assertNotBeingHeld(checkout.offerId); } catch (err) { await stripeService.cancelAuthorization(result.paymentId); throw err; }
-  }
+  const { data: offer, error } = await supabaseAdmin.from('ListingOffer').select('status, ending').eq('id', checkout.offerId).maybeSingle();
   if (error || (offer?.status === 'accepted' && !offer.ending)) return;
   await stripeService.cancelAuthorization(result.paymentId).catch((err) => logger.error('A payment for an ended offer was not let go', { paymentId: result.paymentId, error: err.message }));
   throw paymentRouteError(409, 'This offer has ended. Nothing was charged.');
@@ -721,7 +718,9 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
       reused: !!existingIntent?.reused,
     });
 
-  } catch (err) {
+  } catch (caught) {
+    // Pantopus began to hold the card for it in the same moment (guard_item_payment). What was made at Stripe was never shown to anybody.
+    const err = /ITEM_BEING_HELD/.test(caught.message) ? paymentRouteError(409, BEING_HELD) : caught;
     logger.error('Payment intent creation error', { error: err.message });
     const status = err.status || 500;
     res.status(status).json({

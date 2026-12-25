@@ -26,6 +26,7 @@ const authSessionService = require('../services/authSessionService');
 
 const PURPOSES = Object.freeze(['delete_account', 'revoke_device', 'revoke_sessions', 'change_security_prefs', 'allow_item_hold', 'generic']);
 const ONE_SHOT_PURPOSES = Object.freeze(['delete_account', 'revoke_device', 'revoke_sessions', 'allow_item_hold']);
+const EXACT_PURPOSES = Object.freeze(['allow_item_hold']);
 const METHODS = Object.freeze(['password', 'device_key', 'passkey', 'oauth']);
 const HEADER = 'x-step-up';
 
@@ -179,7 +180,8 @@ function requireStepUp(purpose) {
       const payload = verifyStepUpToken(token);
       if (!payload) return reject(req, res, purpose, 'invalid');
       if (payload.uid !== req.user.id) return reject(req, res, purpose, 'user_mismatch');
-      if (payload.purpose !== purpose && payload.purpose !== 'generic') return reject(req, res, purpose, 'purpose_mismatch');
+      // Money: only a proof that was asked for this, never one that was given for something else.
+      if (payload.purpose !== purpose && (payload.purpose !== 'generic' || EXACT_PURPOSES.includes(purpose))) return reject(req, res, purpose, 'purpose_mismatch');
 
       // Session binding: when we know the current session, the token must be for it.
       const currentSid = req.session?.id

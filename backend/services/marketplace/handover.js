@@ -112,7 +112,7 @@ function view(listing, offer, { reader, held = null, name = null, now: ms = Date
   if (seller) {
     const state = problem ? 'problem' : asked ? 'asked' : 'held';
     return {
-      state, title: { problem: problem?.what === 'no_answer' ? `${who} hasn’t answered` : problem?.by === 'block' ? 'We’re looking at it' : 'The buyer says something is wrong', asked: 'Do you still have it?', held: given ? `Waiting for ${who} to confirm` : `${price} is held on ${name ? `${name}’s` : 'the buyer’s'} card` }[state],
+      state, title: { problem: problem?.what === 'pantopus' ? 'We’re looking at it' : problem?.what === 'no_answer' ? `${who} hasn’t answered` : problem?.by === 'block' ? 'We’re looking at it' : 'The buyer says something is wrong', asked: 'Do you still have it?', held: given ? `Waiting for ${who} to confirm` : `${price} is held on ${name ? `${name}’s` : 'the buyer’s'} card` }[state],
       line: { problem: 'You haven’t been paid. We’re looking at it. If you still have it, don’t hand it over.', asked: `${asked?.by === 'buyer' ? `${who} canceled.${reason ? ` “${reason}”` : ''}` : 'This was canceled.'} If you do, the hold on their card is let go now.`, held: 'You’re paid when they confirm that they have it.' }[state],
       warning: SELLER_WARNING, cancel: asked ? null : cancel, still_have: asked ? { label: 'Yes, I still have it' } : null, handed_over: theyHaveIt,
       code: problem || asked ? null : { label: 'Enter the buyer’s code', enabled: open && Boolean(code?.opened_at) && left > 0, why: left <= 0 ? 'Too many wrong codes. They can still confirm on their own phone.' : !open ? early : code?.opened_at ? null : 'It’s on the buyer’s phone, for a door without a connection.', tries_left: Math.max(left, 0) },
@@ -145,7 +145,7 @@ function endedView(offer, { seller, who, price, problem, ms }) {
   if (offer.ending === 'charged') {
     // Given back or disputed since: the payment's own line says so.
     if (offer.reversal) return null;
-    if (problem) return { state: 'problem', title: 'We’re looking at it', line: seller ? 'The buyer says something is wrong. Your money for it waits until somebody has looked at it.' : 'The seller’s money waits until somebody has looked at it.' };
+    if (problem) return { state: 'problem', title: 'We’re looking at it', line: seller ? `${problem.what === 'pantopus' ? 'We made a mistake with this one.' : 'The buyer says something is wrong.'} Your money for it waits until somebody has looked at it.` : 'The seller’s money waits until somebody has looked at it.' };
     return { state: 'paid', title: seller ? `Confirmed. Paid ${price}.` : `Paid ${price}`, line: seller ? 'You can hand it over.' : 'The seller sees that it’s paid.',
       problem: seller ? null : { label: 'Something is wrong', title: 'What’s wrong?', choices: listed([NOT_RECEIVED, ...PROBLEMS.slice(0, 3)]), has_it: { question: 'Do you have it?', yes: 'Yes', no: 'No' }, line: 'The seller’s money waits until somebody at Pantopus has looked at it.' } };
   }

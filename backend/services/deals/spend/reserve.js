@@ -20,11 +20,11 @@ const { autoHoldOnOrThrow } = require('../switches');
 const HOUR = 60 * 60 * 1000;
 const PAGE = 100;
 
-/** Whether these settled terms are something the search may agree to by itself. What isn't stays with the buyer, who has the button for it. */
-function covers(row, listing, step, now) {
+/** Whether these terms are something the search may agree to by itself: never more than the sheet said (`most`). What isn't stays with the buyer, who has the button for it. */
+function covers(row, listing, step, now, most) {
   const { config } = row;
   const { terms } = step;
-  return Boolean(terms.window) && Date.parse(terms.window.start) >= now + HOUR && terms.total_cents > 0 && terms.total_cents <= config.limit_cents
+  return Boolean(terms.window) && Date.parse(terms.window.start) >= now + HOUR && terms.total_cents > 0 && terms.total_cents <= Math.min(config.limit_cents, most)
     && (!config.by || Date.parse(terms.window.end) <= Date.parse(config.by)) && (config.handoff === 'either' || config.handoff === terms.handoff)
     && listing.item_facts?.kind === config.kind && config.must.every((must) => facts.meets(listing, must) === 'yes');
 }
@@ -32,7 +32,9 @@ function covers(row, listing, step, now) {
 /** One search: sends what it settled on, if it may. Answers the offer, or null. */
 async function forGoal(given, now = Date.now()) {
   const row = await dealStore.find(given.user_id, given.id);
-  if (!row || !permission.stands(await permission.latest(row), row)) return null;
+  const watch = row && await permission.latest(row);
+  if (!row || !permission.stands(watch, row)) return null;
+  const most = watch.permission.per_purchase_cents;
   const { data: owner, error } = await supabaseAdmin.from('User').select('*').eq('id', row.user_id).maybeSingle();
   if (error || !owner) throw new Error('Owner read failed');
   if (!(await autoHoldOnOrThrow(owner))) return null;
@@ -42,16 +44,16 @@ async function forGoal(given, now = Date.now()) {
     if (talkStore.manualAt(thread, 'buyer')) continue;
     const [steps, listing] = await Promise.all([talkStore.stepsOf([thread]), require('../items/listing').read(thread.subject_id)]);
     const step = (steps.get(thread.id) || []).find((one) => one.revision === thread.agreed_revision);
-    if (!step || !covers(row, listing, step, now)) continue;
+    if (!step || !covers(row, listing, step, now, most)) continue;
     const offer = await send(row, owner, listing, { talk: { id: thread.id, revision: thread.agreed_revision } });
     if (offer) return offer;
   }
   // Settled on one already: that is the buyer's to finish, and nothing else is offered beside it.
-  return threads.some((one) => one.state === 'agreed' && Date.parse(one.expires_at) > now) ? null : atFullPrice(row, owner, now);
+  return threads.some((one) => one.state === 'agreed' && Date.parse(one.expires_at) > now) ? null : atFullPrice(row, owner, now, most);
 }
 
 /** What fits and asks no more than they aim for, the best first. Never a second try where an offer of theirs was turned down or taken back. */
-async function atFullPrice(row, owner, now) {
+async function atFullPrice(row, owner, now, most) {
   const find = require('../items/find');
   const { config } = row;
   const { data: sent, error } = await supabaseAdmin.from('ListingOffer').select('listing_id, status, sent_by_rule, created_at').eq('buyer_id', row.user_id).order('created_at', { ascending: false }).limit(500);
@@ -66,7 +68,7 @@ async function atFullPrice(row, owner, now) {
     // Not all of their words are in it: shown to them, and left to them.
     if (item.unsaid?.length || !item.slot || had.has(item.listing.id)) continue;
     const full = fullPrice(item, config, now);
-    if (full?.decision.why !== 'at_aim' || !covers(row, item.listing, { terms: full.whole }, now)) continue;
+    if (full?.decision.why !== 'at_aim' || !covers(row, item.listing, { terms: full.whole }, now, most)) continue;
     const { whole } = full;
     const offer = await send(row, owner, item.listing, { terms: { facts_version: item.listing.facts_version, item_cents: whole.item_cents, handoff: whole.handoff, starts_at: whole.window.start, ends_at: whole.window.end, loading: whole.loading } });
     if (offer) return offer;

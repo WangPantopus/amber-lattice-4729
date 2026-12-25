@@ -30,6 +30,7 @@ Where this page and the design differ, this page is newer. What the lead added t
 - **A person can choose less, never more.** The numbers above are the most the database accepts, whatever a setting says.
 - **Money counts as free again only when Stripe has confirmed that it went back.** Not because time passed, and not on anybody's word.
 - **Whose clock:** the time zone of the buyer's home, written into the permission. Travelling changes nothing.
+- **As built, not counted:** stamps, appeal packets and memberships, which are paid at Stripe without a payment of ours. The buyer's words say so. (lead to confirm)
 - **Buying by hand** counts toward the $500 but is never stopped by it. The two are added up apart from the first day (`automatic`, `all`), because later they become two settings: what Pantopus may spend by itself, and an overall budget of one's own.
 - The person, the trial and the item are counted **in one step under one lock**. Two searches or two phones can't slip under a limit together.
 

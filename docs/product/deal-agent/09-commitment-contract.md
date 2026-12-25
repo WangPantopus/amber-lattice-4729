@@ -243,30 +243,32 @@ The rules are in [13](./13-spending-rules.md); this is what the apps read and se
 | `hold.hours` | `week` and `weekend` of `{ from, to, text }`, `widest`, and the texts of the hours' sheet. In steps of a quarter of an hour, an hour at least |
 | `hold.option`, `notes`, `allow`, `ask`, `text_version` | 07B's words |
 
-**The exact words come before the proof:** `POST …/hold-permission/preview` with the body below answers `{ text, text_version, button }`. Show `text` in full, then ask who they are.
+**The exact words come before the proof:** `POST …/hold-permission/preview` with the body below answers `{ text, text_key, text_version, button }`. Show `text` in full, then ask who they are, and send `text_key` back with the yes: what is kept is what they read.
 
 ### 10.3 Allowing it
 
 `POST /api/ai/deals/:id/hold-permission`, with `X-Step-Up` for the purpose `allow_item_hold`, good once:
 
 ```json
-{ "revision": 3, "reserve": true, "verified_by": "face",
+{ "revision": 3, "reserve": true, "verified_by": "face", "text_key": "…",
   "hold": { "card_id": "…", "per_purchase_cents": 25000, "month_cents": 50000, "text_version": 1,
             "hours": { "week": { "from": "09:00", "to": "19:00" }, "weekend": { "from": "10:00", "to": "20:00" } } } }
 ```
 
 - `hold: null` is "Ask me before any hold": it may agree on one, and holds nothing.
-- `verified_by`: `face`, `fingerprint`, `passcode` or null. **Say what it really was.** Anything but a face or a finger answers `403 STEP_UP_REQUIRED` with `methods: ["password"]`: they sign in again.
-- `201 { permission }`. Refused in words: `SEARCH_CHANGED`, `HOLD_OPEN`, `PAUSED`, `TRIAL_OVER`, `CARD_NOT_CREDIT`, `CARD_NOT_FOUND`, `HOURS_INVALID`, `OVER_SEARCH`, `MONTH_INVALID`, `TEXT_CHANGED`. A new try needs a new proof.
-- `DELETE` takes it back at once, also while the bank is being asked. An offer that waits for the seller is taken back with it.
+- `verified_by`: `face`, `fingerprint`, `passcode` or null. **Say what it really was.** Anything but a face or a finger answers `403 STEP_UP_REQUIRED` with `methods: ["password"]`: they sign in again. `methods` is empty for somebody without a password: show the line.
+- A proof that was given for something else (`generic`) doesn't count here.
+- `201 { permission }`. Refused in words: `SEARCH_CHANGED`, `HOLD_OPEN`, `PAUSED`, `TRIAL_OVER`, `CARD_NOT_CREDIT`, `CARD_NOT_FOUND`, `HOURS_INVALID`, `OVER_SEARCH`, `MONTH_INVALID`, `MANDATE_OFF`, `TEXT_CHANGED` (read the words again). A new try needs a new proof.
+- `DELETE` takes it back at once, also while the switch is off, also while the bank is being asked. An offer that waits for the seller is taken back with it.
 
 ### 10.4 What happens then
 
 1. Settled terms, or one that fits at no more than they aim for, become an offer in their name. "I sent Maya your $230 offer".
-2. The seller says yes, as to any offer. **Nothing in what a seller reads says that a search sent it.**
+2. The seller says yes, as to any offer. What a seller reads never names a search, a limit or the buyer's hours. That a card is held they read, as in the drawing.
 3. The card is held, usually within seconds. Both hear it. From there on everything is as for a card held by hand: section 5.1, with the same buttons and the same thirty minutes. What is different: `reservation.now.cancel.late_line` is set for whoever cancels late. Show it before the tap.
 4. Outside the hours: "I can reserve it from 9 AM, in your hours. Nothing is held yet. You can also reserve it yourself."
 5. Anything else that isn't certain ends the permission and asks: "Your card was declined. I didn’t reserve it for $230 by myself, and nothing is held on your card. Reserve it yourself if you want it." The offer stands, and paying by hand is as always.
+6. When the bank hasn't answered after ten minutes: "I’ve asked your bank to hold $230, and it hasn’t answered yet. You haven’t been charged. I’ll tell you as soon as I know."
 
 While the bank is being asked, `POST /api/payments/intent` for the same item answers `409`: "Your card is being held for this right now. Look again in a moment."
 

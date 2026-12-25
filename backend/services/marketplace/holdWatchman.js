@@ -22,6 +22,8 @@ const HOUR = 60 * MINUTE;
 const MOST = { purchase: 25000, month: 50000, trial: 1000000, days: 30 };
 // One that may not stay is ordinary when it is gone within this long.
 const GONE_WITHIN = 5 * MINUTE;
+// The server's clock and the database's are two: less than this apart says nothing.
+const CLOCKS = MINUTE;
 const LOOK_BACK = 45 * 24 * HOUR;
 const LIVE = new Set(['authorized', 'capture_pending', 'captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refund_pending', 'refunded_partial', 'disputed']);
 const CHARGED = new Set([...LIVE].filter((status) => status !== 'authorized' && status !== 'capture_pending'));
@@ -30,7 +32,7 @@ const CHARGED = new Set([...LIVE].filter((status) => status !== 'authorized' && 
 const FAULTS = {
   NO_PERMISSION: 'No permission stands behind it', OTHER_PERSON: 'It was held for somebody else than the one who allowed it', OTHER_CARD: 'It isn’t the card that was allowed', EXPIRED: 'It was sent after the permission had ended', OVER_PURCHASE: 'More than one purchase may cost',
   OTHER_AMOUNT: 'Not the amount that was agreed', OVER_MONTH: 'Over the monthly cap', TWICE: 'More than one for a search', TWO_OPEN: 'Two open at once for one person', HOURS: 'Outside the allowed hours', MISSING: 'Something required wasn’t confirmed',
-  STAYED: 'It had to be let go, and was still held five minutes later', TOO_SHORT: 'The bank ends it too soon after the handover', NOT_IN_TRIAL: 'This person was never let in', TRIAL: 'Outside the trial’s days or its total', NO_YES: 'It was charged without the buyer’s yes', NOT_RECORDED: 'Stripe holds one that we have no record of',
+  STAYED: 'It had to be let go, and was still held five minutes later', TOO_SHORT: 'The bank ends it too soon after the handover', NOT_IN_TRIAL: 'This person was never let in', TRIAL: 'Outside the trial’s days or its total', NO_YES: 'It was charged without the buyer’s yes', TAKEN_BACK: 'It was sent after the permission was taken back', PAUSED: 'It was sent while everything was paused', OTHER_SEARCH: 'Another search had sent this offer', SOON: 'Less than an hour before the handover', RESTING: 'After two late cancellations', NOT_RECORDED: 'Stripe holds one that we have no record of',
 };
 
 const rows = async (query, what) => { const { data, error } = await query; if (error) throw new Error(`${what} read failed: ${error.message}`); return data || []; };
@@ -61,7 +63,7 @@ function hasAll(wants, facts) {
 }
 
 /** Everything that is wrong with one, as keys of FAULTS. Pure: `all` are this person's payments by card, `automatic` everybody's attempts of the trial. */
-function faultsOf({ payment, attempt, watch, offer, limits, all, automatic, now = Date.now() }) {
+function faultsOf({ payment, attempt, watch, offer, limits, all, automatic, pausedAt = null, lates = [], now = Date.now() }) {
   const permission = watch?.permission;
   if (!attempt || !permission?.card || !permission.reserve) return ['NO_PERMISSION'];
   const found = [];
@@ -70,23 +72,33 @@ function faultsOf({ payment, attempt, watch, offer, limits, all, automatic, now 
   const amount = payment.amount_total;
   if (watch.user_id !== payment.payer_id || attempt.user_id !== payment.payer_id || (offer && offer.buyer_id !== payment.payer_id)) found.push('OTHER_PERSON');
   if (payment.stripe_payment_method_id !== permission.card.stripe_id) found.push('OTHER_CARD');
-  if (sent >= ms(permission.until) || sent < ms(permission.given_at)) found.push('EXPIRED');
+  if (sent >= ms(permission.until) || sent < ms(watch.created_at || permission.given_at) - CLOCKS) found.push('EXPIRED');
+  // What was taken back can't have been used: a used one is over in another way.
+  if (watch.status === 'cancelled' && ms(watch.updated_at) < sent - CLOCKS) found.push('TAKEN_BACK');
+  if (pausedAt && ms(pausedAt) < sent - CLOCKS) found.push('PAUSED');
+  if (offer?.sent_by_rule && offer.sent_by_rule !== permission.rule_id) found.push('OTHER_SEARCH');
+  if (!(ms(attempt.terms_snapshot?.terms?.window?.start) >= sent + HOUR - CLOCKS)) found.push('SOON');
+  // Two of the buyer's within thirty days: thirty days of rest from the second.
+  const days = 30 * 24 * HOUR;
+  if (lates.some((second) => second < sent && second > sent - days + CLOCKS && lates.some((first) => first < second && first > second - days))) found.push('RESTING');
   if (amount > Math.min(MOST.purchase, permission.per_purchase_cents) || amount > (permission.wants?.limit_cents ?? 0)) found.push('OVER_PURCHASE');
   if (amount !== attempt.terms_snapshot?.terms?.total_cents) found.push('OTHER_AMOUNT');
   if (!inHours(permission, sent)) found.push('HOURS');
   if (!hasAll(permission.wants, attempt.terms_snapshot?.facts)) found.push('MISSING');
 
-  // The month as it was when it was sent: what came after, by hand, isn't stopped by it.
+  // The month as it was when it was sent: what came after, by hand, isn't stopped by it. When a card was asked by hand isn't always known; what the bank had
+  // approved by then is, and only that is counted here.
   const month = (at) => DateTime.fromMillis(at, { zone: permission.zone }).toFormat('yyyy-LL');
   const counts = (one) => one.payment_status === 'authorized' || one.payment_status === 'capture_pending' || month(ms(one.held_at || one.created_at)) === month(sent) || (one.captured_at && month(ms(one.captured_at)) === month(sent));
-  const before = all.filter((one) => one.id !== payment.id && LIVE.has(one.payment_status) && ms(one.held_at || one.created_at) <= sent && counts(one));
+  const approved = (one) => ms(one.held_at || one.payment_succeeded_at || one.captured_at);
+  const before = all.filter((one) => one.id !== payment.id && LIVE.has(one.payment_status) && approved(one) <= sent && counts(one));
   if (before.reduce((sum, one) => sum + one.amount_total - (one.refunded_amount || 0), amount) > Math.min(MOST.month, permission.month_cents)) found.push('OVER_MONTH');
 
   const others = automatic.filter((one) => one.id !== attempt.id && did(one, 'held'));
   if (others.some((one) => one.watch_id === attempt.watch_id) || all.some((one) => one.id !== payment.id && one.metadata?.agent_attempt_id === attempt.id)) found.push('TWICE');
   // Open at the same moment as this one was sent: held before it, and not let go or charged yet.
   const over = (one) => Math.min(...['let_go', 'charged', 'given_back'].map((name) => ms(did(one, name)?.at)).filter(Number.isFinite), Infinity);
-  if (others.some((one) => one.user_id === attempt.user_id && ms(did(one, 'held').at) <= sent && over(one) > sent)) found.push('TWO_OPEN');
+  if (others.some((one) => one.user_id === attempt.user_id && ms(did(one, 'held').at) <= sent && over(one) > sent + CLOCKS)) found.push('TWO_OPEN');
 
   // One that couldn't stay is ordinary, if it was gone in five minutes: whatever the reason was.
   const mayStay = !did(attempt, 'letting_go') && inHours(permission, held);
@@ -101,17 +113,19 @@ function faultsOf({ payment, attempt, watch, offer, limits, all, automatic, now 
   return found;
 }
 
-const PAYMENT = 'id, payer_id, payee_id, amount_total, refunded_amount, payment_status, payment_type, stripe_payment_intent_id, stripe_payment_method_id, stripe_customer_id, metadata, created_at, held_at, captured_at, authorization_expires_at';
+const PAYMENT = 'id, payer_id, payee_id, amount_total, refunded_amount, payment_status, payment_type, stripe_payment_intent_id, stripe_payment_method_id, stripe_customer_id, metadata, created_at, held_at, captured_at, payment_succeeded_at, authorization_expires_at';
 const readLimits = async () => (await rows(supabaseAdmin.from('FeatureFlag').select('limits').eq('flag_name', 'deal_auto_hold'), 'Limits'))[0]?.limits || {};
-const readTrial = () => rows(supabaseAdmin.from('AgentAttempt').select('id, watch_id, user_id, reservation_state, reserved_cents, reserved_at, events').eq('provider_kind', 'pantopus_native').eq('spend_category', 'shopping').limit(1000), 'Holds');
+const readTrial = () => rows(supabaseAdmin.from('AgentAttempt').select('id, watch_id, user_id, provider_ref, reservation_state, reserved_cents, reserved_at, events, customer:terms_snapshot->card->>customer_id').eq('provider_kind', 'pantopus_native').eq('spend_category', 'shopping').limit(1000), 'Holds');
 
 async function judge(payment, { limits, automatic, now }) {
   const [attempt] = await rows(supabaseAdmin.from('AgentAttempt').select('*').eq('id', payment.metadata.agent_attempt_id), 'Hold');
-  const [[watch], [offer], all] = await Promise.all([
-    attempt ? rows(supabaseAdmin.from('AgentWatch').select('id, user_id, permission').eq('id', attempt.watch_id), 'Permission') : [], rows(supabaseAdmin.from('ListingOffer').select('*').eq('id', payment.metadata.offer_id), 'Offer'),
+  const mine = automatic.filter((one) => one.user_id === payment.payer_id).map((one) => one.provider_ref).filter(Boolean);
+  const [[watch], [offer], [prefs], late, all] = await Promise.all([
+    attempt ? rows(supabaseAdmin.from('AgentWatch').select('id, user_id, permission, status, created_at, updated_at').eq('id', attempt.watch_id), 'Permission') : [], rows(supabaseAdmin.from('ListingOffer').select('*').eq('id', payment.metadata.offer_id), 'Offer'),
+    rows(supabaseAdmin.from('UserNotificationPreferences').select('autopilot_paused_at').eq('user_id', payment.payer_id), 'Pause'), mine.length ? rows(supabaseAdmin.from('ListingOffer').select('ending_at, ending_note').in('id', mine.slice(-200)).eq('ending_note->>late', 'true').eq('ending_note->>by', 'buyer'), 'Cancellations') : [],
     rows(supabaseAdmin.from('Payment').select(PAYMENT).eq('payer_id', payment.payer_id).in('payment_status', [...LIVE]).order('created_at', { ascending: false }).limit(1000), 'Payments'),
   ]);
-  return { attempt, watch, offer, faults: faultsOf({ payment, attempt, watch, offer, limits, all, automatic, now }) };
+  return { attempt, watch, offer, faults: faultsOf({ payment, attempt, watch, offer, limits, all, automatic, pausedAt: prefs?.autopilot_paused_at, lates: late.map((one) => ms(one.ending_at)), now }) };
 }
 
 /** Lets one go that is only held, by asking Stripe itself. Our record follows from Stripe's answer. */
@@ -133,15 +147,19 @@ async function stop(payment, { offer, faults }) {
   logger.error('marketplace.automatic_hold_not_allowed', { paymentId: payment.id, faults });
   if (done.first) await require('../adminAlerts').notifyHoldsStopped({ offerId: done.offer_id, why }).catch((err) => logger.error('Nobody was told that automatic holds stopped', { error: err.message }));
   const goes = !done.person && payment.payment_status === 'authorized';
-  if (goes) await release(payment);
+  const gone = ['canceled', 'failed', 'refunded_full'].includes(payment.payment_status);
+  let failure = null;
+  if (goes) await release(payment).catch((err) => { failure = err; });
   if (offer && done.first) {
     const [{ title = 'your item' } = {}] = await rows(supabaseAdmin.from('Listing').select('title').eq('id', offer.listing_id), 'Listing');
     const money = `$${(payment.amount_total / 100).toFixed(2).replace('.00', '')}`;
     const charged = CHARGED.has(payment.payment_status);
-    await tell(offer.buyer_id, offer, { key: `hold-watchman:${payment.id}:buyer`, title: `Our mistake: ${title}`, body: goes ? `I held ${money} on your card in a way you hadn’t allowed. It’s let go, and you aren’t charged. I’ve stopped buying by myself. You can still reserve it yourself.`
+    await tell(offer.buyer_id, offer, { key: `hold-watchman:${payment.id}:buyer`, title: `Our mistake: ${title}`, body: goes || gone ? `I held ${money} on your card in a way you hadn’t allowed. ${failure ? 'I’m letting it go now' : 'It’s let go'}, and ${payment.payment_status === 'refunded_full' ? 'your money came back' : 'you aren’t charged'}. I’ve stopped buying by myself. You can still reserve it yourself.`
       : `I held ${money} on your card in a way you hadn’t allowed. A person at Pantopus looks at it now. ${charged ? 'You were charged when you confirmed it.' : 'You haven’t been charged.'}` });
     if (goes) await tell(offer.seller_id, offer, { key: `hold-watchman:${payment.id}:seller`, title: `The card hold has ended: ${title}`, body: 'Nothing was paid. Don’t prepare it or hand it over yet. We’ve asked the buyer to reserve it again.' });
   }
+  // Everybody knows. The next round tries again (check).
+  if (failure) throw failure;
   return 'stopped';
 }
 
@@ -152,7 +170,13 @@ async function check(payment, shared) {
   if (!payment.metadata.hold_stopped_at) return stop(payment, seen);
   // Letting it go didn't work then. Once the handover has begun it is a person's.
   const begins = ms(seen.offer?.terms?.window?.start) - 30 * MINUTE;
-  if (payment.payment_status === 'authorized' && !seen.offer?.ending && begins > shared.now) await release(payment);
+  if (payment.payment_status === 'authorized' && !seen.offer?.ending) {
+    if (begins > shared.now) await release(payment);
+    else {
+      const { error } = await supabaseAdmin.rpc('stop_for_item_hold', { p_attempt_id: seen.attempt?.id || null, p_payment_id: payment.id, p_why: null });
+      if (error) throw new Error(`Nobody was asked to look: ${error.message}`);
+    }
+  }
   return 'known';
 }
 const sharedNow = async (now = Date.now()) => { const [limits, automatic] = await Promise.all([readLimits(), readTrial()]); return { limits, automatic, now }; };
@@ -167,14 +191,20 @@ async function look(attemptId) {
 }
 
 /** What Stripe holds for the people of the trial that no payment of ours knows of, from its own list. One that is still being written is no news for two hours. */
-async function unrecorded(limits, now) {
+async function unrecorded({ limits, automatic, now }) {
   const people = limits.ever || [];
-  if (!people.length) return [];
-  const cards = await rows(supabaseAdmin.from('PaymentMethod').select('stripe_customer_id').in('user_id', people), 'Cards');
+  if (!people.length && !automatic.length) return [];
+  // Also of a card that they took away since.
+  const cards = people.length ? await rows(supabaseAdmin.from('PaymentMethod').select('stripe_customer_id').in('user_id', people), 'Cards') : [];
   const out = [];
-  for (const customer of new Set(cards.map((card) => card.stripe_customer_id).filter(Boolean))) {
+  for (const customer of new Set([...cards.map((card) => card.stripe_customer_id), ...automatic.map((one) => one.customer)].filter(Boolean))) {
     for (let after = null; ;) {
-      const page = await stripe.paymentIntents.list({ customer, created: { gte: Math.floor((now - 8 * 24 * HOUR) / 1000) }, limit: 100, ...(after ? { starting_after: after } : {}) });
+      let page;
+      try { page = await stripe.paymentIntents.list({ customer, created: { gte: Math.floor((now - 8 * 24 * HOUR) / 1000) }, limit: 100, ...(after ? { starting_after: after } : {}) }); } catch (err) {
+        // One customer that can't be read keeps nobody else from being looked at.
+        logger.error('marketplace.holds_not_listed', { error: err.message });
+        break;
+      }
       out.push(...page.data.filter((intent) => intent.metadata?.agent_attempt_id && intent.status === 'requires_capture' && intent.created * 1000 < now - GONE_WITHIN));
       if (!page.has_more) break;
       after = page.data[page.data.length - 1].id;
@@ -203,12 +233,14 @@ async function watch(now = Date.now()) {
     if (page.length < 200) break;
     after = page[page.length - 1].id;
   }
-  for (const intent of await unrecorded(shared.limits, now)) {
-    const { error } = await supabaseAdmin.rpc('stop_for_item_hold', { p_attempt_id: intent.metadata.agent_attempt_id, p_payment_id: null, p_why: 'NOT_RECORDED' });
-    if (error) throw new Error(`Holds were not stopped: ${error.message}`);
-    await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `hold-watchman:${intent.id}` });
-    await require('../adminAlerts').notifyHoldsStopped({ offerId: intent.metadata.offer_id, why: FAULTS.NOT_RECORDED });
-    done.stopped += 1;
+  for (const intent of await unrecorded(shared)) {
+    try {
+      const { error } = await supabaseAdmin.rpc('stop_for_item_hold', { p_attempt_id: intent.metadata.agent_attempt_id, p_payment_id: null, p_why: 'NOT_RECORDED' });
+      if (error) throw new Error(`Holds were not stopped: ${error.message}`);
+      done.stopped += 1;
+      await require('../adminAlerts').notifyHoldsStopped({ offerId: intent.metadata.offer_id, why: FAULTS.NOT_RECORDED }).catch((err) => logger.error('Nobody was told that automatic holds stopped', { error: err.message }));
+      await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `hold-watchman:${intent.id}` });
+    } catch (err) { logger.error('marketplace.unknown_hold_not_let_go', { error: err.message }); }
   }
   if (done.looked) logger.info('marketplace.automatic_holds_checked', done);
   return done;

@@ -60,7 +60,8 @@ async function find(attempt) {
 
 /**
  * Makes sure that nothing can come under this attempt's key any more: the key is used up by a request that never asks a card, and which is let go right
- * away. Answers Stripe's word for it, or null when something was there after all (then `find` has it in a moment). Throws while nobody can say.
+ * away. Answers Stripe's word for it, or null when something was there after all, or is still being asked (then `find` has it in a moment). A key that was
+ * used by a request which ended without making anything can't make anything later either: Stripe repeats its answer. Throws while nobody can say.
  */
 async function close(attempt, now = Date.now()) {
   if (now - Date.parse(attempt.reserved_at) > KEY_MS) return `none:${attempt.id}`;
@@ -69,7 +70,8 @@ async function close(attempt, now = Date.now()) {
   try {
     intent = await stripe.paymentIntents.create({ customer, amount, currency, payment_method_types: types, capture_method: method, metadata: { ...metadata, closes: 'true' } }, { idempotencyKey: attempt.dispatch_idempotency_key });
   } catch (err) {
-    if (err.type === 'StripeIdempotencyError' || err.code === 'idempotency_key_in_use') return null;
+    if (err.code === 'idempotency_key_in_use') return null;
+    if (err.type === 'StripeIdempotencyError') return await find(attempt) ? null : `refused:${attempt.id}`;
     throw err;
   }
   await cancel(intent.id);

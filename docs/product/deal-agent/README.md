@@ -156,7 +156,10 @@ Where the design left something open, or the app already does it another way.
 | 120 | Any doubt but the hours and the card's reach ends the permission, and the buyer is asked | One that was refused on Monday would else go through on Friday, when nobody thinks of it any more |
 | 121 | A hold that Stripe never answered for is looked up, sent again under the same key for ten minutes, and then its key is used up by a request that asks no card | After that nothing can arrive late, and the money can count as free |
 | 122 | The second look judges by the moment a hold was sent, and shares no code with what places one | One mistake can't hide in both |
-| 123 | A seller never reads that a search sent an offer or that a hold was automatic, except in the line about their own late cancellation | It would say that a permission exists |
+| 123 | A seller reads that a card is held, and never a search, a limit or the buyer's hours. A yes that came at night is held somewhere in the first twenty minutes of those hours | The exact minute would say when they begin |
+| 124 | Whatever is missing in a permission or in the trial's own numbers refuses the hold, first of all | In the database the smallest of several numbers skips one that isn't there, so a gap would be the widest limit |
+| 125 | Switching it off, or taking somebody off the list, ends every permission that wasn't used | It would else wake up with the switch |
+| 126 | Stamps, appeal packets and memberships don't count toward the month, and the words the buyer agrees to say so | They are paid without a record that can be counted here |
 
 ## Kept for later phases
 
