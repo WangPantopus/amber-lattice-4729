@@ -43,18 +43,20 @@ extension GigDetailViewModel {
         helperTalk?.isLive == true
     }
 
-    /// It goes on and there is no bid yet: the way to it is the main button, never the one that would end it.
-    var discussesBeforeBid: Bool {
-        isDiscussing && !viewerCanEditBid && rawGig?.status?.lowercased() == "open"
+    /// The way to the discussion is the main button, never the one that would end it: while there is no bid, and with one for as
+    /// long as an answer, or the bid that was settled, is waited for.
+    var leadsToDiscussion: Bool {
+        guard isDiscussing, rawGig?.status?.lowercased() == "open" else { return false }
+        return !viewerCanEditBid || helperTalk?.state == "open" || helperTalk?.waitingOn == "you"
     }
 
     /// The bar while terms are discussed, or can be. Nil keeps it as it is.
     func talkDock(_ dock: ContentDetailDock) -> ContentDetailDock? {
-        if discussesBeforeBid, let talk = helperTalk {
+        if leadsToDiscussion, let talk = helperTalk {
             return ContentDetailDock(
                 secondary: dock.secondary,
                 primary: ContentDetailDockButton(label: talk.state == "agreed" ? "See the settled terms" : "See the discussion"),
-                quiet: ContentDetailDockButton(label: "Send a bid without it")
+                quiet: ContentDetailDockButton(label: viewerCanEditBid ? "Change my bid by hand" : "Send a bid without it")
             )
         }
         guard let talkStart, dock.primary.enabled else { return nil }

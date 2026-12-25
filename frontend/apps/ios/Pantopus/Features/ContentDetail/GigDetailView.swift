@@ -90,7 +90,7 @@ public struct GigDetailView: View {
                 topBarAccessory: topBarAccessories,
                 onBack: onBack,
                 onPrimaryAction: {
-                    if viewModel.discussesBeforeBid {
+                    if viewModel.leadsToDiscussion {
                         openTalk()
                     } else if viewModel.answersBelow {
                         withAnimation { proxy.scrollTo("yourBid", anchor: .center) }
@@ -100,7 +100,7 @@ public struct GigDetailView: View {
                 },
                 onSecondaryAction: { openChat() },
                 onQuietAction: {
-                    if viewModel.discussesBeforeBid {
+                    if viewModel.leadsToDiscussion {
                         deals.asksToBid = true
                     } else if let start = viewModel.talkStart {
                         deals.beginning = .first(start, gigId: viewModel.gigId)
