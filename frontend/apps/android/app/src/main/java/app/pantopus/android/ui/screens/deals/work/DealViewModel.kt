@@ -42,6 +42,12 @@ object DealControls {
     const val DELETE = "delete_rule"
 }
 
+/** What may be done here. On a kind of deal this build doesn't know, only what needs nothing from its terms. */
+internal val DealPageResponse.offered: List<AICareControlDto>
+    get() = if (isKnown) controls else controls.filter { it.kind in WITHOUT_TERMS }
+
+private val WITHOUT_TERMS = setOf(DealControls.PAUSE, DealControls.END, DealControls.DELETE)
+
 /** "Review and start again": what it would do, read back from the server before anything runs. */
 data class ReviewAgainUi(
     val preview: DealPreviewResponse? = null,
@@ -94,7 +100,7 @@ class DealViewModel
                     // Opened by "Review and start again" on its row.
                     if (saved.get<Boolean>(REVIEW_KEY) == true) {
                         saved[REVIEW_KEY] = false
-                        if (_ui.value.page?.controls.orEmpty().any { it.kind == DealControls.RESUME }) reviewAgain()
+                        if (_ui.value.page?.offered.orEmpty().any { it.kind == DealControls.RESUME }) reviewAgain()
                     }
                 }
         }
@@ -142,7 +148,7 @@ class DealViewModel
         // ---- review and start again ----
 
         fun reviewAgain() {
-            val page = _ui.value.page ?: return
+            val page = _ui.value.page?.takeIf { it.isKnown } ?: return
             _ui.update { it.copy(review = ReviewAgainUi(busy = true), said = null) }
             viewModelScope.launch {
                 val role = if (page.isHelper) DealRole.Helper else DealRole.Poster

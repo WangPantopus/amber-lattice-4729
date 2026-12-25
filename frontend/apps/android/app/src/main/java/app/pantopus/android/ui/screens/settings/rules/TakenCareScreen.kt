@@ -443,7 +443,12 @@ private fun AITakenCareResponse.ownPage(id: String): String? =
             ?.link
             ?.takeIf(DeepLinkRouter::canRoute)
 
-private val AICareRowDto.rowControl: AICareControlDto? get() = controls.firstOrNull { it.onRow && it.isKnown }
+private val AICareRowDto.rowControl: AICareControlDto?
+    get() = controls.firstOrNull { it.onRow && it.isKnown && (dealId == null || kind in DEALS || it.kind !in NEEDS_TERMS) }
+
+/** The deals this build can read the terms of. Another kind keeps its row, and only what needs none of them. */
+private val DEALS = setOf("deal_work", "deal_bids")
+private val NEEDS_TERMS = setOf(DealControls.EDIT, DealControls.RESUME)
 
 private fun AITakenCareResponse.toUi(
     work: TakenCareWork,

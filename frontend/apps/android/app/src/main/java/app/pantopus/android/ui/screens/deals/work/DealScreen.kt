@@ -115,7 +115,7 @@ fun DealScreen(
             else -> CareRowsPlaceholder(rows = 4)
         }
     }
-    val asked = page?.controls?.firstOrNull { it.kind == asksKind }
+    val asked = page?.offered?.firstOrNull { it.kind == asksKind }
     asked?.confirm?.let { words ->
         CareQuestion(
             words,
@@ -155,9 +155,10 @@ private fun DealBar(
 }
 
 private fun DealPageResponse.barControls(): Pair<AICareControlDto?, AICareControlDto?> {
-    val by = controls.associateBy { it.kind }
+    val by = offered.associateBy { it.kind }
     return when {
         state == DealPageResponse.OVER -> null to by[DealControls.DELETE]
+        !isKnown -> null to null
         by[DealControls.RESUME] != null -> by[DealControls.RESUME] to by[DealControls.EDIT]
         nothingYet -> by[DealControls.EDIT] to by[DealControls.END]
         isHelper -> (by[DealControls.PAUSE] ?: by[DealControls.EDIT]) to by[DealControls.EDIT].takeIf { DealControls.PAUSE in by }
@@ -222,7 +223,7 @@ private const val NEVER_WIDER = "I never widen the distance or lower your minimu
 /** A comparison's times are at the task, a search's at the helper's own home. */
 @Composable
 private fun WhoseClock(page: DealPageResponse) {
-    val clock = page.terms.zone.otherClockName() ?: return
+    val clock = page.terms.zone.takeIf { page.isKnown }.otherClockName() ?: return
     DealNote(if (page.isHelper) "Times are at your home: $clock." else DealWords.atTheTask(clock), Modifier.testTag("deal.clock"))
 }
 
@@ -288,7 +289,7 @@ private fun MoreControls(
 ) {
     val (first, second) = page.barControls()
     // "See matching jobs" leads to this page itself.
-    val rest = page.controls.filter { it != first && it != second && (it.kind != DealControls.OPEN || !page.isHelper) }
+    val rest = page.offered.filter { it != first && it != second && (it.kind != DealControls.OPEN || !page.isHelper) }
     if (rest.isEmpty()) return
     DealGroup {
         rest.forEach { control ->
