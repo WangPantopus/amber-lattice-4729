@@ -78,6 +78,7 @@ Where the design left something open, or the app already does it another way.
 
 ## Kept for later phases
 
+- **Before this goes into `dev`: Autopilot's step.** `dev` has `20261225191842_autopilot_v2_foundation_restore.sql` since December 25, and this branch doesn't: the safeguard refuses a step that is dated before ours. When ours get their numbers after it, `deal_agent_pilot` must keep the three reasons that step added to `AgentRule.paused_reason` (`missing_key`, `user_paused`, `mandate_paused`), because it replaces the same list; or it would take them out without a word. Tried on December 25 with both applied: all ten reasons stand, and hiring and a search with its pauses work.
 - **Before this goes into `dev`: renumber the migrations.** All of them are dated in the future (`20261226020000` and those after it). Give them the real time to the second, in the same order, after the newest one on `dev`, or a release would refuse a later one from another session.
 - **A card hold lasts about a week**, and the app cancels an unstarted task when its hold is about to end. A bid taken for a day further away needs its hold placed later, as Need now does. To settle before Gigs is switched on.
 - **The seller alone can start the charge** of a Marketplace sale today. An automatic purchase (phase 5) needs the buyer's own confirmation.
