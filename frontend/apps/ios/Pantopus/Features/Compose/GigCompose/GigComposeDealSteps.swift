@@ -111,7 +111,9 @@ struct GigDealReviewStep: View {
             if showsMore { GigComposeOptionsBlock(viewModel: viewModel) }
             words
             if let hold { DealCard(title: hold, tone: .info, identifier: "gigReview.hold") }
-            if viewModel.canHandle, viewModel.form.instructions != nil { mine }
+            if viewModel.canHandle, viewModel.form.instructions != nil {
+                mine.task(id: viewModel.taskDraft) { await viewModel.readInstructionTime() }
+            }
             DealNote(
                 text: viewModel.form.locationMode == .virtual
                     ? "Nothing is posted until you tap Post task."
