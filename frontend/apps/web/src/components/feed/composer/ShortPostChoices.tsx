@@ -59,11 +59,16 @@ export default function ShortPostChoices({ audience, audienceLabel, audiences, o
         {pill('kind', 'Kind of post', <span className="flex-shrink-0" aria-hidden="true">{kind.icon}</span>, nameOf(kind))}
       </div>
       {open && (
-        <ul className="flex flex-wrap gap-2 rounded-xl bg-surface-muted p-2" aria-label={open === 'audience' ? 'Who sees it' : 'Kind of post'}>
-          {open === 'audience'
-            ? audiences.map((a) => option(a.value, a.value === audience, <a.icon className="h-3.5 w-3.5" aria-hidden="true" />, a.label, () => onAudience(a.value)))
-            : kinds.map((k) => option(k.key, k.key === kind.key, <span aria-hidden="true">{k.icon}</span>, nameOf(k), () => onKind(k.key)))}
-        </ul>
+        <div className="rounded-xl bg-surface-muted p-2">
+          <p id="short-post-choice" className="px-1 pb-1.5 text-xs font-semibold text-app-secondary">
+            {open === 'audience' ? 'Who sees it' : 'Kind of post'}
+          </p>
+          <ul className="flex flex-wrap gap-2" aria-labelledby="short-post-choice">
+            {open === 'audience'
+              ? audiences.map((a) => option(a.value, a.value === audience, <a.icon className="h-3.5 w-3.5" aria-hidden="true" />, a.label, () => onAudience(a.value)))
+              : kinds.map((k) => option(k.key, k.key === kind.key, <span aria-hidden="true">{k.icon}</span>, nameOf(k), () => onKind(k.key)))}
+          </ul>
+        </div>
       )}
     </div>
   );
