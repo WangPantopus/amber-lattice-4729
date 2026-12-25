@@ -123,14 +123,25 @@ function OfferDetail({ listingId, offer, onChanged }: { listingId: string; offer
     if (!(await askFirst({ title: `Pass on ${name}’s offer?`, description: `${name} is told that you passed, not why.`, confirmLabel: 'Pass', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
     await act('decline', () => listings.declineOffer(listingId, offer.id), 'Passed.', (now) => !now || !LIVE.includes(now.status));
   };
-  /** With a card held it is what charges it; with nothing paid here, only their word that they were paid. */
-  const finish = async () => {
-    const [card, unpaid] = [payment?.state === 'authorized', ['ready', 'retry', 'pending'].includes(payment?.state ?? '')];
-    const sure = await askFirst(card ? { title: `Did ${name} get it?`, description: `Their card is charged ${price} now.`, confirmLabel: `Yes, charge ${price}`, cancelLabel: 'Not yet' }
-      : unpaid ? { title: 'Were you paid another way?', description: `Nothing was paid in Pantopus. Mark it done only if ${name} has it and you have your ${price}.`, confirmLabel: 'Yes, mark it done', cancelLabel: 'Not yet' }
-        : { title: `Did ${name} get it?`, description: 'This ends the sale.', confirmLabel: 'Mark it done', cancelLabel: 'Not yet' });
-    if (sure) await act('finish', () => listings.completeTransaction(listingId, offer.id, unpaid), 'Done. It’s sold.', (now) => now?.status === 'completed');
+  /** While their card is held, only the buyer's own yes charges it: they are asked, and nothing else happens. */
+  const ask = async () => {
+    if (off) return;
+    setBusy('finish'); setProblem(null);
+    try {
+      await listings.completeTransaction(listingId, offer.id);
+      toast.success('Done. It’s sold.');
+    } catch (error) {
+      if (codeOf(error) === 'BUYER_CONFIRMS') toast.info(reasonOf(error)); else setProblem(isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED);
+    } finally { await onChanged(); setBusy(null); }
   };
+  /** With nothing paid here it takes their word that they were paid. The hold on a card is let go, and nobody is charged. */
+  const finish = async (another: boolean) => {
+    const sure = await askFirst(another ? { title: 'Were you paid another way?', description: `${payment?.state === 'authorized' ? 'The hold on their card is let go, and nobody is charged.' : 'Nothing was paid in Pantopus.'} Mark it done only if ${name} has it and you have your ${price}.`, confirmLabel: 'Yes, mark it done', cancelLabel: 'Not yet' }
+      : { title: `Did ${name} get it?`, description: 'This ends the sale.', confirmLabel: 'Mark it done', cancelLabel: 'Not yet' });
+    if (sure) await act('finish', () => listings.completeTransaction(listingId, offer.id, { paidAnotherWay: another }), 'Done. It’s sold.', (now) => now?.status === 'completed');
+  };
+  const cardHeld = payment?.state === 'authorized';
+  const unpaid = ['ready', 'retry', 'pending'].includes(payment?.state ?? '');
   const chat = offer.buyer?.id ? `/app/chat/conversation/${encodeURIComponent(offer.buyer.id)}` : null;
   const wait = taken && offer.outdated ? 'They have to look at what you corrected first.' : taken && ['processing', 'unavailable'].includes(payment?.state ?? '') ? payment?.line : null;
   const said = standing(offer);
@@ -145,7 +156,7 @@ function OfferDetail({ listingId, offer, onChanged }: { listingId: string; offer
         </div>
       </div>
       {said ? <InfoCard tone={offer.status === 'countered' ? 'plain' : 'good'} title={said} testId="inbox.standing" /> : null}
-      {payment ? <InfoCard tone={payment.confirmed ? 'good' : 'warn'} title={payment.line} status testId="inbox.payment" /> : null}
+      {payment ? <InfoCard tone={cardHeld ? 'info' : payment.confirmed ? 'good' : 'warn'} title={payment.line} status testId="inbox.payment" /> : null}
       {offer.lead || offer.line ? <InfoCard tone={offer.lead?.startsWith('Buyer') ? 'good' : 'plain'} title={offer.lead ?? String(offer.line)} line={offer.lead ? offer.line : undefined} testId="inbox.lead" /> : null}
       {offer.outdated ? (
         <InfoCard tone="warn" title={offer.outdated.line} status testId="inbox.outdated"><ul className="mt-1 text-[14px] leading-5 text-app-text">{offer.outdated.changes.map((one) => <li key={one.key}>{one.line}</li>)}</ul></InfoCard>
@@ -181,7 +192,8 @@ function OfferDetail({ listingId, offer, onChanged }: { listingId: string; offer
           {taken ? (
             <>
               {chat ? <Link href={chat} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="inbox.chat">Message {name}</Link> : null}
-              <button type="button" onClick={() => { void finish(); }} disabled={off || !!wait} aria-describedby={wait ? 'inbox-wait' : undefined} className={`w-full ${QUIET_BUTTON}`} data-testid="inbox.done">{busy === 'finish' ? 'Saving…' : 'Mark it done'}</button>
+              <button type="button" onClick={() => { void (cardHeld ? ask() : finish(unpaid)); }} disabled={off || !!wait} aria-describedby={wait ? 'inbox-wait' : undefined} className={`w-full ${QUIET_BUTTON}`} data-testid="inbox.done">{busy === 'finish' ? 'Saving…' : cardHeld ? `Ask ${name} to confirm` : 'Mark it done'}</button>
+              {cardHeld && !wait ? <button type="button" onClick={() => { void finish(true); }} disabled={off} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="inbox.paidAnotherWay">They paid me another way</button> : null}
               {wait ? <p id="inbox-wait" className="px-1 text-[15px] font-semibold leading-6 text-app-warning">{wait}</p> : null}
               <Note>You share your exact address in Messages, when you’re ready.</Note>
             </>

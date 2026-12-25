@@ -21,6 +21,7 @@ import ReviewModal from './_components/ReviewModal';
 import { FactsCard, HandoffCard } from '@/components/deals/items/ItemParts';
 import { itemOf } from '@/components/deals/items/draft';
 import ItemOffer from '@/components/deals/items/ItemOffer';
+import HaveIt from '@/components/deals/items/HaveIt';
 import MyOffer, { LookAgainCard } from '@/components/deals/items/MyOffer';
 import { offersPath } from '@/components/deals/items/paths';
 import { toast } from '@/components/ui/toast-store';
@@ -132,6 +133,7 @@ export default function ListingDetailPage() {
           Back to Marketplace
         </button>
 
+        {existingOffer && !isOwner ? <HaveIt listingId={listingId} offer={existingOffer} onChanged={refreshOffer} /> : null}
         {item && existingOffer ? <LookAgainCard offer={existingOffer} onPress={() => setShowOfferModal(true)} /> : null}
 
         <ListingGallery images={images} title={listing.title} />
