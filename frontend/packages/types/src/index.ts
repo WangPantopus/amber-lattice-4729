@@ -1160,6 +1160,19 @@ export interface ChatRoomWithDetails extends ChatRoom {
   })[];
   last_message?: ChatMessage;
   unread_count: number;
+  /** A group chat people started (type `group`): what the reader may do in it. */
+  group?: {
+    /** The most people it can have. */
+    limit: number;
+    member_count: number;
+    /** Null once they left or were removed. */
+    role: 'owner' | 'admin' | 'member' | null;
+    can_rename: boolean;
+    can_add: boolean;
+    can_remove: boolean;
+    can_close: boolean;
+    can_leave: boolean;
+  };
 }
 
 // ============ CONVERSATION TOPIC TYPES ============
@@ -1197,6 +1210,8 @@ export interface GroupRoomSummary {
   last_message_moment?: (ChatMomentQuote & { from_me: boolean }) | null;
   id: string;
   room_type: 'group' | 'home';
+  /** False once a group or a plan's chat is closed. */
+  is_active?: boolean;
   room_name: string;
   description?: string;
   gig_id?: string;
@@ -1379,6 +1394,8 @@ export interface Payment {
   is_escrowed?: boolean;
   // Refund
   refunded_amount?: number;
+  /** What became of a refund that this person's bank sent back; shown under the amount. */
+  refund_note?: string | null;
   refund_reason?: string;
   // Dispute
   dispute_id?: string;

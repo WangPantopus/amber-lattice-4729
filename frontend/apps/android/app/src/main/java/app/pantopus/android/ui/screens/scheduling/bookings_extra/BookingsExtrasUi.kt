@@ -384,7 +384,7 @@ internal fun ExtrasInputField(
                 singleLine = true,
                 textStyle = ExtrasType.body125.copy(color = PantopusColors.appText),
                 cursorBrush = SolidColor(accent),
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = leadingIcon != PantopusIcon.Search, keyboardType = keyboardType),
             )
         }
     }

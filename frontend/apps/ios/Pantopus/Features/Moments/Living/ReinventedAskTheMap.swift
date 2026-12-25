@@ -239,6 +239,7 @@ struct ReinventedAskBar: View {
                 TextField("Ask the map: cozy study cafe", text: $text)
                     .pulseFont(15)
                     .foregroundStyle(Theme.Color.appText)
+                    .autocorrectionDisabled()
                     .submitLabel(.search)
                     .focused($typing)
                     .onSubmit { ask.ask(text, on: map) }

@@ -476,6 +476,17 @@ data class BusinessDashboardResponse(
     @Json(name = "commerce_settings") val commerceSettings: CommerceSettingsDto? = null,
     /** Orders waiting to be accepted; only for a person with `orders.manage`. */
     @Json(name = "pending_orders_count") val pendingOrdersCount: Int? = null,
+    /** Customers who asked for their money back and wait; only for a person who may refund. */
+    @Json(name = "refund_asks") val refundAsks: BusinessRefundAsksDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class BusinessRefundAsksDto(
+    val count: Int = 0,
+    /** "1 refund asked for". */
+    val line: String = "",
+    /** The one that ends first. */
+    @Json(name = "order_id") val orderId: String? = null,
 )
 
 /** `GET /:businessId/dashboard` → `features` (Wave F). */

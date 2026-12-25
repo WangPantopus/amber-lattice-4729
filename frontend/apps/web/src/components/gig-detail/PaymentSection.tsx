@@ -17,13 +17,15 @@ interface PaymentSectionProps {
   paymentStatusFromGig: string;
   actorId?: string;
   onChanged?: () => void;
+  /** Whether the payer's bank has sent a refund of it back: "Refunded" isn't the whole of it then. */
+  onRefundReturned?: (returned: boolean) => void;
 }
 
 export default function PaymentSection(props: PaymentSectionProps) {
   return <ScopedPaymentSection key={`${props.actorId ?? ''}:${props.gigId}`} {...props} />;
 }
 
-function ScopedPaymentSection({ gigId, isOwner, isWorker, paymentStatusFromGig, actorId, onChanged }: PaymentSectionProps) {
+function ScopedPaymentSection({ gigId, isOwner, isWorker, paymentStatusFromGig, actorId, onChanged, onRefundReturned }: PaymentSectionProps) {
   const search = useSearchParams();
   const paymentReturn = search.get('payment');
   const [gigPayment, setGigPayment] = useState<Payment | null>(null);
@@ -45,6 +47,9 @@ function ScopedPaymentSection({ gigId, isOwner, isWorker, paymentStatusFromGig, 
     }
     return () => { active = false; };
   }, [gigId, actorId, isOwner, isWorker, paymentStatusFromGig, paymentReturn, refresh]);
+
+  const returned = Boolean(gigPayment?.refund_note);
+  useEffect(() => { onRefundReturned?.(returned); }, [returned, onRefundReturned]);
 
   return (
     <>

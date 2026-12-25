@@ -968,8 +968,12 @@ router.post('/bookings/:id/decline', validate(actionSchema), asyncHandler((req, 
 function paymentForBusiness(booking, outcome, canChange = true) {
   if (!outcome || booking.owner_type !== 'business' || !schedulingOn()) return outcome;
   const payments = require('../services/scheduling/schedulingPaymentsService');
-  const answer = { ...outcome, can_retry: Boolean(outcome.can_retry && canChange) };
-  const said = payments.backTextForBusiness(booking, answer);
+  // `refund_note` is the customer's: it speaks of their bank.
+  const { refund_note: sentBack, ...rest } = outcome;
+  const answer = { ...rest, can_retry: Boolean(outcome.can_retry && canChange) };
+  const told = payments.backTextForBusiness(booking, answer);
+  // Sent, and sent back since: "Their bank can take a few days" isn't true any more.
+  const said = sentBack && told && outcome.status === 'succeeded' ? `${told.split('. ')[0].replace(/\.$/, '')}. Their bank sent it back, and Pantopus is looking at it.` : told;
   if (!said) return answer;
   return { ...answer, business_message: said, support_url: payments.supportUrl('booking', booking.id, answer.message, said) };
 }

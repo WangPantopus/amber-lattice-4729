@@ -16,20 +16,30 @@
 
 import Foundation
 
-// MARK: - GET /api/gigs/search
+// MARK: - GET /api/gigs
 
-/// `{ gigs: [...], total }` — route `backend/routes/gigs.js:1822`.
+/// `{ gigs: [...], total, pagination }` — the task list's own route (`GigsEndpoints.search`).
 public struct UniversalSearchGigsResponse: Decodable, Sendable, Hashable {
     public let gigs: [UniversalSearchGigDTO]
+    public let total: Int?
+    public let pagination: GigsListPagination?
 
-    public init(gigs: [UniversalSearchGigDTO]) {
+    public init(gigs: [UniversalSearchGigDTO], total: Int? = nil, pagination: GigsListPagination? = nil) {
         self.gigs = gigs
+        self.total = total
+        self.pagination = pagination
+    }
+
+    /// As `GigsListResponse.hasMorePages`.
+    func hasMore(offset: Int, limit: Int) -> Bool {
+        guard !gigs.isEmpty else { return false }
+        if let flag = pagination?.hasMore { return flag }
+        if let total { return offset + gigs.count < total }
+        return gigs.count >= limit
     }
 }
 
-/// One task row. Projection built at `backend/routes/gigs.js:1897`
-/// (spatial branch) and `:2046` (non-spatial branch) — both emit
-/// `poster_profile_picture_url`.
+/// One task row: the fields of the task list this search draws.
 public struct UniversalSearchGigDTO: Decodable, Sendable, Hashable, Identifiable {
     public let id: String
     public let title: String?
@@ -240,10 +250,13 @@ public struct UniversalSearchHomeDTO: Decodable, Sendable, Hashable, Identifiabl
     public let state: String?
     public let homeType: String?
     public let owner: UniversalSearchHomeOwnerDTO?
+    /// The person searching lives there.
+    public let isMember: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case id, name, address, city, state, owner
         case homeType = "home_type"
+        case isMember = "is_member"
     }
 
     public init(
@@ -253,7 +266,8 @@ public struct UniversalSearchHomeDTO: Decodable, Sendable, Hashable, Identifiabl
         city: String? = nil,
         state: String? = nil,
         homeType: String? = nil,
-        owner: UniversalSearchHomeOwnerDTO? = nil
+        owner: UniversalSearchHomeOwnerDTO? = nil,
+        isMember: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -262,6 +276,7 @@ public struct UniversalSearchHomeDTO: Decodable, Sendable, Hashable, Identifiabl
         self.state = state
         self.homeType = homeType
         self.owner = owner
+        self.isMember = isMember
     }
 }
 

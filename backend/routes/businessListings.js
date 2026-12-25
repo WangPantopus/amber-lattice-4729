@@ -92,6 +92,9 @@ router.get('/owner-prompt', verifyToken, ownerPromptLimiter, async (req, res) =>
 router.get('/listings/:id', verifyToken, mapOn, cardLimiter, async (req, res) => {
   try {
     const result = await listingCardWithMeta(req.params.id, pointOf(req.query));
+    if (!result && require('../services/businessCatalog').missing()) {
+      return res.status(503).json({ error: "We couldn't load this business. Please try again.", code: 'LISTINGS_UNAVAILABLE' });
+    }
     if (!result) return notFound(res);
     res.set('ETag', result.etag);
     res.set('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');

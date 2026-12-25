@@ -16,14 +16,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.api.models.place.PlaceBand
@@ -39,6 +40,8 @@ import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.RefreshFailedLine
 import app.pantopus.android.ui.components.RefreshOnStoreChange
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.screens.homes.HomeCopyLifecycle
+import app.pantopus.android.ui.screens.mailbox.cards.activity
 import app.pantopus.android.ui.screens.place.FullWidthShimmer
 import app.pantopus.android.ui.screens.place.LocalPlaceZone
 import app.pantopus.android.ui.screens.place.PlaceDeniedState
@@ -48,6 +51,7 @@ import app.pantopus.android.ui.screens.place.PlaceSectionReading
 import app.pantopus.android.ui.screens.place.components.PlaceLockedCard
 import app.pantopus.android.ui.screens.place.components.PlaceSectionCard
 import app.pantopus.android.ui.screens.place.components.PlaceSectionCardState
+import app.pantopus.android.ui.screens.place.components.placeColumn
 import app.pantopus.android.ui.screens.place.leavesOut
 import app.pantopus.android.ui.screens.place.verifiesFirst
 import app.pantopus.android.ui.screens.place.verify.PlaceVerifyMethod
@@ -83,22 +87,14 @@ fun PlaceDetailScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    val reading by viewModel.reading.collectAsStateWithLifecycle()
     val refreshNotice by viewModel.refreshNotice.collectAsStateWithLifecycle()
-    LifecycleResumeEffect(Unit) {
-        viewModel.load()
-        onPauseOrDispose { viewModel.suspendContent() }
-    }
-    RefreshOnStoreChange(viewModel::load)
+    PlaceDetailReads(viewModel)
     // A locked section's "Verify address" opens the same verify sheet as the dashboard.
-    var showVerify by remember { mutableStateOf(false) }
+    var showVerify by rememberSaveable { mutableStateOf(false) }
     val verify: (() -> Unit)? = onStartVerify?.let { { showVerify = true } }
-    // Verified by a fast check (FASTVERIFY): the mail-level cards offer the postcard in place of their forms.
-    val verifyOptions =
-        rememberVerifyOptions(viewModel.calendarHomeId.takeIf { onStartVerify != null && viewModel.group in MAIL_LEVEL_GROUPS })
-    val mailCode: (() -> Unit)? =
-        onStartVerify?.takeIf { verifyOptions?.isFast == true && verifyOptions.available("mail") != null }?.let { start ->
-            { start(PlaceVerifyMethod.MAIL) }
-        }
+    val proofHomeId = viewModel.calendarHomeId.takeIf { viewModel.group in MAIL_LEVEL_GROUPS }
+    val neededProof = rememberNeededProof(proofHomeId, onStartVerify, onOpenVerificationStatus)
 
     // The section scrolls under its header, which slides away while it scrolls down and comes back near the top (founder
     // request 2026-11-07, as on iPhone). The refresh line under the header stays.
@@ -133,8 +129,8 @@ fun PlaceDetailScreen(
                         current = current,
                         viewModel = viewModel,
                         verify = verify,
-                        mailCode = mailCode,
-                        refreshing = refreshing,
+                        neededProof = neededProof,
+                        reading = reading,
                         onBack = onBack,
                         onOpenBallot = onOpenBallot,
                         onAsk = onAsk?.let { ask -> askAboutSection(viewModel, ask) },
@@ -171,9 +167,9 @@ private fun LoadedDetail(
     current: PlaceDetailUiState.Loaded,
     viewModel: PlaceDetailViewModel,
     verify: (() -> Unit)?,
-    /** Opens the postcard page, for a person verified by a fast check (null for everyone else). */
-    mailCode: (() -> Unit)?,
-    refreshing: Boolean,
+    /** The proof a person verified by a fast check still needs (null for everyone else). */
+    neededProof: PlaceNeededProof?,
+    reading: Boolean,
     onBack: () -> Unit,
     onOpenBallot: () -> Unit,
     /** Ask Pantopus about this page ("Add or correct an install year" on Your home). */
@@ -209,6 +205,7 @@ private fun LoadedDetail(
                     .fillMaxSize()
                     .verticalScroll(scroll)
                     .padding(top = top)
+                    .placeColumn()
                     .padding(horizontal = 16.dp),
         ) {
             // Guests and service providers can't verify this address: no verify action.
@@ -216,7 +213,7 @@ private fun LoadedDetail(
             CompositionLocalProvider(
                 LocalPlaceDetailRetry provides viewModel::refresh,
                 LocalPlaceDetailVerify provides detailVerify,
-                LocalPlaceDetailMailCode provides mailCode.takeUnless { current.intelligence.nonResidentViewer },
+                LocalPlaceDetailNeededProof provides neededProof.takeUnless { current.intelligence.nonResidentViewer },
                 LocalPlaceDetailVerifiesFirst provides current.intelligence.verifiesFirst,
                 LocalPlaceZone provides current.intelligence.homeZone,
             ) {
@@ -226,15 +223,8 @@ private fun LoadedDetail(
                     viewModel = viewModel,
                     onOpenBallot = onOpenBallot,
                     onAsk = onAsk,
-                    alertsCheck =
-                        if (viewModel.savedPlaceId != null) {
-                            savedAlertsCheck(
-                                current,
-                                refreshing,
-                            )
-                        } else {
-                            TodayAlertsCheck.CURRENT
-                        },
+                    // A Home's copy counts for its 30 minutes even when a re-read failed; a saved place's as Today's does.
+                    alertsCheck = alertsCheck(current, reading, failed = viewModel.savedPlaceId != null && current.refreshFailed),
                     skyShare = skyShare,
                     pickup = pickup,
                 )
@@ -271,7 +261,7 @@ private fun GroupContent(
                         pickup = pickup.copy(onSeeInToday = pickup.onSeeInToday?.takeIf { viewModel.isTodaysHome }),
                     ),
             )
-        PlaceDetailGroup.YOUR_HOME -> PlaceHomeDetailContent(intel, onCorrectYear = onAsk)
+        PlaceDetailGroup.YOUR_HOME -> PlaceHomeDetailContent(intel, onCorrectYear = onAsk, mortgage = viewModel.drafts.mortgage)
         PlaceDetailGroup.RISK -> PlaceRiskDetailContent(intel, viewModel)
         PlaceDetailGroup.BLOCK -> PlaceBlockDetailContent(intel, viewModel)
         PlaceDetailGroup.MONEY -> PlaceMoneyDetailContent(intel, viewModel)
@@ -280,16 +270,25 @@ private fun GroupContent(
     }
 }
 
-/** A cached saved-place alert check must never turn into a stale all-clear. */
+/** The page is read on entry, on every return and when a change concerns it. Turning the phone isn't leaving it. */
 @Composable
-private fun savedAlertsCheck(
+private fun PlaceDetailReads(viewModel: PlaceDetailViewModel) {
+    val activity = LocalContext.current.activity()
+    HomeCopyLifecycle(viewModel::load, { if (activity?.isChangingConfigurations != true) viewModel.suspendContent() })
+    RefreshOnStoreChange(viewModel::recheck)
+}
+
+/** An alert check past 30 minutes must never turn into a stale all-clear. */
+@Composable
+private fun alertsCheck(
     current: PlaceDetailUiState.Loaded,
-    refreshing: Boolean,
+    reading: Boolean,
+    failed: Boolean,
 ): TodayAlertsCheck {
     val age = rememberMinuteClock().toInstant().toEpochMilli() - (current.fetchedAt ?: 0L)
     return when {
-        !current.refreshFailed && age <= StoreKind.TODAY_ALERTS.maxShownAgeMs -> TodayAlertsCheck.CURRENT
-        refreshing -> TodayAlertsCheck.CHECKING
+        !failed && age <= StoreKind.TODAY_ALERTS.maxShownAgeMs -> TodayAlertsCheck.CURRENT
+        reading -> TodayAlertsCheck.CHECKING
         else -> TodayAlertsCheck.UNAVAILABLE
     }
 }
@@ -297,7 +296,7 @@ private fun savedAlertsCheck(
 @Composable
 private fun PlaceDetailSkeleton() {
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxSize().placeColumn().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Spacer(modifier = Modifier.height(26.dp))
@@ -312,33 +311,70 @@ val LocalPlaceDetailRetry = staticCompositionLocalOf<(() -> Unit)?> { null }
 /** Opens the verify sheet: the tap for a locked section's "Verify address" (null where no flow is wired). */
 val LocalPlaceDetailVerify = staticCompositionLocalOf<(() -> Unit)?> { null }
 
+/** The proof a fast check doesn't give: what to say, and the page that takes it or shows where it stands. */
+class PlaceNeededProof(
+    val reason: String,
+    val cta: String,
+    val open: (() -> Unit)?,
+)
+
 /**
- * Opens the postcard page for a person verified by a fast check (FASTVERIFY SPEC sections 1 and 2): residency letters
- * and passes, Block founders, the fridge card and the rate watch need the mailed code. Null for everyone else, and
- * while the server doesn't offer the verify options: the cards are then today's.
+ * That proof for a person verified by a fast check (FASTVERIFY) at [homeId]: the mailed code or, while no postcard can
+ * be sent, a document a person checks. The mail-level cards offer it in place of their forms. Null when none is needed,
+ * when neither way is on offer, and with no [homeId] or no flows to open.
  */
-val LocalPlaceDetailMailCode = staticCompositionLocalOf<(() -> Unit)?> { null }
+@Composable
+private fun rememberNeededProof(
+    homeId: String?,
+    onStartVerify: ((PlaceVerifyMethod) -> Unit)?,
+    onOpenStatus: (() -> Unit)?,
+): PlaceNeededProof? {
+    val options = rememberVerifyOptions(homeId.takeIf { onStartVerify != null })
+    return remember(options, onStartVerify, onOpenStatus) {
+        when {
+            options?.isFast != true || onStartVerify == null -> null
+            options.available("mail") != null ->
+                PlaceNeededProof("This needs a mailed code. Ask for the postcard in Place.", "Mail me a code") {
+                    onStartVerify(PlaceVerifyMethod.MAIL)
+                }
+            options.available("document") != null ->
+                PlaceNeededProof(
+                    "This opens once a person at Pantopus has checked a document with your name and this address.",
+                    "Add a document",
+                ) { onStartVerify(PlaceVerifyMethod.DOCUMENT) }
+            // The verify sheet's words for a document that waits on a reviewer.
+            options.option("document")?.reason == "IN_REVIEW" ->
+                PlaceNeededProof(
+                    "A person is reviewing your document. You'll get a notification when it's decided.",
+                    "Check status",
+                    onOpenStatus,
+                )
+            else -> null
+        }
+    }
+}
+
+/**
+ * What a person verified by a fast check still needs (FASTVERIFY SPEC sections 1 and 2) for residency letters and
+ * passes, Block founders, the fridge card and the rate watch. Null for everyone else, and while the server doesn't
+ * offer the verify options: the cards are then today's.
+ */
+val LocalPlaceDetailNeededProof = staticCompositionLocalOf<PlaceNeededProof?> { null }
 
 /** The detail pages that hold a mail-level card: only they read the verify options. */
 private val MAIL_LEVEL_GROUPS = setOf(PlaceDetailGroup.IDENTITY, PlaceDetailGroup.BLOCK, PlaceDetailGroup.RISK, PlaceDetailGroup.MONEY)
 
 /**
  * A mail-level card for a person verified by a fast check: the server refuses it (`MAIL_PROOF_REQUIRED`), so the card
- * says so and offers the postcard, in place of a form or a "Try again" that can't work (SPEC section 6 words).
+ * says so and offers the proof, in place of a form or a "Try again" that can't work (SPEC section 6 words).
  */
 @Composable
-internal fun PlaceMailCodeCard(
+internal fun PlaceNeededProofCard(
     title: String,
     icon: PantopusIcon,
-    onMailCode: () -> Unit,
+    proof: PlaceNeededProof,
 ) {
-    PlaceLockedCard(
-        title = title,
-        reason = "This needs a mailed code. Ask for the postcard in Place.",
-        cta = "Mail me a code",
-        icon = icon,
-        onTap = onMailCode,
-    )
+    PlaceLockedCard(title = title, reason = proof.reason, cta = proof.cta, icon = icon, onTap = proof.open)
 }
 
 /** The viewer set this Home up and hasn't verified it (T1): every lock is the verify step. */

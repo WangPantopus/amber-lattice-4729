@@ -181,6 +181,7 @@ function Invitations({ plan, previousId }: { plan: plans.Detail; previousId?: st
             <label className="block text-sm">
               Connections and past guests
               <input
+                autoCorrect="off"
                 className={fieldClass}
                 type="search"
                 value={search}

@@ -191,6 +191,7 @@ export default function AddressAutocomplete({
       >
         <MapPin size={19} strokeWidth={2} className={active ? 'text-primary-600 shrink-0' : 'text-app-text-muted shrink-0'} />
         <input
+          autoCorrect="off"
           ref={inputRef}
           type="text"
           inputMode="text"
@@ -214,6 +215,7 @@ export default function AddressAutocomplete({
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"
+          aria-activedescendant={open && activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined}
           className="flex-1 min-w-0 bg-transparent text-base text-app-text placeholder:text-app-text-muted focus:outline-none -tracking-[0.01em]"
         />
         {loading ? <Loader2 size={17} className="shrink-0 text-app-text-muted animate-spin" /> : null}
@@ -223,6 +225,7 @@ export default function AddressAutocomplete({
         <ul
           id={listId}
           role="listbox"
+          aria-label="Address suggestions"
           className="absolute z-20 left-0 right-0 mt-2 bg-app-surface border border-app-border rounded-2xl shadow-lg p-1 max-h-72 overflow-auto"
         >
           {suggestions.map((s, i) => {
@@ -230,6 +233,7 @@ export default function AddressAutocomplete({
             return (
               <li
                 key={s.suggestion_id}
+                id={`${listId}-${i}`}
                 role="option"
                 aria-selected={on}
                 // onMouseDown (not onClick) so it fires before the input blur closes the list.

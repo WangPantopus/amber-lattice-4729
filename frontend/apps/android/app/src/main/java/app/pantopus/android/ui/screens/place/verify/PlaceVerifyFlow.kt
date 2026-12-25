@@ -1,6 +1,5 @@
 package app.pantopus.android.ui.screens.place.verify
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -32,13 +30,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -51,15 +47,9 @@ import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.data.tenant.TenantRepository
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.screens.place.components.PlaceChevron
-import app.pantopus.android.ui.screens.place.components.PlaceChip
-import app.pantopus.android.ui.screens.place.components.PlaceChipModel
-import app.pantopus.android.ui.screens.place.components.PlaceChipTone
 import app.pantopus.android.ui.screens.place.components.PlaceIconTile
 import app.pantopus.android.ui.screens.place.components.PlaceTileTone
 import app.pantopus.android.ui.screens.place.components.placeCard
-import app.pantopus.android.ui.screens.place.detail.PlaceDetailCard
-import app.pantopus.android.ui.screens.place.detail.PlaceDetailHeader
-import app.pantopus.android.ui.screens.place.detail.PlaceDetailSectionLabel
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -96,9 +86,6 @@ enum class PlaceVerifyMethod(val slug: String, val icon: PantopusIcon, val label
     ;
 
     companion object {
-        /** Today's three doors, the ones the sheet offers while faster home verification is off. */
-        val TODAY: List<PlaceVerifyMethod> = listOf(DOCUMENT, MAIL, LANDLORD)
-
         /** The ways this build can open. */
         private val READY = setOf(DOCUMENT, MAIL, LANDLORD, PHONE, LOCATION)
 
@@ -430,207 +417,4 @@ internal fun VerifyOverline(text: String) {
         color = PantopusColors.appTextMuted,
         modifier = Modifier.padding(horizontal = 2.dp, vertical = 0.dp).padding(bottom = 9.dp),
     )
-}
-
-// ─── B2/B3/B4 — the status screen ────────────────────────────
-
-private enum class VerifyStage { PENDING, SUCCESS, FAILED }
-
-@Composable
-fun PlaceVerifyStatusScreen(
-    address: String,
-    method: PlaceVerifyMethod,
-    onBack: () -> Unit,
-    onDone: () -> Unit,
-) {
-    var stage by remember { mutableStateOf(VerifyStage.PENDING) }
-
-    Column(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg)) {
-        PlaceDetailHeader(title = "Verification", address = address, onBack = onBack)
-        Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            when (stage) {
-                VerifyStage.PENDING ->
-                    Pending(
-                        method,
-                        onDone,
-                        onSuccess = { stage = VerifyStage.SUCCESS },
-                        onFailed = { stage = VerifyStage.FAILED },
-                    )
-                VerifyStage.SUCCESS -> Success(address, onDone)
-                VerifyStage.FAILED -> Failed(method, onRetry = { stage = VerifyStage.PENDING })
-            }
-        }
-    }
-}
-
-@Composable
-private fun Pending(
-    method: PlaceVerifyMethod,
-    onDone: () -> Unit,
-    onSuccess: () -> Unit,
-    onFailed: () -> Unit,
-) {
-    StatusMark(if (method == PlaceVerifyMethod.MAIL) PantopusIcon.Clock else PantopusIcon.RefreshCw, home = true)
-    Text(
-        when (method) {
-            PlaceVerifyMethod.MAIL -> "Your code is on the way"
-            PlaceVerifyMethod.LANDLORD -> "Waiting on your landlord"
-            else -> "Reviewing your document"
-        },
-        fontSize = 22.sp,
-        fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Center,
-        color = PantopusColors.appText,
-    )
-    Text(
-        when (method) {
-            PlaceVerifyMethod.MAIL -> "We've mailed a postcard to your address. Enter the code when it arrives — usually within a week."
-            PlaceVerifyMethod.LANDLORD -> "We've asked your landlord or property manager to confirm you live here."
-            else -> "A person will review the document you uploaded. You'll get a notification when it's decided."
-        },
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        textAlign = TextAlign.Center,
-        color = PantopusColors.appTextSecondary,
-    )
-    Reassurance()
-    PrimaryButton(title = "Go to your dashboard", onClick = onDone, modifier = Modifier.fillMaxWidth())
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            "Simulate verified",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = PantopusColors.appTextMuted,
-            modifier = Modifier.clickable(onClick = onSuccess),
-        )
-        Text(
-            "Simulate failed",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = PantopusColors.appTextMuted,
-            modifier = Modifier.clickable(onClick = onFailed),
-        )
-    }
-}
-
-@Composable
-private fun Success(
-    address: String,
-    onDone: () -> Unit,
-) {
-    Box(modifier = Modifier.size(96.dp), contentAlignment = Alignment.Center) {
-        Box(modifier = Modifier.size(96.dp).clip(CircleShape).background(PantopusColors.homeBg))
-        Box(modifier = Modifier.size(64.dp).clip(CircleShape).background(PantopusColors.home), contentAlignment = Alignment.Center) {
-            PantopusIconImage(PantopusIcon.Check, null, size = 34.dp, strokeWidth = 3f, tint = PantopusColors.appSurface)
-        }
-    }
-    Text(
-        "Your address is verified.",
-        fontSize = 24.sp,
-        fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Center,
-        color = PantopusColors.appText,
-    )
-    Text(
-        "You're now an address-proven resident at $address.",
-        fontSize = 14.sp,
-        textAlign = TextAlign.Center,
-        color = PantopusColors.appTextSecondary,
-    )
-    Column(modifier = Modifier.fillMaxWidth()) {
-        PlaceDetailSectionLabel("Now available")
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            VERIFY_BENEFITS.forEachIndexed { i, b ->
-                val alpha by animateFloatAsState(targetValue = 1f, label = "reveal-$i")
-                PlaceDetailCard(padding = 14.dp, modifier = Modifier.alpha(alpha)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
-                        PlaceIconTile(b.icon, PlaceTileTone.HOME, 32.dp)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(b.label, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
-                            Text(b.sub, fontSize = 12.5.sp, color = PantopusColors.appTextMuted)
-                        }
-                        PantopusIconImage(PantopusIcon.Check, null, size = 16.dp, strokeWidth = 2.5f, tint = PantopusColors.home)
-                    }
-                }
-            }
-        }
-    }
-    PrimaryButton(title = "Go to your place", onClick = onDone, modifier = Modifier.fillMaxWidth())
-}
-
-@Composable
-private fun Failed(
-    method: PlaceVerifyMethod,
-    onRetry: () -> Unit,
-) {
-    StatusMark(PantopusIcon.TriangleAlert, home = false)
-    Text(
-        "We couldn't verify that yet.",
-        fontSize = 22.sp,
-        fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Center,
-        color = PantopusColors.appText,
-    )
-    PlaceChip(PlaceChipModel(PlaceChipTone.WARNING, if (method == PlaceVerifyMethod.MAIL) "Code expired" else "No record match"))
-    Text(
-        "This happens to plenty of people. Try one of the other ways below — nothing on your dashboard changed.",
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        textAlign = TextAlign.Center,
-        color = PantopusColors.appTextSecondary,
-    )
-    Column(modifier = Modifier.fillMaxWidth()) {
-        PlaceDetailSectionLabel("Other ways to verify")
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            PlaceVerifyMethod.TODAY.filter { it != method }.forEach { m ->
-                Box(modifier = Modifier.clickable(onClick = onRetry)) {
-                    PlaceDetailCard(padding = 14.dp) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
-                            PlaceIconTile(m.icon, PlaceTileTone.SKY, 32.dp)
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(m.label, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
-                                Text(m.sub, fontSize = 12.5.sp, color = PantopusColors.appTextMuted)
-                            }
-                            PlaceChevron()
-                        }
-                    }
-                }
-            }
-        }
-    }
-    Reassurance()
-}
-
-@Composable
-private fun StatusMark(
-    icon: PantopusIcon,
-    home: Boolean,
-) {
-    Box(modifier = Modifier.size(84.dp), contentAlignment = Alignment.Center) {
-        Box(
-            modifier =
-                Modifier.size(
-                    84.dp,
-                ).clip(CircleShape).background(if (home) PantopusColors.homeBg else PantopusColors.appSurfaceSunken),
-        )
-        PantopusIconImage(icon, null, size = 36.dp, strokeWidth = 2f, tint = if (home) PantopusColors.home else PantopusColors.warning)
-    }
-}
-
-@Composable
-private fun Reassurance() {
-    PlaceDetailCard(padding = 14.dp, modifier = Modifier.fillMaxWidth()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            PantopusIconImage(PantopusIcon.ShieldCheck, null, size = 18.dp, strokeWidth = 2f, tint = PantopusColors.home)
-            Text(
-                "Nothing on your dashboard changed. You can keep using everything you have.",
-                fontSize = 13.sp,
-                color = PantopusColors.appTextSecondary,
-            )
-        }
-    }
 }

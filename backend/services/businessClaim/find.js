@@ -335,12 +335,12 @@ function groupEntries(entries) {
 
 const LINKED_SQL = `SELECT business_user_id,
   attributes->'catalog_ids'->>'pantopus_id' AS pantopus_id, attributes->'catalog_ids'->>'osm_ref' AS osm_ref
-  FROM public."BusinessProfile"
+  FROM public."BusinessProfile" JOIN public."User" ON "User".id = business_user_id AND account_type = 'business'
   WHERE attributes ? 'claim'
     AND (attributes->'catalog_ids'->>'pantopus_id' = ANY($1::text[]) OR attributes->'catalog_ids'->>'osm_ref' = ANY($2::text[]))`;
 
 /**
- * Catalog and map ids some business already proved, as Map(id → business id). With DIRECT_DB_READS on, one direct
+ * Catalog and map ids some business still on Pantopus already proved, as Map(id → business id). With DIRECT_DB_READS on, one direct
  * Postgres read (a few ms; the Data API costs 60-80 ms a call in production), else the Data API.
  */
 async function linkedPlaces(entries) {
@@ -366,7 +366,8 @@ async function linkedPlaces(entries) {
   const ask = async (path, ids, key) => {
     if (!ids.length) return [];
     const { data, error } = await supabaseAdmin.from('BusinessProfile')
-      .select('business_user_id, attributes')
+      .select('business_user_id, attributes, account:business_user_id!inner(account_type)')
+      .eq('account.account_type', 'business')
       .in(path, ids)
       .not('attributes->claim', 'is', null);
     if (error) throw error;

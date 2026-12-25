@@ -1,14 +1,20 @@
 'use strict';
 
 // Runs one word search at a time for wordSearch.js, in its own thread and on its own read-only handles.
-// Asked { file, files, match, limit }; answers { result: row ids } or { error }.
+// Asked { file, files, match, limit, keep, query, state, city }; answers { result: row ids } or { error }. The word index gives
+// its rows in the file's own order, state by state, so when more than `keep` match, the names nearest to `query` are chosen
+// here, out of up to `limit`, and only those are read again by the server's own thread.
 const { parentPort } = require('node:worker_threads');
 const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
 const { sqliteReadPragmas } = require('./index');
+const { fold } = require('./format');
 
-const open = new Map(); // file → { db, statement }
+// Names are read for this long at most; what matched after that is left out, as it all was before.
+const READ_NAMES_MS = 500;
 
-function statementFor(file, files) {
+const open = new Map(); // file → { db, matching, named }
+
+function statementsFor(file, files) {
   // A file the server has replaced is let go, so it can be deleted.
   for (const [name, held] of open) {
     if (files.includes(name)) continue;
@@ -18,14 +24,35 @@ function statementFor(file, files) {
   if (!open.has(file)) {
     const db = new DatabaseSync(file, { readOnly: true });
     db.exec(sqliteReadPragmas({ defaultCacheKb: 32768 }));
-    open.set(file, { db, statement: db.prepare('SELECT rowid FROM places_fts WHERE places_fts MATCH ? LIMIT ?') });
+    open.set(file, {
+      db,
+      matching: db.prepare('SELECT rowid FROM places_fts WHERE places_fts MATCH ? LIMIT ?'),
+      named: db.prepare('SELECT name, city, state, open_status FROM places WHERE rid = ?'),
+    });
   }
-  return open.get(file).statement;
+  return open.get(file);
 }
 
-parentPort.on('message', ({ file, files, match, limit }) => {
+/** The `keep` rows whose names are nearest to what was typed: that very name, one that begins with it, the rest. */
+function nearestNames(named, rids, { keep, query, state, city }) {
+  const until = performance.now() + READ_NAMES_MS;
+  const kept = [];
+  for (const [at, rid] of rids.entries()) {
+    if (at % 64 === 0 && at && performance.now() > until) break;
+    const row = named.get(rid);
+    if (!row || (state && row.state !== state) || (city && String(row.city || '').toLowerCase() !== city.toLowerCase())) continue;
+    const name = fold(row.name);
+    const match = name === query ? 0 : name.startsWith(`${query} `) ? 1 : name.startsWith(query) ? 2 : 3;
+    kept.push({ rid, order: match * 2 + (row.open_status === 'closed' ? 1 : 0) });
+  }
+  return kept.sort((a, b) => a.order - b.order).slice(0, keep).map(({ rid }) => rid);
+}
+
+parentPort.on('message', ({ file, files, match, limit, keep = limit, query = '', state = null, city = null }) => {
   try {
-    parentPort.postMessage({ result: statementFor(file, files).all(match, limit).map((row) => row.rowid) });
+    const { matching, named } = statementsFor(file, files);
+    const rids = matching.all(match, limit).map((row) => row.rowid);
+    parentPort.postMessage({ result: rids.length > keep ? nearestNames(named, rids, { keep, query, state, city }) : rids });
   } catch (error) {
     parentPort.postMessage({ error: error.message });
   }

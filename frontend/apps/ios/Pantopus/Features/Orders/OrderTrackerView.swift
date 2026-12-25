@@ -59,7 +59,9 @@ struct OrderTrackerView: View {
         }
         // A cover has no tab stack around it, so the chat takes the reading column here (its own bar still spans the window).
         // Nor is it beside My orders, when the order it covers is.
-        .fullScreenCover(item: $model.chat) { BookingChatScreen(chat: $0).readableColumn().sheetLeavesScreenColumn() }
+        .fullScreenCover(item: $model.chat) {
+            BookingChatScreen(chat: $0).readableColumn().sheetLeavesScreenColumn().environment(\.closesChatSheet) { model.chat = nil }
+        }
         .sheet(item: $model.review) { review in
             BusinessReviewSheet(
                 model: review,

@@ -480,7 +480,10 @@ export type { RentReport } from './endpoints/realRent';
 
 // Faster home verification (FASTVERIFY): the verify sheet's choices and the fast checks, behind database flags.
 export * as homeVerify from './endpoints/homeVerify';
-export type { VerifyOptions, VerifyOption, VerifyOptionId, VerifyLevel, FastCheckKind } from './endpoints/homeVerify';
+export type {
+  VerifyOptions, VerifyOption, VerifyOptionId, VerifyLevel, FastCheckKind, OwnerCheck, SaleQuestion, IdCheckState,
+  OwnerNoticeState, OwnerObjectionReason,
+} from './endpoints/homeVerify';
 
 // Place — Unlisted: the address-removal surface (Wave 4)
 export * as unlisted from './endpoints/unlisted';

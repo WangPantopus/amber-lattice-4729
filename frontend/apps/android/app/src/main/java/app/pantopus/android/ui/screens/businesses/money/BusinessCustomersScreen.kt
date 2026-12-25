@@ -432,7 +432,7 @@ private fun CustomerSearchField(
             singleLine = true,
             textStyle = PantopusTextStyle.body.copy(color = PantopusColors.appText),
             cursorBrush = SolidColor(PantopusColors.business),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Search),
+            keyboardOptions = KeyboardOptions(KeyboardCapitalization.Words, autoCorrectEnabled = false, imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { defaultKeyboardAction(ImeAction.Done) }),
             modifier = Modifier.weight(1f).testTag("businessCustomers.search"),
             decorationBox = { inner ->

@@ -20,7 +20,7 @@ export default function QuickStock({ businessId, onClose }: { businessId: string
     <Drawer title="In stock or sold out" onClose={onClose}>
       <p className="mb-3 text-sm text-app-text-secondary">A tap changes it on your page, on the map and on any live Moment within seconds.</p>
       {sold.length > 8 && (
-        <input type="search" value={words} onChange={(e) => setWords(e.target.value)} placeholder="Find an item" aria-label="Find an item"
+        <input autoCorrect="off" type="search" value={words} onChange={(e) => setWords(e.target.value)} placeholder="Find an item" aria-label="Find an item"
           className="mb-2 h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text sm:text-sm" />
       )}
       {list.isPending ? <p className="py-8 text-center text-sm text-app-text-secondary">Loading…</p>

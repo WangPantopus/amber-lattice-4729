@@ -40,6 +40,7 @@ import TodayDetail, {
   placeWeatherChips, shareAlert,
 } from '@/components/place/detail/TodayDetail';
 import { detailAddress } from '@/components/place/detail/sections';
+import { PlaceRefreshContext } from '@/components/place/detail/SectionGap';
 import AddressCalendarCard, { type PickupCardAsk } from '@/components/place/detail/AddressCalendarCard';
 import { NeedsYouPlace, TodayNeedsYouCard, TodayPickupQuestion, generalGarbageDate, generalSchedule, pickupKindsLine, webPathForNeed, type NeedsYouRow } from '@/components/hub/TodayHouse';
 import TodayAsk from '@/components/hub/TodayAskBar';
@@ -380,6 +381,8 @@ export default function HubTodayPage() {
     staleTime: gatedStaleTime(PLACE_FRESH_MS, placeShowsCopy),
   });
   const placeRead = useAfterRecheck(placeQuery, placeShowsCopy).data;
+  // “Try again” on one of its parts reads the home's day again, in place.
+  const dayRefresh = { refresh: () => { void placeQuery.refetch(); }, refreshing: placeQuery.isFetching };
   const placeIntel = placeHomeId ? placeRead ?? null : null;
   // Its parts carry this browser's clock (the hours, "as of" times, the sun): drawn once hydrated, like the page's times.
   const placeDay = hydrated ? placeIntel : null;
@@ -795,7 +798,9 @@ export default function HubTodayPage() {
               cta="Check claim status"
               onClick={() => router.push('/app/homes')}
             />
-            <TodayDetail intelligence={claimToday} embedded />
+            <PlaceRefreshContext.Provider value={{ refresh: () => { void claimTodayQuery.refetch(); }, refreshing: claimTodayQuery.isFetching }}>
+              <TodayDetail intelligence={claimToday} embedded />
+            </PlaceRefreshContext.Provider>
           </div>
         ) : null}
 
@@ -982,7 +987,7 @@ export default function HubTodayPage() {
               </div>
             )}
             {/* The home's alerts with "No active alerts" (Place's Today page), else the briefing's */}
-            {!alertsUnavailable && placeDay ? <PlaceDayAlerts intelligence={placeDay} /> : null}
+            {!alertsUnavailable && placeDay ? <PlaceRefreshContext.Provider value={dayRefresh}><PlaceDayAlerts intelligence={placeDay} /></PlaceRefreshContext.Provider> : null}
             {!alertsUnavailable && slots?.alerts ? <DaySlot height={slots.alerts} /> : null}
             {!alertsUnavailable && !(placeIntel && placeShows(placeIntel, 'alerts')) && briefing.alerts.length > 0 && (
               <div className="space-y-2">
@@ -1045,7 +1050,7 @@ export default function HubTodayPage() {
             {hydrated || !dayFrame ? null : <NeedsYouHeld id="today-one-need-beside" className="hidden xl:block" />}
             {needsBeside ? oneNeedCard : null}
             {/* The day outside (Place's Today page): the next five days, "Good day to…", the air and the sun */}
-            {placeDay ? <PlaceDayConditions intelligence={placeDay} /> : slots?.conditions ? <DaySlot height={slots.conditions} /> : null}
+            {placeDay ? <PlaceRefreshContext.Provider value={dayRefresh}><PlaceDayConditions intelligence={placeDay} /></PlaceRefreshContext.Provider> : slots?.conditions ? <DaySlot height={slots.conditions} /> : null}
 
             {/* Seasonal tip — only when the ranked signals did not already
                 surface it as a card (they usually do; showing both read as

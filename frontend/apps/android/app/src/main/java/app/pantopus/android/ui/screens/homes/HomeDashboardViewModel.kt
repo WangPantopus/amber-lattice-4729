@@ -596,11 +596,12 @@ class HomeDashboardViewModel
                 watchExpiry(opening.expiryMillis(), revision)
                 requireCurrent(revision)
                 val readNow = !fromCopy || !gate.showsCopy
-                val (detailRead, dashboardRead) =
+                val (detailRead, dashboardRead, collection) =
                     coroutineScope {
                         val detailStored = async { repo.detailStored(homeId, readNow) }
                         val dashboardStored = async { intelligenceRepo.dashboardStored(homeId, readNow) }
-                        detailStored.await() to dashboardStored.await()
+                        val tasksStored = if (access.can("tasks.view")) async { readOptionalTasksStored(readNow) } else null
+                        Triple(detailStored.await(), dashboardStored.await(), tasksStored?.await())
                     }
                 requireCurrent(revision)
                 val detail = detailRead.value().home
@@ -610,8 +611,6 @@ class HomeDashboardViewModel
                         dashboard.myAccess?.permissions.orEmpty().toSet() == access.permissions.toSet() &&
                         dashboard.myAccess?.isOwner == access.isOwner,
                 ) { "Unexpected Home information" }
-                val collection = if (access.can("tasks.view")) readOptionalTasksStored(readNow) else null
-                requireCurrent(revision)
                 // Anything read anew in this batch is composed only under the same authority: confirm it once more.
                 val reads = listOfNotNull(openingRead, detailRead, dashboardRead, collection)
                 if (reads.any { it.fetchedAt >= batchStart }) {

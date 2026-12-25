@@ -63,6 +63,9 @@ data class AINeedsActionDto(
     @Json(name = "plan_id") val planId: String? = null,
     val coming: Boolean? = null,
     @Json(name = "week_id") val weekId: String? = null,
+    /** With `booking_new_time_yes` and `booking_new_time_no`: the time that was on the screen. */
+    @Json(name = "booking_id") val bookingId: String? = null,
+    @Json(name = "start_at") val startAt: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

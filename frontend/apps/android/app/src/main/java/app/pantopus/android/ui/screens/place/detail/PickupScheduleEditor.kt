@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -39,6 +40,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -66,6 +68,8 @@ import java.time.format.DateTimeFormatter
 private const val WEEKLY_PICKUP_WINDOW_DAYS = 7L
 private const val BIWEEKLY_PICKUP_WINDOW_DAYS = 14L
 private const val WEEKDAY_LABEL_LENGTH = 3
+private const val WEEK_WRAP_FONT_SCALE = 1.5f
+private const val WEEKDAYS_WRAPPED = 4
 
 /** How long "Yes, remind me" waits for the page to show the saved schedule before turning the reminder on anyway. */
 private const val ANSWERED_WAIT_MS = 8000L
@@ -95,7 +99,8 @@ internal fun PickupScheduleEditor(
     onSave: (List<PickupCollection>) -> Unit = {},
 ) {
     var collections by remember(data.pickupSchedule, data.pickupVersion) {
-        mutableStateOf(data.pickupSchedule?.let { it.collections.orEmpty() } ?: listOf(PickupCollection("garbage")))
+        val start = { mutableStateOf(data.pickupSchedule?.let { it.collections.orEmpty() } ?: listOf(PickupCollection("garbage"))) }
+        actions.pickupEdits?.of(Triple(actions.calendarHomeId, data.pickupSchedule, data.pickupVersion), start) ?: start()
     }
     val openedVersion = data.pickupVersion
     var readingFlyer by remember { mutableStateOf(false) }
@@ -371,23 +376,28 @@ private fun CollectionWeekdays(
     locked: Boolean,
     onChange: (PickupCollection) -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        WEEKDAYS.forEach { (code, day) ->
-            TextButton(
-                onClick = {
-                    val picked = row.copy(weekdays = if (code in row.weekdays) row.weekdays - code else row.weekdays + code)
-                    // Every week, the start date follows the chosen days, also on a schedule already saved.
-                    onChange(if (picked.everyWeek) picked.withSuggestedStart(today) else picked)
-                },
-                enabled = !locked,
-                contentPadding = PaddingValues(0.dp),
-                modifier =
-                    Modifier.weight(1f).semantics {
-                        contentDescription = "$label $day: ${if (code in row.weekdays) "Selected" else "Not selected"}"
+    // The week on one line; at the largest text on two, so a day's name isn't broken.
+    val perLine = if (LocalDensity.current.fontScale >= WEEK_WRAP_FONT_SCALE) WEEKDAYS_WRAPPED else WEEKDAYS.size
+    WEEKDAYS.chunked(perLine).forEach { line ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            line.forEach { (code, day) ->
+                TextButton(
+                    onClick = {
+                        val picked = row.copy(weekdays = if (code in row.weekdays) row.weekdays - code else row.weekdays + code)
+                        // Every week, the start date follows the chosen days, also on a schedule already saved.
+                        onChange(if (picked.everyWeek) picked.withSuggestedStart(today) else picked)
                     },
-            ) {
-                Text(day.take(WEEKDAY_LABEL_LENGTH) + if (code in row.weekdays) "✓" else "", fontSize = 11.sp)
+                    enabled = !locked,
+                    contentPadding = PaddingValues(0.dp),
+                    modifier =
+                        Modifier.weight(1f).semantics {
+                            contentDescription = "$label $day: ${if (code in row.weekdays) "Selected" else "Not selected"}"
+                        },
+                ) {
+                    Text(day.take(WEEKDAY_LABEL_LENGTH) + if (code in row.weekdays) "✓" else "", fontSize = 11.sp)
+                }
             }
+            repeat(perLine - line.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }

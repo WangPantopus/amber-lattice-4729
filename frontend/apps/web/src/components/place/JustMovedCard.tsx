@@ -13,11 +13,14 @@
 
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { LucideIcon } from 'lucide-react';
 import { Truck, Trash2, Mailbox, Zap, Landmark, Users, ChevronRight, Check } from 'lucide-react';
+import { HIT_AREA, placeHomeQuery } from '@/components/archetypes/place';
+import { useHydrated } from '@/hooks/useHydrated';
 import { launchFeatures } from '@/lib/featureFlags';
+import { PICKUP_EDITOR_HASH } from './detail/pickupSaved';
 
 export const JUST_MOVED_WINDOW_DAYS = 60;
 const DISMISS_KEY = 'pantopus_just_moved_dismissed';
@@ -38,13 +41,14 @@ export function isRecentMove(moveInDate: string | null | undefined, now = new Da
 
 export type JustMovedStepId = 'pickup' | 'mail' | 'money' | 'civic' | 'block';
 
-export const JUST_MOVED_STEPS: { id: JustMovedStepId; icon: LucideIcon; label: string; payoff: string; href: string }[] = [
-  { id: 'pickup', icon: Trash2, label: 'Set your pickup day', payoff: 'Reminders the night before, every week', href: '/app/today#pickup-schedule' },
+/** `href`: `home` is the home to name in the address, null for the main one (whose Today is the Today tab). */
+export const JUST_MOVED_STEPS: { id: JustMovedStepId; icon: LucideIcon; label: string; payoff: string; href: (home: string | null) => string }[] = [
+  { id: 'pickup', icon: Trash2, label: 'Set your pickup day', payoff: 'Reminders the night before, every week', href: (home) => `${home ? `/app/place/today${placeHomeQuery(home)}` : '/app/today'}${PICKUP_EDITOR_HASH}` },
   // Launch cut #10 (Mailbox): no mail step while the mailbox is hidden.
-  ...(launchFeatures.mailbox ? [{ id: 'mail' as const, icon: Mailbox, label: "Send back the previous resident's mail", payoff: 'One tap returns it; yours gets filed', href: '/app/mailbox/settings/mail-day' }] : []),
-  { id: 'money', icon: Zap, label: 'Utilities, rebates, and rates', payoff: 'What this address qualifies for, and when taxes are due', href: '/app/place/money' },
-  { id: 'civic', icon: Landmark, label: 'Who represents you, and the schools', payoff: 'Your districts, the next election, the council calendar', href: '/app/place/civic' },
-  { id: 'block', icon: Users, label: 'Meet the block', payoff: 'Who is verified nearby, and the Block Founder slots', href: '/app/nearby' },
+  ...(launchFeatures.mailbox ? [{ id: 'mail' as const, icon: Mailbox, label: "Send back the previous resident's mail", payoff: 'One tap returns it; yours gets filed', href: () => '/app/mailbox/settings/mail-day' }] : []),
+  { id: 'money', icon: Zap, label: 'Utilities, rebates, and rates', payoff: 'What this address qualifies for, and when taxes are due', href: (home) => `/app/place/money${placeHomeQuery(home)}` },
+  { id: 'civic', icon: Landmark, label: 'Who represents you, and the schools', payoff: 'Your districts, the next election, the council calendar', href: (home) => `/app/place/civic${placeHomeQuery(home)}` },
+  { id: 'block', icon: Users, label: 'Meet the block', payoff: 'Who is verified nearby, and the Block Founder slots', href: () => '/app/nearby' },
 ];
 
 function readDone(homeId: string): Set<JustMovedStepId> {
@@ -60,8 +64,19 @@ function writeDone(homeId: string, done: Set<JustMovedStepId>) {
   try { window.localStorage.setItem(`${DONE_KEY}:${homeId}`, JSON.stringify([...done])); } catch { /* ignore */ }
 }
 
+function readDismissed(homeId: string): boolean {
+  try { return window.localStorage.getItem(`${DISMISS_KEY}:${homeId}`) === '1'; } catch { return false; }
+}
+
+// In the server's HTML the card is drawn before this device's storage can be read. This runs first and takes a dismissed
+// one out, so neither showing it nor hiding it moves the page once the scripts arrive.
+const hideDismissedScript = (homeId: string) =>
+  `try{if(localStorage.getItem('${DISMISS_KEY}:${homeId}')==='1')document.currentScript.parentNode.style.display='none'}catch(e){}`;
+
 export interface JustMovedCardProps {
   homeId: string;
+  /** The home for the steps' links; null when it is the primary one. */
+  linkHomeId?: string | null;
   moveInDate: string | null | undefined;
   /**
    * From the address calendar section: false once the household has set
@@ -71,19 +86,14 @@ export interface JustMovedCardProps {
   className?: string;
 }
 
-export default function JustMovedCard({ homeId, moveInDate, needsPickupDay = null, className = '' }: JustMovedCardProps) {
+export default function JustMovedCard({ homeId, linkHomeId = null, moveInDate, needsPickupDay = null, className = '' }: JustMovedCardProps) {
   const router = useRouter();
-  const [dismissed, setDismissed] = useState(true);
-  const [done, setDone] = useState<Set<JustMovedStepId>>(() => new Set());
-
-  useEffect(() => {
-    try {
-      setDismissed(window.localStorage.getItem(`${DISMISS_KEY}:${homeId}`) === '1');
-    } catch {
-      setDismissed(false);
-    }
-    setDone(readDone(homeId));
-  }, [homeId]);
+  const hydrated = useHydrated();
+  // What was ticked or dismissed on this visit, for the home it was done on; before that, what this device keeps.
+  const [changed, setChanged] = useState<{ homeId: string; dismissed: boolean; done: Set<JustMovedStepId> } | null>(null);
+  const { dismissed, done } = changed?.homeId === homeId ? changed
+    : hydrated ? { dismissed: readDismissed(homeId), done: readDone(homeId) }
+      : { dismissed: false, done: new Set<JustMovedStepId>() };
 
   if (dismissed || !isRecentMove(moveInDate)) return null;
 
@@ -94,13 +104,13 @@ export default function JustMovedCard({ homeId, moveInDate, needsPickupDay = nul
 
   const dismiss = () => {
     try { window.localStorage.setItem(`${DISMISS_KEY}:${homeId}`, '1'); } catch { /* ignore */ }
-    setDismissed(true);
+    setChanged({ homeId, dismissed: true, done });
   };
 
   const toggle = (id: JustMovedStepId) => {
     const next = new Set(done);
     if (next.has(id)) next.delete(id); else next.add(id);
-    setDone(next);
+    setChanged({ homeId, dismissed: false, done: next });
     writeDone(homeId, next);
   };
 
@@ -112,12 +122,12 @@ export default function JustMovedCard({ homeId, moveInDate, needsPickupDay = nul
           <Check size={16} strokeWidth={2.75} />
         </span>
         <p className="flex-1 text-[14px] font-semibold text-app-text">First week done. The block is yours.</p>
-        <button type="button" onClick={dismiss} className="text-[13px] font-semibold text-app-text-secondary hover:text-app-text">Hide</button>
+        <button type="button" onClick={dismiss} className={`text-[13px] font-semibold text-app-text-secondary hover:text-app-text ${HIT_AREA.text}`}>Hide</button>
       </section>
     );
   }
 
-  return (
+  const card = (
     <section aria-label="Just moved" data-testid="just-moved" className={`overflow-hidden rounded-2xl border border-app-border bg-app-surface shadow-sm ${className}`}>
       {/* Header band in the home tint: this is the card the eye lands on. */}
       <div className="bg-app-home-bg px-4 pt-4 pb-3.5">
@@ -153,13 +163,13 @@ export default function JustMovedCard({ homeId, moveInDate, needsPickupDay = nul
                 disabled={auto}
                 onClick={() => toggle(s.id)}
                 data-testid={`just-moved-check-${s.id}`}
-                className={`m-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
+                className={`m-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${HIT_AREA.s30} ${
                   checked ? 'border-app-home bg-app-home-solid text-white' : 'border-app-border text-transparent hover:border-app-home'
                 }`}
               >
                 <Check size={14} strokeWidth={3} />
               </button>
-              <button type="button" onClick={() => router.push(s.href)} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2.5 pr-2 text-left hover:bg-app-hover">
+              <button type="button" onClick={() => router.push(s.href(linkHomeId))} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2.5 pr-2 text-left hover:bg-app-hover">
                 <Icon size={18} strokeWidth={2} className={`shrink-0 ${checked ? 'text-app-text-muted' : 'text-app-home'}`} />
                 <span className="min-w-0 flex-1">
                   <span className={`block text-[14px] font-semibold ${checked ? 'text-app-text-secondary' : 'text-app-text'}`}>{s.label}</span>
@@ -174,8 +184,20 @@ export default function JustMovedCard({ homeId, moveInDate, needsPickupDay = nul
 
       <div className="flex items-center justify-between border-t border-app-border-subtle px-4 py-2.5">
         <span className="text-[12px] text-app-text-muted">Shows for your first two months here.</span>
-        <button type="button" onClick={dismiss} className="text-[13px] font-semibold text-app-text-secondary hover:text-app-text" data-testid="just-moved-dismiss">Not new here</button>
+        <button type="button" onClick={dismiss} className={`text-[13px] font-semibold text-app-text-secondary hover:text-app-text ${HIT_AREA.text}`} data-testid="just-moved-dismiss">Not new here</button>
       </div>
     </section>
+  );
+
+  if (hydrated) return card;
+  return (
+    <div suppressHydrationWarning>
+      <script
+        type={typeof window === 'undefined' ? undefined : 'text/plain'}
+        suppressHydrationWarning
+        dangerouslySetInnerHTML={{ __html: hideDismissedScript(homeId) }}
+      />
+      {card}
+    </div>
   );
 }
