@@ -615,7 +615,7 @@ async function lostFor(userId, plan, requestId = null, now = Date.now()) {
   if (!row) return null;
   const { name } = (await namesFor([row])).get(row.id);
   const say = words.clockOf(row.outcome.zone, now);
-  return { line: `${name} can't hold your table`, text: `${name} can't hold our table ${say.onDay(row.outcome.at)} after all. I'll post here where we meet instead.` };
+  return { id: row.id, line: `${name} can't hold your table`, text: `${name} can't hold our table ${say.onNamedDay(row.outcome.at)} after all. I'll post here where we meet instead.` };
 }
 
 /** "Mill Café is holding a table.", for the plan's own place and time only; else null. */

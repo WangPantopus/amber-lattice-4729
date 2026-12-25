@@ -8,6 +8,10 @@
 
 Anything that changes after this page is agreed is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 24, after the fresh check of the phones: the order to look at says less** (4.2). It had ten lines, the price twice, and two sentences about paying that seemed to say different things. No new field:
+  - **The price stands once, on the button.** An app no longer draws `total_text` as a line of its own.
+  - **`answer_line`** says when they are charged and how long the shop has. **`pay_line` and `cancel_line` are always `null` here.** What can be canceled is on the checkout, which keeps its own `cancel_line` (section 5).
+  - **"Choose · from $6.25"** in place of "Choose and check out", so that this button has its price too.
 - **December 24, before building it, with the sessions that build the website:**
   - **A way in from Finding things** (4.4). Outside Ask Pantopus nothing led to an order.
   - **`asked`** (4.2): what was looked for goes back with the answer, so "Show me something else" doesn't forget what the person avoids.
@@ -48,7 +52,6 @@ Anything that changes after this page is agreed is listed here with its date and
 
 - **December 24, after the check of ordering: suggestions and words.** No new field but two, on the reason `wrong_amount`.
   - **What somebody avoids** (4.3) is found however it is written ("shell fish", "shell-fish"), and in the dishes it is usually part of: sushi for fish, paella for shellfish, mac and cheese for gluten. `care_line` says what was left out (4.2).
-  - **`pay_line` is always there** (4.2): "You pay on the next page", because the button's amount sounds like paying.
   - **A shop that hides its address** is suggested only when it wrote how to pick up (4.3).
   - **`order_instead` leads to an order** (4.4): it is priced for this person first, as the order itself is.
   - **"I was charged the wrong amount" asks one more thing** (7.1): `question` and `answer_starts`. Words of their own are allowed, not needed.
@@ -160,30 +163,32 @@ The answer of Finding things, with two additions.
 | `business` | `{ "id", "name": "Pier Kitchen", "username" }` |
 | `location` | `{ "id", "name", "address" }`. The shop's place this order is for. Its name and address are shown when the business has more than one. **Some shops are somebody's home and hide their address.** So this and the distance are made only from what the business shows to everyone (`toPublicBusinessLocation`), and `address` is `null` where it is hidden. |
 | `items` | `[{ "name": "Ginger bowl", "quantity": 1 }]` |
-| `total_cents`, `total_text` | `1240`, "$12.40" |
-| `total_note` | "With tax. You can add a tip." Without the first part when the shop adds no tax, without the second when it is paid at pickup. |
+| `total_cents`, `total_text` | `1240`, "$12.40". The button has the price already: don't draw it a second time. |
+| `total_note` | "With tax. You can add a tip on the next page." Without the first part when the shop adds no tax, without the second when it is paid at pickup. For a dish that needs a choice: "You can add a tip before you pay." `null` when neither is so. |
 | `ready_line` | "About 15 minutes once they accept" · "Pickup 12:15 to 12:30 PM" |
 | `care_line` | "We can't check ingredients. Ask Pier Kitchen about allergies." Always there for food. With something in `avoid`: "We left out dishes whose menu mentions fish or nuts. We can't check ingredients. Ask Pier Kitchen." It says what was done, never that a dish is safe. **It is always there** when a dish is suggested after somebody named something they avoid. In Ask Pantopus, without a card, the server adds the line itself when the answer leaves it out. |
 | `nothing_line` | "If you do nothing, nothing is ordered." |
 | `by_line` | "We can't tell how long the way takes." when there was a `by`, else `null` |
 
-and three lines that depend on how it is paid:
+and one line that depends on how it is paid:
 
-| | `pay_line` | `answer_line` | `cancel_line` |
-|---|---|---|---|
-| **By card** | "You pay on the next page". For a dish that needs a choice: "You choose first, and pay after that" | "They answer within 15 minutes. You pay only if they say yes." | "You can cancel until they accept." |
-| **By card, at a shop that accepts by itself** | the same | "Pier Kitchen accepts card orders right away." | "You can't cancel after you pay." |
-| **At pickup, where cards aren't taken** | "You pay at pickup" | "They answer within 15 minutes." | "You can cancel until they accept." |
-| **For a chosen pickup time** | as above | "They answer by Tuesday at 10:30 AM." | as above |
+| | `answer_line` |
+|---|---|
+| **By card** | "You're charged only if they say yes. They have 15 minutes to answer." |
+| **By card, at a shop that accepts by itself** | "You're charged when you order. Pier Kitchen accepts card orders right away." |
+| **At pickup, where cards aren't taken** | "You pay at pickup. They have 15 minutes to answer." |
+| **For a chosen pickup time** | as above, with "They have until 10:30 AM to answer." |
 
-The sheet shows `title`, `line` ("Pier Kitchen, about 0.4 miles from home"), then these lines, then the buttons. `hide_after` is 15 minutes, or earlier when the shop closes. After that the price and the times aren't true any more.
+`pay_line` and `cancel_line` are still there, and always `null`.
+
+**The sheet, from top to bottom:** `title`, `line` ("Pier Kitchen, about 0.4 miles from home"), then in this order `ready_line` (with `by_line`), `answer_line`, the shop's place from `location`, `care_line`, and last and small `total_note`. Then the buttons, and `nothing_line`. `hide_after` is 15 minutes, or earlier when the shop closes. After that the price and the times aren't true any more.
 
 **Buttons**
 
 | `kind` | Label | What the app does |
 |---|---|---|
 | `checkout` | "Check out · $12.40" (filled) | Opens `link` with its own router: the shop's page with the bag filled (section 5). `/b/x?order=1&bag=1&prefill=…&location=…&seen=1240&source=assistant` |
-| `choose` | "Choose and check out" (filled) | For a dish that needs a choice first. `total_text` then says "From $6.25", and the link opens that dish: `/b/x?order=1&item=<its id>&location=…&source=assistant`. No `bag`, no `prefill`, and no `seen`: a "From" price would always look changed. |
+| `choose` | "Choose · from $6.25" (filled) | For a dish that needs a choice first. `total_text` then says "From $6.25", and the link opens that dish: `/b/x?order=1&item=<its id>&location=…&source=assistant`. No `bag`, no `prefill`, and no `seen`: a "From" price would always look changed. |
 | | "Show me something else" | The same request with one more id in `shown`. As `another` in Finding things. |
 
 ### 4.3 What may be suggested
@@ -534,10 +539,10 @@ Everything else comes from the server.
       "business": { "id": "0b6f…", "name": "Pier Kitchen", "username": "pierkitchen" },
       "location": { "id": "5d0c…", "name": "Pier Kitchen", "address": null },
       "items": [{ "name": "Ginger bowl", "quantity": 1 }],
-      "total_cents": 1240, "total_text": "$12.40", "total_note": "With tax. You can add a tip.",
-      "ready_line": "About 15 minutes once they accept", "pay_line": "You pay on the next page",
-      "answer_line": "They answer within 15 minutes. You pay only if they say yes.",
-      "cancel_line": "You can cancel until they accept.",
+      "total_cents": 1240, "total_text": "$12.40", "total_note": "With tax. You can add a tip on the next page.",
+      "ready_line": "About 15 minutes once they accept", "pay_line": null,
+      "answer_line": "You're charged only if they say yes. They have 15 minutes to answer.",
+      "cancel_line": null,
       "care_line": "We can't check ingredients. Ask Pier Kitchen about allergies.",
       "nothing_line": "If you do nothing, nothing is ordered."
     },

@@ -8,6 +8,12 @@
 
 Anything that changes after this page is agreed is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 24, after the fresh check of the phones. One field is new, `told`:**
+  - **The message names the day** (4.1): "for Saturday at 9:00 AM", never "today" or "tomorrow". Friends read it the next morning. The same holds for a table that fell through, and for the message Ask Pantopus prepares. What only the host reads may go on saying "tomorrow".
+  - **Once the host has told them,** the sheet and the row say so: **`told`** (4.1, 4.3). A forecast that is new and worse starts afresh: another kind of weather, or rain from 70%, or wind from 35 mph.
+  - **`client_message_id` stays the same** until that message has arrived (4.1). Somebody who couldn't tell whether it was sent, and opens the sheet again, sends it once. What is sent from the card that comes with the suggestion counts as told too; its number is its own.
+  - **One row for one plan** on Taken care of ([contract 10](./10-first-part-contract.md), 4.2), and `weather` for its picture.
+  - **For the café:** "Dana already answered: we can't." It said "you can't".
 - **December 24, before building it, with the session that builds the website:**
   - **`plan_tell` in `opens`** (4.2). Today's item for the weather opens the assistant, which the website can't.
   - **Shapes that were open:** the actions `plan_tell_open` and `plan_change`, a plan nobody has joined, the message's id (section 4), the person's own routes (6.3) and the café's list (6.4).
@@ -138,10 +144,11 @@ A friend's page also needs `plans_guest_answers`. The part belongs to the simple
 |---|---|
 | `title` | "Tell your walking group?" |
 | `line` | "70% chance of rain on Saturday at 9:00 AM" · two of them when two things are likely: "60% chance of rain on Saturday at 9:00 AM · Up to 98°F on Saturday" |
-| `text` | "Heads up: the forecast shows a 70% chance of rain for Saturday at 9:00 AM. I'll post here if we move it." The host can change every word. |
+| `told` | `{ "at", "line": "You told them at 10:38 PM" }`, or "You told them yesterday at 10:38 PM"; `null` when they haven't been told of this weather, or of this table. When nothing looks likely just now, or the forecast can't be read, whatever they told of this date's weather counts. **Not `null`: show `line` first, above everything else.** `title` then says "Tell your walking group again?" |
+| `text` | "Heads up: the forecast shows a 70% chance of rain for Saturday at 9:00 AM. I'll post here if we move it." It always names the day. The host can change every word. |
 | `goes_to` | `{ "count": 6, "line": "Goes to 6 people in the plan's chat", "names": "Dana, Jordan, Lee, Marcus, Priya and Sam" }` |
 | `not_reached` | `{ "line": "Not to Chris, who answered without an account. Their page shows changes to the plan." }` or `null` |
-| `nothing_line` | "If you do nothing, no one is told and the plan stays as it is." |
+| `nothing_line` | "If you do nothing, no one is told and the plan stays as it is." Once they have been told: "If you do nothing, nothing more is sent." |
 | `better_time` | `{ "line": "Dry on Sunday at 9:00 AM", "starts_at" }` or `null` |
 | `actions` | Below |
 
@@ -153,7 +160,8 @@ A friend's page also needs `plans_guest_answers`. The part belongs to the simple
 
 - `goes_to` is counted from the chat, without the host. Today's card in Ask Pantopus counts the host and friends without an account too, so its number is too high. It gets the same count.
 - **No chat yet, or nobody in it:** `goes_to` is `{ "count": 0, "line": "Nobody is in yet, so there is no one to tell.", "names": null }`, and there is no `plan_tell`.
-- **`client_message_id`** is a UUID, new each time the sheet is read. Trying again from the same sheet sends the same id.
+- **`client_message_id`** is a UUID. It stays the same each time the sheet is read, as long as it is about the same weather or table, until a message with it has arrived; then `told` is there, and the next sheet has a new one. So always take it from the newest answer, and never make one up. Trying again sends the same id.
+- **Send `device_time_zone`,** as everywhere: `told` is said by the host's own clock. Without it, and when Pantopus knows no place of theirs, by the plan's.
 - **`409 CHAT_CLOSED`:** the plan is over or canceled.
 
 ### 4.2 From Needs you
@@ -173,12 +181,15 @@ One more `kind`, `plan_weather`, for each plan the check really runs for:
 |---|---|
 | `title` | "Saturday walk" |
 | `line` | Earlier than two days before: "We start checking the forecast Thursday at 9:00 AM". From then on, what it says now, the worst first: "Wind up to 28 mph on Saturday at 9:00 AM" · "Up to 97°F on Saturday" · "The air is unhealthy right now" · "70% chance of rain on Saturday at 9:00 AM", with the number from 30% up · below that: "It looks dry for Saturday at 9:00 AM" |
-| `detail.sentence` | "Pantopus watches the forecast during the last two days before your walk. If rain, wind or heat looks likely, it suggests what you could do." |
-| `controls` | "Open the plan", and "Tell the group" when something looks likely: `plan_tell_open` with `plan_id` and `about`; its `id` is the plan's |
+| | **Once the host has told them of this weather:** "You told them at 10:38 PM" |
+| `weather` | `dry`, `likely` or `null`, for the picture (contract 10, section 4) |
+| `detail.sentence` | First what it says now, when there is a forecast: "70% chance of rain tomorrow at 9:00 AM." and, when they were told, "You told them at 10:38 PM." Then: "Pantopus watches the forecast during the last two days before your walk. If rain, wind or heat looks likely, it suggests what you could do." |
+| `controls` | "Open the plan", and "Tell the group" when something looks likely and they haven't been told of it: `plan_tell_open` with `plan_id` and `about`; its `id` is the plan's |
 
 The page reads the forecast itself when it is opened, from the copy the check keeps. So what it says is true also when no suggestion went out. When the forecast can't be read: "We couldn't check the forecast just now."
 
 - Only plans the person hosts that start within seven days.
+- **A weekly or repeating plan has no `plan_weather` row:** all of this is on its own row (contract 10, 4.2).
 - Not there when Suggestions is off, or when they asked for fewer like this. Pantopus isn't checking then.
 - **Pause all stops these checks too,** because the page lists them. The words for a pause get "forecast checks for your plans". Other suggestions go on, as today.
 

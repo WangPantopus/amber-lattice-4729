@@ -272,7 +272,7 @@ async function view(read, kept, { problem = null } = {}) {
     questions,
     questions_line: questions.length > 1 ? 'These send a message, so we ask you one at a time.' : questions.length ? 'This sends a message, so we ask you first.' : null,
     problem: state === 'thin' ? null : unsure,
-    end: state === 'set' ? words('Your week is set', 'Nothing else needs you.')
+    end: state === 'set' ? words('Your week is set', "That's all for this week.")
       : state === 'thin' ? unsure || words('A quiet week', read.home && !read.canAdd ? MAY_NOT_ADD : 'Nothing to add for the house.') : null,
   };
 }

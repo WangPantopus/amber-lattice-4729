@@ -28,6 +28,8 @@ function clockOf(zone, now, reader = null) {
   const when = (at) => `${day(at)} at ${time(at)}${theirs(at) ? ' their time' : ''}`;
   return {
     day, time, when, When: (at) => capital(when(at)), theirs,
+    // For what others read, maybe the next morning: never "today" or "tomorrow".
+    onNamedDay: (at) => `on ${daysFrom(inZone(at, zone), local) > 6 ? dated(at) : inZone(at, zone).toFormat('cccc')}`,
     // Beside a weekday the date is said too once it is a week or more away.
     onDay: (at) => (!theirs(at) && daysFrom(inZone(at, zone), local) <= 1 ? day(at) : `on ${day(at)}`), date: (at) => monthDay(inZone(at, zone), local),
     // Two different Saturdays beside each other both have their dates.
@@ -176,7 +178,7 @@ function cafeMovedOn(row, { state, firstName, who, ranOut = false, now }) {
   if (state === 'taken' && Date.parse(row.outcome.at) <= now) return 'The time of this table has come.';
   if (who && ['held', 'taken'].includes(state)) return `${who} already answered: you're holding it.`;
   if (who && state === 'other_time') return `${who} already answered: you offered ${say.time(row.outcome.offered)}.`;
-  if (who && state === 'said_no') return `${who} already answered: you can't.`;
+  if (who && state === 'said_no') return `${who} already answered: we can't.`;
   if (who && state === 'fell_through') return `${who} already let ${firstName} know that you can't hold it.`;
   if (state === 'withdrawn') return `${firstName} took the request back.`;
   if (state === 'no_answer') return 'The time to answer is over, so the request has ended.';

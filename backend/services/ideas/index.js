@@ -311,7 +311,8 @@ async function oneIdea({ user, want, where = null, shown = [], opens = null, dev
   }
   // Nothing found while something couldn't be read is not "nothing".
   if (found.failed?.length) return answer(couldntLook());
-  if (found.ask) return answer({ state: 'ask', message: found.ask, actions: [button('ask', 'Ask Pantopus', 'filled', { text: null })] });
+  // With nothing shown before, the app goes to Ask Pantopus directly: a page with that one button would only be a step more.
+  if (found.ask) return answer({ state: 'ask', message: found.ask, at_once: !shown.length, actions: [button('ask', 'Ask Pantopus', 'filled', { text: null })] });
   if (fitting.length || found.seen) return answer({ state: 'nothing', message: say("That's all we have for now", 'You have seen everything that fits right now.'), actions: found.actions });
   return answer({ state: 'nothing', message: found.nothing(), nearest: found.nearest || null, actions: found.actions });
 }

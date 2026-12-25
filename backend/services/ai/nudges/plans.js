@@ -65,6 +65,7 @@ const CONDITIONS = ['rain', 'wind', 'heat', 'air'];
 
 /** The nudge engine (contract §3.5). Required when used, so the Plans tick runs without it. */
 const engine = () => require('./engine');
+const planTell = () => require('../../plans/planTell');
 
 const hostOf = (plan) => String(plan.host_user_id);
 
@@ -72,6 +73,8 @@ const hostOf = (plan) => String(plan.host_user_id);
 const startKey = (iso) => DateTime.fromISO(String(iso), { zone: 'utc' }).toFormat("yyyyLLdd'T'HHmm'Z'");
 /** Whether a weather notice (its idempotency key) was sent for a plan that starts then: after a move it says nothing about the new time. */
 const isForStart = (key, startsAt) => !key || String(key).endsWith(`@${startKey(startsAt)}`);
+/** The kinds of weather such a notice named, from its key: ['rain', 'wind']. */
+const kindsNamed = (key) => (/\.([a-z+]+)@\w+$/.exec(String(key || ''))?.[1] || '').split('+').filter((kind) => CONDITIONS.includes(kind));
 
 /**
  * Whether the host would get this kind of nudge about this plan now (Suggestions, "Fewer like
@@ -345,10 +348,18 @@ async function checkWeather(plan, now) {
   const message = plan.chat_room_id && going > 0
     ? await hostCard(plan, 'draft_plan_message', {
       plan_id: plan.post_id,
-      text: `Heads up: the forecast shows ${listText(factsOf(found, { guests: true }))} for ${when}. I'll post here if we move it.`,
+      // It names the day: the group may read it the next morning.
+      text: planTell().headsUp(factsOf(found, { guests: true }), planTell().namedWhen(plan, { hourly: found.hourly, now })),
       note: null,
     }, expiresAt)
     : null;
+  // With a number that "Tell the group" knows, so that what is sent from here counts as told there. Without one, the card's own does.
+  if (message) {
+    message.actions[0].request.body.clientMessageId = await planTell().idForCard(plan, found).catch((err) => {
+      logger.warn('plans.nudge.number_unread', { planId: plan.post_id, error: err.message });
+      return message.id;
+    });
+  }
   let move = null;
   if (better) {
     const startsLocal = DateTime.fromMillis(better.startMs, { zone: tz }).toFormat("yyyy-LL-dd'T'HH:mm");
@@ -782,7 +793,7 @@ async function runPlanNudges(now = Date.now()) {
 
 module.exports = {
   runPlanNudges,
-  isForStart,
+  isForStart, kindsNamed,
   gameDayFacts,
   gameDayAction,
   gameDayFor,
