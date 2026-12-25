@@ -7,6 +7,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { isUuid, clip } = require('../ai/assistantKit');
+const logger = require('../../utils/logger');
 const store = require('./store');
 const terms = require('./terms');
 const words = require('./words');
@@ -25,14 +26,17 @@ const control = (kind, label, more = {}) => ({ kind, label, style: 'plain', id: 
 const GIG_FIELDS = 'id, user_id, title, status, category, accepted_by, requirements, scope_version, price, pay_type, engagement_mode, schedule_type, scheduled_start, time_window_start, time_window_end, deadline, estimated_duration, approx_location';
 
 /** What the rows rest on, read once for all of them: the tasks, their waiting bids, and the helper's bookings. */
-async function readFor(rows) {
+async function readFor(rows, known = null) {
   const gigIds = [...new Set(rows.map((row) => row.config.gig_id).filter(isUuid))];
   const helperId = rows.find((row) => row.config.role === 'helper' && row.enabled)?.user_id;
-  const [gigs, bids, booked, talking] = await Promise.all([
+  const plans = rows.filter((row) => row.config.plan && row.enabled && Date.parse(row.ends_at) > Date.now());
+  const [gigs, bids, booked, talking, schedules] = await Promise.all([
     gigIds.length ? supabaseAdmin.from('Gig').select(GIG_FIELDS).in('id', gigIds) : { data: [] },
     gigIds.length ? supabaseAdmin.from('GigBid').select('id, gig_id, user_id, status, expires_at').in('gig_id', gigIds).in('status', ['pending', 'countered', 'accepted', 'pending_payment']) : { data: [] },
     helperId ? places.bookedOf(helperId) : [],
     require('./talk/brief').countsOf(rows.filter((row) => row.config.level === 'negotiate')),
+    // A weekend plan's row says what is booked. `known`: the page has just worked it out.
+    Promise.all(plans.map(async (row) => [row.id, known || await require('./work').matchesFor(row).then((found) => found.schedule || 'no_home', (err) => { logger.warn('deals.schedule_unread', { ruleId: row.id, error: err.message }); return null; })])),
   ]);
   if (gigs.error || bids.error) throw new Error(`Deals’ tasks read failed: ${(gigs.error || bids.error).message}`);
   // Someone who no longer manages a business's tasks learns nothing more of one: its deal reads as closed, and the job ends it.
@@ -47,7 +51,7 @@ async function readFor(rows) {
     // When the first of them lapses, in ms, or null.
     firstLapse: (gigId) => live(gigId).map((bid) => Date.parse(bid.expires_at)).filter(Number.isFinite).sort((a, b) => a - b)[0] || null,
     hiredName: (gig) => (gig?.accepted_by ? String(names.get(String(gig.accepted_by)) || '').split(/\s+/)[0] || null : null),
-    booked,
+    booked, schedules: new Map(schedules),
     // What an instruction to negotiate is in the middle of: { open, settled, name }.
     talking: (row) => talking.get(row.id) || { open: 0, settled: null, sent: false, name: null },
   };
@@ -92,20 +96,23 @@ function view(row, read, { now: at, paused }) {
   else if (!row.enabled) line = row.paused_reason !== 'review' ? 'You paused it.' : config.review_why === 'forgot' ? store.FORGOT_LINE : gig && compare.changedSince(config, gig) ? 'The task changed. Review it to start again.' : 'Paused. Review it to start again.';
   else if (talking.settled) line = `Terms settled with ${talking.name}. ${talking.sent ? (helper ? 'They pick and pay next' : 'Their bid is in: you pick and pay') : helper ? 'Send your bid' : 'They send the bid next'}. Nothing is booked.`;
   else if (talking.open) line = `Discussing terms with ${words.numberWord(talking.open).toLowerCase()} ${helper ? words.plural(talking.open, 'poster') : words.plural(talking.open, 'helper')}. Ends ${words.shortWhen(until, now)}.${helper ? '' : ' You pick and pay.'}`;
-  else if (helper) {
+  else if (helper && config.plan) {
+    const schedule = read.schedules.get(row.id);
+    line = schedule === 'no_home' ? 'Add your home to plan near it.' : schedule ? require('./learn/weekend').rowLine(schedule, true) : 'Open it to see your weekend.';
+  } else if (helper) {
     line = config.found ? `${words.numberWord(config.found)} ${words.plural(config.found, 'job fits', 'jobs fit')} within ${miles}.${booked ? ` ${booked} booked.` : ''}`
       : `Looking for ${terms.jobWords(config)} within ${miles}. ${booked ? `${booked} booked.` : 'No bookings yet.'}`;
   } else if (!count) line = `No ${word}s yet. Ends ${words.shortWhen(until, now)}.`;
   else line = `${count === 1 ? `One ${word} so far` : `Comparing ${words.numberWord(count).toLowerCase()} ${word}s`}. Ends ${words.shortWhen(until, now)}. You pick and pay.`;
   const said = helper ? terms.helperWords(config, now) : gig ? terms.posterWords(gig, config, now) : null;
-  const noun = helper ? 'search' : config.level === 'negotiate' ? 'negotiation' : 'comparison';
+  const noun = config.plan ? 'plan' : helper ? 'search' : config.level === 'negotiate' ? 'negotiation' : 'comparison';
   const controls = over ? [
     control('delete_rule', 'Delete', { style: 'destructive', id: row.id, confirm: { title: 'Delete this?', body: 'Pantopus forgets what it did here. Your bids, bookings and payments stay.', yes: 'Delete', no: 'Keep it' } }),
   ] : [
-    control('deal_open', helper ? 'See matching jobs' : `Compare ${word}s`, { link: helper ? link(row) : `pantopus://gigs/${config.gig_id}/bids` }),
+    control('deal_open', config.plan ? 'See the schedule' : helper ? 'See matching jobs' : `Compare ${word}s`, { link: helper ? link(row) : `pantopus://gigs/${config.gig_id}/bids` }),
     ...(talking.settled ? [control('deal_talk', 'See the settled terms', { link: `pantopus://gigs/${talking.settled.subject_id}/talks/${talking.settled.id}`, on_row: true })] : talking.open ? [control('deal_talk', 'See the discussions', { link: link(row) })] : []),
     ...(row.enabled ? [control('deal_pause', `Pause this ${noun}`, { style: 'filled', id: row.id })] : withAll ? [] : [control('deal_resume', 'Review and start again', { style: 'filled', id: row.id, on_row: true })]),
-    control('deal_edit', helper ? 'Change search' : 'Change instructions', { id: row.id }),
+    control('deal_edit', config.plan ? 'Change preferences' : helper ? 'Change search' : 'Change instructions', { id: row.id }),
     control('deal_end', helper ? 'Stop looking' : 'Stop comparing', { style: 'destructive', id: row.id, confirm: { title: helper ? 'Stop looking?' : 'Stop comparing?', body: helper ? 'Pantopus stops this search. Bids you sent stay.' : `The ${word}s stay on your task. You can still compare them yourself.`, yes: 'Stop', no: 'Keep it' } }),
   ];
   return {
@@ -120,8 +127,8 @@ function view(row, read, { now: at, paused }) {
   };
 }
 
-async function rowFor(row, { now, paused }) {
-  return view(row, await readFor([row]), { now, paused });
+async function rowFor(row, { now, paused, schedule = null }) {
+  return view(row, await readFor([row], schedule), { now, paused });
 }
 
 /** For Taken care of: { coming, off } rows of this person's deals. Nothing at all while the switches are off. */

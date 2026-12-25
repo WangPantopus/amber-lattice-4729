@@ -38,7 +38,7 @@ const isItem = (role) => ITEM_ROLES.includes(role);
 const SCHEMAS = { poster: terms.posterSchema, helper: terms.helperSchema, buyer: goals.buyerSchema, seller: goals.sellerSchema };
 // Fields that only exist with that switch. `undefined` is "not said", which is where a preference may stand in; null is "none".
 const LEARNED = Joi.array().max(8).items(Joi.object({ id: Joi.string().max(120).required(), memory_id: Joi.string().uuid().required(), field: Joi.string().max(40).required() }));
-const LEARNS = { poster: { prefer_time: Joi.string().valid(...Object.keys(DAYPARTS)).allow(null), learned: LEARNED }, helper: { learned: LEARNED }, buyer: { prefer: Joi.string().valid('delivery', 'pickup').allow(null), learned: LEARNED }, seller: { learned: LEARNED } };
+const LEARNS = { poster: { prefer_time: Joi.string().valid(...Object.keys(DAYPARTS)).allow(null), learned: LEARNED }, helper: { learned: LEARNED, plan: require('./learn/weekend').schema.allow(null) }, buyer: { prefer: Joi.string().valid('delivery', 'pickup').allow(null), learned: LEARNED }, seller: { learned: LEARNED } };
 const schemaFor = (role, live) => (live ? SCHEMAS[role].keys(LEARNS[role]) : SCHEMAS[role]);
 /** Whether this person has the switches for this side. */
 const roleOn = (user, role) => (isItem(role) ? itemDealsOn(user) : dealsOn(user));
@@ -85,7 +85,10 @@ async function roomFor(userId, wanted) {
   // Something that repeats counts once, whatever it has started.
   const rows = all.filter((one) => !one.config.repeat_id);
   const repeating = (await repeats().mine(userId)).filter((one) => !store.isOver(one)).length;
-  const same = wanted.role === 'helper' ? all.find((one) => one.config.role === 'helper' && sameSearch(one.config, wanted))
+  // One plan for a weekend: two would each suggest the same hours.
+  const planned = wanted.plan && all.find((one) => one.config.plan?.weekend_of === wanted.plan.weekend_of);
+  if (planned) throw new DealError(409, 'DEAL_EXISTS', 'You already have a plan for that weekend.', { rule_id: planned.id });
+  const same = wanted.role === 'helper' ? !wanted.plan && all.find((one) => one.config.role === 'helper' && !one.config.plan && sameSearch(one.config, wanted))
     : wanted.role === 'buyer' && all.find((one) => one.config.role === 'buyer' && goals.sameGoal(one.config, wanted));
   if (same) throw new DealError(409, 'DEAL_EXISTS', 'You already have this search.', { rule_id: same.config.repeat_id || same.id });
   if (rows.length + repeating >= store.LIMIT) throw new DealError(409, 'DEAL_LIMIT', `Pantopus can handle ${store.LIMIT} at a time. Stop one first.`);
@@ -203,7 +206,7 @@ async function readAgain(user, { role, subject, given }, now) {
  */
 async function previewRepeat(user, { role, raw, repeat, ruleId, revision, live }, now) {
   if (!live) throw OFF.learning();
-  if (!repeats().ROLES.includes(role)) throw new DealError(400, 'CANT_REPEAT', 'This can’t be repeated.');
+  if (!repeats().ROLES.includes(role) || raw?.plan) throw new DealError(400, 'CANT_REPEAT', 'This can’t be repeated.');
   const [{ value: given, error }, { value: clock, error: clockError }] = [schemaFor(role, live).validate(raw || {}, { stripUnknown: true }), repeats().schema.validate(repeat, { stripUnknown: true })];
   if (error || clockError) throw new DealError(400, 'TERMS_INVALID', 'Something in these instructions isn’t right. Check them again.', { field: (error || clockError).details[0]?.path?.[0] ?? null });
   const row = ruleId ? await repeats().find(user.id, ruleId) : null;
@@ -420,7 +423,7 @@ async function page(user, id, at = new Date()) {
   const found = helper && row.enabled && !paused && !store.isOver(row) ? await work.matchesFor(row, { now: at.getTime() }) : null;
   // The line at the top counts what the list below it shows.
   const counted = found ? { ...row, config: { ...config, found: found.fits.length } } : row;
-  const [view, history] = await Promise.all([rows.rowFor(counted, { now, paused }), historyOf(row, now)]);
+  const [view, history] = await Promise.all([rows.rowFor(counted, { now, paused, schedule: found?.schedule || null }), historyOf(row, now)]);
   // Seen: Needs you stops saying so, and its row has the same count. Not a change of the terms, so the revision stays.
   if (found && (config.fresh || config.found !== found.fits.length)) {
     const { error } = await supabaseAdmin.from('AgentRule').update({ config: { ...config, found: found.fits.length, fresh: null }, updated_at: new Date().toISOString() })
@@ -435,13 +438,13 @@ async function page(user, id, at = new Date()) {
   const negotiating = config.level === 'negotiate';
   return {
     id: row.id, role: config.role, level: config.level, talks: discussed.talks, would_offer: discussed.would, state: over ? 'over' : view.state === 'paused' ? 'paused' : store.stateOf(row), revision: row.revision,
-    title: view.title, status_line: over ? 'ENDED' : store.stateOf(row) === 'on' ? (negotiating ? 'NEGOTIATING FOR YOU' : helper ? 'SEARCH IN PROGRESS' : 'COMPARING BIDS') : 'PAUSED',
+    title: view.title, status_line: over ? 'ENDED' : store.stateOf(row) === 'on' ? (negotiating ? 'NEGOTIATING FOR YOU' : config.plan ? 'PLANNING YOUR WEEKEND' : helper ? 'SEARCH IN PROGRESS' : 'COMPARING BIDS') : 'PAUSED',
     line: view.line, sentence: said ? said.sentence : view.detail.sentence,
     rows: [
-      ...(said ? said.summary.filter((item) => (helper ? ['Minimum net rate', 'Aim for', 'Last offer', 'What you do and bring', 'New discussions a day'].includes(item.label) : ['Total limit, with fees', 'Must include', 'Aim for', 'Last offer'].includes(item.label))) : []),
+      ...(said ? said.summary.filter((item) => (config.plan ? ['Target after costs', 'Saturday', 'Sunday', 'Distance', 'Minimum net rate', 'Between jobs', 'Maximum jobs'].includes(item.label) : helper ? ['Minimum net rate', 'Aim for', 'Last offer', 'What you do and bring', 'New discussions a day'].includes(item.label) : ['Total limit, with fees', 'Must include', 'Aim for', 'Last offer'].includes(item.label))) : []),
       { label: over ? (helper ? 'Search ended' : 'Compared until') : helper ? 'Search ends' : 'Compare until', value: helper ? until.toFormat('ccc, LLL d') : `${words.shortDay(until, now)} · ${words.hour(until)}` },
     ],
-    promise: over ? null : helper ? (negotiating ? 'You send every bid yourself.' : 'You choose which bids to send.') : 'You pick and pay.',
+    promise: over ? null : helper ? (config.plan ? 'I ask before each job. You send every bid yourself.' : negotiating ? 'You send every bid yourself.' : 'You choose which bids to send.') : 'You pick and pay.',
     matches: found ? [...found.fits, ...found.ask].map((item) => work.matchView(item, config, now)) : [],
     matches_line: found && count ? `${words.numberWord(count)} ${words.plural(count, 'job fits', 'jobs fit')}` : null,
     // Under the list, whether or not something fits yet.
@@ -449,8 +452,10 @@ async function page(user, id, at = new Date()) {
     none: found && !count ? {
       title: found.noHome ? 'Add your home to search near it.' : found.adult ? found.adult.error : 'Nothing fits yet.', code: found.adult?.code || null, line: `I’ll keep looking until ${until.toFormat('ccc, LLL d')}.`, actions: ['Change search', 'Stop'],
     } : null,
+    // 10B, for a weekend plan: what is paid, booked and only suggested, each by itself.
+    ...(config.plan ? { schedule: found?.schedule ? require('./learn/weekend').view(found.schedule, config, now) : null } : {}),
     // What the sheet opens with; its owner's alone.
-    terms: { ...config, card_id: undefined, review_why: undefined }, summary: said ? said.summary : [],
+    terms: { ...config, card_id: undefined, review_why: undefined, booked_ids: undefined }, summary: said ? said.summary : [],
     controls: view.controls, history, link: gig ? `pantopus://gigs/${gig.id}/bids` : null,
   };
 }
