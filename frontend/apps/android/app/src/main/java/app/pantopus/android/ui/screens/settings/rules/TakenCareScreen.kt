@@ -458,6 +458,7 @@ private fun AITakenCareResponse.toUi(
     doneToday = doneToday.map { it.toUi() },
     doneProblem = doneProblem,
     hasEarlier = hasEarlier,
+    deals = deals == true,
     off =
         off.map { row ->
             val control = row.rowControl

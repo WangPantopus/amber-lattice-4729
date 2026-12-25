@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -361,6 +362,9 @@ fun DealRowsCard(
     }
 }
 
+/** A row that can't be typed in just now. */
+private const val WAITS = 0.45f
+
 /** A row whose value is typed in its place: "Total limit, with fees   $ 90". */
 @Composable
 @Suppress("LongParameterList")
@@ -374,6 +378,7 @@ fun DealNumberRow(
     placeholder: String = "None",
     decimal: Boolean = false,
     problem: String? = null,
+    enabled: Boolean = true,
     tag: String = "",
 ) {
     val field = remember { FocusRequester() }
@@ -401,6 +406,7 @@ fun DealNumberRow(
                     typed = it
                     if (it.text != value) onValue(it.text)
                 },
+                enabled = enabled,
                 singleLine = true,
                 textStyle = style,
                 cursorBrush = SolidColor(PantopusColors.primary600),
@@ -423,7 +429,12 @@ fun DealNumberRow(
             if (after.isNotEmpty() && (value.isNotEmpty() || typing)) Text(" $after", style = style.copy(fontWeight = FontWeight.Normal))
         }
     }
-    val row = modifier.keepsKeyboard().fillMaxWidth().clickable(onClickLabel = "Edit") { field.requestFocus() }
+    val row =
+        modifier
+            .keepsKeyboard()
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClickLabel = "Edit") { field.requestFocus() }
+            .alpha(if (enabled) 1f else WAITS)
     Column {
         if (largestText) {
             Column(row.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -303,27 +303,16 @@ class BidFormViewModel
                     _ui.update { it.copy(previewing = false, reviewing = false, problem = error.message) }
                 }
                 else ->
-                    _ui.update {
-                        it.copy(
-                            previewing = false,
-                            previewFailed = it.preview == null,
-                            problem =
-                                error.message.takeIf {
-                                        _ ->
-                                    it.preview != null
-                                },
-                        )
+                    _ui.update { now ->
+                        // The last answer stays on the page, with why there is no newer one.
+                        val kept = now.preview != null
+                        now.copy(previewing = false, previewFailed = !kept, problem = if (kept) error.message else null)
                     }
             }
         }
 
         private fun scopeOf(now: BidFormUi) =
-            now.gig?.takeIf { it.requirements != null }?.let {
-                now.form.scope(
-                    now.asked,
-                    it.scopeVersion,
-                )
-            }
+            now.gig?.takeIf { it.requirements != null }?.let { now.form.scope(now.asked, it.scopeVersion) }
 
         /** Its list is another one now: read it again, keep the answers to what is still asked, and say so over them. */
         private suspend fun taskChanged() {

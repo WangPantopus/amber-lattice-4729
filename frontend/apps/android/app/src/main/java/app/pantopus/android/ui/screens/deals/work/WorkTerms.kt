@@ -25,7 +25,9 @@ data class WorkTerms(
     val radius: String = "8",
     val windows: List<DealWindowDto> = listOf(DealWindowDto(listOf(6, 7), "09:00", "17:00")),
     val minimum: String = "",
-    val tripMinutes: String = "30",
+    /** "Use my estimates": without them travel isn't counted, and the numbers wait here. */
+    val estimates: Boolean = true,
+    val tripMinutes: String = TRIP,
     val perMile: String = "",
     val buffer: String = "30",
     val until: String? = null,
@@ -36,8 +38,8 @@ data class WorkTerms(
             radiusMiles = radius.toIntOrNull(),
             windows = windows,
             minNetCentsPerHour = dollarsToCents(minimum)?.takeIf { it > 0 },
-            tripMinutes = tripMinutes.toIntOrNull() ?: 0,
-            centsPerMile = dollarsToCents(perMile) ?: 0,
+            tripMinutes = tripMinutes.toIntOrNull()?.takeIf { estimates } ?: 0,
+            centsPerMile = dollarsToCents(perMile)?.takeIf { estimates } ?: 0,
             bufferMinutes = buffer.toIntOrNull() ?: 0,
             until = until,
         )
@@ -52,6 +54,7 @@ data class WorkTerms(
                 "windows",
                 JSONArray(windows.map { JSONObject().put("days", JSONArray(it.days)).put("from", it.from).put("to", it.to) }),
             ).put("minimum", minimum)
+            .put("estimates", estimates)
             .put("trip", tripMinutes)
             .put("perMile", perMile)
             .put("buffer", buffer)
@@ -59,13 +62,16 @@ data class WorkTerms(
             .toString()
 
     companion object {
+        private const val TRIP = "30"
+
         fun from(terms: DealTermsDto): WorkTerms =
             WorkTerms(
                 categories = terms.categories.orEmpty(),
                 radius = "${terms.radiusMiles ?: 8}",
                 windows = terms.windows.orEmpty(),
                 minimum = terms.minNetCentsPerHour?.let { typedDollars(it / 100.0) }.orEmpty(),
-                tripMinutes = "${terms.tripMinutes ?: 0}",
+                estimates = (terms.tripMinutes ?: 0) > 0 || (terms.centsPerMile ?: 0) > 0,
+                tripMinutes = terms.tripMinutes?.takeIf { it > 0 }?.toString() ?: if ((terms.centsPerMile ?: 0) > 0) "0" else TRIP,
                 perMile = terms.centsPerMile?.takeIf { it > 0 }?.let { typedDollars(it / 100.0) }.orEmpty(),
                 buffer = "${terms.bufferMinutes ?: 0}",
                 until = terms.until,
@@ -87,6 +93,7 @@ data class WorkTerms(
                                 }
                             },
                         minimum = json.getString("minimum"),
+                        estimates = json.optBoolean("estimates", true),
                         tripMinutes = json.getString("trip"),
                         perMile = json.getString("perMile"),
                         buffer = json.getString("buffer"),

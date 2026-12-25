@@ -154,7 +154,8 @@ private fun IncludedRow(row: ComparedRowDto) {
         when (row.mark) {
             "yes" -> PantopusIcon.Check to PantopusColors.success
             "no" -> PantopusIcon.X to PantopusColors.error
-            else -> PantopusIcon.HelpCircle to PantopusColors.warning
+            // Not known is no fault of theirs: quiet, not a warning.
+            else -> PantopusIcon.HelpCircle to PantopusColors.appTextMuted
         }
     Row(
         modifier =
@@ -172,7 +173,7 @@ private fun IncludedRow(row: ComparedRowDto) {
             fontSize = 16.sp,
             lineHeight = 22.sp,
             fontWeight = if (row.mark == "yes") FontWeight.Medium else FontWeight.Normal,
-            color = PantopusColors.appText,
+            color = if (row.mark == "yes" || row.mark == "no") PantopusColors.appText else PantopusColors.appTextSecondary,
             modifier = Modifier.weight(1f),
         )
     }

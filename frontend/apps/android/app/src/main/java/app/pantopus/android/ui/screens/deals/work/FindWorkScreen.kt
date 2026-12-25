@@ -13,8 +13,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.CareRowsPlaceholder
+import app.pantopus.android.ui.screens.deals.ChoiceKind
 import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealCard
+import app.pantopus.android.ui.screens.deals.DealChoice
 import app.pantopus.android.ui.screens.deals.DealCouldntLoad
 import app.pantopus.android.ui.screens.deals.DealFooter
 import app.pantopus.android.ui.screens.deals.DealGroup
@@ -201,6 +203,7 @@ private fun FindWorkForm(
                             { viewModel.change(terms.copy(tripMinutes = it.digits(3))) },
                             after = "min",
                             placeholder = "0 min",
+                            enabled = terms.estimates,
                             tag = "findWork.trip",
                         )
                     },
@@ -212,6 +215,7 @@ private fun FindWorkForm(
                             before = "$",
                             placeholder = "$0",
                             decimal = true,
+                            enabled = terms.estimates,
                             tag = "findWork.perMile",
                         )
                     },
@@ -229,7 +233,14 @@ private fun FindWorkForm(
         )
     }
     DealGroup {
-        DealCard("Use my estimates", "Start with twice the straight-line distance. I can edit the trip before I bid.", tone = DealTone.Info)
+        DealChoice(
+            "Use my estimates",
+            "Start with twice the straight-line distance. I can edit the trip before I bid.",
+            chosen = terms.estimates,
+            onChoose = { viewModel.change(terms.copy(estimates = !terms.estimates)) },
+            modifier = Modifier.testTag("findWork.estimates"),
+            kind = ChoiceKind.Toggle,
+        )
         val until = gigInstant(ui.until)?.atZone(ZoneId.systemDefault())?.format(UNTIL)
         DealNote(
             "I’ll find matches${until?.let { " until $it" }.orEmpty()}. You choose which bids to send.",
