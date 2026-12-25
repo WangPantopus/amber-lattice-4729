@@ -5410,7 +5410,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenMyTasks = { navController.navigate(ChildRoutes.MY_TASKS) },
                         onOpenMySupportTrains = { navController.navigate(ChildRoutes.SUPPORT_TRAINS) },
                         onFindWork = rememberFindWorkOpener(navController),
-                        onOpenDraft = rememberDraftOpener(navController),
+                        onOpenDraft = rememberDraftOpener { id -> navController.openOnce(ChildRoutes.composeGigDraft(id)) },
                     )
                 }
                 composable(PantopusRoute.Marketplace.path) {
@@ -8524,7 +8524,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenMyTasks = { navController.navigate(ChildRoutes.MY_TASKS) },
                         onOpenMySupportTrains = { navController.navigate(ChildRoutes.SUPPORT_TRAINS) },
                         onFindWork = rememberFindWorkOpener(navController),
-                        onOpenDraft = rememberDraftOpener(navController),
+                        onOpenDraft = rememberDraftOpener { id -> navController.openOnce(ChildRoutes.composeGigDraft(id)) },
                     )
                 }
                 composable(ChildRoutes.GIG_SEARCH_ROUTE, arguments = searchWordsArgument) { entry ->

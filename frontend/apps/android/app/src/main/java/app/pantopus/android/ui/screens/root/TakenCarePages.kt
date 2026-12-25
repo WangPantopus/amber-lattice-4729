@@ -147,7 +147,9 @@ private val ARGUMENT = Regex("""\{(\w+)\}""")
 /** The address an entry was opened with, without its options. */
 @Suppress("DEPRECATION") // An argument of any type, only to compare it.
 private fun NavBackStackEntry.filledPath(): String? =
-    destination.route?.substringBefore('?')?.replace(ARGUMENT) { found -> Uri.encode(arguments?.get(found.groupValues[1])?.toString().orEmpty()) }
+    destination.route?.substringBefore('?')?.replace(ARGUMENT) { found ->
+        Uri.encode(arguments?.get(found.groupValues[1])?.toString().orEmpty())
+    }
 
 /**
  * What a row or a button opens. A plan, a check-back's notice, a post and Settings' pages open over the page they were
