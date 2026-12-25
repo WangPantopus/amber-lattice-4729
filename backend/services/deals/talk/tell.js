@@ -101,7 +101,7 @@ async function tellEnd(gig, thread) {
   } else if (thread.state === 'closed' && thread.ended_reason === 'taken') {
     await notice(store.personOn(thread, 'helper'), thread, 'taken', { title: `Already taken: ${gig.title}`, body: 'The poster booked someone else, so this discussion has ended.' });
   } else if (thread.state === 'closed' && thread.ended_reason === 'subject_closed' && thread.agreed_revision) {
-    await notice(store.personOn(thread, 'helper'), thread, 'closed', { title: `Terms are off: ${gig.title}`, body: 'The task was closed or changed. Nothing was booked.' });
+    await notice(store.personOn(thread, 'helper'), thread, 'closed', { title: `Terms are off: ${gig.title}`, body: gig.status === 'open' ? 'The task changed after you both liked them. Send a new bid instead.' : 'The task was closed or changed. Nothing was booked.' });
   } else if (thread.state === 'closed' && thread.ended_reason === 'hours_taken') {
     await notice(store.personOn(thread, 'poster'), thread, 'hours', { title: `${await firstOf(store.personOn(thread, 'helper'))} isn’t free any more`, body: `${gig.title}. That discussion has ended.` });
   }

@@ -78,7 +78,7 @@ async function ended(listing, thread) {
   } else if (thread.state === 'closed' && thread.ended_reason === 'taken') {
     await notice(store.personOn(thread, 'buyer'), thread, 'taken', { title: `Already taken: ${listing.title}`, body: 'It went to someone else, so this discussion has ended.' });
   } else if (thread.state === 'closed' && thread.ended_reason === 'subject_closed' && thread.agreed_revision) {
-    await notice(store.personOn(thread, 'buyer'), thread, 'closed', { title: `Terms are off: ${listing.title}`, body: 'The seller took it down. Nothing was sold.' });
+    await notice(store.personOn(thread, 'buyer'), thread, 'closed', { title: `Terms are off: ${listing.title}`, body: listing.status === 'active' ? 'The listing changed after you both liked them. Make a new offer instead.' : 'The seller took it down. Nothing was sold.' });
   }
   await store.told(thread.id, { told_end: true });
 }

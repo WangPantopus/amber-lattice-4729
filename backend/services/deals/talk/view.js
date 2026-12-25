@@ -98,6 +98,8 @@ const ENDED = {
   taken: ({ role }) => (role === 'poster' ? 'You booked someone else.' : 'This task went to someone else.'),
   booked: ({ role, name }) => (role === 'poster' ? `You booked ${name}’s bid.` : 'Your bid was booked.'),
   hours_taken: ({ role, name }) => (role === 'poster' ? `${name} isn’t free then any more.` : 'You’re booked then now.'),
+  // Settled terms end when the task isn't what they were about (end_terms_of_changed_gig).
+  subject_closed: ({ role, name, settled, changed }) => (!settled || !changed ? 'This discussion has ended.' : role === 'poster' ? `You changed the task after this. ${name} has to send a new bid.` : 'The task changed after this. Send a new bid instead.'),
 };
 /** Whether the booking a negotiation led to still stands: the task itself says so. */
 const stillBooked = (gig, thread, steps) => Boolean(gig.accepted_by) && gig.accepted_by === personOn(thread, 'helper') && gig.status !== 'cancelled'
@@ -115,7 +117,7 @@ function standing(gig, thread, steps, { role, name, now, bid, on = true }) {
   if (!isLive(thread, now)) {
     const last = steps[steps.length - 1];
     if (thread.state === 'passed') return { label: 'ENDED', line: last.side === role ? 'You passed.' : `${name} passed.` };
-    return { label: 'ENDED', line: (ENDED[thread.state === 'closed' ? thread.ended_reason : 'expired'] || (() => 'This discussion has ended.'))({ role, name, settled: Boolean(thread.agreed_revision) }) };
+    return { label: 'ENDED', line: (ENDED[thread.state === 'closed' ? thread.ended_reason : 'expired'] || (() => 'This discussion has ended.'))({ role, name, settled: Boolean(thread.agreed_revision), changed: gig.status === 'open' }) };
   }
   if (thread.state === 'agreed') {
     const price = words.dollars(steps.find((step) => step.revision === thread.agreed_revision).terms.total_cents);
