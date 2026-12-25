@@ -258,10 +258,6 @@ internal fun GigMyOfferPanel(
                 color = PantopusColors.appText,
                 modifier = Modifier.testTag("gigDetail.yourOffer.line"),
             )
-            if (open && viewModel.viewerCanEditBid() && deals != null) {
-                val again = { deals.onBid(if (suggested) BidPurpose.Suggest else BidPurpose.Yes) }
-                if (mine.scopeOutdated == true) BidOutdated("offer", again)
-            }
             if (open && viewModel.viewerCanEditBid()) {
                 if (suggested) {
                     BidActionButton(

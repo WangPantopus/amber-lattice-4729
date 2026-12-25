@@ -2826,7 +2826,7 @@ class GigDetailViewModel
                                     id = "when",
                                     title = "When",
                                     icon = PantopusIcon.Calendar,
-                                    label = formatScheduledStart(iso),
+                                    label = gig.windowLine() ?: formatScheduledStart(iso),
                                 ),
                             )
                         } ?: gig.deadline?.takeIf { it.isNotEmpty() }?.let { iso ->

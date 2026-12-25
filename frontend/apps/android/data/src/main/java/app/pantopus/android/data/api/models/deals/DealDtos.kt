@@ -33,8 +33,32 @@ data class DealTermsDto(
     @Json(name = "buffer_minutes") val bufferMinutes: Int? = null,
     /** A poster's: the task it is for. Only in answers. */
     @Json(name = "gig_id") val gigId: String? = null,
+    /*
+     * For "Negotiate for me", which these screens don't have yet. They go back as they came, so an edit here never drops
+     * what was chosen elsewhere.
+     */
+    @Json(name = "target_cents") val targetCents: Int? = null,
+    @Json(name = "last_cents") val lastCents: Int? = null,
+    val trades: List<DealTradeDto>? = null,
+    val questions: List<String>? = null,
+    @Json(name = "target_cents_per_hour") val targetCentsPerHour: Int? = null,
+    @Json(name = "last_cents_per_hour") val lastCentsPerHour: Int? = null,
+    val covers: List<String>? = null,
+    @Json(name = "other_minutes") val otherMinutes: Int? = null,
+    @Json(name = "start_talks") val startTalks: Boolean? = null,
+    @Json(name = "per_day") val perDay: Int? = null,
 ) {
     override fun toString(): String = "DealTerms"
+}
+
+/** Something a poster trades for: work that is worth more to them, or a thing they can provide. */
+@JsonClass(generateAdapter = true)
+data class DealTradeDto(
+    val kind: String,
+    val key: String,
+    @Json(name = "up_to_cents") val upToCents: Int? = null,
+) {
+    override fun toString(): String = "DealTrade"
 }
 
 /** Days (1 Monday to 7 Sunday) and local times, "09:00" to "17:00". */

@@ -29,7 +29,10 @@ import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.offers.OffersRepository
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.gigs.offerWord
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,8 +41,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import javax.inject.Inject
-import kotlin.math.abs
 
 data class BidFormUi(
     val gig: GigDto? = null,
@@ -66,7 +67,8 @@ data class BidFormUi(
     /** They have to set up how they get paid first. */
     val payoutsFirst: Boolean = false,
     /** Out, as the server said: the page closes. */
-    val sent: Boolean = false,
+    /** "Bid submitted.", once the server said so. */
+    val sent: String? = null,
 ) {
     /** What the helper is asked for; what the poster has themself isn't. */
     val asked: List<GigRequirementDto> get() = gig?.requirements.orEmpty().filter { it.isForHelper }
@@ -75,6 +77,14 @@ data class BidFormUi(
         offers.firstOrNull { it.key == row.key }?.excludedLine ?: "The poster sees that it’s not included."
 
     /** On a posted price a yes has that price. */
+    /** What the task's page says once it is out, as after the older sheet. */
+    val doneLine: String
+        get() {
+            val word = offerWord(gig?.priceStyle, category = gig?.category)
+            val done = if (mine != null) "updated" else if (word == "bid") "submitted" else "sent"
+            return "${word.replaceFirstChar { it.uppercase() }} $done."
+        }
+
     val price: Double? get() = if (purpose == BidPurpose.Yes) gig?.price else form.amountValue
 
     /** Another price has to be above the posted one, and say why. */
@@ -339,7 +349,7 @@ class BidFormViewModel
         private fun done() {
             drafts.remove(gigId)
             saved.remove<String>(FORM)
-            _ui.update { it.copy(sending = false, sent = true) }
+            _ui.update { it.copy(sending = false, sent = it.doneLine) }
         }
 
         private suspend fun refused(

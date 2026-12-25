@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -36,6 +37,7 @@ import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.CareTone
 import app.pantopus.android.ui.components.FutureDatePickerDialog
 import app.pantopus.android.ui.components.TimeOnlyPickerDialog
+import app.pantopus.android.ui.components.largestText
 import app.pantopus.android.ui.screens.autopilot.DecisionButton
 import app.pantopus.android.ui.screens.autopilot.DecisionSheet
 import app.pantopus.android.ui.screens.autopilot.DecisionUi
@@ -99,27 +101,31 @@ private fun WorkChip(
     label: String,
     on: Boolean,
     tag: String,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** One of a whole row of short names. */
+    tight: Boolean = false,
     /** Said in place of a short name: "Saturday". */
     says: String? = null,
     onToggle: () -> Unit,
 ) = Box(
     modifier =
-        Modifier
+        modifier
             .clip(CircleShape)
             .background(if (on) PantopusColors.primary600 else PantopusColors.appSurfaceSunken)
             .border(1.dp, if (on) PantopusColors.primary600 else PantopusColors.appBorderStrong, CircleShape)
             .toggleable(on, enabled = enabled, role = Role.Checkbox) { onToggle() }
             .heightIn(min = 46.dp)
             .widthIn(min = 46.dp)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(horizontal = if (tight) 2.dp else 14.dp, vertical = 8.dp)
             .testTag(tag),
     contentAlignment = Alignment.Center,
 ) {
     Text(
         label,
-        fontSize = 15.sp,
+        fontSize = if (tight) 14.sp else 15.sp,
         lineHeight = 20.sp,
+        maxLines = if (tight) 1 else 2,
         fontWeight = FontWeight.SemiBold,
         color =
             when {
@@ -188,7 +194,7 @@ internal fun AvailabilitySheet(
                             listOf(
                                 {
                                     DealRow(
-                                        "Stop looking",
+                                        "Search ends",
                                         end?.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)) ?: "Choose",
                                         Modifier.testTag("work.until"),
                                         onClick = { pickingUntil = true },
@@ -242,13 +248,19 @@ private fun WindowEditor(
     onRemove: () -> Unit,
     onPick: (Char) -> Unit,
 ) = DealGroup(Modifier.testTag("work.window.$index")) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val days: @Composable (Modifier) -> Unit = { place ->
         (1..7).forEach { day ->
             val on = day in window.days
-            WorkChip(dayShort(day), on, tag = "work.window.$index.day.$day", says = dayLong(day)) {
+            WorkChip(dayShort(day), on, tag = "work.window.$index.day.$day", modifier = place, tight = !largestText, says = dayLong(day)) {
                 onChange(window.copy(days = (if (on) window.days - day else window.days + day).sorted()))
             }
         }
+    }
+    if (largestText) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { days(Modifier) }
+    } else {
+        // The whole week on one line.
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { days(Modifier.weight(1f)) }
     }
     DealRowsCard(
         rows =

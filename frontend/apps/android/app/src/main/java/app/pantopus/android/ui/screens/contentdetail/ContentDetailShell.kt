@@ -96,6 +96,8 @@ fun ContentDetailShell(
     onGlassAction: ((PantopusIcon) -> Unit)? = null,
     /** Glass chips drawn in their "on" state (a saved bookmark). */
     activeGlassActions: Set<PantopusIcon> = emptySet(),
+    /** Something this person should know first, over the title. */
+    notice: (@Composable () -> Unit)? = null,
     scrollFooter: @Composable () -> Unit = {},
 ) {
     Box(
@@ -128,6 +130,7 @@ fun ContentDetailShell(
                     topBarAccessory = topBarAccessory,
                     onGlassAction = onGlassAction,
                     activeGlassActions = activeGlassActions,
+                    notice = notice,
                     scrollFooter = scrollFooter,
                 )
         }
@@ -223,6 +226,7 @@ private fun LoadedFrame(
     topBarAccessory: (@Composable () -> Unit)?,
     onGlassAction: ((PantopusIcon) -> Unit)?,
     activeGlassActions: Set<PantopusIcon>,
+    notice: (@Composable () -> Unit)?,
     scrollFooter: @Composable () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
@@ -241,6 +245,7 @@ private fun LoadedFrame(
                     accessory = topBarAccessory,
                 )
             }
+            notice?.invoke()
             HeroBlock(content = content)
             if (content.statStrip.isNotEmpty()) {
                 StatStrip(content.statStrip)

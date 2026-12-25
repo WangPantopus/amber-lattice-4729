@@ -9,13 +9,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -37,6 +38,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -301,11 +303,31 @@ fun DealRow(
         }
     } else {
         Row(modifier = shape, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            // The name keeps its line; a long value wraps beside it.
-            name(Modifier.weight(1f))
-            said(Modifier.weight(1.1f, fill = false), TextAlign.End)
+            NameAndValue(Modifier.weight(1f), name = { name(Modifier) }, value = { said(Modifier, TextAlign.End) })
             arrow()
         }
+    }
+}
+
+/** A name at the start and its value at the end. The longer of the two wraps, and only when they don't fit on one line. */
+@Composable
+private fun NameAndValue(
+    modifier: Modifier,
+    name: @Composable () -> Unit,
+    value: @Composable () -> Unit,
+) = Layout(contents = listOf(name, value), modifier = modifier) { (names, values), constraints ->
+    val gap = 12.dp.roundToPx()
+    val room = (constraints.maxWidth - gap).coerceAtLeast(0)
+    val nameWants = names.first().maxIntrinsicWidth(constraints.maxHeight)
+    val valueWants = values.first().maxIntrinsicWidth(constraints.maxHeight)
+    val nameGets = if (nameWants + valueWants <= room) room - valueWants else minOf(nameWants, maxOf(room - valueWants, room * 45 / 100))
+    val loose = constraints.copy(minWidth = 0, minHeight = 0)
+    val placedName = names.first().measure(loose.copy(maxWidth = nameGets))
+    val placedValue = values.first().measure(loose.copy(maxWidth = room - nameGets))
+    val height = maxOf(placedName.height, placedValue.height, constraints.minHeight)
+    layout(constraints.maxWidth, height) {
+        placedName.placeRelative(0, (height - placedName.height) / 2)
+        placedValue.placeRelative(constraints.maxWidth - placedValue.width, (height - placedValue.height) / 2)
     }
 }
 
@@ -378,6 +400,7 @@ fun DealNumberRow(
                 modifier =
                     Modifier
                         .widthIn(min = 34.dp, max = 110.dp)
+                        .width(IntrinsicSize.Max)
                         .focusRequester(field)
                         .onFocusChanged { typing = it.isFocused }
                         .semantics { contentDescription = listOf(label, problem).filterNot { it.isNullOrBlank() }.joinToString(", ") }
@@ -503,8 +526,7 @@ fun DealFooter(
                     .align(Alignment.CenterHorizontally)
                     .widthIn(max = PAGE_WIDTH.dp)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                    .navigationBarsPadding(),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {

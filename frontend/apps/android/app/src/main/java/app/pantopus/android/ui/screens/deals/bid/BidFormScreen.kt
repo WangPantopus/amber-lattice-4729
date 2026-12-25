@@ -53,12 +53,14 @@ import app.pantopus.android.ui.screens.settings.rules.CarePage
 @Composable
 fun BidFormScreen(
     onBack: () -> Unit,
+    /** Closes the form, with what the page under it says. */
+    onSent: (said: String) -> Unit,
     onOpenPayouts: () -> Unit,
     viewModel: BidFormViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
-    LaunchedEffect(ui.sent) { if (ui.sent) onBack() }
+    LaunchedEffect(ui.sent) { ui.sent?.let(onSent) }
     BackHandler(enabled = ui.reviewing && !ui.sending) { viewModel.edit() }
     val gig = ui.gig
     when {
@@ -356,7 +358,7 @@ private fun ReviewBody(
         shown.leastCents?.let { DealNote("$${typedDollars(it / 100.0)} or more reaches your minimum.", Modifier.testTag("bidReview.least")) }
         shown.warnings.forEach { DealCard(it.line, null, Modifier.testTag("bidReview.warning.${it.kind}"), tone = DealTone.Warn) }
         shown.note?.let { DealNote(it) }
-        CareTextAction("Edit estimate", onEditTrip, Modifier.testTag("bidReview.editEstimate"))
+        CareTextAction("Edit estimate ›", onEditTrip, Modifier.testTag("bidReview.editEstimate"), saidAs = "Edit estimate")
     }
 }
 

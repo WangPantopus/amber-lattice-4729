@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
@@ -36,8 +37,9 @@ import app.pantopus.android.ui.screens.deals.work.FindWorkRoutes
 import app.pantopus.android.ui.screens.deals.work.FindWorkScreen
 import app.pantopus.android.ui.screens.deals.work.FindWorkViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.StateFlow
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /** The deal agent's pages (docs/product/deal-agent/02-pilot-contract.md, section 14), each with an address of its own. */
 object DealPages {
@@ -121,6 +123,9 @@ private fun WhileDealing(
     if (on) content()
 }
 
+/** On the page under the bid form: what it says once the form is closed. */
+private const val SAID = "bidFormSaid"
+
 /** The way from a task's own page to the deal agent's; null while `gig_scope` is off, and the page is as it was. */
 @Composable
 internal fun rememberGigDealRoutes(
@@ -130,7 +135,9 @@ internal fun rememberGigDealRoutes(
 ): GigDealRoutes? {
     val scope by gate.scopeOn.collectAsStateWithLifecycle()
     val deals by gate.dealsOn.collectAsStateWithLifecycle()
-    return remember(nav, gigId, scope, deals) {
+    // The task's own page, whatever is over it.
+    val page = LocalLifecycleOwner.current as? NavBackStackEntry
+    return remember(nav, gigId, scope, deals, page) {
         if (!scope) {
             null
         } else {
@@ -139,6 +146,8 @@ internal fun rememberGigDealRoutes(
                 onCompare = { nav.openOnce(DealPages.compare(gigId)) },
                 onAskForChange = { bidId -> nav.openOnce(DealPages.ask(gigId, bidId)) },
                 onHandleIt = if (deals) ({ nav.openOnce(DealPages.handleIt(gigId)) }) else null,
+                said = page?.savedStateHandle?.getStateFlow<String?>(SAID, null) ?: MutableStateFlow(null),
+                onSaid = { page?.savedStateHandle?.set<String?>(SAID, null) },
             )
         }
     }
@@ -198,7 +207,16 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
                 },
     ) {
         val back: () -> Unit = { nav.popBackStack() }
-        WhileDealing(needsDeals = false, onOff = { nav.popBackStack(DealPages.BID_FORM, inclusive = true) }) { BidFormScreen(back, onOpenPayouts = { nav.openOnce(settingsPaymentsRoute()) }) }
+        WhileDealing(needsDeals = false, onOff = { nav.popBackStack(DealPages.BID_FORM, inclusive = true) }) {
+            BidFormScreen(
+                onBack = back,
+                onSent = { said ->
+                    nav.previousBackStackEntry?.savedStateHandle?.set(SAID, said)
+                    back()
+                },
+                onOpenPayouts = { nav.openOnce(settingsPaymentsRoute()) },
+            )
+        }
     }
     sheetOver(DealPages.HANDLE_IT, textArguments(HandleItViewModel.GIG_KEY)) {
         val close: () -> Unit = { nav.popBackStack(DealPages.HANDLE_IT, inclusive = true) }

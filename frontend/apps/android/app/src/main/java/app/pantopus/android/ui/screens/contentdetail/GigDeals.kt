@@ -9,11 +9,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.gigs.GigDto
 import app.pantopus.android.data.api.models.gigs.GigPriceStyle
 import app.pantopus.android.data.deals.DealSwitches
@@ -24,10 +26,18 @@ import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.bid.BidPurpose
+import app.pantopus.android.ui.screens.deals.bid.otherClock
+import app.pantopus.android.ui.screens.deals.bid.rangeWords
+import app.pantopus.android.ui.screens.deals.bid.zone
+import app.pantopus.android.ui.screens.deals.bid.zoned
+import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Spacing
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.flow.StateFlow
 
 /*
  * What the deal agent adds to a task's own page (docs/product/deal-agent/02-pilot-contract.md, sections 3.2, 4 and 8). All
@@ -41,6 +51,9 @@ class GigDealRoutes(
     val onAskForChange: (bidId: String) -> Unit,
     /** The one sheet; null while `deal_agent` is off. */
     val onHandleIt: (() -> Unit)?,
+    /** What the bid form left to say once it closed: "Bid submitted." */
+    val said: StateFlow<String?>,
+    val onSaid: () -> Unit,
 )
 
 /** What the helper is asked for; null on a task from before, and while the switch is off. */
@@ -96,20 +109,40 @@ internal fun ComparePanel(
     }
 }
 
-/** Over the helper's own bid, once the task asks for something else than it did. */
+/** First on the page for a helper whose bid waits for them, once the task asks for something else than it did. */
 @Composable
 internal fun BidOutdated(
-    word: String,
-    onCheck: () -> Unit,
-) =
+    viewModel: GigDetailViewModel,
+    deals: GigDealRoutes,
+) {
+    val bid by viewModel.viewerBid.collectAsStateWithLifecycle()
+    val mine = bid?.takeIf { it.scopeOutdated == true && viewModel.viewerCanEditBid() } ?: return
+    val gig = viewModel.gigSnapshot() ?: return
+    val word = offerWord(gig.priceStyle, category = gig.category)
+    val purpose =
+        when {
+            !viewModel.isSetPrice() -> BidPurpose.Bid
+            mine.isSuggestedPrice == true -> BidPurpose.Suggest
+            else -> BidPurpose.Yes
+        }
     DealCard(
         "The task changed. Check your $word.",
         "It waits until you send it again.",
-        Modifier.testTag("gigDetail.yourBid.outdated"),
+        Modifier.padding(horizontal = Spacing.s5).padding(bottom = Spacing.s3).testTag("gigDetail.yourBid.outdated"),
         tone = DealTone.Warn,
-        onClick = onCheck,
+        onClick = { deals.onBid(purpose) },
         live = true,
     )
+}
+
+/** "Sat, Dec 26 · 9 AM–noon" on the clock at the task; null on a task without a window, and while the switch is off. */
+internal fun GigDto.windowLine(): String? {
+    if (!DealSwitches.isScopeOn) return null
+    val from = timeWindowStart.zoned(zone) ?: return null
+    val to = timeWindowEnd.zoned(zone)?.takeIf { it > from } ?: return null
+    val day = from.format(DateTimeFormatter.ofPattern("EEE, MMM d · ", Locale.US))
+    return day + rangeWords(from, to) + otherClock()?.let { " ($it)" }.orEmpty()
+}
 
 /** What a counter-offer asks for beside its price, and the poster's words: a yes counts for all of it. */
 @Composable

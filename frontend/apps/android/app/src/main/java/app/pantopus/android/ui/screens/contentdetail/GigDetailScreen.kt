@@ -120,6 +120,13 @@ fun GigDetailScreen(
         toastText = text
         toastIsError = isError
     }
+    val formSaid = deals?.said?.collectAsStateWithLifecycle()?.value
+    LaunchedEffect(formSaid) {
+        formSaid?.let {
+            showToast(it, false)
+            deals.onSaid()
+        }
+    }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val deliverySheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val tipSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -389,6 +396,7 @@ fun GigDetailScreen(
                 )
             }
         },
+        notice = deals?.let { ways -> { if (state is ContentDetailUiState.Loaded) BidOutdated(viewModel, ways) } },
         scrollFooter = {
             if (state is ContentDetailUiState.Loaded) {
                 GigLifecycleSections(viewModel, deals)
