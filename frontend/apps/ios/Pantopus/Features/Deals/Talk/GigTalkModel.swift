@@ -173,7 +173,9 @@ final class GigTalkModel {
             busy = .answer
             let detail: GigDetailResponse? = try? await api.request(GigsEndpoints.detail(id: gigId))
             busy = nil
-            window = detail.map { GigTalkForm.Window(opensAt: $0.gig.timeWindowStart ?? $0.gig.scheduledStart, closesAt: $0.gig.timeWindowEnd) }
+            window = detail.map { answer in
+                GigTalkForm.Window(opensAt: answer.gig.timeWindowStart ?? answer.gig.scheduledStart, closesAt: answer.gig.timeWindowEnd)
+            }
         }
         guard self.page?.revision == page.revision else { return }
         sheet = .answer(question, window)

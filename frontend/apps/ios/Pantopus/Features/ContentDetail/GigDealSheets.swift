@@ -87,6 +87,28 @@ struct GigDealSheets: ViewModifier {
                 .toolbar(.hidden, for: .navigationBar)
                 .pushedPage([viewModel.gigId, page.bidId])
             }
+            .modifier(GigTalkPages(viewModel: viewModel, pages: $pages, toast: $toast, onOpenProfile: openProfile))
+            .onChange(of: pages.comparing) { before, after in
+                // Someone may have been hired there, or asked for a change.
+                if before != nil, after == nil { Task { await viewModel.refreshSilently() } }
+            }
+    }
+
+    private func openProfile(_ id: String) {
+        if let onOpenProfile { onOpenProfile(id) } else { DeepLinkRouter.shared.handle(path: "/user/\(id)") }
+    }
+}
+
+/// A helper's discussion of the terms, from the task's page: how it begins, its own page, and what is asked before a bid by hand
+/// ends it.
+private struct GigTalkPages: ViewModifier {
+    let viewModel: GigDetailViewModel
+    @Binding var pages: GigDealPages
+    @Binding var toast: ToastMessage?
+    let onOpenProfile: (String) -> Void
+
+    func body(content: Content) -> some View {
+        content
             .modifier(BeginsGigTalk(
                 beginning: $pages.beginning,
                 onBegan: { talkId, words in pages.talking = GigTalking(talkId: talkId, toast: words.text) },
@@ -104,7 +126,7 @@ struct GigDealSheets: ViewModifier {
                     ),
                     places: GigTalkPlaces(
                         onBack: { pages.talking = nil },
-                        onOpenProfile: { openProfile($0) },
+                        onOpenProfile: { onOpenProfile($0) },
                         onOpenTask: { pages.talking = nil },
                         onOpenBids: { bidId in
                             pages.talking = nil
@@ -131,10 +153,6 @@ struct GigDealSheets: ViewModifier {
             .onChange(of: pages.talking) { before, after in
                 if before != nil, after == nil { Task { await viewModel.refreshSilently() } }
             }
-            .onChange(of: pages.comparing) { before, after in
-                // Someone may have been hired there, or asked for a change.
-                if before != nil, after == nil { Task { await viewModel.refreshSilently() } }
-            }
     }
 
     private var endsDiscussion: String {
@@ -142,10 +160,6 @@ struct GigDealSheets: ViewModifier {
         let settled = viewModel.helperTalk?.state == "agreed" && !viewModel.viewerCanEditBid
         return (settled ? "You both like the terms you settled on, and that bid is sent from the discussion. " : "")
             + "A bid you send or change by hand ends the discussion with \(name)."
-    }
-
-    private func openProfile(_ id: String) {
-        if let onOpenProfile { onOpenProfile(id) } else { DeepLinkRouter.shared.handle(path: "/user/\(id)") }
     }
 }
 

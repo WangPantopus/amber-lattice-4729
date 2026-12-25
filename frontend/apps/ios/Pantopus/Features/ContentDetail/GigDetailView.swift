@@ -384,7 +384,11 @@ public struct GigDetailView: View {
                         if deals.discusses(bid.id) {
                             // Its terms are discussed on Compare bids: a change by message would end that.
                             deals.comparing = GigComparing(bidId: bid.id)
-                        } else if viewModel.usesScope { deals.asking = bid } else { counterTarget = GigCounterSheetTarget(id: bid.id, bid: bid) }
+                        } else if viewModel.usesScope {
+                            deals.asking = bid
+                        } else {
+                            counterTarget = GigCounterSheetTarget(id: bid.id, bid: bid)
+                        }
                     },
                     onReject: { bid in rejectCandidate = bid },
                     onWithdrawCounter: { bid in withdrawCounterCandidate = bid },
