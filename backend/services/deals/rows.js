@@ -12,11 +12,13 @@ const terms = require('./terms');
 const words = require('./words');
 const places = require('./places');
 const scope = require('./scope');
-const { dealsOn, scopeOn } = require('./switches');
+const { dealsOn, itemDealsOn, scopeOn } = require('./switches');
 const compare = require('./compare');
 const { hasPermission } = require('../../utils/businessPermissions');
+// Buying and selling items has rows of its own (items/board.js), with the same controls.
+const board = require('./items/board');
 
-const RUN_KINDS = ['deal_found', 'deal_compared', 'deal_ended', 'deal_offered', 'deal_questioned', 'deal_settled', 'deal_passed', 'deal_left'];
+const RUN_KINDS = ['deal_found', 'deal_compared', 'deal_ended', 'deal_offered', 'deal_questioned', 'deal_settled', 'deal_passed', 'deal_left', ...board.RUN_KINDS];
 const link = (row) => `pantopus://deals/${row.id}`;
 const control = (kind, label, more = {}) => ({ kind, label, style: 'plain', id: null, link: null, on_row: false, confirm: null, ...more });
 
@@ -124,11 +126,13 @@ async function rowFor(row, { now, paused }) {
 
 /** For Taken care of: { coming, off } rows of this person's deals. Nothing at all while the switches are off. */
 async function rowsOf(user, { now, paused }) {
-  if (!(await dealsOn(user))) return { on: false, coming: [], off: [] };
-  const rows = await store.mine(user.id);
-  if (!rows.length) return { on: true, coming: [], off: [] };
-  const read = await readFor(rows);
-  const views = rows.map((row) => view(row, read, { now, paused: Boolean(paused) }));
+  const [gigs, items] = await Promise.all([dealsOn(user), itemDealsOn(user)]);
+  if (!gigs && !items) return { on: false, coming: [], off: [] };
+  const all = await store.mine(user.id);
+  const rows = gigs ? all.filter((row) => !board.isItemRole(row)) : [];
+  const read = rows.length ? await readFor(rows) : null;
+  const shown = new Map([...rows.map((row) => view(row, read, { now, paused: Boolean(paused) })), ...(items ? await board.rowsOf(user, all, { now, paused: Boolean(paused) }) : [])].map((one) => [one.deal_id, one]));
+  const views = all.map((row) => shown.get(row.id)).filter(Boolean);
   return { on: true, coming: views.filter((one) => one.state !== 'off'), off: views.filter((one) => one.state === 'off') };
 }
 
@@ -136,6 +140,7 @@ async function rowsOf(user, { now, paused }) {
 
 /** A run of a deal as a receipt: { kind, title, line, link }. `time`: when it was, already in words. */
 function receiptOf(run, time) {
+  if (board.RUN_KINDS.includes(run.kind)) return board.receiptOf(run, time);
   const about = clip(run.outcome?.about, 80) || 'your search';
   const to = run.rule_id ? `pantopus://deals/${run.rule_id}` : null;
   if (run.kind === 'deal_found') return { kind: 'deal', title: `Found ${run.outcome?.count === 1 ? '1 job that fits' : `${run.outcome?.count || 'some'} jobs that fit`}`, line: `${about} · ${time}`, link: to };
@@ -152,9 +157,10 @@ function receiptOf(run, time) {
 /** GET /api/ai/taken-care-of/pause-preview: what stops, and what doesn't. `others`: how many other standing things there are. */
 async function pausePreview(user, { others = 0, now }) {
   const { coming } = await rowsOf(user, { now, paused: false });
-  const searches = coming.filter((row) => row.kind === 'deal_work').length;
+  const isSearch = (row) => ['deal_work', 'deal_buy'].includes(row.kind);
+  const searches = coming.filter(isSearch).length;
   const negotiating = coming.filter((row) => row.level === 'negotiate').length;
-  const compares = coming.filter((row) => row.kind !== 'deal_work' && row.level !== 'negotiate').length;
+  const compares = coming.filter((row) => !isSearch(row) && row.level !== 'negotiate').length;
   const bargains = coming.length - searches - compares;
   const said = [searches ? `${words.numberWord(searches)} ${words.plural(searches, 'search', 'searches')}` : null, bargains ? `${words.numberWord(bargains)} ${words.plural(bargains, 'negotiation')}` : null, compares ? `${words.numberWord(compares)} ${words.plural(compares, 'comparison')}` : null].filter(Boolean);
   const cards = said.length ? [{
@@ -171,7 +177,7 @@ async function waitingFor(user, { now = Date.now() } = {}) {
   const [deals, scoped] = await Promise.all([dealsOn(user), scopeOn(user)]);
   const out = { compare: [], matches: [], outdated: [], talks: scoped ? await require('./talk/brief').waitingFor(user, now) : [] };
   if (deals) {
-    const rows = (await store.mine(user.id)).filter((row) => row.enabled);
+    const rows = (await store.mine(user.id)).filter((row) => row.enabled && !board.isItemRole(row));
     const read = rows.length ? await readFor(rows) : null;
     for (const row of rows) {
       const gig = row.config.role === 'poster' ? read.gigOf.get(row.config.gig_id) : null;

@@ -39,11 +39,13 @@ import { NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } f
 const profileOf = (bid: deals.ComparedBid) => (bid.person.handle ? `/${encodeURIComponent(bid.person.handle)}` : null);
 const BADGES = 'text-[14px] font-semibold leading-5 text-app-success';
 
+const LIVE_TALK = ['open', 'agreed'];
+const talkName = (state: string) => (LIVE_TALK.includes(state) ? 'For discussion' : 'Discussion ended');
 /** The way to a discussion: under its bid, and on the bid's own page. */
-export function TalkCard({ href, line, current = false, testId = 'compare.talk' }: { href: string; line: ReactNode; current?: boolean; testId?: string }) {
+export function TalkCard({ href, line, state, testId = 'compare.talk' }: { href: string; line: ReactNode; state: string; testId?: string }) {
   return (
-    <Link href={href} aria-current={current ? 'page' : undefined} className={`block rounded-xl border border-l-4 border-app-border border-l-primary-600 bg-app-surface px-3.5 py-2.5 transition hover:bg-app-hover ${FOCUS}`} data-testid={testId}>
-      <span className="block text-[15px] font-bold leading-5 text-primary-700">For discussion<span aria-hidden> ›</span></span>
+    <Link href={href} className={`block rounded-xl border border-l-4 border-app-border border-l-primary-600 bg-app-surface px-3.5 py-2.5 transition hover:bg-app-hover ${FOCUS}`} data-testid={testId}>
+      <span className="block text-[15px] font-bold leading-5 text-primary-700">{talkName(state)}<span aria-hidden> ›</span></span>
       <span className="mt-0.5 block break-words text-[14px] leading-5 text-app-text-secondary">{line}</span>
     </Link>
   );
@@ -98,10 +100,10 @@ function BidRow({ gigId, bid, open, picked, wide, inPlace }: { gigId: string; bi
           ) : null}
           {bid.counter_line ? <span className="mt-0.5 block text-[14px] leading-5 text-app-text-secondary">{bid.counter_line}</span> : null}
           {bid.review.enabled || !bid.review.why ? null : <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-app-warning">{bid.review.why}</span>}
-          {wide && bid.talk ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-primary-700">For discussion: {bid.talk.line}</span> : null}
+          {wide && bid.talk ? <span className="mt-0.5 block text-[14px] font-semibold leading-5 text-primary-700">{talkName(bid.talk.state)}: {bid.talk.line}</span> : null}
         </span>
       </Link>
-      {!wide && bid.talk ? <div className="mt-2"><TalkCard href={talkPath(gigId, bid.talk.id)} line={bid.talk.line} /></div> : null}
+      {!wide && bid.talk ? <div className="mt-2"><TalkCard href={talkPath(gigId, bid.talk.id)} line={bid.talk.line} state={bid.talk.state} /></div> : null}
     </li>
   );
 }
@@ -142,7 +144,7 @@ function BidDetail({ gigId, bid, onAsk, onPropose, onQuestion }: { gigId: string
         </div>
       ) : null}
       <Lines rows={[...bid.extras, { ...bid.fee_line, strong: true }]} testId="compare.total" />
-      {bid.talk ? <TalkCard href={talkPath(gigId, bid.talk.id)} line={bid.talk.line} testId="compare.detailTalk" /> : null}
+      {bid.talk ? <TalkCard href={talkPath(gigId, bid.talk.id)} line={bid.talk.line} state={bid.talk.state} testId="compare.detailTalk" /> : null}
       {bid.counter_line ? <p className="px-1 text-[15px] leading-6 text-app-text" data-testid="compare.counterLine">{bid.counter_line}</p> : null}
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -150,7 +152,7 @@ function BidDetail({ gigId, bid, onAsk, onPropose, onQuestion }: { gigId: string
             onClick={() => router.push(gigBidCheckoutUrl(gigId, bid.id, { amount_cents: bid.amount_cents, updated_at: bid.updated_at }))}
             className={bid.review.enabled ? `min-h-[52px] flex-1 basis-56 text-[17px] ${FILLED_BUTTON}` : 'inline-flex min-h-[52px] flex-1 basis-56 cursor-not-allowed items-center justify-center rounded-xl bg-app-border px-4 py-2 text-[17px] font-semibold text-app-text-secondary'}>{bid.review.label}</button>
           {proposes ? <button type="button" onClick={onPropose} className={TEXT_BUTTON} data-testid="compare.propose">{bid.propose?.label}</button>
-            : bid.counter && !bid.talk ? <button type="button" onClick={onAsk} className={TEXT_BUTTON} data-testid="compare.ask">{bid.counter.label}</button> : null}
+            : bid.counter && !(bid.talk && LIVE_TALK.includes(bid.talk.state)) ? <button type="button" onClick={onAsk} className={TEXT_BUTTON} data-testid="compare.ask">{bid.counter.label}</button> : null}
           {proposes && bid.propose?.can_ask?.length ? <button type="button" onClick={onQuestion} className={TEXT_BUTTON} data-testid="compare.question">Ask what’s missing</button> : null}
         </div>
         {bid.review.why ? <p id="compare-why" role="status" className="text-[15px] font-semibold leading-6 text-app-warning" data-testid="compare.why">{bid.review.why}</p> : null}
@@ -257,7 +259,7 @@ export default function CompareBids({ gigId, talkId = null }: { gigId: string; t
   );
   const propose = (bid: deals.ComparedBid) => {
     const first = bid.person.name.split(' ')[0];
-    if (bid.propose?.form) setOffering({ bidId: bid.id, name: first, start: { form: bid.propose.form, about: { bid_id: bid.id }, title: `Suggest a change to ${first}`, poster: true, table: { label: `${first}’s bid`, value: bid.total_short.replace(/ total$/, '') } } });
+    if (bid.propose?.form) setOffering({ bidId: bid.id, name: first, start: { form: bid.propose.form, about: { bid_id: bid.id }, title: `Suggest a change to ${first}`, poster: true, table: { label: `${first}’s bid`, value: [bid.total_short.replace(/ total$/, ''), bid.rows.length && /\d/.test(bid.scope_line?.split(' · ')[0] ?? '') && bid.scope_line?.includes(' · ') ? bid.scope_line.split(' · ')[0] : null].filter(Boolean).join(' · ') } } });
   };
   /** The first step on a bid: it opens the discussion it began. */
   const begin = async (bidId: string, name: string, body: { terms: deals.TalkTerms } | { about: string[] }) => {

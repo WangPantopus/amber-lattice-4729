@@ -143,7 +143,7 @@ export interface Compare {
   recommendation: { bid_id: string; title: string; line: string } | null;
   no_pick: string | null;
   /** The poster's own instruction for this task: "on", "paused" or "over". null: there is none. */
-  deal?: { id: string; state: string; revision: number } | null;
+  deal?: { id: string; state: string; revision: number; level?: Level } | null;
   /** People who suggested terms and have no bid yet. */
   talks?: TalkItem[];
   review_line: string | null;

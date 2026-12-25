@@ -32,7 +32,8 @@ export function TalkPane({ gigId, talkId, scoped }: { gigId: string; talkId: str
     if (isRefusal(read.error)) return <InfoCard tone="plain" title={statusOf(read.error) === 404 ? 'This isn’t here any more.' : reasonOf(read.error)} line={statusOf(read.error) === 404 ? 'It has ended, or it’s between other people.' : undefined} testId="talk.gone"><Link href={taskPath(gigId)} className={TEXT_BUTTON}>See the task</Link></InfoCard>;
     return <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us." trying={read.isFetching} onRetry={() => { void read.refetch(); }} testId="talk.error" />;
   }
-  const back = talk.you === 'poster' && scoped ? { href: bidsPath(gigId), label: 'Compare bids' } : { href: taskPath(gigId), label: 'See the task' };
+  // Once it is booked, the task itself says what comes next.
+  const back = talk.you === 'poster' && scoped && talk.state !== 'committed' ? { href: bidsPath(gigId), label: 'Compare bids' } : { href: taskPath(gigId), label: 'See the task' };
   return <><AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching} /><TalkView key={talk.id} talk={talk} back={back} /></>;
 }
 

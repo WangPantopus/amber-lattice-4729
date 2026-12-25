@@ -46,7 +46,9 @@ const { needsYou } = require('../services/ai/needsYou');
 const { needsYouToday } = require('../services/ai/needsYouToday');
 const deals = require('../services/deals/instructions');
 const dealStore = require('../services/deals/store');
-const { DealError, dealsRoute, itemsOn } = require('../services/deals/switches');
+const { DealError, dealsOn, itemDealsOn, dealRoute, itemsOn, OFF } = require('../services/deals/switches');
+// Either side's switches open these; each asks for its own inside (services/deals/instructions.js).
+const dealsRoute = (handler) => dealRoute(async (user) => await dealsOn(user) || itemDealsOn(user), OFF.deals, handler);
 const itemFacts = require('../services/deals/items/facts');
 const takingCare = require('../services/ai/takingCare');
 const pauses = require('../services/ai/pauses');
@@ -882,7 +884,7 @@ router.delete('/rules/:id', verifyToken, ruleRoute(async (req, res) => {
 // permission; the person turns it on through POST /rules with the card it stored. Stopping works with the switch off, too.
 
 const dealPreviewSchema = Joi.object({
-  role: Joi.string().valid('poster', 'helper').required(),
+  role: Joi.string().valid('poster', 'helper', 'buyer', 'seller').required(),
   // A posted task, or the one in the composer: then nothing is stored and nothing can be turned on.
   subject: Joi.alternatives().try(
     Joi.object({ type: Joi.string().valid('gig').required(), id: Joi.string().uuid().required() }),
@@ -894,7 +896,11 @@ const dealPreviewSchema = Joi.object({
       engagement_mode: Joi.string().valid('instant_accept', 'curated_offers', 'quotes').allow(null), pay_type: Joi.string().valid('fixed', 'hourly', 'offers').allow(null), price: Joi.number().min(0).max(999999.99).allow(null),
       location: Joi.object({ latitude: Joi.number().min(-90).max(90).required(), longitude: Joi.number().min(-180).max(180).required() }).allow(null),
     }),
-  ).allow(null).when('role', { is: 'poster', then: Joi.required().invalid(null), otherwise: Joi.valid(null) }),
+    // Something for sale, for its seller (07-items-contract.md, section 8).
+    Joi.object({ type: Joi.string().valid('listing').required(), id: Joi.string().uuid().required() }),
+  ).allow(null).when('role', { is: Joi.valid('poster', 'seller'), then: Joi.required().invalid(null), otherwise: Joi.valid(null) })
+    // A task for its poster, an item for its seller: never the one for the other.
+    .custom((value, helpers) => { const { role } = helpers.state.ancestors[0]; return !value || (value.type === 'listing') === (role === 'seller') ? value : helpers.error('any.invalid'); }),
   terms: Joi.object().unknown(true).default({}),
   device_time_zone: Joi.string().max(60).allow(null),
   rule_id: Joi.string().uuid().allow(null),
