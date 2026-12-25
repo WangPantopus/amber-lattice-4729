@@ -15,7 +15,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   CalendarClock,
@@ -50,6 +50,8 @@ import {
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
 import { activityHref } from "@/lib/activityHub";
+import NewTime from "@/components/scheduling/NewTime";
+import { useSettling } from "@/components/takenCareOf/useSettling";
 import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
 import SupportLinkedText from "@/components/scheduling/SupportLinkedText";
 import CancelJobButton from "@/components/quotes/CancelJobButton";
@@ -274,6 +276,10 @@ export default function ManageBookingPanel({ token }: { token: string }) {
   // Any other failure is a read the visitor can retry, not an expired link.
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const answered = useRef(false);
+  // Once a new time is answered, what is below moves up into its place: the second click of a double click doesn't reach it.
+  const settling = useSettling(view?.booking.new_time?.start_at ?? "", answered);
 
   useEffect(() => {
     let active = true;
@@ -322,6 +328,20 @@ export default function ManageBookingPanel({ token }: { token: string }) {
   if (invalid || !view) return <ExpiredState hostEmail={null} />;
 
   const { booking, eventType, page, actions } = view;
+  const sendNewTime = async (startAt: string, accept: boolean) => {
+    answered.current = true;
+    const { booking: now } = await publicBooking.answerNewTimeByToken(token, startAt, accept);
+    // How it stands now, also when the page can't be read again.
+    setView((shown) => shown && { ...shown, booking: { ...shown.booking, ...now } });
+  };
+  const afterNewTime = async () => {
+    const now = await publicBooking.getBookingByToken(token).catch(() => null);
+    if (now) setView(now);
+    // The card goes with its answer: the keyboard goes on from the top of the page, unless it is somewhere already.
+    setTimeout(() => {
+      if (!document.activeElement || document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
+    }, 60);
+  };
   // The public manage payload carries no owner fields on the booking — the
   // page view is the only pillar source (personal fallback when hidden).
   const pillar = pillarForOwner(page?.owner_type);
@@ -353,7 +373,7 @@ export default function ManageBookingPanel({ token }: { token: string }) {
   };
 
   return (
-    <div className="mx-auto w-full max-w-md">
+    <div className="mx-auto w-full max-w-md" {...settling}>
       <div className="flex h-12 items-center border-b border-app-border bg-app-surface px-2">
         {signedIn ? (
           <Link
@@ -366,13 +386,16 @@ export default function ManageBookingPanel({ token }: { token: string }) {
         ) : (
           <span className="h-9 w-9" aria-hidden />
         )}
-        <h1 className="flex-1 text-center text-[15px] font-semibold text-app-text">
+        <h1 ref={heading} tabIndex={-1} className="flex-1 text-center text-[15px] font-semibold text-app-text outline-none">
           Your booking
         </h1>
         <span className="h-9 w-9" aria-hidden />
       </div>
 
       <div className="flex flex-col gap-3.5 px-4 py-4">
+        {/* The business suggested another time: for a guest without an account, this page is the only place to answer. */}
+        {booking.new_time && <NewTime booking={booking} onAnswered={afterNewTime} send={sendNewTime} />}
+
         {isPast && !isCancelled ? (
           <PastBadge />
         ) : (
