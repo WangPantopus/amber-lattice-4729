@@ -12,6 +12,7 @@ import { extractApiError } from '@/lib/auth-utils';
 import { launchFeatures } from '@/lib/featureFlags';
 import { queryKeys } from '@/lib/query-keys';
 import { useMe } from '@/lib/me';
+import { HIT_AREA } from '@/components/archetypes/place';
 import GuidanceScreen from '@/components/guidance/GuidanceScreen';
 import { myHomesQuery } from '@/lib/myHomes';
 
@@ -36,15 +37,18 @@ export default function SavedPlaceContext({ previewId, savedPlaceId, claimInRevi
   useEffect(() => api.onTokenChange(() => {
     void queryClient.resetQueries({ queryKey: ['place-entry'] });
   }), [queryClient]);
+  const savedKey = queryKeys.savedPlaces(userId ?? null);
   const saved = useQuery({
-    queryKey: ['place-entry', userId, 'saved'], queryFn: () => api.savedPlaces.getSavedPlaces(),
+    queryKey: savedKey, queryFn: () => api.savedPlaces.getSavedPlaces(),
     enabled: !!userId, staleTime: 0, retry: false,
   });
   const places = (saved.data?.savedPlaces ?? []).filter((p) => p.user_id === userId);
   // Guidance cards: a saved address with no home set up yet (the shared list of your homes).
   const homes = useQuery({ ...myHomesQuery(), enabled: !!userId });
   const hasHome = (homes.data?.homes ?? []).some((h) => h.has_home_access === true);
-  const active = savedPlaceId && savedPlaceId !== 'all' ? places.find((p) => p.id === savedPlaceId) : places[0];
+  // `?savedPlace=all` is the list itself; anything else names one address.
+  const namedId = savedPlaceId && savedPlaceId !== 'all' ? savedPlaceId : null;
+  const active = namedId ? places.find((p) => p.id === namedId) : places[0];
   const preview = useQuery({
     queryKey: ['place-entry', userId, 'preview', active?.id],
     queryFn: () => api.savedPlaces.getPreview(active!.id),
@@ -55,10 +59,10 @@ export default function SavedPlaceContext({ previewId, savedPlaceId, claimInRevi
   if (viewer.isPending) return <p role="status">Loading your places…</p>;
   if (viewer.isError || !userId) return <ErrorState message="We could not load your account." onRetry={() => viewer.refetch()} />;
   if (previewId) return <PendingPlaceSaver key={`${previewId}:${userId}`} previewId={previewId} userId={userId} onSaved={(place) => {
-    queryClient.setQueryData<{ savedPlaces: api.savedPlaces.SavedPlace[] }>(['place-entry', userId, 'saved'], (current) => ({
+    queryClient.setQueryData<{ savedPlaces: api.savedPlaces.SavedPlace[] }>(savedKey, (current) => ({
       savedPlaces: [place, ...(current?.savedPlaces ?? []).filter((p) => p.id !== place.id && p.user_id === userId)],
     }));
-    void queryClient.invalidateQueries({ queryKey: ['place-entry', userId, 'saved'] });
+    void queryClient.invalidateQueries({ queryKey: savedKey });
     void queryClient.invalidateQueries({ queryKey: queryKeys.hub() });
     router.replace(`/app/place?savedPlace=${encodeURIComponent(place.id)}`);
   }} />;
@@ -68,16 +72,16 @@ export default function SavedPlaceContext({ previewId, savedPlaceId, claimInRevi
   if (!active && claimInReview && !savedPlaceId) return <GuidanceScreen name="place" />;
   if (!active) return (
     <section className="rounded-2xl border border-app-border bg-app-surface p-5">
-      <GuidanceScreen name="place" facts={{ empty: !savedPlaceId && !hasHome }} />
-      <h1 className="text-xl font-semibold">{savedPlaceId ? 'This saved place is unavailable' : 'Start with a place that matters to you'}</h1>
+      <GuidanceScreen name="place" facts={{ empty: !namedId && !hasHome }} />
+      <h1 className="text-xl font-semibold">{namedId ? 'This saved place is unavailable' : 'Start with a place that matters to you'}</h1>
       {/* Launch cut #1 (Beacon): no Beacons to browse; the copy names Pulse only. */}
       <p className="mt-2 text-app-text-secondary">{launchFeatures.beacon
         ? 'Preview an address and choose whether to save it privately. You can also browse Pulse and Beacons without adding a home.'
         : 'Preview an address and choose whether to save it privately. You can also browse Pulse without adding a home.'}</p>
       <div className="mt-4 flex flex-wrap gap-4">
-        <button className="text-primary-700 dark:text-primary-300" onClick={() => router.push('/start')}>Preview an address</button>
-        {launchFeatures.beacon && <button className="text-primary-700 dark:text-primary-300" onClick={() => router.push('/app/feed?surface=personas')}>Browse Beacons</button>}
-        <button className="text-primary-700 dark:text-primary-300" onClick={() => router.push('/app/homes')}>Manage homes</button>
+        <button className={`text-primary-700 dark:text-primary-300 ${HIT_AREA.text}`} onClick={() => router.push('/start')}>Preview an address</button>
+        {launchFeatures.beacon && <button className={`text-primary-700 dark:text-primary-300 ${HIT_AREA.text}`} onClick={() => router.push('/app/feed?surface=personas')}>Browse Beacons</button>}
+        <button className={`text-primary-700 dark:text-primary-300 ${HIT_AREA.text}`} onClick={() => router.push('/app/homes')}>Manage homes</button>
       </div>
     </section>
   );
@@ -99,19 +103,20 @@ export default function SavedPlaceContext({ previewId, savedPlaceId, claimInRevi
         </label> : null}
         <p className="mt-3 text-sm text-app-text-secondary">Household tools and verification are a separate step. Your saved address does not give access to anyone else’s household.</p>
         <div className="mt-4 flex flex-wrap gap-4">
-          <button onClick={() => router.push(`/app/saved-places/${encodeURIComponent(active.id)}/record`)} className="font-semibold text-primary-700 dark:text-primary-300" data-testid="saved-place-record">See this home&apos;s public record</button>
-          <button onClick={setup} className="font-semibold text-primary-700 dark:text-primary-300">Set up this home</button>
-          <button disabled={removing} className="text-app-text-secondary disabled:opacity-50" onClick={async () => {
+          <button onClick={() => router.push(`/app/saved-places/${encodeURIComponent(active.id)}/record`)} className={`font-semibold text-primary-700 dark:text-primary-300 ${HIT_AREA.text}`} data-testid="saved-place-record">See this home&apos;s public record</button>
+          <button onClick={setup} className={`font-semibold text-primary-700 dark:text-primary-300 ${HIT_AREA.text}`}>Set up this home</button>
+          <button disabled={removing} className={`text-app-text-secondary disabled:opacity-50 ${HIT_AREA.text}`} onClick={async () => {
             setRemoving(true); setError('');
             try {
               await api.savedPlaces.remove(active.id);
-              await queryClient.invalidateQueries({ queryKey: ['place-entry', userId, 'saved'] });
+              await queryClient.invalidateQueries({ queryKey: savedKey });
               await queryClient.invalidateQueries({ queryKey: queryKeys.hub() });
               router.replace('/app/place');
             } catch (err) { setError(extractApiError(err, 'Could not remove this saved place. Try again.')); }
             finally { setRemoving(false); }
           }}>{removing ? 'Removing…' : 'Remove saved place'}</button>
-          <button onClick={() => router.replace('/app/place')} className="text-app-text-secondary">Home overview</button>
+          {/* With no home, this address is the overview. */}
+          {hasHome ? <button onClick={() => router.replace('/app/place')} className={`text-app-text-secondary ${HIT_AREA.text}`}>Home overview</button> : null}
         </div>
         {error ? <p role="alert" className="mt-3 text-red-700 dark:text-red-300">{error}</p> : null}
       </section>

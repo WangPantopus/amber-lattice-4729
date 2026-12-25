@@ -401,6 +401,7 @@ async function nearestMatching(handle, { q, center, groups, openNow, typing, wan
  */
 async function listingsAnywhere({ q, groups = null, openNow = false, want = NEAR_WANT, now = new Date(), ex: given = null }) {
   const { terms } = wordsOf(q);
+  catalog.assertLoaded();
   if (!terms.length || !catalog.mapHandle()) return { q, meant: q, listings: [] };
   const ex = given || await exclusions.current();
   const found = new Map();

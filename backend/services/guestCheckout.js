@@ -365,7 +365,11 @@ const kindOf = {
  * The paid screen of a purchase that has no invoice, in the pay-link's shape: `lines` [{ key, label, cents }] end with
  * what was paid; `reference` is the purchase's own.
  */
-async function screenOf({ row, payment, businessId, payer, lines }) {
+async function screenOf({ row, payment: paid, businessId, payer, lines }) {
+  // What reached them, when their bank sent a refund back (services/returnedRefunds.js).
+  const returnedRefunds = require('./returnedRefunds');
+  const returned = (await returnedRefunds.ofPayments([paid])).get(paid.id) || null;
+  const payment = returnedRefunds.asReached(paid, returned);
   const { money, businessTimeZone } = require('./businessMoney/shared');
   const { problemMailto } = require('./businessMoney/payLinks');
   const [business, zone] = await Promise.all([businessOf(businessId), businessTimeZone(businessId)]);
@@ -380,13 +384,15 @@ async function screenOf({ row, payment, businessId, payer, lines }) {
   const refunded = payment.refunded_amount || 0;
   const { amount_total: amount } = payment;
   return {
-    state: payment.payment_status === 'refunded_full' ? 'refunded' : 'paid',
+    // Never "paid" again: a screen like that is shown to staff.
+    state: paid.payment_status === 'refunded_full' ? 'refunded' : 'paid',
     amount_cents: amount, amount_text: `Paid ${money(amount)}`, payer, paid_text: paidText, business_name: name,
     method_text: payment.metadata?.method_text || 'Card',
     lines: [...lines, { key: 'total', label: 'Paid', cents: amount }].map((line) => ({ ...line, text: line.text || money(line.cents) })),
     show_staff_text: 'Show this to your staff',
     receipt: null,
-    ...(refunded ? { refunded_cents: refunded, refunded_text: `${name} refunded ${money(refunded)}` } : {}),
+    ...(refunded || returned ? { refunded_cents: refunded,
+      refunded_text: [refunded ? `${name} refunded ${money(refunded)}` : null, returned && returnedRefunds.customerLines(returned, refunded).words].filter(Boolean).join('. ') } : {}),
     problem: { text: "Something's wrong with this payment", business_user_id: businessId, business_username: business?.username || null,
       mailto: await problemMailto(businessId, name, reference),
       prefill: `Hi, about my payment of ${money(amount)} on ${paidText} (reference ${reference}): ` },

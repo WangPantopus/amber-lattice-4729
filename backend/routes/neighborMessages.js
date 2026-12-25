@@ -172,7 +172,8 @@ async function findVerifiedResident(homeId, { excludeUserId } = {}) {
     .eq('verification_status', 'verified');
   if (error) {
     logger.warn('neighborMessages.recipient_lookup_error', { homeId, error: error.message });
-    return null;
+    // "Couldn't look" isn't "nobody there": nothing is saved, and the sender can try again.
+    throw Object.assign(new Error("We couldn't check that address right now. Try again."), { code: 'ADDRESS_LOOKUP_UNAVAILABLE' });
   }
   const others = (data || []).filter((r) => r.user_id && String(r.user_id) !== String(excludeUserId || ''));
   // A message meant for the people at an address never reaches someone whose access is only a claim, unless the
@@ -430,10 +431,13 @@ router.get('/received', verifyToken, async (req, res) => {
       .limit(50);
     if (error) throw new Error(error.message);
 
+    // One check a sender, however many notes they sent.
+    const access = new Map();
+    for (const row of data || []) {
+      if (!access.has(row.sender_user_id)) access.set(row.sender_user_id, replyAccess(row, userId));
+    }
     const items = await Promise.all(
-      (data || []).map(async (row) => {
-        return serializeReceived(row, await replyAccess(row, userId));
-      })
+      (data || []).map(async (row) => serializeReceived(row, await access.get(row.sender_user_id)))
     );
     return res.json({ messages: items });
   } catch (err) {

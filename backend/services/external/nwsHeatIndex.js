@@ -73,9 +73,10 @@ function localDate(ms, timeZone) {
  *
  * @returns {Promise<{days: Array<{date: string, max_f: number}>}|null>}
  *   `days` is empty when NWS forecasts no heat index at all (it leaves the
- *   value null in cold weather). Null means NWS could not be reached.
+ *   value null in cold weather). Null means NWS could not be reached; with
+ *   `throwOnFailure` that throws instead, so a cache can serve its older copy.
  */
-async function fetchHeatIndexDays(latitude, longitude, { now = Date.now() } = {}) {
+async function fetchHeatIndexDays(latitude, longitude, { now = Date.now(), throwOnFailure = false } = {}) {
   const lat = Number(latitude);
   const lng = Number(longitude);
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
@@ -112,6 +113,7 @@ async function fetchHeatIndexDays(latitude, longitude, { now = Date.now() } = {}
     return { days };
   } catch (err) {
     logger.warn('nwsHeatIndex: fetch failed', { error: err.message });
+    if (throwOnFailure) throw err;
     return null;
   }
 }

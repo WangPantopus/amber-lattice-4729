@@ -60,6 +60,10 @@ async function read({ homeId = null, claimId, actorId, platformAdmin = false }) 
     p_actor_id: actorId, p_platform_admin: platformAdmin });
   if (result.claim?.id !== claimId || result.claim.home_id !== result.homeId
     || !/^[a-f0-9]{64}$/.test(result.claim.review_token) || !Array.isArray(result.evidence)) throw failure();
+  // The owner check's columns (VERIFY2) are for a Pantopus reviewer, and only when there was a check.
+  for (const key of Object.keys(result.claim)) {
+    if (key.startsWith('owner_check_') && (!platformAdmin || result.claim.owner_check_state == null)) delete result.claim[key];
+  }
   return result;
 }
 async function mutate({ homeId = null, claimId, actorId, action, reviewToken = null, note = null, platformAdmin = false,
@@ -76,6 +80,7 @@ async function mutate({ homeId = null, claimId, actorId, action, reviewToken = n
   if (action === 'withdraw' && (result.withdrawn !== true || result.deleted !== false)) throw failure();
   if (action === 'approve' && (!result.occupancy?.id || result.occupancy.home_id !== result.homeId
     || result.occupancy.user_id !== result.claimantId || result.state !== 'approved')) throw failure();
+  require('../utils/homeAccessPolicy').withoutVerifyChecks(result.occupancy);
   // Notifications are a best-effort consequence of the committed receipt. The claimant hears every decision, Pantopus's
   // or a household owner's; only Pantopus asks for more (Request info), and only Pantopus's note reaches them.
   const method = { approve: 'notifyOwnershipClaimApproved', reject: 'notifyOwnershipClaimRejected',

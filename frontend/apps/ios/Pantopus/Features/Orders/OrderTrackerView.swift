@@ -17,6 +17,7 @@ struct OrderTrackerView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// Kept behind the hub's other segments, where it is open beside My orders.
     @Environment(\.isHiddenSubTab) private var isHidden
+    @Environment(\.scenePhase) private var scenePhase
     /// The screen's width, for the pass and the receipt side by side on a wide screen.
     @State private var width: CGFloat = 0
     private let justPlaced: Bool
@@ -53,15 +54,23 @@ struct OrderTrackerView: View {
             model.isHidden = isHidden
             if was, !isHidden { Task { await model.read() } }
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, !isHidden { Task { await model.read() } }
+        }
         // A cover has no tab stack around it, so the chat takes the reading column here (its own bar still spans the window).
         // Nor is it beside My orders, when the order it covers is.
-        .fullScreenCover(item: $model.chat) { BookingChatScreen(chat: $0).readableColumn().sheetLeavesScreenColumn() }
+        .fullScreenCover(item: $model.chat) {
+            BookingChatScreen(chat: $0).readableColumn().sheetLeavesScreenColumn().environment(\.closesChatSheet) { model.chat = nil }
+        }
         .sheet(item: $model.review) { review in
             BusinessReviewSheet(
                 model: review,
                 onPosted: { _ in model.reviewClosed("Thanks! Your review is posted.", posted: true) },
                 onClose: { model.reviewClosed($0, posted: false) }
             )
+        }
+        .decision(helpDecision, text: helpText) { _, tap in
+            if let order = model.order { model.help.tapped(tap, on: order) }
         }
         .navigationBarHiddenUnlessBesideList()
         .accessibilityIdentifier("orderTracker")
@@ -132,8 +141,11 @@ struct OrderTrackerView: View {
                     pass(order)
                     OrderSteps(status: order.status)
                     standing(order)
+                    // How a request stands comes before anything else there is to do.
+                    if let help = order.help, !help.isChoosing { OrderHelpSection(order: order, help: help, model: model.help) }
                     finished(order)
                     buttons(order)
+                    if let help = order.help, help.isChoosing { OrderHelpSection(order: order, help: help, model: model.help) }
                 }
                 .placeColumn(.leading, order: 0)
                 VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -159,6 +171,14 @@ struct OrderTrackerView: View {
     @ViewBuilder
     private func receipt(_ order: StorefrontOrderDTO) -> some View {
         OrderReceiptCard(order: order.core)
+        if let paid = order.paidWith {
+            Text(paid)
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 2)
+                .accessibilityIdentifier("orderTracker.paidWith")
+        }
         if order.canCancel {
             Button { asksToCancel = true } label: {
                 Text(model.isCancelling ? "Cancelling\u{2026}" : "Cancel order")
@@ -319,6 +339,20 @@ struct OrderTrackerView: View {
 // MARK: - Where it stands
 
 private extension OrderTrackerView {
+    var helpDecision: Binding<Decision?> {
+        Binding(
+            get: { model.order.flatMap(model.help.decision) },
+            set: { if $0 == nil { model.help.close() } }
+        )
+    }
+
+    /// What is being written: to the shop, or to the team.
+    var helpText: Binding<String> {
+        @Bindable var help = model.help
+        if case .team = help.step { return $help.letter }
+        return $help.own
+    }
+
     func standing(_ order: StorefrontOrderDTO) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
             Text(headline(order))
@@ -342,7 +376,8 @@ private extension OrderTrackerView {
         case .placed: justPlaced ? "Order sent! Waiting for \(order.business.name)" : "Waiting for \(order.business.name) to accept"
         case .accepted, .preparing: accepted(order)
         case .ready: "Ready for pickup!"
-        case .completed: "Picked up"
+        // The line under it says whether and when it was picked up.
+        case .completed: order.receiptLine == nil ? "Picked up" : "Completed"
         case .declined, .expired: "\(order.business.name) couldn't take this order"
         case .cancelled: "This order was cancelled"
         case .noShow: "This order wasn't picked up"
@@ -378,7 +413,7 @@ private extension OrderTrackerView {
             let why = order.declineReason.flatMap { $0.isEmpty ? nil : "\($0). " } ?? ""
             return why + OrderMoneyWords.cancelled(order)
         case .completed, .noShow, .other:
-            return nil
+            return order.receiptLine
         }
     }
 }

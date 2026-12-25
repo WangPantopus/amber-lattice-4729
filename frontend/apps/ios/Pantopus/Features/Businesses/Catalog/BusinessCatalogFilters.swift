@@ -36,14 +36,12 @@ struct BusinessCatalogFilter: Equatable {
     }
 
     func narrowed(_ rows: [BusinessCatalogItemRow]) -> [BusinessCatalogItemRow] {
-        let wanted = words.lowercased().split(whereSeparator: \.isWhitespace)
+        let wanted = SearchWords(words)
         return rows.filter { row in
             if show == .active, row.status != .active { return false }
             if show == .draft, row.status != .draft { return false }
             if let categoryId, row.categoryId != categoryId { return false }
-            guard !wanted.isEmpty else { return true }
-            let said = [row.name, row.description, row.categoryName, row.kind.label].compactMap { $0 }.joined(separator: " ").lowercased()
-            return wanted.allSatisfy { said.contains($0) }
+            return wanted.match(row.name, row.description, row.categoryName, row.kind.label)
         }
     }
 }

@@ -1015,6 +1015,7 @@ public struct FeedView: View {
             .font(Theme.Font.role(.small))
             .foregroundStyle(Theme.Color.appText)
             .focused($searchFieldFocused)
+            .autocorrectionDisabled()
             .submitLabel(.search)
             .accessibilityIdentifier("pulseSearchField")
             if !viewModel.searchText.isEmpty {

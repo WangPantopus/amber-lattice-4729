@@ -77,6 +77,7 @@ struct MomentPlayAnswersList: View {
     @State private var next: String?
     @State private var loading = true
     @State private var failed = false // the last read failed: said so with "Try again", never as "No answers yet."
+    @State private var isReporting = false
 
     var body: some View {
         // No NavigationStack: shown as a sheet from inside the viewer, one was shown again about once a second (as
@@ -91,6 +92,7 @@ struct MomentPlayAnswersList: View {
                 Spacer(minLength: 0)
                 Button("Done", action: onClose)
                     .font(.system(size: 17, weight: .semibold))
+                    .disabled(isReporting)
                     .accessibilityIdentifier("moments.play.answers.done")
             }
             .padding(.horizontal, Spacing.s4)
@@ -115,7 +117,9 @@ struct MomentPlayAnswersList: View {
                             .font(.system(size: 13.5, weight: .semibold))
                             .buttonStyle(.borderless)
                             .accessibilityIdentifier("moments.play.answers.remove")
-                        MomentPlayReportButton(momentId: momentId, item: item, answerId: row.id) { Task { await load(reset: true) } }
+                        MomentPlayReportButton(momentId: momentId, item: item, answerId: row.id, isReporting: $isReporting) {
+                            Task { await load(reset: true) }
+                        }
                     }
                     .swipeActions { Button("Remove", role: .destructive) { Task { await remove(row) } } }
                 }
@@ -126,7 +130,9 @@ struct MomentPlayAnswersList: View {
         }
         .background(Theme.Color.appBg.ignoresSafeArea())
         .task { await load(reset: true) }
-        .closesOnEscape("Done", perform: onClose)
+        // A report on its way keeps the list: only it says when that failed.
+        .closesOnEscape("Done", enabled: !isReporting, perform: onClose)
+        .interactiveDismissDisabled(isReporting)
         .accessibilityIdentifier("moments.play.answers")
     }
 

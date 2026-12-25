@@ -262,6 +262,10 @@ struct ReinventedLensField: View {
     var sideBySide = false
     /// How tall the suggestions are together, read only where a big screen is possible.
     @State private var listed: CGFloat = 0
+    /// How often Return was pressed over the places found: the one the words name is picked.
+    @State private var returns = 0
+    /// Return was pressed on these words, and nothing has come of it yet.
+    @State private var returned = false
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -271,12 +275,18 @@ struct ReinventedLensField: View {
                 TextField(hint, text: $suggest.text)
                     .pulseFont(sized: 14)
                     .foregroundStyle(Theme.Color.appText)
+                    .autocorrectionDisabled()
                     .submitLabel(.search)
                     .focused($typing)
-                    .onSubmit { askMap(suggest.text) }
+                    .onSubmit { pressReturn() }
+                    // The words turn out to be a question, with no places under them to pick from.
+                    .onChange(of: suggest.result?.isQuestionIntent) { _, isQuestion in
+                        if returned, isQuestion == true { ask(suggest.text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                    }
                     .onChange(of: suggest.text) { _, now in
+                        returned = false
                         if !placesOnly {
-                            suggest.update(query: now, region: map.shownRegion ?? map.inWindow.living.region, time: map.time)
+                            suggest.update(query: now, region: region, time: map.time)
                         }
                     }
                     .accessibilityIdentifier("reinventedPulse.lens.field")
@@ -310,9 +320,21 @@ struct ReinventedLensField: View {
                             suggestion(icon: .sparkles, "Ask the map: \u{201C}\(words)\u{201D}", id: "ask") { askMap(words) }
                             Divider()
                         }
-                        if let onPlace, !isQuestion { ReinventedLensPlaces(words: words, onPlace: onPlace) }
+                        if let onPlace, !isQuestion {
+                            ReinventedLensPlaces(
+                                words: words,
+                                region: region,
+                                returns: returns,
+                                businesses: suggest.result?.businesses.map(\.title) ?? [],
+                                onPlace: onPlace,
+                                onNoPlace: asking(words)
+                            )
+                        }
                         if !placesOnly, let res = suggest.result, res.hasResults {
                             ReinventedPulseSuggestRows(response: res, pickers: wrappedPickers)
+                        }
+                        if !placesOnly, let problem = suggest.problem {
+                            RefreshNotice(text: problem) { suggest.searchAgain() }
                         }
                         if !placesOnly, !isQuestion {
                             suggestion(icon: .sparkles, "Ask the map: \u{201C}\(words)\u{201D}", id: "ask") { askMap(words) }
@@ -332,6 +354,11 @@ struct ReinventedLensField: View {
             suggest.loadRecents()
             typing = true
         }
+    }
+
+    /// The map on screen, for what is near to come first.
+    private var region: MKCoordinateRegion? {
+        map.shownRegion ?? map.inWindow.living.region
     }
 
     private var hint: String {
@@ -369,8 +396,33 @@ struct ReinventedLensField: View {
         )
     }
 
+    /// The places found for the words are under the field: Return picks among them first.
+    private var listsPlaces: Bool {
+        onPlace != nil && suggest.result?.isQuestionIntent != true
+            && !suggest.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     private func askMap(_ raw: String) {
         let words = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // An address is somewhere to go, not a question.
+        if listsPlaces, TypedPlace(words).isAddressOrZip { returns += 1 } else { ask(words) }
+    }
+
+    /// Return: the place the words name, else the map is asked.
+    private func pressReturn() {
+        guard listsPlaces else { return askMap(suggest.text) }
+        returned = true
+        returns += 1
+    }
+
+    /// What Return does on words that name no place: nothing where only places are found.
+    private func asking(_ words: String) -> (() -> Void)? {
+        guard !placesOnly else { return nil }
+        return { ask(words) }
+    }
+
+    private func ask(_ words: String) {
+        returned = false
         guard !words.isEmpty, !placesOnly else { return }
         suggest.recordRecent(words)
         map.ask.ask(words, on: map)

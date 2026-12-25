@@ -145,6 +145,7 @@ export default function BookingSearchFilter({
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-app-border bg-app-surface-sunken px-3">
           <Search className="h-4 w-4 text-app-text-muted" aria-hidden />
           <input
+            autoCorrect="off"
             value={filters.q}
             onChange={(e) => set({ q: e.target.value })}
             placeholder="Search by name or email"

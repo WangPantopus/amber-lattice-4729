@@ -89,11 +89,11 @@ function IssuedCardRow({ card, homeId }: { card: FridgeCard; homeId: string }) {
         </span>
       </div>
       {!revoked && (
-        <div className="flex items-center gap-2 mt-3 pt-3 border-t border-app-border-subtle">
+        <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-app-border-subtle">
           <button
             type="button"
             onClick={onCopy}
-            className="flex-1 h-10 rounded-[10px] bg-primary-600 text-white text-[13.5px] font-semibold flex items-center justify-center gap-1.5 hover:bg-primary-700 transition"
+            className="flex-1 min-w-[116px] h-10 rounded-[10px] bg-primary-600 text-white text-[13.5px] font-semibold flex items-center justify-center gap-1.5 hover:bg-primary-700 transition"
           >
             <Copy size={15} strokeWidth={2.25} /> Copy link
           </button>
@@ -156,7 +156,7 @@ function SectionEditor({
                 maxLength={80}
                 placeholder={def.placeholder.label}
                 aria-label={`${def.title} — who or what`}
-                className="w-[38%] h-[42px] px-3 text-[14px] text-app-text bg-app-surface border-[1.5px] border-app-border rounded-[10px] outline-none transition focus:border-primary-600 placeholder:text-app-text-muted"
+                className="w-[38%] min-w-0 h-[42px] px-3 text-[16px] md:text-[14px] text-app-text bg-app-surface border-[1.5px] border-app-border rounded-[10px] outline-none transition focus:border-primary-600 placeholder:text-app-text-muted"
               />
               <input
                 value={item.note}
@@ -164,7 +164,7 @@ function SectionEditor({
                 maxLength={160}
                 placeholder={def.placeholder.note}
                 aria-label={`${def.title} — the detail`}
-                className="flex-1 h-[42px] px-3 text-[14px] text-app-text bg-app-surface border-[1.5px] border-app-border rounded-[10px] outline-none transition focus:border-primary-600 placeholder:text-app-text-muted"
+                className="flex-1 min-w-0 h-[42px] px-3 text-[16px] md:text-[14px] text-app-text bg-app-surface border-[1.5px] border-app-border rounded-[10px] outline-none transition focus:border-primary-600 placeholder:text-app-text-muted"
               />
               <button
                 type="button"
@@ -183,9 +183,22 @@ function SectionEditor({
 }
 
 // ── The leaf ─────────────────────────────────────────────────
-export default function FridgeCardLeaf({ homeId, address, onBack }: { homeId: string; address: string; onBack: () => void }) {
+/** What the household is typing on a new card. The page that opens the leaf holds it. */
+export function useFridgeCardDraft() {
   const [label, setLabel] = useState('');
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
+  // Whether the shutoffs were filled in from the home's emergency info: once, so a cleared section stays clear.
+  const seeded = useRef(false);
+  return { label, setLabel, draft, setDraft, seeded };
+}
+
+export default function FridgeCardLeaf({ homeId, address, draft: kept, onBack }: {
+  homeId: string;
+  address: string;
+  draft: ReturnType<typeof useFridgeCardDraft>;
+  onBack: () => void;
+}) {
+  const { label, setLabel, draft, setDraft, seeded: seededRef } = kept;
   const pendingIssue = useRef<{ draft: string; id: string } | null>(null);
   const queryClient = useQueryClient();
 
@@ -209,14 +222,13 @@ export default function FridgeCardLeaf({ homeId, address, onBack }: { homeId: st
   // Its key lives OUTSIDE the fridgeCards prefix: issue/revoke
   // invalidate that prefix, and a prefix-matched seed refetch used to
   // re-fill a utilities section the person had deliberately emptied.
-  // The ref makes the seed strictly once-per-mount either way.
+  // The draft's own mark makes the seed strictly once either way.
   const emergenciesQuery = useQuery({
     queryKey: ['place', 'fridge-card-seed', homeId],
     queryFn: () => api.homeProfile.getHomeEmergencies(homeId),
     staleTime: Infinity,
   });
   const emergencies = emergenciesQuery.data?.emergencies;
-  const seededRef = useRef(false);
   useEffect(() => {
     if (seededRef.current) return;
     const rows = (emergencies || []) as { label?: string; location_in_home?: string; location?: string }[];
@@ -230,7 +242,7 @@ export default function FridgeCardLeaf({ homeId, address, onBack }: { homeId: st
         .filter((r) => r.label)
         .slice(0, 12),
     }));
-  }, [emergencies]);
+  }, [emergencies, seededRef, setDraft]);
 
   const issueMutation = useMutation({
     mutationFn: async () => {
@@ -284,7 +296,7 @@ export default function FridgeCardLeaf({ homeId, address, onBack }: { homeId: st
             maxLength={40}
             placeholder="e.g. Sitter card"
             aria-label="Card name"
-            className="w-full h-[46px] px-3.5 text-[15px] text-app-text bg-app-surface border-[1.5px] border-app-border rounded-[10px] outline-none transition focus:border-primary-600 focus:ring-4 focus:ring-primary-600/10 placeholder:text-app-text-muted"
+            className="w-full h-[46px] px-3.5 text-[16px] md:text-[15px] text-app-text bg-app-surface border-[1.5px] border-app-border rounded-[10px] outline-none transition focus:border-primary-600 focus:ring-4 focus:ring-primary-600/10 placeholder:text-app-text-muted"
           />
         </div>
 

@@ -240,6 +240,29 @@ function askBeforeYouSign({ flood, nfip, radon, water, rentBand, askingRent }) {
   return asks;
 }
 
+// What flood policies cost around the point, or null.
+async function floodBenchmark(neighborhood, place) {
+  const tract = await neighborhood.geocodeToTractCached(place.lat, place.lng);
+  if (!tract || !tract.tractId) return null;
+  // enqueue left ON, deliberately — unlike the anonymous preview,
+  // which passes { enqueue: false } (routes/public.js). Someone about
+  // to sign a lease at this address is the best available signal that
+  // a tract will matter to a resident soon, and Scout is capped at
+  // 30/hour/account so the volume is bounded.
+  //
+  // Flip this to false the moment Scout becomes reachable without an
+  // account: at that point it is drive-by traffic again, and it would
+  // sit in the same FIFO warm queue ahead of tracts people live in.
+  //
+  // A Connecticut tract too thin to compare reads its old county
+  // instead (nfipBenchmarkAt), and `scope` says so.
+  const benchmark = await placeSectionAdapters.nfipBenchmarkAt(
+    { lat: place.lat, lng: place.lng, tractId: tract.tractId },
+    { enqueue: true },
+  );
+  return benchmark && { ...benchmark.data, scope: benchmark.scope };
+}
+
 /**
  * Compose a Scout report for an address the caller does NOT occupy.
  *
@@ -280,11 +303,24 @@ async function getScoutReport(place, { askingRent, yearBuilt, bedrooms } = {}) {
   // district list on a page whose entire product is questions. If
   // school-district-before-you-sign is wanted, it comes back as a
   // generated ask with its own `because`, not as a raw list.
-  const [radonSettled, waterSettled, rentSettled] = await Promise.allSettled([
-    placeSectionAdapters.composeLeadRadon(synthetic),
-    placeSectionAdapters.composeDrinkingWater(synthetic),
-    placeSectionAdapters.composeRentBand(synthetic),
+  //
+  // Every source is asked at once, each on Place's own section budget: one
+  // that hangs costs its own part of the report, and says so (not_checked).
+  const { withinBudget, sectionBudgetMs } = require('./placeIntelligenceService');
+  const budgetMs = sectionBudgetMs();
+  const neighborhood = require('./ai/neighborhoodProfileService');
+  const [radonSettled, waterSettled, rentSettled, zoneSettled, benchmarkSettled] = await Promise.allSettled([
+    withinBudget(placeSectionAdapters.composeLeadRadon(synthetic), budgetMs),
+    withinBudget(placeSectionAdapters.composeDrinkingWater(synthetic), budgetMs),
+    withinBudget(placeSectionAdapters.composeRentBand(synthetic), budgetMs),
+    withinBudget(neighborhood.fetchFloodZone(place.lat, place.lng, { throwOnFailure: true }), budgetMs),
+    withinBudget(floodBenchmark(neighborhood, place), budgetMs),
   ]);
+  const failedToLoad = (settled) => settled.status === 'rejected'
+    || Boolean(Array.isArray(settled.value) && settled.value[0] && settled.value[0].status === 'error');
+  const notChecked = [
+    ['flood', zoneSettled], ['radon', radonSettled], ['water', waterSettled], ['rent', rentSettled],
+  ].filter(([, settled]) => failedToLoad(settled)).map(([id]) => id);
 
   const dataOf = (settled) => {
     if (settled.status !== 'fulfilled') return null;
@@ -342,6 +378,8 @@ async function getScoutReport(place, { askingRent, yearBuilt, bedrooms } = {}) {
     ? {
       utility_name: waterRaw.utility_name ?? null,
       pws_id: waterRaw.pws_id ?? null,
+      // 'county': the area's largest system, not confirmed for this address.
+      match: waterRaw.match ?? null,
       violation_count: waterRaw.violation_count ?? 0,
       recent_health_violations: waterRaw.recent_health_violations ?? false,
     }
@@ -364,52 +402,21 @@ async function getScoutReport(place, { askingRent, yearBuilt, bedrooms } = {}) {
   // the Census Bureau. See the scope_note at the bottom of this file for
   // what the reader is actually told, and why it has been wrong twice.
   let flood = null;
-  let nfip = null;
-  try {
-    const neighborhood = require('./ai/neighborhoodProfileService');
-    const [zoneSettled, tractSettled] = await Promise.allSettled([
-      neighborhood.fetchFloodZone(place.lat, place.lng),
-      neighborhood.geocodeToTractCached(place.lat, place.lng),
-    ]);
-
-    const zoneRow = zoneSettled.status === 'fulfilled' ? zoneSettled.value : null;
-    const rawZone = zoneRow && (zoneRow.flood_zone || zoneRow.zone || zoneRow.FLD_ZONE);
-    if (rawZone) {
-      const zone = String(rawZone).toUpperCase();
-      flood = {
-        zone: rawZone,
-        in_sfha: isSpecialFloodHazardArea(zone),
-        // Kept alongside `in_sfha` rather than replacing it: the boolean
-        // still drives the question generator, but a client rendering
-        // prose must branch on all three answers. See floodDetermination.
-        determination: floodDetermination(zone),
-        plain_meaning: (zoneRow && (zoneRow.flood_zone_description || zoneRow.description)) || null,
-      };
-    }
-
-    const tract = tractSettled.status === 'fulfilled' ? tractSettled.value : null;
-    if (tract && tract.tractId) {
-      // enqueue left ON, deliberately — unlike the anonymous preview,
-      // which passes { enqueue: false } (routes/public.js). Someone about
-      // to sign a lease at this address is the best available signal that
-      // a tract will matter to a resident soon, and Scout is capped at
-      // 30/hour/account so the volume is bounded.
-      //
-      // Flip this to false the moment Scout becomes reachable without an
-      // account: at that point it is drive-by traffic again, and it would
-      // sit in the same FIFO warm queue ahead of tracts people live in.
-      //
-      // A Connecticut tract too thin to compare reads its old county
-      // instead (nfipBenchmarkAt), and `scope` says so.
-      const benchmark = await placeSectionAdapters.nfipBenchmarkAt(
-        { lat: place.lat, lng: place.lng, tractId: tract.tractId },
-        { enqueue: true },
-      );
-      if (benchmark) nfip = { ...benchmark.data, scope: benchmark.scope };
-    }
-  } catch (err) {
-    logger.warn('scout: flood/nfip failed', { error: err.message });
+  const zoneRow = zoneSettled.status === 'fulfilled' ? zoneSettled.value : null;
+  if (zoneRow && zoneRow.flood_zone) {
+    const zone = String(zoneRow.flood_zone).toUpperCase();
+    flood = {
+      zone: zoneRow.flood_zone,
+      in_sfha: isSpecialFloodHazardArea(zone),
+      // Kept alongside `in_sfha` rather than replacing it: the boolean
+      // still drives the question generator, but a client rendering
+      // prose must branch on all three answers. See floodDetermination.
+      determination: floodDetermination(zone),
+      plain_meaning: zoneRow.flood_zone_description || null,
+    };
   }
+  const nfip = benchmarkSettled.status === 'fulfilled' ? benchmarkSettled.value : null;
+  if (benchmarkSettled.status === 'rejected') logger.warn('scout: flood premiums failed', { error: benchmarkSettled.reason.message });
 
   const asks = askBeforeYouSign({
     flood,
@@ -428,6 +435,8 @@ async function getScoutReport(place, { askingRent, yearBuilt, bedrooms } = {}) {
       zipcode: place.zipcode,
     },
     flood,
+    // What couldn't be read just now (flood, radon, water, rent): not the same as nothing to report.
+    not_checked: notChecked,
     flood_cost: nfip
       ? {
         premium_p25: nfip.premium_p25,

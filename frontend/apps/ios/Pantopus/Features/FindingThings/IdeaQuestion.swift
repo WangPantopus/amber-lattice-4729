@@ -87,7 +87,7 @@ struct IdeaQuestion: View {
     private func run(_ action: IdeaActionDTO) {
         switch action.known {
         case .useLocation: model.useLocation()
-        case .typePlace: model.asksForTown = true
+        case .typePlace: model.typesTown()
         default: break
         }
     }
@@ -100,6 +100,7 @@ struct IdeaQuestion: View {
                 .submitLabel(.search)
                 .focused($isFocused)
                 .onSubmit { model.useTown() }
+                .onChange(of: model.town) { _, words in if !words.isEmpty, model.isLocating { model.typesTown() } }
                 .padding(.horizontal, Spacing.s4)
                 .frame(minHeight: 52)
                 .typesInFieldOnTap($isFocused)
@@ -128,27 +129,39 @@ struct IdeaQuestionScreen: View {
     let title: String
     let inPanel: Bool
     let onClose: () -> Void
+
+    var body: some View {
+        IdeaSheet(inPanel: inPanel, onClose: onClose) {
+            if let question = model.question {
+                IdeaQuestion(model: model, question: question)
+            } else {
+                VStack(alignment: .leading, spacing: Spacing.s1) {
+                    Text(title)
+                        .scaledFont(21, weight: .bold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .accessibilityAddTraits(.isHeader)
+                    IdeaLooking(onStop: onClose)
+                }
+            }
+        }
+    }
+}
+
+/// A sheet over the page or a panel beside it, as tall as what it says, with its Close.
+struct IdeaSheet<Content: View>: View {
+    let inPanel: Bool
+    let onClose: () -> Void
+    @ViewBuilder let content: () -> Content
     @State private var height: CGFloat = 320
 
     var body: some View {
         ScrollView {
-            Group {
-                if let question = model.question {
-                    IdeaQuestion(model: model, question: question)
-                } else {
-                    VStack(alignment: .leading, spacing: Spacing.s1) {
-                        Text(title)
-                            .scaledFont(21, weight: .bold)
-                            .foregroundStyle(Theme.Color.appText)
-                            .accessibilityAddTraits(.isHeader)
-                        IdeaLooking(onStop: onClose)
-                    }
-                }
-            }
-            .padding(.horizontal, Spacing.s5)
-            .padding(.top, 60)
-            .padding(.bottom, Spacing.s6)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            VStack(alignment: .leading, spacing: Spacing.s0, content: content)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Spacing.s5)
+                .padding(.top, 60)
+                .padding(.bottom, Spacing.s6)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Theme.Color.appSurface)

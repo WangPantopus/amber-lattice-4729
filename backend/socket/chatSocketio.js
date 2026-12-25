@@ -27,6 +27,7 @@ const { setGauge } = require('../services/chatMetrics');
 // session-state cache and the `session_revoked` event that kicks sockets.
 const authSessionService = require('../services/authSessionService');
 const { verifyAccessToken } = require('../services/accessTokenVerifier');
+const livePass = require('../services/livePass');
 
 // Store connected users: { userId: Set<socketId> }
 const connectedUsers = new Map();
@@ -325,7 +326,8 @@ async function emitTyping(io, change) {
   }
 }
 
-module.exports = (io) => {
+/** `isWebOrigin(origin)`: whether a browser's Origin is one of our own web addresses (app.js). */
+module.exports = (io, { isWebOrigin = () => false } = {}) => {
   // Initialize badge + notification services with io + connectedUsers references
   badgeService.init(io, connectedUsers);
   notificationService.init(io, connectedUsers);
@@ -349,9 +351,14 @@ module.exports = (io) => {
     try {
       let token = socket.handshake.auth.token;
 
-      // Web clients using httpOnly cookies may not have a real token.
-      // Fall back to the pantopus_access cookie from the handshake headers.
-      if (!token || token === '__session__') {
+      if (socket.handshake.auth.pass !== undefined) {
+        // The web, connected straight to this server. The pass stands for the token it was made with, which is checked
+        // below like any other; it is used up here whatever comes next, and nothing else is tried in its place.
+        token = livePass.redeem(socket.handshake.auth.pass);
+        if (!token || !isWebOrigin(socket.handshake.headers.origin)) return next(new Error('Live pass refused'));
+      } else if (!token || token === '__session__') {
+        // Web clients using httpOnly cookies may not have a real token.
+        // Fall back to the pantopus_access cookie from the handshake headers.
         const cookieHeader = socket.handshake.headers.cookie || '';
         const match = cookieHeader.match(/(?:^|;\s*)pantopus_access=([^;]+)/);
         if (match) token = match[1];
@@ -464,7 +471,7 @@ module.exports = (io) => {
         if (!socket.connected) return;
         const entries = page.entries;
         const { data: previews, error: previewError } = entries.length
-          ? await supabaseAdmin.rpc('get_room_previews', { p_room_ids: entries.map((entry) => entry.id) })
+          ? await supabaseAdmin.rpc('get_room_previews', { p_room_ids: entries.map((entry) => entry.id), p_user_id: userId })
           : { data: [] };
         if (previewError) throw chatAccessUnavailable();
         const previewByRoom = new Map((previews || []).map((preview) => [String(preview.room_id), preview]));
@@ -657,10 +664,12 @@ module.exports = (io) => {
 
         logger.info('User joined room', { sessionId, userId, roomId, forBusiness: Boolean(actingFor) });
         
+        // Someone added to a group later reads from then on.
+        const fromJoining = (query) => (participant?.history_from ? query.gte('created_at', participant.history_from) : query);
         // Clients recovering through canonical REST can skip unused legacy
         // backfill. Omission preserves the existing ACK contract for older apps.
         const { data: messages, error: historyError } = includeBackfill === false
-          ? { data: [], error: null } : await supabaseAdmin
+          ? { data: [], error: null } : await fromJoining(supabaseAdmin
           .from('ChatMessage')
           .select(`
             *,
@@ -675,7 +684,7 @@ module.exports = (io) => {
           .eq('deleted', false)
           .order('created_at', { ascending: false })
           .order('id', { ascending: false })
-          .limit(50);
+          .limit(50));
         if (historyError) throw chatAccessUnavailable();
         const backfill = (messages || []).reverse();
         const [reactionMap, people] = await Promise.all([

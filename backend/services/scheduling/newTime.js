@@ -6,6 +6,9 @@
  *
  * The suggestion is the booking's own (`proposed_start_at`, bookingService.proposeReschedule). An answer counts only for the
  * time that was on the screen: it is taken off the booking first, by one write that holds only while it is still that time.
+ *
+ * It is answered in the apps, by the signed-in customer, or on the page of the booking's own link, which is all a guest without
+ * an account has. The rules and the words are the same.
  */
 
 const { DateTime } = require('luxon');
@@ -26,10 +29,12 @@ const fail = (statusCode, code, message) => Object.assign(new Error(message), { 
 const CHANGED = () => fail(409, 'NEW_TIME_CHANGED', 'The suggested time has changed. Your booking has been brought up to date.');
 
 const isOn = async (user) => schedulingOn() && isFeatureEnabled(SWITCH, user).catch(() => false);
+/** For whoever has the booking's link: its customer's switch. A guest without an account has it once it is on for everyone. */
+const isOnFor = (booking) => booking.owner_type === 'business' && isOn(booking.invitee_user_id);
 
 /** A time somebody else suggested for a business's booking that hasn't started, and hasn't passed itself. */
 const isOpen = (booking, userId, now) => booking.owner_type === 'business' && !booking.cohost_of_booking_id && ['pending', 'confirmed'].includes(booking.status)
-  && Boolean(booking.proposed_start_at) && String(booking.proposed_by) !== String(userId)
+  && Boolean(booking.proposed_start_at) && (!userId || String(booking.proposed_by) !== String(userId))
   && Date.parse(booking.proposed_start_at) > now && Date.parse(booking.start_at) > now
   && Date.parse(booking.proposed_start_at) !== Date.parse(booking.start_at);
 
@@ -55,27 +60,58 @@ function wordsOf(booking, { zone, name, service, now: at }) {
   };
 }
 
+/** Where the clock of a customer's booking is read: where they booked it, else theirs, else the booking page's for a guest. */
+const zoneOf = async (booking, userId, page = null) => booking.invitee_timezone || (userId ? await zoneFor(userId) : page?.timezone || 'UTC');
+
+/** The words for each of these bookings of one customer (null: a guest) that has a suggested time: booking id → the words. */
+async function wordsFor(userId, bookings, { now, zoneFrom }) {
+  const open = bookings.filter((booking) => isOpen(booking, userId, now.getTime()));
+  if (!open.length) return new Map();
+  const { isBlocked } = require('../blockService');
+  const [described, zone, blocked] = await Promise.all([describeBookings(open, { viewer: 'customer', viewerId: userId }), zoneFrom(),
+    // Across a block the booking can't be moved (bookingService.assertNoBlock): only keeping it is offered.
+    Promise.all(open.map((booking) => (userId ? isBlocked(userId, booking.owner_id).catch(() => false) : false)))]);
+  return new Map(open.map((booking, i) => {
+    const { stays: _stays, ...words } = wordsOf(booking, { zone: booking.invitee_timezone || zone, name: described.get(booking.id)?.with_name, service: described.get(booking.id)?.service_name, now });
+    return [booking.id, blocked[i] ? { ...words, actions: words.actions.filter((one) => one.kind !== 'booking_new_time_yes') } : words];
+  }));
+}
+
 /**
  * The suggested time of each of this person's bookings that has one: booking id → the words. Null with the switch off.
  * @param {{ id: string }} user  the signed-in person
  */
 async function forBookings(user, bookings, now = new Date()) {
   if (!(await isOn(user))) return null;
-  const open = bookings.filter((booking) => isOpen(booking, user.id, now.getTime()));
-  if (!open.length) return new Map();
-  const [described, zone] = await Promise.all([describeBookings(open, { viewer: 'customer', viewerId: user.id }), zoneFor(user.id)]);
-  return new Map(open.map((booking) => {
-    const { stays: _stays, ...words } = wordsOf(booking, { zone: booking.invitee_timezone || zone, name: described.get(booking.id)?.with_name, service: described.get(booking.id)?.service_name, now });
-    return [booking.id, words];
-  }));
+  return wordsFor(user.id, bookings, { now, zoneFrom: () => zoneFor(user.id) });
 }
 
-/** The two answers for some of this person's bookings (Needs you): booking id → actions. None with the switch off. */
+/**
+ * The same for the page of a booking's link: { new_time } with the words or null, and nothing at all with the switch off, or for a
+ * booking that isn't a business's. Never throws: what can't be read is null.
+ */
+async function forLink(booking, page, now = new Date()) {
+  if (!(await isOnFor(booking))) return {};
+  try {
+    const userId = booking.invitee_user_id || null;
+    return { new_time: (await wordsFor(userId, [booking], { now, zoneFrom: () => zoneOf(booking, userId, page) })).get(booking.id) || null };
+  } catch (err) {
+    logger.warn('booking_new_time.unread', { bookingId: booking.id, error: err.message });
+    return { new_time: null };
+  }
+}
+
+/** What happens when nobody answers, for the notice of a suggestion; null with the switch off, or when there is none to answer. */
+async function nothingLine(booking, page) {
+  return (await forLink(booking, page)).new_time?.nothing_line || null;
+}
+
+/** The two answers for some of this person's bookings, and what happens without one (Needs you): booking id → { actions, line }. None with the switch off. */
 async function actionsFor(user, bookingIds) {
   if (!bookingIds.length || !(await isOn(user))) return new Map();
   const { data, error } = await supabaseAdmin.from('Booking').select('*').in('id', bookingIds).eq('invitee_user_id', user.id);
   if (error) throw new Error(`Suggested times read failed: ${error.message}`);
-  return new Map([...await forBookings(user, data || [])].map(([id, words]) => [id, words.actions]));
+  return new Map([...await forBookings(user, data || [])].map(([id, words]) => [id, { actions: words.actions, line: words.nothing_line }]));
 }
 
 /** Takes this very suggestion off the booking. Answers the booking as it was, or null when it isn't the one any more. */
@@ -100,6 +136,13 @@ async function justMoved(bookingId, startAt) {
   return false;
 }
 
+/** Whether "keep it" is true already: nobody suggests another time any more, and it wasn't moved to the one on their screen. */
+async function isKept(bookingId, startAt) {
+  const { data } = await supabaseAdmin.from('Booking').select('status, start_at, proposed_start_at').eq('id', bookingId).maybeSingle();
+  return Boolean(data) && ['pending', 'confirmed'].includes(data.status) && !data.proposed_start_at && Date.parse(data.start_at) > Date.now()
+    && Date.parse(data.start_at) !== Date.parse(startAt);
+}
+
 async function putBack(booking) {
   const { error } = await supabaseAdmin.from('Booking')
     .update({ proposed_start_at: booking.proposed_start_at, proposed_host_id: booking.proposed_host_id, proposed_by: booking.proposed_by })
@@ -119,8 +162,26 @@ async function answer(user, bookingId, { startAt, accept }) {
   const { data: booking, error } = await supabaseAdmin.from('Booking').select('*').eq('id', bookingId).maybeSingle();
   if (error && error.code !== '22P02') throw new Error(`Booking read failed: ${error.message}`);
   if (!booking || !(await bookingService.isTheirs(booking, user))) throw notFound();
-  if (!isOpen(booking, user.id, Date.now()) || Date.parse(booking.proposed_start_at) !== Date.parse(startAt) || !(await takeOff(booking))) {
-    if (accept && await justMoved(booking.id, startAt)) return;
+  await settle(booking, user.id, { startAt, accept });
+}
+
+/**
+ * The answer of whoever has the booking's link. Answers false with the switch off, or for a booking that isn't a business's: the
+ * older rules hold then. Throws { statusCode, code, message }, as `answer` does.
+ * @param {Object} booking  as the link found it
+ * @param {{ startAt?: string|null, accept: boolean }} said  startAt: the time that was on their screen; without one, the one suggested now
+ */
+async function answerByLink(booking, page, { startAt = booking.proposed_start_at, accept }) {
+  if (!(await isOnFor(booking))) return false;
+  if (!startAt && accept) throw CHANGED();
+  await settle(booking, booking.invitee_user_id || null, { startAt, accept, page });
+  return true;
+}
+
+/** Takes the answer of the customer (`userId`, null for a guest) for the time that was on their screen. */
+async function settle(booking, userId, { startAt, accept, page = null }) {
+  if (!isOpen(booking, userId, Date.now()) || Date.parse(booking.proposed_start_at) !== Date.parse(startAt) || !(await takeOff(booking))) {
+    if (accept ? await justMoved(booking.id, startAt) : await isKept(booking.id, startAt)) return;
     throw CHANGED();
   }
   const notify = require('./bookingNotifyService');
@@ -129,11 +190,11 @@ async function answer(user, bookingId, { startAt, accept }) {
     return;
   }
   try {
-    await bookingService.rescheduleBooking(booking.id, user.id, booking.proposed_start_at, 'system', booking.proposed_host_id, { suggested: true });
+    await require('./bookingService').rescheduleBooking(booking.id, userId, booking.proposed_start_at, 'system', booking.proposed_host_id, { suggested: true });
   } catch (err) {
     if (NOT_FREE.includes(err.code)) {
       await notify.notifyNewTimeAnswer({ booking, answer: 'not_free' });
-      const { stays } = wordsOf(booking, { zone: booking.invitee_timezone || await zoneFor(user.id), now: new Date() });
+      const { stays } = wordsOf(booking, { zone: await zoneOf(booking, userId, page), now: new Date() });
       throw fail(409, 'TIME_TAKEN', `${TAKEN.includes(err.code) ? 'That time was just taken' : "That time can't be booked any more"}. Your booking stays ${stays}.`);
     }
     await putBack(booking);
@@ -141,4 +202,4 @@ async function answer(user, bookingId, { startAt, accept }) {
   }
 }
 
-module.exports = { forBookings, actionsFor, answer };
+module.exports = { forBookings, forLink, nothingLine, actionsFor, answer, answerByLink };

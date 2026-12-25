@@ -426,9 +426,6 @@ public enum HubRoute: Hashable {
     case placePulse(homeId: String)
     /// Wedge v2 §2 — the privacy mirror: this home as a neighbor sees it.
     case privacyMirror(homeId: String)
-    /// W5 — the verify status screen (B2 pending → B3 success / B4 failed)
-    /// after a method is chosen in the verify sheet.
-    case placeVerifyStatus(homeId: String, method: PlaceVerifyMethod, address: String)
     /// FASTVERIFY — "Phone check": the texted code and the phone records' answer for this Home.
     case phoneCheck(homeId: String)
     /// FASTVERIFY — "Location check": one reading at home, with the device proof.
@@ -1381,16 +1378,18 @@ public struct HubTabRoot: View {
         return home?.roleBase == "lease_resident" || home?.occupancy?.roleBase == "lease_resident"
     }
 
-    /// A fast check passed: back to Your Place, which reads the new level.
+    /// A fast check passed: back to Your Place for this Home, which reads the new level. From the Mail tab its link
+    /// opens it on the Place tab, the check's screen leaving the mail behind it.
     @MainActor
     private func leaveFastCheck(homeId: String) {
-        HomeVerifyOptionsStore.shared.forget(homeId: homeId)
+        guard mode != .hub else { return openPlaceRoot(homeId: homeId) }
         path.removeAll { route in
             switch route {
-            case .phoneCheck, .locationCheck: true
+            case .phoneCheck, .locationCheck, .verifyResidency: true
             default: false
             }
         }
+        router.handle(path: "/place/\(homeId)")
     }
 
     /// After Add Home in two steps: Your Place for the new Home, and its verify sheet once the sheet knows its rows.
@@ -1879,12 +1878,10 @@ public struct HubTabRoot: View {
         case let .beacon(handle): .beaconProfile(handle: handle)
         case let .business(businessId): .businessProfile(businessId: businessId)
         case let .businessListing(listing, around): .businessMapAt(.place(listing, around: around))
-        // Home rows come from `/api/homes/discover`, which only returns
-        // `public_preview` homes the viewer may not belong to. The home
-        // dashboard falls back to the public profile for non-members
-        // (`HomeDashboardViewModel.fetchPublicProfile`), so it is the
-        // correct landing surface for both cases.
-        case let .home(homeId): .homeDashboard(homeId: homeId)
+        // Home rows come from `/api/homes/discover`: `public_preview` homes the viewer may not belong to. The
+        // dashboard is for who lives there; anyone else can say it's theirs, as from Find or Add Home.
+        case let .home(homeId, isMember):
+            if isMember { .homeDashboard(homeId: homeId) } else { .claimOwnership(homeId: homeId) }
         }
     }
 
@@ -1930,10 +1927,12 @@ public struct HubTabRoot: View {
         guard navigationReady, rootTabs.selected == owningTab else { return }
         // An onChange callback can still carry a value consumed by the
         // mount task in the same frame. Never push that stale value twice.
+        let fromChat = router.pendingFromChat
         guard let pending, pending == router.pending(in: rootTabs.sceneID),
-              Self.ownsDeepLink(pending, tab: owningTab) else { return }
-        // A business's link waits until the person's businesses are known; one of theirs is Business Mode's.
-        if let id = pending.businessLinkId, !rootTabs.businessesKnown || rootTabs.ownBusinessIds.contains(id) { return }
+              fromChat ? pending.tabFromChat == owningTab : Self.ownsDeepLink(pending, tab: owningTab) else { return }
+        // A business's link waits until the person's businesses are known; one of theirs is Business Mode's, but for a chat's
+        // card: Back from its screen is the chat, with nothing put under it.
+        if !fromChat, let id = pending.businessLinkId, !rootTabs.businessesKnown || rootTabs.ownBusinessIds.contains(id) { return }
         // Mailbox is off for launch: a mailbox link or mail push opens the
         // "not in the app yet" placeholder (the mailbox root's launch scope).
         if pending.opensMailbox, !LaunchFeatures.mailbox {
@@ -1942,10 +1941,13 @@ public struct HubTabRoot: View {
             return
         }
         switch pending {
-        case let .gig(id) where !LaunchFeatures.openGigs:
+        case let .gig(id) where !LaunchFeatures.openGigs || fromChat:
             // Launch cut #4 (Open gigs): with the Tasks door hidden, a task's
             // detail (the lifecycle of a task you are part of) opens here.
             path.append(.gigDetail(gigId: id))
+            _ = router.consume()
+        case let .listing(id) where fromChat:
+            path.append(.listingDetail(listingId: id))
             _ = router.consume()
         case .feed, .post, .gig, .listing:
             // The Pulse tab owns these links. The Place stack can observe a
@@ -2057,7 +2059,7 @@ public struct HubTabRoot: View {
             // their shortcut to the queue. The list goes under a link
             // opened from the stack root, so Back has somewhere known to
             // land; opened from a screen (Notifications), Back returns there.
-            if path.isEmpty { path.append(.supportTrains) }
+            if path.isEmpty, !fromChat { path.append(.supportTrains) }
             if !id.isEmpty {
                 path.append(.supportTrainDetail(supportTrainId: id))
             }
@@ -2230,7 +2232,7 @@ public struct HubTabRoot: View {
             _ = router.consume()
         case let .businessOrders(businessId, orderId):
             // An order notice: the owner view underneath, so Back lands on the business.
-            path.append(.businessOwner(businessId: businessId))
+            if !fromChat { path.append(.businessOwner(businessId: businessId)) }
             path.append(.businessOrders(businessId: businessId, orderId: orderId))
             _ = router.consume()
         default:
@@ -2676,6 +2678,9 @@ public struct HubTabRoot: View {
                 },
                 onOpenRecord: { id in
                     Task { @MainActor in push(.homeRecord(homeId: id)) }
+                },
+                onOpenResidencyStatus: { id in
+                    Task { @MainActor in push(.residencyStatus(homeId: id)) }
                 }
             )
             // Another Home picked in the sidebar takes this one's place in the stack: its own identity, or SwiftUI keeps
@@ -3225,13 +3230,7 @@ public struct HubTabRoot: View {
                         }
                         path.append(.postcardVerification(homeId: homeId))
                     },
-                    onGoToPlace: {
-                        HomeVerifyOptionsStore.shared.forget(homeId: homeId)
-                        path.removeAll { route in
-                            if case .verifyResidency = route { return true }
-                            return false
-                        }
-                    }
+                    onGoToPlace: { leaveFastCheck(homeId: homeId) }
                 )
             )
         case let .verifyLandlord(homeId):
@@ -4838,7 +4837,10 @@ public struct HubTabRoot: View {
                 onOpenClaimOwnership: { homeId in
                     Task { @MainActor in push(.claimOwnership(homeId: homeId)) }
                 },
-                onOpenAddHome: { Task { @MainActor in push(.addHome) } }
+                onOpenHome: { homeId in Task { @MainActor in push(.homeDashboard(homeId: homeId)) } },
+                onOpenAddHome: { typed in
+                    Task { @MainActor in push(typed.isEmpty ? .addHome : .addHomeAt(address: typed)) }
+                }
             )
         case let .placeDashboard(homeId):
             placeDashboard(homeId: homeId, isActive: path.last == route && rootTabs.selected == owningTab)
@@ -4897,19 +4899,6 @@ public struct HubTabRoot: View {
                 onGoToPlace: { leaveFastCheck(homeId: homeId) },
                 onBack: { pop() }
             )
-        case let .placeVerifyStatus(homeId, method, address):
-            PlaceVerifyStatusView(
-                address: address,
-                method: method,
-                onBack: { pop() },
-                onDone: {
-                    path.removeAll { route in
-                        if case .placeVerifyStatus = route { return true }
-                        return false
-                    }
-                }
-            )
-            .id(homeId)
         case let .neighborCompose(homeId, address, recipient):
             NeighborMessageComposeView(
                 viewModel: NeighborMessageComposeViewModel(
@@ -4962,8 +4951,7 @@ public struct HubTabRoot: View {
                 onManageHomes: { path.append(.myHomes) },
                 // A new default changes where Place lands next time, not the Home on screen now.
                 onDefaultHomeChanged: { if isRoot, currentHomeId == nil { currentHomeId = homeId } },
-                // The sheet's doors open the REAL flows (Wedge Phase 2, D3);
-                // the simulated status screen stays only for previews.
+                // The sheet's doors open the REAL flows (Wedge Phase 2, D3).
                 onStartVerify: { method, _ in
                     path.append(Self.verifyRoute(method, homeId: homeId))
                 },

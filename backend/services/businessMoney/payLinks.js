@@ -219,7 +219,9 @@ async function paidScreen(invoice, business = null) {
   } catch (_) {
     paidText = when.toISOString().slice(0, 16).replace('T', ' ');
   }
-  const refunded = payment?.refunded_amount || 0;
+  const returnedRefunds = require('../returnedRefunds');
+  // What reached them, when their bank sent a refund back.
+  const back = returnedRefunds.payerReads(payment?.refunded_amount, payment?.refunded_amount > 0 ? (await returnedRefunds.shownFor([invoice.payment_id])).get(invoice.payment_id) : null);
   const state = payment?.payment_status === 'refunded_full' ? 'refunded' : 'paid';
   const priced = invoicePayments.quote(invoice, biz?.name);
   const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
@@ -241,7 +243,8 @@ async function paidScreen(invoice, business = null) {
     show_staff_text: invoicePayments.isCrewDay(invoice) ? 'Show this to the crew' : 'Show this to your staff',
     receipt: isLaunchFeatureEnabled('mailbox') && !guest ? { text: 'Receipt saved in Pantopus Mail', link: receiptId ? `/app/mailbox/${receiptId}` : null } : null,
     ...(review ? { review } : {}),
-    ...(refunded ? { refunded_cents: refunded, refunded_text: `${biz?.name || 'The business'} refunded ${shared.money(refunded)}` } : {}),
+    ...(back.cents || back.note ? { refunded_cents: back.cents,
+      refunded_text: [back.cents ? `${biz?.name || 'The business'} refunded ${shared.money(back.cents)}` : null, back.note].filter(Boolean).join('. ') } : {}),
     problem: {
       text: "Something's wrong with this payment",
       business_user_id: invoice.business_user_id,

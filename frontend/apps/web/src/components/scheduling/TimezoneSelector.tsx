@@ -259,6 +259,7 @@ export default function TimezoneSelector({
             aria-hidden
           />
           <input
+            autoCorrect="off"
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}

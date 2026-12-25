@@ -28,7 +28,7 @@ function payerView(invoice) {
 async function payerRows(invoices) {
   const rows = invoices || [];
   if (rows.length === 0) return [];
-  const { people, accounts } = await moneyCards.partiesFor(rows);
+  const [{ people, accounts }, returned] = await Promise.all([moneyCards.partiesFor(rows), moneyCards.returnedOf(rows)]);
   return rows.map((inv) => {
     const out = payerView(inv);
     const from = moneyCards.partyOf(inv.business_user_id, people, accounts);
@@ -36,7 +36,8 @@ async function payerRows(invoices) {
     out.kind = moneyCards.kindOf(inv);
     out.from = from;
     out.state = state;
-    out.label = moneyCards.LABELS[state].payer;
+    // Also when their bank sent a refund back: what reached them, and `refund_note` about the rest.
+    Object.assign(out, moneyCards.payerWords(inv, state, returned.get(inv.payment_id)));
     if (moneyCards.isPersonRow(inv)) {
       out.business = { id: from.id, name: from.name, username: from.username, profile_picture_url: from.profile_picture_url };
     }

@@ -122,6 +122,7 @@ export default function VaultPage() {
         <label htmlFor="vault-search" className="sr-only">Search all your mail, filed too</label>
         <Search className="pointer-events-none absolute left-7 top-[calc(50%+7px)] h-4 w-4 -translate-y-1/2 text-app-text-muted" aria-hidden />
         <input
+          autoCorrect="off"
           id="vault-search"
           type="search"
           value={text}

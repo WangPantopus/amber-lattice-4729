@@ -134,13 +134,8 @@ public final class AudienceProfileViewModel {
         if let rank = selectedTierRank {
             rows = rows.filter { $0.tierRank == rank }
         }
-        let query = followerSearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if !query.isEmpty {
-            rows = rows.filter { row in
-                row.displayName.lowercased().contains(query)
-                    || row.handle.lowercased().contains(query)
-            }
-        }
+        let words = SearchWords(followerSearchText)
+        if !words.isEmpty { rows = rows.filter { words.match($0.displayName, $0.handle) } }
         return Self.sortFollowers(rows, by: followerSort)
     }
 

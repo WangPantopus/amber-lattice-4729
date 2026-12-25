@@ -127,6 +127,10 @@ public struct PulseTabRoot: View {
             .onChange(of: currentUserId) { _, userId in
                 detailModels.retain(routes: [], userId: userId)
             }
+            .onChange(of: path.routes) { old, routes in
+                // A fold empties the stack for a moment and puts it back.
+                if restoringRoutes.isEmpty { rootTabs.chatCardStackChanged(in: RootTab.pulseHome, from: old, to: routes) }
+            }
             .presentsSurface($presentedSurface)
             .onChange(of: pendingLink) { _, pending in
                 consumeDeepLinkIfNeeded(pending: pending)
@@ -642,10 +646,14 @@ private extension PulseTabRoot {
     /// A post link: an Around you story's post opens the Story Reader in Today (AYM contract §3.6); any other post is
     /// pushed on this stack, as always.
     func openLinkedPost(_ id: String) {
+        let onTop = rootTabs.takesOnTop(in: RootTab.pulseHome)
         Task { @MainActor in
             if await AroundYouStoryProbe.isStory(postId: id) {
                 router.completePostArrival(id: id)
+                rootTabs.chatPostIsStory(onTop: onTop)
                 router.handle(path: "/app/today/around/\(id)")
+            } else if onTop {
+                path.append(.post(postId: id))
             } else {
                 let asks = leavingWords {
                     path.replaceNavigationPath(NavigationPath())

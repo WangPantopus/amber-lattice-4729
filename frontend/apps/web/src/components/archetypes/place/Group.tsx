@@ -23,14 +23,15 @@ export default function Group({ label, children, className = '', stack = false }
       <Overline as="div" className="px-0.5 mb-2 tracking-[0.08em] text-app-text-muted">
         {label}
       </Overline>
-      {/* Mobile: the designed vertical stack. Desktop (lg+): cards pair up
-          2-across; a lone card — or the odd one out at the end — spans the
-          full row so the grid never leaves a hole. */}
+      {/* The designed vertical stack; cards pair up 2-across from xl. At lg the
+          sidebar and the section rail leave a column too narrow for two. A lone
+          card — or the odd one out at the end — spans the full row so the grid
+          never leaves a hole. */}
       <div
         className={
           stack
             ? 'flex flex-col gap-2'
-            : 'flex flex-col gap-2 lg:grid lg:grid-cols-2 lg:gap-2.5 lg:items-stretch lg:[&>:only-child]:col-span-2 lg:[&>:last-child:nth-child(odd)]:col-span-2'
+            : 'flex flex-col gap-2 xl:grid xl:grid-cols-2 xl:gap-2.5 xl:items-stretch xl:[&>:only-child]:col-span-2 xl:[&>:last-child:nth-child(odd)]:col-span-2'
         }
       >
         {children}

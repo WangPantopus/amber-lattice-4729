@@ -27,12 +27,21 @@ enum HomesStoreReads {
             showsBeforeRecheck: gate
         )
         // Today or Place first on the bar, the next time the app opens (`RootTabOrder`).
-        if store === ScreenStore.shared { RootTabOrder.note(snapshot.value) }
+        if store === ScreenStore.shared {
+            RootTabOrder.note(snapshot.value)
+            HouseholdHomes.note(snapshot.value)
+        }
         return snapshot
     }
 
     static func peekMyHomes() -> ScreenSnapshot<MyHomesResponse>? {
         ScreenStore.shared.peek(HomesEndpoints.myHomes(), as: MyHomesResponse.self)
+    }
+
+    /// The default shared Home, when the list of homes is already here: a search for people to write to also looks among
+    /// who lives there.
+    static var knownHomeId: String? {
+        peekMyHomes()?.value.defaultSharedHome?.id
     }
 
     /// The Home "What do you need?" is about: the default one while the person is a verified resident of it; nil leaves

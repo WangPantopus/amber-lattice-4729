@@ -212,6 +212,7 @@ struct PlaceSwitcherSheet: View {
                     .background(Theme.Color.appSurfaceSunken)
                     .clipShape(Circle())
                     .pointerLift(cornerRadius: Radii.pill)
+                    .hitArea(horizontal: 7, vertical: 7)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -300,6 +301,7 @@ struct PlaceSwitcherSheet: View {
             }
             .padding(.vertical, 13)
             .padding(.horizontal, 14)
+            .contentShape(Rectangle())
             .pointerRowHover(cornerRadius: 14)
         }
         .buttonStyle(.plain)

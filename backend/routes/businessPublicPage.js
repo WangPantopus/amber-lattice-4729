@@ -322,7 +322,8 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
     if (!isSsrRead(req)) logPageView(req, bizUser.id);
 
     const [officialTrust, canAsk] = await Promise.all([trustFor(bizUser.id, req.user || null), asking]);
-    if (req.user) {
+    // Its items couldn't be read this time: nobody keeps a page that shows it with nothing to sell.
+    if (req.user || storefront.unread) {
       res.set('Cache-Control', 'private, no-store');
     } else {
       res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
@@ -508,7 +509,8 @@ router.get('/:username', optionalAuth, async (req, res) => {
     // page and live Business Moments (business-discovery-map CONTRACT §11; no Moments signed out).
     const [officialTrust, canAsk, booking, live] = await Promise.all([
       trustFor(bizUser.id, req.user || null), asking, ...businessCardExtras(bizUser.id, req.user?.id)]);
-    if (req.user) {
+    // Its items couldn't be read this time: nobody keeps a page that shows it with nothing to sell.
+    if (req.user || storefront.unread) {
       res.set('Cache-Control', 'private, no-store');
     } else {
       res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');

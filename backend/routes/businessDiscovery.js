@@ -408,7 +408,7 @@ router.get('/map', readCallerForListings, async (req, res) => {
     // The map's Verified chip keeps only businesses Pantopus verified. The read that takes every parameter
     // (20261210051500) decides it before its limit, so a busy view doesn't lose the ones past the cut.
     const verifiedChip = listingsOn && req.query.verified === 'true';
-    const { data: rows, error: rpcErr } = await supabaseAdmin.rpc(
+    let { data: rows, error: rpcErr } = await supabaseAdmin.rpc(
       'find_businesses_in_bounds',
       {
         p_south: south,
@@ -424,8 +424,11 @@ router.get('/map', readCallerForListings, async (req, res) => {
 
     if (rpcErr) {
       logger.error('find_businesses_in_bounds error', { error: rpcErr.message });
-      return res.status(500).json({ error: 'Map query failed' });
+      if (!listingsOn) return res.status(500).json({ error: 'Map query failed' });
+      // The listings are on this server's own disk: they are shown without the businesses on Pantopus, and asked for again.
+      rows = [];
     }
+    let markersUnread = Boolean(rpcErr);
 
     // Which of the returned businesses Pantopus verified (a reviewed document or a registry check). An address
     // that was accepted says nothing about the business, and self_attested is the owner's own word.
@@ -449,9 +452,12 @@ router.get('/map', readCallerForListings, async (req, res) => {
         ]);
         homeBasedSet = new Set(homeRows.map(r => r.business_user_id));
       } catch (err) {
-        // Unread, nobody is said to be unverified: the map fails instead.
+        // Unread, nobody is said to be unverified: the map goes without them, or fails when they are all it has.
         logger.error('business map verification read error', { error: err.message });
-        return res.status(500).json({ error: 'Map query failed' });
+        if (!listingsOn) return res.status(500).json({ error: 'Map query failed' });
+        rows = [];
+        verifiedRows = [];
+        markersUnread = true;
       }
       verifiedSet = new Set(verifiedRows
         .filter(r => PANTOPUS_VERIFIED_STATUSES.has(r.verification_status))
@@ -505,6 +511,11 @@ router.get('/map', readCallerForListings, async (req, res) => {
         require('../services/businessMap/live').withLiveMoments(markers, req.user?.id),
         listingsPart,
       ]);
+      // A business on Pantopus and its listing nobody claimed are one, as in the search.
+      if (markers.length && listings?.listings?.length) {
+        const pins = require('../services/businessMap/closest').pinsBeside(listings.listings, markers);
+        listings = { ...listings, listings: pins, listings_total: listings.listings_total - (listings.listings.length - pins.length) };
+      }
 
       // Read-time OSM storefront fallback (Step 3; strict ODbL isolation, 100 ms fail-open):
       // fills missing commercial storefronts in non-truncated pin viewports at zoom >= 13.
@@ -538,8 +549,8 @@ router.get('/map', readCallerForListings, async (req, res) => {
       }
     }
 
-    // Nothing to show only because the listings couldn't be read: the apps offer to try again, not an empty area.
-    if (listingsOn && listings === undefined && markers.length === 0) {
+    // Nothing to show only because something couldn't be read: the apps offer to try again, not an empty area.
+    if (listingsOn && markers.length === 0 && (listings === undefined || (markersUnread && !listings?.listings_total))) {
       return res.status(503).json({ error: "We couldn't load the businesses here. Please try again.", code: 'LISTINGS_UNAVAILABLE' });
     }
 
@@ -584,13 +595,16 @@ router.get('/map', readCallerForListings, async (req, res) => {
 
     if (listingsOn) {
       const businessMap = require('../services/businessMap/map');
-      res.set('Cache-Control', listings?.listings_pending ? 'no-store' : 'private, max-age=30, stale-while-revalidate=120');
+      // Half of it couldn't be read: the apps ask again in a moment, as they do for shops still being read, and nobody keeps it.
+      const halfRead = markersUnread || listings === undefined;
+      res.set('Cache-Control', halfRead || listings?.listings_pending ? 'no-store' : 'private, max-age=30, stale-while-revalidate=120');
       return res.json({
         markers, count: markers.length, nearest_activity_center,
         ...(listings || {
           listings_mode: 'pins', listings: [], cells: [], listings_total: 0, listings_truncated: false,
           release: null, attribution: businessMap.ATTRIBUTION,
         }),
+        ...(halfRead ? { listings_pending: true } : {}),
       });
     }
     res.json({ markers, count: markers.length, nearest_activity_center });

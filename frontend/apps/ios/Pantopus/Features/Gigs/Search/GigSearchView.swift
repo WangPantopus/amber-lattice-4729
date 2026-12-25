@@ -95,11 +95,16 @@ public struct GigSearchView: View {
                 }
             ),
             emptyState: viewModel.emptyStateContent,
+            tryAgain: viewModel.tryAgain,
             focusesOnOpen: !listsNewest,
             listsBeforeTyping: listsNewest,
             // Two across where there is room for them but not for a task beside them (the open Duo held upright).
             resultColumns: WideLayout.gridColumns(phone: 1, minimum: 320, spacing: 0, alignment: .top),
-            row: { GigSearchRow(content: $0, onOpenGig: openGig, onOpenedBeside: viewModel.keepSearch) },
+            resultsFooter: moreFooter,
+            row: { content in
+                GigSearchRow(content: content, onOpenGig: openGig, onOpenedBeside: viewModel.keepSearch)
+                    .onAppear { if content.id == viewModel.results.last?.id { Task { await viewModel.loadMore() } } }
+            },
             onCancel: onBack
         )
         .opensFromKeys { openGig($0.id) }
@@ -111,6 +116,15 @@ public struct GigSearchView: View {
             onItemChanged: { await viewModel.searchAgain() },
             { openBeside(HubRoute.gigDetail(gigId: $0.id), YouRoute.gigDetail(gigId: $0.id)) }
         )
+    }
+
+    /// Under the tasks while the next page is read, or when it couldn't be.
+    private var moreFooter: AnyView? {
+        if viewModel.moreFailed {
+            return AnyView(RefreshNotice(text: "Couldn't load more.") { Task { await viewModel.loadMore() } })
+        }
+        guard viewModel.isLoadingMore else { return nil }
+        return AnyView(Shimmer(height: 52, cornerRadius: Radii.lg).padding(Spacing.s4))
     }
 
     /// A search made before.

@@ -58,7 +58,7 @@ struct PlaceRiskDetailContent: View {
                 VStack(alignment: .leading, spacing: 0) {
                     PlaceDetailSectionLabel(text: "Heat & cold")
                     if let data = heat.heatCold, heat.status == .ready || heat.status == .stale {
-                        HeatColdCard(data: data).modifier(topicCard(.heatCold))
+                        HeatColdCard(data: data, today: today).modifier(topicCard(.heatCold))
                         PlaceSourceNote(name: heat.source ?? "", asOf: "7-day forecast")
                     } else {
                         vm.fallbackCard(heat).modifier(topicCard(.heatCold))
@@ -98,6 +98,11 @@ struct PlaceRiskDetailContent: View {
         }
     }
 
+    /// Today's date at the place ("2026-11-03"), as the forecast's days are written.
+    private var today: String {
+        SkyNote.dayKey(Date(), calendar: PlacePresentation.placeCalendar(vm.placeTimeZone))
+    }
+
     private func topicCard(_ id: PlaceSectionID) -> PlaceRiskTopicCard {
         PlaceRiskTopicCard(id: id, marked: marked, read: $read)
     }
@@ -130,9 +135,11 @@ struct PlaceRiskDetailContent: View {
     @ViewBuilder
     private var fridgeCard: some View {
         PlaceDetailSectionLabel(text: "Fridge card")
-        if intel.tier == .t4, let fridge {
+        if intel.tier == .t4, let proof = vm.neededProof {
+            PlaceNeededProofCard(icon: .heartPulse, title: "The 911-ready household card", proof: proof)
+        } else if intel.tier == .t4, let fridge {
             PlaceFridgeCardSection(vm: fridge)
-                .task { await fridge.load() }
+                .task(id: vm.refreshes) { await fridge.load() }
         } else {
             PlaceLockedCard(
                 icon: .heartPulse,
@@ -419,6 +426,7 @@ private struct EmergencyChecklist: View {
 /// is a GAP, not a reading of zero, and must never imply calm.
 private struct HeatColdCard: View {
     let data: PlaceHeatColdData
+    let today: String
 
     private static let levelColors: [Color] = [
         Color(red: 0.776, green: 0.894, blue: 0.706),
@@ -434,18 +442,11 @@ private struct HeatColdCard: View {
         return Theme.Color.warning
     }
 
-    private func weekday(_ date: String, isFirst: Bool) -> String {
-        if isFirst { return "Today" }
-        let parts = date.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3 else { return "" }
-        var comps = DateComponents()
-        comps.year = parts[0]
-        comps.month = parts[1]
-        comps.day = parts[2]
-        guard let d = Calendar(identifier: .gregorian).date(from: comps) else { return "" }
-        let fmt = DateFormatter()
-        fmt.dateFormat = "EEE"
-        return fmt.string(from: d)
+    /// A forecast kept past midnight starts with a day that is over: only today's own column says so.
+    private func weekday(_ date: String) -> String {
+        if date.prefix(10) == today { return "Today" }
+        guard let d = PlacePresentation.parseCalendarDay(date) else { return "" }
+        return PlaceFormatters.date("EEE", timeZone: PlaceFormatters.utc).string(from: d)
     }
 
     var body: some View {
@@ -464,21 +465,21 @@ private struct HeatColdCard: View {
 
                 if data.heatCovered, !data.heatDays.isEmpty {
                     HStack(alignment: .bottom, spacing: 6) {
-                        ForEach(Array(data.heatDays.prefix(7).enumerated()), id: \.element.date) { idx, day in
+                        ForEach(data.heatDays.prefix(7), id: \.date) { day in
                             VStack(spacing: 4) {
-                                Text(weekday(day.date, isFirst: idx == 0))
+                                Text(weekday(day.date))
                                     .font(.system(size: 11.5, weight: .semibold))
                                     .foregroundStyle(Theme.Color.appTextSecondary)
                                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                                     .fill(Self.levelColors[min(max(day.level, 0), 4)])
-                                    .frame(height: idx == 0 ? 34 : 22)
+                                    .frame(height: day.date.prefix(10) == today ? 34 : 22)
                                 Text("\(day.level)")
                                     .font(.system(size: 11))
                                     .foregroundStyle(Theme.Color.appTextMuted)
                             }
                             .frame(maxWidth: .infinity)
                             .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("\(weekday(day.date, isFirst: idx == 0)): \(day.label)")
+                            .accessibilityLabel("\(weekday(day.date)): \(day.label)")
                         }
                     }
                     Text("NWS HeatRisk, 0 (little to none) to 4 (extreme). Experimental product.")

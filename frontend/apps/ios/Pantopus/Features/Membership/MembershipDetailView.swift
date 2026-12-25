@@ -759,6 +759,7 @@ public struct MembershipDetailView: View {
             }
             .buttonStyle(.plain)
             .pointerHighlight(cornerRadius: Radii.md)
+            .disabled(viewModel.isRequestingRefund)
             .accessibilityIdentifier("membershipDetailRefundDismiss")
             Spacer(minLength: Spacing.s0)
         }
@@ -767,6 +768,7 @@ public struct MembershipDetailView: View {
         .background(Theme.Color.appSurface)
         // Not while it is on its way: only this card says when it failed.
         .closesOnEscape("Not now", enabled: !viewModel.isRequestingRefund) { viewModel.isRefundSheetPresented = false }
+        .interactiveDismissDisabled(viewModel.isRequestingRefund)
         .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("membershipRefundSheet")
     }
@@ -819,12 +821,14 @@ public struct MembershipDetailView: View {
             }
             .buttonStyle(.plain)
             .pointerHighlight(cornerRadius: Radii.md)
+            .disabled(viewModel.isChangingTier)
             .accessibilityIdentifier("membershipTierPickerDismiss")
         }
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.appSurface)
         .closesOnEscape("Cancel", enabled: !viewModel.isChangingTier) { viewModel.isTierPickerPresented = false }
+        .interactiveDismissDisabled(viewModel.isChangingTier)
         .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("membershipTierPicker")
     }

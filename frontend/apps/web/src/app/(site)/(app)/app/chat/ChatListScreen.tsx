@@ -5,6 +5,7 @@ import { MomentAvatar, inboxMomentLabel } from '@/components/moments/MomentLinks
 import { useEffect, useState, useCallback, useId, useMemo, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
+import dynamic from 'next/dynamic';
 import { useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import Image from 'next/image';
@@ -29,7 +30,11 @@ import { releaseShellReads } from '@/lib/shellReads';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { navigateChatPath, useChatOfflineShell } from '@/hooks/useChatOfflineShell';
 import { useHydrated } from '@/hooks/useHydrated';
+import { useGroupChats } from '@/lib/takenCareOf';
 import GuidanceScreen from '@/components/guidance/GuidanceScreen';
+
+// Starting a group chat; not in the list's own scripts.
+const NewGroupDialog = dynamic(() => import('@/components/chat/group/NewGroupDialog'), { ssr: false });
 
 type NewChatPerson = { id: string; name: string; handle: string; avatar?: string | null };
 
@@ -122,6 +127,8 @@ export default function ChatListPage() {
   /** How many messages the search found; null until its answer is in. */
   const [messageMatches, setMessageMatches] = useState<number | null>(null);
   const [newChatOpen, setNewChatOpen] = useState(false);
+  const [newGroupOpen, setNewGroupOpen] = useState(false);
+  const groupChats = useGroupChats();
   const newChatTitleId = useId();
   const [newChatQuery, setNewChatQuery] = useState('');
   const [newChatResults, setNewChatResults] = useState<User[]>([]);
@@ -526,6 +533,11 @@ export default function ChatListPage() {
           disabled={pages.loadingMore} onClick={() => void pages.loadMore()}>{pages.loadingMore ? 'Loading conversations…' : 'Load more conversations'}</button>}
       </div>
 
+      {newGroupOpen && (
+        <NewGroupDialog onClose={() => setNewGroupOpen(false)} onBack={() => { setNewGroupOpen(false); openNewChat(); }}
+          onStarted={(roomId) => { setNewGroupOpen(false); navigateChatPath(`/app/chat/${roomId}`, router.push); }} />
+      )}
+
       {/* On document.body: AppShell's <main> is its own stacking context, so from inside it this dialog's backdrop
           could not cover the header and sidebar, which stayed clickable behind it. */}
       {newChatOpen && typeof document !== 'undefined' && createPortal(
@@ -580,6 +592,17 @@ export default function ChatListPage() {
                   {newChatSearchFailed}
                   <button type="button" onClick={() => setNewChatAttempt((n) => n + 1)} className="ml-2 underline font-medium">Try again</button>
                 </div>
+              )}
+
+              {groupChats.on && (
+                <button type="button" onClick={() => { setNewChatOpen(false); setNewGroupOpen(true); }}
+                  className="mt-3 flex min-h-14 w-full items-center gap-3 rounded-xl border border-app px-3 text-left hover-bg-app transition">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-100"><Users className="h-5 w-5 text-emerald-700" aria-hidden /></span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium text-app">New group</span>
+                    <span className="block text-xs text-app-muted">Chat with several people at once</span>
+                  </span>
+                </button>
               )}
 
               <div className="mt-3 max-h-80 overflow-auto rounded-xl border border-app divide-y divide-app">

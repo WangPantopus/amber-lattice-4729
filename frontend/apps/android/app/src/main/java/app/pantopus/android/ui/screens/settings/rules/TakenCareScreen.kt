@@ -44,8 +44,10 @@ import app.pantopus.android.ui.components.RefreshOnStoreChange
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.ToastMessage
+import app.pantopus.android.ui.screens.place.today.AfterAQuestion
 import app.pantopus.android.ui.screens.place.today.UpdatingLine
 import app.pantopus.android.ui.screens.place.today.pageAgeWords
+import app.pantopus.android.ui.screens.place.today.restsAfterAChange
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 
@@ -82,8 +84,7 @@ fun TakenCareScreen(
             title = "Taken care of",
             onBack = routes.onBack,
             modifier = Modifier.testTag("takenCare.page"),
-            refreshing = false,
-            onRefresh = viewModel::load,
+            pull = rememberCarePull(stored.refreshing, viewModel::load),
             action =
                 data?.takeIf { it.count > 0 || it.paused != null }?.let {
                         page ->
@@ -191,7 +192,7 @@ fun CareThingScreen(
             title = shown?.title ?: "Taken care of",
             onBack = routes.onBack,
             modifier = Modifier.testTag("careThing.page"),
-            onRefresh = viewModel::load,
+            pull = rememberCarePull(stored.refreshing, viewModel::load),
         ) {
             pageAgeWords(stored.refreshing, stored.fetchedAt, online)?.let { UpdatingLine(it, turning = online) }
             when {
@@ -308,7 +309,7 @@ private fun CareFrame(
             viewModel.consumeToast()
         }
     }
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().restsAfterAChange(AfterAQuestion, AfterAQuestion::justClosed)) {
         content()
         ToastHost(controller = controller, modifier = Modifier.align(Alignment.BottomCenter))
     }
@@ -338,13 +339,17 @@ fun CareQuestion(
     onNo: () -> Unit,
     destructive: Boolean = false,
 ) {
+    val answered: (() -> Unit) -> Unit = { answer ->
+        AfterAQuestion.closed()
+        answer()
+    }
     AlertDialog(
-        onDismissRequest = onNo,
+        onDismissRequest = { answered(onNo) },
         containerColor = PantopusColors.appSurface,
         title = { Text(words.title) },
         text = words.body?.let { { Text(it) } },
         confirmButton = {
-            TextButton(onClick = onYes, modifier = Modifier.testTag("care.question.yes")) {
+            TextButton(onClick = { answered(onYes) }, modifier = Modifier.testTag("care.question.yes")) {
                 Text(
                     words.yes,
                     color = if (destructive) PantopusColors.error else PantopusColors.primary600,
@@ -353,7 +358,7 @@ fun CareQuestion(
             }
         },
         dismissButton = {
-            TextButton(onClick = onNo, modifier = Modifier.testTag("care.question.no")) {
+            TextButton(onClick = { answered(onNo) }, modifier = Modifier.testTag("care.question.no")) {
                 Text(words.no, color = PantopusColors.appTextSecondary)
             }
         },
@@ -434,6 +439,7 @@ private fun careIcon(kind: String): PantopusIcon =
         "repeating_plan" -> PantopusIcon.ArrowsRepeat
         "pickup_reminder", "home_ask" -> PantopusIcon.Trash2
         "check_back" -> PantopusIcon.Clock
+        "refund_ask" -> PantopusIcon.CreditCard
         "plan_alert" -> PantopusIcon.Flag
         "card" -> PantopusIcon.Check
         else -> PantopusIcon.Sparkles

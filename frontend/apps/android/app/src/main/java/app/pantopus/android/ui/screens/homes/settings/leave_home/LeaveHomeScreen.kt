@@ -33,9 +33,19 @@ fun LeaveHomeScreen(
     removal: HomeMemberRemovalViewModel = hiltViewModel(),
 ) {
     val state by removal.state.collectAsStateWithLifecycle()
+    // The person has left this Home and the page says so.
+    val finished = state.pending?.request?.takeIf { state.outcome?.state == "completed" && it.intent.homeId == viewModel.homeId }
     HomeMemberRemovalDialog(
         target = HomeMemberRemovalTarget(viewModel.homeId, self = true),
-        onClose = onBack,
+        // Before leaving, Close and the system Back go back. Once the person has left, the screens underneath belong to
+        // a Home they can't open, so both do what Done does; if the receipt can't be put away they still get out.
+        onClose = {
+            when {
+                finished == null -> onBack()
+                state.canAcknowledge && state.error == null -> removal.acknowledge(finished.requestId, state.generation, onLeft)
+                else -> onLeft()
+            }
+        },
         onAcknowledged = { if (state.outcome?.state == "completed") onLeft() else onBack() },
         viewModel = removal,
         onTransfer = { onTransfer(viewModel.homeId) },

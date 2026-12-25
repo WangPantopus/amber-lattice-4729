@@ -338,6 +338,8 @@ fun WeekQuestion(
     /** Whom to ask, when more than one person could be. */
     choose: (@Composable () -> Unit)? = null,
     problem: String? = null,
+    /** Goes on to the next one without answering this one. */
+    onSkip: (() -> Unit)? = null,
 ) = Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
     CareSectionTitle("Now, one at a time")
     CareCard(Modifier.testTag("week.now")) {
@@ -386,6 +388,7 @@ fun WeekQuestion(
         }
     }
     after?.let { WeekSmallLine(it, TextAlign.Center) }
+    onSkip?.let { CareTextAction("Skip for now", it, Modifier.testTag("week.skip")) }
 }
 
 private const val MOST_CIRCLES = 3

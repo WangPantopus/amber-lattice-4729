@@ -41,6 +41,8 @@ public struct AINeedsYouTodayResponse: Decodable, Sendable, Hashable {
     public let lead: AINeedsYouTodayItemDTO?
     public let more: [AINeedsYouTodayItemDTO]
     public let moreLine: String?
+    /// The same line for an app that keeps another thing first than this answer's.
+    public let moreLineKept: String?
     public let pageLine: String?
     public let groups: [Group]
     public let quiet: Words?
@@ -58,6 +60,7 @@ public struct AINeedsYouTodayResponse: Decodable, Sendable, Hashable {
         lead = try container.decodeIfPresent(AINeedsYouTodayItemDTO.self, forKey: .lead)
         more = try container.decodeIfPresent([AINeedsYouTodayItemDTO].self, forKey: .more) ?? []
         moreLine = try container.decodeIfPresent(String.self, forKey: .moreLine)
+        moreLineKept = try container.decodeIfPresent(String.self, forKey: .moreLineKept)
         pageLine = try container.decodeIfPresent(String.self, forKey: .pageLine)
         groups = try container.decodeIfPresent([Group].self, forKey: .groups) ?? []
         quiet = try container.decodeIfPresent(Words.self, forKey: .quiet)
@@ -72,6 +75,7 @@ public struct AINeedsYouTodayResponse: Decodable, Sendable, Hashable {
         case view, state, lead, more, groups, quiet, problem, elsewhere, idea
         case asOf = "as_of"
         case moreLine = "more_line"
+        case moreLineKept = "more_line_kept"
         case pageLine = "page_line"
         case takingCare = "taking_care"
     }
@@ -81,7 +85,8 @@ public struct AINeedsYouTodayResponse: Decodable, Sendable, Hashable {
 public struct AINeedsYouTodayItemDTO: Decodable, Sendable, Hashable, Identifiable {
     /// One of the buttons (section 3.3). One this app doesn't know is left out.
     public struct Action: Decodable, Sendable, Hashable {
-        /// `open`, `task_done`, `still_coming` or `pickup_days`.
+        /// `open`, `task_done`, `still_coming`, `pickup_days`, `week_not_now`,
+        /// `booking_new_time_yes` or `booking_new_time_no`.
         public let kind: String
         public let label: String
         /// `filled` or `plain`.
@@ -91,12 +96,19 @@ public struct AINeedsYouTodayItemDTO: Decodable, Sendable, Hashable, Identifiabl
         public let taskId: String?
         public let planId: String?
         public let coming: Bool?
+        public let weekId: String?
+        public let bookingId: String?
+        /// The suggested time that was on the screen.
+        public let startAt: String?
 
         private enum CodingKeys: String, CodingKey {
             case kind, label, style, link, coming
             case homeId = "home_id"
             case taskId = "task_id"
             case planId = "plan_id"
+            case weekId = "week_id"
+            case bookingId = "booking_id"
+            case startAt = "start_at"
         }
     }
 

@@ -27,7 +27,7 @@ struct DocumentSearchView: View {
         // On a big screen the search opens on every document, not on an empty column beside an empty side; the keyboard
         // waits for a tap on the field, so it doesn't cover them.
         let listsAll = WideLayout.isBigScreen
-        let failed = listsAll && viewModel.couldNotRead
+        let failed = viewModel.couldNotRead
         return SearchListShell(
             placeholder: "Search documents",
             query: Binding(

@@ -8,13 +8,16 @@ import app.pantopus.android.data.api.models.ai.AINeedsTodayItemDto
 import app.pantopus.android.data.api.models.ai.AINeedsTodayResponse
 import app.pantopus.android.data.api.models.ai.AITakingCareLineDto
 import app.pantopus.android.data.api.models.homes.UpdateHomeTaskRequest
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.homes.HomeTasksRepository
 import app.pantopus.android.data.plans.PlansRepository
+import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.data.takencare.TakenCareFeature
 import app.pantopus.android.data.week.YourWeekRepository
 import app.pantopus.android.ui.screens.autopilot.ideas.isOver
+import app.pantopus.android.ui.screens.scheduling.invitee.customer.newTimeWords
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -95,6 +98,7 @@ class NeedsNow
         private val tasks: HomeTasksRepository,
         private val plans: PlansRepository,
         private val week: YourWeekRepository,
+        private val bookings: SchedulingRepository,
         private val feature: TakenCareFeature,
         auth: AuthRepository,
     ) {
@@ -130,7 +134,7 @@ class NeedsNow
             changedAt = SystemClock.uptimeMillis()
         }
 
-        fun justChanged(): Boolean = SystemClock.uptimeMillis() - changedAt < REST_MS
+        fun justChanged(): Boolean = SystemClock.uptimeMillis() - changedAt < REST_MS || AfterAQuestion.justClosed()
 
         /** Another account's things never show, nor wait to be sent as this one's. */
         private var account = 0
@@ -225,7 +229,8 @@ class NeedsNow
                 before.copy(
                     answer = if (moves) data else before.answer,
                     hidden = if (moves) hidden.filterTo(mutableSetOf()) { it in listed } else before.hidden,
-                    moreLine = data.moreLine,
+                    // While another item stays first, the newest answer's own line leaves out the one it would lead with.
+                    moreLine = data.moreLineKept?.takeIf { !moves && shown != null && data.lead?.id != shown } ?: data.moreLine,
                     takingCare = data.takingCare,
                     fetchedAt = fetchedAt,
                     now = now,
@@ -325,6 +330,9 @@ class NeedsNow
         private fun answer(
             item: AINeedsTodayItemDto,
             action: AINeedsActionDto,
+            words: (NetworkError) -> String = { NEEDS_NOT_SAVED },
+            /** A refusal means it changed since: the list as it is now. */
+            readsAgain: Boolean = false,
             send: suspend () -> NetworkResult<Unit>,
         ) {
             if (_state.value.busy != null || item.id in _state.value.hidden) return
@@ -334,9 +342,15 @@ class NeedsNow
             scope.launch {
                 val result = send()
                 if (asked != account) return@launch
-                val failed = result is NetworkResult.Failure
-                _state.update { it.copy(busy = null, message = if (failed) NEEDS_NOT_SAVED else null) }
-                if (failed) return@launch
+                val error = (result as? NetworkResult.Failure)?.error
+                _state.update { it.copy(busy = null, message = error?.let(words)) }
+                if (error != null) {
+                    if (readsAgain) {
+                        mayMove = true
+                        read(force = true)
+                    }
+                    return@launch
+                }
                 sent += item.id
                 _state.update { it.copy(hidden = it.hidden + item.id) }
                 changed()
@@ -352,6 +366,19 @@ class NeedsNow
         ) {
             val id = action.weekId ?: return
             answer(item, action) { week.notNow(id) }
+        }
+
+        /** Yes or no to a time a business suggested for a booking: it counts only for the time that was here to read. */
+        fun answerNewTime(
+            item: AINeedsTodayItemDto,
+            action: AINeedsActionDto,
+            accept: Boolean,
+        ) {
+            val booking = action.bookingId ?: return
+            val time = action.startAt ?: return
+            answer(item, action, words = { newTimeWords(it, null) ?: NEEDS_NOT_SAVED }, readsAgain = true) {
+                bookings.answerNewTime(booking, time, accept)
+            }
         }
 
         fun askPickupDays() = _state.update { it.copy(pickupDaysAsked = true) }

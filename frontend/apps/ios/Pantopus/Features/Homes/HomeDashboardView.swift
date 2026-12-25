@@ -19,7 +19,7 @@ struct HomeDashboardView: View {
     @State private var showsInviteOwner = false
     /// The invitation as a page, its fields beside what it says (`HomeSheetWay.fillsWindow`). It covers this screen, so
     /// unlike the sheet it stays when this one goes off the screen.
-    @State private var invitesOnPage = false
+    @State private var invitePage: HomeFormOpening?
     @State private var isVisible = false
 
     private static let actionLabels: [String: String] = [
@@ -121,6 +121,8 @@ struct HomeDashboardView: View {
     private let onOpenOwnership: ((String) -> Void)?
     /// "Your home's record" near the top — the host's record page for this home.
     private let onOpenRecord: ((String) -> Void)?
+    /// "Residency status", for someone who can't open this home yet: what happens next with their request.
+    private let onOpenResidencyStatus: ((String) -> Void)?
 
     init(
         homeId: String,
@@ -148,7 +150,8 @@ struct HomeDashboardView: View {
         onTrackPackage: ((String) -> Void)? = nil,
         onSendMail: ((String) -> Void)? = nil,
         onOpenOwnership: ((String) -> Void)? = nil,
-        onOpenRecord: ((String) -> Void)? = nil
+        onOpenRecord: ((String) -> Void)? = nil,
+        onOpenResidencyStatus: ((String) -> Void)? = nil
     ) {
         _viewModel = State(initialValue: HomeDashboardViewModel(homeId: homeId))
         self.homeId = homeId
@@ -177,6 +180,7 @@ struct HomeDashboardView: View {
         self.onSendMail = onSendMail
         self.onOpenOwnership = onOpenOwnership
         self.onOpenRecord = onOpenRecord
+        self.onOpenResidencyStatus = onOpenResidencyStatus
     }
 
     /// Current signed-in user's email; used by the Invite Owner form
@@ -236,12 +240,12 @@ struct HomeDashboardView: View {
         }
         .onChange(of: viewModel.isCurrent) { _, current in
             if !current { showsInviteOwner = false
-                invitesOnPage = false
+                invitePage = nil
                 viewModel.retireSession()
             }
         }
-        .homeFormPage(isPresented: $invitesOnPage) {
-            InviteOwnerFormView(homeId: homeId, currentUserEmail: currentUserEmail) { invitesOnPage = false }
+        .homeFormPage(item: $invitePage) { _ in
+            InviteOwnerFormView(homeId: homeId, currentUserEmail: currentUserEmail) { invitePage = nil }
         }
         // Beside My homes the bar is that list's, with its title and Back.
         .toolbar(onBack == nil || isOpenedBesideList ? .automatic : .hidden, for: .navigationBar)
@@ -302,6 +306,11 @@ struct HomeDashboardView: View {
                 Button("Open your Home tasks") { if viewModel.isCurrent { onOpenTasks?(homeId) } }
                     .shortPageButton(.primary)
                     .accessibilityIdentifier("homeDashboard_limitedTasks")
+            }
+            if content.verificationKind == "residency", let onOpenResidencyStatus {
+                Button("Residency status") { if viewModel.isCurrent { onOpenResidencyStatus(homeId) } }
+                    .shortPageButton(content.canOpenTasks ? .secondary : .primary)
+                    .accessibilityIdentifier("homeDashboard_residencyStatus")
             }
             if content.verificationKind == "ownership" {
                 Button("Continue ownership verification") { if viewModel.isCurrent { onClaimOwnership?() } }
@@ -608,7 +617,7 @@ struct HomeDashboardView: View {
     }
 
     private func inviteOwner() {
-        if HomeSheetWay.fillsWindow { invitesOnPage = true } else { showsInviteOwner = true }
+        if HomeSheetWay.fillsWindow { invitePage = HomeFormOpening() } else { showsInviteOwner = true }
     }
 
     private func openMembersOrInvite() {

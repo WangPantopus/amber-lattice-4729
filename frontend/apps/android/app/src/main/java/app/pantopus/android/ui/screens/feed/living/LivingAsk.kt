@@ -330,7 +330,7 @@ internal fun LivingSearchBox(
         enabled = mode != LivingSearchMode.BUSY,
         textStyle = TextStyle(color = PantopusColors.appText, fontSize = 15.sp),
         cursorBrush = SolidColor(PantopusColors.appText),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { onSearch() }),
         modifier = modifier.fillMaxWidth().onHardwareEnter(onSearch).testTag(look.fieldTag),
         decorationBox = { inner ->

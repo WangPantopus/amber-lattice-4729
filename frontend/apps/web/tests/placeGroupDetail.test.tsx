@@ -40,6 +40,7 @@ jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), prefetch: jest.fn() }),
   useParams: () => ({}),
   usePathname: () => '/app/place',
+  useSearchParams: () => jest.requireActual('./addressParams').useAddressParams(),
 }));
 
 const GROUP: Record<PlaceSectionId, PlaceSection['group']> = {

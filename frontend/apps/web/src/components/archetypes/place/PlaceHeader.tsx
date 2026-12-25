@@ -13,6 +13,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { MapPin, ChevronsUpDown } from 'lucide-react';
+import { HIT_AREA } from './hitArea';
 import { PlaceAvatar, type PlaceAvatarStatus } from './primitives';
 import PlaceSwitcher, { type PlaceSwitcherHome } from './PlaceSwitcher';
 
@@ -66,7 +67,7 @@ export default function PlaceHeader({
 
   return (
     <header className={`flex items-start justify-between gap-3 ${className}`}>
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <h1 className="text-[28px] leading-8 font-bold -tracking-[0.02em] text-app-text">{title}</h1>
         {canSwitch ? (
           <button
@@ -74,7 +75,7 @@ export default function PlaceHeader({
             onClick={() => setSwitcherOpen(true)}
             aria-haspopup="dialog"
             aria-expanded={switcherOpen}
-            className="-mx-1 mt-1 flex max-w-full items-center rounded-md px-1 py-0.5 hover:bg-app-hover transition-colors"
+            className={`-mx-1 mt-1 flex max-w-full items-center rounded-md px-1 py-0.5 hover:bg-app-hover transition-colors ${HIT_AREA.text}`}
           >
             {addressLine}
           </button>

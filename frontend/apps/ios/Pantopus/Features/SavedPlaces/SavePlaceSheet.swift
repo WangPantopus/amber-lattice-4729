@@ -299,6 +299,9 @@ public final class SavedPlacesStore {
 
     private let api: APIClient
     private var loaded = false
+    /// Removals the server hasn't answered yet, by place: Undo waits for its
+    /// own, or the removal would land after the save and take the place again.
+    @ObservationIgnored private var removing: [String: Task<Void, any Error>] = [:]
 
     public init() {
         api = .shared
@@ -412,11 +415,15 @@ public final class SavedPlacesStore {
         let removed = saved[index]
         saved.remove(at: index)
         undo = SavedPlaceUndo(dto: removed, index: index)
+        let removal = Task { [api] in _ = try await api.request(SavedPlacesEndpoints.remove(id: id)) }
+        removing[id] = removal
+        defer { removing[id] = nil }
         do {
-            try await api.request(SavedPlacesEndpoints.remove(id: id))
+            try await removal.value
             HomesStoreReads.savedPlacesChanged(store: ScreenStore.store(for: api))
         } catch {
-            saved.insert(removed, at: min(index, saved.count))
+            // Undo may have put it back already.
+            if !saved.contains(where: { $0.id == id }) { saved.insert(removed, at: min(index, saved.count)) }
             undo = nil
             toast = ToastMessage(text: "Couldn\u{2019}t remove \(removed.label).", kind: .error)
         }
@@ -427,6 +434,7 @@ public final class SavedPlacesStore {
         undo = nil
         let dto = snapshot.dto
         saved.insert(dto, at: min(snapshot.index, saved.count))
+        try? await removing[dto.id]?.value
         do {
             let response = try await api.request(
                 SavedPlacesEndpoints.save(SavePlaceBody(from: dto)),

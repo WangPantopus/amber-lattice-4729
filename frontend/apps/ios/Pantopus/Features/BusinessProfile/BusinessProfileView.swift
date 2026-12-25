@@ -80,8 +80,9 @@ public struct BusinessProfileView: View {
                 ToastView(message: ToastMessage(text: toast, kind: .neutral))
                     .padding(.bottom, Spacing.s16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .dismissToast(after: toast, minimum: 2) {
+                    .dismissToast(after: toast, minimum: viewModel.toastSeconds) {
                         viewModel.toastMessage = nil
+                        viewModel.toastSeconds = 2
                     }
             }
             savedAffordanceOverlay

@@ -155,17 +155,20 @@ public enum StorefrontFailure: Error, Sendable {
 enum StorefrontAPI {
     private struct Body: Decodable {
         let error: String?
+        /// The sentence, where `error` is a code (scheduling).
+        let message: String?
         let code: String?
         let field: String?
         let details: StorefrontRefusalDetails?
 
         private enum CodingKeys: String, CodingKey {
-            case error, code, field, details
+            case error, message, code, field, details
         }
 
         init(from decoder: any Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             error = c.lenient(String.self, forKey: .error)
+            message = c.lenient(String.self, forKey: .message)
             code = c.lenient(String.self, forKey: .code)
             field = c.lenient(String.self, forKey: .field)
             details = c.lenient(StorefrontRefusalDetails.self, forKey: .details)
@@ -219,9 +222,10 @@ enum StorefrontAPI {
 
     static func refusal(status: Int, body: Data) -> StorefrontFailure.Refusal {
         let read = try? JSONDecoder().decode(Body.self, from: body)
-        let sentence = read?.error?.trimmingCharacters(in: .whitespacesAndNewlines)
         // "Not found" and codes are for the app, not for people.
-        let readable = sentence.flatMap { $0.contains(" ") && $0 != "Not found" && !APIError.isMachineCode($0) ? $0 : nil }
+        let readable = [read?.error, read?.message]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { $0.contains(" ") && $0 != "Not found" && !APIError.isMachineCode($0) }
         return .init(status: status, code: read?.code, message: readable, field: read?.field, details: read?.details)
     }
 }

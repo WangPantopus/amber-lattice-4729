@@ -66,7 +66,7 @@ final class SavedPlaceRootViewModel {
 }
 
 struct SavedPlaceRootView: View {
-    @State private var viewModel: SavedPlaceRootViewModel
+    @State private var kept: KeptModel<SavedPlaceRootViewModel>
     private let unreadCount: Int
     private let scrollToTop: UUID?
     private let onOpenNotifications: () -> Void
@@ -78,7 +78,7 @@ struct SavedPlaceRootView: View {
     @State private var askTopic: AIAskTopic?
 
     init(
-        viewModel: SavedPlaceRootViewModel,
+        viewModel: @autoclosure @escaping @MainActor () -> SavedPlaceRootViewModel,
         unreadCount: Int,
         scrollToTop: UUID?,
         onOpenNotifications: @escaping () -> Void,
@@ -87,7 +87,7 @@ struct SavedPlaceRootView: View {
         onLookUpAddress: @escaping () -> Void,
         onOpenDetail: ((PlaceDetailGroup) -> Void)? = nil
     ) {
-        _viewModel = State(initialValue: viewModel)
+        _kept = State(initialValue: KeptModel(viewModel))
         self.unreadCount = unreadCount
         self.scrollToTop = scrollToTop
         self.onOpenNotifications = onOpenNotifications
@@ -95,6 +95,10 @@ struct SavedPlaceRootView: View {
         self.onSetUpHome = onSetUpHome
         self.onLookUpAddress = onLookUpAddress
         self.onOpenDetail = onOpenDetail
+    }
+
+    private var viewModel: SavedPlaceRootViewModel {
+        kept.model
     }
 
     var body: some View {
@@ -126,7 +130,7 @@ struct SavedPlaceRootView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
         .refreshable { await viewModel.refresh() }
-        .refreshFailureToast($viewModel.refreshFailureMessage)
+        .refreshFailureToast(Bindable(viewModel).refreshFailureMessage)
         .askPantopus($askTopic)
         .refreshesOnStoreChange { await viewModel.load() }
         .accessibilityElement(children: .contain)

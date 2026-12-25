@@ -4,6 +4,7 @@
 // ============================================================
 
 import { get, post, del, patch } from '../client';
+import type { OwnerCheck } from './homeVerify';
 
 // ============================================================
 // TYPES
@@ -60,6 +61,8 @@ export interface OwnershipClaim {
   has_evidence?: boolean | null;
   /** What a claim in review still needs before it can be approved; null otherwise or when unknown. */
   approval?: ClaimApprovalProgress | null;
+  /** An owner claim's ID and title check (VERIFY2), before `approval`; absent while `home_verify_v2` is off. */
+  owner?: OwnerCheck | null;
   /** What a Pantopus reviewer asked for (Request info) while the claim waits; null when nothing is asked. */
   info_request?: ClaimInfoRequest | null;
   /** The address the person claimed (their own entry), on GET /api/homes/my-ownership-claims. */
@@ -316,8 +319,11 @@ export async function startClaimIdentityCheck(homeId: string, claimId: string): 
   return post(`/api/homes/${homeId}/ownership-claims/${claimId}/identity-check`, { platform: 'web' });
 }
 
-/** The claimant's checklist after the server re-reads an open identity check from Stripe. */
-export async function getClaimIdentityCheck(homeId: string, claimId: string): Promise<{ approval: ClaimApprovalProgress | null }> {
+/**
+ * The claimant's checklist after the server re-reads an open identity check from Stripe. `owner` (VERIFY2) is where an
+ * owner's ID and title check stands; absent while `home_verify_v2` is off.
+ */
+export async function getClaimIdentityCheck(homeId: string, claimId: string): Promise<{ approval: ClaimApprovalProgress | null; owner?: OwnerCheck | null }> {
   return get(`/api/homes/${homeId}/ownership-claims/${claimId}/identity-check`);
 }
 

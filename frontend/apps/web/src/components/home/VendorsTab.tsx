@@ -170,6 +170,7 @@ export default function VendorsTab({ homeId }: { homeId: string }) {
         <div className="bg-surface rounded-xl border border-app p-4 space-y-3">
           <div className="flex items-center gap-2">
             <input
+              autoCorrect="off"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search businesses by name or username…"

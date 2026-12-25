@@ -161,6 +161,8 @@ public enum YouRoute: Hashable {
     /// A12.10 — Create Business wizard. Reached from the My Businesses
     /// FAB / empty-state CTA in the You tab (and deep link / waitlist).
     case createBusiness
+    /// The claim wizard opened on one of the business map's listings: "Claim it" on its card.
+    case claimListing(candidateId: String)
     /// T6.3f / P14 — Home dashboard for a specific home, reached from
     /// the My homes row tap inside the You stack.
     case homeDashboard(homeId: String)
@@ -750,7 +752,7 @@ public struct YouTabRoot: View {
              .addEmergencyInfo, .uploadDocument, .addHouseholdTask, .editPersona,
              .composeBroadcast, .composePost, .editPost, .editSignup, .addGuest, .addBill,
              .claimOwnership, .verifyResidency, .verifyLandlord, .businessWaitlist,
-             .createBusiness, .claimBusiness, .composeTask, .composeChecklistHire, .composeListing, .editListing,
+             .createBusiness, .claimBusiness, .claimListing, .composeTask, .composeChecklistHire, .composeListing, .editListing,
              .startSupportTrain, .ceremonialMail, .privacyHandshake:
             true
         case let .scheduling(route):
@@ -782,7 +784,8 @@ public struct YouTabRoot: View {
         case let .beacon(handle): .beaconProfile(handle: handle)
         case let .business(businessId): .businessProfile(businessId: businessId)
         case let .businessListing(listing, around): .businessMapAt(.place(listing, around: around))
-        case let .home(homeId): .homeDashboard(homeId: homeId)
+        case let .home(homeId, isMember):
+            if isMember { .homeDashboard(homeId: homeId) } else { .claimOwnership(homeId: homeId) }
         }
     }
 
@@ -791,7 +794,7 @@ public struct YouTabRoot: View {
         let actions = BusinessMapActions(
             openBusiness: { businessId in path.append(.businessProfile(businessId: businessId)) },
             openChat: { destination in path.append(.chatConversation(destination)) },
-            claim: { _ in path.append(.createBusiness) }
+            claim: { candidateId in path.append(.claimListing(candidateId: candidateId)) }
         )
         return BusinessMapView(actions: actions, opening: opening) { pop() }
             .readableColumnWidens(from: ReinventedPulseColumns.widensFrom)
@@ -1323,7 +1326,10 @@ public struct YouTabRoot: View {
                 onOpenClaimOwnership: { homeId in
                     Task { @MainActor in path.append(.claimOwnership(homeId: homeId)) }
                 },
-                onOpenAddHome: { Task { @MainActor in path.append(.addHome) } }
+                onOpenHome: { homeId in Task { @MainActor in path.append(.homeDashboard(homeId: homeId)) } },
+                onOpenAddHome: { typed in
+                    Task { @MainActor in path.append(typed.isEmpty ? .addHome : .addHomeAt(address: typed)) }
+                }
             )
         case .myClaims:
             MyClaimsListView(
@@ -2184,6 +2190,7 @@ public struct YouTabRoot: View {
                 },
                 onBack: { Task { @MainActor in pop() } }
             )
+            .environment(\.closesChatSheet, isTab ? nil : onClose)
         case let .homeBills(homeId):
             BillsListView(
                 viewModel: BillsListViewModel(
@@ -2586,6 +2593,25 @@ public struct YouTabRoot: View {
                     }
                 )
             }
+        case let .claimListing(candidateId):
+            CreateBusinessWizardView(
+                claimCandidateId: candidateId,
+                onClose: { Task { @MainActor in pop() } },
+                onOpenBusiness: { businessId in
+                    // The claimed business's dashboard in the wizard's place: Back returns to the map.
+                    Task { @MainActor in
+                        pop()
+                        path.append(.businessOwner(businessId: businessId))
+                    }
+                },
+                onOpenDocumentUpload: { businessId in
+                    Task { @MainActor in
+                        pop()
+                        path.append(.businessOwner(businessId: businessId))
+                        path.append(.businessLegal(businessId: businessId))
+                    }
+                }
+            )
         case .businessWaitlist, .createBusiness:
             // Waitlist is retired — both routes open the create wizard.
             CreateBusinessWizardView(
@@ -2681,7 +2707,8 @@ public struct YouTabRoot: View {
                     Task { @MainActor in path.append(.ceremonialMail) }
                 },
                 onOpenOwnership: { id in path.append(.homeOwners(homeId: id)) },
-                onOpenRecord: { id in path.append(.homeRecord(homeId: id)) }
+                onOpenRecord: { id in path.append(.homeRecord(homeId: id)) },
+                onOpenResidencyStatus: { id in path.append(.residencyStatus(homeId: id)) }
             )
         case let .homeRecord(homeId):
             HomeRecordView(

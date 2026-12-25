@@ -272,6 +272,8 @@ final class DeepLinkRouter {
         case hubToday(briefingDeliveryId: String?, kind: String?)
         /// `/app/today` opens the address Today tab, without a briefing detail.
         case todayTab
+        /// `pantopus://week` and `/app/today/week`: "Your week" over Today, or Today alone while it is off for the person.
+        case yourWeek
         /// `/app/today/around/:storyId` (a notification, a briefing row) and a public story's
         /// `https://pantopus.com/news/:state/:city/:slug` tapped inside the app: Today's Around you with the story in
         /// the Story Reader. `key` is the story's id, its post's id or its slug (`GET /api/around-you/stories/:key`).
@@ -359,6 +361,8 @@ final class DeepLinkRouter {
 
     /// The most recent pending destination. Consumers read this and then call `consume()`.
     private(set) var pending: Destination?
+    /// `pending` was tapped in a chat, where Back from its screen returns (`ChatReturn`).
+    private(set) var pendingFromChat = false
     /// Prevent a queued auth-state replay from dispatching an active arrival twice.
     private(set) var activeContentArrival: Destination?
 
@@ -412,6 +416,7 @@ final class DeepLinkRouter {
         // secrets, addresses or account identifiers. Diagnostics receive only
         // a fixed category; the original destination stays in the routing flow.
         onDiagnostic(Self.routingKind(of: destination).rawValue)
+        pendingFromChat = false
         apply(destination: destination, persistencePath: Self.normalizedPath(for: url))
     }
 
@@ -422,6 +427,12 @@ final class DeepLinkRouter {
         let normalized = Self.normalizeIncoming(path)
         guard let url = URL(string: normalized) else { return }
         handle(url: url)
+    }
+
+    /// `handle(path:)` for a card or a link tapped in a chat.
+    func handleFromChat(path: String) {
+        handle(path: path)
+        pendingFromChat = pending != nil
     }
 
     /// A notification action may resume only for its server-selected recipient.
@@ -451,7 +462,10 @@ final class DeepLinkRouter {
     }
 
     func consume() -> Destination? {
-        defer { pending = nil }
+        defer {
+            pending = nil
+            pendingFromChat = false
+        }
         return pending
     }
 
@@ -852,8 +866,11 @@ final class DeepLinkRouter {
             // token-accept surface it uses for `.invite`.
             if let code = segments.dropFirst().first, !code.isEmpty { return .joinInvite(code: code) }
             return .unknown(url)
+        case "week" where segments.count == 1 && url.scheme != "http" && url.scheme != "https":
+            return .yourWeek
         case "today":
             if segments.count == 1 { return .todayTab }
+            if segments.count == 2, segments[1] == "week" { return .yourWeek }
             // `/app/today/around/:storyId`: the story in Around you's reader.
             if segments.count == 3, segments[1] == "around", !segments[2].isEmpty { return .todayStory(key: segments[2]) }
             return .unknown(url)

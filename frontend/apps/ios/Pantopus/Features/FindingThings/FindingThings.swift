@@ -86,18 +86,44 @@ struct OpenedPage: Hashable {}
 struct IdeaPage: View {
     let model: OneIdeaModel
     @State private var asks = false
+    /// One order to look at, asked for from this answer. It is a question of its own: closing it leaves the answer as it was.
+    @State private var orders = OneIdeaModel()
+    @State private var isOrdering = false
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        OneIdeaView(model: model, title: model.title, onBack: { model.close() }, onRun: run)
+        OneIdeaView(model: model, title: model.title, onBack: { model.close() }, onRun: run, onOrder: orderAction)
+            .modifier(OrdersInstead(orders: orders, isOrdering: $isOrdering, onRun: run))
             .panelBesideOrSheet(isPresented: $asks, idealWidth: 420) { inPanel in
                 IdeaQuestionScreen(model: model, title: model.title, inPanel: inPanel) { model.closeQuestion() }
             }
-            .onChange(of: model.question != nil, initial: true) { _, open in asks = open }
+            .onChange(of: model.question != nil, initial: true) { _, open in
+                // One panel at a time.
+                if open { isOrdering = false }
+                asks = open
+            }
             .onChange(of: asks) { _, asks in if !asks, model.question != nil { model.closeQuestion() } }
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active else { return }
+                model.watchTime()
+                orders.watchTime()
+            }
             .readableColumn()
             .toolbar(.hidden, for: .navigationBar)
+    }
+
+    /// Nil once suggesting an order went off for this person.
+    private var orderAction: (() -> Void)? {
+        orders.isOff ? nil : { order() }
+    }
+
+    private func order() {
+        // One panel at a time.
+        if model.question != nil { model.closeQuestion() }
+        model.orderInstead(in: orders)
+        isOrdering = true
     }
 
     private func run(_ action: IdeaActionDTO) {
@@ -106,7 +132,7 @@ struct IdeaPage: View {
         case .tryAgain: model.tryAgain()
         case .useLocation, .typePlace:
             model.askWhere()
-            if action.known == .typePlace { model.asksForTown = true }
+            if action.known == .typePlace { model.typesTown() }
         default: IdeaOpener(tabs: tabs, openURL: openURL) { model.onAsk?($0) }.run(action)
         }
     }
@@ -123,7 +149,7 @@ struct IdeaOpener {
         switch action.known {
         case .directions:
             IdeaDirections.open(action)
-        case .open:
+        case .open, .checkout, .choose:
             guard let link = action.link else { return }
             if let tabs { tabs.openLink(link) } else { DeepLinkRouter.shared.handle(path: link) }
         case .web:

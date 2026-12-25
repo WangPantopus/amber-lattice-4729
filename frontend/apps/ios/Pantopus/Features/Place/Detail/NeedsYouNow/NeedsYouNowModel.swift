@@ -51,7 +51,13 @@ final class NeedsYouNowModel {
     private(set) var busy: String?
     var toast: ToastMessage?
     /// "Can't make it" waits for its question to be answered.
-    var leaving: Leaving?
+    var leaving: Leaving? {
+        // Its question closed: a second tap on its button must not land on what is behind it.
+        didSet {
+            if oldValue != nil, leaving == nil { movedAt = Date() }
+        }
+    }
+
     /// The home Today shows.
     @ObservationIgnored var homeId: String?
     /// A thing's time passed while Today was open: what shows is worked out again.
@@ -246,13 +252,21 @@ extension NeedsYouNowModel {
         isReading || readAt.map { Date().timeIntervalSince($0) < 3 } ?? false
     }
 
+    /// What has passed its time goes at once, before any read: a timer stands still while a phone sleeps, and offline no
+    /// answer comes to take it away.
+    func lookAtClock() {
+        clock = Date()
+        noteMove()
+        hideInTime()
+    }
+
     /// The list from earlier in this session at once, then the server's. It names people and bills, so like the
     /// notification list it is never kept on the phone: after a cold start it is read before it shows.
     func load(_ reason: Reason) async {
         guard account != nil else { return }
         let store = ScreenStore.store(for: api)
         let endpoint = AIEndpoints.needsYouToday(homeId: homeId, opens: Self.opens(homeId: homeId))
-        clock = Date()
+        lookAtClock()
         saidNotToday = IdeaNotToday.wasSaid(by: account)
         if reason == .shown, let waiting { put(waiting) }
         if answer == nil, let saved = store.peek(endpoint, as: AINeedsYouTodayResponse.self), let kept = NeedsYouAnswer(saved.value) {
@@ -301,7 +315,7 @@ extension NeedsYouNowModel {
         let swapsIdea = lead == nil && first == nil && quiet != nil && fresh.standing == .quiet && fresh.idea?.id != answer?.idea?.id
         if reason == .changed, swapsIdea || (lead.map { first?.id != $0.id } ?? false) {
             waiting = fresh
-            answer?.moreLine = fresh.moreLine
+            answer?.moreLine = fresh.moreLineKept ?? fresh.moreLine
             answer?.takingCare = fresh.takingCare
             answer?.takingCareCount = fresh.takingCareCount
             answer?.isPaused = fresh.isPaused
@@ -334,31 +348,6 @@ extension NeedsYouNowModel {
             // What follows it, or that nothing does, is the server's to say. In a task of its own: a new list ends this one.
             if TakenCareOfFlags.shared.isOn { Task { [weak self] in await self?.load(.changed) } }
         }
-    }
-
-    /// What this app opens, by the contract's names (section 3.4): the server leaves out anything else, so it never
-    /// leads. A name whose screens are off for the first launch, or for this person, isn't sent.
-    static func opens(homeId: String?) -> [String] {
-        let id = "00000000-0000-4000-8000-000000000000"
-        let links: [(name: String, link: String)] = [
-            ("task", "homes/\(id)/tasks/\(id)"),
-            ("home_members", "homes/\(id)/members?tab=requests"),
-            ("notifications", "notifications"),
-            ("connections", "connections?tab=requests"),
-            ("assistant", "assistant?nudge=\(id)"),
-            ("post", "posts/\(id)"),
-            ("dispatch", "dispatch/\(id)"),
-            ("business_dispatch", "business/\(id)/dispatch/\(id)"),
-            ("business_orders", "businesses/\(id)/orders"),
-            ("order", "order/\(id)"),
-            ("invoice", "invoice/\(id)"),
-            ("activity", "activity?tab=active"),
-            ("mailbox", "mailbox")
-        ]
-        let plans = PlansFlags.shared.plans ? ["plan", "plan_requests"] : []
-        return plans
-            + links.filter { DeepLinkRouter.shared.canResolve(path: "pantopus://\($0.link)") }.map(\.name)
-            + (homeId == nil ? [] : ["pickup_days"])
     }
 }
 
@@ -428,16 +417,60 @@ extension NeedsYouNowModel {
 
     /// "I'm coming" or "Can't make it", asked already.
     func answerStillComing(_ thing: NeedsYouThing, _ act: NeedsYouAct, planId: String, coming: Bool) async {
+        await tell(thing, act, PlansEndpoints.stillComing(planId: planId, coming: coming)) {
+            PlansStoreReads.changed()
+            savedCount += 1
+        }
+    }
+
+    /// "Not now" to "Your week is ready".
+    func leaveWeek(_ thing: NeedsYouThing, _ act: NeedsYouAct, weekId: String) async {
+        await tell(thing, act, WeekEndpoints.notNow(weekId: weekId), behind: YourWeekFlags.shared)
+    }
+
+    /// "Take Monday" or "Keep Thursday". A no from the server says why, and the list is read again: the time may have
+    /// changed, or be taken.
+    func answerNewTime(_ thing: NeedsYouThing, _ act: NeedsYouAct, _ answer: BookingNewTimeAnswer) async {
+        guard busy == nil else { return }
+        busy = "\(thing.id)|\(act.id)"
+        defer { busy = nil }
+        let outcome = await answer.send(api: api)
+        if outcome.isDone {
+            done.insert(thing.id)
+            NotificationCenter.default.post(name: .bookingsChanged, object: nil)
+        }
+        toast = ToastMessage(text: outcome.words, kind: outcome.isDone ? .success : .neutral)
+        noteMove(byPerson: true)
+        // Not taken, or nobody can tell: the person asked, so what is so now shows at once, also in place of this one.
+        await load(outcome.isDone ? .changed : .shown)
+    }
+
+    /// Something changed at home on a page over Today: "Coming up at home" reads its list again.
+    func homeChanged() {
+        savedCount += 1
+    }
+
+    /// Sends a button's answer; the thing goes once it is saved.
+    private func tell(
+        _ thing: NeedsYouThing,
+        _ act: NeedsYouAct,
+        _ endpoint: Endpoint,
+        behind part: TodaySwitch? = nil,
+        saved: () -> Void = {}
+    ) async {
         guard busy == nil else { return }
         busy = "\(thing.id)|\(act.id)"
         defer { busy = nil }
         do {
-            _ = try await api.request(PlansEndpoints.stillComing(planId: planId, coming: coming), as: EmptyResponse.self)
+            _ = try await api.request(endpoint, as: EmptyResponse.self)
             done.insert(thing.id)
             noteMove(byPerson: true)
-            PlansStoreReads.changed()
-            savedCount += 1
+            saved()
             await load(.changed)
+        } catch APIError.notFound where part != nil {
+            // Its switch went off for this person: the list without it.
+            part?.wentOff()
+            await load(.shown)
         } catch {
             toast = ToastMessage(text: NeedsYouSentences.notSaved, kind: .error)
         }

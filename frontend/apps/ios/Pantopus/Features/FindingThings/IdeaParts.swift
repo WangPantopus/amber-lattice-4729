@@ -25,6 +25,14 @@ enum IdeaSentences {
     static let noLocation = "We can\u{2019}t see where you are. Type a town or ZIP code instead."
     static let noLocationForFriends = "We can\u{2019}t see where you are, so we can\u{2019}t look for plans near you."
     static let tryAgain = "Try again"
+    static let anotherOrder = "Show me something else"
+    static let offlineOrder = "You\u{2019}re offline, so you can\u{2019}t order right now."
+    static let lookAgain = "Look again"
+    static let orderPassed = IdeaAnswerDTO.Message(
+        title: "The price and times may have changed",
+        line: "We can look again.",
+        note: nil
+    )
 
     static let `where` = IdeaAnswerDTO.Message(
         title: "Where are you?",
@@ -80,6 +88,7 @@ extension NeedsYouLook {
         case "food": NeedsYouLook(.utensils, Theme.Color.warning, Theme.Color.warmAmberBg)
         case "coffee": NeedsYouLook(.coffee, Theme.Color.warning, Theme.Color.warmAmberBg)
         case "park", "trail": NeedsYouLook(.trees, Theme.Color.home, Theme.Color.homeBg)
+        case "shop": NeedsYouLook(.shoppingBag, Theme.Color.warning, Theme.Color.warmAmberBg)
         case "library": NeedsYouLook(.bookmark, Theme.Color.primaryInk, Theme.Color.primary100)
         case "event": NeedsYouLook(.calendarDays, Theme.Color.primaryInk, Theme.Color.primary100)
         case "people": NeedsYouLook(.users, Theme.Color.primaryInk, Theme.Color.primary100)
