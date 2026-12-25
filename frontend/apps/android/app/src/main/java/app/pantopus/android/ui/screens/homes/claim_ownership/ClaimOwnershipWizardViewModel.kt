@@ -5,6 +5,7 @@
     "CyclomaticComplexMethod",
     "LoopWithTooManyJumpStatements",
     "MagicNumber",
+    "LargeClass",
 )
 
 package app.pantopus.android.ui.screens.homes.claim_ownership
@@ -36,6 +37,8 @@ import app.pantopus.android.ui.screens.shared.wizard.WizardProgressLabel
 import app.pantopus.android.ui.screens.shared.wizard.WizardSecondaryCta
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -127,6 +130,10 @@ data class ClaimOwnershipUiState(
     val billMode: Boolean = false,
     /** The last bill read: `needs_review` or `unreadable` stay on screen; `verified` opens "You're verified". */
     val billResult: String? = null,
+    /** "Confirm with your ID" comes before the deed (VERIFY2), while the server offers the owner's ID check. */
+    val offersIdCheck: Boolean = false,
+    /** The claim is being filed, or Stripe's page asked for. */
+    val isOpeningIdCheck: Boolean = false,
 ) {
     /**
      * Only render the "ask a verified owner" option when the home has a
@@ -235,6 +242,9 @@ open class ClaimOwnershipWizardViewModel
          */
         private var pendingClaimId: String? = null
 
+        /** "Confirm with your ID" for an owner (VERIFY2), while the server offers it. */
+        private val ownerCheck = ClaimOwnerCheck(homeId, repository, fastVerify)
+
         /**
          * `routing_classification` from the claim POST, held across the
          * warning round-trip and the challenge activation.
@@ -328,10 +338,10 @@ open class ClaimOwnershipWizardViewModel
             if (!isOpeningCurrent || !_state.value.contextReady) return
             when (_state.value.currentStep) {
                 ClaimOwnershipStep.Start ->
-                    if (_state.value.selectedStartMethod == ClaimStartMethod.AskVerifiedOwner) {
-                        viewModelScope.launch { sendHouseholdRequest() }
-                    } else {
-                        transitionTo(ClaimOwnershipStep.Upload)
+                    when (_state.value.selectedStartMethod) {
+                        ClaimStartMethod.AskVerifiedOwner -> viewModelScope.launch { sendHouseholdRequest() }
+                        ClaimStartMethod.ConfirmWithId -> startIdCheck()
+                        ClaimStartMethod.VerifyOwnership -> transitionTo(ClaimOwnershipStep.Upload)
                     }
                 ClaimOwnershipStep.Upload -> startSubmit()
                 ClaimOwnershipStep.Success ->
@@ -343,7 +353,7 @@ open class ClaimOwnershipWizardViewModel
 
         init {
             viewModelScope.launch { session.invalidated.collect { if (it) sessionExpired() } }
-            viewModelScope.launch { loadContext() }
+            viewModelScope.launch { openStart() }
             // The Bill check: a residency upload while the server offers the bill read. Off: today's upload.
             if (verificationType == ClaimVerificationType.Residency && fastVerify != null) {
                 viewModelScope.launch {
@@ -357,13 +367,57 @@ open class ClaimOwnershipWizardViewModel
 
         fun selectStartMethod(method: ClaimStartMethod) {
             if (method == ClaimStartMethod.AskVerifiedOwner && !_state.value.showsAskVerifiedOwner) return
-            _state.update { it.copy(selectedStartMethod = method) }
+            if (method == ClaimStartMethod.ConfirmWithId && !_state.value.offersIdCheck) return
+            if (_state.value.isOpeningIdCheck) return
+            _state.update { it.copy(selectedStartMethod = method, submitError = null) }
+        }
+
+        // MARK: - Confirm with your ID (VERIFY2 3.4)
+
+        /** The wizard's context and, for an owner, the ways to confirm: read together, so the start shows them at once. */
+        private suspend fun openStart() =
+            coroutineScope {
+                val start = if (verificationType == ClaimVerificationType.Owner) async { ownerCheck.read() } else null
+                loadContext()
+                val current = _state.value
+                when (start?.await()) {
+                    ClaimOwnerCheck.Start.UNDER_WAY ->
+                        if (current.contextReady && current.currentStep == ClaimOwnershipStep.Start) {
+                            pendingEvent.value = ClaimOwnershipOutboundEvent.OpenStatus
+                        }
+                    ClaimOwnerCheck.Start.OFFERED ->
+                        if (current.contextReady && isOpeningCurrent) {
+                            _state.update { it.copy(offersIdCheck = true, selectedStartMethod = ClaimStartMethod.ConfirmWithId) }
+                        }
+                    else -> Unit
+                }
+            }
+
+        /** "Continue to Stripe": the owner claim first when there is none, then Stripe's page for it. */
+        private fun startIdCheck() {
+            if (_state.value.isOpeningIdCheck) return
+            if (!networkMonitor.isOnline.value) {
+                _state.update { it.copy(submitError = "You're offline. Try again when you're back online.") }
+                return
+            }
+            _state.update { it.copy(isOpeningIdCheck = true, submitError = null) }
+            viewModelScope.launch {
+                evidenceAction {
+                    (ownerCheck.claimId ?: resolveClaimId())?.let { claimId ->
+                        when (val page = ownerCheck.stripePage(claimId)) {
+                            is ClaimOwnerCheck.Page.Refused -> _state.update { it.copy(submitError = page.words) }
+                            is ClaimOwnerCheck.Page.Open -> pendingEvent.value = page.event
+                        }
+                    }
+                }
+                _state.update { it.copy(isOpeningIdCheck = false) }
+            }
         }
 
         fun retryContext() {
             if (!isOpeningCurrent || _state.value.isLoadingContext) return
             _state.update { it.copy(isLoadingContext = true, contextError = null) }
-            viewModelScope.launch { loadContext() }
+            viewModelScope.launch { openStart() }
         }
 
         /** Bind the claim session and exact permitted preview before accepting documents. */
@@ -853,14 +907,14 @@ open class ClaimOwnershipWizardViewModel
                         progressFraction = index.toFloat() / total.toFloat(),
                         leading = WizardLeadingControl.Close,
                         primaryCtaLabel =
-                            if (state.selectedStartMethod == ClaimStartMethod.AskVerifiedOwner) {
-                                "Send request"
-                            } else {
-                                "Start claim"
+                            when (state.selectedStartMethod) {
+                                ClaimStartMethod.AskVerifiedOwner -> "Send request"
+                                ClaimStartMethod.ConfirmWithId -> "Continue to Stripe"
+                                ClaimStartMethod.VerifyOwnership -> "Start claim"
                             },
-                        primaryCtaEnabled = state.contextReady && !state.isSendingAskRequest,
+                        primaryCtaEnabled = state.contextReady && !state.isSendingAskRequest && !state.isOpeningIdCheck,
                         secondaryCta = null,
-                        isSubmitting = state.isSendingAskRequest,
+                        isSubmitting = state.isSendingAskRequest || state.isOpeningIdCheck,
                         // Once the user has touched Upload (picked a file or
                         // typed a note), Back→Start must still surface the
                         // discard-confirm so an X tap doesn't dump the

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.platform.UriHandler
+import app.pantopus.android.BuildConfig
 import timber.log.Timber
 
 /**
@@ -22,6 +23,17 @@ object ExternalLinks {
 
     /** [raw] as an https address with a host, else null: payment pages (Stripe's) open only over https. */
     fun httpsUri(raw: String?): Uri? = webUri(raw)?.takeIf { it.scheme == "https" }
+
+    /**
+     * Stripe's ID page: https, as [httpsUri]. A debug build also opens the page a local backend stands in for Stripe
+     * with, which has no certificate.
+     */
+    fun identityPageUri(raw: String?): Uri? = httpsUri(raw) ?: webUri(raw)?.takeIf { isIdentityPage(raw.orEmpty()) }
+
+    /** Whether [raw] may open as Stripe's ID page ([identityPageUri]), without Android's `Uri`. */
+    fun isIdentityPage(raw: String): Boolean = raw.startsWith("https://") || (BuildConfig.DEBUG && LOCAL_PAGE.containsMatchIn(raw))
+
+    private val LOCAL_PAGE = Regex("^http://(localhost|127\\.0\\.0\\.1|10\\.0\\.2\\.2)(:\\d+)?/")
 
     /** Whether [raw] is an http(s) address with a host. */
     fun isWeb(raw: String?): Boolean = webUri(raw) != null

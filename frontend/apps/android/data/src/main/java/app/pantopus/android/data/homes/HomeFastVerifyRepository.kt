@@ -2,15 +2,22 @@ package app.pantopus.android.data.homes
 
 import android.content.Context
 import app.pantopus.android.data.api.models.homes.HomeVerifyOptions
+import app.pantopus.android.data.api.models.homes.IdCheckResponse
+import app.pantopus.android.data.api.models.homes.IdCheckStartResponse
 import app.pantopus.android.data.api.models.homes.LocationChallengeResponse
 import app.pantopus.android.data.api.models.homes.LocationCheckRequest
 import app.pantopus.android.data.api.models.homes.LocationCheckResponse
 import app.pantopus.android.data.api.models.homes.LocationProofDto
+import app.pantopus.android.data.api.models.homes.OwnerNoticeResponse
+import app.pantopus.android.data.api.models.homes.OwnerObjectionRequest
+import app.pantopus.android.data.api.models.homes.OwnerObjectionResponse
 import app.pantopus.android.data.api.models.homes.PhoneCheckStartRequest
 import app.pantopus.android.data.api.models.homes.PhoneCheckStartResponse
 import app.pantopus.android.data.api.models.homes.PhoneCheckVerifyRequest
 import app.pantopus.android.data.api.models.homes.PhoneCheckVerifyResponse
 import app.pantopus.android.data.api.models.homes.PostcardReportRequest
+import app.pantopus.android.data.api.models.homes.SaleAnswerRequest
+import app.pantopus.android.data.api.models.homes.SaleAnswerResponse
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
@@ -22,6 +29,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import java.time.Instant
+import java.time.OffsetDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -30,6 +39,7 @@ import javax.inject.Singleton
  * account and Home kept in memory, so Place and the verify sheet draw the server's answer at once and read it again.
  */
 @Singleton
+@Suppress("TooManyFunctions") // One verification area: each check, notice and note is its own small function.
 class HomeFastVerifyRepository
     @Inject
     constructor(
@@ -64,12 +74,35 @@ class HomeFastVerifyRepository
             when (val result = safeApiCall { api.verifyOptions(homeId) }) {
                 is NetworkResult.Success -> {
                     val options = result.data.takeIf { it.homeId.equals(homeId, ignoreCase = true) }
-                    if (key(homeId) == key) answers.update { it + (key to options) }
+                    if (key(homeId) == key) {
+                        answers.update { it + (key to options) }
+                        noteNightReading(key.account, key.homeId, options)
+                    }
                 }
                 is NetworkResult.Failure ->
                     if (result.error is NetworkError.NotFound && key(homeId) == key) answers.update { it + (key to null) }
             }
             return cached(homeId)
+        }
+
+        /**
+         * The Home whose night reading (VERIFY2) waits for the signed-in person, as the last options said: kept on the
+         * phone, so the app knows it whichever tab it opens on. Null while none waits and while the switch is off.
+         */
+        fun homeWaitingForNight(): String? = account()?.let { prefs.getString("$NIGHT_READING.$it", null) }
+
+        private fun noteNightReading(
+            account: String,
+            homeId: String,
+            options: HomeVerifyOptions?,
+        ) {
+            val note = "$NIGHT_READING.$account"
+            val waits = options?.confirmsWithoutDocuments == true && options.nightCheck != null
+            if (waits) {
+                prefs.edit().putString(note, homeId).apply()
+            } else if (prefs.getString(note, null) == homeId) {
+                prefs.edit().remove(note).apply()
+            }
         }
 
         /** "This wasn't me" for a scanned card's [code] at [homeId]; true once the server recorded it. */
@@ -128,6 +161,68 @@ class HomeFastVerifyRepository
                 )
             }
 
+        /** Stripe's page for the ID check at [homeId] (VERIFY2 3.2). */
+        suspend fun startIdCheck(homeId: String): NetworkResult<IdCheckStartResponse> =
+            safeApiCall(surfaceForbiddenBody = true) { api.startIdCheck(homeId) }
+
+        /** Where the ID check at [homeId] stands; the server reads Stripe again each time. */
+        suspend fun idCheck(homeId: String): NetworkResult<IdCheckResponse> =
+            safeApiCall(surfaceForbiddenBody = true) { api.idCheck(homeId) }
+
+        /** What the people at [homeId] are told about the owner's claim [claimId]; 404 for anyone else (VERIFY2 3.5). */
+        suspend fun ownerNotice(
+            homeId: String,
+            claimId: String,
+        ): NetworkResult<OwnerNoticeResponse> = safeApiCall { api.ownerNotice(homeId, claimId) }
+
+        /** "This isn't right" about the owner's claim [claimId]: the wait stops and a person at Pantopus looks. */
+        suspend fun objectToOwner(
+            homeId: String,
+            claimId: String,
+            reason: String,
+            note: String?,
+        ): NetworkResult<OwnerObjectionResponse> = safeApiCall { api.objectToOwner(homeId, claimId, OwnerObjectionRequest(reason, note)) }
+
+        /**
+         * After a recorded sale (VERIFY2 3.6): [stillHere], or moved out. A mark that needs one more check is noted on the
+         * phone, because the next options no longer carry the question ([needsCheckAfterSale]).
+         */
+        suspend fun answerSale(
+            homeId: String,
+            stillHere: Boolean,
+            saleDate: String,
+        ): NetworkResult<SaleAnswerResponse> {
+            val noted = saleCheckKey(homeId)
+            val result = safeApiCall { api.answerSale(homeId, SaleAnswerRequest(if (stillHere) SALE_STILL_HERE else SALE_MOVED_OUT)) }
+            if (result is NetworkResult.Success && noted != null) {
+                val edit = prefs.edit()
+                if (stillHere && result.data.needsCheck) edit.putString(noted, "${Instant.now()}|$saleDate") else edit.remove(noted)
+                edit.apply()
+            }
+            return result
+        }
+
+        /**
+         * "Yes, I live here" still waits for a check at [homeId]: no check in [options] has passed since that answer, and
+         * they don't ask about another sale. It only reads: a note that is settled just stops matching.
+         */
+        fun needsCheckAfterSale(
+            homeId: String,
+            options: HomeVerifyOptions,
+        ): Boolean {
+            if (options.saleQuestion?.waitsForCheck == true) return true
+            val note = saleCheckKey(homeId)?.let { prefs.getString(it, null) } ?: return false
+            val answered = runCatching { Instant.parse(note.substringBefore('|')) }.getOrNull() ?: return false
+            val asksAgain = options.saleQuestion?.let { it.saleDate != note.substringAfter('|') } == true
+            val passed =
+                options.evidence.any { check ->
+                    runCatching { OffsetDateTime.parse(check.at).toInstant() }.getOrNull()?.isAfter(answered) == true
+                }
+            return options.isFast && !passed && !asksAgain
+        }
+
+        private fun saleCheckKey(homeId: String): String? = account()?.let { "$SALE_CHECK.$it.${homeId.lowercase()}" }
+
         private fun account(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
 
         /** Add Home in two steps (`home_short_add`) as last read for the signed-in person; off when never read. */
@@ -146,5 +241,9 @@ class HomeFastVerifyRepository
         private companion object {
             const val PREFS = "home_fast_verify"
             const val SHORT_ADD = "short_add_home"
+            const val SALE_CHECK = "sale_check"
+            const val NIGHT_READING = "night_reading"
+            const val SALE_STILL_HERE = "still_here"
+            const val SALE_MOVED_OUT = "moved_out"
         }
     }

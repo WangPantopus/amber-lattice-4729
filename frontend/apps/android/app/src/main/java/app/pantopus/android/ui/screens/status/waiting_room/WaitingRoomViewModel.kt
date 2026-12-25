@@ -5,6 +5,8 @@ package app.pantopus.android.ui.screens.status.waiting_room
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.routing.ExternalLinks
+import app.pantopus.android.data.api.models.homes.HomeOwnerCheck
 import app.pantopus.android.data.api.models.homes.OwnershipClaimDto
 import app.pantopus.android.data.api.models.homes.PersonalHomeResidencyProgress
 import app.pantopus.android.data.api.models.tenant.TenantHomeStatusResponse
@@ -16,6 +18,7 @@ import app.pantopus.android.data.tenant.TenantRepository
 import app.pantopus.android.ui.screens.homes.HomeDashboardAccessFactory
 import app.pantopus.android.ui.screens.homes.currentVerificationKind
 import app.pantopus.android.ui.screens.homes.sharedAccess
+import app.pantopus.android.ui.screens.place.PlacePresentation
 import app.pantopus.android.ui.screens.status.StatusCta
 import app.pantopus.android.ui.screens.status.StatusWaitingContent
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -149,6 +152,10 @@ class WaitingRoomViewModel
         private var identityCheckOpened = false
         private var identityPoll: Job? = null
 
+        /** The owner's check by ID and the county record, as last read; null with its switch off (VERIFY2). */
+        private var owner: HomeOwnerCheck? = null
+        private var ownerPoll: Job? = null
+
         fun consumeNavEvent() {
             _navEvent.value = null
         }
@@ -180,7 +187,11 @@ class WaitingRoomViewModel
         /** Every resume reloads the room; coming back from Stripe's page also reads the check from Stripe. */
         fun onResumed() {
             val claim = claimId
-            if (identityCheckOpened && claim != null) {
+            if (owner != null) {
+                // The owner's room reads the check from Stripe each time it loads.
+                identityCheckOpened = false
+                refresh()
+            } else if (identityCheckOpened && claim != null) {
                 identityCheckOpened = false
                 checkIdentity(claim)
             } else {
@@ -220,7 +231,7 @@ class WaitingRoomViewModel
                 when (val result = homesRepo.startClaimIdentityCheck(homeId, claim)) {
                     is NetworkResult.Success -> {
                         val url = result.data.verificationUrl
-                        if (url != null && url.startsWith("https://")) {
+                        if (url != null && ExternalLinks.isIdentityPage(url)) {
                             identityCheckOpened = true
                             _openUrl.value = url
                         } else {
@@ -250,6 +261,7 @@ class WaitingRoomViewModel
 
         private suspend fun applyClaims(claim: OwnershipClaimDto?) {
             if (claim == null) {
+                owner = null
                 claimId = null
                 claimIsResidency = false
                 applyVerificationFallback()
@@ -288,8 +300,11 @@ class WaitingRoomViewModel
             // A Pantopus reviewer's open request (Request info) shows with their note; the seeded frame only
             // fills the room until the claim loads.
             val request = claim.openInfoRequest
+            val ownerRoom = if (request == null && !claimIsResidency) ownerRoom(claim, home, ref, canOpenHome) else null
             _content.value =
-                if (request != null) {
+                if (ownerRoom != null) {
+                    ownerRoom
+                } else if (request != null) {
                     WaitingRoomContent.moreInfoRequested(
                         address = home.address,
                         claimRef = ref,
@@ -315,6 +330,53 @@ class WaitingRoomViewModel
                     )
                 }
             _phase.value = WaitingRoomPhase.Loaded
+        }
+
+        /**
+         * The room for an owner confirming by ID and the county record (VERIFY2 3.4), or null: the claim carries no owner
+         * state (its switch is off), or the check isn't available. An ID check that was started is read from Stripe again;
+         * while the server is checking, the room reads again by itself.
+         */
+        private suspend fun ownerRoom(
+            claim: OwnershipClaimDto,
+            home: HomeContext,
+            ref: String,
+            canOpenHome: Boolean,
+        ): WaitingRoomContent? {
+            val started = claim.owner?.state in WaitingRoomOwner.BEFORE_ANSWER && claim.approval?.identity != "not_started"
+            val read = if (started) (homesRepo.claimIdentityCheck(homeId, claim.id) as? NetworkResult.Success)?.data else null
+            val check = read?.owner ?: claim.owner
+            owner = check
+            if (check == null) return null
+            val approval = read?.approval ?: claim.approval
+            val content =
+                WaitingRoomOwner.content(
+                    check,
+                    WaitingRoomOwnerClaim(
+                        address = home.address,
+                        claimRef = ref,
+                        hasEvidence = approval?.let { it.proof != "missing" } ?: (claim.hasEvidence == true),
+                        photoUnreadable = approval?.identity == "requires_input",
+                        opensOn = PlacePresentation.fmtMonthDay(check.opensAt),
+                        mailAvailable = !home.addressVerified && verificationOptions()?.mailAvailable == true,
+                        canOpenHome = canOpenHome,
+                    ),
+                )
+            if (check.state in WaitingRoomOwner.CHECKING) followOwnerCheck()
+            return content
+        }
+
+        /** Reads the room again every 3 s for up to 30 s while Stripe or the county record is still being checked. */
+        private fun followOwnerCheck() {
+            if (ownerPoll?.isActive == true) return
+            ownerPoll =
+                viewModelScope.launch {
+                    repeat(OWNER_POLL_ROUNDS) {
+                        delay(OWNER_POLL_MS)
+                        load()
+                        if (owner?.state !in WaitingRoomOwner.CHECKING) return@launch
+                    }
+                }
         }
 
         /**
@@ -461,6 +523,8 @@ class WaitingRoomViewModel
         fun handlePrimary(cta: StatusCta) {
             when (cta.actionKey) {
                 "view_claim" -> claimId?.let { _navEvent.value = WaitingRoomNav.ViewClaim(it) }
+                WaitingRoomOwner.CONFIRM_ID -> confirmIdentity()
+                WaitingRoomOwner.ADD_DOCUMENT -> claimId?.let { _navEvent.value = WaitingRoomNav.UpdateEvidence(homeId, it) }
                 // A18.2 approved frame's primary CTA ("Open your home").
                 "open_home" -> _navEvent.value = WaitingRoomNav.BackToHome(homeId)
                 else -> log("dock.${cta.actionKey}")
@@ -485,6 +549,8 @@ class WaitingRoomViewModel
         companion object {
             private const val TAG = "WaitingRoom"
 
+            private const val OWNER_POLL_ROUNDS = 10
+            private const val OWNER_POLL_MS = 3_000L
             private const val IDENTITY_POLL_ROUNDS = 7
             private const val IDENTITY_POLL_MS = 10_000L
 

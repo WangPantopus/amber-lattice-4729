@@ -76,7 +76,19 @@ fun PhoneCheckScreen(
                 onMailCode = onMailCode.takeIf { state.options?.available("mail") != null },
                 onDone = onDone,
             )
-        PhoneCheckStage.NO_MATCH -> PhoneNoMatchPage(state, onDone = onDone, onOpenMethod = onOpenMethod)
+        PhoneCheckStage.NO_MATCH ->
+            if (state.confirmsWithoutDocuments) {
+                NotConfirmedPage(
+                    "Phone check",
+                    state.options,
+                    PlaceVerifyMethod.PHONE,
+                    onDone,
+                    onOpenMethod,
+                    Modifier.testTag("phoneCheck.noMatch"),
+                )
+            } else {
+                PhoneNoMatchPage(state, onDone = onDone, onOpenMethod = onOpenMethod)
+            }
     }
 }
 
@@ -111,7 +123,11 @@ private fun PhoneNumberPage(
     ) {
         FastCheckHeadline("What's your mobile number?")
         FastCheckBody(
-            "We text you a code. Then we ask the phone company's records one thing: is this number billed to $address?",
+            if (state.confirmsWithoutDocuments) {
+                "We text you a code. Then we ask a records service one thing: do your name, this number and $address belong together?"
+            } else {
+                "We text you a code. Then we ask the phone company's records one thing: is this number billed to $address?"
+            },
             address,
         )
         // The field holds the digits; "(360) 555-0142" is only how they are drawn, so fast typing never races a rewrite.
@@ -168,8 +184,13 @@ private fun PhoneNumberPage(
         }
         FastCheckNote(
             PantopusIcon.Lock,
-            "We send your name, this address and your number to our phone-check service. It answers match or no match. " +
-                "We never see your phone records.",
+            if (state.confirmsWithoutDocuments) {
+                "We send your name, this address and your number to Twilio, our checking service. It answers match or no match. " +
+                    "We keep only that."
+            } else {
+                "We send your name, this address and your number to our phone-check service. It answers match or no match. " +
+                    "We never see your phone records."
+            },
         )
         state.error?.let { PhoneCheckError(it) }
     }

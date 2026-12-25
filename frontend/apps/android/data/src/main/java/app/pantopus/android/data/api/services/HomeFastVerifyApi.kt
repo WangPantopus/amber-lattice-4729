@@ -1,32 +1,46 @@
 package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.homes.HomeVerifyOptions
+import app.pantopus.android.data.api.models.homes.IdCheckResponse
+import app.pantopus.android.data.api.models.homes.IdCheckStartRequest
+import app.pantopus.android.data.api.models.homes.IdCheckStartResponse
 import app.pantopus.android.data.api.models.homes.LocationChallengeResponse
 import app.pantopus.android.data.api.models.homes.LocationCheckRequest
 import app.pantopus.android.data.api.models.homes.LocationCheckResponse
+import app.pantopus.android.data.api.models.homes.OwnerNoticeResponse
+import app.pantopus.android.data.api.models.homes.OwnerObjectionRequest
+import app.pantopus.android.data.api.models.homes.OwnerObjectionResponse
 import app.pantopus.android.data.api.models.homes.PhoneCheckStartRequest
 import app.pantopus.android.data.api.models.homes.PhoneCheckStartResponse
 import app.pantopus.android.data.api.models.homes.PhoneCheckVerifyRequest
 import app.pantopus.android.data.api.models.homes.PhoneCheckVerifyResponse
 import app.pantopus.android.data.api.models.homes.PostcardReportRequest
 import app.pantopus.android.data.api.models.homes.PostcardReportResponse
+import app.pantopus.android.data.api.models.homes.SaleAnswerRequest
+import app.pantopus.android.data.api.models.homes.SaleAnswerResponse
 import app.pantopus.android.data.api.models.plans.FeatureFlagResponse
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Headers
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 /**
  * Faster home verification (FASTVERIFY SPEC section 4). Every route answers 404 `FAST_CHECK_OFF` while
  * `home_fast_verify` is off, and the apps then keep today's screens.
  */
+@Suppress("TooManyFunctions") // One verification area; each function is one route.
 interface HomeFastVerifyApi {
-    /** `GET /api/homes/:id/verify-options`: the person's level here and the ways to verify they have now. */
+    /**
+     * `GET /api/homes/:id/verify-options`: the person's level here and the ways to verify they have now. [version] asks
+     * for the answer the new screens need (VERIFY2); a server without it, or with its switch off, answers as before.
+     */
     @Headers("Cache-Control: no-cache, no-store")
     @GET("api/homes/{id}/verify-options")
     suspend fun verifyOptions(
         @Path("id") homeId: String,
+        @Query("v") version: Int = HomeVerifyOptions.VERSION_WITHOUT_DOCUMENTS,
     ): HomeVerifyOptions
 
     /**
@@ -77,4 +91,44 @@ interface HomeFastVerifyApi {
         @Path("id") homeId: String,
         @Body body: LocationCheckRequest,
     ): LocationCheckResponse
+
+    /** `POST /api/homes/:id/fast-check/id/start`: Stripe's page for a photo of the ID and a selfie (`home_verify_v2`). */
+    @Headers("Cache-Control: no-cache, no-store")
+    @POST("api/homes/{id}/fast-check/id/start")
+    suspend fun startIdCheck(
+        @Path("id") homeId: String,
+        @Body body: IdCheckStartRequest = IdCheckStartRequest(),
+    ): IdCheckStartResponse
+
+    /** `GET /api/homes/:id/fast-check/id`: where the ID check stands; the server reads Stripe again. */
+    @Headers("Cache-Control: no-cache, no-store")
+    @GET("api/homes/{id}/fast-check/id")
+    suspend fun idCheck(
+        @Path("id") homeId: String,
+    ): IdCheckResponse
+
+    /** `POST /api/homes/:id/sale-answer`: after a recorded sale, does the person still live here? */
+    @Headers("Cache-Control: no-cache, no-store")
+    @POST("api/homes/{id}/sale-answer")
+    suspend fun answerSale(
+        @Path("id") homeId: String,
+        @Body body: SaleAnswerRequest,
+    ): SaleAnswerResponse
+
+    /** `GET /api/homes/:id/ownership-claims/:claimId/owner-notice`: for the people at the home; 404 for anyone else. */
+    @Headers("Cache-Control: no-cache, no-store")
+    @GET("api/homes/{id}/ownership-claims/{claimId}/owner-notice")
+    suspend fun ownerNotice(
+        @Path("id") homeId: String,
+        @Path("claimId") claimId: String,
+    ): OwnerNoticeResponse
+
+    /** `POST /api/homes/:id/ownership-claims/:claimId/objection`: "This isn't right". */
+    @Headers("Cache-Control: no-cache, no-store")
+    @POST("api/homes/{id}/ownership-claims/{claimId}/objection")
+    suspend fun objectToOwner(
+        @Path("id") homeId: String,
+        @Path("claimId") claimId: String,
+        @Body body: OwnerObjectionRequest,
+    ): OwnerObjectionResponse
 }

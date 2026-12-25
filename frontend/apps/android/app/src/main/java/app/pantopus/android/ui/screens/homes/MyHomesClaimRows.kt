@@ -14,6 +14,7 @@ import app.pantopus.android.ui.screens.shared.list_of_rows.RowSection
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowTemplate
 import app.pantopus.android.ui.screens.shared.list_of_rows.RowTrailing
 import app.pantopus.android.ui.screens.status.waiting_room.WaitingRoomApproval
+import app.pantopus.android.ui.screens.status.waiting_room.WaitingRoomOwner
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 
@@ -30,14 +31,18 @@ internal const val CLAIM_INFO_REQUEST_LABEL = "Pantopus asked for more"
 
 /** What the claim waits on, as web My Homes says it. */
 internal val OwnershipClaimDto.waitingLabel: String
-    get() =
-        when {
+    get() {
+        // The owner's check by ID and the county record (VERIFY2) says it when there is one.
+        val ownerCheck = owner?.let(WaitingRoomOwner::summary)
+        return when {
             openInfoRequest != null -> CLAIM_INFO_REQUEST_LABEL
+            ownerCheck != null -> ownerCheck
             approval != null -> WaitingRoomApproval.summary(approval)
             hasEvidence == false -> "Document needed"
             hasEvidence == true -> "Under review"
             else -> "Check document status"
         }
+    }
 
 /** Claims in review for a Home the list doesn't show already. A private setup is not a verification receipt (web). */
 internal fun claimsInReview(

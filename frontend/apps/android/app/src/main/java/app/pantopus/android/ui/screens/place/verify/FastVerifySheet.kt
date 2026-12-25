@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,7 +35,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import app.pantopus.android.data.api.models.homes.HomeVerifyOptions
+import app.pantopus.android.data.homes.HomeFastVerifyRepository
+import app.pantopus.android.data.homes.HomeLocationRecheck
 import app.pantopus.android.ui.screens.place.components.PlaceChevron
 import app.pantopus.android.ui.screens.place.components.PlaceChip
 import app.pantopus.android.ui.screens.place.components.PlaceChipModel
@@ -46,6 +51,7 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import java.time.ZoneId
 
 /**
@@ -58,15 +64,7 @@ fun rememberVerifyOptions(
     homeId: String?,
     refreshKey: Any? = Unit,
 ): HomeVerifyOptions? {
-    val context = LocalContext.current
-    val repository =
-        remember(context) {
-            runCatching {
-                EntryPointAccessors
-                    .fromApplication(context.applicationContext, PlaceVerifySheetDeps::class.java)
-                    .homeFastVerifyRepository()
-            }.getOrNull()
-        }
+    val repository = rememberFastVerifyRepository()
     val answer by remember(repository, homeId) {
         if (repository == null || homeId == null) flowOf(null) else repository.answer(homeId)
     }.collectAsState(initial = homeId?.let { repository?.cached(it) })
@@ -74,6 +72,19 @@ fun rememberVerifyOptions(
         if (repository != null && homeId != null) repository.refresh(homeId)
     }
     return answer
+}
+
+/** The app's verify options and checks; null in previews and snapshot tests, which have no app graph. */
+@Composable
+internal fun rememberFastVerifyRepository(): HomeFastVerifyRepository? {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching {
+            EntryPointAccessors
+                .fromApplication(context.applicationContext, PlaceVerifySheetDeps::class.java)
+                .homeFastVerifyRepository()
+        }.getOrNull()
+    }
 }
 
 /**
@@ -86,18 +97,34 @@ fun LocationRecheckEffect(
     options: HomeVerifyOptions?,
     zone: ZoneId?,
 ) {
-    val context = LocalContext.current
-    val recheck =
-        remember(context) {
-            runCatching {
-                EntryPointAccessors
-                    .fromApplication(context.applicationContext, PlaceVerifySheetDeps::class.java)
-                    .homeLocationRecheck()
-            }.getOrNull()
-        }
-    val due = options?.fast?.takeIf { it.kind == "location" }?.recheckDueAt
+    val recheck = rememberLocationRecheck()
+    val atNight = options?.confirmsWithoutDocuments == true
+    val due: Any? = if (atNight) options?.nightCheck else options?.fast?.takeIf { it.kind == "location" }?.recheckDueAt
     LaunchedEffect(recheck, homeId, due) {
         if (recheck != null && homeId != null && due != null) recheck.maybeConfirm(homeId, options, zone)
+    }
+}
+
+/**
+ * "We'll check once more on another night, when you open Pantopus at home" (VERIFY2): each time the app is opened, on any
+ * tab, the waiting night reading is taken if this is the time for it. Nothing happens for anyone without one waiting.
+ */
+@Composable
+fun NightReadingEffect() {
+    val recheck = rememberLocationRecheck()
+    val scope = rememberCoroutineScope()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { recheck?.confirmWhenOpened() } }
+}
+
+@Composable
+private fun rememberLocationRecheck(): HomeLocationRecheck? {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching {
+            EntryPointAccessors
+                .fromApplication(context.applicationContext, PlaceVerifySheetDeps::class.java)
+                .homeLocationRecheck()
+        }.getOrNull()
     }
 }
 
@@ -189,44 +216,7 @@ internal fun FastVerifySheetContent(
                 .padding(horizontal = 20.dp, vertical = 4.dp)
                 .testTag("place.verifySheet.fast"),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.padding(bottom = 14.dp),
-        ) {
-            Box(
-                modifier =
-                    Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(PantopusColors.homeBg)
-                        .border(1.dp, PantopusColors.successLight, RoundedCornerShape(11.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                PantopusIconImage(PantopusIcon.ShieldCheck, null, size = 20.dp, strokeWidth = 2f, tint = PantopusColors.home)
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "Verify you live here",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.36).sp,
-                    color = PantopusColors.appText,
-                )
-                Text(address, fontSize = 13.sp, color = PantopusColors.appTextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Box(
-                modifier =
-                    Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(PantopusColors.appSurfaceSunken)
-                        .clickable(onClick = onDismiss),
-                contentAlignment = Alignment.Center,
-            ) {
-                PantopusIconImage(PantopusIcon.X, "Close", size = 16.dp, strokeWidth = 2.5f, tint = PantopusColors.appTextSecondary)
-            }
-        }
+        VerifySheetHeader("Verify you live here", address, onDismiss)
         if (options.level == HomeVerifyOptions.LEVEL_ADDED) {
             Box(modifier = Modifier.padding(bottom = 10.dp)) { PlaceChip(PlaceChipModel(PlaceChipTone.SUCCESS, "Home added")) }
         }
@@ -310,5 +300,52 @@ private fun FastRow(
 ) {
     Box(modifier = Modifier.clickable(role = Role.Button, onClick = onClick).testTag("place.verifySheet.${row.id}")) {
         VerifyRow(row.icon, row.label, row.sub, row.tone, trailing = { PlaceChevron() }, subLineHeight = 17.sp)
+    }
+}
+
+/** The sheet's top: the shield, [title] over the address, and Close. */
+@Composable
+internal fun VerifySheetHeader(
+    title: String,
+    address: String,
+    onDismiss: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.padding(bottom = 14.dp),
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(PantopusColors.homeBg)
+                    .border(1.dp, PantopusColors.successLight, RoundedCornerShape(11.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            PantopusIconImage(PantopusIcon.ShieldCheck, null, size = 20.dp, strokeWidth = 2f, tint = PantopusColors.home)
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                title,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.36).sp,
+                color = PantopusColors.appText,
+            )
+            Text(address, fontSize = 13.sp, color = PantopusColors.appTextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Box(
+            modifier =
+                Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(PantopusColors.appSurfaceSunken)
+                    .clickable(onClick = onDismiss),
+            contentAlignment = Alignment.Center,
+        ) {
+            PantopusIconImage(PantopusIcon.X, "Close", size = 16.dp, strokeWidth = 2.5f, tint = PantopusColors.appTextSecondary)
+        }
     }
 }

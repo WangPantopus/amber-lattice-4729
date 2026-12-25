@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.routing.ExternalLinks
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
 import app.pantopus.android.data.homes.readHomeEvidenceBytes
@@ -78,6 +80,7 @@ const val CLAIM_OWNERSHIP_SCREEN_TAG: String = "claimOwnershipWizard"
  * config changes via Hilt's `SavedStateHandle`.
  */
 @Composable
+@Suppress("CyclomaticComplexMethod") // One branch per way out of the wizard and per dialog.
 fun ClaimOwnershipWizardScreen(
     onDismiss: () -> Unit,
     onOpenClaimsList: () -> Unit,
@@ -85,12 +88,15 @@ fun ClaimOwnershipWizardScreen(
     onOpenFindHome: () -> Unit = {},
     /** The Bill check read the bill: "You're verified" (FASTVERIFY phase 4). */
     onBillVerified: () -> Unit = onDismiss,
+    /** The claim's status, for an owner who confirms with their ID (VERIFY2). */
+    onOpenStatus: () -> Unit = onDismiss,
 ) {
+    val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val pendingEvent by viewModel.pendingEvent.collectAsStateWithLifecycle()
 
     LaunchedEffect(pendingEvent) {
-        when (pendingEvent) {
+        when (val event = pendingEvent) {
             ClaimOwnershipOutboundEvent.Dismiss -> {
                 viewModel.acknowledgeEvent()
                 onDismiss()
@@ -106,6 +112,17 @@ fun ClaimOwnershipWizardScreen(
             ClaimOwnershipOutboundEvent.BillVerified -> {
                 viewModel.acknowledgeEvent()
                 onBillVerified()
+            }
+            is ClaimOwnershipOutboundEvent.OpenIdentityPage -> {
+                viewModel.acknowledgeEvent()
+                ExternalLinks.identityPageUri(event.url)?.let { uri ->
+                    runCatching { CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, uri) }
+                }
+                onOpenStatus()
+            }
+            ClaimOwnershipOutboundEvent.OpenStatus -> {
+                viewModel.acknowledgeEvent()
+                onOpenStatus()
             }
             null -> Unit
         }
@@ -140,6 +157,8 @@ fun ClaimOwnershipWizardScreen(
                         showsAskVerifiedOwner = state.showsAskVerifiedOwner,
                         selectedMethod = state.selectedStartMethod,
                         onSelectMethod = viewModel::selectStartMethod,
+                        offersIdCheck = state.offersIdCheck,
+                        error = state.submitError,
                     )
                 ClaimOwnershipStep.Upload -> UploadStep(state, viewModel)
                 ClaimOwnershipStep.Success -> SuccessStep(outcomeNote = state.submissionOutcomeNote)
@@ -232,9 +251,15 @@ internal fun StartStep(
     showsAskVerifiedOwner: Boolean = false,
     selectedMethod: ClaimStartMethod = ClaimStartMethod.VerifyOwnership,
     onSelectMethod: (ClaimStartMethod) -> Unit = {},
+    offersIdCheck: Boolean = false,
+    error: String? = null,
 ) {
     ClaimHomeChip(label = content.homeLabel)
     content.contestedClaim?.let { ContestedClaimNotice(it) }
+    if (offersIdCheck) {
+        OwnerStartStep(showsAskVerifiedOwner, selectedMethod, onSelectMethod, error)
+        return
+    }
     HeadlineBlock(if (content.isContested) "File a competing claim" else "Let's verify you own this home")
     SubcopyBlock(
         if (content.isContested) {
@@ -253,6 +278,72 @@ internal fun StartStep(
         )
         WhyWeAskSection()
     }
+}
+
+/**
+ * The start with "Confirm with your ID" before the deed (VERIFY2, SPEC-2 section 4): no deed for an owner whose ID
+ * matches the county's owner of record. The consent line is under the ID choice; the document choice keeps its rows.
+ */
+@Composable
+private fun OwnerStartStep(
+    showsAskVerifiedOwner: Boolean,
+    selected: ClaimStartMethod,
+    onSelect: (ClaimStartMethod) -> Unit,
+    error: String?,
+) {
+    HeadlineBlock("Let's verify you own this home")
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("claimOwnershipMethodPicker"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) {
+        ClaimMethodRow(
+            selected = selected == ClaimStartMethod.ConfirmWithId,
+            icon = PantopusIcon.IdCard,
+            label = "Confirm with your ID",
+            subcopy = "No deed needed. We compare the name on your ID with the county's owner of record.",
+            testTag = "claimOwnershipMethod.confirmWithId",
+            onClick = { onSelect(ClaimStartMethod.ConfirmWithId) },
+        )
+        ClaimMethodRow(
+            selected = selected == ClaimStartMethod.VerifyOwnership,
+            icon = PantopusIcon.FileText,
+            label = "Upload a deed or tax bill",
+            subcopy = "A person at Pantopus reviews it.",
+            testTag = "claimOwnershipMethod.verifyOwnership",
+            onClick = { onSelect(ClaimStartMethod.VerifyOwnership) },
+        )
+        if (showsAskVerifiedOwner) AskVerifiedOwnerRow(selected, onSelect)
+    }
+    when (selected) {
+        ClaimStartMethod.ConfirmWithId ->
+            InfoBanner(
+                "Stripe checks your ID. We send only this address to a property-records service and compare the owner's name " +
+                    "ourselves. We keep yes or no, never the name.",
+            )
+        ClaimStartMethod.VerifyOwnership -> {
+            RequirementsCardBlock(rows = requirementsRows(isContested = false))
+            WhyWeAskSection()
+        }
+        ClaimStartMethod.AskVerifiedOwner -> Unit
+    }
+    error?.let { ErrorBanner(it) }
+}
+
+@Composable
+private fun AskVerifiedOwnerRow(
+    selected: ClaimStartMethod,
+    onSelect: (ClaimStartMethod) -> Unit,
+) {
+    ClaimMethodRow(
+        selected = selected == ClaimStartMethod.AskVerifiedOwner,
+        icon = PantopusIcon.Users,
+        label = "Ask a verified owner to add me",
+        subcopy =
+            "Sends a notification to verified owner(s). They can add you from Members " +
+                "with the role you need.",
+        testTag = "claimOwnershipMethod.askVerifiedOwner",
+        onClick = { onSelect(ClaimStartMethod.AskVerifiedOwner) },
+    )
 }
 
 /**
@@ -282,16 +373,7 @@ private fun ClaimMethodPicker(
             testTag = "claimOwnershipMethod.verifyOwnership",
             onClick = { onSelect(ClaimStartMethod.VerifyOwnership) },
         )
-        ClaimMethodRow(
-            selected = selected == ClaimStartMethod.AskVerifiedOwner,
-            icon = PantopusIcon.Users,
-            label = "Ask a verified owner to add me",
-            subcopy =
-                "Sends a notification to verified owner(s). They can add you from Members " +
-                    "with the role you need.",
-            testTag = "claimOwnershipMethod.askVerifiedOwner",
-            onClick = { onSelect(ClaimStartMethod.AskVerifiedOwner) },
-        )
+        AskVerifiedOwnerRow(selected, onSelect)
     }
 }
 
