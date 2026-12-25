@@ -78,7 +78,7 @@ export default function SellSheet({ listingId, hidden = false, open, ruleId = nu
   return (
     <DecisionSheet onClose={() => { if (!working) onClose(); }} opened={!open ? null : {
       kind: 'other', name: first && draft ? 'sell' : 'loading', body: (id) => (first && draft ? (
-        <SellForm id={id} title={first.title} draft={draft} onChange={(part) => { setFailure(null); setDraft((now) => (now ? { ...now, ...part } : now)); }} back={back} yes="Use these instructions" no={first.rule ? 'Leave it as it is' : 'Not now'}
+        <SellForm id={id} title={first.title} hidden={hidden} draft={draft} onChange={(part) => { setFailure(null); setDraft((now) => (now ? { ...now, ...part } : now)); }} back={back} yes="Use these instructions" no={first.rule ? 'Leave it as it is' : 'Not now'}
           start={first.rule ? 'I’ll use the new instructions from now on.' : 'I’ll start now.'} working={working} failure={failure} onYes={() => { void save(); }} onNo={onClose} />
       ) : (
         <div className="space-y-4 py-2">

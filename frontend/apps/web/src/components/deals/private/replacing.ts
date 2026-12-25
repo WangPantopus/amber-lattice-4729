@@ -11,11 +11,13 @@ export function takeReplacing(): privateItems.AudienceReview | null {
   return mine;
 }
 
+const PHOTO_MS = 20_000;
 /** Its pictures, as files to be added again. What can't be read is counted, never left out in silence. */
 export async function filesOf(photos: { url: string }[]): Promise<{ files: File[]; missing: number }> {
   const read = await Promise.all(photos.map(async ({ url }, i) => {
     try {
-      const answer = await fetch(url);
+      // Read anew: the copy the page has just drawn came without the word that this page may read it. One that hangs counts as missing.
+      const answer = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(PHOTO_MS) });
       const blob = answer.ok ? await answer.blob() : null;
       return blob?.type.startsWith('image/') ? new File([blob], `photo-${i + 1}.${blob.type.split('/')[1] || 'jpg'}`, { type: blob.type }) : null;
     } catch {

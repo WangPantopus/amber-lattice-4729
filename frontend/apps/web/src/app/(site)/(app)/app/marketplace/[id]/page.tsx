@@ -170,10 +170,10 @@ export default function ListingDetailPage() {
 
         <ListingInfo listing={listing} />
 
-        {item && isOwner && !listing.is_wanted && !listing.is_free ? <SellCard listingId={listingId} className="mb-6" /> : null}
+        {item && isOwner && !movedTo && !listing.is_wanted && !listing.is_free ? <SellCard listingId={listingId} className="mb-6" /> : null}
         {item && isOwner && listing.status === 'active' ? <WaitingQuestions listingId={listingId} /> : null}
         {item && isOwner && listing.status === 'active' && !listing.is_wanted && (!listing.layer || listing.layer === 'goods') ? <ChangeAudience from={{ type: 'listing', id: listingId }} className="mb-6" /> : null}
-        {item ? <FactsCard item={item} listingId={listingId} own={isOwner} /> : null}
+        {item ? <FactsCard item={item} listingId={listingId} own={isOwner && !movedTo} /> : null}
         {item && !isOwner ? <AskCard listingId={listingId} item={item} onChanged={refreshOffer} /> : null}
 
         <PriceContext
@@ -186,7 +186,8 @@ export default function ListingDetailPage() {
           isFree={listing.is_free}
         />
 
-        <ListingActions
+        {/* Nothing here changes it any more, and its link opens for nobody else. */}
+        {isOwner && movedTo ? null : <ListingActions
           listing={listing}
           listingId={listingId}
           isOwner={isOwner}
@@ -205,13 +206,13 @@ export default function ListingDetailPage() {
           canOffer={item?.can_offer}
           listingIsFree={listing.is_free}
           hasExistingOffer={!!existingOffer}
-        />
+        />}
 
         {item && user && !isOwner ? <ItemTalkWay listingId={listingId} className="mb-6" /> : null}
 
         <SellerSection listing={listing} />
 
-        {item?.handoff || (item && isOwner && !listing.is_wanted) ? <HandoffCard item={item} listingId={listingId} own={isOwner} meetup={listing.meetup_preference} shown={listing.location_precision === 'exact_place'} /> : null}
+        {item?.handoff || (item && isOwner && !listing.is_wanted) ? <HandoffCard item={item} listingId={listingId} own={isOwner && !movedTo} meetup={listing.meetup_preference} shown={listing.location_precision === 'exact_place'} /> : null}
         {item?.handoff ? null : (
           <MeetupDeliveryCard
             meetupPreference={listing.meetup_preference}
@@ -238,7 +239,7 @@ export default function ListingDetailPage() {
           </div>
         )}
 
-        <QASection
+        {isOwner && movedTo ? null : <QASection
           listing={listing}
           user={user}
           isOwner={isOwner}
@@ -251,7 +252,7 @@ export default function ListingDetailPage() {
           onUpvote={handleUpvote}
           onPin={handlePin}
           onDeleteQuestion={handleDeleteQuestion}
-        />
+        />}
 
         <SimilarListings listingId={listingId} />
       </main>

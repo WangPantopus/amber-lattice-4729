@@ -109,7 +109,8 @@ function ChangeFacts({ id, headingId, block, category, onDone, onClose }: { id: 
   const corrects = (!!block.kind && facts?.kind !== block.kind) || Object.keys(changed).some((key) => block.facts.some((one) => one.key === key));
   const save = async () => {
     if (!facts?.kind || working || wrong) return;
-    if (corrects && block.ends_line && !(await askFirst({ title: 'Save the correction?', description: block.ends_line, confirmLabel: 'Save', cancelLabel: 'Not now', variant: 'destructive' }))) return;
+    // Which new answer is a drawback only the server knows, so with an offer on it every change asks.
+    if (block.ends_line && !(await askFirst({ title: corrects ? 'Save the correction?' : 'Save what you added?', description: block.ends_line, confirmLabel: 'Save', cancelLabel: 'Not now', variant: 'destructive' }))) return;
     setWorking(true); setProblem(null);
     try {
       await privateItems.savePrivateItem(id, { kind: facts.kind, facts: changed });

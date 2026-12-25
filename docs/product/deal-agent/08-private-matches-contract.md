@@ -103,6 +103,7 @@ The list of contract 07, section 3, for a private thing. It is kept with the thi
 3. To private: `POST …/private/preview` with `replaces: { listing_id, review_key }`, then its `steps`. To public: today's `POST /api/listings` with `replaces: { id, review_key }`.
 
 - **To public: `form.suggested` holds what was confirmed privately.** Show it as suggestions, as in contract 07, section 3.1. Nothing is sent as a fact that the seller didn't tap again.
+- What takes the place of a private match is for sale or given away. Anything else (wanted, a rental, a vehicle, a service) is refused before anything ends: `400 AUDIENCE_KIND`.
 - `409 AUDIENCE_CHANGED`: "Something changed since you looked. Read what ends once more." Go back to 1. `409 AUDIENCE_BLOCKED`, `STILL_PUBLIC`, `AUDIENCE_MOVING`, and `ALREADY_PUBLIC` with `listing_id`: as written.
 - Afterwards the old link opens nothing for anybody else. For its seller, `GET /api/listings/{id}` has `moved_to: { line, link }`: show "This is a private match now." with a button to it. Any other status for the old listing answers `409 PRIVATE_NOW` while the private match is up.
 - **Making an offer on a private thing** has two answers more, at its own address: `409 TERMS_CHANGED` ("The owner just changed something about it. Look at it again before you offer."), and `409 OFFER_TOO_SOON` also for a lower offer after one was taken back, and for two at once. Show the sentence; `details.retry_at` says when.

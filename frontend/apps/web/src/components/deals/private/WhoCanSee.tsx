@@ -12,15 +12,15 @@ import { ANOTHER } from '../items/draft';
 import { Caption, Choice, FIELD, FIELDS, FieldRow, Note, OneOf, dollarsOf } from '../parts';
 import { useAudiences } from './usePrivate';
 
-const WAYS: Record<string, { label: string; href: string }> = { home: { label: 'Verify your home', href: '/app/homes' }, payouts: { label: 'Set them up', href: '/app/settings/payments' } };
+export const WAYS: Record<string, { label: string; href: string }> = { home: { label: 'Verify your home', href: '/app/homes' }, payouts: { label: 'Set them up', href: '/app/settings/payments' } };
 
-export default function WhoCanSee({ category, free, value, onChange }: { category: string; free: boolean; value: privateItems.Audience; onChange: (value: privateItems.Audience, why?: string) => void }) {
+export default function WhoCanSee({ category, free, value, onChange, onBlocked }: { category: string; free: boolean; value: privateItems.Audience; onChange: (value: privateItems.Audience) => void; /** "Private match" is chosen and isn't offered any more: why, or null. It never becomes public by itself. */ onBlocked: (why: string | null) => void }) {
   const name = useId();
   const read = useAudiences(category || null, free, true).data;
   const hidden = read?.audiences.find((one) => one.value === 'private');
   const lost = value === 'private' && hidden && !hidden.offered ? hidden.why ?? '' : null;
   useEffect(() => {
-    if (lost !== null) onChange('public', lost);
+    onBlocked(lost);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each reason
   }, [lost]);
   // Without the server's word there is nothing to choose: it is a public listing, as it always was.

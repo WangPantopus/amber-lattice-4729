@@ -147,8 +147,8 @@ function BuyerPart({ deal, onChanged }: { deal: dealItems.BuyerDeal; onChanged: 
 
 function SellerPart({ deal }: { deal: dealItems.SellerDeal }) {
   const { best } = deal;
-  /** Something only people it fits can see: its offers open over the list of everything they sell. */
-  const hidden = deal.ref?.type === 'private' ? '/app/marketplace/selling' : null;
+  /** Something only people it fits can see: its offers are on its own page. */
+  const hidden = deal.ref?.type === 'private' ? privatePath(deal.ref.id) : null;
   return (
     <>
       {best ? (

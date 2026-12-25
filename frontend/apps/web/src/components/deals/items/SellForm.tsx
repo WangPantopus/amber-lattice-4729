@@ -24,8 +24,8 @@ function Dollars({ id, value, onChange, placeholder = 'None', testId }: { id: st
   return <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={id} inputMode="decimal" autoComplete="off" placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value.replace(/[^\d.]/g, '').slice(0, 8))} className={`w-24 text-right ${FIELD}`} data-testid={testId} /></span>;
 }
 
-export default function SellForm({ id, title, photos = null, draft, onChange, back, yes, no, start, working, failure, onYes, onNo }: {
-  id: string; title: string; /** "Good condition", when the form was filled from photos. */ photos?: string | null; draft: SellDraft; onChange: (part: Partial<SellDraft>) => void;
+export default function SellForm({ id, title, hidden = false, photos = null, draft, onChange, back, yes, no, start, working, failure, onYes, onNo }: {
+  id: string; title: string; /** A private match: collected only, and what isn't offered there stands gray with the server's reason. */ hidden?: boolean; /** "Good condition", when the form was filled from photos. */ photos?: string | null; draft: SellDraft; onChange: (part: Partial<SellDraft>) => void;
   /** The terms as the server reads them now. */
   back: { read: dealItems.SellerPreview | null; settled: boolean; error: unknown; again: () => void };
   yes: string; no: string; /** When it starts. */ start: string; working: boolean; failure: { words: string; paused?: boolean } | null; onYes: () => void; onNo: () => void;
@@ -41,7 +41,7 @@ export default function SellForm({ id, title, photos = null, draft, onChange, ba
   const others = problems.filter((problem) => !['min_net_cents', 'by', 'until', 'target_cents', 'last_cents', 'auto'].includes(problem.field ?? ''));
   const negotiable = read?.levels.some((level) => level.id === 'negotiate' && level.offered) ?? false;
   const negotiating = draft.level === 'negotiate';
-  const automatic = read?.automatic?.offered ? read.automatic : null;
+  const automatic = read?.automatic && (read.automatic.offered || (hidden && read.automatic.why)) ? read.automatic : null;
   const strategy = read?.strategies.find((one) => one.id === draft.strategy)?.line;
   const zone = read?.terms.zone;
   const ready = !!read && back.settled && !problems.length && !Object.keys(wrong).length;
@@ -62,14 +62,14 @@ export default function SellForm({ id, title, photos = null, draft, onChange, ba
         <FieldRow label="Collect by" note={draft.by ? undefined : 'Empty: no day in particular.'} hint={hint(said('by'))}>
           {(field) => <input id={field} type="datetime-local" value={draft.by} onChange={(event) => onChange({ by: event.target.value })} className={`max-w-full ${FIELD}`} data-testid="sell.by" />}
         </FieldRow>
-        <OneOf label="Loading" options={[...LOADS]} value={draft.loading} onChange={(loading) => onChange({ loading })} testId="sell.loading" />
+        {hidden ? null : <OneOf label="Loading" options={[...LOADS]} value={draft.loading} onChange={(loading) => onChange({ loading })} testId="sell.loading" />}
         <FieldRow label="Compare until" hint={hint(said('until'))}>
           {(field) => <input id={field} type="datetime-local" value={draft.until || toField(read?.terms.until, zone)} onChange={(event) => onChange({ until: event.target.value })} className={`max-w-full ${FIELD}`} data-testid="sell.until" />}
         </FieldRow>
       </div>
       <Segments label="Selling strategy" options={[...STRATEGIES]} value={draft.strategy} onChange={(next) => onChange({ strategy: next })} testId="sell.strategy" />
       {strategy ? <Note testId="sell.strategyLine">{strategy}</Note> : null}
-      {negotiable || negotiating ? <><Caption id={`${id}-level`}>What can I do for you?</Caption><Levels id={`${id}-level`} levels={read?.levels ?? []} value={draft.level} onChange={(level) => onChange({ level })} /></> : null}
+      {negotiable || negotiating || (hidden && read?.levels.some((level) => !level.offered && level.why)) ? <><Caption id={`${id}-level`}>What can I do for you?</Caption><Levels id={`${id}-level`} levels={read?.levels ?? []} value={draft.level} onChange={(level) => onChange({ level })} /></> : null}
       {negotiating ? (
         <div className={FIELDS}>
           <FieldRow label="Come down to first" note="My first offer to a buyer, for the item." hint={hint(wrong.aim ?? said('target_cents'))}>{(field) => <Dollars id={field} value={draft.aim} placeholder="" onChange={(aim) => onChange({ aim })} testId="sell.aim" />}</FieldRow>
@@ -78,7 +78,7 @@ export default function SellForm({ id, title, photos = null, draft, onChange, ba
       ) : null}
       {automatic ? (
         <>
-          <Choice on={draft.auto} title={automatic.title} line={automatic.line} onChange={(auto) => onChange({ auto })} testId="sell.auto" />
+          <Choice on={draft.auto && automatic.offered} disabled={!automatic.offered} title={automatic.title} line={automatic.offered ? automatic.line : automatic.why} onChange={(auto) => onChange({ auto })} testId="sell.auto" />
           {draft.auto ? <div className={FIELDS}><FieldRow label="For the item, at least" hint={hint((tried || draft.autoFrom.trim() ? wrong.autoFrom : undefined) ?? said('auto'))}>{(field) => <Dollars id={field} value={draft.autoFrom} placeholder="" onChange={(autoFrom) => onChange({ autoFrom })} testId="sell.autoFrom" />}</FieldRow></div> : null}
         </>
       ) : null}

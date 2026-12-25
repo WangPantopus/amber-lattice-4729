@@ -542,6 +542,10 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
     } = req.body;
 
     if (hasOutsideMedia(mediaUrls)) return res.status(400).json(OUTSIDE_MEDIA);
+    // Only the same thing, for sale or given away, takes the place of a private match: anything else would end that for nothing.
+    if (req.body.replaces && (isWanted || (layer && layer !== 'goods') || (listingType && !['sell_item', 'free_item'].includes(listingType)))) {
+      return res.status(400).json({ error: 'Only something you sell or give away can take its place.', code: 'AUDIENCE_KIND' });
+    }
     // Checked before anything is claimed or written.
     const leaving = req.body.replaces ? await audience().leavingPrivate(req.user, req.body.replaces) : null;
     const itemFields = await dealItems.fieldsFor(req.user, { item: req.body.item, handoff: req.body.handoff }, { row: { category, latitude, longitude, is_free: isFree, listing_type: listingType } });
