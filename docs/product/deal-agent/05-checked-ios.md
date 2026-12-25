@@ -51,7 +51,7 @@ file of its own, so that the sessions for the web, iOS and Android don't edit th
 | A refusal begins with "Your bid wasn't sent.", scrolls into sight and is read out. Work that needs a license can't be sent a second time | On a small screen it stood below the numbers, and "Send $120 bid" seemed to do nothing |
 | "I'll do it for $60" on a task with a list opens the form with the price fixed, so the rows are answered. A task from before the list keeps its one tap | Both sides use the same answers (04.11) |
 | A deal's page and Compare bids say "Times are at the task: Pacific Time." where the device has another clock; for a search it is "at your home". The task's page and the bid form name the zone beside the time | A search's hours are those at the helper's home, not at a task |
-| A page a stack opens ends with `.pushedPage(key)` | Pages that hold closures stood still for a minute on a busy device when they were first opened |
+| A page a stack opens ends with `.pushedPage(key)`, and so does the page that opens it | Pages that hold closures stood still for up to 100 seconds on a busy device, most of all right after an install. The page is kept by its key now, so its stack can't make it again and again |
 
 ## Not checked
 
@@ -89,7 +89,8 @@ Pantopus run by hand. Built from [the contract](./05-negotiation-contract.md) an
 | 19.1 | "For discussion" on every page, row and preview; both people can do all of it by hand | ✓ |
 | 19.5 | Every offer says who made it, with a line when Pantopus wrote it, when it runs out and what changed; the yes stands under the whole offer | ✓ |
 | 19.6 | A yes to an older offer, a lost answer, a pass while the other one writes, taking over: one step each | ✓ |
-| 30.1 | A poster's discussion beside the bids on the iPad and the open Duo; what is being written stays through a fold | ✓ |
+| 23.2 to 23.4 | Closed and opened again, dark mode, the largest text; with the switch off no new button, and a discussion under way still opens, can be read and passed | ✓ |
+| 30.1 | A poster's discussion beside the bids on the iPad and the open Duo; what is being written stays through a turn of the iPad and through a fold | ✓ |
 
 ## Decided on iOS
 
@@ -102,8 +103,8 @@ Pantopus run by hand. Built from [the contract](./05-negotiation-contract.md) an
 | Why something wasn't sent stands over a sheet's buttons and scrolls the row it is about into sight | Under the form it was out of sight, and the button seemed to do nothing |
 | A tap on an amount that is already there selects all of it | "80" before "70" made $8,070 |
 | How many offers are left stands at the button of the last one | That is where it matters |
-| "Bids" on an open discussion's row says "Your bid" or the other person's name with the bid | A discussion and a bid of the same person are two things |
-| The "It isn't sent" and "Sent to Maya" lines show on the page they are about, also when that page opened a moment later | The line came up on the page under it, already gone |
+| "Sent to Maya." shows on the page it is about, also when that page opened a moment later | It came up on the page under it, already gone |
+| With five things running, "Find work for me" and "Let Pantopus handle it" say so and open "Taken care of" over themselves | "Stop one first." stood over a "Try again" that could never help |
 | The buttons for negotiating are shown when the server says so, not by a switch in the app | One that is under way has to be found and ended while the switch is off |
 
 ## Not checked, and still weak

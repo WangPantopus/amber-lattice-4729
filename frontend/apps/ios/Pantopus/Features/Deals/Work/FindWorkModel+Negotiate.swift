@@ -19,7 +19,8 @@ extension FindWorkModel {
     }
 
     func choices(in seen: Seen) {
-        levels = DealLevelChoice.from(seen.levels).filter(\.isOffered)
+        // One that is chosen and isn't there now says why, in gray, beside the one there is.
+        levels = DealLevelChoice.from(seen.levels).filter { $0.isOffered || $0.id == level }
         coversOptions = seen.coversOptions ?? []
     }
 
@@ -68,12 +69,25 @@ extension FindWorkModel {
             show(found.filter { $0.field.map(typed.contains) == true })
         } catch {
             guard !Task.isCancelled else { return }
+            if DealWords.code(of: error) == "DEAL_CHANGED" {
+                // In a task of its own: this one ends with the terms it reads back.
+                Task { await readChanged(DealWords.words(for: error)) }
+                return
+            }
             forgetReading()
             // "Pantopus can handle 5 at a time. Stop one first."
             if level == .negotiate || DealWords.code(of: error) != nil {
                 refusal = DealWords.refused(error) == nil ? DealWords.unread : DealWords.words(for: error)
             }
         }
+    }
+
+    /// Changed or paused elsewhere: what it says now is read before anything is saved over it.
+    func readChanged(_ words: String) async {
+        forgetReading()
+        stage = .reading
+        await read()
+        changedElsewhere = words
     }
 
     /// What was read is about other terms, or too old.

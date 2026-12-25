@@ -65,7 +65,7 @@ struct FindWorkView: View {
                 .padding(.bottom, Spacing.s8)
             }
             .scrollDismissesKeyboard(.interactively)
-            .bringsRefusalIntoSight(model.refusal)
+            .bringsRefusalIntoSight(model.said)
             .bringsProblemIntoSight(model.stoppedAt)
             // What it may do is read before it is allowed: then the buttons stand under it.
             if model.stage == .ready, model.level != .negotiate { buttons }
@@ -157,7 +157,7 @@ struct FindWorkView: View {
                 DealNote(text: model.endsText).accessibilityIdentifier("findWork.ends")
                 DealNote(text: "Nobody sees this search, your minimum or your travel numbers.")
             }
-            if let words = model.refusal {
+            if let words = model.said {
                 DealCard(
                     title: words,
                     tone: .warning,

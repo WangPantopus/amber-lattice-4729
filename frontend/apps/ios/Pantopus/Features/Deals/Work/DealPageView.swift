@@ -94,6 +94,8 @@ struct DealPageView: View {
         } message: { control in
             if let body = control.confirm?.body, !body.isEmpty { Text(body) }
         }
+        // It is said once: opened again from its row, nothing was just sent.
+        .onChange(of: over) { _, now in if now == nil { begun = nil } }
         .navigationDestination(item: $over) { page in
             opened(page)
                 .readableColumn()

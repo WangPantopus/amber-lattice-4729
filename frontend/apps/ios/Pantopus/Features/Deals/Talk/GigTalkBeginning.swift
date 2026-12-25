@@ -171,7 +171,12 @@ struct GigTalkScreen: View {
     var body: some View {
         if WideLayout.mayBeBigScreen, model.page?.isHelpers == false, GigScopeFlags.shared.isOn {
             CompareBidsView(
-                gigId: gigId, opens: .talk(talkId), onBack: onBack, onOpenProfile: onOpenProfile, onOpenTask: openTask
+                gigId: gigId,
+                opens: .talk(talkId),
+                begun: model.toast.map { GigTalkBegun(talkId: talkId, words: $0) },
+                onBack: onBack,
+                onOpenProfile: onOpenProfile,
+                onOpenTask: openTask
             )
         } else {
             GigTalkPageView(

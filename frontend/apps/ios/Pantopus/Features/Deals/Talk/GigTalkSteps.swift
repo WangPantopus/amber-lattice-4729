@@ -76,7 +76,8 @@ final class GigTalkSteps {
                 isStale: status == 409,
                 isRefused: true,
                 needsPayouts: DealWords.code(of: error) == "payout_onboarding_required",
-                other: refusal?.talkId
+                // Every refusal names its discussion. Only this one is about another one.
+                other: DealWords.code(of: error) == "TALK_EXISTS" ? refusal?.talkId : nil
             )
         case .forbidden, .unauthorized, .invalidURL:
             kept = nil

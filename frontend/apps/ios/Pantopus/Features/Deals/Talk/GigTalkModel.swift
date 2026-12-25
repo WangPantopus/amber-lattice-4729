@@ -61,6 +61,8 @@ final class GigTalkModel {
     @ObservationIgnored private var hold: Task<Void, Never>?
     /// What the open sheet, or the open question, is about.
     @ObservationIgnored private var openedOn = 0
+    /// Nobody could say whether the last step went through.
+    @ObservationIgnored private var isUnsure = false
 
     static let holdTime: Duration = .milliseconds(1500)
 
@@ -104,6 +106,11 @@ final class GigTalkModel {
         if before.revision != fresh.revision || before.controls.map(\.kind) != fresh.controls.map(\.kind) { holdButtons() }
         // What was read is what is answered: with a newer page a sheet about the older one closes.
         if busy == nil, fresh.revision != openedOn, sheet != nil || asking != nil {
+            // It is one's own offer that turned up after all.
+            if isUnsure, sheet != nil, fresh.steps.contains(where: { $0.mine && !$0.automatic && $0.revision > openedOn }) {
+                stepped += 1
+                return sent(GigTalkSteps.Went(page: fresh))
+            }
             sheet = nil
             asking = nil
             notice = Notice(words: fresh.isLive ? DealWords.newerAnswer : DealWords.nothingSent)
@@ -218,6 +225,7 @@ final class GigTalkModel {
             to: { GigTalkEndpoints.say(step, gigId: self.gigId, talkId: self.talkId, body: $0) },
             lookUp: { try await self.lookUp() }
         )
+        isUnsure = went.words == DealWords.unsure
         if let page = went.page { take(page) }
         if went.words == nil { stepped += 1 }
         return went
@@ -227,6 +235,7 @@ final class GigTalkModel {
     func sent(_ went: GigTalkSteps.Went) {
         guard let words = went.words else {
             sheet = nil
+            isUnsure = false
             toast = ToastMessage(text: "Sent to \(page?.with.first ?? "them").", kind: .success)
             return
         }

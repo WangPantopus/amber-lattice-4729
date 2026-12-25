@@ -94,11 +94,13 @@ struct CompareBidsView: View {
     init(
         gigId: String,
         opens: Opened? = nil,
+        begun: GigTalkBegun? = nil,
         onBack: @escaping @MainActor () -> Void,
         onOpenProfile: @escaping @MainActor (String) -> Void,
         onOpenTask: @escaping @MainActor () -> Void
     ) {
         _model = State(initialValue: CompareBidsModel(gigId: gigId))
+        _begun = State(initialValue: begun)
         self.opens = opens
         self.onBack = onBack
         self.onOpenProfile = onOpenProfile
@@ -142,6 +144,9 @@ struct CompareBidsView: View {
         // Whichever read brings the bids: one that a newer read overtook brings none.
         .onChange(of: bids.map(\.id), initial: true) { openAsked() }
         .modifier(CompareBidsFollower(model: model))
+        // It is said once: opened again from its row, nothing was just sent.
+        .onChange(of: opened) { before, _ in if before != nil { begun = nil } }
+        .onChange(of: pushed) { _, now in if now == nil { begun = nil } }
         .navigationDestination(item: $pushed) { page in
             detail(page) { pushed = nil }
                 .readableColumn()

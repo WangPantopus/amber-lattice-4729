@@ -87,6 +87,14 @@ final class FindWorkModel: Identifiable {
     /// The first row that keeps the search from starting, once it was tried.
     var stoppedAt: DealProblemPlace?
     var refusal: String?
+    /// This search was changed or paused elsewhere, and what stands here now was read after that.
+    var changedElsewhere: String?
+
+    /// What stands over the buttons.
+    var said: String? {
+        refusal ?? changedElsewhere
+    }
+
     /// The search they have already with the same terms.
     private(set) var existing: String?
     var isSaving = false
@@ -256,6 +264,7 @@ final class FindWorkModel: Identifiable {
         }
         isSaving = true
         refusal = nil
+        changedElsewhere = nil
         problems = [:]
         defer { isSaving = false }
         do {
@@ -294,12 +303,9 @@ final class FindWorkModel: Identifiable {
             if case let APIError.clientError(_, body) = error, DealWords.code(of: error) == "DEAL_EXISTS" {
                 existing = Self.ruleId(in: body)
             }
-            // Another device changed it meanwhile: what it says now is read before anything is saved over it.
             if DealWords.code(of: error) == "DEAL_CHANGED" {
-                let words = refusal
-                stage = .reading
-                await read()
-                refusal = words
+                refusal = nil
+                await readChanged(DealWords.words(for: error))
             }
             return nil
         }
@@ -316,20 +322,22 @@ final class FindWorkModel: Identifiable {
         )))
     }
 
+    /// What has a row to say it at, from the top down. Anything else is said over the buttons.
+    private static let rows = [
+        "categories", "radius_miles", "windows", "until", "min_net_cents_per_hour", "target_cents_per_hour", "last_cents_per_hour",
+        "covers"
+    ]
+
     /// It can't start like this: the rows say why, and the first of them comes into sight.
     private func stop(at found: [Seen.Problem]) {
         show(found)
-        let rows = [
-            "categories", "radius_miles", "windows", "until", "min_net_cents_per_hour", "target_cents_per_hour",
-            "last_cents_per_hour", "covers"
-        ]
-        guard let row = rows.first(where: { problems[$0] != nil }), let words = problems[row] else { return }
+        guard let row = Self.rows.first(where: { problems[$0] != nil }), let words = problems[row] else { return }
         stoppedAt = DealProblemPlace(id: "findWork.at.\(row)", words: words, tries: (stoppedAt?.tries ?? 0) + 1)
     }
 
     func show(_ found: [DealPreviewResponse<HelperTerms>.Problem]) {
         for problem in found {
-            if let field = problem.field { problems[field] = problem.line } else { refusal = problem.line }
+            if let field = problem.field, Self.rows.contains(field) { problems[field] = problem.line } else { refusal = problem.line }
         }
         if problems["categories"] != nil { open = .categories } else if problems["covers"] != nil { open = .covers }
     }

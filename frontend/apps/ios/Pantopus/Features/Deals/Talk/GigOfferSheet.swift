@@ -235,7 +235,7 @@ struct DealOneOfRow: View {
                 .foregroundStyle(Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            DealSegments(choices: row.choices.map(\.answer), chosen: $chosen, identifier: identifier) { answer in
+            DealSegments(choices: row.choices.map(\.answer), chosen: $chosen, identifier: identifier, about: row.label) { answer in
                 row.choices.first { $0.answer == answer }?.label ?? answer
             }
         }

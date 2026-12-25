@@ -42,7 +42,7 @@ struct LetPantopusSheet: View {
                 .padding(.bottom, Spacing.s6)
             }
             .scrollDismissesKeyboard(.interactively)
-            .bringsRefusalIntoSight(model.refusal)
+            .bringsRefusalIntoSight(model.said)
             .bringsProblemIntoSight(model.stoppedAt)
             // What it may do is read before it is allowed: then the buttons stand under it.
             if model.stage == .ready, !model.negotiation.isOn { buttons }
@@ -86,8 +86,8 @@ struct LetPantopusSheet: View {
                 DealNote(text: "Only you see this limit. Helpers see the task and the time window.")
                 DealCard(title: "You\u{2019}ll pick and pay.", line: model.startsWords, tone: .info, identifier: "letPantopus.pay")
             }
-            if let refusal = model.refusal {
-                DealCard(title: refusal, tone: .warning, identifier: "letPantopus.refusal").id(RefusalInSight.place)
+            if let said = model.said {
+                DealCard(title: said, tone: .warning, identifier: "letPantopus.refusal").id(RefusalInSight.place)
                 if model.isFull {
                     DealQuietButton(act: DealAct(title: DealWords.seeRunning, identifier: "letPantopus.running") { seesRunning = true })
                         .showsWhatRuns($seesRunning) { await model.readAgain() }
@@ -120,7 +120,7 @@ struct LetPantopusSheet: View {
             DealSkeleton(rows: 3)
         } else {
             DealQuietButton(act: DealAct(title: DealWords.tryAgain, identifier: "letPantopus.readAgain") {
-                Task { await model.readBack() }
+                Task { await model.readAgain() }
             })
         }
     }

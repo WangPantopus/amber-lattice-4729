@@ -22,6 +22,12 @@ extension GigDetailViewModel {
         talkList = fresh
     }
 
+    /// Whether a bid by hand would end a discussion. On a slow connection the page stands there before it knows.
+    func learnsOfDiscussion() async -> Bool {
+        if talkList == nil { await loadTalks { true } }
+        return isDiscussing
+    }
+
     /// The discussion there is: before the bid while it goes on, and after it ended only where there is no bid.
     var helperTalk: GigTalkItem? {
         talkList?.talks.first.flatMap { $0.isLive || !viewerCanEditBid ? $0 : nil }

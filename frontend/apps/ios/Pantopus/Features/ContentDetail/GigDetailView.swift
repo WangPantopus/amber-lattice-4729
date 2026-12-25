@@ -1094,7 +1094,12 @@ public struct GigDetailView: View {
 
     private func presentBidSheet() {
         guard let gig = viewModel.rawGig else { return }
-        if viewModel.usesScope { return deals.form = BidFormTarget(gigId: gig.id) }
+        if viewModel.usesScope {
+            Task {
+                if await viewModel.learnsOfDiscussion() { deals.asksToBid = true } else { deals.form = BidFormTarget(gigId: gig.id) }
+            }
+            return
+        }
         bidSheetTarget = EditBidSheetTarget(
             id: "new-bid-\(gig.id)",
             gigId: gig.id,

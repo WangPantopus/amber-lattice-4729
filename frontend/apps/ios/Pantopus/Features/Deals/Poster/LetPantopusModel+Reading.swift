@@ -17,8 +17,23 @@ extension LetPantopusModel {
     /// Something may have been stopped meanwhile.
     func readAgain() async {
         refusal = nil
+        let before = readBackKey
         await read()
-        await readBack()
+        // With other terms the sheet reads them back by itself.
+        if readBackKey == before { await readBack() }
+    }
+
+    /// Changed or paused elsewhere: what it says now is read before anything is saved over it.
+    private func readChanged(_ words: String) async {
+        forgetReading()
+        stage = .reading
+        await read()
+        changedElsewhere = words
+    }
+
+    /// What was read is about other terms, or too old.
+    private func forgetReading() {
+        (permission, readTerms, cardId) = (nil, nil, nil)
     }
 
     func read() async {
@@ -72,8 +87,14 @@ extension LetPantopusModel {
             choices(in: seen)
             show((seen.problems ?? []).filter { $0.field != "target_cents" })
         } catch {
-            // "Pantopus can handle 5 at a time. Stop one first."
-            if DealWords.code(of: error) != nil { refuse(DealWords.words(for: error), for: error) }
+            guard !Task.isCancelled else { return }
+            if DealWords.code(of: error) != nil {
+                // "Pantopus can handle 5 at a time. Stop one first."
+                refuse(DealWords.words(for: error), for: error)
+            } else if negotiation.isOn {
+                // What it may do has to be read before it can be allowed.
+                refuse(DealWords.unread, for: error)
+            }
         }
     }
 
@@ -81,8 +102,8 @@ extension LetPantopusModel {
     private func choices(in seen: Seen) {
         typical = seen.typical?.line
         levels = DealLevelChoice.from(seen.levels).compactMap { choice in
-            // On a price the poster set, before there is a task, there is nothing to say of it.
-            if subject == .draft, !choice.isOffered { return nil }
+            // In gray only where the task is why, or where it is what was chosen; before there is a task, not at all.
+            if !choice.isOffered, subject == .draft || !speaksOfOffers && negotiation.level != choice.id { return nil }
             guard choice.id == .assist else { return choice }
             let line = DealWords.assist(isOffers: speaksOfOffers)
             return DealLevelChoice(id: .assist, title: choice.title, line: line, isOffered: true)
@@ -178,7 +199,12 @@ extension LetPantopusModel {
             show(found.filter { $0.field != "target_cents" || negotiation.target.isEmpty == false })
         } catch {
             guard !Task.isCancelled, key == readBackKey else { return }
-            (permission, readTerms, cardId) = (nil, nil, nil)
+            if DealWords.code(of: error) == "DEAL_CHANGED" {
+                // In a task of its own: this one ends with the terms it reads back.
+                Task { await readChanged(DealWords.words(for: error)) }
+                return
+            }
+            forgetReading()
             refuse(DealWords.refused(error) == nil ? DealWords.unread : DealWords.words(for: error), for: error)
         }
     }
@@ -211,6 +237,7 @@ extension LetPantopusModel {
         }
         isSaving = true
         refusal = nil
+        changedElsewhere = nil
         problems = [:]
         defer { isSaving = false }
         do {
@@ -219,14 +246,13 @@ extension LetPantopusModel {
             return true
         } catch {
             let code = DealWords.code(of: error)
-            // Another device changed it meanwhile: what it says now is read before anything is saved over it.
             if code == "DEAL_CHANGED" {
-                stage = .reading
-                await read()
+                await readChanged(DealWords.words(for: error))
+                return false
             }
             // Too old, or the task changed since: it is read back once more, and the reason stays.
             if ["CARD_EXPIRED", "TERMS_CHANGED"].contains(code) {
-                (permission, readTerms, cardId) = (nil, nil, nil)
+                forgetReading()
                 await readBack()
             }
             refuse(DealWords.words(for: error), for: error)

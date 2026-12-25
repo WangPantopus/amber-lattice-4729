@@ -178,6 +178,8 @@ struct DealSegments<Choice: Hashable>: View {
     let choices: [Choice]
     @Binding var chosen: Choice
     let identifier: String
+    /// What it is a choice of, read out with each of them, where more than one row has the same choices.
+    var about: String?
     let label: (Choice) -> String
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -206,6 +208,7 @@ struct DealSegments<Choice: Hashable>: View {
                         .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel([about, label(choice)].compactMap(\.self).joined(separator: ": "))
                 .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
             }
         }
