@@ -45,7 +45,20 @@ const gone = () => new AwayError(404, 'AWAY_GONE', 'Those travel dates are over 
 const changed = () => new AwayError(409, 'CANT_ASK_NOW', "This can't be asked any more. The page has been brought up to date.");
 const words = (title, line) => ({ title, line });
 const open = (label, link) => ({ kind: 'open', label, style: 'plain', link });
-const things = (n, what) => `${n} ${n === 1 ? 'thing' : 'things'} ${what} ${n === 1 ? 'has' : 'have'} nobody yet`;
+const things = (n) => `${n} ${n === 1 ? 'thing' : 'things'}`;
+/**
+ * What is open, in one sentence: "2 things on the list have nobody yet, and 1 from Wednesday isn't ticked off". Two parts at most: what
+ * nobody has, what went by without a tick, and what is the person's own, in that order. Null when nothing is.
+ */
+function openWords({ nobody, mine, undone }, now, list = 'on the list') {
+  const gone = undone.length && undone.every((one) => one.hasSame(undone[0], 'day')) ? `from ${dayWords(undone[0], now)}` : 'from the last days';
+  const parts = [
+    nobody && [`${things(nobody)} ${list} ${nobody === 1 ? 'has' : 'have'} nobody yet`, null],
+    undone.length && [`${things(undone.length)} ${gone} ${undone.length === 1 ? "isn't" : "aren't"} ticked off`, `${undone.length} ${gone} ${undone.length === 1 ? "isn't" : "aren't"} ticked off`],
+    mine && [`${things(mine)} ${list} ${mine === 1 ? 'is' : 'are'} yours`, `${mine} ${mine === 1 ? 'is' : 'are'} yours`],
+  ].filter(Boolean);
+  return parts.length ? parts.slice(0, 2).map(([first, next], i) => (i ? next : first)).join(', and ') : null;
+}
 
 /** Is it on for this person (or their id)? Only with the simpler Today, and where Mail, which has the dates, is on. */
 async function isOn(user) {
@@ -227,25 +240,25 @@ const UNSEEN = {
   both: "You can't see the household's tasks or its pickup days.",
 };
 
-/** One line about home for someone who is away (contract, section 7). Never rests on half of what there is. */
-function todayLine({ rows: all, left: rows, unseen }, trip) {
-  const count = (state) => rows.filter((row) => row.state === state).length;
-  if (count('open')) return things(count('open'), 'on the list');
+/** One line about home for someone who is away (contract, section 7): what is on the list, never what somebody will do. */
+function todayLine({ rows, open, unseen }, trip) {
+  const said = openWords(open, trip.now);
+  if (said) return said;
   const waiting = rows.find((row) => row.state === 'waiting');
   if (waiting) return `${waiting.who === NO_NAME ? waiting.who : `${waiting.who}'s answer`} about the bins`;
-  // Of tasks they may not see nothing is said, nor while one of a day that went by is still nobody's.
-  if (unseen || all.some((row) => row.state === 'open')) return null;
-  if (rows.length) return count('hidden') ? 'Everything has someone, or can wait' : 'Everything on the list has someone';
-  return `Nothing is on the list until ${dayWords(trip.back, trip.now)}`;
+  // Of what they may not see nothing is said.
+  if (unseen) return null;
+  return rows.length ? 'Nothing on the list is open' : `Nothing is on the list until ${dayWords(trip.back, trip.now)}`;
 }
 
 /**
- * For GET /api/ai/needs-you?view=today: { on, away, items, home_clock }. `items` are for the person's own screen alone (`private`).
+ * For GET /api/ai/needs-you?view=today: { away, items, gone }. `items` are for the person's own screen alone (`private`); `away.open`:
+ * something at home is open, so Today doesn't say that all is well; `gone`: they are away now.
  * Only for an app that says it opens this page: another one is told nothing at all.
  * @param {Set<string>|null} o.opens  What the app says it opens.
  */
 async function today({ user, opens, now: at = new Date() }) {
-  if (!opens?.has('away')) return { away: null, items: [] };
+  if (!opens?.has('away')) return { away: null, items: [], gone: false };
   const [on, records] = await Promise.all([isOn(user), store.listFor(user.id)]);
   const trip = on ? await tripOf(user.id, at) : null;
   const care = careOf(user, trip, at);
@@ -260,11 +273,12 @@ async function today({ user, opens, now: at = new Date() }) {
     const [first, ...more] = back.rows;
     item(back.id, 'away_back', 'Turn these back on?', more.length ? `${first.title}, and ${more.length} more` : first.title, back.until);
   }
-  const loose = found ? found.left.filter((row) => row.state === 'open').length : 0;
-  if (trip?.state === 'ahead' && loose) item(trip.id, 'away_ready', 'Before you go', things(loose, 'on the list at home'), trip.first.toMillis());
-  // On the morning they are back there is no day left to say anything about.
-  const line = trip?.state === 'away' && trip.now < trip.back ? todayLine(found, trip) : null;
-  return { away: line ? { title: 'At home', line, link: LINK, private: true } : null, items };
+  const loose = found ? openWords(found.open, trip.now, 'on the list at home') : null;
+  if (trip?.state === 'ahead' && loose) item(trip.id, 'away_ready', 'Before you go', loose, trip.first.toMillis());
+  // On the morning they are back they are at home again, and there is no day left to say anything about.
+  const gone = trip?.state === 'away' && trip.now < trip.back;
+  const line = gone ? todayLine(found, trip) : null;
+  return { away: line ? { title: 'At home', line, link: LINK, private: true, open: Boolean(loose) } : null, items, gone };
 }
 
 /** "7:02 AM at home", when the phone tells another time than home's: { time_zone, label, times_line }, else null. */
@@ -278,4 +292,4 @@ async function homeClock({ homeId, deviceZone, zone, now }) {
   return { time_zone: home.zone, label: 'at home', times_line: offset(zone) === offset(home.zone) ? 'Times here are the time at home.' : null };
 }
 
-module.exports = { AwayError, ROW_ID, isOn, awayAt, page, ask, hide, pause, done, today, homeClock, tidy };
+module.exports = { SWITCH, AwayError, ROW_ID, isOn, awayAt, page, ask, hide, pause, done, today, homeClock, tidy };

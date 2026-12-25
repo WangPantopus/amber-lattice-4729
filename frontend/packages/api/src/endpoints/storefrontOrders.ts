@@ -635,6 +635,8 @@ export const refundOrder = (businessId: string, orderId: string, data: {
   client_request_id: string;
   /** From the customer's request, as its button gave it, and only then. 409 ASK_GONE when it doesn't wait any more: nothing is refunded, and `confirm` is what to ask first. */
   ask_id?: string;
+  /** The order's `refunded_cents` as the page showed it. 409 REFUND_STATE_CHANGED, with the `order`, when more was refunded since: nothing goes back. */
+  expected_refunded_cents?: number;
 }) => post<{ order: QueueOrder; refund: OrderRefund }>(act(businessId, orderId, 'refund'), data);
 
 /**
