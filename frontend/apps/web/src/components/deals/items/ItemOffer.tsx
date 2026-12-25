@@ -24,7 +24,7 @@ const OVER = ['OFFER_EXISTS', 'LISTING_UNAVAILABLE', 'LISTING_ENDED', 'LISTING_W
 
 interface Change { key: string; line: string; was: string | null }
 
-export default function ItemOffer({ listingId, open, onClose, onSent, onGone, item = null, start = null }: {
+export default function ItemOffer({ listingId, open, onClose, onSent, onGone, item = null, condition = null, known = {}, start = null }: {
   listingId: string; open: boolean; onClose: () => void;
   /** It is there: the page behind it is read again. */
   onSent: () => void;
@@ -32,6 +32,10 @@ export default function ItemOffer({ listingId, open, onClose, onSent, onGone, it
   onGone: (words: string) => void;
   /** The listing as they have read it: what a change is shown beside. */
   item?: dealItems.ItemBlock | null;
+  /** "Good", as they have read it. */
+  condition?: string | null;
+  /** The same from a page that has no listing: what it said, by what it is about. */
+  known?: Record<string, string>;
   /** Terms to begin with, as a match has them: they are reviewed at once. */
   start?: dealItems.ItemTerms | null;
 }) {
@@ -68,9 +72,11 @@ export default function ItemOffer({ listingId, open, onClose, onSent, onGone, it
     const next = await dealItems.getOfferForm(listingId).catch(() => null);
     if (!next) { setSeen(null); setProblem({ words: reasonOf(error) }); return; }
     const times = was.draft && timesOf(was.draft, was.form.time_zone);
+    const [pickup, delivery] = [item?.handoff?.pickup?.line, item?.handoff?.delivery];
+    const hours = [pickup, delivery && `${delivery.line}, ${delivery.when}`].filter(Boolean).join('; ');
     const before: Record<string, string | null> = {
-      price: was.form.asking_line, handoff: times ? `You chose ${whenText(times.from, times.to, was.form.time_zone)}` : null,
-      ...Object.fromEntries((item?.facts ?? []).map((fact) => [fact.key, fact.text])),
+      price: start ? null : was.form.asking_line, condition: condition ? `Condition: ${condition.toLowerCase()}` : null, handoff: hours || times ? [hours, times ? `You chose ${whenText(times.from, times.to, was.form.time_zone)}` : null].filter(Boolean).join('. ') : null,
+      ...Object.fromEntries((item?.facts ?? []).map((fact) => [fact.key, fact.text])), ...known,
     };
     const fresh = termsDraft(next, next.terms);
     const moved = said.some((one) => one.key === 'handoff') || !was.draft || !wayOf(next, was.draft.way)?.enabled;
@@ -140,8 +146,9 @@ export default function ItemOffer({ listingId, open, onClose, onSent, onGone, it
         <div className="space-y-2" data-testid="itemOffer.changed">
           <InfoCard tone="warn" title="The listing changed. Look at it before you go on." line="Nothing was sent. Your price and note are still here." status />
           {changes.map((one) => (
-            <div key={one.key} className="grid gap-2 min-[360px]:grid-cols-2">
-              <p className="rounded-xl border border-app-border bg-app-surface px-3 py-2 text-[15px] leading-5 text-app-text"><span className="block text-[13px] text-app-text-secondary">Before</span>{one.was ?? 'Not said'}</p>
+            <div key={one.key} className={`grid gap-2 ${one.was ? 'min-[360px]:grid-cols-2' : ''}`}>
+              {/* What they had read isn't always known here: then only what it says now. */}
+              {one.was ? <p className="rounded-xl border border-app-border bg-app-surface px-3 py-2 text-[15px] leading-5 text-app-text"><span className="block text-[13px] text-app-text-secondary">Before</span>{one.was}</p> : null}
               <p className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[15px] font-semibold leading-5 text-app-warning"><span className="block text-[13px] font-normal">The seller changed it</span>{one.line}</p>
             </div>
           ))}

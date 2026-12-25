@@ -36,8 +36,7 @@ export const CONDITION_CHOICES = [{ value: '', label: 'Any' }, { value: 'new', l
 const dollars = (cents: number | null | undefined) => (cents ? String(cents / 100) : '');
 const mustText = (must: dealItems.Must): string | SizeText => (must.max ? { w: String(must.max.w ?? ''), d: String(must.max.d ?? ''), h: String(must.max.h ?? '') } : must.min != null ? String(must.min) : must.value ?? '');
 /** As it is saved, or as a saved search fills it in. `saved`: this goal runs already, so its end is its own. */
-export function findDraft(terms: dealItems.BuyerTerms, saved: boolean): FindDraft {
-  const zone = undefined;
+export function findDraft(terms: dealItems.BuyerTerms, saved: boolean, zone: string | null): FindDraft {
   return {
     searchId: terms.saved_search_id ?? null, query: terms.query ?? '', category: terms.category ?? null, kind: saved ? terms.kind ?? null : null, must: Object.fromEntries((terms.must ?? []).map((one) => [one.key, mustText(one)])), condition: terms.condition ?? '',
     way: terms.handoff ?? 'either', by: toField(terms.by, zone), radius: String(terms.radius_miles ?? 10), limit: dollars(terms.limit_cents), until: saved ? toField(terms.until, zone) : '', priority: terms.priority ?? 'best_value', ask: terms.ask ?? true,
@@ -71,10 +70,11 @@ export function mustsOf(draft: FindDraft, facts: dealItems.FactRow[]): dealItems
   return out;
 }
 const money = (typed: string) => (typed.trim() ? centsOf(typed) : null);
-export function findTerms(draft: FindDraft, must: dealItems.Must[]): dealItems.BuyerTerms {
+/** `zone`: the clock at their home, which the server reads times back in. */
+export function findTerms(draft: FindDraft, must: dealItems.Must[], zone: string | null): dealItems.BuyerTerms {
   return {
-    level: draft.level, saved_search_id: draft.searchId, query: draft.query.trim() || null, category: draft.category, kind: draft.kind, must, condition: draft.condition || null, handoff: draft.way, by: fromField(draft.by)?.toISOString() ?? null,
-    radius_miles: Number(draft.radius) || null, limit_cents: money(draft.limit), priority: draft.priority, until: fromField(draft.until)?.toISOString() ?? null, ask: draft.ask,
+    level: draft.level, saved_search_id: draft.searchId, query: draft.query.trim() || null, category: draft.category, kind: draft.kind, must, condition: draft.condition || null, handoff: draft.way, by: fromField(draft.by, zone)?.toISOString() ?? null,
+    radius_miles: Number(draft.radius) || null, limit_cents: money(draft.limit), priority: draft.priority, until: fromField(draft.until, zone)?.toISOString() ?? null, ask: draft.ask,
     ...(draft.level === 'negotiate' ? { target_cents: money(draft.aim), last_cents: money(draft.last), same_day_cents: money(draft.sameDay), can_load: draft.canLoad, per_day: Number(draft.perDay) || 3 } : {}),
   };
 }

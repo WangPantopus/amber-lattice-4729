@@ -61,7 +61,7 @@ function OfferRow({ listingId, offer, open, pick, wide, inPlace }: { listingId: 
 }
 
 /** Another price for the whole, as it is today: for an offer that isn't discussed. */
-function Counter({ listingId, offer, onDone, onCancel }: { listingId: string; offer: dealItems.InboxOffer; onDone: (words: string | null) => Promise<void>; onCancel: () => void }) {
+function Counter({ listingId, offer, onDone, onCancel }: { listingId: string; offer: dealItems.InboxOffer; onDone: (words: string | null, asked: number) => Promise<void>; onCancel: () => void }) {
   const [amount, setAmount] = useState('');
   const [working, setWorking] = useState(false);
   const cents = centsOf(amount);
@@ -71,7 +71,7 @@ function Counter({ listingId, offer, onDone, onCancel }: { listingId: string; of
     setWorking(true);
     let words: string | null = null;
     try { await listings.counterOffer(listingId, offer.id, { counterAmount: cents / 100 }); toast.success(`Sent. You asked for ${dollarsOf(cents)}.`); } catch (error) { words = isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED; }
-    await onDone(words);
+    await onDone(words, cents);
     setWorking(false);
   };
   return (
@@ -181,7 +181,13 @@ function OfferDetail({ listingId, offer, onChanged, onPropose }: { listingId: st
       {offer.note ? <Note testId="inbox.decide">{offer.note}</Note> : null}
       {problem ? <InfoCard tone="warn" title={problem} status testId="inbox.problem" /> : null}
       {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
-      {countering ? <Counter listingId={listingId} offer={offer} onCancel={() => setCountering(false)} onDone={async (words) => { setProblem(words); if (!words) setCountering(false); await onChanged(); }} /> : (
+      {countering ? <Counter listingId={listingId} offer={offer} onCancel={() => setCountering(false)} onDone={async (words, asked) => {
+        const now = (await onChanged())?.offers.find((one) => one.id === offer.id);
+        // It went, and only the answer got lost.
+        const went = !words || (words === NOT_CONFIRMED && now?.status === 'countered' && now.counter_cents === asked);
+        setProblem(went ? null : words);
+        if (went) setCountering(false);
+      }} /> : (
         <div className="space-y-2.5">
           {accept ? (
             <div>
@@ -203,6 +209,7 @@ function OfferDetail({ listingId, offer, onChanged, onPropose }: { listingId: st
               <button type="button" onClick={() => { void (cardHeld ? ask() : finish(unpaid)); }} disabled={off || !!wait} aria-describedby={wait ? 'inbox-wait' : undefined} className={`w-full ${QUIET_BUTTON}`} data-testid="inbox.done">{busy === 'finish' ? 'Saving…' : cardHeld ? `Ask ${name} to confirm` : 'Mark it done'}</button>
               {cardHeld && !wait ? <button type="button" onClick={() => { void finish(true); }} disabled={off} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="inbox.paidAnotherWay">They paid me another way</button> : null}
               {wait ? <p id="inbox-wait" className="px-1 text-[15px] font-semibold leading-6 text-app-warning">{wait}</p> : null}
+              {offer.held_line ? <Note testId="inbox.held">{offer.held_line}</Note> : null}
               <Note>You share your exact address in Messages, when you’re ready.</Note>
             </>
           ) : null}
@@ -265,8 +272,9 @@ export default function InboxPage({ listingId, beside = null }: { listingId: str
   const last = useRef(named);
   useEffect(() => { if (last.current !== named) setFromList(!!named && !last.current); last.current = named; }, [named]);
   const toList = () => (fromList ? router.back() : router.replace(offersPath(listingId)));
+  /** From the list and from what is open beside it. A sheet or a question has its own Escape. */
+  const escape = (event: KeyboardEvent) => { if (event.key === 'Escape' && shown && !event.defaultPrevented && !document.querySelector('[aria-modal="true"],[role="alertdialog"]')) router.replace(offersPath(listingId)); };
   const arrows = (event: KeyboardEvent) => {
-    if (event.key === 'Escape' && shown) { router.replace(offersPath(listingId)); return; }
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     const rows = [...(list.current?.querySelectorAll<HTMLElement>('[data-offer]') ?? [])];
     const at = rows.indexOf(document.activeElement as HTMLElement);
@@ -325,7 +333,7 @@ export default function InboxPage({ listingId, beside = null }: { listingId: str
           </ul>
         </section>
       ) : null}
-      {page.evidence?.line ? <div className="space-y-1 pt-1"><Caption>Prices around here</Caption><Note testId="inbox.evidence">{page.evidence.line}</Note></div> : null}
+      {page.evidence?.line && page.asking_line ? <div className="space-y-1 pt-1"><Caption>Prices around here</Caption><Note testId="inbox.evidence">{page.evidence.line}</Note></div> : null}
       <SellCard listingId={listingId} />
       {!wide && pick ? <Link href={offerPath(listingId, pick.id)} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="inbox.review">Review {priceOf(pick)} offer</Link> : null}
     </div>
@@ -335,7 +343,7 @@ export default function InboxPage({ listingId, beside = null }: { listingId: str
       : <p className="px-2 py-16 text-center text-[16px] text-app-text-secondary" data-testid="inbox.choose">Choose an offer to see everything it says.</p>;
   const sideBySide = offers.length > 0 || !!page?.talks.length || (!!beside && !!page);
   return (
-    <div className={sideBySide ? 'lg:mx-auto lg:grid lg:max-w-6xl lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]' : ''}>
+    <div onKeyDown={escape} className={sideBySide ? 'lg:mx-auto lg:grid lg:max-w-6xl lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]' : ''}>
       <div className={shown && !failed ? 'hidden lg:block' : ''}>
         <PageFrame title="Offers" back={listing} testId="inbox.screen" action={wide && page ? <span className="text-[15px] font-semibold text-primary-700" data-testid="inbox.count">{heading === 'Offers' ? '' : heading}</span> : null}>
           {page ? <AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching} /> : null}

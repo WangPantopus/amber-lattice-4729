@@ -529,14 +529,14 @@ export async function withdrawOffer(listingId: string, offerId: string): Promise
 }
 
 /** What the server asks a buyer whose card is held, once: only their yes charges it, for exactly this total. */
-export interface CardConfirm { total_cents: number; title: string; body: string; yes: string; no: string }
+export interface CardConfirm { total_cents: number; /** The terms they looked at: sent back with the yes. */ terms_key?: string; title: string; body: string; yes: string; no: string }
 /**
- * Handed over. `totalCents`: the buyer's yes to being charged, from `checkout.confirm.total_cents`. `paidAnotherWay`: the
+ * Handed over. `confirm`: the buyer's yes to being charged, as `checkout.confirm` had it: this total, for these terms. `paidAnotherWay`: the
  * seller's word that they were paid outside Pantopus, and nobody is charged. A seller whose buyer's card is held sends
  * neither: it answers 409 BUYER_CONFIRMS, and the buyer is asked.
  */
-export async function completeTransaction(listingId: string, offerId: string, answer: { totalCents?: number; paidAnotherWay?: boolean } = {}): Promise<{ offer: ListingOffer; payment?: { state: string; amount_cents: number } | null }> {
-  const body = { ...(answer.totalCents == null ? {} : { total_cents: answer.totalCents }), ...(answer.paidAnotherWay ? { paid_another_way: true } : {}) };
+export async function completeTransaction(listingId: string, offerId: string, answer: { confirm?: Pick<CardConfirm, 'total_cents' | 'terms_key'> | null; paidAnotherWay?: boolean } = {}): Promise<{ offer: ListingOffer; payment?: { state: string; amount_cents: number } | null }> {
+  const body = { ...(answer.confirm ? { total_cents: answer.confirm.total_cents, ...(answer.confirm.terms_key ? { terms_key: answer.confirm.terms_key } : {}) } : {}), ...(answer.paidAnotherWay ? { paid_another_way: true } : {}) };
   return post(`/api/listings/${listingId}/offers/${offerId}/complete`, Object.keys(body).length ? body : undefined);
 }
 

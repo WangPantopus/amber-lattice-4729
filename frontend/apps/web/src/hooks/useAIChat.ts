@@ -5,7 +5,7 @@ import * as api from '@pantopus/api';
 import type { AIChatMessage, AIChatDraft, AIChatContext, AIHistoryItem, IdeaAnswer } from '@pantopus/types';
 import { ideaIsOver } from '@/lib/findingThings';
 import { launchFeatures } from '@/lib/featureFlags';
-import { dealAgentOn, findingThingsOn, takenCareOfOn } from '@/lib/takenCareOf';
+import { dealAgentOn, findingThingsOn, itemDealsOn, takenCareOfOn } from '@/lib/takenCareOf';
 
 // What this app shows beyond the original draft cards (AIDraftCard, AIMessageBubble); the server offers the matching
 // tools only to apps that list them.
@@ -36,7 +36,7 @@ const BASE_CARDS = [
   'identity',
   'dispatch',
 ];
-const aiCards = () => (takenCareOfOn() ? [...BASE_CARDS, 'ask_bar', 'memory', 'follow_up', 'rules', ...(findingThingsOn() ? ['idea', 'order'] : []), ...(dealAgentOn() ? ['deals'] : [])] : BASE_CARDS);
+const aiCards = () => (takenCareOfOn() ? [...BASE_CARDS, 'ask_bar', 'memory', 'follow_up', 'rules', ...(findingThingsOn() ? ['idea', 'order'] : []), ...(itemDealsOn() ? ['item_deals'] : []), ...(dealAgentOn() ? ['deals'] : [])] : BASE_CARDS);
 
 /** A message of the person's from history: their words, or a line for photos or documents sent alone. */
 function sentText(item: AIHistoryItem): string {
