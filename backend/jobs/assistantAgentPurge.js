@@ -83,6 +83,30 @@ async function purgeDealPreviews(cutoff) {
   return (data || []).length;
 }
 
+// A discussion of terms (services/deals/talk) goes 90 days after it ended; one that led to a booking after a year, and never while its
+// payment is disputed. What was claimed or noted of a booking goes after a year.
+const TALKS_KEEP_MS = 90 * 24 * 60 * 60 * 1000;
+async function purgeTalks(now) {
+  const [recent, year] = [TALKS_KEEP_MS, RULE_RUNS_KEEP_MS].map((ms) => new Date(now - ms).toISOString());
+  const { data: ended, error } = await supabaseAdmin.from('DealThread').delete().in('state', ['passed', 'expired', 'closed']).lt('updated_at', recent).select('id');
+  if (error) throw new Error(`Old discussions delete failed: ${error.message}`);
+  const { data: booked, error: bookedError } = await supabaseAdmin.from('DealThread').select('id, subject_id').eq('state', 'committed').lt('updated_at', year).order('updated_at', { ascending: true }).limit(500);
+  if (bookedError) throw new Error(`Old discussions read failed: ${bookedError.message}`);
+  const { data: disputed, error: disputeError } = booked?.length
+    ? await supabaseAdmin.from('Payment').select('gig_id').in('gig_id', [...new Set(booked.map((row) => row.subject_id))]).eq('payment_status', 'disputed') : { data: [] };
+  if (disputeError) throw new Error(`Disputes read failed: ${disputeError.message}`);
+  const held = new Set((disputed || []).map((row) => row.gig_id));
+  const ids = (booked || []).filter((row) => !held.has(row.subject_id)).map((row) => row.id);
+  if (ids.length) {
+    const { error: deleteError } = await supabaseAdmin.from('DealThread').delete().in('id', ids);
+    if (deleteError) throw new Error(`Old discussions delete failed: ${deleteError.message}`);
+  }
+  // Nothing is held for a year: a claim that old is a job or a sale that is long over.
+  const { error: claimError } = await supabaseAdmin.from('DealClaim').delete().in('state', ['released', 'firm']).lt('updated_at', year);
+  if (claimError) throw new Error(`Old claims delete failed: ${claimError.message}`);
+  return (ended || []).length + ids.length;
+}
+
 // A rule's runs older than a year; their action steps go with them (cascade).
 async function purgeRuleRuns(cutoff) {
   let removed = 0;
@@ -130,8 +154,9 @@ async function assistantAgentPurge({ now = Date.now() } = {}) {
   const refunds = await purgeKinds(['refund_ask'], new Date(now - RULE_RUNS_KEEP_MS).toISOString());
   const tables = await purgeKinds(['table_ask'], cutoff, 'outcome->>at');
   const dealPreviews = await purgeDealPreviews(new Date(now - 24 * 60 * 60 * 1000).toISOString());
-  if (steps || requests || ruleRuns || weeks || refunds || tables || dealPreviews) logger.info('[assistantAgentPurge] Deleted old assistant records', { steps, requests, ruleRuns, weeks, refunds, tables, dealPreviews });
-  return { steps, requests, ruleRuns, weeks, refunds, tables, dealPreviews };
+  const talks = await purgeTalks(now);
+  if (steps || requests || ruleRuns || weeks || refunds || tables || dealPreviews || talks) logger.info('[assistantAgentPurge] Deleted old assistant records', { steps, requests, ruleRuns, weeks, refunds, tables, dealPreviews, talks });
+  return { steps, requests, ruleRuns, weeks, refunds, tables, dealPreviews, talks };
 }
 
 module.exports = assistantAgentPurge;
