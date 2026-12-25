@@ -44,9 +44,11 @@
 - **A choice sends `share_home: true` or `false`** beside `terms` in the next preview; the card then holds it. Leave it out as long as the person hasn't touched it: a new search is then theirs alone, and one that is being changed stays as it is.
 - `others_see` changes with the choice. Show the one of the newest preview.
 - An option with `offered: false` is gray, with `why` under it: "A search that repeats is just yours."
-- `POST /api/ai/rules` with the card answers `rule.home_shared` when the sheet said something about it. `false` after "Our home's" means that it couldn't be shared any more (somebody moved out meanwhile). The search runs all the same, as theirs alone: say "This is just yours. Nobody else lives at this home on Pantopus."
+- `503 HOME_UNREAD` ("Your home couldn’t be checked right now. Please try again.") comes instead of a sheet that would say something untrue. Keep what was chosen, and offer to try again.
+- A search that is over and is begun again starts as "Just mine".
+- `POST /api/ai/rules` with the card answers `rule.home_shared`: how it stands now, at every tap. `false` after "Our home's" means that it couldn't be shared (somebody moved out meanwhile). The search runs all the same, as theirs alone: say "This is just yours. Nobody else lives at this home on Pantopus."
 
-**`existing`** is there only for a new search, and only for one that somebody shared. It is the same thing when both are of one kind, or say the same words where no kind is known.
+**`existing`** is there only for a new search, and only for one that somebody shared. It is the same thing when both are of one kind, or say the same words where no kind is known. A search whose words name a price ("desk under $150") is called by its kind here and on every page below: "a desk".
 
 - It is a step of its own before the terms, as drawn: the title, a card with `name` and `line`, the two options, `note`, and "Continue" and "Not now". Neither option is chosen when it opens.
 - **Join existing search**, then Continue: section 5. No search of their own is started. **Keep mine separate** sends nothing: go on to the terms, and don't ask again for as long as this sheet is open, also after the next preview. "Not now" closes the sheet.
@@ -56,7 +58,7 @@
 
 `GET /api/ai/deals/{id}` has `household` with `choice` and `options`, left out as in section 3. Its row in Taken care of has `home_line` ("Shared with your home") while it is shared.
 
-`PUT /api/ai/deals/{id}/home` with `{ "shared": true }` or `false` answers `{ household }`. It works at once, without reading the instructions again, and it changes neither them nor `revision`.
+`PUT /api/ai/deals/{id}/home` with `{ "shared": true }` or `false` answers `{ household }`. It works at once, without reading the instructions again, and it changes neither them nor `revision`. A sheet with "Our home's" that was open since before the sharing was taken back can't be confirmed any more: read it again, as for any card that is gone.
 
 - **Sharing** asks nothing: the line under the option says what others see. **Taking it back** asks nothing either.
 - `409 CANT_SHARE`, with a sentence to show: "A search that repeats is just yours.", "This search has ended.", "Nobody else lives at this home on Pantopus."
@@ -80,6 +82,7 @@
 | `paused` | "Paused for now." |
 | `over` | "This search has ended." Always the same, whatever the reason: it is over, was deleted or taken back, or its owner moved or closed their account. The title is then "A search of your home", and nothing else is left on the page but "Remove" |
 
+- `found` has what fits by what a listing itself says. Something a seller told only the owner isn't counted.
 - `found` is in order of price, each with its own asking price. It isn't the owner's order, and there is no total with delivery: both would say what they want.
 - A thing the owner made an offer on stays in the list, and nothing says so.
 - **A private match** is there only if this person would find it by themself (section 7). Never write "some may be missing".
@@ -93,16 +96,16 @@
 
 "A standing desk is reserved for Saturday, 10–11 AM" · "From a search Alex shared with your home. Alex decides and pays." It opens the page above. `metadata.kind` is `deal_home_reserved`.
 
-- It comes once for each agreement, right after the yes, and waits for the reader's quiet hours. It is the same for a public and a private thing, and doesn't say which, from whom or for how much: also not on a lock screen or a widget.
+- It comes once for each agreement, right after the yes, and waits for the reader's quiet hours. Their own "Pause all" doesn't stop it. It is the same for a public and a private thing, and doesn't say which, from whom or for how much: also not on a lock screen or a widget.
 - Before one that waited goes out, the server looks again: whether they still live there, whether it is still shared, and whether that same thing is still reserved.
 - Nobody is told when something is found, when it falls through, or when a sharing ends. The page says how it stands.
 - With the sharing its notices go from the list too. Don't keep a copy.
 
 ## 7. Who counts as living there
 
-- A resident now, by the household's own rule (`utils/homeMailAccess.js`): not a guest, a helper with access or somebody whose request is still open. Nobody, while a home is frozen or disputed.
+- A resident now, by the household's own rule (`utils/homeMailAccess.js`): not a guest, a helper with access, somebody who only manages the home, or somebody whose request is still open. While a home is frozen or disputed nobody sees anything of this; afterwards it is as before.
 - It is asked at every read, for both people. Two who blocked each other see nothing of each other's: a search one of them had joined reads as ended.
-- It is about the home the search looks near. When its owner moves, the sharing is over, and coming back doesn't bring it back.
+- It is about the home the search looks near. When its owner moves, the sharing is over, and coming back doesn't bring it back: whichever way somebody leaves, the database ends it in the same moment.
 - **Private matches** come from Dispatch's own search, run as the reader: their own verified home, their age, their blocks. Somebody who lives there by an invitation alone has no private matches by that rule, and so none here.
 
 ## 8. What must never appear

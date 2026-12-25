@@ -253,7 +253,7 @@ Run on December 25, 2026 against a real local database (Postgres 17) and the loc
 
 ## 10. A search of the whole home
 
-No new table and no new column: one more kind of rule (`AgentRule.kind = 'deal_home'`), two small indexes and the switch.
+No new table and no new column: one more kind of rule (`AgentRule.kind = 'deal_home'`), two small indexes, the switch, and a trigger on `HomeOccupancy` that ends it when somebody moves out, whichever way they leave. It looks for such rows and finds none while the switch is off, and a failure of it never stops anybody from leaving.
 
 | Row | Whose | What is in it |
 |---|---|---|
@@ -274,7 +274,10 @@ Run on December 25, 2026 against a real local database (Postgres 17) and the loc
 | A private match, for somebody whose home is proven, and for somebody who came by an invitation | Shown to the first alone | As expected, and no word of it to the second |
 | Something private is reserved | The same notice as for a public thing | The same |
 | A notice waits for the morning, and its reader moves out, or the reservation falls through | It doesn't go out | Dropped both times |
-| Moved out and back, before and after the job | Not followed any more | `404` |
+| Moved out and back within a minute, and after the job | Not followed any more, its notice gone | `404`, no notice |
+| A seller tells the owner alone that a desk is electric, in public and privately | It stays the owner's | Not in the others' list |
+| The owner makes an offer on something that doesn't fit | Nothing shows it | Not in the list. At first it was, repaired before merging |
+| A sheet with "Our home's" is confirmed after the sharing was taken back | It isn't shared again | Refused |
 | Taken back, deleted, over, the owner moved out or closed their account | "This search has ended", the same each time | The same answer, byte for byte |
 | Joined in the moment it is taken back, twelve times | Nothing is left | Nothing |
 | A frozen home, the switch off, the search paused, over and deleted | Hidden, hidden, said, said, gone | As expected |
