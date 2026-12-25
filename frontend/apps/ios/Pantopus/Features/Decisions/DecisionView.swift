@@ -32,6 +32,12 @@ struct DecisionView: View {
         VStack(alignment: .leading, spacing: 18) {
             if part != .acting {
                 if let already = decision.already { done(already) }
+                if let near = decision.near {
+                    NearLine(label: near.words, isEnabled: near.canChange) { onTap(.act("place", choice: nil)) }
+                        // Clear of the Close in the corner.
+                        .padding(.trailing, Spacing.s10)
+                        .padding(.bottom, -Spacing.s2)
+                }
                 if decision.isCentered, !isLargest { centered } else { heading }
                 if let words = decision.words { message(words) }
                 if let field = decision.field { DecisionField(field: field, text: text, isBusy: decision.isBusy) }

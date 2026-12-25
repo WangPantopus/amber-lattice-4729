@@ -51,6 +51,12 @@ struct Decision: Identifiable, Equatable {
         var startsWriting = false
     }
 
+    /// "Near Camas, WA · Change". The tap is the act `place`.
+    struct Near: Equatable {
+        let words: String
+        var canChange = true
+    }
+
     /// One of a few to pick from: the drink, for example, with its price.
     struct Choice: Identifiable, Equatable {
         let id: String
@@ -98,6 +104,8 @@ struct Decision: Identifiable, Equatable {
     }
 
     let id: String
+    /// Which place it was looked for from.
+    var near: Near?
     /// Above everything else: what the person did about it already ("You told them at 10:38 PM").
     var already: String?
     var look: NeedsYouLook?

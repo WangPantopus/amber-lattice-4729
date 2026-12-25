@@ -96,6 +96,8 @@ public struct IdeaActionDTO: Decodable, Sendable, Hashable {
         case directions, open, web, ask, change
         /// The shop's checkout with the bag filled, or the dish that needs a choice first.
         case checkout, choose
+        /// "Order from them": the shop's own order page, at the place the card is about.
+        case orderFrom = "order_from"
         case orderInstead = "order_instead"
         case useLocation = "use_location"
         case typePlace = "type_place"
@@ -193,6 +195,8 @@ public struct IdeaAnswerDTO: Decodable, Sendable, Hashable {
     public let message: Message?
     public let nearest: IdeaDTO?
     public let places: [Town]?
+    /// Under them: "Not here? Type the state too, or a ZIP code."
+    public let placesLine: String?
     public let actions: [IdeaActionDTO]?
     public let asked: IdeaOrderAskDTO?
     /// With `ask`: no page, Ask Pantopus opens at once with `message` above its empty box.
@@ -202,6 +206,7 @@ public struct IdeaAnswerDTO: Decodable, Sendable, Hashable {
         case want, state, heading, near, idea, another, message, nearest, places, actions, asked
         case asOf = "as_of"
         case atOnce = "at_once"
+        case placesLine = "places_line"
     }
 
     /// The app's own question, and an answer with nothing more to offer.
@@ -227,6 +232,7 @@ public struct IdeaAnswerDTO: Decodable, Sendable, Hashable {
         another = false
         nearest = nil
         places = nil
+        placesLine = nil
         atOnce = nil
     }
 }

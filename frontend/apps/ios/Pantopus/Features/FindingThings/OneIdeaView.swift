@@ -4,7 +4,7 @@
 //
 //  The answer to one of the four choices (`docs/product/autopilot-v2/11-finding-things-contract.md`), on a page over
 //  Today: one idea with where its facts come from, or, in the server's own words, why there is none. "Another idea" gives
-//  the next; "Use another place" asks where, over the page. A place is in two columns where they fit: its map on the left,
+//  the next; "Change", behind the place's name, asks where, over the page. A place is in two columns where they fit: its map on the left,
 //  the words and buttons on the right, nothing across the Duo's fold.
 //
 
@@ -62,7 +62,14 @@ struct OneIdeaView: View {
     }
 
     private var bar: TakenCareTopBar {
-        TakenCareTopBar(title: model.heading ?? title, subtitle: model.answer?.near?.label, onBack: onBack, titleScrolls: true)
+        var bar = TakenCareTopBar(
+            title: model.heading ?? title,
+            subtitle: model.answer?.near?.label,
+            onBack: onBack,
+            titleScrolls: true
+        )
+        if model.want != .done { bar.place = .init(isEnabled: isOnline) { model.askWhere() } }
+        return bar
     }
 
     /// Offline with an idea already there: how old it is.
@@ -90,9 +97,9 @@ struct OneIdeaView: View {
         }
     }
 
-    /// One quiet line under the answer.
+    /// One quiet line where there is no idea. Under a shop's card it would sound like that shop.
     @ViewBuilder private var orderInstead: some View {
-        if let onOrder, let action = model.answer?.actions?.first(where: { $0.known == .orderInstead }) {
+        if let onOrder, model.idea == nil, let action = model.answer?.actions?.first(where: { $0.known == .orderInstead }) {
             DecisionButton(
                 act: Decision.Act(id: action.kind, title: action.label, style: .quiet, icon: .shoppingBag, isEnabled: isOnline),
                 action: onOrder
@@ -105,23 +112,7 @@ struct OneIdeaView: View {
     }
 
     private func card(_ idea: IdeaDTO) -> some View {
-        IdeaCard(idea: idea, onRun: onRun) {
-            if model.canAskAnother {
-                DecisionButton(act: Decision.Act(id: "another", title: IdeaSentences.another, style: .quiet, isEnabled: isOnline)) {
-                    model.another()
-                }
-            }
-            elsewhere
-        }
-    }
-
-    /// "Use another place", once this answer used one.
-    @ViewBuilder private var elsewhere: some View {
-        if model.answer?.near != nil, model.want != .done {
-            DecisionButton(act: Decision.Act(id: "place", title: IdeaSentences.anotherPlace, style: .quiet, isEnabled: isOnline)) {
-                model.askWhere()
-            }
-        }
+        IdeaCard(idea: idea, isOnline: isOnline, onRun: onRun, onAnother: model.canAskAnother ? { model.another() } : nil)
     }
 
     /// Every other state: the server's words and its buttons, and the nearest fit where there is one.
@@ -134,9 +125,8 @@ struct OneIdeaView: View {
             if answer.message == nil {
                 DecisionButton(act: Decision.Act(id: "again", title: IdeaSentences.tryAgain, style: .outlined)) { model.tryAgain() }
             }
-            elsewhere
         }
-        if let nearest = answer.nearest { IdeaCard(idea: nearest, onRun: onRun) {} }
+        if let nearest = answer.nearest { IdeaCard(idea: nearest, onRun: onRun) }
     }
 
     /// Under what shows: that it is looking, or that the last try for more got nowhere.
@@ -169,7 +159,7 @@ enum IdeaActs {
             case .directions: action.latitude != nil && action.longitude != nil
             case .open: action.link.map { DeepLinkRouter.shared.canResolve(path: $0) } ?? false
             case .web: action.url.flatMap(URL.init(string:))?.scheme == "https"
-            case .checkout, .choose: action.link.map(StorefrontLink.isSuggestion) ?? false
+            case .checkout, .choose, .orderFrom: action.link.map(StorefrontLink.isSuggestion) ?? false
             // A quiet line of its own, under the answer.
             case .orderInstead: false
             default: true
@@ -177,11 +167,11 @@ enum IdeaActs {
         }
     }
 
-    static func act(_ action: IdeaActionDTO, isBusy: Bool = false) -> Decision.Act {
+    static func act(_ action: IdeaActionDTO, isBusy: Bool = false, isQuiet: Bool = false) -> Decision.Act {
         Decision.Act(
             id: action.kind,
             title: action.label,
-            style: action.style == "filled" ? .filled : .outlined,
+            style: isQuiet ? .quiet : action.style == "filled" ? .filled : .outlined,
             icon: action.known == .useLocation ? .navigation : nil,
             isBusy: isBusy
         )

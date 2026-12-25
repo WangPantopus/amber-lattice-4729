@@ -15,8 +15,15 @@ struct TakenCareTopBar: View {
     /// Beside its list a page has no Back.
     let onBack: @MainActor () -> Void
     var button: Button?
+    /// `subtitle` names a place, and "Change" stands behind it.
+    var place: Place?
     /// At the accessibility text sizes only Back stays up here: the page puts `scrolling` first in what it scrolls.
     var titleScrolls = false
+
+    struct Place {
+        var isEnabled = true
+        let onChange: @MainActor () -> Void
+    }
 
     struct Button {
         let title: String
@@ -100,7 +107,9 @@ struct TakenCareTopBar: View {
                 .scaledFont(22, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
-            if let subtitle {
+            if let subtitle, let place {
+                NearLine(label: subtitle, isEnabled: place.isEnabled, onChange: place.onChange)
+            } else if let subtitle {
                 Text(subtitle)
                     .scaledFont(14)
                     .foregroundStyle(Theme.Color.appTextSecondary)

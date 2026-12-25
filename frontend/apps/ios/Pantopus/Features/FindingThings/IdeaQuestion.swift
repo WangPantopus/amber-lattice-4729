@@ -44,7 +44,13 @@ struct IdeaQuestion: View {
                     ForEach((question.places ?? []).prefix(6)) { town in
                         DecisionButton(act: Decision.Act(id: town.id, title: town.label, style: .outlined)) { model.pick(town) }
                     }
-                    if question.state == "which" {
+                    if let line = question.placesLine, question.state == "which" {
+                        Text(line)
+                            .scaledFont(14)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .frame(maxWidth: .infinity)
+                    }
+                    if question.state == "which", !IdeaActs.shown(question.actions).contains(where: { $0.known == .typePlace }) {
                         DecisionButton(act: Decision.Act(id: "other", title: IdeaSentences.typePlace, style: .quiet)) {
                             model.asksForTown = true
                         }
@@ -116,6 +122,8 @@ struct IdeaQuestion: View {
         var act = IdeaActs.act(action, isBusy: action.known == .useLocation && model.isLocating)
         // One filled button: with a town being typed, that is "Look there".
         if model.asksForTown { act.style = .outlined }
+        // Under the towns.
+        if question.state == "which", action.known == .typePlace { act.style = .quiet }
         return act
     }
 

@@ -39,11 +39,15 @@ struct TodaySkyHero: View {
     var house: SkyHouseButtons?
 
     /// The simpler Today (2026-12-24): taller where one column is wider than a phone (the open Duo upright, an iPad window
-    /// beside another app), so what needs the person starts below the Duo's fold.
+    /// beside another app), so what needs the person starts below the Duo's fold. And lower on a low screen (an iPhone SE),
+    /// so the first thing's button and its deadline are above the tabs.
     var growsWithWidth = false
 
     static let height: CGFloat = 188
     static let wideHeight: CGFloat = 244
+    static let lowHeight: CGFloat = 104
+    /// The most room under the status bar and above the tabs that a low screen has.
+    static let lowScreen: CGFloat = 620
     /// With the house on Today, on a phone-width column.
     static let houseHeight: CGFloat = 320
 
@@ -66,6 +70,12 @@ struct TodaySkyHero: View {
     @State private var thingsSince: [SkyHouseThings.Thing: Date] = [:]
     /// Two columns (iPad, the open Duo): the card keeps its proportions, so the house's things are left out.
     @Environment(\.placeColumnsSplit) private var twoColumns
+    @Environment(\.todayScreenSpace) private var screenSpace
+
+    private var isLow: Bool {
+        guard growsWithWidth, !twoColumns, let height = screenSpace?.height, height > 0 else { return false }
+        return height < Self.lowScreen
+    }
 
     /// The house's things, where the taller card shows them.
     private var shownHouse: SkyHouseButtons? {
@@ -74,6 +84,7 @@ struct TodaySkyHero: View {
 
     private var baseHeight: CGFloat {
         if shownHouse != nil { return Self.houseHeight }
+        if isLow { return Self.lowHeight }
         return growsWithWidth && !twoColumns && cardWidth >= 560 ? Self.wideHeight : Self.height
     }
 
@@ -142,12 +153,13 @@ struct TodaySkyHero: View {
                     reading: SkyReadingModel(now: data, note: nowNote, picked: picked, at: minute.date, calendar: calendar),
                     hours: hours.count,
                     scrub: $scrub,
-                    chipsWidth: chipsWidth
+                    chipsWidth: chipsWidth,
+                    isLow: isLow && shownHouse == nil
                 )
                 if picked == nil, let note, !note.bins.isEmpty, let onBins { binsButton(note, action: onBins) }
                 if picked == nil, let house = shownHouse, let spots { SkyHouseTargets(house: house, spots: spots) }
                 if let scrub, picked != nil { SkyScrubTrack(index: scrub, count: hours.count) }
-                SkyScrubHint(hours: hours.count, scrubbing: scrub != nil)
+                if !isLow { SkyScrubHint(hours: hours.count, scrubbing: scrub != nil) }
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: picked == nil ? 0.6 : 0.18), value: key)
             // At least 188 pt; taller only if the chips wrap onto a second row,
@@ -318,30 +330,26 @@ struct TodaySkyReading: View {
     @Binding var scrub: Int?
     /// The widest the chips' rows may be, where the home stands to their right.
     var chipsWidth: CGFloat?
+    /// On a low screen the words stand beside the number.
+    var isLow = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            VStack(alignment: .leading, spacing: 0) {
-                // 14 pt bold (large text) in full white: it sits over the cloud deck on grey days.
-                Text(reading.kicker)
-                    .font(.system(size: 14, weight: .bold))
-                    .kerning(0.9)
-                    .background { if reading.glass { glass } }
-                HStack(alignment: .top, spacing: 1) {
-                    Text("\(Int(reading.weather.currentTempF.rounded()))")
-                        .font(.system(size: 64, weight: .light))
-                        .kerning(-2)
-                        .contentTransition(.numericText(value: reading.weather.currentTempF))
-                    Text("°")
-                        .font(.system(size: 34, weight: .light))
-                        .padding(.top, 4)
-                }
-                .padding(.top, -2)
-                if !reading.weather.conditionLabel.isEmpty {
-                    // 18 pt: large text, so 3:1 over the sky is enough (every scene clears it).
-                    Text(reading.weather.conditionLabel)
-                        .font(.system(size: 18, weight: .semibold))
-                        .padding(.top, -4)
+            Group {
+                if isLow {
+                    HStack(alignment: .center, spacing: Spacing.s2) {
+                        temperature(size: 46)
+                        VStack(alignment: .leading, spacing: 0) {
+                            kicker
+                            condition
+                        }
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        kicker
+                        temperature(size: 64).padding(.top, -2)
+                        condition.padding(.top, -4)
+                    }
                 }
             }
             .shadow(color: SkyPalette.black.color(opacity: 0.28), radius: 3, y: 1)
@@ -360,9 +368,37 @@ struct TodaySkyReading: View {
         .minimumScaleFactor(0.8)
         .foregroundStyle(SkyPalette.white.color)
         .padding(.leading, 18)
-        .padding(.top, 14)
+        .padding(.top, isLow ? 8 : 14)
         .padding(.trailing, 110)
-        .padding(.bottom, 36)
+        .padding(.bottom, isLow ? 12 : 36)
+    }
+
+    /// 14 pt bold (large text) in full white: it sits over the cloud deck on grey days.
+    private var kicker: some View {
+        Text(reading.kicker)
+            .font(.system(size: 14, weight: .bold))
+            .kerning(0.9)
+            .background { if reading.glass { glass } }
+    }
+
+    private func temperature(size: CGFloat) -> some View {
+        HStack(alignment: .top, spacing: 1) {
+            Text("\(Int(reading.weather.currentTempF.rounded()))")
+                .font(.system(size: size, weight: .light))
+                .kerning(-2)
+                .contentTransition(.numericText(value: reading.weather.currentTempF))
+            Text("°")
+                .font(.system(size: size * 34 / 64, weight: .light))
+                .padding(.top, size / 16)
+        }
+    }
+
+    /// 18 pt: large text, so 3:1 over the sky is enough (every scene clears it).
+    @ViewBuilder private var condition: some View {
+        if !reading.weather.conditionLabel.isEmpty {
+            Text(reading.weather.conditionLabel)
+                .font(.system(size: 18, weight: .semibold))
+        }
     }
 
     /// A note is longer than "NOW" and can run under a bright cloud, so it

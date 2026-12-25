@@ -17,6 +17,7 @@ enum OrderIdea {
         let isOnline = NetworkMonitor.shared.isOnline
         return Decision(
             id: idea.id,
+            near: model.answer?.near.map { Decision.Near(words: $0.label, canChange: isOnline && !model.isLooking) },
             look: .idea(idea.look),
             title: idea.title,
             subtitle: idea.line,
@@ -55,11 +56,7 @@ enum OrderIdea {
                 isEnabled: isOnline && !model.isLooking
             ))
         }
-        if model.isSlow {
-            acts.append(Decision.Act(id: "stop", title: IdeaSentences.stop, style: .quiet))
-        } else if model.answer?.near != nil {
-            acts.append(Decision.Act(id: "place", title: IdeaSentences.anotherPlace, style: .quiet, isEnabled: isOnline))
-        }
+        if model.isSlow { acts.append(Decision.Act(id: "stop", title: IdeaSentences.stop, style: .quiet)) }
         return acts
     }
 
@@ -128,17 +125,13 @@ struct OrderIdeaScreen: View {
             if model.hasPassed {
                 IdeaPassedCard(model: model, isEnabled: NetworkMonitor.shared.isOnline)
             } else if let answer = model.answer {
+                if let near = answer.near { NearLine(label: near.label) { model.askWhere() } }
                 IdeaMessageCard(message: answer.message ?? IdeaSentences.failed) {
                     ForEach(IdeaActs.shown(answer.actions), id: \.self) { action in
                         DecisionButton(act: IdeaActs.act(action)) { onRun(action) }
                     }
-                    if answer.near != nil {
-                        DecisionButton(act: Decision.Act(id: "place", title: IdeaSentences.anotherPlace, style: .quiet)) {
-                            model.askWhere()
-                        }
-                    }
                 }
-                if let nearest = answer.nearest { IdeaCard(idea: nearest, showsMap: false, onRun: onRun) {} }
+                if let nearest = answer.nearest { IdeaCard(idea: nearest, showsMap: false, onRun: onRun) }
             } else if let trouble = model.trouble {
                 IdeaMessageCard(message: IdeaSentences.words(for: trouble)) {
                     // Asked to wait: no button that would do nothing.
@@ -219,7 +212,7 @@ struct OrdersInstead: ViewModifier {
             orders.askWhere()
             if action.known == .typePlace { orders.typesTown() }
         // The shop opens over this, and Back from it comes back here.
-        case .directions, .web, .checkout, .choose: onRun(action)
+        case .directions, .web, .checkout, .choose, .orderFrom: onRun(action)
         // "Change my ask" goes back to the answer it was asked from.
         case .change, .signIn: isOrdering = false
         default:

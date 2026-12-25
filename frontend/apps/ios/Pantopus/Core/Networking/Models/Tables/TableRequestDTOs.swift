@@ -326,8 +326,9 @@ public struct CafeTableDTO: Decodable, Sendable, Hashable, Identifiable {
 }
 
 extension CafeTableDTO {
-    /// After "We can't" it is gone from the café's list; its page still says what was said.
-    var saidNo: CafeTableDTO {
+    /// After "We can't" it is gone from the café's list; its page still says what was said, in the server's words where it
+    /// has some.
+    func saidNo(_ words: String?) -> CafeTableDTO {
         CafeTableDTO(
             id: id,
             state: TableRequestDTO.State.saidNo.rawValue,
@@ -335,7 +336,7 @@ extension CafeTableDTO {
             line: line,
             from: from,
             place: place,
-            note: "\(firstName) knows you can\u{2019}t",
+            note: words ?? "\(firstName) was told that you can\u{2019}t",
             answerLine: nil,
             nothingLine: nil,
             at: at,
@@ -355,6 +356,8 @@ public struct CafeTablesResponse: Decodable, Sendable {
 /// An answer that ends a request for the café gives none back.
 public struct CafeTableResponse: Decodable, Sendable {
     public let request: CafeTableDTO?
+    /// After its no: "Maya was told that you can't".
+    public let note: String?
 }
 
 public struct CafeTableAnswerBody: Encodable, Sendable, Hashable {

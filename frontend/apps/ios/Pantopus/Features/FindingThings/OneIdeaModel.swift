@@ -209,7 +209,7 @@ final class OneIdeaModel {
         asksForTown = false
     }
 
-    /// "Use another place": asked over the answer, which stays.
+    /// "Change", behind the place's name: asked over the answer, which stays.
     func askWhere() {
         stop()
         forgetQuestion()
@@ -327,8 +327,12 @@ final class OneIdeaModel {
         }
         if fresh.isQuestion {
             question = fresh
-            // The towns stand alone: what was typed, and that the phone can't say, are behind them.
-            if fresh.state == "which" { forgetQuestion() }
+            // The towns stand alone: that the phone can't say is behind them, and what was typed waits in the field.
+            if fresh.state == "which" {
+                let typed = town
+                forgetQuestion()
+                town = typed
+            }
             return
         }
         self.place = place

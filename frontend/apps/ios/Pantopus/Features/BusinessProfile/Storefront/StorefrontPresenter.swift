@@ -24,6 +24,8 @@ final class StorefrontPresenter {
     /// The page was opened by a suggestion: a bag begun on this visit says so.
     @ObservationIgnored var isSuggested = false
     @ObservationIgnored var suggested: Suggested?
+    /// The place "Order from them" was about: a bag that begins on this visit starts there, where it sells that.
+    @ObservationIgnored var suggestedPlace: String?
     /// The page's menu with what a suggestion named from further down it.
     @ObservationIgnored var menu: Storefront?
 
@@ -44,6 +46,10 @@ final class StorefrontPresenter {
             businessName: page.header.displayName,
             wayIn: isSuggested ? StorefrontWayIn.suggested : viewModel.storefrontWayIn
         )
+        if isFirst, let place = suggestedPlace, let menu = menu ?? page.storefront,
+           menu.item(line.itemId)?.soldAt?.contains(place) ?? true {
+            bags.setLocation(place, businessId: page.businessId)
+        }
         guard let suggested, suggested.itemId == line.itemId else { return }
         self.suggested = nil
         if isFirst, let place = suggested.locationId { bags.setLocation(place, businessId: page.businessId) }

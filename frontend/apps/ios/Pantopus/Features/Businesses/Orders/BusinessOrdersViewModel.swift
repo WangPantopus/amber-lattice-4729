@@ -406,7 +406,7 @@ extension BusinessOrdersViewModel {
                 OrderHelpEndpoints.decline(businessId: businessId, orderId: order.id, note: words.isEmpty ? nil : words), api: api
             )
             put(answer.order)
-            toast = ToastMessage(text: "\(order.customer.firstName) knows you can\u{2019}t.", kind: .success)
+            toast = ToastMessage(text: "\(order.customer.firstName) was told that you can\u{2019}t.", kind: .success)
             return nil
         } catch {
             let failure = error as? StorefrontFailure
@@ -416,7 +416,7 @@ extension BusinessOrdersViewModel {
             if let now, now.refundAsk?.decline == nil {
                 // Only a no that the order has is told as one: a colleague may have given the money back meanwhile.
                 let isNo = now.refundAsk?.state == "said_no"
-                let words = isNo ? "\(order.customer.firstName) knows you can\u{2019}t." : "This is how it stands now."
+                let words = isNo ? "\(order.customer.firstName) was told that you can\u{2019}t." : "This is how it stands now."
                 toast = ToastMessage(text: failure?.refusal?.message ?? words, kind: .neutral)
                 return nil
             }

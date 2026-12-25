@@ -173,7 +173,7 @@ struct IdeaOpener {
         switch action.known {
         case .directions:
             IdeaDirections.open(action)
-        case .checkout, .choose:
+        case .checkout, .choose, .orderFrom:
             // Over what it was tapped in, which stays as it is.
             guard let link = action.link, !SuggestedShop.open(link, tabs: tabs) else { return }
             PagesOver.open(link, over: pages, tabs: tabs)
