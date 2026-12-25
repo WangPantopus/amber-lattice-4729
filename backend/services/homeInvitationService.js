@@ -103,6 +103,7 @@ async function act({ actorId = null, invitationId = null, token = null, action }
   if (action==='accept' && (result.kind==='claim_merge' ? !result.invitation?.id
     : (!result.occupancy?.id || !result.homeId || typeof result.replayed!=='boolean'))) throw failure();
   if (action==='decline' && typeof result.replayed!=='boolean') throw failure();
+  require('../utils/homeAccessPolicy').withoutVerifyChecks(result.occupancy);
   return namePreview(result);
 }
 async function list(actorId,homeId=null) {

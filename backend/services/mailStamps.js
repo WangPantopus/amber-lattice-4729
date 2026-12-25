@@ -412,6 +412,32 @@ async function stripeChargeChanged(object, connectedAccount) {
   await confirm("stripe", sessions.data[0].id, pi.metadata.stamp_user);
   return true;
 }
+/**
+ * Stripe's refund.failed: the buyer's bank sent back the refund of a book. The stamps went when it was refunded and don't
+ * come back by themselves (mail_stamp_purchase), so the buyer has neither: the admins hear of it. Any other refund is left
+ * alone.
+ */
+async function stripeRefundFailed(refund, connectedAccount) {
+  const paymentIntent =
+    typeof refund.payment_intent === "string"
+      ? refund.payment_intent
+      : refund.payment_intent?.id;
+  if (connectedAccount || !paymentIntent) return;
+  const pi = await stripe().paymentIntents.retrieve(paymentIntent);
+  const b = book(pi.metadata?.stamp_product);
+  if (!b) return;
+  const told = await require("./adminAlerts").notifyStampRefundSentBack({
+    refundId: refund.id,
+    cents: refund.amount,
+    stamps: b.credits,
+    userId: pi.metadata.stamp_user,
+  });
+  if (!told)
+    require("../utils/logger").error(
+      "The admins were not told of a returned refund of stamps",
+      { refundId: refund.id },
+    );
+}
 module.exports = {
   BOOKS,
   FREE_CARDS,
@@ -428,4 +454,5 @@ module.exports = {
   reconcile,
   googleAccount,
   stripeChargeChanged,
+  stripeRefundFailed,
 };

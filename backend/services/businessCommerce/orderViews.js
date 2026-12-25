@@ -260,7 +260,7 @@ function returnedKeys(order, payment, refunded) {
   if (!returned) return {};
   const { words: note, ...refund } = returnedRefunds.customerLines(returned, refunded);
   const all = refunded === 0;
-  const text = !all ? null : returned.owed > 0 ? 'Your bank sent the refund back' : returned.again > 0 ? 'Being refunded again' : returned.settled > 0 ? 'Settled another way' : null;
+  const text = all && returned.owed + returned.again + returned.settled > 0 ? returnedRefunds.stateText(returned) : null;
   // "Refunded" is the reason of an order that ended with its refund (orders.cancelRefunded); with the money back it isn't true.
   const said = order.decline_reason === 'Refunded' && all ? null : order.decline_reason;
   return {

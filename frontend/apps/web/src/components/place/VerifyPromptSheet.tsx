@@ -43,6 +43,8 @@ import { ShimmerBlock } from '@/components/ui/Shimmer';
 import { launchFeatures } from '@/lib/featureFlags';
 import { myClaimsQuery } from '@/lib/myHomes';
 import { FAST_VERIFY_ROWS, FAST_VERIFY_WORDS } from './fastVerify/fastVerifyWords';
+import ConfirmSheet from './fastVerify/ConfirmSheet';
+import { isVersion2 } from './fastVerify/version2';
 
 export interface VerifyPromptSheetProps {
   open: boolean;
@@ -203,6 +205,21 @@ export default function VerifyPromptSheet({ open, onClose, homeId, address, veri
     onClose();
     router.push(`/app/homes/${homeId}/verify-residency/submitted?return=place`);
   };
+
+  // VERIFY2: one main button, the other ways, and an owner's own check.
+  if (isVersion2(verifyOptions)) {
+    return (
+      <ConfirmSheet
+        open={open}
+        onClose={onClose}
+        homeId={homeId}
+        address={address}
+        verifyOptions={verifyOptions}
+        documentInReview={documentInReview}
+        onOpen={(href) => { onClose(); router.push(href); }}
+      />
+    );
+  }
 
   // FASTVERIFY (drawing 3): the same sheet, with the server's choices as rows that open at a tap.
   if (verifyOptions) {

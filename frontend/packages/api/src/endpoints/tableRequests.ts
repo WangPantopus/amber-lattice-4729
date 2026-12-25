@@ -77,7 +77,7 @@ const one = (id: string) => `/api/table-requests/${encodeURIComponent(id)}`;
 export async function getTable(id: string): Promise<TableRequest> {
   return (await get<{ request: TableRequest }>(one(id), undefined, QUIET)).request;
 }
-/** Each answers with the request as it stands. A 409 (REQUEST_MOVED_ON) carries it as `data.request`. */
+/** Each answers with the request as it stands. A 409 (REQUEST_MOVED_ON) carries it as `data.request`, or null when nothing is left of it for the café. */
 export type TableMove = 'take' | 'let-go' | 'withdraw';
 export async function moveTable(id: string, move: TableMove): Promise<TableRequest> {
   return (await post<{ request: TableRequest }>(`${one(id)}/${move}`, {}, QUIET)).request;
