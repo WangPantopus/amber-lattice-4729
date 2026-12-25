@@ -49,6 +49,7 @@ import app.pantopus.android.ui.components.RefreshOnStoreChange
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.ToastMessage
+import app.pantopus.android.ui.screens.deals.work.DealControls
 import app.pantopus.android.ui.screens.place.today.AfterAQuestion
 import app.pantopus.android.ui.screens.place.today.TellAsk
 import app.pantopus.android.ui.screens.place.today.UpdatingLine
@@ -70,7 +71,11 @@ class TakenCareRoutes(
     val onOpenLink: (String) -> Unit,
     /** "Tell the group" about the forecast. */
     val onTell: (TellAsk) -> Unit,
+    /** "Review and start again", for a deal. */
+    val onReviewDeal: (dealId: String) -> Unit = {},
 )
+
+private val AICareRowDto.dealLink: String? get() = link?.takeIf { dealId != null && DeepLinkRouter.canRoute(it) }
 
 /** A button that only opens something: it works offline too, and is never at work. */
 private val AICareControlDto.onlyOpens: Boolean get() = kind == "open" || kind == TELL_GROUP
@@ -89,6 +94,7 @@ private fun TakenCareRoutes.open(control: AICareControlDto) {
  * `pantopus://settings/rules` (a rule card's Open, the assistant's link, a rule's notification).
  */
 @Composable
+@Suppress("LongMethod", "CyclomaticComplexMethod") // One list, and the sheets it opens.
 fun TakenCareScreen(
     routes: TakenCareRoutes,
     viewModel: TakenCareViewModel = hiltViewModel(),
@@ -139,7 +145,12 @@ fun TakenCareScreen(
                             onTurnOn = { row ->
                                 data.off.firstOrNull { it.id == row.id }?.let { thing ->
                                     thing.rowControl?.let { control ->
-                                        if (control.onlyOpens) routes.open(control) else viewModel.run(thing, control)
+                                        when {
+                                            // It says what it would do before anything starts.
+                                            control.kind == DealControls.RESUME -> thing.dealId?.let(routes.onReviewDeal)
+                                            control.onlyOpens -> routes.open(control)
+                                            else -> viewModel.run(thing, control)
+                                        }
                                     }
                                 }
                             },
@@ -151,7 +162,10 @@ fun TakenCareScreen(
             data?.awayRow?.let { GoingAwayRow(it, routes.onOpenLink) }
         }
     }
-    if (asksPause) {
+    if (asksPause && data?.deals == true) {
+        // With deals the server says what stops, and what doesn't.
+        PauseEverythingSheet(onClose = { asksPause = false }, taken = viewModel)
+    } else if (asksPause) {
         CareQuestion(
             AICareConfirmDto(
                 "Pause everything?",
@@ -418,9 +432,10 @@ fun CareQuestion(
 
 // ---- the server's answer as the page draws it ----
 
-/** What a row opens in place of the page about it: what was done, and a table, which has a page of its own. */
+/** What a row opens in place of the page about it: what was done, a deal or a table, which have a page of their own. */
 private fun AITakenCareResponse.ownPage(id: String): String? =
     doneToday.firstOrNull { it.id == id }?.link
+        ?: (comingUp + off).firstOrNull { it.id == id }?.dealLink
         ?: comingUp
             .firstOrNull { it.id == id && it.kind == "table" }
             ?.controls
@@ -428,7 +443,12 @@ private fun AITakenCareResponse.ownPage(id: String): String? =
             ?.link
             ?.takeIf(DeepLinkRouter::canRoute)
 
-private val AICareRowDto.rowControl: AICareControlDto? get() = controls.firstOrNull { it.onRow && it.isKnown }
+private val AICareRowDto.rowControl: AICareControlDto?
+    get() = controls.firstOrNull { it.onRow && it.isKnown && (dealId == null || kind in DEALS || it.kind !in NEEDS_TERMS) }
+
+/** The deals this build can read the terms of. Another kind keeps its row, and only what needs none of them. */
+private val DEALS = setOf("deal_work", "deal_bids")
+private val NEEDS_TERMS = setOf(DealControls.EDIT, DealControls.RESUME)
 
 private fun AITakenCareResponse.toUi(
     work: TakenCareWork,
@@ -443,12 +463,14 @@ private fun AITakenCareResponse.toUi(
     doneToday = doneToday.map { it.toUi() },
     doneProblem = doneProblem,
     hasEarlier = hasEarlier,
+    deals = deals == true,
     off =
         off.map { row ->
             val control = row.rowControl
             CareRowUi(
                 row.id,
-                PantopusIcon.Pause,
+                // A comparison that ended with someone hired isn't paused.
+                if (row.dealId == null || row.why in PAUSED) PantopusIcon.Pause else careIcon(row.kind, row.weather),
                 CareTone.Muted,
                 row.title,
                 row.line,
@@ -459,6 +481,8 @@ private fun AITakenCareResponse.toUi(
     updating = updating,
     online = online,
 )
+
+private val PAUSED = setOf(null, "you", "review")
 
 private fun AICareReceiptDto.toUi() =
     CareRowUi(id, careIcon(kind), careTone(kind), title, line, opens = link?.let(DeepLinkRouter::canRoute) == true)
@@ -514,6 +538,8 @@ internal fun careIcon(
         "plan_alert" -> PantopusIcon.Flag
         "card" -> PantopusIcon.Check
         "table" -> PantopusIcon.Store
+        "deal_work" -> PantopusIcon.Wrench
+        "deal_bids" -> PantopusIcon.Copy
         else -> PantopusIcon.Sparkles
     }
 
