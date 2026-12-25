@@ -517,6 +517,10 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Marketplace sales that wait for Stripe ───
+  // Every 2 minutes: a charge or a let-go hold whose answer was never clear, or that a restart left, is asked about again under the same key.
+  scheduleCron('*/2 * * * *', wrapJob('sale-endings', () => require('../services/marketplace/listingOfferService').settleEndings()), { scheduled: true, timezone: 'UTC' });
+
   // ─── Compute Reputation Scores (Marketplace) ───
   // Runs every 30 minutes at :07/:37.
   // Recomputes reputation for users with recent reviews

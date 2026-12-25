@@ -4,6 +4,7 @@
  * An item that is held for a buyer, as both read it (docs/product/deal-agent/09-commitment-contract.md, section 5): their accepted offer keeps it for
  * a week, whoever said the yes. Nothing new is stored: the end is the offer's own, and the buyer can let it go for free until something
  * was charged. And the buyer's own limit, asked once more before they say yes to a counter-offer.
+ * With a card held, how it is handed over and what became of it stand beside it (services/marketplace/handover.js).
  */
 
 const dealStore = require('../store');

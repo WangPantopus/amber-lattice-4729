@@ -1749,6 +1749,8 @@ async function takeBack(existing, status) {
     const done = await listingOfferService.takeListingBack({ listingId: existing.id, sellerId: existing.user_id, from: existing.status, to: status });
     return { data: done?.listing || null, error: null };
   } catch (error) {
+    // A buyer's card is being charged for it: that is said, and nothing else happens.
+    if (error.status) throw error;
     return { data: null, error };
   }
 }
@@ -1815,8 +1817,8 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     if (status === 'sold' && !alreadySold) updates.sold_at = new Date().toISOString();
     if (status === 'archived') updates.archived_at = new Date().toISOString();
 
-    // Back on sale or put away: an offer that was accepted for it ends with that, in one step.
-    const takenBack = status !== existing.status && ['active', 'archived', 'draft'].includes(status);
+    // Back on sale, put away or sold to someone else: an offer that was accepted for it ends with that, or what its buyer had begun to pay, in one step.
+    const takenBack = status !== existing.status && !soldToBuyer && ['active', 'archived', 'draft', 'sold'].includes(status);
     const { data: listing, error } = takenBack ? await takeBack(existing, status) : await supabaseAdmin
       .from('Listing')
       .update(soldToBuyer ? { updated_at: updates.updated_at } : updates)
@@ -1838,7 +1840,6 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     if (existing.status === 'active' && status !== 'active' && isAddressAttachedListing(existing)) {
       await releaseListingSlot(existing, 'status_change');
     }
-    // Sold to someone else: a buyer's card hold for it is let go. (Back on sale or put away, takeListingBack has done that.)
     if (status !== existing.status && status !== 'pending_pickup' && !soldToBuyer && !takenBack) await listingOfferService.releaseCheckouts(id);
 
     res.json({ message: `Listing marked as ${status}`, listing });
@@ -1868,10 +1869,11 @@ router.delete('/:id', verifyToken, async (req, res) => {
     if (!existing) return res.status(404).json({ error: 'Listing not found' });
     if (existing.user_id !== userId) return res.status(403).json({ error: 'You can only delete your own listings' });
 
-    // Deleting it deletes its offers: whose card is held for it is read first, and let go once it is gone.
-    const checkouts = await listingOfferService.openCheckouts(id);
+    // Deleting it deletes its offers. A sale that is being paid is settled first, and every offer that was accepted for it ends before it is gone, with
+    // what its buyer had begun to pay: it is put away in that step, so that nothing new begins meanwhile.
     await listingOfferService.keepSales(id);
-    const { data: deleted, error } = await supabaseAdmin.from('Listing').delete().eq('id', id).eq('status', existing.status).select('id');
+    const closed = existing.status === 'sold' || await listingOfferService.takeListingBack({ listingId: id, sellerId: userId, from: existing.status, to: 'gone' });
+    const { data: deleted, error } = closed ? await supabaseAdmin.from('Listing').delete().eq('id', id).eq('status', existing.status === 'sold' ? 'sold' : 'archived').select('id') : { data: [], error: null };
     if (error) {
       logger.error('Error deleting listing', { error: error.message, listingId: id });
       return res.status(500).json({ error: 'Failed to delete listing' });
@@ -1879,7 +1881,6 @@ router.delete('/:id', verifyToken, async (req, res) => {
     if (!deleted?.length) {
       return res.status(409).json({ error: 'This listing changed a moment ago. Reload it and try again.', code: 'LISTING_CHANGED' });
     }
-    await listingOfferService.releaseCheckouts(id, checkouts);
     // A deleted active listing gives its Home's inventory slot back.
     if (existing.status === 'active' && isAddressAttachedListing(existing)) {
       await releaseListingSlot(existing, 'delete');
