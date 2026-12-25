@@ -14,7 +14,7 @@ const readers = require('../../../backend/services/publicRecords/sources');
 const normalize = require('../../../backend/services/publicRecords/normalize');
 const { csvRows } = require('../../../backend/services/publicRecords/csv');
 const { downloadToFile } = require('../../../backend/services/publicRecords/download');
-const { duck, literal } = require('../lib/duck.cjs');
+const { duck, rowsOf, literal } = require('../lib/duck.cjs');
 
 const BAD_STATUS = /(suspend|revok|expired|cancel|inactive|closed|denied|surrender|dissolv|delinquent|noncompliant|out of business|deactivated)/i;
 const ACRONYMS = /\b(hvac\/r|hvac|llc|llp|lllp|lp|cpa|ems|rn|lpn|arnp|dds|md|do)\b/g;
@@ -335,13 +335,28 @@ const PARQUET_COLUMNS = `{
   numbers: 'VARCHAR[]'
 }`;
 
+// The columns of a source's file, with no rows.
+const NO_ROWS = `SELECT NULL::VARCHAR AS source, NULL::VARCHAR AS source_id, NULL::VARCHAR AS kind, NULL::VARCHAR AS name,
+  NULL::VARCHAR AS category, NULL::VARCHAR AS street, NULL::VARCHAR AS city, NULL::VARCHAR AS state,
+  NULL::VARCHAR AS postcode, NULL::VARCHAR AS phone, NULL::VARCHAR AS website, NULL::VARCHAR AS status,
+  NULL::VARCHAR AS open_status, NULL::INTEGER AS since_year, NULL::VARCHAR AS source_date,
+  NULL::BOOLEAN AS is_individual, NULL::BOOLEAN AS is_home_like, NULL::BOOLEAN AS individual_credential,
+  NULL::VARCHAR AS not_commercial_kind, NULL::VARCHAR AS licence, NULL::VARCHAR AS identifiers_json,
+  NULL::VARCHAR AS facts_json, NULL::VARCHAR AS tie_ein, NULL::VARCHAR AS tie_ubi,
+  NULL::VARCHAR AS tie_npi, NULL::VARCHAR AS tie_usdot, NULL::VARCHAR AS permit_category,
+  NULL::VARCHAR AS permit_proof, NULL::DOUBLE AS permit_lat, NULL::DOUBLE AS permit_lng, []::VARCHAR[] AS numbers
+  WHERE false`;
+
+/** What a source's file is called after: the country, the states of a regional build, or the source's own state. */
+const tagOf = (meta, states) => (meta.national ? (states ? `us-${states.join('-')}` : 'us') : meta.state.toLowerCase());
+
 /**
  * Fetches and converts one registry source into a sanitized Parquet file under
  * `<rawDir>/<key>/<today>/<us|us-DC-RI>.v<LAYOUT>.parquet` unless already cached there.
  */
 async function fetchOneRegistry({ key, meta, reader, given, states, rawDir, workDir, today, log }) {
   const dir = path.join(rawDir, key, today);
-  const tag = meta.national ? (states ? `us-${states.join('-')}` : 'us') : meta.state.toLowerCase();
+  const tag = tagOf(meta, states);
   const file = path.join(dir, `${tag}.v${LAYOUT}.parquet`);
   if (fs.existsSync(file)) {
     log(`${key}: using ${path.relative(rawDir, file)}`);
@@ -428,18 +443,7 @@ async function fetchOneRegistry({ key, meta, reader, given, states, rawDir, work
     const partial = `${file}.part`;
     await runDuckLocked(async () => {
       if (kept === 0) {
-        await duck(`COPY (
-          SELECT NULL::VARCHAR AS source, NULL::VARCHAR AS source_id, NULL::VARCHAR AS kind, NULL::VARCHAR AS name,
-            NULL::VARCHAR AS category, NULL::VARCHAR AS street, NULL::VARCHAR AS city, NULL::VARCHAR AS state,
-            NULL::VARCHAR AS postcode, NULL::VARCHAR AS phone, NULL::VARCHAR AS website, NULL::VARCHAR AS status,
-            NULL::VARCHAR AS open_status, NULL::INTEGER AS since_year, NULL::VARCHAR AS source_date,
-            NULL::BOOLEAN AS is_individual, NULL::BOOLEAN AS is_home_like, NULL::BOOLEAN AS individual_credential,
-            NULL::VARCHAR AS not_commercial_kind, NULL::VARCHAR AS licence, NULL::VARCHAR AS identifiers_json,
-            NULL::VARCHAR AS facts_json, NULL::VARCHAR AS tie_ein, NULL::VARCHAR AS tie_ubi,
-            NULL::VARCHAR AS tie_npi, NULL::VARCHAR AS tie_usdot, NULL::VARCHAR AS permit_category,
-            NULL::VARCHAR AS permit_proof, NULL::DOUBLE AS permit_lat, NULL::DOUBLE AS permit_lng, []::VARCHAR[] AS numbers
-          WHERE false
-        ) TO ${literal(partial)} (FORMAT PARQUET, COMPRESSION ZSTD)`);
+        await duck(`COPY (${NO_ROWS}) TO ${literal(partial)} (FORMAT PARQUET, COMPRESSION ZSTD)`);
       } else {
         await duck(`COPY (
           SELECT * FROM read_json(${literal(ndjson)}, format='newline_delimited', columns=${PARQUET_COLUMNS})
@@ -458,9 +462,13 @@ async function fetchOneRegistry({ key, meta, reader, given, states, rawDir, work
   }
 }
 
-// Core national registries must succeed for a monthly build; secondary state/municipal portals retry 3 times and degrade
-// with a warning on transient upstream portal outages so one flaky city server never aborts a 50-registry run.
+// Every source is tried 3 times. One that doesn't answer, or comes back with much less than last time, has its rows of the last
+// good build for a while (publish.cjs previous brings that copy), so one city's server being down doesn't cost the month: a
+// build that lost a source is refused (lib/checks.cjs). Without such a copy a core national registry stops the build, and
+// another source is left out.
 const CORE_REGISTRIES = new Set(['irs_eo_bmf', 'nppes', 'fmcsa']);
+const KEEP_DAYS = 70;
+const BROKEN_UNDER = 0.9;
 const FETCH_CONCURRENCY = 4;
 
 let duckQueue = Promise.resolve();
@@ -470,11 +478,46 @@ function runDuckLocked(fn) {
   return next;
 }
 
+const rowsIn = async (file) => Number(rowsOf(await runDuckLocked(() => duck(`SELECT count(*) AS n FROM read_parquet(${literal(file)})`)))[0].n);
+
+/** The newest earlier copy of a source under the raw folder, at most KEEP_DAYS old, in today's columns; null without one. */
+async function lastCopy({ key, meta, states, rawDir, workDir, today, log }, because) {
+  const home = path.join(rawDir, key);
+  const tag = tagOf(meta, states);
+  const oldest = new Date(Date.parse(today) - KEEP_DAYS * 86400000).toISOString().slice(0, 10);
+  const found = (fs.existsSync(home) ? fs.readdirSync(home) : [])
+    .filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day) && day < today && day >= oldest).sort().reverse()
+    .flatMap((day) => [`${tag}.v${LAYOUT}.parquet`, ...Array.from({ length: LAYOUT - 1 }, (_, i) => `${tag}.v${LAYOUT - 1 - i}.parquet`), `${tag}.parquet`]
+      .map((name) => ({ day, name, file: path.join(home, day, name) })))
+    .find((copy) => fs.existsSync(copy.file));
+  if (!found) return null;
+  let { file } = found;
+  if (found.name !== `${tag}.v${LAYOUT}.parquet`) {
+    // Written before a column was added: it has nothing there.
+    const upgraded = path.join(workDir, 'registries', `${key}-${found.day}.parquet`);
+    fs.mkdirSync(path.dirname(upgraded), { recursive: true });
+    await runDuckLocked(() => duck(`COPY (${NO_ROWS} UNION ALL BY NAME SELECT * FROM read_parquet(${literal(file)}))
+      TO ${literal(upgraded)} (FORMAT PARQUET, COMPRESSION ZSTD)`));
+    file = upgraded;
+  }
+  const rows = await rowsIn(file);
+  log(`${key}: ${because}; kept its ${rows} rows of ${found.day}`);
+  // `raw`: where this copy already is, for the report.
+  return { key, file, raw: found.file, date: found.day, label: meta.label, kind: meta.kind, rows, kept_because: because };
+}
+
 async function fetchWithRetries(opts) {
   let lastErr;
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
-      return await fetchOneRegistry(opts);
+      const fresh = await fetchOneRegistry(opts);
+      // Half a file reads like a whole one. Given by hand, it is what it is.
+      const before = opts.given || fresh.cached ? null : await lastCopy({ ...opts, log: () => {} }, 'came back short');
+      if (!before || fresh.rows >= before.rows * BROKEN_UNDER) return fresh;
+      opts.log(`${opts.key}: came back with ${fresh.rows} rows, ${before.rows} last time; kept those of ${before.date}`);
+      // Not kept as this month's copy, for the next build to go by.
+      fs.rmSync(fresh.file, { force: true });
+      return before;
     } catch (err) {
       lastErr = err;
       if (attempt < 3) {
@@ -483,6 +526,8 @@ async function fetchWithRetries(opts) {
       }
     }
   }
+  const kept = await lastCopy(opts, `no answer: ${lastErr.message}`);
+  if (kept) return kept;
   if (CORE_REGISTRIES.has(opts.key)) throw lastErr;
   opts.log(`${opts.key}: skipped after 3 failed attempts (${lastErr.message})`);
   return null;

@@ -34,6 +34,8 @@ const PLAN_MESSAGES_KEPT = 'pantopus.planMessages';
 const HOME_AWAY_KEPT = 'pantopus.homeWhileAway';
 /** And for `table_requests`. */
 const TABLE_REQUESTS_KEPT = 'pantopus.tableRequests';
+/** And for `group_chats`. */
+const GROUP_CHATS_KEPT = 'pantopus.groupChats';
 
 function keptFor(key: string): string | null {
   try {
@@ -78,6 +80,9 @@ function useKeptSwitch(name: string, key: string, enabled: boolean): { on: boole
 
 /** `on`: whether to draw the new screens. `known`: the server has answered (or can't), so `on` is final. */
 export const useTakenCareOf = (enabled = true): { on: boolean; known: boolean } => useKeptSwitch('taken_care_of', TAKEN_CARE_OF_KEPT, enabled);
+
+/** Starting group chats, a switch of its own (`group_chats`). What someone may do in one comes with the group (`room.group`). */
+export const useGroupChats = (enabled = true): { on: boolean; known: boolean } => useKeptSwitch('group_chats', GROUP_CHATS_KEPT, enabled);
 
 /** A switch that shows only inside the simpler Today: with that off, it isn't even read. */
 function useInnerSwitch(name: string, key: string, enabled: boolean): { on: boolean; known: boolean } {

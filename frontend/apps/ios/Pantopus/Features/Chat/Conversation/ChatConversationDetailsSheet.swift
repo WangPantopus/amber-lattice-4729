@@ -70,6 +70,7 @@ struct ChatConversationDetailsSheet: View {
         }
         // A block on its way keeps the details: only they say when that failed.
         .closesOnEscape(enabled: !isInPanel && !viewModel.isBlocking, perform: close)
+        .interactiveDismissDisabled(viewModel.isBlocking)
         .accessibilityIdentifier("chatConversationDetails")
     }
 
@@ -87,6 +88,7 @@ struct ChatConversationDetailsSheet: View {
             }
             .buttonStyle(.plain)
             .pointerHighlight(cornerRadius: Radii.pill)
+            .disabled(viewModel.isBlocking)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("chatDetailsClose")
         }
@@ -122,6 +124,8 @@ struct ChatConversationDetailsSheet: View {
         }
         .buttonStyle(.plain)
         .pointerRowHoverPastEdges()
+        // It closes the details, which a block on its way still needs.
+        .disabled(viewModel.isBlocking)
         .accessibilityIdentifier("chat.menu.sendCard")
     }
 
@@ -197,6 +201,8 @@ struct ChatConversationDetailsSheet: View {
             }
             .buttonStyle(.plain)
             .pointerRowHoverPastEdges()
+            // The report's form would lie over the words that say a block failed.
+            .disabled(viewModel.isBlocking)
             .accessibilityIdentifier("chatDetailsReport")
             Button {
                 blockConfirmPresented = true
@@ -298,7 +304,7 @@ struct ChatReportUserSheet: View {
         // The thread keeps what was typed, so closing drops nothing. A report on its way keeps the form: only it says
         // when that failed.
         .mailClosesOnEscape(dropsWords: viewModel.isReporting) { dismiss() }
-        .keepsTypedWords(viewModel.isReporting)
+        .keepsTypedWords(false, isBusy: viewModel.isReporting)
         .accessibilityIdentifier("chatReportUserSheet")
     }
 
@@ -315,6 +321,7 @@ struct ChatReportUserSheet: View {
             }
             .buttonStyle(.plain)
             .pointerHighlight(cornerRadius: Radii.pill)
+            .disabled(viewModel.isReporting)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("chatReportClose")
         }

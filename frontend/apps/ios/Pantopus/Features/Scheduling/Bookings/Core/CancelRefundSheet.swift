@@ -325,7 +325,8 @@ struct CancelRefundSheet: View {
         .task { await viewModel.readCancelText() }
         .opensSupportMail()
         .dismissesOnEscape(enabled: closesOnEsc)
-        .keepsTypedWords(holdsWords && !isDone)
+        // While it is being sent it stays, on a phone too: only it says when the cancelling or the refund failed.
+        .keepsTypedWords(holdsWords && !isDone, isBusy: viewModel.submitting || viewModel.quoteBusyKey != nil)
         .accessibilityIdentifier("scheduling.cancelSheet")
     }
 
@@ -643,12 +644,12 @@ private extension CancelRefundSheet {
                     .accessibilityIdentifier("scheduling.cancel.retryRefund")
             }
             // Frame 8 · the terminal "Done" is an outlined/ghost button, not filled.
-            GhostButton(title: "Done") { await onCompleted() }
+            GhostButton(title: "Done", isEnabled: !viewModel.submitting) { await onCompleted() }
                 .padding(.top, Spacing.s2)
         }
         .padding(Spacing.s6)
         .frame(maxWidth: .infinity)
-        .closesOnEscape("Done") { Task { await onCompleted() } }
+        .closesOnEscape("Done", enabled: !viewModel.submitting) { Task { await onCompleted() } }
     }
 
     func inlineError(_ message: String) -> some View {

@@ -39,6 +39,7 @@ import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.CareTile
 import app.pantopus.android.ui.components.RefreshOnStoreChange
 import app.pantopus.android.ui.components.largestText
+import app.pantopus.android.ui.components.wordyLabels
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
 import app.pantopus.android.ui.theme.PantopusColors
@@ -237,6 +238,7 @@ private fun NeedsYouListRow(
                     }
                 },
                 Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                wordy = wordyLabels(buttons.map { it.label }),
             )
         }
     }

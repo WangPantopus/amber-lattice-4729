@@ -130,14 +130,21 @@ extension ScreenStore {
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                let account = Self.account(of: auth)
-                if account != observedAccount {
-                    observedAccount = account
-                    wipe()
-                }
+                followAccount()
                 observeAccount()
             }
         }
+    }
+
+    /// Wipes the store once for a changed account: from the observation above,
+    /// or from the new account's first read when that comes first, as it does
+    /// right after a sign-in. Wiped after that read began, its reply was
+    /// dropped as late and the first screen could keep its skeleton for good.
+    func followAccount() {
+        let account = Self.account(of: auth)
+        guard account != observedAccount else { return }
+        observedAccount = account
+        wipe()
     }
 
     /// Coming back after 15 minutes marks every copy out of date; a memory

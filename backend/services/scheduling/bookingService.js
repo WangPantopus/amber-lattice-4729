@@ -1801,7 +1801,10 @@ async function proposeReschedule(bookingId, actorUserId, newStartIso, hostId) {
     .eq('id', bookingId)
     .select('*')
     .single();
-  await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'reschedule_proposed' });
+  // Where it can be answered on the booking's own page, a guest without an account gets the way there, and what no answer means.
+  const nothing = await require('./newTime').nothingLine(updated, ctx.page);
+  await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'reschedule_proposed',
+    ...(nothing ? { nothing, manageToken: await emailManageToken(updated) } : {}) });
   return updated;
 }
 

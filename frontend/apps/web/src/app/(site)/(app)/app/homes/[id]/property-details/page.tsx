@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/query-keys';
 import { showsHouseholdHomeCopy, useAfterRecheck } from '@/lib/householdCopy';
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import * as api from '@pantopus/api';
 import type { AttomPropertyDetailPayload, CountyRecord } from '@pantopus/api';
 import {
@@ -21,6 +21,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
+import { placeHomeQuery } from '@/components/archetypes/place';
 import AttomStructuredFields from '@/components/homes/AttomStructuredFields';
 import { useHouseholdFacts } from '@/components/homes/HouseholdFacts';
 
@@ -132,6 +133,9 @@ export default function HomePropertyDetailsPage() {
   const router = useRouter();
   const params = useParams<{ id: string }>();
   const homeId = params.id;
+  // Opened from Place's Your home (`?return=place`): back goes there.
+  const fromPlace = useSearchParams()?.get('return') === 'place';
+  const backHref = fromPlace ? `/app/place/your-home${placeHomeQuery(homeId)}` : `/app/homes/${homeId}/dashboard`;
 
   // The home's property facts (contract §4, Place: a home's facts, fresh 10 minutes, as iOS), kept in the
   // session's cache so coming back shows them at once. A 403/404 drops them (lib/query-provider) and
@@ -226,11 +230,11 @@ export default function HomePropertyDetailsPage() {
       <div className="max-w-4xl mx-auto px-4 py-8">
         <button
           type="button"
-          onClick={() => router.push(`/app/homes/${homeId}/dashboard`)}
+          onClick={() => router.push(backHref)}
           className="mb-4 inline-flex items-center gap-2 text-sm text-app-text-secondary hover:text-app-text-strong"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to Home
+          {fromPlace ? 'Back to Your home' : 'Back to Home'}
         </button>
         <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-700">
           <p>{error}</p>
@@ -241,16 +245,16 @@ export default function HomePropertyDetailsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top,rgba(99,102,241,0.08),transparent_38%),linear-gradient(to_bottom,#f8fafc,#ffffff)]">
+    <div className="min-h-screen bg-[radial-gradient(circle_at_top,rgba(99,102,241,0.08),transparent_38%),linear-gradient(to_bottom,#f8fafc,#ffffff)] dark:bg-app-bg dark:bg-[radial-gradient(circle_at_top,rgba(99,102,241,0.08),transparent_38%)]">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
         <div className="mb-6 flex items-center gap-3">
           <button
             type="button"
-            onClick={() => router.push(`/app/homes/${homeId}/dashboard`)}
+            onClick={() => router.push(backHref)}
             className="inline-flex items-center gap-2 rounded-full border border-app-border bg-app-surface px-3 py-2 text-sm font-medium text-app-text-secondary transition hover:text-app-text-strong hover:shadow-sm"
           >
             <ArrowLeft className="h-4 w-4" />
-            Home
+            {fromPlace ? 'Your home' : 'Home'}
           </button>
           <div>
             <p className="text-sm text-app-text-secondary">Home pillar</p>
@@ -274,17 +278,17 @@ export default function HomePropertyDetailsPage() {
           </div>
         ) : (
           <div className="space-y-6">
-            <section className="overflow-hidden rounded-[28px] border border-indigo-200/70 bg-white/90 shadow-[0_18px_60px_-36px_rgba(79,70,229,0.45)] backdrop-blur">
+            <section className="overflow-hidden rounded-[28px] border border-indigo-200/70 bg-white/90 dark:bg-app-surface shadow-[0_18px_60px_-36px_rgba(79,70,229,0.45)] backdrop-blur">
               <div className="px-6 py-8 sm:px-8">
                 <div className="flex flex-col items-center text-center">
                   <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-500/25">
                     <Home className="h-7 w-7" />
                   </div>
-                  <h2 className="max-w-3xl text-2xl font-bold tracking-tight text-slate-900 sm:text-4xl">
+                  <h2 className="max-w-3xl text-2xl font-bold tracking-tight text-slate-900 dark:text-app-text sm:text-4xl">
                     {addressLine}
                   </h2>
                   {cityLine ? (
-                    <p className="mt-2 text-sm font-medium uppercase tracking-[0.18em] text-slate-500">
+                    <p className="mt-2 text-sm font-medium uppercase tracking-[0.18em] text-slate-500 dark:text-app-text-secondary">
                       {cityLine}
                     </p>
                   ) : null}

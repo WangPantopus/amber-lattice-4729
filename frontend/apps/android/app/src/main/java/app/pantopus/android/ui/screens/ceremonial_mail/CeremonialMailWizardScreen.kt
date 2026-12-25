@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
@@ -176,6 +177,7 @@ internal fun DecideStep(
             onValueChange = onQuery,
             placeholder = { Text(text = "Search by name or username", color = PantopusColors.appTextMuted) },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
             modifier = Modifier.fillMaxWidth().testTag("ceremonialRecipientField"),
             trailingIcon = {
                 if (isSearching) {

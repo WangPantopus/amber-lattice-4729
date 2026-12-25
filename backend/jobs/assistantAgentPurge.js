@@ -20,8 +20,6 @@ const logger = require('../utils/logger');
 
 const KEEP_MS = 90 * 24 * 60 * 60 * 1000;
 const RULE_RUNS_KEEP_MS = 365 * 24 * 60 * 60 * 1000;
-// 90 days after the day of the table, which is at most 30 days after it was asked for.
-const TABLES_KEEP_MS = 120 * 24 * 60 * 60 * 1000;
 const BATCH = 500;
 // A day's run stops here; the next run picks up the rest.
 const MAX_BATCHES = 40;
@@ -100,11 +98,12 @@ async function purgeRuleRuns(cutoff) {
 
 // Your weeks and requests to someone at home older than 90 days, and refunds asked for after a year. One still open is closed
 // first (services/homeAsks.js, services/businessCommerce/orderHelp.js).
-async function purgeKinds(kinds, cutoff) {
+// `at`: what counts instead of when it was made: the day a table is for.
+async function purgeKinds(kinds, cutoff, at = 'created_at') {
   let removed = 0;
   for (let batch = 0; batch < MAX_BATCHES; batch++) {
     const { data, error } = await supabaseAdmin.from('AgentRequest').select('id').in('kind', kinds).neq('status', 'waiting')
-      .lt('created_at', cutoff).order('created_at', { ascending: true }).limit(BATCH);
+      .lt(at, cutoff).order('created_at', { ascending: true }).limit(BATCH);
     if (error) throw new Error(`Old requests read failed: ${error.message}`);
     if (!data || !data.length) break;
     const { error: deleteError } = await supabaseAdmin.from('AgentRequest').delete().in('id', data.map((row) => row.id)).neq('status', 'waiting');
@@ -122,7 +121,7 @@ async function assistantAgentPurge({ now = Date.now() } = {}) {
   const ruleRuns = await purgeRuleRuns(new Date(now - RULE_RUNS_KEEP_MS).toISOString());
   const weeks = await purgeKinds(['your_week', 'house_job', 'home_ask'], cutoff);
   const refunds = await purgeKinds(['refund_ask'], new Date(now - RULE_RUNS_KEEP_MS).toISOString());
-  const tables = await purgeKinds(['table_ask'], new Date(now - TABLES_KEEP_MS).toISOString());
+  const tables = await purgeKinds(['table_ask'], cutoff, 'outcome->>at');
   if (steps || requests || ruleRuns || weeks || refunds || tables) logger.info('[assistantAgentPurge] Deleted old assistant records', { steps, requests, ruleRuns, weeks, refunds, tables });
   return { steps, requests, ruleRuns, weeks, refunds, tables };
 }

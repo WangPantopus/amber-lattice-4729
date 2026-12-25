@@ -700,6 +700,17 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
 });
 
 /**
+ * For the payer, where their bank sent a refund back: payment id → what became of it, in a sentence. Beside the amounts and the status,
+ * which stay as they are: the apps check them against the refunds.
+ */
+async function refundNotes(payments, userId) {
+  const returnedRefunds = require('../services/returnedRefunds');
+  const mine = (payments || []).filter((payment) => String(payment.payer_id || '') === String(userId) && /^refunded/.test(payment.payment_status || ''));
+  const returned = mine.length ? await returnedRefunds.shownFor(mine.map((payment) => payment.id)) : new Map();
+  return new Map([...returned].map(([id, stand]) => [id, returnedRefunds.payerReads(stand.cents, stand).note]).filter(([, note]) => note).map(([id, note]) => [id, `${note}.`]));
+}
+
+/**
  * GET /api/payments
  * Get user's payment history
  * NOTE: /:paymentId moved to end of file to avoid catching named routes
@@ -758,13 +769,14 @@ router.get('/', verifyToken, paymentHistoryReadLimiter, async (req, res) => {
       return res.status(500).json({ error: 'Failed to fetch payments' });
     }
     
-    const people = await paymentPeople(payments, userId);
+    const [people, notes] = await Promise.all([paymentPeople(payments, userId), refundNotes(payments, userId)]);
     const enrichedPayments = (payments || []).map((payment) => {
       const isSender = String(payment?.payer_id || '') === String(userId);
       const { payerCents: payerAmount, payeeCents: payeeAmount } = paymentRowAmounts(payment);
       return {
         ...withNamedParties(isSender ? publicPayment(payment) : payeePayment(payment), people, payment, userId),
         amount_cents: isSender ? payerAmount : payeeAmount,
+        ...(notes.has(payment.id) ? { refund_note: notes.get(payment.id) } : {}),
         _isSender: isSender,
         direction: isSender ? 'debit' : 'credit',
       };
@@ -865,7 +877,7 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
       return res.status(500).json({ error: 'Failed to fetch history' });
     }
 
-    const people = await paymentPeople(paymentsRes.data, userId);
+    const [people, notes] = await Promise.all([paymentPeople(paymentsRes.data, userId), refundNotes(paymentsRes.data, userId)]);
     const paymentRows = (paymentsRes.data || []).map((payment) => {
       const isSender = String(payment?.payer_id || '') === String(userId);
       const { payerCents: payerAmount, payeeCents: payeeAmount } = paymentRowAmounts(payment);
@@ -878,6 +890,7 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
         amount_cents: isSender ? payerAmount : payeeAmount,
         direction: isSender ? 'debit' : 'credit',
         status: payment?.payment_status || null,
+        ...(notes.has(payment.id) ? { refund_note: notes.get(payment.id) } : {}),
         _isSender: isSender,
       };
     });
@@ -1297,8 +1310,8 @@ router.get('/:paymentId', verifyToken, async (req, res) => {
 
     // A charged poster-fault fee: the fee, the released rest and the worker share.
     const visible = payment.payer_id === userId ? publicPayment(payment) : payeePayment(payment);
-    const people = await paymentPeople([payment], userId);
-    res.json({ payment: { ...withNamedParties(visible, people, payment, userId), gig_fee: publicGigFee(payment) } });
+    const [people, notes] = await Promise.all([paymentPeople([payment], userId), refundNotes([payment], userId)]);
+    res.json({ payment: { ...withNamedParties(visible, people, payment, userId), gig_fee: publicGigFee(payment), ...(notes.has(payment.id) ? { refund_note: notes.get(payment.id) } : {}) } });
 
   } catch (err) {
     logger.error('Get payment error', { error: err.message });

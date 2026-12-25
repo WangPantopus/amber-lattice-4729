@@ -98,10 +98,10 @@ fun PlaceBlockFoundersSection(
         )
         return
     }
-    // Verified by a fast check: founding ranks and block invitations need the mailed code (the server refuses them).
-    val mailCode = LocalPlaceDetailMailCode.current
-    if (mailCode != null) {
-        PlaceMailCodeCard("Block founders", PantopusIcon.Ribbon, mailCode)
+    // Verified by a fast check: founding ranks and block invitations need more proof (the server refuses them).
+    val neededProof = LocalPlaceDetailNeededProof.current
+    if (neededProof != null) {
+        PlaceNeededProofCard("Block founders", PantopusIcon.Ribbon, neededProof)
         return
     }
     LaunchedEffect(Unit) { viewModel.loadBlockFounders() }
@@ -193,7 +193,7 @@ private fun BlockFoundersCard(
                 HorizontalDivider(color = PantopusColors.appBorderSubtle)
                 BlockInviteForm(block, viewModel)
             }
-            PlaceActionToastLine(viewModel)
+            PlaceActionToastLine(viewModel, PlacePanel.BLOCK_FOUNDERS)
         }
     }
 }
@@ -353,7 +353,10 @@ private fun BlockInviteForm(
     }
     // Keyed on the budget: a sent card lowers it and the panel reloads, so the address just mailed is cleared, as on web
     // and iOS. A refusal leaves the budget alone and keeps the typed address to correct.
-    val draft = remember(block.invitesRemaining) { BlockInviteDraft() }
+    val draft =
+        remember(block.invitesRemaining) {
+            viewModel.drafts.blockInvite.of(block.invitesRemaining) { BlockInviteDraft() }
+        }
     val isSending by viewModel.isSendingInvite.collectAsStateWithLifecycle()
     // Neighbors live nearby: suggestions near this Home come first.
     val suggestions = rememberAddressSuggestions(nearHomeId = viewModel.homeId.ifEmpty { null })
@@ -382,7 +385,7 @@ private fun BlockInviteForm(
  * completeness check is the same one the view-model runs.
  */
 @Stable
-private class BlockInviteDraft {
+class BlockInviteDraft {
     var line1 by mutableStateOf("")
     var city by mutableStateOf("")
     var state by mutableStateOf("")

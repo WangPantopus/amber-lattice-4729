@@ -128,9 +128,7 @@ async function changeItems(businessId, { item_ids: itemIds, ...changes }) {
   if (error) throw error;
   const rows = data || [];
   if (['status', 'price_percent', 'available_at_location_ids'].some((key) => changes[key] !== undefined)) {
-    const linked = new Set((await readByIds(rows.map((row) => row.id), (ids) => supabaseAdmin.from('EventType')
-      .select('catalog_item_id').in('catalog_item_id', ids))).map((link) => link.catalog_item_id));
-    for (const row of rows) if (linked.has(row.id)) await serviceBooking.syncServiceBooking(row);
+    await serviceBooking.syncServiceBookings(rows);
   }
   return {
     updated: rows.length,

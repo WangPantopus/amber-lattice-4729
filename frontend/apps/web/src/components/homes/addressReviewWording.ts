@@ -28,6 +28,8 @@ const KINDS: Record<string, string> = {
   probation_dispute: 'Residency dispute',
   moved_out_report: 'Moved-out report',
   removal_vote: 'Household vote',
+  owner_objection: 'Owner check stopped',
+  sale_recorded: 'Home sold',
   address_watch: 'Address watch',
   postcard_report: 'Postcard reported',
   record_problem: 'Home record',
@@ -145,6 +147,8 @@ export function headline(c: Case) {
     case 'probation_dispute': return `${name} proved the address, and the household said no`;
     case 'moved_out_report': return `${personName(c.reporter)} says ${name} moved out`;
     case 'removal_vote': return `The household voted to remove ${name}, who contests it`;
+    case 'owner_objection': return `${personName(c.reporter)} says ${name} doesn’t own this home`;
+    case 'sale_recorded': return `This home was sold, and ${name} hasn’t said if they still live here`;
     case 'address_watch': return c.person ? `${name} asked to live here and was flagged` : 'Requests to live here were flagged';
     case 'postcard_report': return `Someone here didn’t ask for ${name}’s postcard`;
     case 'record_problem': return `${name} says something on this home’s record is wrong`;
@@ -196,6 +200,22 @@ export function story(c: Detail): StoryItem[] {
     case 'removal_vote':
       return [{ title: 'The vote to remove them passed', at: c.created_at,
         detail: `${name} proved the address and contested the vote, so it waits for Pantopus. How anyone voted is never shown.` }];
+    case 'owner_objection': {
+      const objection = reasonOf(c, 'OWNER_OBJECTED');
+      const why: Record<string, string> = { not_the_owner: 'They chose “They don’t own this home”.', dont_know: 'They chose “I don’t know anything about this”.', other: 'They chose “Something else”.' };
+      return [
+        { title: `${name}’s ID matched the county’s owner of record`, detail: 'Their 7-day wait stopped when this came in. Nothing opened.' },
+        { title: `${personName(c.reporter)} objected`, at: objection?.at || c.created_at, quote: objection?.note, detail: why[objection?.reason] || null },
+        { title: 'Decide the claim itself in Review claims', detail: 'Closing this case changes nobody’s access. They aren’t told who objected.' },
+      ];
+    }
+    case 'sale_recorded': {
+      const asked = reasonOf(c, 'SALE_NOT_ANSWERED');
+      return [
+        { title: `County records show a sale on ${asked?.sale_date ? formatDate(`${asked.sale_date}T12:00:00Z`) : 'a date that wasn’t recorded'}`, detail: `${name} proved this address before that.` },
+        { title: `${name} was asked if they still live here and hasn’t answered`, at: asked?.asked_at, detail: 'Closing this case changes nobody’s access. To end a membership, use a moved-out report.' },
+      ];
+    }
     case 'address_watch':
       return c.reasons.flatMap((signal) => (typeof signal === 'string' ? [{ title: SIGNALS[signal] || sentence(signal) }] : []));
     case 'postcard_report': {
@@ -311,6 +331,16 @@ export function decisions(c: Detail): Decision[] {
         effect: `The vote is set aside. ${name} keeps their access and is told.`, done: `${name} stays.` },
       { outcome: 'dismissed', label: 'Close without deciding',
         effect: `The vote is set aside, the same as “They stay”: ${name} keeps their access and is told.`, done: `Case closed. ${name} stays.` },
+    ];
+    case 'owner_objection': return [
+      { outcome: 'approved', label: 'They do own it', effect: `Saves your answer. ${RECORD_ONLY} ${name}’s claim still waits in Review claims: approve it there.`, done: 'Saved.' },
+      { outcome: 'rejected', label: 'They don’t own it', effect: `Saves your answer. ${RECORD_ONLY} ${name}’s claim still waits in Review claims: reject it there.`, done: 'Saved.' },
+      { outcome: 'dismissed', label: 'Close without deciding', effect: RECORD_ONLY, done: 'Case closed.' },
+    ];
+    case 'sale_recorded': return [
+      { outcome: 'approved', label: 'They still live there', effect: `Saves your answer. ${RECORD_ONLY}`, done: 'Saved.' },
+      { outcome: 'rejected', label: 'They moved out', effect: `Saves your answer. ${RECORD_ONLY} ${name} keeps their access until someone at the home reports that they moved out, or a new owner’s claim is approved.`, done: 'Saved.' },
+      { outcome: 'dismissed', label: 'Close without deciding', effect: RECORD_ONLY, done: 'Case closed.' },
     ];
     case 'address_watch':
     case 'postcard_report': return [

@@ -10,7 +10,7 @@
 
 'use client';
 
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -20,7 +20,7 @@ import { toast } from '@/components/ui/toast-store';
 import { queryKeys } from '@/lib/query-keys';
 import type {
   PlaceIntelligence,
-  PlaceSection,
+  PlaceSectionEnvelope,
   PlaceBillBenchmarkData,
   PlaceIncentivesData,
   PlaceIncentive,
@@ -36,14 +36,17 @@ import type {
 } from '@pantopus/types';
 import { Zap, BadgePercent, Building2, Landmark, PlusCircle, Lock, BadgeCheck, CircleAlert, CircleHelp, TrendingDown, Loader2, Ban, Users, ChevronRight } from 'lucide-react';
 import Chip, { type ChipVariant } from '@/components/archetypes/primitives/Chip';
-import { SectionCard, LockedCard, DetailHeader, DetailSectionLabel, SourceNote, ComingSoonRow, InfoNote } from '@/components/archetypes/place';
+import { SectionCard, LockedCard, DetailHeader, DetailSectionLabel, SourceNote, ComingSoonRow, InfoNote, HIT_AREA, PlaceHomeContext, placeHomeQuery } from '@/components/archetypes/place';
 import { resolveWebNotificationPath } from '@/lib/notificationRoutes';
-import { findPlaceSection, detailAddress } from './sections';
-import { usd, statusToState, apiErrorText } from './format';
+import { findPlaceSection, detailAddress, sectionReading } from './sections';
+import { usd, apiErrorText } from './format';
 import { MoneyField, PrivacyNote, SkyButton, parseMoney, groupDigits } from './fields';
+import SectionGap from './SectionGap';
 import { useLocalDraft } from './useLocalDraft';
 import MailProofCard from '../fastVerify/MailProofCard';
 import { useVerifyOptions } from '../fastVerify/useVerifyOptions';
+
+type RentDraft = ReturnType<typeof useLocalDraft<string>>;
 
 const clampPct = (n: number) => Math.min(100, Math.max(0, n));
 
@@ -155,8 +158,8 @@ function IncentivesList({ data }: { data: PlaceIncentivesData }) {
   );
 }
 
-function RentBand({ data, homeId }: { data: PlaceRentBandData; homeId: string | null }) {
-  const [rent, setRent, hydrated] = useLocalDraft(homeId ? `place:rent:${homeId}` : null, '');
+function RentBand({ data, draft }: { data: PlaceRentBandData; draft: RentDraft }) {
+  const [rent, setRent, hydrated] = draft;
   const [editing, setEditing] = useState(false);
 
   const span = Math.max(1, data.market_high - data.market_low);
@@ -208,7 +211,7 @@ function RentBand({ data, homeId }: { data: PlaceRentBandData; homeId: string | 
           </div>
           <div className="flex flex-col items-end gap-1.5">
             <Chip label={verdict.text} variant={verdict.variant} />
-            <button type="button" onClick={() => setEditing(true)} className="text-[13px] font-semibold text-primary-600 hover:text-primary-700 transition">Edit</button>
+            <button type="button" onClick={() => setEditing(true)} className={`text-[13px] font-semibold text-primary-600 hover:text-primary-700 transition ${HIT_AREA.text}`}>Edit</button>
           </div>
         </div>
       ) : editing || (hydrated && rnum > 0) ? (
@@ -294,7 +297,9 @@ function RentContributeForm({
   editing: boolean;
   onDone?: () => void;
 }) {
-  const [value, setValue] = useState(initial);
+  // Until the person types here, the field follows the private rent above it.
+  const [typed, setTyped] = useState<string | null>(null);
+  const value = typed ?? initial;
   const queryClient = useQueryClient();
 
   const saveMutation = useMutation({
@@ -308,8 +313,7 @@ function RentContributeForm({
     // The route's failures are the actionable ones — 403
     // VERIFICATION_REQUIRED ("verify your address to add your rent") and
     // 400 BAD_AMOUNT ("that monthly rent looks off") — so the server's
-    // sentence has to survive to the resident, not be replaced by a
-    // generic one. The client rejects with a plain object, not an Error.
+    // sentence has to survive to the resident.
     onError: (err) => toast.error(apiErrorText(err, 'Could not save your rent.')),
   });
 
@@ -321,10 +325,10 @@ function RentContributeForm({
         label="Your monthly rent"
         prefix="$"
         value={value}
-        onChange={(v) => setValue(groupDigits(v))}
+        onChange={(v) => setTyped(groupDigits(v))}
         placeholder="0"
       />
-      {seededFromDraft && !editing ? (
+      {seededFromDraft && typed === null && !editing ? (
         <div className="text-[12px] leading-[17px] text-app-text-muted mt-1.5">
           Filled in from the private rent you entered above — that copy has never left this device. Nothing is shared until you save.
         </div>
@@ -430,6 +434,7 @@ function RealRentCard({
   ownUnknown: boolean;
   onRetryOwn: () => void;
 }) {
+  const switchedHome = useContext(PlaceHomeContext);
   const [editing, setEditing] = useState(false);
   const building = data.state === 'building';
   const pct = data.needed > 0 ? clampPct((data.reports / data.needed) * 100) : 0;
@@ -490,7 +495,7 @@ function RealRentCard({
               page — naming it without a way to reach it would leave the
               building state pointing at nothing. */}
           <Link
-            href="/app/place/block"
+            href={`/app/place/block${placeHomeQuery(switchedHome)}`}
             className="inline-flex items-center gap-1.5 mt-2.5 text-[13px] font-semibold text-primary-600 hover:text-primary-700 transition"
           >
             Invite a home from Block founders
@@ -598,23 +603,19 @@ function RealRentCard({
   );
 }
 
-function RealRentSection({ section, homeId }: { section: PlaceSection | null; homeId: string | null }) {
+function RealRentSection({ section, homeId, rentDraft }: { section: PlaceSectionEnvelope<'real_rent'>; homeId: string | null; rentDraft: RentDraft }) {
   // Band D — the lock is the tier gate, and a locked card must never
-  // reach for the caller's own report. A MISSING envelope is not a lock:
-  // we simply have no answer, so it degrades to the unavailable card
-  // rather than telling an already-verified resident to verify.
-  const locked = section != null && section.access === 'locked';
-  const live = section != null && !locked
-    && (section.status === 'ready' || section.status === 'partial' || section.status === 'stale')
-    && section.data != null;
-  const [draft, , draftReady] = useLocalDraft(homeId ? `place:rent:${homeId}` : null, '');
+  // reach for the caller's own report.
+  const locked = section.access === 'locked';
+  const data = locked ? null : sectionReading(section);
+  const [draft, , draftReady] = rentDraft;
 
   // Only a live, unlocked section can host a contribution, so nothing
   // else has a reason to ask the server what the caller has reported.
   const reportQuery = useQuery({
     queryKey: queryKeys.rentReport(homeId ?? 'none'),
     queryFn: () => api.realRent.getRentReport(homeId as string),
-    enabled: !!homeId && live,
+    enabled: !!homeId && !!data,
   });
 
   if (locked) {
@@ -626,37 +627,14 @@ function RealRentSection({ section, homeId }: { section: PlaceSection | null; ho
         <div className="flex-1 min-w-0">
           <div className="text-[14.5px] font-semibold text-app-text">Real rent on your block</div>
           <div className="text-[12.5px] text-app-text-muted mt-0.5">
-            {section?.unavailable_reason ?? 'Verify your address to see what your block actually pays.'} Only proven residents can see this benchmark, because only proven residents build it.
+            {section.unavailable_reason ?? 'Verify your address to see what your block actually pays.'} Only proven residents can see this benchmark, because only proven residents build it.
           </div>
         </div>
       </div>
     );
   }
 
-  if (!section) {
-    return (
-      <SectionCard
-        icon={Users}
-        title="Real rent on your block"
-        state="unavailable"
-        caption="Not available for this place yet."
-      />
-    );
-  }
-
-  if (!live) {
-    return (
-      <SectionCard
-        icon={Users}
-        title="Real rent on your block"
-        state={statusToState(section.status)}
-        caption={section.unavailable_reason ?? undefined}
-        onRetry={() => window.location.reload()}
-      />
-    );
-  }
-
-  const data = section.data as PlaceRealRentData;
+  if (!data) return <SectionGap section={section} icon={Users} title="Real rent on your block" />;
 
   // A failed read of your own report must not impersonate "hasn't
   // reported" — that would hand the viewer an empty contribute form
@@ -921,8 +899,7 @@ function RateWatchForm({ homeId, initialMonth, onDone }: { homeId: string; initi
       onDone?.();
     },
     // BAD_MONTH and MONTH_OUT_OF_RANGE both carry the sentence that tells
-    // the resident what to type instead — the client rejects with a plain
-    // object, so it has to be read off `.message`, not `instanceof Error`.
+    // the resident what to type instead.
     onError: (err) => toast.error(apiErrorText(err, 'Could not save the watch.')),
   });
 
@@ -943,9 +920,11 @@ function RateWatchForm({ homeId, initialMonth, onDone }: { homeId: string; initi
       <input
         id="rate-watch-month"
         type="month"
+        // Safari and Firefox on a computer draw a plain text box here: the format is said in it.
+        placeholder="YYYY-MM"
         value={month}
         onChange={(e) => setMonth(e.target.value)}
-        className="w-full h-[46px] px-3.5 text-[15px] text-app-text bg-app-surface border-[1.5px] border-app-border rounded-[10px] outline-none transition focus:border-primary-600 focus:ring-4 focus:ring-primary-600/10"
+        className="w-full h-[46px] px-3.5 text-[16px] md:text-[15px] text-app-text bg-app-surface border-[1.5px] border-app-border rounded-[10px] outline-none transition focus:border-primary-600 focus:ring-4 focus:ring-primary-600/10"
       />
       <button
         type="button"
@@ -1020,19 +999,20 @@ function RateWatchSection({ homeId, verified, canVerify }: { homeId: string; ver
 
 export default function MoneyDetail({ intelligence, homeId }: { intelligence: PlaceIntelligence; homeId: string | null }) {
   const router = useRouter();
+  // The private rent the band asks for is also what the block's form below starts from: one copy of it.
+  const rentDraft = useLocalDraft(homeId ? `place:rent:${homeId}` : null, '');
   const bill = findPlaceSection(intelligence, 'bill_benchmark');
   const incentives = findPlaceSection(intelligence, 'incentives');
   const rent = findPlaceSection(intelligence, 'rent_band');
   const realRent = findPlaceSection(intelligence, 'real_rent');
   const exemption = findPlaceSection(intelligence, 'exemption_check');
 
-  const billReady = bill && (bill.status === 'ready' || bill.status === 'stale' || bill.status === 'partial') && bill.data;
-  const incReady = incentives && (incentives.status === 'ready' || incentives.status === 'stale' || incentives.status === 'partial') && incentives.data;
-  const rentReady = rent && (rent.status === 'ready' || rent.status === 'stale' || rent.status === 'partial') && rent.data;
+  const billData = sectionReading(bill);
+  const incentivesData = sectionReading(incentives);
+  const rentData = sectionReading(rent);
   // A partial exemption section is the not_checked card: the state's program
   // without a parcel reading.
-  const exemptionReady = exemption && exemption.access === 'available'
-    && (exemption.status === 'ready' || exemption.status === 'stale' || exemption.status === 'partial') && exemption.data;
+  const exemptionData = exemption?.access === 'available' ? sectionReading(exemption) : null;
   // Rate watch, deed alerts and the property-tax check are the owner's, like
   // the exemption check. Older servers send no viewer and keep them for all.
   const ownerTools = !intelligence.viewer || intelligence.viewer.role === 'owner';
@@ -1055,23 +1035,23 @@ export default function MoneyDetail({ intelligence, homeId }: { intelligence: Pl
             <DetailSectionLabel>Bill benchmark</DetailSectionLabel>
             {bill.access === 'locked' ? (
               <LockedCard icon={Zap} title="Bill benchmark" reason={bill.unavailable_reason ?? "Verify your address by mail to compare your bills with homes near you."} cta="Verify address" onCta={verifyByMail} />
-            ) : billReady ? (
-              <BillBenchmark data={bill.data as PlaceBillBenchmarkData} />
+            ) : billData ? (
+              <BillBenchmark data={billData} />
             ) : (
-              <SectionCard icon={Zap} title="Bill benchmark" state={statusToState(bill.status)} caption={bill.unavailable_reason ?? undefined} onRetry={() => window.location.reload()} />
+              <SectionGap section={bill} icon={Zap} title="Bill benchmark" />
             )}
             {/* The months the comparison actually covers, as the API reports them. */}
-            {bill.source && bill.access !== 'locked' ? <SourceNote name={bill.source} asOf={billReady ? (bill.data as PlaceBillBenchmarkData).period : undefined} /> : null}
+            {bill.source && bill.access !== 'locked' ? <SourceNote name={bill.source} asOf={billData?.period} /> : null}
           </>
         ) : null}
 
         {incentives ? (
           <>
             <DetailSectionLabel>Incentives you may qualify for</DetailSectionLabel>
-            {incReady ? (
-              <IncentivesList data={incentives.data as PlaceIncentivesData} />
+            {incentivesData ? (
+              <IncentivesList data={incentivesData} />
             ) : (
-              <SectionCard icon={BadgePercent} title="Incentives" state={statusToState(incentives.status)} caption={incentives.unavailable_reason ?? undefined} onRetry={() => window.location.reload()} />
+              <SectionGap section={incentives} icon={BadgePercent} title="Incentives" />
             )}
             {incentives.source ? <SourceNote name={incentives.source} /> : null}
           </>
@@ -1080,10 +1060,10 @@ export default function MoneyDetail({ intelligence, homeId }: { intelligence: Pl
         {rent ? (
           <>
             <DetailSectionLabel>Rent</DetailSectionLabel>
-            {rentReady ? (
-              <RentBand data={rent.data as PlaceRentBandData} homeId={homeId} />
+            {rentData ? (
+              <RentBand data={rentData} draft={rentDraft} />
             ) : (
-              <SectionCard icon={Building2} title="Rent band" state={statusToState(rent.status)} caption={rent.unavailable_reason ?? undefined} onRetry={() => window.location.reload()} />
+              <SectionGap section={rent} icon={Building2} title="Rent band" />
             )}
             {rent.source ? <SourceNote name={rent.source} asOf="FY 2026" /> : null}
           </>
@@ -1093,7 +1073,7 @@ export default function MoneyDetail({ intelligence, homeId }: { intelligence: Pl
         {realRent ? (
           <>
             <DetailSectionLabel>What your block actually pays</DetailSectionLabel>
-            <RealRentSection section={realRent} homeId={homeId} />
+            <RealRentSection section={realRent} homeId={homeId} rentDraft={rentDraft} />
             {realRent.access !== 'locked' ? <SourceNote name={realRent.source ?? 'Pantopus · verified residents on your block'} /> : null}
           </>
         ) : null}
@@ -1105,19 +1085,13 @@ export default function MoneyDetail({ intelligence, homeId }: { intelligence: Pl
               // Before verification the lock is the verify-by-mail step; while
               // ownership is reviewed, nothing here can speed it up.
               <LockedCard icon={Landmark} title="Homestead exemption" reason={exemption.unavailable_reason ?? 'Available once your ownership is confirmed.'} cta="Verify address" onCta={verifyByMail} />
-            ) : exemptionReady ? (
-              <ExemptionCard data={exemption.data as PlaceExemptionCheckData} reason={exemption.unavailable_reason} />
+            ) : exemptionData ? (
+              <ExemptionCard data={exemptionData} reason={exemption.unavailable_reason} />
             ) : (
-              <SectionCard
-                icon={Landmark}
-                title="Homestead exemption"
-                state={exemption.access === 'available' ? statusToState(exemption.status) : 'unavailable'}
-                caption={exemption.unavailable_reason ?? undefined}
-                onRetry={() => window.location.reload()}
-              />
+              <SectionGap section={exemption} icon={Landmark} title="Homestead exemption" />
             )}
             {/* not_checked links its state's page inside the card instead. */}
-            {exemption.source && exemptionReady && exemption.status !== 'partial' ? <SourceNote name={exemption.provenance?.label ?? exemption.source} /> : null}
+            {exemption.source && exemptionData && exemption.status !== 'partial' ? <SourceNote name={exemption.provenance?.label ?? exemption.source} /> : null}
           </>
         ) : null}
 
@@ -1130,7 +1104,9 @@ export default function MoneyDetail({ intelligence, homeId }: { intelligence: Pl
               <ComingSoonRow icon={TrendingDown} title="Rate watch" sub="Claim your place to watch the market against your loan month" />
             )}
             <SourceNote name="Freddie Mac Primary Mortgage Market Survey" asOf="weekly" />
-            <ComingSoonRow icon={Landmark} title="Deed & lien alerts" sub="Know within days if anyone records against your home — only you can watch it" />
+            <div className="mt-2.5">
+              <ComingSoonRow icon={Landmark} title="Deed & lien alerts" sub="Know within days if anyone records against your home — only you can watch it" />
+            </div>
 
             <DetailSectionLabel>Property tax</DetailSectionLabel>
             {taxCheck ? (

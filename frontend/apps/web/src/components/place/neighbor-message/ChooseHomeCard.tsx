@@ -92,7 +92,7 @@ export default function ChooseHomeCard({
           ariaLabel="House number and street"
           placeholder="House number and street"
           hintText={null}
-          inputClassName="w-full h-11 px-3 text-[14px] text-app-text bg-app-surface-sunken border border-app-border rounded-[10px] outline-none transition focus:border-primary-600 focus:ring-4 focus:ring-primary-600/10"
+          inputClassName="w-full h-11 px-3 text-[16px] md:text-[14px] text-app-text bg-app-surface-sunken border border-app-border rounded-[10px] outline-none transition focus:border-primary-600 focus:ring-4 focus:ring-primary-600/10"
           near={near}
           streetOnly
         />

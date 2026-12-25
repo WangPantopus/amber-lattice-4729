@@ -390,6 +390,7 @@ export default function BookingsInboxPage() {
         {searchOpen && !lost && (
           <div className="mt-3">
             <input
+              autoCorrect="off"
               autoFocus
               value={q}
               onChange={(e) => setQ(e.target.value)}

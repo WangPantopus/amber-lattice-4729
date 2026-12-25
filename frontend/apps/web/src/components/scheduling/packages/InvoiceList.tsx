@@ -133,6 +133,7 @@ export default function InvoiceList({ owner }: { owner: SchedulingOwnerRef }) {
 
           {searching && phase === "ready" && (
             <input
+              autoCorrect="off"
               autoFocus
               type="text"
               value={query}
