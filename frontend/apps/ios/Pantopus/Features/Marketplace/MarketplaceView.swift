@@ -51,6 +51,15 @@ public struct MarketplaceView: View {
             VStack(spacing: Spacing.s0) {
                 topBar
                 bars
+                if !isInitialLoading, let search = viewModel.search, let area = viewModel.area {
+                    SaveSearchRow(
+                        search: search,
+                        area: area,
+                        radiusMiles: viewModel.radiusMiles,
+                        searches: viewModel.savedSearches,
+                        above: barsInRow ? Spacing.s3 : Spacing.s0
+                    )
+                }
                 content
             }
             .background(Theme.Color.appBg)
@@ -58,6 +67,7 @@ public struct MarketplaceView: View {
                 .padding(.trailing, Spacing.s4)
                 .padding(.bottom, Spacing.s10)
         }
+        .overlay(alignment: .bottom) { SavedSearchToast(searches: viewModel.savedSearches) }
         // The listings take the window's width, not the reading column's.
         .readableColumnWidens(
             from: WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
@@ -168,6 +178,7 @@ public struct MarketplaceView: View {
     private var categoryChipRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Spacing.s2) {
+                SavedSearchFiltersChip(filters: viewModel.extras) { Task { await viewModel.clearExtras() } }
                 ForEach(MarketplaceCategory.allCases, id: \.self) { category in
                     let active = category == viewModel.activeCategory
                     Button {
@@ -245,15 +256,19 @@ public struct MarketplaceView: View {
                 .frame(width: 72, height: 72)
                 .background(Theme.Color.primary50)
                 .clipShape(Circle())
-            Text("Nothing for sale nearby yet")
+            Text(empty.words.map { "Nothing for \u{201C}\($0)\u{201D} nearby" } ?? "Nothing for sale nearby yet")
                 .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
                 .multilineTextAlignment(.center)
-            Text("Be the first to post. Tap the camera to snap and sell.")
-                .font(.system(size: 13.5))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 260)
+            Text(
+                empty.words == nil
+                    ? "Be the first to post. Tap the camera to snap and sell."
+                    : "Try other words, or look farther away."
+            )
+            .font(.system(size: 13.5))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 260)
             Button(action: onCompose) {
                 HStack(spacing: Spacing.s2) {
                     Icon(.camera, size: 15, strokeWidth: 2.4, color: Theme.Color.appTextInverse)

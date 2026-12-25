@@ -4,14 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.ideas.IdeaAnswerDto
@@ -21,7 +19,6 @@ import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.screens.autopilot.DecisionButton
 import app.pantopus.android.ui.screens.autopilot.IdeaSection
 import app.pantopus.android.ui.screens.autopilot.QuietChoice
-import app.pantopus.android.ui.theme.PantopusColors
 
 /**
  * One idea in Ask Pantopus (a card of type `idea`). When it needs a place the card asks, and sends the request itself:
@@ -54,7 +51,7 @@ fun IdeaInChat(
         )
     if (state.question != null) {
         CareCard(Modifier.testTag("ideaCard.where")) {
-            PlaceQuestion(ideas, state, locate, Modifier.padding(16.dp), kept = true)
+            PlaceQuestion(ideas, state, locate, onStartPlan, Modifier.padding(16.dp), kept = true)
             // Asked from an answer: the way back to it.
             if (state.answer != null) {
                 CareTextAction(
@@ -75,17 +72,11 @@ fun IdeaInChat(
         return
     }
     val answer = state.answer ?: return
-    val elsewhere =
-        DecisionButton(
-            IdeaWords.ELSEWHERE,
-            "elsewhere",
-            enabled = online,
-        ).takeIf { answer.near != null && answer.want != "done" }
     val idea = answer.idea
     if (idea != null) {
         val another = DecisionButton(IdeaWords.ANOTHER, "another", enabled = online && !state.busy).takeIf { state.canAnother }
         Column(modifier = Modifier.fillMaxWidth().testTag("ideaCard.idea"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            answer.near?.let { Text(it.label, fontSize = 14.sp, lineHeight = 19.sp, color = PantopusColors.appTextSecondary) }
+            if (answer.want != "done") NearLine(answer.near?.label, enabled = online, onChange = ideas::askWhere)
             IdeaSection(
                 // A reply is narrower than a page: side by side, both labels would break in two.
                 ways.card(idea, second = another).copy(stacked = true),
@@ -93,7 +84,9 @@ fun IdeaInChat(
                 heading = null,
                 status = state.status(ideas::stop),
             )
-            elsewhere?.let { QuietChoice(it, { ideas.askWhere() }, Modifier.fillMaxWidth()) }
+            ways.buttons(idea.actions).drop(1).forEach { more ->
+                QuietChoice(more.button, { more.onClick() }, Modifier.fillMaxWidth())
+            }
         }
         return
     }
@@ -118,6 +111,6 @@ fun IdeaInChat(
                     } else {
                         ways.buttons(answer.actions)
                     }
-                ) + listOfNotNull(elsewhere?.let { IdeaButton(it, filled = false, onClick = ideas::askWhere) }),
+                ),
     )
 }

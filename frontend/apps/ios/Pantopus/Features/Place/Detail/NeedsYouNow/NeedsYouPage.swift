@@ -21,6 +21,12 @@ struct NeedsYouPage: View {
     @State private var picked: String?
     /// The one that leads was opened beside the list by itself: a narrower screen goes back to the list.
     @State private var pickedItself = false
+    /// The one whose buttons stand under its row, where nothing stands beside the list.
+    @State private var unfolded: String?
+
+    private var bar: TakenCareTopBar {
+        TakenCareTopBar(title: NeedsYouSentences.title, subtitle: model.answer?.pageLine, onBack: onBack, titleScrolls: true)
+    }
 
     var body: some View {
         ListBesideDetail(
@@ -29,7 +35,7 @@ struct NeedsYouPage: View {
             isNew: model.things.isEmpty,
             list: { beside in
                 VStack(spacing: Spacing.s0) {
-                    TakenCareTopBar(title: NeedsYouSentences.title, subtitle: model.answer?.pageLine, onBack: onBack)
+                    bar
                     list(beside: beside)
                 }
             },
@@ -82,6 +88,7 @@ struct NeedsYouPage: View {
     private func list(beside: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s0) {
+                bar.scrolling
                 if model.things.isEmpty { nothing }
                 ForEach(groups) { group in
                     if let title = group.title {
@@ -96,7 +103,11 @@ struct NeedsYouPage: View {
                     PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                         ForEach(group.things) { thing in
                             if thing.id != group.things.first?.id { TakenCareDivider() }
-                            NeedsYouRow(thing: thing, isOpen: beside && openedId == thing.id) {
+                            NeedsYouRow(
+                                thing: thing,
+                                isOpen: beside && openedId == thing.id,
+                                unfolding: beside ? nil : model.unfolding(thing, in: $unfolded, onAct: onAct)
+                            ) {
                                 guard !model.hasJustChanged else { return }
                                 if beside { pick(thing.id) } else { onOpen(thing) }
                             }
@@ -112,9 +123,10 @@ struct NeedsYouPage: View {
         .refreshable { await model.load(.shown) }
         .onChange(of: SideState(isBeside: beside, opened: openedId, waits: model.finishing != nil), initial: true) { _, side in
             if side.isBeside, side.opened == nil, !side.waits {
-                // The first to begin with; the next once one is done and its Undo time is over.
-                picked = model.lead?.id
-                pickedItself = true
+                // The one whose buttons were showing, else the first; the next once one is done and its Undo time is over.
+                let shown = model.things.contains { $0.id == unfolded } ? unfolded : nil
+                picked = shown ?? model.lead?.id
+                pickedItself = shown == nil
             } else if !side.isBeside, pickedItself {
                 picked = nil
             }
@@ -154,9 +166,12 @@ struct NeedsYouPage: View {
     @ViewBuilder
     private func pane(_ id: String) -> some View {
         if let thing = model.things.first(where: { $0.id == id }) {
+            let bar = TakenCareTopBar(title: thing.title, onBack: { pick(nil) }, titleScrolls: true)
             VStack(spacing: Spacing.s0) {
-                TakenCareTopBar(title: thing.title) { pick(nil) }
+                bar
                 ScrollView {
+                    bar.scrolling
+                        .padding(.horizontal, Spacing.s4)
                     PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                         NeedsYouLead(
                             thing: thing,

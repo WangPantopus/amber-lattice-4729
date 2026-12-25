@@ -42,6 +42,8 @@ data class AICareRowDto(
     val line: String? = null,
     /** `on`, `paused` (with everything else) or `off`. */
     val state: String? = null,
+    /** On a plan's row: `dry`, `likely` (rain or snow) or null. Its picture goes by this alone, never by the words. */
+    val weather: String? = null,
     val detail: AICareDetailDto? = null,
     val lately: List<AICareRunDto> = emptyList(),
     val controls: List<AICareControlDto> = emptyList(),

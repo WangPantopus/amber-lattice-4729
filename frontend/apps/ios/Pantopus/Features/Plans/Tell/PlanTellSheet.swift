@@ -20,6 +20,7 @@ private struct TellsGroup: ViewModifier {
     let onSent: () -> Void
     @State private var model: PlanTellModel?
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
+    @Environment(PagesOver.self) private var pages: PagesOver?
 
     func body(content: Content) -> some View {
         content
@@ -57,7 +58,7 @@ private struct TellsGroup: ViewModifier {
             ask = nil
             let link = PlanChangeAsk(startsAt: change.startsAt, atPlaces: change.place == true)
                 .link(planId: change.planId ?? model.ask.planId)
-            if let tabs { tabs.openLink(link) } else { DeepLinkRouter.shared.handle(path: link) }
+            PagesOver.open(link, over: pages, tabs: tabs)
         default: ask = nil
         }
     }
@@ -112,19 +113,24 @@ enum PlanTellDecision {
             isEnabled: isOnline && isWritten
         )
         var acts = [send]
-        if !model.isEditing, !model.isUnsure {
-            acts.append(Decision.Act(id: "edit", title: PlanTellWords.edit, style: .outlined, isEnabled: !model.isSending))
+        if !model.isUnsure {
+            // It keeps its place while the words are edited, and rests: what sends never moves to where it just was.
+            let canEdit = !model.isSending && !model.isEditing
+            acts.append(Decision.Act(id: "edit", title: PlanTellWords.edit, style: .outlined, isEnabled: canEdit))
         }
         if let change = page.change {
             acts.append(Decision.Act(id: "change", title: change.label, style: .quiet, isEnabled: !model.isSending))
         }
         return Decision(
             id: "tell.message",
+            already: page.told?.line,
             look: people,
             title: page.title,
             subtitle: page.line,
             words: model.isEditing && !model.isUnsure ? nil : model.text,
-            field: model.isEditing && !model.isUnsure ? Decision.Field(label: "Your message", most: PlanTellModel.mostLetters) : nil,
+            field: model.isEditing && !model.isUnsure
+                ? Decision.Field(label: "Your message", most: PlanTellModel.mostLetters, startsWriting: model.askedToEdit)
+                : nil,
             facts: facts(page),
             note: note(model, isOnline: isOnline),
             acts: acts,

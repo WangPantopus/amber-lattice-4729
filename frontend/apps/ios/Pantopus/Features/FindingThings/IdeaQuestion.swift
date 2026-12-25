@@ -15,6 +15,10 @@ struct IdeaQuestion: View {
     /// In Ask Pantopus, where the question itself is kept: nothing is said there about the place being forgotten.
     var isInChat = false
     @FocusState private var isFocused: Bool
+    /// iOS won't ask again: only Settings can turn the location on.
+    @State private var isRefused = false
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openPantopusLink) private var openLink
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -40,7 +44,13 @@ struct IdeaQuestion: View {
                     ForEach((question.places ?? []).prefix(6)) { town in
                         DecisionButton(act: Decision.Act(id: town.id, title: town.label, style: .outlined)) { model.pick(town) }
                     }
-                    if question.state == "which" {
+                    if let line = question.placesLine, question.state == "which" {
+                        Text(line)
+                            .scaledFont(14)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .frame(maxWidth: .infinity)
+                    }
+                    if question.state == "which", !IdeaActs.shown(question.actions).contains(where: { $0.known == .typePlace }) {
                         DecisionButton(act: Decision.Act(id: "other", title: IdeaSentences.typePlace, style: .quiet)) {
                             model.asksForTown = true
                         }
@@ -49,9 +59,15 @@ struct IdeaQuestion: View {
                 if model.asksForTown { field }
                 ForEach(IdeaActs.shown(question.actions), id: \.self) { action in
                     // The field has taken this one's place.
-                    if !(action.known == .typePlace && model.asksForTown) {
+                    if action.known == .useLocation, model.couldNotLocate, isRefused {
+                        settings
+                    } else if !(action.known == .typePlace && model.asksForTown) {
                         DecisionButton(act: act(action)) { run(action) }
                     }
+                }
+                if model.couldNotLocate, model.want == .friends, PlansFlags.shared.plans {
+                    // It needs no place, so nobody is stuck here.
+                    DecisionButton(act: Decision.Act(id: "startPlan", title: IdeaSentences.startPlan, style: .outlined)) { startPlan() }
                 }
             }
             if model.isSlow {
@@ -67,8 +83,33 @@ struct IdeaQuestion: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+        .onChange(of: model.couldNotLocate, initial: true) { _, _ in isRefused = DeviceLocationProvider.shared.isRefused }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            let was = isRefused
+            isRefused = DeviceLocationProvider.shared.isRefused
+            if was, !isRefused { model.locationWasAllowed() }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("idea.question")
+    }
+
+    private var settings: some View {
+        DecisionButton(
+            act: Decision.Act(id: "settings", title: IdeaSentences.openSettings, style: model.asksForTown ? .outlined : .filled)
+        ) {
+            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+        }
+    }
+
+    /// The composer is in the Plans tab: what lies over Today goes first.
+    private func startPlan() {
+        if isInChat, let url = URL(string: "pantopus://plans/new") { return openLink(url) }
+        model.close()
+        Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            DeepLinkRouter.shared.handle(path: "/plans/new")
+        }
     }
 
     /// None of the towns was the one: it asks for a place again.
@@ -81,6 +122,8 @@ struct IdeaQuestion: View {
         var act = IdeaActs.act(action, isBusy: action.known == .useLocation && model.isLocating)
         // One filled button: with a town being typed, that is "Look there".
         if model.asksForTown { act.style = .outlined }
+        // Under the towns.
+        if question.state == "which", action.known == .typePlace { act.style = .quiet }
         return act
     }
 

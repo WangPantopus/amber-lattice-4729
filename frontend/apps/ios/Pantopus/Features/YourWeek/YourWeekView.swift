@@ -33,14 +33,11 @@ struct YourWeekView: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            TakenCareTopBar(
-                title: model.week?.title ?? YourWeekSentences.title,
-                subtitle: model.hasClosed ? nil : model.week?.line,
-                onBack: onBack
-            )
+            bar
             ScrollViewReader { scroll in
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.s0) {
+                        bar.scrolling
                         if let words = model.ageLine { TodayAgeLine(words: words, isUpdating: false) }
                         content
                     }
@@ -48,7 +45,9 @@ struct YourWeekView: View {
                     .padding(.bottom, Spacing.s10)
                     .id(Self.topMark)
                     .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: model.week)
+                    .buttonsClearOfCrease()
                 }
+                .readsCreaseForButtons()
                 // "3 added for the house" stands at the top, where the jobs were.
                 .onChange(of: model.added?.id) { _, added in
                     if added != nil { scroll.scrollTo(Self.topMark, anchor: .top) }
@@ -81,6 +80,15 @@ struct YourWeekView: View {
         .onChange(of: model.isOff, initial: true) { _, off in if off { onBack() } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("yourWeek.screen")
+    }
+
+    private var bar: TakenCareTopBar {
+        TakenCareTopBar(
+            title: model.week?.title ?? YourWeekSentences.title,
+            subtitle: model.hasClosed ? nil : model.week?.line,
+            onBack: onBack,
+            titleScrolls: true
+        )
     }
 
     @ViewBuilder private var content: some View {
@@ -150,7 +158,7 @@ struct YourWeekView: View {
     }
 
     private var hasQuestions: Bool {
-        model.question != nil || model.asked != nil || model.orphan != nil || model.unsure?.spot == .question
+        model.question != nil || !model.waitingFor.isEmpty || model.orphan != nil || model.unsure?.spot == .question
     }
 
     /// A quiet week still has its days.

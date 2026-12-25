@@ -10,7 +10,7 @@ import Foundation
 
 enum YourWeekSentences {
     static let title = "Your week"
-    static let set = WeekDTO.Words(title: "Your week is set", line: "Nothing else needs you.")
+    static let set = WeekDTO.Words(title: "Your week is set", line: "That\u{2019}s all for this week.")
     static let closed = WeekDTO.Words(
         title: "This week\u{2019}s list has closed",
         line: "The next one is ready on Sunday at 5:00 PM."

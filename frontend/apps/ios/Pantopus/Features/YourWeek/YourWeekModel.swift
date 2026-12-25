@@ -41,7 +41,7 @@ final class YourWeekModel {
     private(set) var refusal: Refusal?
     /// "One couldn't be added. Try again.": said in the answer to the tap alone, and kept here until the next one.
     private(set) var partly: String?
-    /// Who was just asked.
+    /// Who was just asked, for a server that doesn't say who still is.
     private(set) var asked: String?
     /// A tap that nobody knows the end of: "We couldn't tell if that went through."
     private(set) var unsure: YourWeekSent?
@@ -153,7 +153,7 @@ extension YourWeekModel {
     /// The page's words where nothing is left to do.
     var end: WeekDTO.Words? {
         if let end = week?.end { return end }
-        // Not while a job can still be added: "Nothing else needs you" wouldn't be true.
+        // Not while a job can still be added: "That's all for this week" wouldn't be true.
         let hadSomething = added != nil || !rows.isEmpty
         return question == nil && openRows.isEmpty && hadSomething ? YourWeekSentences.set : nil
     }
@@ -265,7 +265,7 @@ extension YourWeekModel {
     /// What stands where on the page: a tap meant for what was there before is let go once this changes.
     /// The whole question, not its name alone: a friend more in it, or a person fewer to ask, changes what a tap says yes to.
     private var place: Place {
-        Place(state: week?.state, added: added?.id, question: question, jobs: openRows.map(\.id), asked: asked)
+        Place(state: week?.state, added: added?.id, question: question, jobs: openRows.map(\.id), asked: waitingFor.map(\.id))
     }
 
     private struct Place: Equatable {
@@ -273,7 +273,7 @@ extension YourWeekModel {
         let added: String?
         let question: WeekDTO.Question?
         let jobs: [String]
-        let asked: String?
+        let asked: [String]
     }
 
     private func settle() {

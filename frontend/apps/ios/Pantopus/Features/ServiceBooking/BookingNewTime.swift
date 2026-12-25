@@ -8,6 +8,21 @@
 
 import SwiftUI
 
+/// The booking whose new time was tapped in "Needs you": My bookings opens with it on top. Asked once, within a minute.
+@MainActor
+enum BookingNewTimeWanted {
+    private static var wanted: (id: String, at: Date)?
+
+    static func want(_ bookingId: String) {
+        wanted = (bookingId.lowercased(), Date())
+    }
+
+    static func take() -> String? {
+        defer { wanted = nil }
+        return wanted.flatMap { Date().timeIntervalSince($0.at) < 60 ? $0.id : nil }
+    }
+}
+
 struct BookingNewTimeAnswer {
     struct Outcome {
         let isDone: Bool

@@ -43,14 +43,18 @@ class ChatItemRepository
 
         fun remember(card: ChatItemCardDto) = _picked.update { it + (card.ref to card) }
 
-        /** Reads these messages' cards; [bases] are the ones they carry. Offline or busy, what is on screen stays. */
-        suspend fun read(bases: Map<String, ChatItemCardDto?>) {
+        /** Reads these messages' cards; [bases] are the ones they carry. Offline or busy, what is on screen stays: then false. */
+        suspend fun read(bases: Map<String, ChatItemCardDto?>): Boolean {
+            var all = true
             bases.keys.filterNot { it.startsWith("client_") }.chunked(PAGE).forEach { ids ->
                 val result = safeApiCall { api.cards(ChatItemCardsBody(ids)) }
                 if (result is NetworkResult.Success) {
                     _entries.update { known -> known + ids.associateWith { Entry(bases[it], result.data.cards[it]) } }
+                } else {
+                    all = false
                 }
             }
+            return all
         }
 
         suspend fun act(

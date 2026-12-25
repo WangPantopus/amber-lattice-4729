@@ -131,13 +131,14 @@ fun TodaySkyHero(
     val shape = RoundedCornerShape(20.dp)
     // The card's width (dp), for where the larger house's roof begins: the chips stay left of it.
     var cardWidth by remember { mutableFloatStateOf(0f) }
+    val short = house?.low == true && isLowScreen()
     val onCard = rememberHouseOnCard(house, place.home, cardWidth, showing = scrub.index == null, reduced = reduced)
     Box(
         modifier =
             Modifier
                 .fillMaxWidth()
                 // Grows with large fonts instead of clipping the reading; the ground stays at the bottom.
-                .heightIn(min = cardMinHeight(scrub.index != null, restHeight, house != null && !house.low))
+                .heightIn(min = cardMinHeight(scrub.index != null, restHeight, house, short))
                 .shadow(elevation = 10.dp, shape = shape, ambientColor = sky.mid, spotColor = sky.mid)
                 .clip(shape)
                 // Behind the crossfade between two hours, so the page never shows through.
@@ -188,11 +189,13 @@ fun TodaySkyHero(
                 }
             }
         }
-        SkyReading(SkyReadingModel.of(data, current.note, picked, now), hours.size, scrub, onCard?.chipsEnd, low = house?.low == true)
+        val reading = SkyReadingModel.of(data, current.note, picked, now)
+        SkyReading(reading, hours.size, scrub, onCard?.chipsEnd, low = house?.low == true, short = short)
         // The bins and the house's things only stand in the picture now, not in an hour slid to.
         if (picked == null) SkyTargets(current.note, place.home, onBins, house)
         scrub.index?.takeIf { picked != null }?.let { SkyScrubTrack(it, hours.size) }
-        SkyScrubHint(hours.size, scrubbing = scrub.index != null)
+        // The shorter card has no room for it: it would lie on the day's high and low.
+        if (!short) SkyScrubHint(hours.size, scrubbing = scrub.index != null)
     }
 }
 
@@ -203,11 +206,20 @@ fun TodaySkyHero(
 private fun cardMinHeight(
     scrubbing: Boolean,
     rest: Float,
-    house: Boolean,
+    house: SkyHouse?,
+    short: Boolean,
 ): Dp {
-    val least = if (house) HOUSE_CARD_HEIGHT else 188f
+    val least =
+        when {
+            short -> SHORT_CARD_HEIGHT
+            house != null && !house.low -> HOUSE_CARD_HEIGHT
+            else -> 188f
+        }
     return if (scrubbing) maxOf(least, rest).dp else least.dp
 }
+
+/** The simpler Today's card on a low screen. */
+internal const val SHORT_CARD_HEIGHT = 104f
 
 /** The "Now" card's least height with the house on Today. */
 private const val HOUSE_CARD_HEIGHT = 320f
@@ -532,7 +544,10 @@ internal fun SkyReading(
     chipsEnd: Float? = null,
     /** The simpler Today's lower card: the ground stands beside the reading, not under it. */
     low: Boolean = false,
+    /** On a low screen: one line and one chip, so what needs the person stands above the bar with its button. */
+    short: Boolean = false,
 ) {
+    if (short) return ShortSkyReading(model, hours, scrub)
     // The numeral is a picture of the reading: it grows a little with the font size, not without bound.
     val fontScale = LocalDensity.current.fontScale
     val numeral = min(fontScale, 1.3f) / fontScale
@@ -598,6 +613,66 @@ internal fun SkyReading(
             // 18 dp in from the card's edge, 8 dp short of what stands there.
             SkyChips(model.chips, model.spokenChips, maxWidth = chipsEnd?.let { (it - 26).coerceAtLeast(120f).dp })
         }
+    }
+}
+
+/** Below this the screen is low (360 × 640 and the like). */
+private const val LOW_SCREEN_DP = 700
+private const val SHORT_SKY_TEXT = 1.3f
+
+/** A small phone at ordinary text: the sky steps back for what needs the person. Larger text has a page of its own. */
+@Composable
+internal fun isLowScreen(): Boolean =
+    LocalConfiguration.current.screenHeightDp < LOW_SCREEN_DP && LocalDensity.current.fontScale <= SHORT_SKY_TEXT
+
+/** "52° Partly Cloudy" and the day's high and low; a note ("Pickup is tomorrow") still stands over them. */
+@Composable
+private fun ShortSkyReading(
+    model: SkyReadingModel,
+    hours: Int,
+    scrub: SkyScrubState,
+) {
+    val shadow = TextStyle(shadow = Shadow(SkyPalette.black.copy(alpha = 0.28f), Offset(0f, 2f), 6f))
+    Column(modifier = Modifier.padding(start = 18.dp, top = 10.dp, end = 110.dp, bottom = 10.dp)) {
+        Column(modifier = Modifier.clearAndSetSemantics { hourSemantics(model, hours, scrub) }) {
+            if (model.glass || scrub.index != null) {
+                Text(
+                    model.kicker,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SkyPalette.white,
+                    style = shadow,
+                    modifier = if (model.glass) Modifier.noteGlass() else Modifier,
+                )
+            }
+            // The words stand high beside the number, over the mailbox.
+            Row(verticalAlignment = Alignment.Top) {
+                Text(
+                    "${model.weather.currentTempF.roundToInt()}°",
+                    fontSize = 40.sp,
+                    lineHeight = 46.sp,
+                    fontWeight = FontWeight.Light,
+                    letterSpacing = (-1).sp,
+                    color = SkyPalette.white,
+                    style = shadow,
+                    modifier = Modifier.padding(end = 8.dp),
+                )
+                Text(
+                    model.weather.conditionLabel,
+                    fontSize = 17.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = SkyPalette.white,
+                    style = shadow,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 5.dp).weight(1f, fill = false),
+                )
+            }
+        }
+        if (model.chips.isNotEmpty()) SkyChips(model.chips.take(1), model.spokenChips)
     }
 }
 

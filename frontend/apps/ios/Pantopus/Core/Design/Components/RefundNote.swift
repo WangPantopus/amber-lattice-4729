@@ -9,8 +9,14 @@
 import SwiftUI
 
 public struct RefundNote: View {
-    /// Beside the note, in place of "Refunded": it was sent, and the note says what became of it.
-    public nonisolated static let sent = "Refund sent"
+    /// Where only two or three words fit: a chip, or one line of a list.
+    public nonisolated static let cameBack = "Refund came back"
+
+    /// The server's label where it is short enough for a chip ("Partly refunded", "Being refunded again").
+    public nonisolated static func chip(_ label: String?) -> String {
+        guard let label, !label.isEmpty, label.count <= 20 else { return cameBack }
+        return label
+    }
 
     private let note: String?
     private let size: CGFloat

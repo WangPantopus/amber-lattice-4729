@@ -64,8 +64,8 @@ struct MessageTemplateLibraryView: View {
         }
         .onAppear { if case .loaded = model.phase { Task { await model.refresh() } } }
         .refreshable { await model.refresh() }
-        .alert("Delete template?", isPresented: deletePresented, presenting: model.deleteTarget) { _ in
-            Button("Delete", role: .destructive) { Task { await model.confirmDelete() } }
+        .alert("Delete template?", isPresented: deletePresented, presenting: model.deleteTarget) { template in
+            Button("Delete", role: .destructive) { Task { await model.confirmDelete(template) } }
             Button("Cancel", role: .cancel) { model.deleteTarget = nil }
         } message: { template in
             Text("\u{201C}\(template.name)\u{201D} will be removed. This can't be undone.")

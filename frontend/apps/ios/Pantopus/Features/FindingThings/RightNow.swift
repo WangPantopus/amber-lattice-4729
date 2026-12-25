@@ -51,16 +51,17 @@ extension RightNowIdea {
 struct TodayIdeaCard: View {
     let idea: IdeaDTO
     let onNotToday: () -> Void
+    @Environment(PagesOver.self) private var pages: PagesOver?
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        let opener = IdeaOpener(tabs: tabs, openURL: openURL)
+        let opener = IdeaOpener(tabs: tabs, openURL: openURL, pages: pages)
         RightNowCard(
             idea: RightNowIdea(idea, no: IdeaSentences.notToday),
             heading: IdeaSentences.rightNow,
             topSpace: 0,
-            onOpen: idea.link.map { link in { tabs?.openLink(link) } },
+            onOpen: idea.link.map { link in { PagesOver.open(link, over: pages, tabs: tabs) } },
             onYes: { if let action = IdeaActs.shown(idea.actions).first { opener.run(action) } },
             onNo: onNotToday
         )
@@ -109,6 +110,7 @@ final class AroundPick {
 
 struct AroundPickCard: View {
     let pick: AroundPick
+    @Environment(PagesOver.self) private var pages: PagesOver?
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
     @Environment(\.openURL) private var openURL
 
@@ -119,10 +121,10 @@ struct AroundPickCard: View {
                     idea: RightNowIdea(idea, no: pick.model.canAskAnother ? IdeaSentences.another : nil),
                     heading: IdeaSentences.rightNow,
                     topSpace: 0,
-                    onOpen: idea.link.map { link in { tabs?.openLink(link) } },
+                    onOpen: idea.link.map { link in { PagesOver.open(link, over: pages, tabs: tabs) } },
                     onYes: {
                         guard let action = IdeaActs.shown(idea.actions).first else { return }
-                        IdeaOpener(tabs: tabs, openURL: openURL).run(action)
+                        IdeaOpener(tabs: tabs, openURL: openURL, pages: pages).run(action)
                     },
                     onNo: { pick.model.another() }
                 )

@@ -23,6 +23,10 @@ struct BriefingNoticeView: View {
     @State private var needsPermission = false
     /// The briefing notice showed during this launch: Suggestions waits for the next one.
     @MainActor private static var briefingShownThisLaunch = false
+    /// When this account first came here on this phone, with the simpler Today.
+    private static let firstVisitKey = "pantopus.briefingNotice.firstVisit."
+    /// Set during this launch: this is the first visit.
+    @MainActor private static var firstVisitThisLaunch = false
     /// "Continue" asked this phone the notification question.
     private static let askedHereKey = "pantopus.briefingNotice.askedForNotifications"
     private var scope: HomeClaimSessionScope {
@@ -165,6 +169,8 @@ struct BriefingNoticeView: View {
             try scope.requireCurrent()
             // Until "Continue" has asked this phone, for an account that saw the notice elsewhere.
             let askHere = needsPermission && !UserDefaults.standard.bool(forKey: Self.askedHereKey)
+            guard await mayOpenByItself() else { return }
+            try scope.requireCurrent()
             if prefs.dailyBriefingPromptedAt == nil || askHere {
                 Self.briefingShownThisLaunch = true
                 notice = Notice(kind: .briefing, preferences: prefs)
@@ -172,6 +178,25 @@ struct BriefingNoticeView: View {
                 notice = Notice(kind: .suggestions, preferences: prefs)
             }
         } catch { /* Try again on the next app entry; never block sign-in. */ }
+    }
+
+    /// With the simpler Today nothing lies over its first question: both notices wait for the second visit, and then for
+    /// a moment without another question open. With its switch off they come as they did.
+    @MainActor
+    private func mayOpenByItself() async -> Bool {
+        await TakenCareOfFlags.shared.askedOnce()
+        guard TakenCareOfFlags.shared.isOn else { return true }
+        let key = Self.firstVisitKey + (PlansStoreReads.viewerId ?? "")
+        if UserDefaults.standard.object(forKey: key) == nil {
+            UserDefaults.standard.set(Date(), forKey: key)
+            Self.firstVisitThisLaunch = true
+        }
+        guard !Self.firstVisitThisLaunch else { return false }
+        while AppWindow.isCovered {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return false }
+        }
+        return true
     }
 
     /// The phone's notification question, with the reason on screen.

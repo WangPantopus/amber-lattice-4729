@@ -499,6 +499,10 @@ public enum HubRoute: Hashable {
     /// Settings → "Payments & payouts" row and the
     /// `pantopus://wallet` deep link.
     case wallet
+    /// Pay & Wallet with one of its three buttons pressed, asked for by a search ("pay someone").
+    case walletAt(PayWalletAsk)
+    /// One of Settings' own pages, asked for by a search ("change my password"): its Back is the search.
+    case settingsAt(SettingsStackRoute)
     /// WS5.1 — full transaction history (`GET /api/wallet/transactions`).
     case walletActivityList
     /// Invoices businesses sent you (`GET /api/businesses/invoices/received`), from the Wallet's Invoices row.
@@ -814,9 +818,29 @@ public struct HubTabRoot: View {
             openSearch: { words in push(words.isEmpty ? HubRoute.universalSearch : .universalSearchFor(words: words)) },
             openRewards: { push(HubRoute.rewards) },
             addHome: { push(HubRoute.addHome) },
-            openCard: { kind, going in push(kind.map { HubRoute.card($0, going) } ?? .cardSheet) }
+            openCard: { kind, going in push(kind.map { HubRoute.card($0, going) } ?? .cardSheet) },
+            goTo: { place in Self.open(place, tabs: rootTabs, push: push) }
         )
         return OrderBookShopView(actions: actions)
+    }
+
+    /// Withdraw + payout setup (Block 3C) are handled inside WalletView via the WalletViewModel (Stripe Connect onboarding /
+    /// dashboard / withdraw); only the navigation affordances stay as callbacks.
+    private func wallet(opening: PayWalletAsk? = nil, push: @escaping @MainActor @Sendable (HubRoute) -> Void) -> some View {
+        WalletView(
+            opening: opening,
+            onBack: { pop() },
+            onOpenHistory: { Task { @MainActor in push(.walletActivityList) } },
+            onOpenTaxDocs: { Task { @MainActor in push(.placeholder(label: "Tax documents")) } },
+            onSeeAllActivity: { Task { @MainActor in push(.walletActivityList) } },
+            onOpenInvoices: { Task { @MainActor in push(.receivedInvoices) } },
+            // Pay & Wallet's To pay rows: the invoice or request, to pay it.
+            onOpenInvoice: { id in Task { @MainActor in push(.invoiceDetail(invoiceId: id)) } },
+            // Pay → "A business": Order, book & shop.
+            onOpenOrderBookShop: { Task { @MainActor in push(.orderBookShop) } },
+            onOpenPaymentMethods: { Task { @MainActor in push(.paymentsSettings) } },
+            onOpenReceipts: { Task { @MainActor in push(.activityHub(segment: .receipts)) } }
+        )
     }
 
     /// Search across people, homes, tasks and more; on the words typed in "Order, book & shop" when it came from there.
@@ -829,6 +853,8 @@ public struct HubTabRoot: View {
             viewModel: UniversalSearchViewModel(initialTab: tab, words: words),
             onOpen: { destination in push(Self.route(forUniversalSearch: destination)) },
             onOpenCard: { kind, going in push(kind.map { .card($0, going) } ?? .cardSheet) },
+            onGoTo: { place in Self.open(place, tabs: rootTabs, push: push) },
+            onAsk: Self.ask,
             onBrowseNearbyBusinesses: { push(BusinessMapFlags.shared.isOn ? .businessMap : .discoverBusinesses) },
             onBack: { pop() }
         )
@@ -1462,7 +1488,7 @@ public struct HubTabRoot: View {
              .gigDetail, .listingDetail, .invoiceDetail, .businessProfile, .businessProfilePage,
              .editBusinessPage, .pulseFeed, .gigsFeed, .marketplace, .beaconInsights,
              .supportTrainDetail, .manageTrain, .discoverHub, .chatConversation, .todayDetail,
-             .explore, .ceremonialMailOpen, .mailWelcome, .mailboxMap, .vacationHold, .wallet,
+             .explore, .ceremonialMailOpen, .mailWelcome, .mailboxMap, .vacationHold, .wallet, .walletAt, .settingsAt,
              .walletActivityList, .stamps, .mailTask, .mailTaskList, .mailTranslation,
              .packageGig, .earn, .businessOwner, .businessOwnerAt, .businessCatalog, .businessInbox, .businessMailOffers, .viewAs,
              .businessOrders, .order, .businessPunchCard, .dispatchDetail, .table, .businessTables,
@@ -4567,21 +4593,14 @@ public struct HubTabRoot: View {
             // swiftlint:disable:next trailing_closure
             MailDayView(viewModel: mailScreenModels.model(for: route) { MailDayViewModel(variant: variant) }, onClose: { pop() })
         case .wallet:
-            // Withdraw + payout setup (Block 3C) are handled inside WalletView
-            // via the WalletViewModel (Stripe Connect onboarding / dashboard /
-            // withdraw); only the navigation affordances stay as callbacks.
-            WalletView(
-                onBack: pop,
-                onOpenHistory: { Task { @MainActor in push(.walletActivityList) } },
-                onOpenTaxDocs: { Task { @MainActor in push(.placeholder(label: "Tax documents")) } },
-                onSeeAllActivity: { Task { @MainActor in push(.walletActivityList) } },
-                onOpenInvoices: { Task { @MainActor in push(.receivedInvoices) } },
-                // Pay & Wallet's To pay rows: the invoice or request, to pay it.
-                onOpenInvoice: { id in Task { @MainActor in push(.invoiceDetail(invoiceId: id)) } },
-                // Pay → "A business": Order, book & shop.
-                onOpenOrderBookShop: { Task { @MainActor in push(.orderBookShop) } },
-                onOpenPaymentMethods: { Task { @MainActor in push(.paymentsSettings) } },
-                onOpenReceipts: { Task { @MainActor in push(.activityHub(segment: .receipts)) } }
+            wallet(push: push)
+        case let .walletAt(asked):
+            wallet(opening: asked, push: push)
+        case let .settingsAt(page):
+            SettingsView(
+                initialRoute: page,
+                onClose: { Task { @MainActor in pop() } },
+                onSignedOut: { Task { @MainActor in pop() } }
             )
         case .walletActivityList:
             WalletActivityListView(
@@ -4803,7 +4822,9 @@ public struct HubTabRoot: View {
             requestPage(id: id, businessId: businessId, push: push)
         case let .table(id):
             // Another table's notice in the place of this one is another page.
-            TablePage(id: id) { pop() }.id(id)
+            TablePage(id: id) { pop() }
+                .opensPagesOver(from: .table(id: id))
+                .id(id)
         case let .businessTables(businessId, requestId):
             if let requestId {
                 CafeTableScreen(businessId: businessId, id: requestId) { pop() }.id("\(businessId)|\(requestId)")
@@ -5301,6 +5322,8 @@ struct BusinessProfileDestination: View {
             onEdit: onEdit,
             source: source
         )
+        // A table asked for here opens over it.
+        .opensPagesOver()
     }
 }
 

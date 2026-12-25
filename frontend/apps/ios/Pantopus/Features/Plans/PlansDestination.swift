@@ -22,6 +22,8 @@ struct PlansDestination: View {
                     // The host's "You're bringing…" line stays while a screen is over the plan and goes once the
                     // plan's own screen is left.
                     .onDisappear { if !path.contains(route) { PlanBringHostClaim.shared.left(planId: id) } }
+                    // Its table opens over it.
+                    .opensPagesOverPlan(route)
             case let .requests(planId):
                 PlanListBesideProfile(planId: planId, path: $path) { openProfile, personLeft in
                     PlanRequestsScreen(planId: planId, onOpenProfile: openProfile, onPersonLeft: personLeft) { pop() }

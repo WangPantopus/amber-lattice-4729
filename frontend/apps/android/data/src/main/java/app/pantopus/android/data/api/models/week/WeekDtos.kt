@@ -22,6 +22,8 @@ data class WeekDto(
     @Json(name = "closes_at") val closesAt: String? = null,
     val days: List<WeekDayDto> = emptyList(),
     val house: WeekHouseDto? = null,
+    /** Who was asked this week and hasn't answered yet; in every state, also beside [end]. */
+    val asked: List<WeekAskedDto> = emptyList(),
     /** In the order to ask them, one at a time. */
     val questions: List<WeekQuestionDto> = emptyList(),
     @Json(name = "questions_line") val questionsLine: String? = null,
@@ -29,6 +31,16 @@ data class WeekDto(
     val problem: WeekWordsDto? = null,
     /** With every state but `ready`: the page's words. */
     val end: WeekWordsDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class WeekAskedDto(
+    val id: String,
+    /** "Sam has been asked". */
+    val title: String = "",
+    /** "The bins on Wednesday are still yours unless Sam says yes by Tuesday at 6:00 PM." */
+    val line: String? = null,
+    val link: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

@@ -393,8 +393,12 @@ export default function PostComposer({
   const [short, setShort] = useState(!!shortSeed);
   // The person took the place away: the short Post doesn't put it back by itself.
   const [placeTakenAway, setPlaceTakenAway] = useState(false);
-  // Post was pressed without a place, which people nearby need: the two ways on are offered under the words.
+  // A kind with fields of its own opened the whole form, not "More options": another kind puts it away again.
+  const [openedByKind, setOpenedByKind] = useState(false);
+  // Post was pressed without a place, which people nearby need: the two ways on are offered under the words, and the
+  // answer sends the post.
   const [askWhere, setAskWhere] = useState(false);
+  const answeredConnections = useRef(false);
   const [deviceRequest, setDeviceRequest] = useState(0);
   // Its audience is applied once, when the person's identities are in (they set the audience as they load).
   const handoffAudience = useRef(handoffSeed ? handoff?.audience ?? null : null);
@@ -1065,6 +1069,17 @@ export default function PostComposer({
     if (saved !== false) resetComposer();
   };
 
+  const latestPost = useRef<() => Promise<void>>(async () => {});
+  useEffect(() => { latestPost.current = handlePost; });
+  // "Where is this?" is answered: the Post that was pressed goes out. A place picked by hand only closes the question.
+  useEffect(() => {
+    if (!askWhere || (needsLocation && !f.location)) return;
+    setAskWhere(false);
+    const sends = needsLocation ? f.location?.source === 'gps' : answeredConnections.current;
+    answeredConnections.current = false;
+    if (sends) void latestPost.current();
+  }, [askWhere, needsLocation, f.location]);
+
   const editPatch = editPost && editSeed ? buildEditPatch(editPost, editSeed, f) : null;
   const editChanged = editPatch != null && Object.keys(editPatch).length > 0;
 
@@ -1106,6 +1121,32 @@ export default function PostComposer({
     ? selectedIdentity.name
     : user?.name || user?.first_name || user?.username || 'your name';
   const postAsLabel = penNameOffered && penMe ? `Post as ${penMode && ownPen ? ownPen.name : ownName}` : null;
+
+  // The short Post's two choices; the whole form that a look at another kind opened keeps the kind, at its top.
+  const kindAndAudience = activeIntent && (
+    <ShortPostChoices
+      audience={selectedAudience}
+      audienceLabel={selectedAudienceLabel}
+      audiences={canUseGlobalAudience && short ? globalAudienceOptions : []}
+      onAudience={(value) => { setSelectedAudience(value); setSubmitError(null); }}
+      kind={activeIntent}
+      kinds={INTENTS.filter((intent) => allowedPostTypes.includes(intent.key))}
+      nameOf={nameOf}
+      onKind={(kind) => {
+        setField('selectedIntent', kind);
+        setSubmitError(null);
+        // These ask for more than words (a date, a phone, what happened): the whole form has the fields. Only a
+        // look at one of them puts the form away again, unless something the short Post doesn't show was filled in.
+        if (KINDS_WITH_FIELDS.has(kind)) {
+          setShort(false);
+          setOpenedByKind(true);
+        } else if (openedByKind && !f.title.trim() && !f.tags.trim() && !penMode) {
+          setShort(true);
+          setOpenedByKind(false);
+        }
+      }}
+    />
+  );
 
   return (
     <div ref={composerRef} className="relative">
@@ -1161,7 +1202,7 @@ export default function PostComposer({
                   : !newNames && activeIntent.label === 'Share' ? 'General Post' : nameOf(activeIntent)}
               </span>
             </div>
-            {!isNetworkSurface && !isEdit && (
+            {!isNetworkSurface && !isEdit && !openedByKind && (
               <div className="flex items-center gap-1">
                 {INTENTS.filter((intent) => intent.key !== f.selectedIntent && allowedPostTypes.includes(intent.key)).slice(0, 3).map((intent) => (
                   <button
@@ -1177,6 +1218,7 @@ export default function PostComposer({
               </div>
             )}
           </div>}
+          {!short && openedByKind && <div className="pt-3">{kindAndAudience}</div>}
 
           {canUseGlobalAudience && selectedIdentity && !short && (
             <div className="space-y-3 border-b border-app px-4 py-3">
@@ -1589,23 +1631,7 @@ export default function PostComposer({
             />
           )}
 
-          {short && (
-            <ShortPostChoices
-              audience={selectedAudience}
-              audienceLabel={selectedAudienceLabel}
-              audiences={canUseGlobalAudience ? globalAudienceOptions : []}
-              onAudience={(value) => { setSelectedAudience(value); setSubmitError(null); }}
-              kind={activeIntent}
-              kinds={INTENTS.filter((intent) => allowedPostTypes.includes(intent.key))}
-              nameOf={nameOf}
-              onKind={(kind) => {
-                setField('selectedIntent', kind);
-                setSubmitError(null);
-                // These ask for more than words (a date, a phone, what happened): the whole form has the fields.
-                if (KINDS_WITH_FIELDS.has(kind)) setShort(false);
-              }}
-            />
-          )}
+          {short && kindAndAudience}
 
           <div className="space-y-2 border-t border-app bg-surface-muted/60 px-4 py-3">
             {submitError && (
@@ -1617,13 +1643,13 @@ export default function PostComposer({
             {short && askWhere && needsLocation && !f.location && (
               <div role="alert" className="rounded-xl border border-app bg-surface px-3 py-3" data-testid="short-post-where">
                 <p className="text-sm font-semibold text-app">Where is this?</p>
-                <p className="mt-0.5 text-[13px] text-app-secondary">People nearby see posts by place.</p>
+                <p className="mt-0.5 text-[13px] text-app-secondary">People near there will see your post.</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <button type="button" onClick={() => setDeviceRequest((n) => n + 1)}
                     className="min-h-[36px] rounded-full bg-primary-600 px-4 text-[13px] font-semibold text-white hover:bg-primary-700">
                     Use my location
                   </button>
-                  <button type="button" onClick={shareWithConnectionsInstead}
+                  <button type="button" onClick={() => { answeredConnections.current = true; shareWithConnectionsInstead(); }}
                     className="min-h-[36px] rounded-full border border-app px-4 text-[13px] font-semibold text-app hover:bg-surface-raised">
                     Only my connections
                   </button>

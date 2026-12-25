@@ -401,9 +401,10 @@ public final class HomeRecordsViewModel {
 
     /// `POST /records/link`. `auto_detected` is the honest link type for
     /// a scan-sourced suggestion (validator at
-    /// `backend/routes/mailboxV2Phase3.js:20`).
-    public func linkPendingMail(to asset: HomeRecordAsset) async {
-        guard let mailId = pendingLinkMailId else { return }
+    /// `backend/routes/mailboxV2Phase3.js:20`). The dialog passes the mail
+    /// it presented: its dismissal clears `pendingLinkMailId` before this runs.
+    public func linkPendingMail(_ presentedId: String? = nil, to asset: HomeRecordAsset) async {
+        guard let mailId = presentedId ?? pendingLinkMailId else { return }
         pendingLinkMailId = nil
         do {
             let response: LinkMailToAssetResponse = try await api.request(

@@ -54,6 +54,8 @@ public struct PlanTellDTO: Decodable, Sendable, Hashable {
         }
     }
 
+    /// They were told of this already: "You told them at 10:38 PM".
+    public let told: Line?
     public let title: String
     public let line: String?
     /// The message, which the host can change. Empty where there is no forecast to speak of: then the words are the host's.
@@ -66,7 +68,7 @@ public struct PlanTellDTO: Decodable, Sendable, Hashable {
     public let actions: [Action]
 
     private enum CodingKeys: String, CodingKey {
-        case title, line, text, actions
+        case told, title, line, text, actions
         case goesTo = "goes_to"
         case notReached = "not_reached"
         case nothingLine = "nothing_line"

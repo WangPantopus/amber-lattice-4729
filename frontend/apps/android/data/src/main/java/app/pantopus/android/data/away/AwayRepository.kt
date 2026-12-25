@@ -15,7 +15,7 @@ class AwayRepository
     constructor(
         private val api: AwayApi,
     ) {
-        suspend fun page(): NetworkResult<AwayPageDto> = safeApiCall { api.page() }
+        suspend fun page(tripId: String?): NetworkResult<AwayPageDto> = safeApiCall { api.page(tripId) }
 
         /** Sends the message that was on the screen, if it is still true. */
         suspend fun ask(

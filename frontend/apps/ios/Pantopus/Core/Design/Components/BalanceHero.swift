@@ -134,6 +134,9 @@ public struct BalanceHero: View {
             )
         )
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        // The card is dark blue in both themes, so its words keep the light theme's colors: Dark Mode's `primary200` and
+        // amber are made for tints behind dark text, and could hardly be read here.
+        .environment(\.colorScheme, .light)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibility)
     }
