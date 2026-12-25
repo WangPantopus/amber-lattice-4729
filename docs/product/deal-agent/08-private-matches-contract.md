@@ -4,6 +4,10 @@
 **The design:** [Revision 2](./design-revision-2.html), pages 6, 16 and 20. **The list to tick:** [01-checklist.md](./01-checklist.md), 06.6, 16.1, 16.2, 20.6 and 20.7. **What came before:** [07-items-contract.md](./07-items-contract.md), whose rules hold here too.
 **Server code:** `backend/services/deals/items/private/`, `backend/routes/privateItems.js`, beside `backend/services/dispatch/goods/`, which stays the owner of everything private.
 
+## Changes
+
+- **December 25, 2026:** a private offer has `accepted_by` too, as an offer on a listing does since that day (contract 07): `"you"` once it was said yes to, before that `null`. It is never `"pantopus"`: the automatic yes isn't offered for something private.
+
 ## 1. In short
 
 - Something for sale is a **public listing** or a **private match**, never both. A private match has no page anyone can open, no place in search or a count, and is shown only to verified neighbors it fits.
