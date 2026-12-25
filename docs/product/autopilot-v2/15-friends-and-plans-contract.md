@@ -269,8 +269,8 @@ All of these:
 
 | Field | Example |
 |---|---|
-| `moved.line` | "Your plan is at noon now. This table is for 10:00 AM." With another day: "Your plan is on Sunday at noon now. This table is for Saturday at 10:00 AM." While only asked: "You asked for 10:00 AM." |
-| `moved.note` | "The table at 10:00 AM goes back when you ask." When the café can't be asked for the new time, the reason instead, and no button: "Alder Cup isn't open then, as far as we know." |
+| `moved.line` | "Your plan on Saturday is at noon now. This table is for 10:00 AM." With another day: "Your plan is on Sunday at noon now. This table is for Saturday at 10:00 AM." While only asked: "You asked for 10:00 AM." For somebody in another time zone: "… at noon now, their time." |
+| `moved.note` | "The table at 10:00 AM goes back when you ask." · "The table on Saturday at 10:00 AM goes back when you ask." · "Your request for 10:00 AM goes back when you ask." When the café can't be asked for the new time, the reason instead, and no button: "Alder Cup isn't open then, as far as we know." |
 
 Show `line` above everything else, and `note` right below its button. The buttons in `actions` are then, in this order:
 
@@ -280,11 +280,12 @@ Show `line` above everything else, and `note` right below its button. The button
 | `table_take`, plain | "Take it for 10:00 AM", with the day when the plan is on another | While `held` or `other_time` |
 | `table_let_go` or `table_withdraw` | as before | |
 
-**`POST /api/table-requests/{id}/ask-again`** with `{ "at", "client_request_id" }`, `at` as the button has it. One tap does both, in one step: the same café is asked for the same group at the new time, and the old table goes back. **When the new request can't be made, the old table stays.** The answer is `{ "request" }`, the new one with a new `id`: open that. Pressing twice asks once, and the same `client_request_id` brings the new request again at any time, also when the old one has ended by then: after a lost answer, send it once more. The café gets one notice, not two, and reads in the new request's `note` "Instead of the table at 10:00 AM, which is free again."
+**`POST /api/table-requests/{id}/ask-again`** with `{ "at", "client_request_id" }`, `at` as the button has it. One tap does both, in one step: the same café is asked for the same group at the new time, and the old table goes back. **When the new request can't be made, the old table stays.** The answer is `{ "request" }`, the new one with a new `id`: open that. Pressing twice asks once, and the same `client_request_id` brings the new request again at any time, also when the old one has ended by then: after a lost answer, send it once more. **Every new tap on another request needs a new number:** one that belongs to another request is refused with `400 INVALID_REQUEST`, and the table stays. The café gets one notice, not two, and reads in the new request's `note` "Instead of the table at 10:00 AM, which is free again."
 
 - `409 CANT_ASK_NOW`: the sentence, and `request`, the old one as it stands. Also when the plan has moved once more.
 - `404 TABLE_REQUESTS_OFF`: the switch is off. `moved.note` is `null` then, and there is no button.
-- It counts as one of the 5 requests a day.
+- It counts as one of the 5 requests a day. After five, `moved.note` says so and there is no button.
+- If it stops halfway, both are there for a moment. The next tap finishes it, and so does the server, within five minutes or so.
 
 **The person's answers:** `POST /api/table-requests/{id}/take`, `/let-go` and `/withdraw` ("Take it back"), without a body. `GET /api/table-requests/{id}` reads one. Each answers with the request as it stands (section 12).
 
@@ -337,13 +338,13 @@ With `409 REQUEST_MOVED_ON` may come `confirm`, as in [contract 14](./14-orderin
 
 ### 6.7 The row on the plan's own page
 
-`GET /api/plans/{id}` carries `table_row` for the plan's host, while `table_requests` is on for them. Nobody else gets the key, neither friends with an account nor those without. It is `null` when there is nothing useful to say: the plan is over, canceled, online, at a home or a business's own, no café on Pantopus is at its place, the café can't be asked for that time, or it has said no already.
+`GET /api/plans/{id}` carries `table_row` for the plan's host, while `table_requests` is on for them. Nobody else gets the key, neither friends with an account nor those without. It is `null` when there is nothing useful to say: the plan is over, canceled, online, at a home or a business's own, no café on Pantopus is at its place, the café can't be asked for that time, or it has said no already. It is also `null` when reading it takes longer than 1.5 seconds: the plan's page doesn't wait for it.
 
 | Field | Example |
 |---|---|
 | `state` | `can_ask`, `asked`, `held`, `other_time`, `taken` or `fell_through` |
 | `title` | "Ask Alder Cup for a table" · "Waiting for Alder Cup until Thursday at 5:00 PM" · "Alder Cup is holding a table until Friday at noon" · "Your table is set" · "Alder Cup can't hold your table" |
-| `line` | "For 7, Saturday at 9:00 AM" · when the plan has moved: "Your plan is at noon now. This table is for 10:00 AM." |
+| `line` | "For 7, Saturday at 9:00 AM" · when the plan has moved: "Your plan on Saturday is at noon now. This table is for 10:00 AM." |
 | `link` | `pantopus://tables/{id}`, the table's page. `null` with `can_ask`. |
 | `ask` | With `can_ask`: `{ "business_id", "business_name", "location_id", "time_zone", "plan_id", "at", "people" }`, what the sheet of 6.2 is opened with. Otherwise `null`. |
 
