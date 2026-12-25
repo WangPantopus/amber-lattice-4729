@@ -14,6 +14,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { isDealRoom } from '@/components/deals/paths';
+import { useFabCovered } from './fabCover';
 import { openFeedComposer } from '@/lib/feedComposerEvents';
 import { launchFeatures } from '@/lib/featureFlags';
 import { gigScopeOn } from '@/lib/takenCareOf';
@@ -80,6 +81,7 @@ export default function UnifiedFAB({
   const menuRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const pathname = usePathname();
+  const covered = useFabCovered();
 
   // Close on outside click
   useEffect(() => {
@@ -103,6 +105,7 @@ export default function UnifiedFAB({
     return () => document.removeEventListener('keydown', handleEscape);
   }, [open]);
 
+  if (covered) return null;
   // Hide global FAB on routes that render their own page-level FAB, or none
   if (hideOnPageFABRoutes && (ROUTES_WITH_PAGE_FAB.some((r) => pathname.startsWith(r)) || !routeHasFab(pathname))) {
     return null;

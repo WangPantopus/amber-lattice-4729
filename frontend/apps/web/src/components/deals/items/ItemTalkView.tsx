@@ -148,6 +148,7 @@ function ItemTalkView({ talk, back }: { talk: dealItems.ItemTalk; back: { href: 
               <button key={main.kind} type="button" onClick={() => { void press(main); }} disabled={!main.enabled || blocked} aria-describedby={main.why ? whyId : undefined} data-testid={`talk.control.${main.kind}`}
                 className={main.enabled ? `min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}` : 'inline-flex min-h-[52px] w-full cursor-not-allowed items-center justify-center rounded-xl bg-app-border px-4 py-2 text-[17px] font-semibold text-app-text-secondary'}>{working(main)}</button>
               {main.why ? <p id={whyId} className="px-1 pt-1.5 text-[15px] font-semibold leading-6 text-app-warning" data-testid="talk.why-not">{main.why}</p> : null}
+              {!main.enabled && !seller ? <Link href={listingPath(listingId)} className={`-ml-1 ${TEXT_BUTTON}`} data-testid="talk.seeListing">See the listing</Link> : null}
             </div>
           ) : null}
           {rest.filter((control) => control.kind === 'talk_edit').map((control) => <button key={control.kind} type="button" onClick={() => { void press(control); }} disabled={!control.enabled || blocked} className={`w-full ${QUIET_BUTTON}`} data-testid={`talk.control.${control.kind}`}>{control.label}</button>)}

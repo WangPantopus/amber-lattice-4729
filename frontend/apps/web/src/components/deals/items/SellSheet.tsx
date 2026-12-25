@@ -97,7 +97,8 @@ export function SellCard({ listingId, className = '' }: { listingId: string; cla
   const [open, setOpen] = useState(!!kept);
   if (!on || !inbox || !['active', 'pending_pickup'].includes(inbox.status)) return null;
   const deal = inbox.deal && inbox.deal.state !== 'over' ? inbox.deal : null;
-  if (!deal && inbox.status !== 'active') return null;
+  // Something free has no minimum to keep.
+  if (!deal && (inbox.status !== 'active' || !inbox.asking_line)) return null;
   return (
     <div className={className}>
       {deal ? <InfoCard title={deal.state === 'on' ? 'Pantopus handles your offers' : 'Paused: Pantopus handles your offers'} line="See what it does, change it or stop it." href={dealPath(deal.id)} testId="sell.running" />

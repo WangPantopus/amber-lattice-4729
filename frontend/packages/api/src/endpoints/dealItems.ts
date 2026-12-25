@@ -185,8 +185,9 @@ export interface InboxOffer extends OfferView {
   note_line: string | null;
   /** The seller's first offer for discussion about it, with what its sheet starts from. null: it can't be discussed. */
   propose?: { label: string; form: ItemTalkForm } | null;
-  /** An accepted one holds the item until then. */
+  /** An accepted one holds the item: "It’s held for them until Friday, January 1 at 11 AM." */
   accepted_until?: string | null;
+  held_line?: string | null;
 }
 /** One listing's offers, in its seller's own order. Theirs alone, and never sorted here. */
 export interface Inbox {
@@ -228,7 +229,7 @@ export interface ItemQuestion extends Omit<FactRow, 'suggested' | 'will_see'> {
   once: { label: string; line: string };
   skip: { label: string; line: string };
 }
-export async function getQuestions(listingId: string): Promise<{ listing_id: string; title: string; questions: ItemQuestion[] }> {
+export async function getQuestions(listingId: string): Promise<{ listing_id: string; title: string; /** To send back with an answer. */ facts_version?: number; questions: ItemQuestion[] }> {
   return get(`${at(listingId)}/ask`, undefined, QUIET);
 }
 export interface QuestionDone { listing_id: string; key: string; told: number; line: string }

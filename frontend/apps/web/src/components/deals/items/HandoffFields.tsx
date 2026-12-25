@@ -10,7 +10,7 @@ import { ANOTHER, milesProblem, priceProblem, type ItemDraft } from './draft';
 const LOADS = [{ value: 'buyer', label: 'The buyer' }, { value: 'seller', label: 'I help' }, { value: 'open', label: 'Leave open' }];
 const WRONG = 'px-1 text-[14px] font-semibold leading-5 text-app-warning';
 
-export default function HandoffFields({ draft, onChange, big, free }: { draft: ItemDraft; onChange: (part: Partial<ItemDraft>) => void; /** It is something that has to be loaded. */ big: boolean; free: boolean }) {
+export default function HandoffFields({ draft, onChange, big, free, shown = false }: { /** The seller shows the exact place to everybody. */ shown?: boolean;  draft: ItemDraft; onChange: (part: Partial<ItemDraft>) => void; /** It is something that has to be loaded. */ big: boolean; free: boolean }) {
   const [pickupWrong, deliveryWrong] = [windowsProblem(draft.pickupTimes, 'Say when it can be picked up.'), windowsProblem(draft.deliveryTimes, 'Say when you can bring it.')];
   return (
     <section aria-label="Pickup and delivery" className="space-y-2.5" data-testid="handoff">
@@ -40,7 +40,7 @@ export default function HandoffFields({ draft, onChange, big, free }: { draft: I
         </div>
       ) : null}
       {draft.pickup && big ? <div className={FIELDS}><OneOf label="Who loads it at pickup?" options={LOADS} value={draft.loading ?? 'open'} onChange={(value) => onChange({ loading: value === 'open' ? null : value as 'buyer' | 'seller' })} testId="handoff.loading" /></div> : null}
-      {draft.pickup || draft.delivery ? <Note testId="handoff.address">Your exact address isn’t shown here. You share it yourself, after you say yes to an offer.</Note> : null}
+      {draft.pickup || draft.delivery ? <Note testId="handoff.address">{shown ? 'You chose to show the exact place on this listing.' : 'Your exact address isn’t shown here. You share it yourself, after you say yes to an offer.'}</Note> : null}
     </section>
   );
 }
