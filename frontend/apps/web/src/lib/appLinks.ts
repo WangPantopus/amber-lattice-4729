@@ -1,7 +1,8 @@
 import { activityHref, isActivityTab } from '@/lib/activityHub';
 import { isLaunchCutPath } from '@/lib/featureFlags';
-import { bidPath, bidsPath, dealPath, FIND_WORK_PATH, talkPath } from '@/components/deals/paths';
-import { AWAY_PATH, MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, WEEK_PATH, cafeTablesPath, dealAgentOn, gigScopeOn, takenCareOfOn } from '@/lib/takenCareOf';
+import { bidPath, bidsPath, dealPath, FIND_ITEM_PATH, FIND_WORK_PATH, talkPath } from '@/components/deals/paths';
+import { askPath, itemTalkPath, listingPath, offersPath } from '@/components/deals/items/paths';
+import { AWAY_PATH, MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, WEEK_PATH, cafeTablesPath, dealAgentOn, dealItemsOn, gigScopeOn, itemDealsOn, takenCareOfOn } from '@/lib/takenCareOf';
 
 // The assistant's link buttons carry the apps' own addresses (pantopus://…), written by the server from one fixed
 // catalog (backend/services/ai/appGuide.js, SCREENS). The phones open them with their deep-link routers; this is the
@@ -111,9 +112,15 @@ function pageFor(path: string, query: URLSearchParams): string | null {
   if (m) return talkPath(m[1], m[2]);
   m = path.match(one(`gigs/(${UUID})`));
   if (m) return `/app/gigs/${m[1]}`;
-  if (path === 'deals/new') return dealAgentOn() ? FIND_WORK_PATH : null;
+  if (path === 'deals/new') return query.get('role') === 'buyer' ? (itemDealsOn() ? FIND_ITEM_PATH : null) : dealAgentOn() ? FIND_WORK_PATH : null;
+  // Something bought or sold (07-items-contract.md, section 11): its page, its seller's offers and questions, a discussion. The
+  // newer pages only while their switch is on; a discussion opens whatever it says, so that one under way can be read and ended.
+  m = path.match(one(`listings/(${UUID})(?:/(offers|ask)(?:/([a-z_]{1,40}))?)?`));
+  if (m) return !m[2] || !dealItemsOn() ? listingPath(m[1]) : m[2] === 'offers' ? offersPath(m[1]) : askPath(m[1], m[3]);
+  m = path.match(one(`listings/(${UUID})/talks/(${UUID})`));
+  if (m) return itemTalkPath(m[1], m[2]);
   m = path.match(one(`deals/(${UUID})`));
-  if (m) return dealAgentOn() ? dealPath(m[1]) : null;
+  if (m) return dealAgentOn() || itemDealsOn() ? dealPath(m[1]) : null;
   // One order in a business's own queue.
   m = path.match(one(`business/(${UUID})/orders/(${UUID})`));
   if (m) return `/app/businesses/${m[1]}/dashboard?tab=orders&order=${m[2]}`;
