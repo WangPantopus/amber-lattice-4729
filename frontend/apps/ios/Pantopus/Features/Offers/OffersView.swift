@@ -52,34 +52,37 @@ public struct OffersView: View {
             .confirmationDialog(
                 acceptTitle,
                 isPresented: place.isPresented(viewModel.acceptCandidate?.id) { viewModel.acceptCandidate = nil },
-                titleVisibility: .visible
-            ) {
-                Button(acceptCTA) { Task { await viewModel.confirmAccept() } }
+                titleVisibility: .visible,
+                presenting: viewModel.acceptCandidate
+            ) { offer in
+                Button(acceptCTA) { Task { await viewModel.confirmAccept(offer) } }
                     .accessibilityIdentifier("offers.acceptConfirm")
                 Button(acceptCancel, role: .cancel) { viewModel.acceptCandidate = nil }
-            } message: {
+            } message: { _ in
                 Text(acceptMessage)
             }
             .confirmationDialog(
                 "Reject offer",
                 isPresented: place.isPresented(viewModel.rejectCandidate?.id) { viewModel.rejectCandidate = nil },
-                titleVisibility: .visible
-            ) {
-                Button("Reject", role: .destructive) { Task { await viewModel.confirmReject() } }
+                titleVisibility: .visible,
+                presenting: viewModel.rejectCandidate
+            ) { offer in
+                Button("Reject", role: .destructive) { Task { await viewModel.confirmReject(offer) } }
                     .accessibilityIdentifier("offers.rejectConfirm")
                 Button("Keep offer", role: .cancel) { viewModel.rejectCandidate = nil }
-            } message: {
+            } message: { _ in
                 Text(rejectMessage)
             }
             .confirmationDialog(
                 "Withdraw offer",
                 isPresented: place.isPresented(viewModel.withdrawCandidate?.id) { viewModel.withdrawCandidate = nil },
-                titleVisibility: .visible
-            ) {
-                Button("Withdraw", role: .destructive) { Task { await viewModel.confirmWithdraw() } }
+                titleVisibility: .visible,
+                presenting: viewModel.withdrawCandidate
+            ) { offer in
+                Button("Withdraw", role: .destructive) { Task { await viewModel.confirmWithdraw(offer) } }
                     .accessibilityIdentifier("offers.withdrawConfirm")
                 Button("Keep offer", role: .cancel) { viewModel.withdrawCandidate = nil }
-            } message: {
+            } message: { _ in
                 Text(withdrawMessage)
             }
     }
