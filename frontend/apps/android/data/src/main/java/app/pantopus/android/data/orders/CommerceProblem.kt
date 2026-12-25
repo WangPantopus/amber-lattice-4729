@@ -45,6 +45,9 @@ object CommerceCode {
     const val GIFT_CARD_CHANGED = "GIFT_CARD_BALANCE_CHANGED"
     const val ASK_GONE = "ASK_GONE"
 
+    /** Another refund of the same payment hasn't ended yet. In capitals when it answers a customer's request. */
+    const val REFUND_UNDER_WAY = "refund_in_progress"
+
     /** Stripe may have made the refund: the same request again finds out. */
     const val REFUND_UNSURE = "refund_reconciliation_required"
 
