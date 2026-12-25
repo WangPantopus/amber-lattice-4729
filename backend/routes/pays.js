@@ -512,6 +512,15 @@ async function linkGigCheckoutPayment({ checkout, result }) {
   }
 }
 
+/** The seller may have taken the item back while Stripe was asked: a payment for an offer that ended is let go, not handed over. */
+async function assertStillAccepted({ checkout, result }) {
+  if (!checkout.offerId || !result?.paymentId) return;
+  const { data: offer, error } = await supabaseAdmin.from('ListingOffer').select('status').eq('id', checkout.offerId).maybeSingle();
+  if (error || offer?.status === 'accepted') return;
+  await stripeService.cancelAuthorization(result.paymentId).catch((err) => logger.error('A payment for an ended offer was not let go', { paymentId: result.paymentId, error: err.message }));
+  throw paymentRouteError(409, 'This offer has ended. Nothing was charged.');
+}
+
 // ============ CONNECT ACCOUNT ROUTES ============
 
 /**
@@ -661,6 +670,7 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
     });
 
     await linkGigCheckoutPayment({ checkout, result });
+    await assertStillAccepted({ checkout, result });
 
     // The mobile PaymentSheet needs the buyer's Stripe customer + a
     // short-lived ephemeral key to render saved cards (and save new ones).

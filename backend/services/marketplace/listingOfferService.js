@@ -607,6 +607,38 @@ async function acceptOffer({ offerId, userId }) {
   return { offer: done.offer };
 }
 
+// ─── takeListingBack ─────────────────────────────────────────
+
+/**
+ * The seller puts an item back on sale, or away: `to` is active, archived or draft. An offer that was accepted for it ends in the same
+ * step (take_listing_back), so nobody can pay for an item that someone else can have. Its buyer is told, and what they had begun to pay
+ * is let go. Answers { listing }, or null when the item isn't `from` any more.
+ */
+async function takeListingBack({ listingId, sellerId, from, to }) {
+  const { data: done, error } = await supabaseAdmin.rpc('take_listing_back', { p_listing_id: listingId, p_seller_id: sellerId, p_from: from, p_to: to });
+  if (error) {
+    logger.error('Failed to take a listing back', { error: error.message, listingId, to });
+    throw error;
+  }
+  if (done.error) return null;
+  const title = done.title || 'an item';
+  for (const one of done.ended) {
+    notificationService.createNotification({
+      userId: one.buyer_id,
+      type: 'listing_offer_declined',
+      title: to === 'active' ? `${title} is back on sale` : `${title} isn’t for sale any more`,
+      body: 'The seller took it back, so your accepted offer has ended. If your card was held for it, that is let go.',
+      icon: '↩️',
+      link: `/listing/${listingId}`,
+      metadata: { listingId, offerId: one.id },
+    }).catch((err) => {
+      logger.warn('Taken-back notification failed (non-blocking)', { error: err.message });
+    });
+  }
+  await releasePaymentsOf(listingId, done.ended);
+  return { listing: done.listing };
+}
+
 // ─── declineOffer ────────────────────────────────────────────
 
 async function declineOffer({ offerId, sellerId }) {
@@ -1123,6 +1155,7 @@ module.exports = {
   createOffer,
   counterOffer,
   acceptOffer,
+  takeListingBack,
   declineOffer,
   withdrawOffer,
   completeTransaction,
