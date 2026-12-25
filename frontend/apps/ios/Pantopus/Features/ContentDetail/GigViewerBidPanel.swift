@@ -49,7 +49,8 @@ struct GigViewerBidPanel: View {
             }
             Button("Keep bid", role: .cancel) {}
         } message: {
-            Text("The poster is notified and \(amountLabel) is removed from this task.")
+            Text("The poster is notified and \(amountLabel) is removed from this task."
+                + (viewModel.isDiscussing ? " It also ends the discussion you have about it." : ""))
         }
         .confirmationDialog(
             "Decline this counter-offer?",

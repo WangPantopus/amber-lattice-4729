@@ -97,6 +97,10 @@ function judge({ item: row, miles, place }, terms, { mustsOf, heard, now }) {
   const unsaid = said.filter((one) => one.answer === 'unsaid');
   const open = unsaid.map((one) => one.must.key);
   const full = { ...base, said, open, slot: slot ? { start: Date.parse(slot.start_at), end: Date.parse(slot.end_at) } : null };
+  // What having it today is worth to them (find.js): only for the order of their own list.
+  const { isToday, worthOf } = require('../find');
+  full.today = isToday(full.slot, place.zone, now);
+  full.worth = worthOf(full, terms);
   if (!slot) return { ...full, fit: 'no', why: 'late' };
   // Nobody can be asked what it is before its owner chose a kind: they look for themselves.
   if (kindFits(listing, terms) === 'unsaid') return { ...full, fit: 'ask', why: 'kind', asked: false };

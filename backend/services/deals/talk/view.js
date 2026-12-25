@@ -274,7 +274,7 @@ async function page({ gig, thread, steps, role, userId, agent, why = [], on = tr
     form: live && on && thread.state === 'open' && left > 0 ? formFor(gig, table.terms, role) : null,
     send: sends ? { bid_id: waiting?.id || null, method: waiting ? 'PUT' : 'POST', path: `/api/gigs/${gig.id}/bids${waiting ? `/${waiting.id}` : ''}`,
       body: { ...packet.asBid(agreed.terms), scope: { version: agreed.facts_version, answers: packet.asBid(agreed.terms).scope.answers.map(({ key, answer }) => ({ key, answer })), extras: packet.asBid(agreed.terms).scope.extras }, talk: { id: thread.id, revision: thread.agreed_revision } } } : null,
-    agent: agent ? { deal_id: agent.rule.id, on: agent.on && live && thread.state === 'open', line: !live ? null : thread.state === 'agreed' ? 'The rest is yours. Pantopus never sends a bid or books.' : agent.on ? 'Pantopus is handling this one inside your instructions.' : manualAt(thread, role) ? 'You’re doing this one by hand.' : 'Pantopus isn’t acting here now.', why } : null,
+    agent: agent ? { deal_id: agent.rule.id, on: agent.on && live && thread.state === 'open', line: !live ? null : thread.state === 'agreed' ? (agent.on && role === 'helper' && agent.rule.config.auto ? 'Pantopus sends this bid for you if it still fits what you allowed. You can send it yourself before that.' : 'The rest is yours. Pantopus won’t send a bid or book here.') : agent.on ? 'Pantopus is handling this one inside your instructions.' : manualAt(thread, role) ? 'You’re doing this one by hand.' : 'Pantopus isn’t acting here now.', why } : null,
     controls: controls(gig, thread, steps, { role, name, now, bid, waiting, agent, on }), link: link(thread), time_zone: zone,
   };
 }

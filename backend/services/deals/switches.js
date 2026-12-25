@@ -6,7 +6,7 @@
  * a person sees and stops what runs. Every write asks again.
  */
 
-const { isFeatureEnabled, isFeatureEnabledOrThrow } = require('../featureFlagService');
+const { isFeatureEnabled, isFeatureEnabledOrThrow, isOnForSomebody } = require('../featureFlagService');
 const { SWITCH: TAKEN_CARE_OF } = require('../ai/pauses');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 
@@ -41,6 +41,19 @@ const DEAL_HOUSEHOLD = 'deal_household';
 const householdOn = async (user) => Boolean(user) && await isFeatureEnabled(DEAL_HOUSEHOLD, user) && itemDealsOn(user);
 const learningOn = async (user) => await isFeatureEnabled(DEAL_LEARNING, user) && (await dealsOn(user) || itemDealsOn(user));
 const learningOnOrThrow = async (user) => await isFeatureEnabledOrThrow(DEAL_LEARNING, user) && (await dealsOnOrThrow(user) || itemDealsOnOrThrow(user));
+
+/**
+ * What the privacy page has to speak of (GET /api/public/deals-in-use): each one that at least one person can use now, whoever that is. A page about what
+ * happens with people's data can't wait for the last of them. Throws when a switch can't be read: the page then says more, not less.
+ */
+async function inUse() {
+  const all = async (open, names) => open && (await Promise.all(names.map((name) => isOnForSomebody(name)))).every(Boolean);
+  const [gigs, items] = [gigsOpen(), isLaunchFeatureEnabled('marketplace')];
+  const [says_yes_to_jobs, reserves_tasks, reserves_items, private_matches, shared_searches] = await Promise.all([
+    all(gigs, [GIG_SCOPE, TAKEN_CARE_OF, DEAL_AGENT, 'deal_auto_work']), all(gigs, [GIG_SCOPE, 'deal_reserve']), all(items, [DEAL_ITEMS, 'deal_reserve']), all(items, [DEAL_ITEMS, DEAL_PRIVATE, DISPATCH]), all(items, [DEAL_ITEMS, TAKEN_CARE_OF, DEAL_AGENT, DEAL_HOUSEHOLD]),
+  ]);
+  return { says_yes_to_jobs, reserves_tasks, reserves_items, private_matches, shared_searches };
+}
 
 class DealError extends Error {
   constructor(status, code, message, more = {}) {
@@ -78,4 +91,4 @@ const scopeRoute = (handler) => dealRoute(scopeOn, OFF.scope, handler);
 const itemsRoute = (handler) => dealRoute(itemsOn, OFF.items, handler);
 const privateRoute = (handler) => dealRoute(privateOn, OFF.private, handler);
 
-module.exports = { GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, DEAL_PRIVATE, DEAL_LEARNING, DEAL_HOUSEHOLD, householdOn, learningOn, learningOnOrThrow, gigsOpen, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, privateOn, privateOnOrThrow, DealError, OFF, dealRoute, scopeRoute, itemsRoute, privateRoute };
+module.exports = { inUse, GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, DEAL_PRIVATE, DEAL_LEARNING, DEAL_HOUSEHOLD, householdOn, learningOn, learningOnOrThrow, gigsOpen, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, privateOn, privateOnOrThrow, DealError, OFF, dealRoute, scopeRoute, itemsRoute, privateRoute };

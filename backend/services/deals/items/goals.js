@@ -36,8 +36,12 @@ const buyerSchema = Joi.object({
   condition: Joi.string().valid(...LISTING_CONDITIONS).allow(null).default(null),
   handoff: Joi.string().valid('delivery', 'pickup', 'either').default('either'), by: Joi.date().iso().allow(null).default(null),
   radius_miles: Joi.number().integer().min(1).max(50).allow(null), limit_cents: MONEY.allow(null), priority: Joi.string().valid(...PRIORITIES).default('best_value'), until: Joi.date().iso().allow(null).default(null),
-  // Asking sellers what a listing doesn't say: only rows of the list, and never who asks (section 6).
-  ask: Joi.boolean().default(true),
+  // Asking sellers by itself what a listing doesn't say: only rows of the list, and never who asks (section 6). Left out, the level decides: "Assist me"
+  // stops before contacting anyone (design, page 2), and its owner asks with a tap.
+  ask: Joi.boolean(),
+  // "Worth to you": how much more a delivered one, or one they can have today, may cost and still come first. It only orders what fits (find.js): it
+  // never lifts the total, no offer is made from it, and only its owner sees it.
+  worth_delivery_cents: MONEY.allow(null).default(null), worth_today_cents: MONEY.allow(null).default(null),
   // "Negotiate for me": the first offer, the last one, what the same day is worth, and whether they can load it.
   target_cents: MONEY.allow(null).default(null), last_cents: MONEY.allow(null).default(null), same_day_cents: Joi.number().integer().min(100).max(offers.MOST_CENTS).allow(null).default(null), can_load: Joi.boolean().default(false),
   per_day: Joi.number().integer().min(1).max(5).default(3),
@@ -109,7 +113,7 @@ function forBuyer(home, given, now, { negotiation = false, saved = null, live = 
   else if (limit && (last || target || 0) + (sameDay || 0) > limit) problems.push({ field: sameDay ? 'same_day_cents' : 'last_cents', line: `${sameDay ? 'With the same day that could pass' : 'That’s over'} your ${words.dollars(limit)} limit. Lower one of them.` });
   const terms = {
     role: 'buyer', level, saved_search_id: given.saved_search_id, ...(given.watch_id ? { watch_id: given.watch_id } : {}), query, category, kind, must, condition: given.condition, handoff: given.handoff, by: by ? by.toUTC().toISO() : null, radius_miles: given.radius_miles ?? saved?.radius_miles ?? 10, limit_cents: limit,
-    priority: given.priority, until: until.toUTC().toISO(), ask: given.ask, target_cents: target, last_cents: last, same_day_cents: sameDay, can_load: given.can_load, per_day: given.per_day, zone,
+    priority: given.priority, ...worthOf(given), until: until.toUTC().toISO(), ask: given.ask ?? level === 'negotiate', target_cents: target, last_cents: last, same_day_cents: sameDay, can_load: given.can_load, per_day: given.per_day, zone,
     // What they let Pantopus remember (services/deals/learn), for this search only as far as it is read here.
     ...(live ? use().way({ kind, handoff: given.handoff }, given, live) : {}),
   };
@@ -119,6 +123,13 @@ const buyerLevels = (negotiation) => [
   { id: 'assist', title: 'Find it for me', line: 'I’ll find ones that fit. You make every offer.', offered: true, why: null },
   { id: 'negotiate', title: 'Negotiate for me', line: 'I can ask about delivery and propose terms. You approve before I buy.', offered: negotiation, why: negotiation ? null : OFF_LINE },
 ];
+
+/** It counts for "Best value" alone, and for a delivery only where a pickup would do as well: anywhere else it could change nothing. */
+function worthOf({ priority, handoff: way, worth_delivery_cents: delivery, worth_today_cents: today }) {
+  const counts = priority === 'best_value';
+  return { worth_delivery_cents: counts && way === 'either' ? delivery : null, worth_today_cents: counts ? today : null };
+}
+const worthText = ({ worth_delivery_cents: delivery, worth_today_cents: today }) => [delivery ? `Delivery, up to ${words.dollars(delivery)} more` : null, today ? `${delivery ? 'today' : 'Today'}, up to ${words.dollars(today)} more` : null].filter(Boolean).join(' · ') || null;
 
 const WAYS = { delivery: 'Delivery', pickup: 'Pickup', either: 'Pickup or delivery' };
 function buyerWords(terms, now) {
@@ -131,15 +142,15 @@ function buyerWords(terms, now) {
       // What it understood: a wrong kind would leave the right things out.
       ...(terms.kind ? [{ label: 'Kind', value: KINDS[terms.kind].label }] : []), { label: 'Must have', value: must.length ? words.capital(must.map((text, i) => (i ? words.lower(text) : text)).join(' · ')) : 'Nothing in particular' }, ...(terms.condition ? [{ label: 'Condition', value: `${words.capital(facts.CONDITIONS[terms.condition])} or better` }] : []),
       { label: by ? `${WAYS[terms.handoff]} by` : 'How', value: by ? whenText(by, now) : WAYS[terms.handoff] }, ...(terms.prefer ? [{ label: 'At the same price', value: `${WAYS[terms.prefer]} first` }] : []), { label: 'Search within', value: `${terms.radius_miles} ${words.plural(terms.radius_miles, 'mile')}` },
-      { label: 'Max total', value: terms.limit_cents ? words.dollars(terms.limit_cents) : 'None' }, { label: 'Stop looking', value: whenText(until, now) }, { label: 'What matters most', value: PRIORITY_WORDS[terms.priority] },
+      { label: 'Max total', value: terms.limit_cents ? words.dollars(terms.limit_cents) : 'None' }, { label: 'Stop looking', value: whenText(until, now) }, { label: 'What matters most', value: PRIORITY_WORDS[terms.priority] }, ...(worthText(terms) ? [{ label: 'Worth to you', value: worthText(terms) }] : []),
       ...(negotiate ? [
         { label: 'Aim for', value: terms.target_cents ? words.dollars(terms.target_cents) : 'Not said' }, { label: 'Last offer', value: terms.last_cents ? words.dollars(terms.last_cents) : 'None' },
         ...(terms.same_day_cents ? [{ label: 'More for the same day', value: `up to ${words.dollars(terms.same_day_cents)}` }] : []), { label: 'Loading', value: terms.can_load ? 'I can load it' : 'I need help loading' },
       ] : []),
     ],
     allowed: ['Look for ones that fit, at the full price with delivery', ...(terms.ask ? ['Ask sellers what their listing doesn’t say'] : []), ...(negotiate ? [`Make up to ${terms.per_day} sellers a day an offer for discussion, starting at ${terms.target_cents ? words.dollars(terms.target_cents) : 'what you aim for'}${terms.target_cents && terms.same_day_cents ? `, or up to ${words.dollars(terms.target_cents + terms.same_day_cents)} for the same day` : ''}`, 'Answer offers there with one more of your own, a yes or a pass'] : ['Tell you when something fits'])],
-    never: ['Buy or pay', ...(negotiate ? ['Share your limit or your address'] : ['Make an offer']), 'Go over your total or farther than you said'],
-    others_see: negotiate ? 'A seller sees each offer I send, marked as from Pantopus for you. Nobody sees your limit, your last offer before it’s made, or what else you look at.' : `Nobody sees this search or your limit.${terms.ask ? ' A seller reads a question, never who asked it.' : ''}`,
+    never: ['Buy or pay', ...(negotiate ? ['Share your limit or your address'] : ['Make an offer', ...(terms.ask ? [] : ['Ask a seller anything unless you tap it'])]), 'Go over your total or farther than you said'],
+    others_see: negotiate ? `A seller sees each offer I send, marked as from Pantopus for you. Nobody sees your limit, your last offer before it’s made, or what else you look at.${worthText(terms) ? ' What something is worth to you stays with you, and no offer is made from it.' : ''}` : `Nobody sees this search or your limit.${worthText(terms) ? ' What something is worth to you stays with you.' : ''} A seller reads a question, never who asked it.`,
     sentence: negotiate ? 'Pantopus looks for it and negotiates for you, inside your total. You approve before anything is bought.' : 'Pantopus looks for it. You make every offer.',
     ends_line: `I’ll look until ${words.shortWhen(until, now)}.`,
   };
