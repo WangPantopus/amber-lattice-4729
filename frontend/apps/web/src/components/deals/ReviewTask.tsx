@@ -13,6 +13,7 @@ import { FILLED_BUTTON, QUIET_BUTTON, TEXT_BUTTON } from '@/components/takenCare
 import { previewAsking } from './adult';
 import { TaskInstructions } from './Instructions';
 import type { Asked } from './JobIncludes';
+import { levelOf } from './negotiate';
 import { Caption, InfoCard, Lines, Note, SheetButtons } from './parts';
 import { isRefusal, reasonOf } from './words';
 
@@ -43,10 +44,12 @@ export const alsoPublic = ({ category, tags = [], policy, urgent = false, items 
   ...(policy ? [{ label: 'If it’s cancelled', value: POLICIES[policy] ?? policy }] : []),
 ];
 
-export default function ReviewTask({ open, onClose, task, mine, onPost, onSaveDraft, posting, failure }: {
+export default function ReviewTask({ open, onClose, task, mine, level = 'assist', onPost, onSaveDraft, posting, failure }: {
   open: boolean; onClose: () => void; task: PublicTask;
   /** The private instructions; null: none. undefined: this way of posting has none to give. */
   mine: { label: string; value: string }[] | null | undefined;
+  /** How far Pantopus may go. */
+  level?: deals.Level;
   onPost: () => void; onSaveDraft: () => void; posting: boolean; failure: string | null;
 }) {
   const [all, setAll] = useState(false);
@@ -74,7 +77,7 @@ export default function ReviewTask({ open, onClose, task, mine, onPost, onSaveDr
               <div className="pt-1"><Caption>Only you see this</Caption></div>
               {mine ? (
                 <div className="space-y-2.5" data-testid="reviewTask.private">
-                  <InfoCard title="Assist me" line="Compare bids and draft replies." />
+                  <InfoCard title={levelOf(level).title} line={levelOf(level).line} />
                   <Lines rows={mine} />
                 </div>
               ) : <InfoCard tone="plain" title="Nothing" line="You didn’t give Pantopus instructions. You look through the answers yourself." testId="reviewTask.private" />}
@@ -119,7 +122,7 @@ export function useStartAfterPosting() {
 export function StartingCard({ starting, category, asked, onRetry, onOpenTask }: { starting: Starting; category: string | null; asked: Asked[]; onRetry: () => void; onOpenTask: () => void }) {
   const [changing, setChanging] = useState(false);
   if (starting.state !== 'failed') {
-    return <InfoCard title={starting.state === 'on' ? 'I’ll compare them as they come in.' : 'Saving your instructions…'} line={starting.state === 'on' ? `${starting.why ?? ''} You pick and pay.`.trim() : 'Your task is posted.'} status testId="starting" />;
+    return <InfoCard title={starting.state === 'on' ? (starting.terms.level === 'negotiate' ? 'I’ll compare bids and negotiate as they come in.' : 'I’ll compare them as they come in.') : 'Saving your instructions…'} line={starting.state === 'on' ? `${starting.why ?? ''} You pick and pay.`.trim() : 'Your task is posted.'} status testId="starting" />;
   }
   // With a reason, the same instructions would be refused again: they are changed instead.
   return (

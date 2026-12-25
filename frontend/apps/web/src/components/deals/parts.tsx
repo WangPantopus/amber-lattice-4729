@@ -3,7 +3,7 @@
 // What the deal agent's screens are made of (docs/product/deal-agent): a choice, rows with a label and a value, a card that
 // says something, a small caption. The buttons, the frame and the sheet are the ones Taken care of and every decision use.
 
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Check, ChevronRight } from 'lucide-react';
 import Link from '@/components/takenCareOf/OnlineLink';
 import { FOCUS } from '@/components/takenCareOf/parts';
@@ -61,8 +61,23 @@ export function Lines({ rows, testId }: { rows: Line[]; testId?: string }) {
   );
 }
 
-/** A row that is filled in here: the name, then its field. */
-export function FieldRow({ label, hint, children }: { label: string; hint?: ReactNode; children: (id: string) => ReactNode }) {
+/** A row that opens in place, among others that are filled in. */
+export function OpenRow({ label, value, hint, children, startOpen = false, testId }: { label: string; value: ReactNode; hint?: ReactNode; children: ReactNode; startOpen?: boolean; testId?: string }) {
+  const [open, setOpen] = useState(startOpen);
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex min-h-[60px] w-full flex-wrap items-center justify-between gap-x-4 gap-y-0.5 px-3.5 py-2 text-left transition hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500" data-testid={testId}>
+        <span className="text-[15px] text-app-text">{label}</span>
+        <span className="flex min-w-0 items-center gap-1 text-right text-[15px] font-semibold text-app-text"><span className="min-w-0 break-words">{value}</span><ChevronRight aria-hidden className={`h-4 w-4 shrink-0 text-app-text-muted ${open ? 'rotate-90' : ''}`} strokeWidth={2.25} /></span>
+      </button>
+      {hint ? <p className="px-3.5 pb-2 text-[14px] leading-5 text-app-warning">{hint}</p> : null}
+      {open ? <div className="space-y-2 px-3 pb-3">{children}</div> : null}
+    </div>
+  );
+}
+
+/** A row that is filled in here: the name, then its field. `note` says what it is for, `hint` what is wrong with it. */
+export function FieldRow({ label, hint, note, children }: { label: string; hint?: ReactNode; note?: ReactNode; children: (id: string) => ReactNode }) {
   const id = useId();
   return (
     <div className="px-3.5 py-2">
@@ -70,6 +85,7 @@ export function FieldRow({ label, hint, children }: { label: string; hint?: Reac
         <label htmlFor={id} className="text-[15px] text-app-text">{label}</label>
         {children(id)}
       </div>
+      {note ? <p className="pb-1 text-[14px] leading-5 text-app-text-secondary">{note}</p> : null}
       {hint ? <p className="pb-1 text-[14px] leading-5 text-app-warning">{hint}</p> : null}
     </div>
   );
@@ -79,7 +95,8 @@ export const FIELD = `min-h-[44px] rounded-lg border border-app-border-strong bg
 export const FIELDS = 'divide-y divide-app-border-subtle rounded-xl border border-app-border bg-app-surface';
 
 /** A sheet's buttons: in sight at its end while what is above them scrolls. In a window with little height they come after it. */
-export function SheetButtons({ children }: { children: ReactNode }) {
+export function SheetButtons({ children, after = false }: { children: ReactNode; /** They come after what has to be read first, and aren't held in sight over it. */ after?: boolean }) {
+  if (after) return <div className="-mx-4 -mb-4 space-y-1 border-t border-app-border-subtle bg-app-surface px-4 pb-3 pt-3">{children}</div>;
   return <div className="-mx-4 -mb-4 space-y-1 border-t border-app-border-subtle bg-app-surface px-4 pb-3 pt-3 [@media(min-height:561px)]:sticky [@media(min-height:561px)]:-bottom-4 [@media(min-height:561px)]:z-10">{children}</div>;
 }
 

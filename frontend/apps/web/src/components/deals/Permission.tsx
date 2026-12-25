@@ -1,0 +1,73 @@
+'use client';
+
+// "Negotiate for me" (drawings 23 and 24; contract 05, section 7): what Pantopus may do and never does, whole, above the
+// button that allows it. The lists are the server's, for what is on the screen: they are read again a moment after a change,
+// and only the reading that was shown can be turned on.
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Check, X } from 'lucide-react';
+import type { deals } from '@pantopus/api';
+import { Caption, Choice, Note } from './parts';
+
+/** The pause in typing before the terms are read back: the routes have a limit of their own. */
+const PAUSE_MS = 700;
+
+export interface Allowed { allowed: string[]; never: string[]; others_see: string }
+/** The same permission in the same words: nothing in it is new to whoever has just read it. */
+export const samePermission = (a: Allowed | null, b: Allowed | null): boolean => !!a && !!b && JSON.stringify([a.allowed, a.never, a.others_see]) === JSON.stringify([b.allowed, b.never, b.others_see]);
+
+function List({ lines, no = false }: { lines: string[]; no?: boolean }) {
+  const Icon = no ? X : Check;
+  return (
+    <ul className="space-y-1.5 px-1">
+      {lines.map((line) => <li key={line} className="flex items-start gap-2.5 text-[15px] leading-6 text-app-text"><Icon aria-hidden className={`mt-0.5 h-5 w-5 shrink-0 ${no ? 'text-red-600' : 'text-app-success'}`} strokeWidth={2.5} /><span className="min-w-0 break-words">{line}</span></li>)}
+    </ul>
+  );
+}
+
+/** `others`: "What helpers see". */
+export default function Permission({ words, others }: { words: Allowed; others: string }) {
+  return (
+    <div className="space-y-3" data-testid="permission">
+      <Caption>What I may do</Caption>
+      <List lines={words.allowed} />
+      <Caption>What I never do</Caption>
+      <List lines={words.never} no />
+      <Caption>{others}</Caption>
+      <Note testId="permission.others">{words.others_see}</Note>
+    </div>
+  );
+}
+
+/** The ways to be helped. One that isn't offered is there only with its reason, in gray. */
+export function Levels({ id, levels, value, onChange }: { id: string; levels: NonNullable<deals.DealPreview['levels']>; value: deals.Level; onChange: (level: deals.Level) => void }) {
+  const shown = levels.filter((level) => level.offered || level.why);
+  return (
+    <div role="radiogroup" aria-labelledby={id} className="space-y-2.5" data-testid="levels">
+      {shown.map((level) => <Choice key={level.id} type="radio" name={`${id}-level`} on={value === level.id} disabled={!level.offered} title={level.title} line={level.offered ? level.line : level.why} onChange={() => onChange(level.id as deals.Level)} testId={`level.${level.id}`} />)}
+    </div>
+  );
+}
+
+/**
+ * The terms as the server reads them, a moment after the last change. `key`: what is on the screen, null while there is
+ * nothing to read. `settled`: the reading is of exactly that.
+ */
+export function useReadBack<T>(key: string | null, read: () => Promise<T>): { read: T | null; settled: boolean; error: unknown; again: () => void } {
+  const [now, setNow] = useState<{ key: string; read: T } | null>(null);
+  const [failed, setFailed] = useState<{ key: string; error: unknown } | null>(null);
+  const [round, setRound] = useState(0);
+  const latest = useRef(read);
+  useEffect(() => { latest.current = read; });
+  const first = useRef(true);
+  useEffect(() => {
+    if (!key) return undefined;
+    let current = true;
+    const timer = setTimeout(() => {
+      first.current = false;
+      latest.current().then((next) => { if (current) { setNow({ key, read: next }); setFailed(null); } }, (error) => { if (current) setFailed({ key, error }); });
+    }, first.current ? 0 : PAUSE_MS);
+    return () => { current = false; clearTimeout(timer); };
+  }, [key, round]);
+  return { read: key ? now?.read ?? null : null, settled: !!key && now?.key === key, error: failed && failed.key === key ? failed.error : null, again: useCallback(() => { setFailed(null); setRound((n) => n + 1); }, []) };
+}

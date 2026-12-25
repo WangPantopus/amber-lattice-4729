@@ -149,9 +149,9 @@ export default function TalkView({ talk, back }: { talk: deals.Talk; back: { hre
   const price = table?.offer?.price_line.replace(/ total$/, '') ?? 'This offer';
   return (
     <div className="space-y-4" data-testid="talk" data-revision={revision}>
-      <div className="flex items-start gap-3">
+      <div className="flex flex-wrap items-start gap-x-3">
         <Face person={talk.with} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-36">
           <h2 id="talk-name" tabIndex={-1} className="text-[19px] font-bold leading-7 text-app-text outline-none [overflow-wrap:anywhere]">{talk.with.name}</h2>
           <p className="text-[14px] leading-5 text-app-text-secondary">{helper ? 'Posted this task' : talk.with.rating_line}</p>
           {talk.with.badges?.length ? <p className="text-[14px] font-semibold leading-5 text-app-success">{talk.with.badges.join(' · ')}</p> : null}

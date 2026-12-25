@@ -16,11 +16,12 @@ import { InlineDraftHelper } from '@/components/ai-assistant';
 import type { BusinessMembership } from '@pantopus/types';
 import { HomeTaskGigComposer } from '@/components/home/tasks/HomeTaskGigComposer';
 import { TEXT_BUTTON } from '@/components/takenCareOf/parts';
-import { useDealAgent, useGigScope } from '@/lib/takenCareOf';
+import { useDealAgent, useGigScope, useNegotiation } from '@/lib/takenCareOf';
 import { useMe } from '@/lib/me';
 import { draftStamp, dropDraft, readDraft, saveDraft, takeOver } from '@/components/deals/drafts';
 import JobIncludes, { NO_TAPS, tapsOf, useJobIncludes, type JobTaps } from '@/components/deals/JobIncludes';
-import { DraftInstructions, HandleItCard, draftLines, termsFor, untilProblem, type DraftTerms } from '@/components/deals/Instructions';
+import { DraftInstructions, HandleItCard, asItIs, draftLines, termsFor, untilProblem, type DraftTerms } from '@/components/deals/Instructions';
+import { draftSubject, levelOf } from '@/components/deals/negotiate';
 import ReviewTask, { DraftOffer, StartingCard, alsoPublic, mayReplaceDraft, useStartAfterPosting, type PublicTask } from '@/components/deals/ReviewTask';
 import { compareUntil, endOf, fromField, lengthText, momentText, timeField, toField, whenText } from '@/components/deals/times';
 
@@ -88,6 +89,7 @@ function PostTaskPageContent() {
   // ── What the job includes, and the poster's instructions (`gig_scope`, `deal_agent`) ──
   const scope = useGigScope().on;
   const dealsOn = useDealAgent().on;
+  const negotiation = useNegotiation().on;
   const me = useMe({ enabled: scope }).data?.id ?? null;
   const [from, setFrom] = useState('');
   const [until, setUntil] = useState('');
@@ -311,7 +313,10 @@ function PostTaskPageContent() {
   const closesAt = deadline ? new Date(`${deadline}T${deadlineTime || '00:00'}:00`) : null;
   const compareAt = compareUntil(startsAt, closesAt && closesAt > new Date() ? closesAt : null);
   const canHandle = dealsOn && !isEditMode && choice.way !== 'need_now';
-  const mine = canHandle ? (terms ? draftLines(terms, job.asked, compareAt) : null) : undefined;
+  // Only where helpers name a price is there anything to negotiate.
+  const negotiable = negotiation && choice.way === 'quotes';
+  const handled = canHandle && terms ? asItIs(terms, negotiable) : null;
+  const mine = canHandle ? (handled ? draftLines(handled, job.asked, compareAt) : null) : undefined;
   const publicTask: PublicTask = {
     title: title.trim(), words: description.trim(),
     line: [whenText(startsAt, endsAt) ?? (choice.way === 'need_now' ? 'As soon as possible' : 'Any day'), lengthText(choice.hours), 'your area'].filter(Boolean).join(' · '),
@@ -500,7 +505,7 @@ function PostTaskPageContent() {
         dropDraft(DRAFT);
         setSheet(null);
         // The task is up. When the instructions couldn't be saved, that is said here first, with "Try again".
-        if (canHandle && terms && !(await start(targetGigId, termsFor(terms, job.asked, compareAt)))) { setPosted(targetGigId); return; }
+        if (canHandle && terms && !(await start(targetGigId, termsFor(asItIs(terms, negotiable), job.asked, compareAt)))) { setPosted(targetGigId); return; }
       }
 
       // Check if first gig — show share prompt
@@ -861,7 +866,7 @@ function PostTaskPageContent() {
           )}
 
           {canHandle && (
-            <HandleItCard onPress={() => setSheet('instructions')} line={terms ? `Assist me. Compare until ${momentText(fromField(terms.until ?? '') ?? compareAt).replace(' · ', ' at ')}. You’ll pick and pay.` : undefined} />
+            <HandleItCard onPress={() => setSheet('instructions')} line={handled ? `${levelOf(handled.level).title}. Compare until ${momentText(fromField(handled.until ?? '') ?? compareAt).replace(' · ', ' at ')}. You’ll pick and pay.` : undefined} />
           )}
 
           {/* Urgency Toggle */}
@@ -1075,11 +1080,11 @@ function PostTaskPageContent() {
         </form>
         )}
         {scope && !isEditMode ? (
-          <ReviewTask open={sheet === 'review'} onClose={() => setSheet(null)} task={publicTask} mine={mine} posting={submitting} failure={sheet === 'review' ? error || null : null} onSaveDraft={() => { void keepDraft(); }}
+          <ReviewTask open={sheet === 'review'} onClose={() => setSheet(null)} task={publicTask} mine={mine} level={handled?.level} posting={submitting} failure={sheet === 'review' ? error || null : null} onSaveDraft={() => { void keepDraft(); }}
             onPost={() => { reviewed.current = true; void handleSubmit(); }} />
         ) : null}
         {canHandle ? (
-          <DraftInstructions open={sheet === 'instructions'} onClose={() => setSheet(null)} value={terms} onUse={(next) => { setTerms(next); setSheet(null); }} onManual={() => { setTerms(null); setSheet(null); }}
+          <DraftInstructions negotiable={negotiable} task={draftSubject({ category, requirements: job.requirements, hours: choice.hours, from: startsAt, to: endsAt, deadline: closesAt, place: selectedLocation })} open={sheet === 'instructions'} onClose={() => setSheet(null)} value={terms} onUse={(next) => { setTerms(next); setSheet(null); }} onManual={() => { setTerms(null); setSheet(null); }}
             asked={job.asked} until={compareAt} latest={startsAt ?? closesAt} />
         ) : null}
       </main>
