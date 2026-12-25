@@ -57,7 +57,8 @@ export default function CafeTables({ businessId, requestId = null }: { businessI
   // Which place a table is for is said only where there is more than one.
   const places = useQuery({ queryKey: ['business-places', businessId], queryFn: () => businesses.getLocations(businessId), enabled: signedIn && requests.length > 0, staleTime: 5 * 60_000, retry: 1 });
   const several = (places.data?.locations.length ?? 0) > 1;
-  const one = requestId ? inList ?? (answered?.id === requestId ? answered : null) : null;
+  // Only while nothing is left to do there: one that could still be answered and has left the list has ended.
+  const one = requestId ? inList ?? (answered?.id === requestId && !answered.actions.length ? answered : null) : null;
 
   const answer = async (request: Request, what: tableRequests.CafeAnswer): Promise<string | null> => {
     // Null: it is gone from the café's list. What was said is still told on this page.

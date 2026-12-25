@@ -8,11 +8,14 @@ const SETTLE_MS = 500;
 
 /** Asks in a dialog first. The second click of a double click on its button doesn't reach the page that was behind it. */
 export async function askFirst(options: ConfirmOptions): Promise<boolean> {
+  // An Enter that is still held from the button before doesn't answer: its button has the keyboard as soon as it opens.
+  const held = (event: globalThis.KeyboardEvent) => { if (event.repeat && event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); } };
+  document.addEventListener('keydown', held, true);
   const yes = await confirmStore.open(options);
   const until = performance.now() + SETTLE_MS;
   const hold = (event: Event) => { if (event.timeStamp < until) { event.preventDefault(); event.stopPropagation(); } };
   document.addEventListener('click', hold, true);
-  setTimeout(() => document.removeEventListener('click', hold, true), SETTLE_MS);
+  setTimeout(() => { document.removeEventListener('click', hold, true); document.removeEventListener('keydown', held, true); }, SETTLE_MS);
   return yes;
 }
 
