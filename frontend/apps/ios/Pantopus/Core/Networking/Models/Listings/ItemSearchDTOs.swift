@@ -20,6 +20,8 @@ public struct ItemSearchFilters: Codable, Sendable, Hashable {
     /// How far it looks. Only on a row of Saved, which opens the search.
     public var radiusMiles: Double?
 
+    public init() {}
+
     enum CodingKeys: String, CodingKey {
         case category, layer
         case isFree = "is_free"
