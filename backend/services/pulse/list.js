@@ -72,6 +72,23 @@ const CHIPS = {
 };
 const CHIP_NAMES = Object.keys(CHIPS);
 
+// The kinds above as the database tests them. A read that asks for one goes straight to its posts; tested here alone, a
+// kind few posts are was looked for among all the others, round after round. `keep` still has the last word.
+const KIND_SQL = {
+  learn: 'post_type.eq.local_update,and(post_type.eq.ask_local,resolution.eq.answered)',
+  spots: 'post_type.in.(share,recommendation)',
+  ask: 'and(post_type.eq.ask_local,or(resolution.is.null,resolution.neq.answered))',
+  plans: 'post_type.eq.event',
+  sports: 'topic.eq.sports',
+};
+
+/** getListFeed's `where` for posts of any of these kinds, or null when one of them holds every post. */
+function whereKinds(kinds) {
+  const tests = kinds.filter((name) => CHIPS[name].posts).map((name) => KIND_SQL[name]);
+  if (!tests.length || tests.some((test) => !test)) return null;
+  return (query) => query.or(tests.join(','));
+}
+
 const END_LINES = {
   close: 'Caught up on your circle. Keep exploring?',
   around: 'Caught up around you. Keep exploring?',
@@ -358,7 +375,10 @@ async function filteredShape(userId, filters, { placeRead }) {
   // The reads start at the time's start (Live: the last 24 hours), so a quiet window costs no rounds over older posts.
   const createdAfter = tests.rule?.since != null ? new Date(tests.rule.since).toISOString() : null;
   const posts = !tests.posts || (types && !types.length) ? null
-    : { postTypes: types, keep: tests.post, ...(createdAfter ? { createdAfter } : {}) };
+    : {
+      postTypes: types, keep: tests.post, where: filters.kinds ? whereKinds(filters.kinds) : null,
+      ...(createdAfter ? { createdAfter } : {}),
+    };
   return { tests, shape: { moments: tests.moments, posts } };
 }
 
@@ -540,6 +560,11 @@ async function listPage(userId, {
   // Which Pulse read scopes the reader has is read once for every post read below.
   const scopeAccessRead = postScopeAccess(userId);
   scopeAccessRead.catch(() => {});
+  // The page's reads of posts (bands, rounds, chips) share the reader's filters, connections and their reposts, and only
+  // the posts the page shows are made ready, together, once it is put together (`reposts`: whose posts were reposted).
+  const reads = shape.posts || firstPage ? feedService.sharedListReads(userId) : null;
+  const reposts = new Map();
+  const postReads = { scopeAccessRead, reads, withReachedAt: true, defer: true };
   // The newest passes (CONTRACT 8f) are read beside the posts, so the page's "passed" parts need no read after them.
   // eslint-disable-next-line global-require
   const recentPasses = require('./passOn').recentPasses();
@@ -552,6 +577,7 @@ async function listPage(userId, {
   const noted = (read) => {
     const out = read.then((result) => {
       seen.push(...result.posts);
+      for (const post of result.posts) reposts.set(post.id, result.reposts?.get(post.id) || []);
       if (result.pagination?.hasMore) complete = false;
       return result;
     });
@@ -576,12 +602,12 @@ async function listPage(userId, {
       : Promise.resolve([]);
     shownRead.catch(() => {});
     const momentsRead = shape.moments ? shownRead.then((entries) => keptByFilters(entries, filtered)) : Promise.resolve([]);
-    const chipContext = { userId, reach, scopeAccessRead, momentsRead: shownRead };
+    const chipContext = { userId, reach, scopeAccessRead, reads, momentsRead: shownRead };
     let chipsRead = firstPage && !chipsFromReads ? chipsFor(chipContext) : null;
     const chipKeep = shape.posts?.keep || null;
     const readPosts = shape.posts && ((at, size) => noted(feedService.getListFeed({
       userId, surface: 'connections', cursorCreatedAt: at?.createdAt || null, cursorId: at?.id || null, limit: size,
-      scopeAccessRead, withReachedAt: true, ...shape.posts,
+      ...postReads, ...shape.posts,
       // Never a business's or a Beacon's post by its writer's id (filters.writerUnnamed): a circle of one would say who wrote it.
       ...(members ? {
         keep: (post) => members.has(String(post.user_id)) && !filtersOf.writerUnnamed(post, userId) && (!chipKeep || chipKeep(post)),
@@ -613,7 +639,7 @@ async function listPage(userId, {
     });
     if (chipsFromReads) chipsRead = chipsFromPage(chipContext, seen, complete);
     return answer({
-      userId, reach, miles, chip, chipsRead, readyRead, place: null, bands: [], items: part.items, recentPasses, studioInBox: studioByPeople,
+      userId, reach, miles, chip, chipsRead, readyRead, place: null, bands: [], items: part.items, reposts, recentPasses, studioInBox: studioByPeople,
       next: part.done ? null : { b: 0, p: part.posts, m: part.mark, ...(circle ? { ci: circle } : {}) }, filters,
     });
   }
@@ -647,7 +673,7 @@ async function listPage(userId, {
   // With no Moments in the shape (Tonight, This weekend) only the chips read this, after the posts: as in Close circle.
   shownRead.catch(() => {});
   const momentsRead = shape.moments ? shownRead.then((items) => keptByFilters(items, filtered)) : Promise.resolve([]);
-  const chipContext = { userId, reach, place, reachM, scopeAccessRead, momentsRead: shownRead };
+  const chipContext = { userId, reach, place, reachM, scopeAccessRead, reads, momentsRead: shownRead };
   let chipsRead = firstPage && !chipsFromReads ? chipsFor(chipContext) : null;
   // The Moments this page can hold are made ready while the posts are read: at most `limit`, the next ones in the
   // list's order (nearest band first, newest first inside it) from where the page starts.
@@ -667,15 +693,15 @@ async function listPage(userId, {
       userId, surface: 'place', latitude: place.latitude, longitude: place.longitude,
       radiusMeters: bands[index].outerM, minRadiusMeters: index === 0 ? null : bands[index].innerM,
       cursorCreatedAt: at?.createdAt || null, cursorId: at?.id || null, limit: size,
-      scopeAccessRead, withReachedAt: true, globalPins: withPins, ...shape.posts,
+      ...postReads, reachMeters: reachM, globalPins: withPins, ...shape.posts,
     }));
   };
   // The band the page starts in is read first. If it can't fill the page, every band after it is read at once, side
   // by side, so a quiet place costs two reads in a row, not one per band.
   let ahead = null;
-  const readAhead = (fromIndex) => {
+  const readAhead = (fromIndex, through = bands.length - 1) => {
     ahead = new Map();
-    for (let index = fromIndex; index < bands.length; index++) {
+    for (let index = fromIndex; index <= through; index++) {
       const read = readBand(index, null, limit);
       read.catch(() => {});
       ahead.set(index, read);
@@ -684,18 +710,22 @@ async function listPage(userId, {
 
   // The first page reads the whole reach once, as today's Place list does. When that holds every post there is (a
   // quiet place), the page is cut from it: each post already says how far its shown point is. Only a busy place reads
-  // band by band, every band at once, side by side.
+  // band by band, side by side: every band down to the one whose posts are sure to fill the page, since what this read
+  // already saw in the bands before it is there to list.
   let whole = null;
   if (firstPage && shape.posts) {
     whole = await noted(feedService.getListFeed({
       userId, surface: 'place', latitude: place.latitude, longitude: place.longitude, radiusMeters: reachM,
-      limit: WHOLE_READ, scopeAccessRead, withReachedAt: true, globalPins: true, ...shape.posts,
+      limit: WHOLE_READ, ...postReads, globalPins: true, ...shape.posts,
     }));
     pinsLeft = false;
     if (whole.pagination?.hasMore) {
+      const filled = bandThatFills(whole, bands, limit);
       whole = null;
       pinsLeft = true;
-      readAhead(0);
+      readAhead(0, filled);
+      // The chips its newest posts lack are asked for beside the bands, over the whole reach, not after them.
+      if (chipsFromReads) chipsRead = chipsFromPage(chipContext, seen, false);
     }
   }
   const everyMoment = await momentsRead;
@@ -754,11 +784,7 @@ async function listPage(userId, {
     const lastTaken = mixed.taken[mixed.taken.length - 1];
     next = { ...next, bz: { n: mixed.n, k: lastTaken ? { b: lastTaken.bandIndex, at: lastTaken.key.at, id: lastTaken.key.id } : k } };
   }
-  if (chipsFromReads) {
-    // The bands the page didn't need were read too (all at once, above): what they saw counts for the chips.
-    if (ahead) await Promise.all([...ahead.values()].map((read) => read.catch(() => null)));
-    chipsRead = chipsFromPage(chipContext, seen, complete);
-  }
+  if (chipsFromReads && !chipsRead) chipsRead = chipsFromPage(chipContext, seen, complete);
   const town = await townRead;
   const shownBands = bandsUpTo(miles, town);
   if (noPlace) {
@@ -776,7 +802,7 @@ async function listPage(userId, {
     }
   }
   return answer({
-    userId, reach, miles, chip, chipsRead, readyRead, place: { label: town }, bands: shownBands, items, next, studioInBox, recentPasses,
+    userId, reach, miles, chip, chipsRead, readyRead, place: { label: town }, bands: shownBands, items, next, reposts, studioInBox, recentPasses,
     filters, extra: await noPlaceCountRead,
   });
 }
@@ -1074,6 +1100,18 @@ function cutWhole(whole, moments, bands, limit) {
   };
 }
 
+/** The first band by which a page of `limit` is full from the posts `whole` saw alone (the last band when none is). */
+function bandThatFills(whole, bands, limit) {
+  const held = bands.map(() => 0);
+  for (const post of whole.posts) {
+    const index = post.is_global_pin ? null : bandIndexOf(whole.metersAway?.get(post.id) ?? post.distance_meters, bands);
+    if (index != null) held[index] += 1;
+  }
+  let sum = 0;
+  const filled = held.findIndex((count) => (sum += count) >= limit);
+  return filled === -1 ? bands.length - 1 : filled;
+}
+
 /** The Moments among `itemsRead` as GET /api/moments/:id answers them, by id (a failed read leaves them to answer()). */
 function prepare(userId, itemsRead) {
   const read = itemsRead
@@ -1086,21 +1124,30 @@ function prepare(userId, itemsRead) {
 /** The page as the apps read it: Moments serialized as GET /api/moments/:id answers them, posts as the feed lists them. */
 async function answer({
   userId, reach, miles, chip, chipsRead, readyRead, place, bands, items, next, studioInBox = null, recentPasses = null, filters = null,
-  endLine = null, extra = null,
+  endLine = null, extra = null, reposts = null,
 }) {
-  const pagePosts = items.filter((item) => item.type === 'post').map((item) => item.post);
+  // The posts read with `defer` (`reposts` has each) are made ready here, the page's own only. The rest came ready.
+  const asRead = items.filter((item) => item.type === 'post').map((item) => item.post);
+  const toReady = reposts ? asRead.filter((post) => reposts.has(post.id)) : [];
+  const postsRead = toReady.length ? feedService.readyListPosts(toReady, reposts, userId).then((posts) => {
+    const byId = new Map(posts.map((post) => [post.id, post]));
+    return asRead.map((post) => byId.get(post.id) || post);
+  }) : Promise.resolve(asRead);
+  postsRead.catch(() => {});
   // A post made in the Studio shows its stamps, its playable items and its dots here (CONTRACT 6d, 7b, 7c); a failed read
   // only leaves them off. Started as soon as the page's posts are known, beside the Moments still being made ready (the
   // opening time, LEAD-3 09:06).
-  const studioRead = postStudio.readerParts(pagePosts, userId, { inBox: studioInBox, recentPasses })
+  const studioRead = postsRead.then((posts) => postStudio.readerParts(posts, userId, { inBox: studioInBox, recentPasses }))
     .catch(() => ({ stamps: new Map(), play: new Map(), dots: new Map(), mentions: new Map(), passes: new Map(), eyes: new Map() }));
   const ready = await (readyRead || Promise.resolve(new Map())).catch(() => new Map());
   const rows = items.filter((item) => item.type === 'moment' && !ready.has(item.row.id)).map((item) => item.row);
-  const [moments, chips, studio] = await Promise.all([
+  const [moments, chips, studio, pagePosts] = await Promise.all([
     rows.length ? store.serializeMoments(rows, userId, { keptPosts: true }) : [],
     chipsRead || null,
     studioRead,
+    postsRead,
   ]);
+  const postById = new Map(pagePosts.map((post) => [post.id, post]));
   const { stamps, play, dots, mentions, passes, eyes } = studio;
   const byId = new Map([...ready, ...moments.map((moment) => [moment.id, moment])]);
   const bandKey = (index) => (index == null ? null : bands[index]?.band ?? null);
@@ -1111,7 +1158,7 @@ async function answer({
       // A Moment its author kept as a post is drawn as a post that stays (CONTRACT 6d).
       return { type: 'moment', id: moment.id, band: bandKey(item.bandIndex), ...(moment.kept ? { kept: true } : {}), moment };
     }
-    const { distance_meters: _distance, ...post } = item.post;
+    const { distance_meters: _distance, ...post } = postById.get(item.post.id);
     const studioShown = stamps.has(post.id) ? { ...post, stamps: stamps.get(post.id), play: play.get(post.id) || [], dots: dots.get(post.id) || [], mentions: mentions?.get(post.id) || [] } : post;
     // Passing on (CONTRACT 8f): `passed` on an original, `passed_on` on a pass; only where there is one.
     const passed = passes?.has(post.id) ? { ...studioShown, ...passes.get(post.id) } : studioShown;
@@ -1144,7 +1191,7 @@ function inChip(name, post) {
 }
 
 /** Whether one read of a single post finds anything for the chip in this reach and place. */
-async function chipProbe(name, { userId, reach, place = null, reachM = null, scopeAccessRead }) {
+async function chipProbe(name, { userId, reach, place = null, reachM = null, scopeAccessRead, reads = null }) {
   try {
     const read = await feedService.getListFeed({
       userId,
@@ -1154,8 +1201,11 @@ async function chipProbe(name, { userId, reach, place = null, reachM = null, sco
       radiusMeters: reachM || undefined,
       limit: 1,
       scopeAccessRead,
+      reads,
+      defer: true,
       globalPins: false,
       ...CHIPS[name].posts,
+      where: whereKinds([name]),
     });
     return read.posts.length ? name : null;
   } catch {

@@ -184,6 +184,8 @@ function secondaryText(f) {
 // A stalled Mapbox call must fail fast into the caller's error path instead of
 // leaving address search spinning (fetch has no timeout of its own).
 const MAPBOX_TIMEOUT_MS = 5000;
+// Suggestions while somebody types: the next letter asks again, so an answer this late is no use to them.
+const TYPING_TIMEOUT_MS = 2500;
 
 const RESOLVE_PREFIX = 'geo:resolve:';
 const RESOLVE_TTL = 300_000; // 5 minutes
@@ -212,7 +214,7 @@ const mapboxProvider = {
       url += `&proximity=${encodeURIComponent(proximity.lng)},${encodeURIComponent(proximity.lat)}`;
     }
 
-    const r = await fetch(url, { signal: AbortSignal.timeout(MAPBOX_TIMEOUT_MS) });
+    const r = await fetch(url, { signal: AbortSignal.timeout(TYPING_TIMEOUT_MS) });
     if (!r.ok) {
       const text = await r.text();
       logger.warn('mapbox_autocomplete_error', { status: r.status, body: text });
@@ -387,7 +389,7 @@ const mapboxProvider = {
       url += `&proximity=${encodeURIComponent(lng)},${encodeURIComponent(lat)}`;
     }
 
-    const r = await fetch(url, { signal: AbortSignal.timeout(MAPBOX_TIMEOUT_MS) });
+    const r = await fetch(url, { signal: AbortSignal.timeout(TYPING_TIMEOUT_MS) });
     if (!r.ok) {
       const text = await r.text();
       logger.warn('mapbox_search_places_error', { status: r.status, body: text });

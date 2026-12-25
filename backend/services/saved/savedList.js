@@ -13,6 +13,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 const blockService = require('../blockService');
+const { searchWords } = require('../marketplace/savedSearchWords');
 const { setListingSaved } = require('./listingSaves');
 const { undoToken } = require('./savedUndo');
 
@@ -430,10 +431,19 @@ const searchRows = async () => (key) => {
       }),
     };
   }
+  const { name, details } = searchWords(row);
+  const filters = row.filters || {};
+  // Without a distance (saved before there was one) it tells of nothing.
+  const within = row.radius_miles == null ? null : Number(row.radius_miles);
   return {
-    title: clip(row.label || row.query, 140) || 'Items for sale',
-    subtitle: joined(row.query && row.label ? `“${clip(row.query, 40)}”` : null, row.notify_new_matches ? 'Alerts on' : 'Alerts off'),
-    image_url: null, query: row.query || '', link: searchLink('/app/marketplace', { search: row.query }),
+    title: clip(name, 140) || 'Items for sale',
+    subtitle: joined(...details.map((detail) => clip(detail, 60)), within ? `Within ${within} mi` : null,
+      within && row.notify_new_matches ? 'Alerts on' : 'Alerts off'),
+    image_url: null, query: row.query || '', filters: { ...filters, ...(within ? { radius_miles: within } : {}) },
+    link: searchLink('/app/marketplace', {
+      search: row.query, category: filters.category, layer: filters.layer, free: filters.is_free ? '1' : null, wanted: filters.is_wanted ? '1' : null,
+      min_price: filters.min_price, max_price: filters.max_price, within,
+    }),
   };
 };
 
@@ -470,6 +480,7 @@ async function draw(keys, user) {
       ...(row?.delivery_id ? { delivery_id: row.delivery_id } : {}),
       ...(row?.business_id ? { business_id: row.business_id } : {}),
       ...(row?.query !== undefined ? { query: row.query } : {}),
+      ...(row?.filters ? { filters: row.filters } : {}),
       ...(row?.latitude !== undefined ? { latitude: row.latitude, longitude: row.longitude } : {}),
     };
   });

@@ -6,6 +6,7 @@ import type { CardEnvelope, CardJourneyGoal, CardSheetList, HolidayCards, SheetK
 import { ANDROID_PLAY_STORE_URL, API_BASE_URL, APP_NAME, IOS_APP_STORE_APP_ID, IOS_APP_STORE_URL, chosenUsername } from '@pantopus/utils';
 import { occasionWords } from '@/components/mailbox/cards/cardOccasions';
 import { launchFeatures } from '@/lib/featureFlags';
+import { publicReadLimit } from '@/lib/publicReadLimit';
 
 export type { CardSheetList, SheetKind, SheetLater } from '@pantopus/api';
 
@@ -32,11 +33,13 @@ export async function fetchPublicJson<T>(
   try {
     const response = await fetch(`${API_BASE}${path}`, options.noStore ? {
       cache: 'no-store',
+      signal: publicReadLimit(),
       headers: {
         Accept: 'application/json',
       },
     } : {
       next: { revalidate: 60 },
+      signal: publicReadLimit(),
       headers: {
         Accept: 'application/json',
       },
