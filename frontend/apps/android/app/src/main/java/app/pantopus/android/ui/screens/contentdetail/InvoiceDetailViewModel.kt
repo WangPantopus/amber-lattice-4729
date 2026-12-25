@@ -798,6 +798,9 @@ class InvoiceDetailViewModel
                 return parts.joinToString(" · ")
             }
 
+            private fun partlyRefundedTone(invoice: BusinessInvoiceDto): ContentDetailPill.Tone =
+                if (invoice.refundNote == null) ContentDetailPill.Tone.Info else ContentDetailPill.Tone.Neutral
+
             private fun statusPill(invoice: BusinessInvoiceDto): ContentDetailPill =
                 when (invoice.refund?.wire ?: invoice.status) {
                     "refunded" ->
@@ -812,7 +815,7 @@ class InvoiceDetailViewModel
                             id = "status",
                             label = invoice.refundLabel ?: "Partly refunded",
                             icon = PantopusIcon.Undo,
-                            tone = if (invoice.refundNote == null) ContentDetailPill.Tone.Info else ContentDetailPill.Tone.Neutral,
+                            tone = partlyRefundedTone(invoice),
                         )
                     "paid" ->
                         ContentDetailPill(

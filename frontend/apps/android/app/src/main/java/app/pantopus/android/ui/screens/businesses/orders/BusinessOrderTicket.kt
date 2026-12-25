@@ -235,7 +235,10 @@ private fun paymentWords(order: BusinessOrderDto): Pair<String, CommerceTone> {
             null -> if (order.isPrepaid) CommerceTone.Good else CommerceTone.Wait
             else -> CommerceTone.Good
         }
-    return "$words · $total" to tone
+    // The amount beside "Partly refunded" is what went back, never the whole order's alone.
+    val back = order.refundedCents?.takeIf { it > 0 && order.paymentState == "partially_refunded" }
+    val amount = back?.let { "${MoneyText.money(it)} of $total" } ?: total
+    return "$words · $amount" to tone
 }
 
 private fun acceptWithin(

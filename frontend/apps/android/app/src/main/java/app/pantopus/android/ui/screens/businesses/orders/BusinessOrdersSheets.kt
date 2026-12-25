@@ -364,12 +364,13 @@ private fun OrderRefundSheet(
     viewModel: BusinessOrdersViewModel,
 ) {
     ui.refund?.let { step ->
-        RefundStepSheet(order, step, ui, viewModel)
+        if (step is RefundStep.Moved) RefundMovedSheet(order, step, viewModel) else RefundStepSheet(order, step, ui, viewModel)
         return
     }
     val left = order.totalCents - (order.refundedCents ?: 0)
-    var part by rememberSaveable(order.id) { mutableStateOf(false) }
-    var amount by rememberSaveable(order.id) { mutableStateOf("") }
+    // Another figure, another decision: nothing chosen for the last one stays.
+    var part by rememberSaveable(order.id, ui.refundSeen) { mutableStateOf(false) }
+    var amount by rememberSaveable(order.id, ui.refundSeen) { mutableStateOf("") }
     val working = order.id in ui.working
     val cents = if (part) MoneyText.centsFromDollars(amount)?.takeIf { it in 1..left } else left
     OrdersSheetFrame(
@@ -407,6 +408,58 @@ private fun OrderRefundSheet(
             enabled = cents != null && cents > 0,
             modifier = Modifier.fillMaxWidth().testTag("businessOrders.refund.confirm"),
         )
+    }
+}
+
+/** Somebody else was faster: what was refunded, what is left, and the way to decide anew. No amount can be sent from here. */
+@Composable
+private fun RefundMovedSheet(
+    order: BusinessOrderDto,
+    step: RefundStep.Moved,
+    viewModel: BusinessOrdersViewModel,
+) {
+    val left = order.totalCents - (order.refundedCents ?: 0)
+    val cameAt = remember(step) { SystemClock.uptimeMillis() }
+    OrdersSheetFrame(
+        title = "Refund ${order.orderNumber}",
+        onDismiss = { viewModel.open(null) },
+        tag = "businessOrders.refundMoved",
+    ) {
+        // It comes where the form was, under the finger: a tap meant for "Refund" answers nothing.
+        Column(
+            modifier = Modifier.restsAfterAChange(step) { SystemClock.uptimeMillis() - cameAt < STEP_REST_MS },
+            verticalArrangement = Arrangement.spacedBy(Spacing.s3),
+        ) {
+            Column(
+                modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(step.words, color = commercePalette.text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (left > 0) {
+                        "${MoneyText.money(left)} of ${MoneyText.money(order.totalCents)} hasn't been refunded."
+                    } else {
+                        "Nothing is left to refund."
+                    },
+                    color = commercePalette.textSecondary,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                )
+            }
+            if (left > 0) {
+                CommerceButton(
+                    title = "Look again",
+                    onClick = { viewModel.refundAnew(order) },
+                    modifier = Modifier.fillMaxWidth().testTag("businessOrders.refundMoved.again"),
+                )
+            }
+            CommerceButton(
+                title = "Close",
+                onClick = { viewModel.open(null) },
+                style = CommerceButtonStyle.Outline,
+                modifier = Modifier.fillMaxWidth().testTag("businessOrders.refundMoved.close"),
+            )
+        }
     }
 }
 

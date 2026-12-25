@@ -87,6 +87,8 @@ data class PlanChangeUi(
     val saving: Boolean = false,
     val error: String? = null,
     val saved: Boolean = false,
+    /** What was sent and may have been saved: its answer was lost, and the plan couldn't be read since. */
+    val unsure: PlanChangeUi? = null,
     /** A business's plan (Plans with businesses): its business as the viewer may post for it, with its locations. */
     val business: HostAsBusinessDto? = null,
     /** The plan's location among them (matched by its point), and the one chosen instead; null while unchanged. */
@@ -248,48 +250,51 @@ class PlanChangeViewModel
                 when (val result = repository.plan(planId)) {
                     is NetworkResult.Success -> {
                         val plan = result.data
-                        val zone = PlanFormat.zone(plan.timezone)
-                        val start = PlanFormat.instant(plan.startsAt)?.atZone(zone)?.toLocalDateTime()
-                        val end = PlanFormat.instant(plan.endsAt)?.atZone(zone)?.toLocalDateTime()
                         // A business's plan: its locations, when the viewer may post for the business (the owner and
                         // editors may; someone who only runs plans keeps its place).
                         val business = plan.business?.userId?.let { id -> repository.hostAs().firstOrNull { it.userId == id } }
-                        val current =
-                            business?.locations?.firstOrNull {
-                                it.latitude == plan.place?.latitude && it.longitude == plan.place?.longitude
-                            }
-                        _ui.update {
-                            PlanChangeUi(
-                                plan = plan,
-                                zone = zone,
-                                originalStart = start,
-                                originalEnd = end,
-                                start = start,
-                                end = end,
-                                business = business,
-                                currentLocationId = current?.id,
-                                repeatOn = feature.flags.value.repeatOn,
-                                originalRepeat = PlanRepeatPattern.from(plan.repeat),
-                                online =
-                                    PlanChangeOnline(
-                                        switchOn = feature.flags.value.onlineOn,
-                                        chosen = plan.isOnline,
-                                        link = plan.place?.link.orEmpty(),
-                                    ),
-                                deal = DealDraft.from(plan.deal?.form, zone).let { PlanChangeDeal(original = it, draft = it) },
-                                money = PlanChangeMoney.of(plan),
-                                room = PlanChangeRoom.of(plan, feature.flags.value.guestAnswersOn),
-                                times = PlanChangeTimes.of(plan, zone),
-                                chipIn = PlanChangeChipIn.of(plan, feature.flags.value.chipInOn),
-                                gift = PlanChangeGift.of(plan, feature.flags.value.giftOn, zone),
-                            )
-                        }
-                        fillIn(zone)
+                        val fresh = screenOf(plan, business)
+                        _ui.update { fresh }
+                        fillIn(fresh.zone)
                         lookForOrigin()
                     }
                     is NetworkResult.Failure -> _ui.update { it.copy(error = result.error.planMessage) }
                 }
             }
+        }
+
+        /** The screen as it opens on [plan], with nothing changed yet. */
+        private fun screenOf(
+            plan: PlanDto,
+            business: HostAsBusinessDto?,
+        ): PlanChangeUi {
+            val zone = PlanFormat.zone(plan.timezone)
+            val start = PlanFormat.instant(plan.startsAt)?.atZone(zone)?.toLocalDateTime()
+            val end = PlanFormat.instant(plan.endsAt)?.atZone(zone)?.toLocalDateTime()
+            val flags = feature.flags.value
+            val current =
+                business?.locations?.firstOrNull {
+                    it.latitude == plan.place?.latitude && it.longitude == plan.place?.longitude
+                }
+            return PlanChangeUi(
+                plan = plan,
+                zone = zone,
+                originalStart = start,
+                originalEnd = end,
+                start = start,
+                end = end,
+                business = business,
+                currentLocationId = current?.id,
+                repeatOn = flags.repeatOn,
+                originalRepeat = PlanRepeatPattern.from(plan.repeat),
+                online = PlanChangeOnline(switchOn = flags.onlineOn, chosen = plan.isOnline, link = plan.place?.link.orEmpty()),
+                deal = DealDraft.from(plan.deal?.form, zone).let { PlanChangeDeal(original = it, draft = it) },
+                money = PlanChangeMoney.of(plan),
+                room = PlanChangeRoom.of(plan, flags.guestAnswersOn),
+                times = PlanChangeTimes.of(plan, zone),
+                chipIn = PlanChangeChipIn.of(plan, flags.chipInOn),
+                gift = PlanChangeGift.of(plan, flags.giftOn, zone),
+            )
         }
 
         /**
@@ -485,6 +490,7 @@ class PlanChangeViewModel
             val ui = _ui.value
             val start = ui.start ?: return
             val end = ui.end ?: return
+            if (ui.saving || ui.unsure != null) return
             // A repeating plan's later date may already be further out than a new plan may start (a monthly one is
             // posted up to 62 days ahead): the times are checked, and sent, only when they moved. Where (an online plan's
             // link, or the place it moves to) is checked whatever moved (Plans step 3).
@@ -526,9 +532,28 @@ class PlanChangeViewModel
                     )
                 when (val result = send(ui, body)) {
                     is NetworkResult.Success -> _ui.update { it.copy(saving = false, saved = true) }
-                    is NetworkResult.Failure -> saveFailed(result.error)
+                    is NetworkResult.Failure -> if (result.error.isRefusal) saveFailed(result.error) else askThePlan(ui)
                 }
             }
+        }
+
+        /** The answer was lost, and everybody in may have been told already: the plan, read again, says how it stands. */
+        private suspend fun askThePlan(sent: PlanChangeUi) {
+            val now = (repository.plan(planId) as? NetworkResult.Success)?.data
+            _ui.update {
+                when {
+                    now == null -> it.copy(saving = false, unsure = sent, error = null)
+                    sent.isSavedIn(now, screenOf(now, sent.business)) -> it.copy(saving = false, unsure = null, saved = true)
+                    else -> it.copy(saving = false, unsure = null, error = NOT_SAVED)
+                }
+            }
+        }
+
+        fun checkAgain() {
+            val sent = _ui.value.unsure ?: return
+            if (_ui.value.saving) return
+            _ui.update { it.copy(saving = true) }
+            viewModelScope.launch { askThePlan(sent) }
         }
 
         /**
@@ -787,5 +812,6 @@ class PlanChangeViewModel
             const val MIN_MINUTES = 15L
             const val MAX_MINUTES = 8 * 60L
             const val SEARCH_DEBOUNCE_MS = 350L
+            const val NOT_SAVED = "That didn't save. Try again."
         }
     }

@@ -24,6 +24,7 @@ import app.pantopus.android.data.orders.clockWords
 import app.pantopus.android.data.orders.commerceInstant
 import app.pantopus.android.data.orders.commerceProblem
 import app.pantopus.android.data.realtime.SocketManager
+import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -99,6 +100,9 @@ sealed interface RefundStep {
 
     /** The customer took the request back, or it ended, a moment before. */
     data class Gone(val question: RefundQuestion, val amountCents: Int?) : RefundStep
+
+    /** Something was refunded, or the request was answered, while the sheet was open: nothing in it is so any more. */
+    data class Moved(val words: String) : RefundStep
 }
 
 data class StockRow(
@@ -143,6 +147,11 @@ data class BusinessOrdersUi(
     val savingSettings: Boolean = false,
     val sheetError: String? = null,
     val refund: RefundStep? = null,
+    /**
+     * What was refunded already when the refund sheet opened: the figure the person decides by. It goes along with their
+     * refund, so one a colleague makes meanwhile isn't followed by a second (`409 REFUND_STATE_CHANGED`).
+     */
+    val refundSeen: Int = 0,
     /** The order a notice opened the screen for. */
     val focusId: String? = null,
 ) {
@@ -423,10 +432,21 @@ class BusinessOrdersViewModel
                 val next = ui.copy(active = active, closed = closed, asking = asking)
                 // Only a server that counts orders for later has a tab for them.
                 val scheduled = ui.counts.scheduled?.let { next.orders(OrdersQueueTab.Scheduled).size }
-                next.copy(counts = countsOf(active).copy(scheduled = scheduled, refundAsks = refundAsksAfter(ui, order)))
+                next
+                    .copy(counts = countsOf(active).copy(scheduled = scheduled, refundAsks = refundAsksAfter(ui, order)))
+                    .refundMovedBy(order)
             }
             // Before the first read this phone knows only the one order.
             if (!_ui.value.loading) orders.noteNewOrders(businessId, _ui.value.counts.placed)
+        }
+
+        /** Somebody else refunded while this one was still deciding: the sheet says so, and its amounts go. */
+        private fun BusinessOrdersUi.refundMovedBy(order: BusinessOrderDto): BusinessOrdersUi {
+            val deciding = (sheet as? OrdersSheet.Refund)?.orderId == order.id && refund == null && order.id !in working
+            val since = (order.refundedCents ?: 0) - refundSeen
+            if (!deciding || since == 0) return this
+            val words = if (since > 0) "${MoneyText.money(since)} was just refunded on this order." else "This order just changed."
+            return copy(refund = RefundStep.Moved(words), sheetError = null)
         }
 
         /** How many still wait, once [order] is as it is now; the next read counts again. */
@@ -497,7 +517,8 @@ class BusinessOrdersViewModel
         ) {
             if (orderId in _ui.value.working) return
             val before = sentRefunds.of(orderId)
-            val seen = _ui.value.order(orderId)?.refundedCents
+            // As it was when the sheet opened, never the newest: a live message may have moved it unseen.
+            val seen = _ui.value.refundSeen
             val sent = before ?: SentRefund(UUID.randomUUID().toString(), amountCents, askId, expectedCents = seen)
             sentRefunds.keep(orderId, sent)
             _ui.update { it.copy(working = it.working + orderId, sheetError = null) }
@@ -541,7 +562,11 @@ class BusinessOrdersViewModel
             val step =
                 when {
                     silent -> RefundStep.Unsure(sent, again)
-                    else -> problem.confirm?.takeIf { problem.code == CommerceCode.ASK_GONE }?.let { RefundStep.Gone(it, sent.amountCents) }
+                    code != CONFLICT -> null
+                    else ->
+                        problem.confirm?.takeIf { problem.code == CommerceCode.ASK_GONE }?.let { RefundStep.Gone(it, sent.amountCents) }
+                            // It isn't as they saw it any more: the same button would only be refused again.
+                            ?: RefundStep.Moved(problem.message)
                 }
             _ui.update {
                 it.copy(working = it.working - orderId, refund = step, sheetError = problem.message.takeIf { step == null })
@@ -632,9 +657,16 @@ class BusinessOrdersViewModel
 
         // ---- pausing, and the store's settings ----
 
+        /** "Look again", after something was refunded meanwhile: the form with what is so now, and nothing chosen. */
+        fun refundAnew(order: BusinessOrderDto) {
+            val askId = (_ui.value.sheet as? OrdersSheet.Refund)?.askId
+            open(OrdersSheet.Refund(order.id, askId.takeIf { order.refundAsk?.state == ASKED }))
+        }
+
         fun open(sheet: OrdersSheet?) {
             val unsure = (sheet as? OrdersSheet.Refund)?.let { sentRefunds.of(it.orderId) }?.let { RefundStep.Unsure(it) }
-            _ui.update { it.copy(sheet = sheet, sheetError = null, refund = unsure) }
+            val seen = (sheet as? OrdersSheet.Refund)?.let { _ui.value.order(it.orderId)?.refundedCents } ?: 0
+            _ui.update { it.copy(sheet = sheet, sheetError = null, refund = unsure, refundSeen = seen) }
             if (sheet == OrdersSheet.Stock) readStock()
         }
 

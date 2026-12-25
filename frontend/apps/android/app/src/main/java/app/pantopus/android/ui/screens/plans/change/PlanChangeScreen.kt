@@ -22,7 +22,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -55,8 +57,6 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** H11: change the time (or a public plan's place, with H6's picker), and see the "Still coming?" everyone in will get. */
 @Composable
@@ -82,23 +82,11 @@ fun PlanChangeScreen(
         PlanRepeatsScreen(setup = repeatSetup, onDone = viewModel::closeRepeats, onUnchanged = viewModel::leaveRepeats)
         return
     }
-    val clock = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
-    val was = ui.originalStart?.format(clock)
     PlanPlainScaffold(
         onBack = onDone,
-        title = "Change the time",
+        title = ui.pageTitle,
         modifier = Modifier.testTag("planChange"),
-        footer = {
-            PrimaryButton(
-                title = if (ui.asksStillComing) "Save and ask them" else "Save",
-                onClick = viewModel::save,
-                isLoading = ui.saving,
-                isEnabled = ui.changed && !ui.saving,
-                modifier = Modifier.height(50.dp),
-            )
-            // While a plan is picking its date it has no one time to keep.
-            if (was != null && !ui.times.isPicking) PlanTextButton(title = "Keep $was", onClick = onDone)
-        },
+        footer = { if (ui.unsure == null) SaveOrKeep(ui, viewModel, onDone) else CheckAgain(ui, viewModel) },
     ) {
         if (ui.plan == null) {
             if (ui.error != null) {
@@ -108,7 +96,7 @@ fun PlanChangeScreen(
             }
             return@PlanPlainScaffold
         }
-        ChangeWhenField(ui, viewModel, was)
+        ChangeWhenField(ui, viewModel)
         if (ui.canChangePlace) WhereField(ui, viewModel)
         // A business's plan: one of its own locations (board B2) and its deal (business track B1).
         ChangeBusinessFields(ui, viewModel)
@@ -127,12 +115,50 @@ fun PlanChangeScreen(
     }
 }
 
+@Composable
+private fun SaveOrKeep(
+    ui: PlanChangeUi,
+    viewModel: PlanChangeViewModel,
+    onDone: () -> Unit,
+) {
+    PrimaryButton(
+        title = if (ui.asksStillComing) "Save and ask them" else "Save",
+        onClick = viewModel::save,
+        isLoading = ui.saving,
+        isEnabled = ui.changed && !ui.saving,
+        modifier = Modifier.height(50.dp),
+    )
+    // While a plan is picking its date it has no one time to keep; while it is being saved it isn't known what is kept.
+    val keep = ui.keepWords?.takeUnless { ui.times.isPicking || ui.saving }
+    keep?.let { PlanTextButton(title = it, onClick = onDone) }
+}
+
+/** Nobody can say yet whether it was saved, so nothing here offers to keep the old time. */
+@Composable
+private fun CheckAgain(
+    ui: PlanChangeUi,
+    viewModel: PlanChangeViewModel,
+) {
+    Text(
+        text = "We couldn't tell if that went through.",
+        style = PantopusTextStyle.body,
+        color = PantopusColors.appText,
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("planChangeUnsure"),
+    )
+    PrimaryButton(
+        title = "Check again",
+        onClick = viewModel::checkAgain,
+        isLoading = ui.saving,
+        isEnabled = !ui.saving,
+        modifier = Modifier.height(50.dp),
+    )
+}
+
 /** "When": the start and end ("Was 6:30 PM" under a moved start) and, on a person's plan, the Repeats row (Plans step 2). */
 @Composable
 private fun ChangeWhenField(
     ui: PlanChangeUi,
     viewModel: PlanChangeViewModel,
-    was: String?,
 ) {
     // The holidays' find a date: while picking, the times offered take the place of the one time.
     if (ui.times.isPicking) {
@@ -149,9 +175,7 @@ private fun ChangeWhenField(
             repeats = ui.repeatsValue,
             onRepeats = viewModel::openRepeats,
         )
-        if (was != null && ui.start != ui.originalStart) {
-            Text(text = "Was $was", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
-        }
+        ui.wasWords?.let { Text(text = it, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary) }
     }
 }
 
@@ -248,6 +272,9 @@ private fun WhereField(
                     tint = PantopusColors.appTextMuted,
                 )
             }
+        }
+        if (ui.newPlace != null) {
+            ui.placeNow?.let { Text(text = "Was $it", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary) }
         }
     }
 }

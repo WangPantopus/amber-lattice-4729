@@ -490,11 +490,11 @@ private fun papersOf(item: TransactionDto): List<TransactionReceiptDto> {
     return listOf(TransactionReceiptDto(label = if (item.kind == "quote") "Quote (PDF)" else "Invoice (PDF)", url = before))
 }
 
-/** The pill's colour only: its words are the server's, and a status this app doesn't know is plain. */
 /** The server's words for how it stands; short where the bank sent a refund back, because the sentence below says the rest. */
 private val TransactionDto.chipText: String?
     get() = if (refundNote != null && status in setOf("refunded", "partly_refunded")) REFUND_CAME_BACK else statusText
 
+/** The pill's colour only: its words are the server's, and a status this app doesn't know is plain. */
 internal fun variantOf(status: String?): StatusChipVariant =
     when (status) {
         "paid", "confirmed", "completed", "accepted", "done", "active", "going" -> StatusChipVariant.Success
