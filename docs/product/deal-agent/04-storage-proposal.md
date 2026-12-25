@@ -2,7 +2,9 @@
 
 The design asks for this page before anything negotiates (pages 14, 31 and 32; checklist 32.1 and 32.2). It was written on December 25, 2026 from the migrations and code on `feature/deal-agent`, and from the open Autopilot draft. The live databases were not read: compare them once more before a release.
 
-**In short: three new tables.** `DealThread` (one negotiation), `DealProposal` (each offer in it, never changed) and `DealClaim` (what is spoken for). They are server-only, empty until a new switch is on, and nothing that exists changes its meaning. Bids, offers, acceptances and payments stay where they are and stay the only binding things.
+**In short: three new tables.** `DealThread` (one negotiation), `DealProposal` (each step in it, never changed) and `DealClaim` (what is spoken for). They are server-only, and nothing that exists changes its meaning. The first two are empty until a new switch is on. **Changed:** `DealClaim` also notes what is booked and sold by hand, once the switch is on for anyone (section 5). Bids, offers, acceptances and payments stay where they are and stay the only binding things.
+
+**Built on December 25, 2026** (`supabase/migrations/20261226135414_deal_negotiation.sql`, and a second, smaller step for section 5, `20261226151636_deal_negotiation_quiet_while_off.sql`). Where the code proved this page wrong it was changed, and says so with "**Changed:**".
 
 **The founder's word on new tables.** On December 25, 2026, after new tables were named as something that needs their yes, they wrote: "you don't need to ask me for permission anymore, just proceed with your best capability". These three are built on that. They reach a hosted database only with a release the founder starts.
 
@@ -29,29 +31,34 @@ So three promises are missing: a history nobody can change, a turn count nobody 
 | `subject_kind`, `subject_id` | `gig` or `listing`. (`dispatch_item` comes with 4B) |
 | `opener_id`, `responder_id` | The two people; for a business, its account |
 | `owner_side` | Which of them owns the subject |
-| `state` | `open`, `agreed` (both like the last terms; nothing is binding), `committed`, `passed`, `expired`, `closed` |
+| `state` | `open`, `agreed` (both like the last terms; nothing is binding), `committed` (booked on them), `passed`, `expired`, `closed` |
+| `ended_reason` | Why it ended, for the server's words: `blocked` and the others read the same to the other person |
+| `agreed_revision` | Which offer the yes was about |
+| `looked_opener`, `looked_responder` | The newest step each side's instruction has worked out, so that it isn't done twice |
+| `told_revision`, `told_end` | What the two were told of, so that a lost notice goes out once and a deleted one never comes back |
 | `revision` | The number of the newest proposal. Every write names the one it read |
 | `turns_used` | 0 to 4. Only goes up |
 | `expires_at` | Never after the task's, listing's or bid's own end |
 | `manual_opener_at`, `manual_responder_at` | When that person took over by hand: Pantopus writes nothing more for them here |
 
-One thread for one pair and one subject, for good (`UNIQUE (subject_kind, subject_id, opener_id, responder_id)`): opening it again can't start the count again.
+One thread for one pair and one subject, for good: opening it again can't start the count again. **Changed:** the unique index is on the pair in either order (`least`, `greatest`), or the other person could have opened a second one. In Gigs the helper is always the opener: a bid that waits is their first turn.
 
-**`DealProposal`**: one offer, written once.
+**`DealProposal`**: one step, written once. **Changed:** not only offers. A question, its answer, a yes and a pass are steps too: they need the same history, the same protection from a second tap and the same record of who did it, and there was no other place for a question. Only an offer has a turn. An answer holds the whole offer with the open points filled in, so the newest offer or answer is always everything that is on the table.
 
 | Column | What it is |
 |---|---|
 | `id`, `thread_id`, `revision` | `UNIQUE (thread_id, revision)` |
 | `replaces` | The revision it answers |
-| `turn` | 1 to 4; `UNIQUE (thread_id, turn)` |
-| `sender_id` | |
-| `origin` | `person` or `agent`, and `rule_id` with `rule_revision` when an instruction sent it |
+| `intent` | `proposal`, `question`, `answer`, `agree`, `pass` |
+| `turn` | 1 to 4, only for a `proposal`; `UNIQUE (thread_id, turn)` |
+| `sender_id`, `side` | Who, and which side: the side stays when the account goes |
+| `origin` | `person`, `agent` or `bid` (sent by hand before the discussion), and `rule_id` with `rule_revision` when an instruction sent it. No foreign key: deleting an instruction changes no step |
 | `terms`, `terms_digest` | The packet of page 10 and nothing else: whole cents, times with a zone, keys from the lists, reason codes. No text, no limit, no address |
 | `facts_version` | The task's `scope_version`, or the listing's |
 | `request_id` | The sender's own id for this tap. `UNIQUE (sender_id, request_id)`: the same one again answers with the first result; with other terms it is refused |
 | `expires_at`, `created_at` | |
 
-A trigger refuses every `UPDATE`, and a `DELETE` other than with its thread.
+A trigger refuses every `UPDATE` (but for emptying `sender_id` when the account is gone), and a `DELETE` other than with its thread. The same offer twice in a thread is refused by a unique index.
 
 **`DealClaim`**: what is spoken for.
 
@@ -61,7 +68,8 @@ A trigger refuses every `UPDATE`, and a `DELETE` other than with its thread.
 | `kind` | `goal` (one purchase for one goal), `item` (one buyer for one item), `slot` (one job for these hours) |
 | `claimant_id`, `rule_id` | Who holds it, and for which goal |
 | `subject_kind`, `subject_id` | |
-| `during` | For a `slot`: a half-open time range with the person's buffer on both sides |
+| `during` | For a `slot`: a half-open time range with the person's time between jobs. **Changed:** once, after the end. On both sides it would have asked for twice the time between two jobs |
+| `by_hand`, `lane` | **New.** Hours a person books by hand are noted, never refused, also when they overlap. `lane` makes the constraint do that: two by hand never meet, anything meets what Pantopus holds |
 | `state` | `held`, `firm`, `released` |
 | `thread_id`, `proposal_revision`, `operation_id` | What it was made for, and by which tap |
 | `expires_at` | Only a `held` one without a payment can run out |
@@ -73,52 +81,76 @@ The database itself refuses a second one, for every writer:
 CREATE UNIQUE INDEX deal_claim_goal ON "DealClaim" (rule_id) WHERE kind = 'goal' AND state <> 'released';
 CREATE UNIQUE INDEX deal_claim_item ON "DealClaim" (subject_kind, subject_id) WHERE kind = 'item' AND state <> 'released';
 ALTER TABLE "DealClaim" ADD CONSTRAINT deal_claim_slot
-  EXCLUDE USING gist (claimant_id WITH =, during WITH &&) WHERE (kind = 'slot' AND state <> 'released');
+  EXCLUDE USING gist (claimant_id WITH =, lane WITH &&, during WITH &&) WHERE (kind = 'slot' AND state <> 'released');
 ```
 
 The last one is how `Booking` already refuses two bookings at once (`Booking_no_overlap`), so it needs nothing new in the database. It covers midnight, clock changes and two devices without a lock of our own, also when the person has nothing booked yet.
 
 ## 3. One way to write
 
-Four database functions, `service_role` only. Each is one short transaction, takes its locks in the same order, reads everything again under them, and makes no network call:
+Database functions, `service_role` only. Each is one short transaction, takes its locks in the same order, reads everything again under them, and makes no network call:
 
-1. the instructions of both sides (`AgentRule`), by id · 2. the task or listing · 3. the thread · 4. its bid or offer · 5. claims.
+1. the sender's own instruction (`AgentRule`) and their pause · 2. the task · 3. the helper's bid · 4. the thread · 5. claims.
+
+**Changed:** the bid before the thread. A bid that is changed by hand holds its own row when the trigger reaches the thread; the other way round the two could have waited for each other. And only the sender's instruction is locked: nothing needs the other side's.
 
 | Function | What it does |
 |---|---|
-| `propose_deal(thread, expected_revision, sender, request_id, terms, …)` | Checks both people, blocks, the subject, expiry, whose turn it is, four at most, not a repeat, and writes one proposal. Never touches a bid or an offer |
-| `answer_deal(thread, expected_revision, sender, request_id, 'agree' or 'pass')` | `agreed` or `passed`. Agreeing is "for discussion": it books nothing |
-| `claim_deal(thread, expected_revision, operation_id, …)` | Takes the goal, item or hours, all or nothing. The same operation again answers with the first result |
+| `propose_deal(subject, sender, counterparty, expected_revision, request_id, intent, terms, …)` | An offer, a question or an answer; revision 0 opens the thread. Checks both people, blocks, the subject, expiry, whose turn it is, four at most, not a repeat, and writes one proposal. Never touches a bid or an offer |
+| `answer_deal(thread, expected_revision, sender, request_id, 'agree' or 'pass', …)` | `agreed` or `passed`. Agreeing is "for discussion": it books nothing, and holds the task and the hours for a day at most, or as long as the settled bid waits |
+| `take_over_deal(thread, person)` | That person writes by hand from now on |
+| `expire_deals()` | Ends what ran out and lets go of its holds, but for a booking whose payment is under way |
+| `claim_deal(thread, expected_revision, operation_id, …)` | Takes the task, the goal and the hours, all or nothing. The same operation again answers with the first result. `answer_deal` calls it inside its own transaction |
 | `release_deal_claim(claim, reason)` | Only after a verified pass, withdrawal, or an expiry with no payment behind it. A claim whose payment isn't known to be over stays |
 
-**Older apps and hands.** A helper who books by hand is told of an overlap as today, not stopped. Accepting a bid keeps its own functions. From phase 3 a trigger on `GigBid` and `ListingOffer` writes and releases the claim whenever one is accepted, completed, withdrawn or canceled, so a claim made by Pantopus sees them all, whichever app wrote.
+**Older apps and hands.** A helper who books by hand is told of an overlap as today, not stopped. Accepting a bid keeps its own functions. From phase 3 a trigger on `GigBid` and `ListingOffer` writes and releases the claim whenever one is accepted, completed, withdrawn or canceled, so a claim made by Pantopus sees them all, whichever app wrote. What a person books by hand goes before anything Pantopus only holds: the hold gives way and its discussion ends. **A checkout that has only begun ends nothing**: most are left again, and settled terms must still stand then. The triggers take note and can never stop a bid, a booking or a sale; `claim_deal` reads the bookings themselves again, and `expire_deals` puts right what a missed note left behind. Triggers on `Gig` (closed, moved, deleted), `UserBlock` (a block ends the discussion at once) and `User` (section 4) do the same for the rest.
 
-**Notices** go out after the commit, each with an id made from the thread and revision, so a second try sends nothing twice.
+**Notices** go out after the commit, each with an id made from the thread and revision, so a second try sends nothing twice. The job looks at the last ten minutes again, in case the server stopped between the two.
 
 ## 4. Privacy and how long it is kept
 
 - **Two views.** The participant's: the proposals, whose turn, when it ends. The owner's adds their own instruction and why Pantopus did what it did, read from their own `AgentRule`. No route joins the two sides' instructions, and no function takes both.
 - **Limits stay out.** `terms` is checked key by key against a list; an unknown key is refused. A refusal because of a private limit is the same neutral pass as any other, after the same wait, and a pair can open a thread about one subject once.
-- **Access.** Row-level security on, no policies, everything revoked from `PUBLIC`, `anon` and `authenticated`, as `AgentRule` has it.
+- **Access.** Row-level security on, no policies, everything revoked from `PUBLIC`, `anon` and `authenticated`, as `AgentRule` has it. Stricter than there: the backend's own role can read, and delete whole threads, but can write only through the functions.
 - **Kept** a year after the subject closes when it led to a booking or a sale, else 90 days. A dispute keeps it until it is settled.
-- **Deleting an account** removes its open threads. In a thread that led to a booking the person's id is emptied and the terms stay, as the payment does.
+- **Deleting an account** removes its threads that led to no booking. In a thread that led to a booking the person's id is emptied and the terms stay, as the payment does.
 - **Deleting a chat with Pantopus** touches none of it.
 
 ## 5. Off, and taken back
 
-A new switch, `deal_negotiation`. Off: no new thread, proposal or claim, the job does nothing, and people can still read, pass and finish what is under way. On again replays nothing. Taking the tables away again is one migration that drops them; no existing row depends on them.
+A new switch, `deal_negotiation`. Off: no new thread, proposal or claim, the job begins nothing, and people can still read, pass and finish what is under way.
+
+That holds for what is done by hand too. While the switch is off for everyone (not global, not for the team, nobody listed), the triggers on `GigBid`, `Gig` and `ListingOffer` return at once, unless something is under way for that task or listing, or held for that person: that is still finished and let go. Nothing is lost by it when the switch comes on: `claim_deal` reads the bookings of tasks themselves. **For phase 4A:** a claim on a listing has to read its accepted offers the same way. On again replays nothing. Taking the tables away again is one migration that drops them; no existing row depends on them.
 
 ## 6. What has to be seen before anyone gets it
 
-| Case | Expected |
-|---|---|
-| Two buyers agree on one item in the same second | One claim. The other reads "Already taken" and a refresh |
-| One goal agrees with two sellers in the same second | One claim, the other is let go and told |
-| 11 PM to 1 AM against 12:30 AM the next day | Refused as an overlap, also across a clock change |
-| A second device answers revision 2 after revision 3 exists | `409`, nothing written, the newest shown |
-| The same tap five times, and once with other terms | One proposal; the changed one is refused |
-| A payment that was begun and lost | The claim stays until the payment is known to be over |
-| Pause during a turn, then a block | No further proposal; the other side sees a neutral end |
-| A fifth proposal, and a thread opened again | Both refused |
+Run on December 25, 2026, once more in full after the last change, against a real local database (Postgres 17, every migration of the branch) and the local backend, with real accounts and with connections that really ran at the same time. "Seen" is what happened, not what the code says.
 
-Results go under this table when they have been run.
+| Case | Expected | Seen |
+|---|---|---|
+| Two people agree on one task in the same second | One claim. The other reads "Already taken" and a refresh | One `200`, one `409 ALREADY_TAKEN` with the newest page beside it; one claim |
+| One goal agrees with two sellers in the same second | One claim, the other is let go and told | One claim; the second connection is refused by the index. Tried in the table itself: in Gigs a goal is one task, so the case above comes first |
+| 11 PM to 1 AM against 12:30 AM the next day | Refused as an overlap, also across a clock change | Refused, and nothing of the refused one stays. 15 minutes after is refused, 30 minutes after (the person's time between jobs) is free. On March 14, 2027, 11 PM to 3:30 AM: 3:15 AM is refused, 4 AM is free |
+| Two yeses in the same second to overlapping hours that Pantopus offered for one helper | One | One yes, one `HOURS_TAKEN` |
+| A person books by hand what Pantopus only held | The booking goes through, the hold gives way | Beginning the checkout changes nothing for the others. Once it is booked, the other discussions end as `taken` or `hours_taken` |
+| A checkout for someone else, or for the helper's own older bid, is begun and left again | The settled terms still stand | Still settled and held, and a third yes is refused |
+| The older bid is booked instead of the settled terms | Its own hours are kept | The booked hour, not the settled one |
+| A task gets a set price, or changes and changes back | The discussion ends; the instruction waits for a new look | As expected, and its owner hears of it once |
+| A note that was lost | Put right | With the trigger switched off for a moment: the next run of `expire_deals` ends the discussion and lets go |
+| A second device answers revision 2 after revision 3 exists | `409`, nothing written, the newest shown | `409 TALK_CHANGED` with revision 3 in `talk` |
+| The same tap five times, and once with other terms | One proposal; the changed one is refused | Five at once: one offer, five times the same page. The changed one: `422 REQUEST_REUSED` |
+| A payment that was begun and lost | The claim stays until the payment is known to be over | After its time ran out the claim is still there, and `release_deal_claim` answers `PAYMENT_UNSETTLED`. Once the checkout is canceled it goes, or goes back to being held when terms are settled. Nobody can pass meanwhile: `BOOKING_BEGUN`. Stripe itself wasn't part of it |
+| Pause during a turn, then a block | No further proposal; the other side sees a neutral end | The pause held the instruction's row while the turn waited for it: `STOPPED`, nothing written. "Pause all" and a take-over the same. After the block: "This discussion has ended.", and any further step gets the same answer as after any other end |
+| By hand and automatic at the same moment | One | One offer; the other is refused |
+| A fifth proposal, and a thread opened again | Both refused | `NO_TURNS`, also straight into the table; `OVER`, from either side |
+| A step that is changed or taken out, a limit in the terms, a client that reads or writes | Refused | Refused by the trigger, the check and the grants |
+| An older app | Its bid, a counter and its answer work as before; it can't answer an offer | A bid without answers is asked what it includes. A counter by hand ends the discussion, and the older app's yes to it works |
+| The switch off while something is under way | Read, pass and finish; nothing new | As expected, after the minute the server keeps switches |
+| An account is deleted | Its discussions go; one that led to a booking stays without the name | Made-up accounts, deleted through `DELETE /api/users/account` with the password asked again. **Booked with a payment record: the route refuses (`409 ACCOUNT_RECORDS_RETAINED`), as it does today, and nothing changes.** So a discussion that led to a paid booking can't meet a deletion in the app. With the booking set by hand and no payment record: the account goes, the booked discussion stays without the name and the other person can read it, the open one and the claims are gone |
+| A discussion can't be removed while its account is deleted | The account goes all the same | Another connection held its row for five seconds: the trigger gave up after three and warned, the account went, the discussion lost the name and ended when its time was up |
+| The switch off for everyone, and a booking and a sale by hand | `DealClaim` stays empty | Empty after a booking, a move, a counter, a closed task and a completed sale. Switched on afterwards: Pantopus is refused those booked hours (`HOURS_TAKEN`). With one person listed, bookings are noted |
+| Terms settled while it was on, finished while it is off | Finished and let go | Booked, then let go when the booking ended; what was held for the same person elsewhere still gave way |
+
+**What neither side can learn.** Read as the other person, during and after: every answer about the discussion, the task, Needs you and all notices: no limit, aim, minimum, travel number or instruction. An offer over the limit and one that leaves out a must end in the same words, at the same step. In 20,000 made-up negotiations, two owners who differed only in their secret limit sent exactly the same offers and questions; only the last yes or pass differed. The log has ids and counts, no amounts.
+
+What an offer does tell: the aim and the last offer, once they are made, and one yes or no about the last terms. That is what an offer is.

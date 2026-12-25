@@ -1164,6 +1164,9 @@ function startJobs(options = {}) {
   // Every 10 minutes: searches and comparisons people turned on (services/deals/job.js). It looks and tells its owner; it never
   // bids, hires or pays. Each is claimed first, so two servers never run one. Nothing is due while the switch is off.
   scheduleCron('4-59/10 * * * *', wrapJob('deals', () => require('../services/deals/job').runDeals()), { scheduled: true, timezone: 'UTC' });
+  // Every 2 minutes: negotiations that ran out end, and people who said "Negotiate for me" are answered for (services/deals/talk/run.js),
+  // always the same time after an offer came. The database lets one answer through for each step, however many servers try.
+  scheduleCron('1-59/2 * * * *', wrapJob('deal-talks', () => require('../services/deals/talk/run').runTalks()), { scheduled: true, timezone: 'UTC' });
 
   // ─── Nearby nudges (AI assistant phase 2) ───
   // Hourly at :27: lost-and-found pairs judged by the model (a pair at most once in 7

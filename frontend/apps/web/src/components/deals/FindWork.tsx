@@ -1,0 +1,241 @@
+'use client';
+
+// "Find work for me" (screen 09A): the jobs that fit, when they can, and their own travel numbers. The defaults, the note and
+// the problems are the server's; nothing looks for work until "Find matching jobs" is pressed. The same form changes a search.
+
+import { useEffect, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
+import { ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { deals } from '@pantopus/api';
+import { GIG_CATEGORIES } from '@pantopus/types';
+import DecisionSheet from '@/components/decision/DecisionSheet';
+import { useOnlineStatus } from '@/components/map/OfflineIndicator';
+import { needsYouChanged } from '@/components/takenCareOf/keys';
+import Link from '@/components/takenCareOf/OnlineLink';
+import { CouldNotLoad, FILLED_BUTTON, FOCUS, PageFrame, QUIET_BUTTON, RowsWaiting, TEXT_BUTTON } from '@/components/takenCareOf/parts';
+import { toast } from '@/components/ui/toast-store';
+import { TAKEN_CARE_OF_PATH, useDealAgent } from '@/lib/takenCareOf';
+import { previewAsking } from './adult';
+import { useDealPage } from './guard';
+import { DEAL_KEY } from './keys';
+import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, SheetButtons, centsOf } from './parts';
+import { dealPath } from './paths';
+import { fromField, toField } from './times';
+import { NOT_LOADED, OFFLINE_NOT_SENT, PROMISE, codeOf, reasonOf } from './words';
+
+const MOST_CATEGORIES = 8;
+const MOST_WINDOWS = 7;
+/** The allowance the search starts from. */
+const TRIP_MINUTES = 30;
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/** As typed. */
+interface Search {
+  categories: string[]; radius: string; windows: deals.WorkWindow[]; rate: string;
+  /** Off: travel isn't counted. */
+  estimates: boolean; trip: string; perMile: string; buffer: string;
+  /** "2027-01-08": the last day. */
+  until: string;
+}
+/** Their travel is off when both of its numbers are none: a search is never without a trip by accident. */
+const typed = (terms: deals.HelperTerms, saved: boolean): Search => ({
+  categories: terms.categories, radius: String(terms.radius_miles), windows: terms.windows, rate: terms.min_net_cents_per_hour ? String(terms.min_net_cents_per_hour / 100) : '',
+  estimates: !saved || terms.trip_minutes > 0 || terms.cents_per_mile > 0, trip: String(terms.trip_minutes || TRIP_MINUTES), perMile: terms.cents_per_mile ? (terms.cents_per_mile / 100).toFixed(2) : '', buffer: String(terms.buffer_minutes), until: toField(terms.until).slice(0, 10),
+});
+/** `was`: the end as it is saved; only another day changes it. */
+const termsOf = (search: Search, was: string | null): deals.HelperTerms => ({
+  level: 'assist', categories: search.categories, radius_miles: Number(search.radius) || 0, windows: search.windows, min_net_cents_per_hour: search.rate.trim() ? centsOf(search.rate) : null,
+  trip_minutes: search.estimates ? Number(search.trip) || 0 : 0, cents_per_mile: search.estimates ? Math.round((Number(search.perMile) || 0) * 100) : 0, buffer_minutes: Number(search.buffer) || 0,
+  until: was && toField(was).slice(0, 10) === search.until ? was : fromField(`${search.until}T21:00`)?.toISOString() ?? null,
+});
+
+const hour = (time: string) => { const [h, m] = time.split(':').map(Number); return `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''}`; };
+const half = (time: string) => (Number(time.slice(0, 2)) < 12 ? 'AM' : 'PM');
+/** "Sat–Sun · 9–5", as the server says it. */
+function windowText({ days, from, to }: deals.WorkWindow): string {
+  const sorted = [...days].sort((a, b) => a - b);
+  const run = sorted.length > 1 && sorted.every((day, i) => !i || day === sorted[i - 1] + 1);
+  const said = sorted.length === 7 ? 'Every day' : run ? `${DAYS[sorted[0] - 1]}–${DAYS[sorted[sorted.length - 1] - 1]}` : sorted.map((day) => DAYS[day - 1]).join(', ');
+  const [a, b] = [Number(from.slice(0, 2)), Number(to.slice(0, 2))];
+  const plain = from.endsWith(':00') && to.endsWith(':00') && a >= 6 && a < 12 && b > 12 && b <= 18;
+  return `${said} · ${plain ? `${hour(from)}–${hour(to)}` : `${hour(from)}${half(from) === half(to) ? '' : ` ${half(from)}`}–${hour(to)} ${half(to)}`}`;
+}
+
+function Availability({ id, search, onSave, onBack }: { id: string; search: Search; onSave: (windows: deals.WorkWindow[], until: string) => void; onBack: () => void }) {
+  const [windows, setWindows] = useState(search.windows);
+  const [until, setUntil] = useState(search.until);
+  const change = (i: number, part: Partial<deals.WorkWindow>) => setWindows(windows.map((one, at) => (at === i ? { ...one, ...part } : one)));
+  const wrong = !windows.length ? 'Say when you’re available.' : windows.some((one) => !one.days.length) ? 'Choose at least one day.' : windows.some((one) => !one.from || !one.to || one.from >= one.to) ? 'A day has to end after it starts. For a night, add two times.' : !until ? 'Choose the last day.' : null;
+  return (
+    <form className="space-y-4" data-testid="availability" onSubmit={(event) => { event.preventDefault(); /* The form behind the sheet hears it too: saving the times must never start the search. */ event.stopPropagation(); if (!wrong) onSave(windows, until); }}>
+      <h2 id={id} tabIndex={-1} className="pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">When can you work?</h2>
+      {windows.map((one, i) => (
+        <fieldset key={i} className="min-w-0 space-y-3 rounded-xl border border-app-border p-3" data-testid="availability.window">
+          <legend className="sr-only">{windows.length > 1 ? `Times ${i + 1}` : 'Times'}</legend>
+          <div className="grid grid-cols-7 gap-1 max-[260px]:grid-cols-4">
+            {DAYS.map((name, at) => {
+              const on = one.days.includes(at + 1);
+              return (
+                <button key={name} type="button" aria-pressed={on} aria-label={DAY_NAMES[at]} onClick={() => change(i, { days: on ? one.days.filter((day) => day !== at + 1) : [...one.days, at + 1] })}
+                  className={`min-h-[44px] min-w-0 rounded-lg text-[13px] font-semibold transition ${on ? 'bg-primary-600 text-white hover:bg-primary-700' : 'bg-app-surface-sunken text-app-text hover:bg-app-hover dark:bg-app-surface-raised'} ${FOCUS}`}>{name}</button>
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input type="time" aria-label="From" value={one.from} onChange={(event) => change(i, { from: event.target.value })} className={`flex-1 basis-28 ${FIELD}`} data-testid="availability.from" /><span aria-hidden>–</span>
+            <input type="time" aria-label="Until" value={one.to} onChange={(event) => change(i, { to: event.target.value })} className={`flex-1 basis-28 ${FIELD}`} data-testid="availability.to" />
+            {windows.length > 1 ? <button type="button" aria-label="Remove these times" onClick={() => setWindows(windows.filter((_, at) => at !== i))} className={`flex h-11 w-11 items-center justify-center rounded-lg text-app-text-secondary hover:bg-app-hover ${FOCUS}`}><Trash2 aria-hidden className="h-5 w-5" /></button> : null}
+          </div>
+        </fieldset>
+      ))}
+      {windows.length < MOST_WINDOWS ? <button type="button" onClick={() => setWindows([...windows, { days: [], from: '18:00', to: '21:00' }])} className={`gap-1.5 ${TEXT_BUTTON}`}><Plus aria-hidden className="h-4 w-4" />Add other times</button> : null}
+      <div className={FIELDS}>
+        <FieldRow label="Search ends">{(field) => <input id={field} type="date" value={until} onChange={(event) => setUntil(event.target.value)} className={FIELD} data-testid="availability.until" />}</FieldRow>
+      </div>
+      {wrong ? <InfoCard tone="warn" title={wrong} status /> : null}
+      <SheetButtons>
+        <button type="submit" disabled={!!wrong} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="availability.save">Save</button>
+        <button type="button" onClick={onBack} className={`w-full justify-center ${TEXT_BUTTON}`}>Back</button>
+      </SheetButtons>
+    </form>
+  );
+}
+
+const number = (text: string, most: number) => /^\d+$/.test(text) && Number(text) <= most;
+
+function SearchForm({ start, saved, othersSee, home, onDone, onReload }: { onReload: () => void; start: Search; saved: { id: string; revision: number; until: string | null } | null; othersSee: string | null; /** Without one there is nothing to search near. */ home: boolean; onDone: (id: string) => void }) {
+  const client = useQueryClient();
+  const offline = !useOnlineStatus().isOnline;
+  const [search, setSearch] = useState(start);
+  const [open, setOpen] = useState(!start.categories.length);
+  const [when, setWhen] = useState(false);
+  const [problems, setProblems] = useState<deals.DealProblem[]>([]);
+  const [failure, setFailure] = useState<{ words: string; id?: string; stale?: boolean } | null>(null);
+  const [working, setWorking] = useState(false);
+  const change = (part: Partial<Search>) => { setProblems([]); setFailure(null); setSearch({ ...search, ...part }); };
+  const said = (...fields: string[]) => problems.find((problem) => fields.includes(problem.field ?? ''))?.line;
+  const wrong = {
+    radius: !number(search.radius, 50) || Number(search.radius) < 1 ? 'From 1 to 50 miles.' : said('radius_miles'),
+    rate: search.rate.trim() && (centsOf(search.rate) === null || (centsOf(search.rate) as number) > 100000) ? 'Check this amount.' : said('min_net_cents_per_hour'),
+    trip: search.estimates && !number(search.trip, 480) ? 'Up to 480 minutes.' : said('trip_minutes'),
+    perMile: search.estimates && !(Number(search.perMile || '0') >= 0 && Number(search.perMile || '0') <= 10) ? 'Up to $10 a mile.' : said('cents_per_mile'),
+    buffer: !number(search.buffer, 480) ? 'Up to 480 minutes.' : said('buffer_minutes'),
+  };
+  const last = fromField(`${search.until}T21:00`);
+  const others = problems.filter((problem) => !['categories', 'radius_miles', 'windows', 'until', 'min_net_cents_per_hour', 'trip_minutes', 'cents_per_mile', 'buffer_minutes'].includes(problem.field ?? ''));
+  const find = async () => {
+    if (working || Object.values(wrong).some(Boolean)) return;
+    if (!search.categories.length) { setOpen(true); setProblems([{ field: 'categories', line: 'Choose at least one kind of job.' }]); return; }
+    setWorking(true); setProblems([]); setFailure(null);
+    try {
+      const preview = await previewAsking(() => deals.previewSearch(termsOf(search, saved?.until ?? null), saved));
+      if (!preview.card_id) { setProblems(preview.problems); if (preview.problems.some((problem) => problem.field === 'categories')) setOpen(true); return; }
+      const rule = await deals.startDeal(preview.card_id);
+      void client.invalidateQueries({ queryKey: DEAL_KEY });
+      needsYouChanged(client);
+      toast.success(saved ? 'Saved. I’m looking with these from now on.' : 'I’m looking. You choose which bids to send.');
+      onDone(rule.id);
+    } catch (error) {
+      setFailure({ words: reasonOf(error), id: codeOf(error) === 'DEAL_EXISTS' ? (error as { data?: { rule_id?: string } }).data?.rule_id : undefined, stale: codeOf(error) === 'DEAL_CHANGED' });
+    } finally {
+      setWorking(false);
+    }
+  };
+  const small = (label: string, key: 'radius' | 'trip' | 'buffer', unit: string, hint?: string, off = false) => (
+    <FieldRow label={label} hint={hint}>
+      {(field) => <span className="flex items-center gap-1.5 text-[15px] text-app-text-secondary"><input id={field} inputMode="numeric" autoComplete="off" disabled={off} value={search[key]} aria-describedby={`${field}-unit`} onChange={(event) => change({ [key]: event.target.value.replace(/\D/g, '').slice(0, 3) })} className={`w-20 text-right disabled:opacity-60 ${FIELD}`} data-testid={`findWork.${key}`} /><span id={`${field}-unit`}>{unit}</span></span>}
+    </FieldRow>
+  );
+  return (
+    <form className="space-y-4" data-testid="findWork" onSubmit={(event) => { event.preventDefault(); void find(); }}>
+      {home ? null : <InfoCard tone="warn" title="Add your home to search near it." line="The distance is counted from your home. Nobody sees it." testId="findWork.noHome"><Link href="/app/homes/new" className={TEXT_BUTTON}>Add your home</Link></InfoCard>}
+      <h2 className="px-1 text-[21px] font-bold leading-7 text-app-text">Which jobs fit?</h2>
+      <div className={FIELDS}>
+        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex min-h-[60px] w-full flex-wrap items-center justify-between gap-x-4 px-3.5 py-2 text-left transition hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500" data-testid="findWork.categories">
+          <span className="text-[15px] text-app-text">Categories</span>
+          <span className="flex min-w-0 items-center gap-1 text-right text-[15px] font-semibold text-app-text"><span className="min-w-0 break-words">{search.categories.join(' · ') || 'Choose'}</span><ChevronRight aria-hidden className={`h-4 w-4 shrink-0 text-app-text-muted ${open ? 'rotate-90' : ''}`} strokeWidth={2.25} /></span>
+        </button>
+        {open ? (
+          <div className="space-y-2 px-3.5 py-3">
+            <div role="group" aria-label="Categories" className="flex flex-wrap gap-2">
+              {GIG_CATEGORIES.map((name) => {
+                const on = search.categories.includes(name);
+                return <button key={name} type="button" aria-pressed={on} disabled={!on && search.categories.length >= MOST_CATEGORIES} onClick={() => change({ categories: on ? search.categories.filter((one) => one !== name) : [...search.categories, name] })}
+                  className={`min-h-[44px] rounded-full px-4 text-[14px] font-semibold transition disabled:opacity-50 ${on ? 'bg-primary-600 text-white hover:bg-primary-700' : 'bg-app-surface-sunken text-app-text hover:bg-app-hover dark:bg-app-surface-raised'} ${FOCUS}`}>{name}</button>;
+              })}
+            </div>
+            <p className="text-[14px] text-app-text-secondary">Up to eight.</p>
+          </div>
+        ) : null}
+        {said('categories') ? <p role="alert" className="px-3.5 py-2 text-[14px] font-semibold text-app-warning">{said('categories')}</p> : null}
+        {small('Within', 'radius', 'miles', wrong.radius)}
+        <button type="button" onClick={() => setWhen(true)} className="flex min-h-[60px] w-full flex-wrap items-center justify-between gap-x-4 px-3.5 py-2 text-left transition hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500" data-testid="findWork.available">
+          <span className="text-[15px] text-app-text">Available</span>
+          <span className="flex items-center gap-1 text-right text-[15px] font-semibold text-app-text"><span>{search.windows.map((one, i) => <span key={i} className="block">{windowText(one)}</span>)}</span><ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-app-text-muted" strokeWidth={2.25} /></span>
+        </button>
+        {said('windows', 'until') ? <p role="alert" className="px-3.5 py-2 text-[14px] font-semibold text-app-warning" data-testid="findWork.whenProblem">{said('windows', 'until')}</p> : null}
+        <FieldRow label="Minimum net rate" hint={wrong.rate}>
+          {(field) => <span className="flex items-center gap-1.5 text-[15px] text-app-text-secondary"><span aria-hidden>$</span><input id={field} inputMode="decimal" autoComplete="off" placeholder="None" value={search.rate} aria-describedby={`${field}-unit`} onChange={(event) => change({ rate: event.target.value.replace(/[^\d.]/g, '').slice(0, 7) })} className={`w-20 text-right ${FIELD}`} data-testid="findWork.rate" /><span id={`${field}-unit`}>/ hour</span></span>}
+        </FieldRow>
+      </div>
+      <Caption>Travel estimates</Caption>
+      <div className={FIELDS}>
+        {small('Round-trip time allowance', 'trip', 'min', wrong.trip, !search.estimates)}
+        <FieldRow label="Cost per mile" hint={wrong.perMile}>
+          {(field) => <span className="flex items-center gap-1.5 text-[15px] text-app-text-secondary"><span aria-hidden>$</span><input id={field} inputMode="decimal" autoComplete="off" placeholder="None" disabled={!search.estimates} value={search.perMile} onChange={(event) => change({ perMile: event.target.value.replace(/[^\d.]/g, '').slice(0, 5) })} className={`w-20 text-right disabled:opacity-60 ${FIELD}`} data-testid="findWork.perMile" /></span>}
+        </FieldRow>
+        {small('Time between jobs', 'buffer', 'min', wrong.buffer)}
+      </div>
+      <Choice on={search.estimates} title="Use my estimates" line="Start with twice the straight-line distance. I can edit the trip before I bid." onChange={(estimates) => change({ estimates })} testId="findWork.estimates" />
+      <Note testId="findWork.note">I’ll find matches{last ? ` until ${last.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}. You choose which bids to send.</Note>
+      {othersSee ? <Note>{othersSee}</Note> : null}
+      <Note>{PROMISE}</Note>
+      {others.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />)}
+      {failure ? <InfoCard tone="warn" title={failure.words} status testId="findWork.failure">{failure.id ? <Link href={dealPath(failure.id)} className={TEXT_BUTTON}>Open it</Link> : failure.stale ? <button type="button" onClick={onReload} className={TEXT_BUTTON} data-testid="findWork.reload">Show what’s saved</button> : null}</InfoCard> : null}
+      {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
+      <div className="space-y-1.5">
+        <button type="submit" disabled={working || offline || !home || Object.values(wrong).some(Boolean)} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="findWork.find">{working ? 'Saving…' : 'Find matching jobs'}</button>
+        <button type="button" onClick={() => setWhen(true)} className={`w-full ${QUIET_BUTTON}`} data-testid="findWork.edit">Edit availability</button>
+      </div>
+      <DecisionSheet onClose={() => setWhen(false)} opened={when ? { kind: 'other', name: 'availability', body: (id) => <Availability id={id} search={search} onBack={() => setWhen(false)} onSave={(windows, until) => { change({ windows, until }); setWhen(false); }} /> } : null} />
+    </form>
+  );
+}
+
+/** `id`: the search being changed. */
+export default function FindWork({ id = null }: { id?: string | null }) {
+  const router = useRouter();
+  const client = useQueryClient();
+  const pathname = usePathname();
+  const allowed = useDealPage(useDealAgent(), pathname, '/app/gigs');
+  const [read, setRead] = useState<{ start: Search; saved: { id: string; revision: number; until: string | null } | null; othersSee: string | null; home: boolean } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    if (!allowed) return undefined;
+    let current = true;
+    setFailed(false);
+    (async () => {
+      const now = id ? await deals.getDeal(id) : null;
+      if (now && now.role !== 'helper') { router.replace(dealPath(now.id)); return; }
+      // What the server would fill in: its defaults, or what is saved. It gives no permission.
+      const first = await deals.previewSearch(now ? now.terms : {}, now ? { id: now.id, revision: now.revision } : null);
+      if (current) setRead({ start: typed(first.terms, !!now), saved: now ? { id: now.id, revision: now.revision, until: now.terms.until } : null, othersSee: first.others_see, home: !first.problems.some((problem) => problem.field === 'radius_miles') });
+    })().catch((error) => {
+      if (!current) return;
+      if (codeOf(error) === 'DEALS_OFF') void client.invalidateQueries({ queryKey: ['featureFlag', 'deal_agent'] });
+      setFailed(true);
+    });
+    return () => { current = false; };
+  }, [allowed, id, round, router, client]);
+  return (
+    <PageFrame title={id ? 'Change search' : 'Find work for me'} back={id ? dealPath(id) : TAKEN_CARE_OF_PATH} testId="findWork.screen">
+      {read ? <SearchForm key={read.saved?.revision ?? 0} {...read} onDone={(rule) => router.replace(dealPath(rule))} onReload={() => { setRead(null); setRound((n) => n + 1); }} />
+        : failed ? <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us." trying={false} onRetry={() => setRound((n) => n + 1)} testId="findWork.error" />
+          : <RowsWaiting rows={4} label="Loading" />}
+    </PageFrame>
+  );
+}
+

@@ -1,0 +1,17 @@
+// The few sentences these screens hold themselves (docs/product/deal-agent/02-pilot-contract.md, section 15). Everything else is the server's.
+
+export const NOT_LOADED = 'We couldn’t load this.';
+export const OFFLINE_NOT_SENT = 'You’re offline. Nothing was sent.';
+export const NOT_CONFIRMED = 'I couldn’t confirm that. Check before you try again.';
+/** What it does and doesn't do, said wherever it is turned on. */
+export const PROMISE = 'I’ll look for the best fit within your rules. You can see what I did and stop new actions at any time.';
+
+export const statusOf = (error: unknown): number | undefined => (error as { statusCode?: number } | null)?.statusCode;
+export const codeOf = (error: unknown): string | undefined => (error as { code?: string; data?: { code?: string } } | null)?.code ?? (error as { data?: { code?: string } } | null)?.data?.code;
+/** A clear no from the server. Anything else may have gone through, and only its answer was lost. */
+export const isRefusal = (error: unknown): boolean => { const status = statusOf(error); return !!status && status >= 400 && status < 500 && status !== 408; };
+/** Why it didn't happen: the server's own sentence, or that nobody knows. */
+export function reasonOf(error: unknown): string {
+  const message = (error as { message?: string } | null)?.message;
+  return isRefusal(error) && message ? message : NOT_CONFIRMED;
+}

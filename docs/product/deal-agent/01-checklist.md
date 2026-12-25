@@ -236,3 +236,15 @@ Every rule, screen and sentence of [the design, Revision 2](./design-revision-2.
 | 31.3 | Only a new, validated proposal that was sent uses a turn; reopening never resets the cap; stricter product rules win | 3 | S |
 | 32.1 | The storage proposal before phase 3: reuse map, write boundary, privacy and lifecycle | 3 | S |
 | 32.2 | Shown before widening: two buyers for one item, one buyer for two desks, an overlap across midnight, a stale revision from a second device, a duplicate submission, a recovered payment attempt | 3 | S |
+
+## Phase 3, the server: what is done
+
+Built and tried against a real local database on December 25, 2026; the results are in section 6 of [the storage page](./04-storage-proposal.md), the fields in [the contract](./05-negotiation-contract.md). The apps' halves of these lines are open.
+
+- **Done:** 02.3, 02.13, 09.1, 09.3, 09.4, 10.1 to 10.6, 11.5, 12.3 to 12.6, 14.7, 19.1 to 19.3, 19.5, 19.6, 31.1 to 31.3, 32.1, 32.2, for Gigs.
+- **Partly:**
+  - 09.5 and 10.7: a yes names one exact version and a change of the task ends it. Committing is still today's bid and booking, which freeze their own terms; one shared commit with both fee quotes and the cancellation policy comes with phase 5.
+  - 11.6: five candidates and a daily number of steps, without the ranking call.
+  - 12.1: the goal's claim is there and tried; only a purchase (phase 4A) needs it for more than one task.
+  - 19.4: rules alone, and "Assist me" as the read-only step. No model selector: nothing yet shows that it would help.
+

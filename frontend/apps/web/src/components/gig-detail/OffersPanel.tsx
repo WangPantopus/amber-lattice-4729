@@ -7,6 +7,7 @@ import { Star, Medal, AlertTriangle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
+import { bidPath } from '@/components/deals/paths';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 
@@ -31,6 +32,8 @@ interface OffersPanelProps {
   onOpenChat: () => void;
   /** Increment to force a re-fetch of offers (e.g. on socket events). */
   refreshKey?: number;
+  /** Compare bids is there: a bid opens on it, with what it includes, before it can be booked. */
+  compare?: boolean;
 }
 
 export default function OffersPanel(props: OffersPanelProps) {
@@ -43,6 +46,7 @@ function ScopedOffersPanel({
   gigStatus,
   isOwner,
   refreshKey,
+  compare = false,
 }: OffersPanelProps) {
   const router = useRouter();
   const mounted = useRef(true);
@@ -88,7 +92,7 @@ function ScopedOffersPanel({
     }
   };
 
-  const handleAcceptBid = (bidId: string) => router.push(gigBidCheckoutUrl(gigId, bidId));
+  const handleAcceptBid = (bidId: string) => router.push(compare && offers.find((offer) => offer.id === bidId)?.status !== 'pending_payment' ? bidPath(gigId, bidId) : gigBidCheckoutUrl(gigId, bidId));
 
   const handleRejectBid = async (bidId: string) => {
     const confirmed = await confirmStore.open({
@@ -324,7 +328,7 @@ function ScopedOffersPanel({
                         disabled={sendingCounter}
                         className="flex-1 bg-gray-900 text-white py-2 rounded-lg hover:bg-black font-semibold text-sm"
                       >
-                        Accept
+                        {compare ? 'See it' : 'Accept'}
                       </button>
                     </div>
                   )}
@@ -353,7 +357,7 @@ function ScopedOffersPanel({
                     <div className="mt-3">
                       <div className="bg-green-50 border border-green-200 rounded-lg p-3 mb-3">
                         <p className="text-sm text-green-700">
-                          Bidder accepted your counter of <strong>${o.counter_amount}</strong>. Accept to assign the gig.
+                          Bidder accepted your counter of <strong>${o.counter_amount}</strong>. {compare ? 'You still pick and pay.' : 'Accept to assign the gig.'}
                         </p>
                       </div>
                       <div className="flex gap-2">
@@ -367,7 +371,7 @@ function ScopedOffersPanel({
                           onClick={() => handleAcceptBid(o.id)}
                           className="flex-1 bg-green-700 text-white py-2 rounded-lg hover:bg-green-800 font-semibold text-sm"
                         >
-                          Accept Bid
+                          {compare ? 'See this bid' : 'Accept Bid'}
                         </button>
                       </div>
                     </div>
