@@ -181,6 +181,13 @@ enum DealTimes {
         return zone.localizedName(for: .generic, locale: Locale(identifier: "en_US"))?.replacingOccurrences(of: " Time", with: " time")
     }
 
+    /// "Times are at the task: Pacific Time." Nil where this device's clock says the same.
+    static func note(zone id: String?, place: String = "the task") -> String? {
+        guard let zone = id.flatMap(TimeZone.init(identifier:)), zone.secondsFromGMT() != TimeZone.current.secondsFromGMT(),
+              let name = zone.localizedName(for: .generic, locale: Locale(identifier: "en_US")) else { return nil }
+        return "Times are at \(place): \(name)."
+    }
+
     static func calendar(_ zone: TimeZone) -> Calendar {
         var calendar = Calendar.current
         calendar.timeZone = zone

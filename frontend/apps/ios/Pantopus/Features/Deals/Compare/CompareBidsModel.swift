@@ -20,6 +20,8 @@ final class CompareBidsModel {
     let gigId: String
     private(set) var stage = Stage.reading
     private(set) var page: GigCompareResponse?
+    /// "Times are at the task: Pacific Time.", where this device has another clock.
+    private(set) var clock: String?
     /// The bid whose booking is on its way.
     private(set) var busy: String?
     /// Whom the poster just hired, from here.
@@ -29,6 +31,7 @@ final class CompareBidsModel {
     @ObservationIgnored private let api: APIClient
     @ObservationIgnored private let acceptance: GigBidAcceptanceCoordinator
     @ObservationIgnored private var number = 0
+    @ObservationIgnored private var hasReadClock = false
     @ObservationIgnored private var listeners: [Task<Void, Never>] = []
 
     init(gigId: String, api: APIClient = .shared) {
@@ -72,12 +75,19 @@ final class CompareBidsModel {
             guard read == number else { return }
             page = fresh
             stage = .ready
+            if !hasReadClock { await readClock() }
         } catch {
             guard read == number, !Task.isCancelled else { return }
             if case APIError.notFound = error { await GigScopeFlags.shared.recheck() }
             // What was there stays; its buttons ask the server anyway.
             if page == nil { stage = .unread(DealWords.reading(error)) }
         }
+    }
+
+    private func readClock() async {
+        guard let detail: GigDetailResponse = try? await api.request(GigsEndpoints.detail(id: gigId)) else { return }
+        hasReadClock = true
+        clock = DealTimes.note(zone: detail.gig.timeZone)
     }
 
     /// Reads again whenever a bid comes, changes or lapses, for as long as the page is shown.

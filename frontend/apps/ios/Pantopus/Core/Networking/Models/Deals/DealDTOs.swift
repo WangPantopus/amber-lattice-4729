@@ -70,6 +70,8 @@ public struct PosterTerms: Codable, Sendable, Hashable {
     /// Nil until someone picks a time: the server's own then applies.
     public var until: String?
     public var priority: DealPriority
+    /// The clock at the task, as the server says it.
+    public private(set) var zone: String?
     var rest = DealTermsRest()
 
     public init(limitCents: Int? = nil, must: [String]? = nil, until: String? = nil, priority: DealPriority = .bestValue) {
@@ -81,7 +83,7 @@ public struct PosterTerms: Codable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case level, must, until, priority
+        case level, must, until, priority, zone
         case limitCents = "limit_cents"
         case mustAll = "must_all"
     }
@@ -94,6 +96,7 @@ public struct PosterTerms: Codable, Sendable, Hashable {
         mustAll = try container.decodeIfPresent(Bool.self, forKey: .mustAll)
         until = try container.decodeIfPresent(String.self, forKey: .until)
         priority = (try? container.decodeIfPresent(DealPriority.self, forKey: .priority)) ?? .bestValue
+        zone = try container.decodeIfPresent(String.self, forKey: .zone)
         rest = try DealTermsRest(from: decoder, without: CodingKeys.allCases.map(\.rawValue))
     }
 

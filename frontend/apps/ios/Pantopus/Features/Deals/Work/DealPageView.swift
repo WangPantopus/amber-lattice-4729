@@ -177,11 +177,21 @@ struct DealPageView: View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             DealOverline(text: page.isHelpers ? "Your search" : "Only you see this")
             DealRowGroup(rows: rows(page), identifier: "deal.terms")
+            if let words = clock(page) { DealNote(text: words).accessibilityIdentifier("deal.clock") }
             if page.isHelpers, page.state == "on" { DealNote(text: "I never widen the distance or lower your minimum by myself.") }
             if !page.isHelpers, let promise = page.promise { DealNote(text: promise) }
             if page.state == "on" { DealNote(text: DealWords.promise).accessibilityIdentifier("deal.promise") }
             DealHistory(page: page)
             otherButtons(page)
+        }
+    }
+
+    /// A comparison's times are the task's; a search's hours are those at the helper's home.
+    private func clock(_ page: DealPageResponse) -> String? {
+        switch page.terms {
+        case let .poster(terms): DealTimes.note(zone: terms.zone)
+        case let .helper(terms): DealTimes.note(zone: terms.zone, place: "your home")
+        default: nil
         }
     }
 

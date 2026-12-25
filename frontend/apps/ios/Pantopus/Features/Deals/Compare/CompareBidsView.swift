@@ -269,6 +269,7 @@ struct CompareBidsView: View {
                 DealCard(title: words, tone: .info, identifier: "compareBids.noPick")
             }
             if let line = page.reviewLine { DealNote(text: line).accessibilityIdentifier("compareBids.reviewBy") }
+            if let words = model.clock { DealNote(text: words).accessibilityIdentifier("compareBids.clock") }
             if !isBeside, model.picked == nil, let label = page.profilesLabel {
                 // Where no button for a booking stands at the bottom, it ends the list.
                 DealQuietButton(act: profiles(label))
