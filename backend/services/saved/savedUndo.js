@@ -62,8 +62,9 @@ async function putBack(rows, userId) {
     } else {
       ({ error } = await supabaseAdmin.from(table).upsert(row, { onConflict: TABLES[table], ignoreDuplicates: true }));
     }
-    if (error && error.code !== '23503') throw new Error(`Failed to put ${table} back: ${error.message}`);
-    if (!error) back += 1;
+    // The same search saved again meanwhile (23505) is there already.
+    if (error && !['23503', '23505'].includes(error.code)) throw new Error(`Failed to put ${table} back: ${error.message}`);
+    if (error?.code !== '23503') back += 1;
   }
   return back;
 }
