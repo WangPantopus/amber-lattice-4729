@@ -189,10 +189,11 @@ async function cardOf(userId, cardId) {
 const nextRun = (now) => new Date(now.getTime() + FIRST_RUN_MS).toISOString();
 
 /** POST /api/ai/rules with a deal's card: turns it on, or changes it, exactly as it was shown. */
-/** How many jobs fit a search as it is turned on, so that Taken care of says the same as its page before the job's first pass. Unread: nothing is said. */
+/** How many jobs or items fit a search as it is turned on, so that Taken care of says the same as its page before the job's first pass. Unread: nothing is said. */
 async function foundNow(user, config, now) {
-  if (config.role !== 'helper') return {};
+  if (!['helper', 'buyer'].includes(config.role)) return {};
   try {
+    if (config.role === 'buyer') return { found: (await require('./items/find').matchesFor({ user_id: user.id, config, created_at: now.toISOString() }, { now: now.getTime() })).fits.length };
     return { found: (await work.matchesFor({ user_id: user.id, config }, { now: now.getTime() })).fits.length };
   } catch (err) {
     logger.warn('deals.first_count_failed', { userId: user.id, error: err.message });

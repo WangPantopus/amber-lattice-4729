@@ -157,13 +157,15 @@ async function page(user, row, { at, history }) {
   const now = words.at(at, config.zone);
   const paused = await pauses.isPaused(user.id);
   const read = await readFor([row]);
-  const shown = view(row, read, { now, paused });
+  let shown = view(row, read, { now, paused });
   const over = store.isOver(row) || ['ended', 'fulfilled', 'closed'].includes(shown.why);
   const listing = buyer ? null : read.listingOf.get(config.listing_id) || null;
   const live = row.enabled && !paused && !over;
   const said = buyer ? goals.buyerWords(config, now) : listing ? goals.sellerWords(listing, config, now) : null;
   const state = over ? 'over' : shown.state === 'paused' ? 'paused' : store.stateOf(row);
   const rest = buyer ? await buyerPart(row, { now, at, live }) : await sellerPart(row, listing, { at, live });
+  // The line at the top counts what the list below it shows.
+  if (buyer && live) shown = view({ ...row, config: { ...config, found: rest.matches.length } }, read, { now, paused });
   const talks = await talksOf(user, row, listing, at);
   const negotiating = config.level === 'negotiate' && state === 'on';
   return {
@@ -189,9 +191,9 @@ async function buyerPart(row, { now, at, live }) {
   const { config } = row;
   const until = words.at(config.until, config.zone);
   const found = live ? await find.matchesFor(row, { now: at.getTime() }) : null;
-  // Seen: Needs you stops saying so. Not a change of the terms, so the revision stays.
-  if (found && config.fresh) {
-    const { error } = await supabaseAdmin.from('AgentRule').update({ config: { ...config, fresh: null }, updated_at: new Date().toISOString() }).eq('id', row.id).eq('updated_at', row.updated_at);
+  // Seen: Needs you stops saying so, and its row has the same count. Not a change of the terms, so the revision stays.
+  if (found && (config.fresh || config.found !== found.fits.length)) {
+    const { error } = await supabaseAdmin.from('AgentRule').update({ config: { ...config, found: found.fits.length, fresh: null }, updated_at: new Date().toISOString() }).eq('id', row.id).eq('updated_at', row.updated_at);
     if (error) logger.warn('deals.seen_not_saved', { ruleId: row.id, error: error.message });
   }
   const best = found?.fits[0] || null;
