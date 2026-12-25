@@ -36,9 +36,12 @@ final class TablePageModel {
     @ObservationIgnored private var reads = 0
     @ObservationIgnored private let api: APIClient
 
-    init(id: String, api: APIClient = .shared) {
+    /// `known`: what the server just said of it.
+    init(id: String, known: TableRequestDTO? = nil, api: APIClient = .shared) {
         self.id = id
         self.api = api
+        request = known
+        readAt = known == nil ? nil : Date()
     }
 
     /// Its end has passed, and nobody has said yet what came of it.
@@ -97,26 +100,30 @@ final class TablePageModel {
             Task { await askAgain(same ?? TableAgainBody(at: at, clientRequestId: UUID().uuidString.lowercased())) }
             return
         }
+        if action.known == .keepAll, let change = action.change {
+            Task { await run(action) { [id, api] in await TableMoves.keep(id, change: change, api: api) } }
+            return
+        }
         guard let move = TableMove(action.known) else { return }
         faster = nil
         if TableMoves.question(for: move, isOffer: request?.known == .otherTime) != nil {
             asking = action
         } else {
-            Task { await run(move, action) }
+            Task { await run(action) { [id, api] in await TableMoves.run(move, id: id, change: action.change, api: api) } }
         }
     }
 
     func confirmed(_ action: TableActionDTO) {
         guard busy == nil, !TableMoves.isTooSoon(after: askedAt) else { return }
         guard let move = faster == nil ? TableMove(action.known) : .letGo else { return }
-        Task { await run(move, action) }
+        Task { await run(action) { [id, api] in await TableMoves.run(move, id: id, change: action.change, api: api) } }
     }
 
-    private func run(_ move: TableMove, _ action: TableActionDTO) async {
+    private func run(_ action: TableActionDTO, _ send: () async -> TableMoves.Outcome) async {
         busy = action.kind
         problem = nil
         reads += 1
-        let outcome = await TableMoves.run(move, id: id, api: api)
+        let outcome = await send()
         busy = nil
         if let now = outcome.request { show(now) }
         settledAt = Date()
@@ -178,18 +185,22 @@ struct TablePage: View {
     @State private var model: TablePageModel
     private let onBack: () -> Void
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
+    @Environment(PagesOver.self) private var pages: PagesOver?
     @Environment(\.scenePhase) private var scenePhase
+    /// Beside "Taken care of": its row says how the table stands.
+    @Environment(\.besideList) private var besideList
 
-    init(id: String, onBack: @escaping () -> Void) {
-        _model = State(initialValue: TablePageModel(id: id))
+    init(id: String, known: TableRequestDTO? = nil, onBack: @escaping () -> Void) {
+        _model = State(initialValue: TablePageModel(id: id, known: known))
         self.onBack = onBack
     }
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            TakenCareTopBar(title: title, subtitle: place, onBack: onBack)
+            bar
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
+                    bar.scrolling
                     if let age { TodayAgeLine(words: age, isUpdating: false) }
                     content
                 }
@@ -212,7 +223,12 @@ struct TablePage: View {
             model.confirmed($0)
         })
         .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: model.request?.state) { before, _ in if before != nil { besideList?.itemChanged() } }
         .accessibilityIdentifier("table.screen")
+    }
+
+    private var bar: TakenCareTopBar {
+        TakenCareTopBar(title: title, subtitle: place, onBack: onBack, titleScrolls: true)
     }
 
     private var title: String {
@@ -294,7 +310,7 @@ struct TablePage: View {
     }
 
     private func open(_ link: String) {
-        if let tabs { tabs.openLink(link) } else { DeepLinkRouter.shared.handle(path: link) }
+        PagesOver.open(link, over: pages, tabs: tabs)
     }
 
     private func decision(_ request: TableRequestDTO) -> Decision {
@@ -309,7 +325,7 @@ struct TablePage: View {
             )
         }
         let isWaiting = request.known?.waits == true
-        let words = isOnline ? model.problem : TableWords.offline
+        let words = isOnline ? model.problem.flatMap { Self.unsaid($0, by: request.title) } : TableWords.offline
         return Decision(
             id: "table.\(request.state)",
             look: look(request),
@@ -325,7 +341,7 @@ struct TablePage: View {
     private func act(_ action: TableActionDTO, isOnline: Bool, note: String?) -> Decision.Act? {
         guard let kind = action.known, kind != .keep else { return nil }
         let isBusy = model.busy == action.kind
-        let sends = TableMove(kind) != nil || kind == .askAgain
+        let sends = TableMove(kind) != nil || kind == .askAgain || kind == .keepAll
         return Decision.Act(
             id: action.kind,
             title: isBusy ? "Saving\u{2026}" : action.label,
@@ -334,6 +350,12 @@ struct TablePage: View {
             isEnabled: model.busy == nil && (isOnline || !sends),
             note: kind == .askAgain ? note : nil
         )
+    }
+
+    /// "The hold ended today at 10:43 AM.": not again under the same words as the title.
+    private static func unsaid(_ words: String, by title: String) -> String? {
+        let dots = CharacterSet(charactersIn: ". ")
+        return words.trimmingCharacters(in: dots) == title.trimmingCharacters(in: dots) ? nil : words
     }
 
     private static let over = NeedsYouLook(.clock, Theme.Color.appTextSecondary, Theme.Color.appHover)

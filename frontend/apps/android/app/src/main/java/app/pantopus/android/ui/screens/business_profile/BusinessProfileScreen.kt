@@ -111,6 +111,7 @@ import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontMen
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontOpening
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPrefill
 import app.pantopus.android.ui.screens.business_profile.storefront.SuggestedStep
+import app.pantopus.android.ui.screens.business_profile.storefront.placeFor
 import app.pantopus.android.ui.screens.business_profile.storefront.placeOf
 import app.pantopus.android.ui.screens.business_profile.storefront.suggestedStep
 import app.pantopus.android.ui.screens.business_profile.storefront.wantedIds
@@ -455,7 +456,7 @@ fun BusinessProfileScreen(
                                 bag = bag,
                                 menu = menu,
                                 onAdd = { item ->
-                                    bagViewModel.add(item.line(emptySet()), orderWayIn)
+                                    bagViewModel.add(item.line(emptySet()), orderWayIn, storefront?.placeFor(item, opening))
                                     viewModel.showToast("Added ${item.name}")
                                 },
                                 onOpen = { choosing = it.id },
@@ -548,7 +549,7 @@ fun BusinessProfileScreen(
                         item = item,
                         suggested = wasSuggested,
                         onAdd = { line ->
-                            bagViewModel.add(line, orderWayIn, storefront.placeOf(opening.suggested).takeIf { wasSuggested })
+                            bagViewModel.add(line, orderWayIn, storefront.placeFor(item, opening))
                             choosing = null
                             if ((opening.bag || wasSuggested) && !showsBag) showsBag = true else viewModel.showToast("Added ${item.name}")
                         },

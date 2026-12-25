@@ -61,9 +61,13 @@ data class IdeaAnswerDto(
     val nearest: IdeaDto? = null,
     /** With `which`: the towns of that name. */
     val places: List<IdeaPlaceDto> = emptyList(),
+    /** Under [places]: "Not here? Type the state too, or a ZIP code." */
+    @Json(name = "places_line") val placesLine: String? = null,
     val actions: List<IdeaActionDto> = emptyList(),
     /** With `order`: what it looked for. It goes back unchanged, so the next one leaves out what they avoid too. */
     val asked: IdeaAskedDto? = null,
+    /** With `ask`: Ask Pantopus opens by itself, with [message] over its empty box. */
+    @Json(name = "at_once") val atOnce: Boolean = false,
 ) {
     override fun toString(): String = "IdeaAnswerDto(want=$want, state=$state)"
 }
@@ -132,18 +136,16 @@ data class IdeaOrderDto(
     /** The shop's place it is for; its address is null where the shop hides it. */
     val location: IdeaShopPlaceDto? = null,
     val items: List<IdeaOrderItemDto> = emptyList(),
-    /** "$12.40", or "From $6.25" where a choice comes first. */
+    /** "$12.40", or "From $6.25" where a choice comes first. The button says it, so it isn't drawn a second time. */
     @Json(name = "total_text") val totalText: String? = null,
-    /** "With tax. You can add a tip." */
+    /** "With tax. You can add a tip on the next page." */
     @Json(name = "total_note") val totalNote: String? = null,
     /** "About 15 minutes once they accept". */
     @Json(name = "ready_line") val readyLine: String? = null,
     /** "We can't tell how long the way takes." */
     @Json(name = "by_line") val byLine: String? = null,
-    /** "You pay at pickup". */
-    @Json(name = "pay_line") val payLine: String? = null,
+    /** "You're charged only if they say yes. They have 15 minutes to answer." */
     @Json(name = "answer_line") val answerLine: String? = null,
-    @Json(name = "cancel_line") val cancelLine: String? = null,
     /** "We can't check ingredients. Ask Pier Kitchen about allergies." */
     @Json(name = "care_line") val careLine: String? = null,
     @Json(name = "nothing_line") val nothingLine: String? = null,

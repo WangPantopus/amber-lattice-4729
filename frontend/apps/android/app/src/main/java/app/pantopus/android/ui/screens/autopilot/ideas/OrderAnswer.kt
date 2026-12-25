@@ -44,7 +44,7 @@ private const val ELSEWHERE = "elsewhere"
 private const val AGAIN = "try_again"
 private const val ORDER_IDEAS = "today.order"
 
-/** What there is to know before "Check out", in the order it is asked: what, how much, when, where, and what we can't tell. */
+/** What there is to know before "Check out": what, when, when they are charged, where, and what we can't tell. The button has the price. */
 private fun IdeaOrderDto.facts(): List<DecisionFact> {
     fun fact(
         icon: PantopusIcon,
@@ -56,9 +56,8 @@ private fun IdeaOrderDto.facts(): List<DecisionFact> {
     val several = items.size > 1 || items.any { it.quantity > 1 }
     return listOfNotNull(
         fact(PantopusIcon.ShoppingBag, items.joinToString(", ") { "${it.quantity} × ${it.name}" }).takeIf { several },
-        fact(PantopusIcon.CreditCard, totalText, totalNote, payLine?.let { it.trimEnd('.') + "." }),
         fact(PantopusIcon.Clock, readyLine, byLine),
-        fact(PantopusIcon.Store, answerLine, cancelLine),
+        fact(PantopusIcon.CreditCard, answerLine),
         fact(PantopusIcon.MapPin, location?.name?.takeIf { it != business?.name }, location?.address),
         fact(PantopusIcon.Info, careLine),
     )
@@ -80,6 +79,7 @@ private fun orderUi(
         title = idea.title,
         subtitle = idea.line,
         facts = order.facts(),
+        smallPrint = order.totalNote,
         warning =
             when {
                 !online -> DecisionFact(PantopusIcon.WifiOff, IdeaWords.OFFLINE_ORDER)
@@ -174,7 +174,13 @@ internal fun OrderInsteadSheet(
     val order = idea?.order
     when {
         state.question != null ->
-            PlaceQuestionSheet(orders, state, locate, onClose = if (answer != null) orders::closeQuestion else orders::close)
+            PlaceQuestionSheet(
+                orders,
+                state,
+                locate,
+                routes.onStartPlan,
+                onClose = if (answer != null) orders::closeQuestion else orders::close,
+            )
         answer != null && idea != null && order != null ->
             DecisionSheet(
                 orderUi(idea, order, answer, state, online, ways),

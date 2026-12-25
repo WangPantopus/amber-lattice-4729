@@ -10,6 +10,8 @@ import Foundation
 
 enum HomeAwaySentences {
     static let door = "See what\u{2019}s happening at home while you\u{2019}re away"
+    /// On the travel dates, opened from "Going away?".
+    static let datesFor = "These days are also used for Home while you\u{2019}re away. Your letters wait until you\u{2019}re back."
     static let atHome = "At home"
     static let plans = "Your plans"
     static let goesOn = "Pantopus goes on with"

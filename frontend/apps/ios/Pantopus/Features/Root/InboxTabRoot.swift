@@ -66,12 +66,11 @@ public struct InboxTabRoot: View {
         }
         .systemSheet($systemSheet)
         .alert("Couldn't open profile. Please try again.", isPresented: $profileUnavailable) {}
-        .onChange(of: path.routes) { _, routes in
+        .onChange(of: path.routes) { before, routes in
+            rootTabs?.messagesStackChanged(from: before, to: routes)
             conversationModels.retain(routes: routes, userId: currentUserId)
         }
-        .onChange(of: currentUserId) { _, userId in
-            conversationModels.retain(routes: [], userId: userId)
-        }
+        .onChange(of: currentUserId) { _, userId in conversationModels.retain(routes: [], userId: userId) }
         .takesMessagesKeys($path, sideBySide: isSideBySide)
     }
 
@@ -87,13 +86,11 @@ public struct InboxTabRoot: View {
             router.completeConversationArrival(id: roomId)
             return
         }
-        guard case let .room(id) = destination.mode else { return }
-        router.completeConversationArrival(id: id)
+        if case let .room(id) = destination.mode { router.completeConversationArrival(id: id) }
     }
 
     private var currentUserId: String {
-        if case let .signedIn(user) = auth.state { return user.id }
-        return ""
+        if case let .signedIn(user) = auth.state { user.id } else { "" }
     }
 
     private func destination(from row: ConversationRowContent) -> InboxConversationDestination {
@@ -140,12 +137,14 @@ public struct InboxTabRoot: View {
             Task { @MainActor in
                 let destination = await Self.linkedConversation(roomId: id, viewerId: viewerId)
                 if path.openLinked(destination, sideBySide: isSideBySide, conversationModels) { completeConversationArrival(destination) }
+                rootTabs?.linkedChatOpened(destination.mode, on: path.routes)
             }
         case let .assistant(nudgeId, conversationId, launch):
             _ = router.consume()
             let nudge = nudgeId.map { AIAssistantNudge(notificationId: $0, conversationId: conversationId) }
             // A link's fixed keys, or Siri's words handed over in memory.
             openAssistant(nudge: nudge, launch: launch ?? AIAssistantLaunchInbox.shared.take(userId: currentUserId))
+            rootTabs?.linkedChatOpened(.ai, on: path.routes)
         default:
             break
         }

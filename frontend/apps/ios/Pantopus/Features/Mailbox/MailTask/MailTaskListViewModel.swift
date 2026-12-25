@@ -292,9 +292,10 @@ public final class MailTaskListViewModel {
 
     /// `POST /p3/tasks/:id/to-gig`. On success the backend links the gig
     /// onto the task and flips it to `in_progress`; we mirror that by
-    /// badging the row.
-    public func confirmConvert() async {
-        guard let row = convertTarget else { return }
+    /// badging the row. The dialog passes the row it presented: its
+    /// dismissal clears `convertTarget` before this runs.
+    public func confirmConvert(_ presented: MailTaskRow? = nil) async {
+        guard let row = presented ?? convertTarget else { return }
         convertTarget = nil
         convertingTaskId = row.id
         defer { convertingTaskId = nil }

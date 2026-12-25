@@ -22,6 +22,26 @@ extension NeedsYouNowModel {
         }
     }
 
+    /// The buttons under `thing`'s row, one row at a time; `unfolded` is the one that shows them.
+    func unfolding(
+        _ thing: NeedsYouThing,
+        in unfolded: Binding<String?>,
+        onAct: @escaping (NeedsYouThing, NeedsYouAct) -> Void
+    ) -> NeedsYouRow.Unfolding {
+        NeedsYouRow.Unfolding(
+            isOpen: unfolded.wrappedValue == thing.id,
+            busyAct: busyAct(of: thing),
+            canSend: NetworkMonitor.shared.isOnline,
+            onToggle: { [weak self] in
+                guard self?.hasJustChanged == false else { return }
+                withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .snappy(duration: 0.24)) {
+                    unfolded.wrappedValue = unfolded.wrappedValue == thing.id ? nil : thing.id
+                }
+            },
+            onAct: { onAct(thing, $0) }
+        )
+    }
+
     /// There is more to show than that nothing needs them.
     var hasSomething: Bool {
         lead != nil || problem != nil || elsewhere != nil || answer?.takingCare != nil
@@ -44,10 +64,18 @@ extension NeedsYouNowModel {
     }
 
     /// "Take it", or "Let it go" once it was asked.
-    func answerTable(_ thing: NeedsYouThing, _ act: NeedsYouAct, _ move: TableMove, requestId: String) async {
+    func answerTable(_ thing: NeedsYouThing, _ act: NeedsYouAct, _ move: TableMove, requestId: String, change: JSONValue? = nil) async {
         await answer(thing, act) {
-            let outcome = await TableMoves.run(move, id: requestId, api: api)
+            let outcome = await TableMoves.run(move, id: requestId, change: change, api: api)
             return ToastMessage(text: outcome.problem ?? outcome.request?.title ?? "", kind: outcome.problem == nil ? .success : .neutral)
+        }
+    }
+
+    /// "Keep it": said once, it isn't asked again for this change of the plan.
+    func keepTable(_ thing: NeedsYouThing, _ act: NeedsYouAct, requestId: String, change: JSONValue) async {
+        await answer(thing, act) {
+            let outcome = await TableMoves.keep(requestId, change: change, api: api)
+            return ToastMessage(text: outcome.problem ?? "Your table stays", kind: outcome.problem == nil ? .success : .neutral)
         }
     }
 

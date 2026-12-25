@@ -99,8 +99,11 @@ fun UniversalSearchScreen(
     initialWords: String = "",
     /** A card to send ("birthday card"), or with no kind all of them; null where cards aren't offered. */
     onOpenCard: ((CardSheetKind?, CardGoing) -> Unit)? = null,
+    /** Screens of Pantopus the words ask for ("my receipts"), and asking Pantopus AI; null where neither is offered. */
+    goTo: GoToRoutes? = null,
     viewModel: UniversalSearchViewModel = hiltViewModel(),
     cards: CardSheetViewModel = hiltViewModel(),
+    goToFinder: GoToViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(Unit) { viewModel.open(initialTab, initialWords) }
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -110,6 +113,11 @@ fun UniversalSearchScreen(
     val sheet by cards.search.collectAsStateWithLifecycle()
     // The card these words ask for, matched on this phone; "gift card" and "birthday cake" ask for none.
     val card = remember(query, sheet) { cardAnswer(query, sheet) }?.takeIf { onOpenCard != null && activeTab == UniversalSearchTab.All }
+    val goToHere = goTo?.takeIf { activeTab == UniversalSearchTab.All }
+    val found = rememberGoTo(query, goToHere, goToFinder)
+    val hasAnswer = card != null || found.places.isNotEmpty()
+    // Once the words are known to ask for no screen of ours.
+    val asks = goToHere != null && !hasAnswer && found.answered == query.trim()
 
     UniversalSearchContent(
         state = state,
@@ -125,8 +133,8 @@ fun UniversalSearchScreen(
         offersItems = offersItems,
         onMoreItems = viewModel::moreItems,
         onMoreTasks = viewModel::moreTasks,
-        hasCard = card != null,
-        cardRow = {
+        hasAnswer = hasAnswer,
+        answers = {
             if (card != null && onOpenCard != null) {
                 CardSearchAnswerRow(
                     card,
@@ -135,7 +143,16 @@ fun UniversalSearchScreen(
                     modifier = Modifier.padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s3),
                 )
             }
+            if (goToHere != null) {
+                GoToRows(found.places, goToHere.onOpen, Modifier.padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s3))
+            }
         },
+        onAsk =
+            {
+                goToFinder.handWords(query)
+                goToHere?.onAsk?.invoke()
+                Unit
+            }.takeIf { asks },
     )
 }
 
@@ -156,9 +173,11 @@ internal fun UniversalSearchContent(
     offersItems: Boolean = false,
     onMoreItems: () -> Unit = {},
     onMoreTasks: () -> Unit = {},
-    /** The words ask for a card to send: [cardRow], over whatever else they find. */
-    hasCard: Boolean = false,
-    cardRow: @Composable () -> Unit = {},
+    /** The words ask for a card to send or a screen of ours: [answers], over whatever else they find. */
+    hasAnswer: Boolean = false,
+    answers: @Composable () -> Unit = {},
+    /** The last row, asking Pantopus AI the same words; null while there is none. */
+    onAsk: (() -> Unit)? = null,
 ) {
     Column(
         modifier =
@@ -176,7 +195,7 @@ internal fun UniversalSearchContent(
         )
         HorizontalDivider(color = PantopusColors.appBorderSubtle, thickness = 1.dp)
         TabStrip(activeTab = activeTab, offersItems = offersItems, onSelectTab = onSelectTab)
-        cardRow()
+        answers()
         // While typing, the first tap on the results only puts the keyboard away.
         Box(modifier = Modifier.fillMaxSize().firstTapClosesKeyboard()) {
             when (state) {
@@ -185,7 +204,9 @@ internal fun UniversalSearchContent(
                         tag = "universalSearchIdle",
                         headline = "Search Pantopus",
                         // Launch cut: names only the kinds the first launch searches.
-                        subcopy = "Find ${joinedSearchNouns(launchSearchableNouns())} nearby.",
+                        subcopy =
+                            "Find ${joinedSearchNouns(launchSearchableNouns())} nearby, or go somewhere in Pantopus: " +
+                                "try “my receipts” or “garbage day”.",
                         showBrowseNearby = activeTab == UniversalSearchTab.Businesses,
                         onBrowseNearbyBusinesses = onBrowseNearbyBusinesses,
                     )
@@ -196,7 +217,7 @@ internal fun UniversalSearchContent(
                         headline =
                             when {
                                 state.beaconsUnavailable -> "Beacon search is off"
-                                hasCard -> "Nothing else found"
+                                hasAnswer -> "Nothing else found"
                                 else -> "No results found"
                             },
                         subcopy =
@@ -207,6 +228,8 @@ internal fun UniversalSearchContent(
                             },
                         showBrowseNearby = activeTab == UniversalSearchTab.Businesses,
                         onBrowseNearbyBusinesses = onBrowseNearbyBusinesses,
+                        askWords = query.trim(),
+                        onAsk = onAsk,
                     )
                 is UniversalSearchUiState.Error ->
                     ErrorState(
@@ -228,6 +251,8 @@ internal fun UniversalSearchContent(
                                 onOpen = onOpen,
                                 onBrowseNearbyBusinesses = onBrowseNearbyBusinesses,
                                 onSeeAllItems = { onSelectTab(UniversalSearchTab.Items) },
+                                askWords = query.trim(),
+                                onAsk = onAsk,
                             )
                     }
             }
@@ -453,6 +478,8 @@ private fun PromptSection(
     subcopy: String,
     showBrowseNearby: Boolean,
     onBrowseNearbyBusinesses: () -> Unit,
+    askWords: String = "",
+    onAsk: (() -> Unit)? = null,
 ) {
     Column(modifier = Modifier.fillMaxSize().testTag(tag)) {
         if (showBrowseNearby) {
@@ -461,6 +488,8 @@ private fun PromptSection(
                 modifier = Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s3),
             )
         }
+        // Over the note, which takes the rest of the page.
+        if (onAsk != null) SearchAsksPantopusRow(askWords, onAsk, Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s3))
         EmptyState(icon = PantopusIcon.Search, headline = headline, subcopy = subcopy)
     }
 }
@@ -502,6 +531,8 @@ private fun ResultsSection(
     onOpen: (UniversalSearchDestination) -> Unit,
     onBrowseNearbyBusinesses: () -> Unit,
     onSeeAllItems: () -> Unit,
+    askWords: String,
+    onAsk: (() -> Unit)?,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("universalSearchResults"),
@@ -535,6 +566,7 @@ private fun ResultsSection(
                 ResultsCard(section = section, onOpen = onOpen)
             }
         }
+        if (onAsk != null) item("ask") { SearchAsksPantopusRow(askWords, onAsk, Modifier.padding(top = Spacing.s4)) }
     }
 }
 

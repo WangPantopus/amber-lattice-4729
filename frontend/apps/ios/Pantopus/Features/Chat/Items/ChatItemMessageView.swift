@@ -31,6 +31,11 @@ struct ChatItemMessageView: View {
     @State private var asking: ChatItemActionDTO?
     @State private var busy: String?
     @State private var problem: String?
+    /// The button whose answer got lost: once the card has it no more, it went through, and nothing red stays.
+    @State private var lost: String?
+    /// Asked first, with the server's words.
+    @State private var confirming: ChatItemActionDTO?
+    @State private var confirmingSince = Date.distantPast
     /// Another button may stand where the last one was: a second tap meant for that one does nothing.
     @State private var changedAt = Date.distantPast
     @Environment(\.chatItems) private var handlers
@@ -63,6 +68,24 @@ struct ChatItemMessageView: View {
             }
         }
         .task(id: item.messageId) { await store.watch(item) }
+        .onChange(of: card?.actions.map(\.id)) { _, now in
+            guard let lost, now?.contains(lost) != true else { return }
+            self.lost = nil
+            problem = nil
+        }
+        .alert(
+            confirming?.confirm?.title ?? "",
+            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+            presenting: confirming
+        ) { action in
+            Button(action.confirm?.yes ?? action.label) {
+                // The second of two quick taps on the card's button says nothing in the person's name.
+                if !TableMoves.isTooSoon(after: confirmingSince) { send(action) }
+            }
+            Button(action.confirm?.no ?? "Not now", role: .cancel) {}
+        } message: { action in
+            if let line = action.confirm?.body { Text(line) }
+        }
         .sheet(item: $asking) { action in
             ChatItemAnswerSheet(
                 action: action,
@@ -78,7 +101,17 @@ struct ChatItemMessageView: View {
 
     private func press(_ action: ChatItemActionDTO) {
         guard Date().timeIntervalSince(changedAt) > 0.5 else { return }
+        if action.confirm == nil {
+            send(action)
+        } else {
+            confirmingSince = Date()
+            confirming = action
+        }
+    }
+
+    private func send(_ action: ChatItemActionDTO) {
         problem = nil
+        lost = nil
         switch action.needs {
         case "location":
             busy = action.id
@@ -102,6 +135,7 @@ struct ChatItemMessageView: View {
     private func answer(_ action: ChatItemActionDTO, input: [String: JSONValue] = [:]) async {
         busy = action.id
         problem = nil
+        lost = nil
         defer {
             busy = nil
             changedAt = Date()
@@ -110,12 +144,18 @@ struct ChatItemMessageView: View {
             try await store.act(action, on: item, input: input)
             asking = nil
         } catch {
-            problem = (error as? APIError)?.errorDescription ?? "That didn\u{2019}t work. Please try again."
-            // A no from the server: what the card says now, "This request has closed.", in place of buttons that can't work.
-            switch error {
-            case APIError.clientError, APIError.forbidden, APIError.notFound: await store.readAgain(item)
-            default: break
+            // What the card says now decides: "This request has closed.", in place of buttons that can't work, or that the
+            // answer is in and only its receipt got lost.
+            let isRead = await store.readAgain(item)
+            let isNo = (error as? APIError)?.isPlainNo == true
+            if isRead, store.card(for: item)?.actions.contains(where: { $0.id == action.id }) != true {
+                asking = nil
+                return
             }
+            lost = isNo ? nil : action.id
+            problem = !isNo && isRead
+                ? TableWords.didNotSend
+                : (error as? APIError)?.errorDescription ?? "That didn\u{2019}t work. Please try again."
         }
     }
 }

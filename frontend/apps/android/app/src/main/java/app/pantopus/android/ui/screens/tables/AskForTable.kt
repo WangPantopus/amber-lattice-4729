@@ -34,6 +34,7 @@ import app.pantopus.android.ui.components.CareCard
 import app.pantopus.android.ui.components.CareRow
 import app.pantopus.android.ui.components.CareTone
 import app.pantopus.android.ui.components.FutureDateTimePickerDialogs
+import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.autopilot.DecisionButton
 import app.pantopus.android.ui.screens.autopilot.DecisionFact
 import app.pantopus.android.ui.screens.autopilot.DecisionSheet
@@ -130,8 +131,16 @@ private fun AskSheet(
 ) {
     if (!ui.open) return
     val step = ui.step
+    // From the plan's own row everything is known: what the café sees comes next, and no form before it.
+    val opening = step == null && ui.busy && ui.fromPlan
+    val shown =
+        when {
+            opening -> openingUi(name)
+            step == null -> whenUi(ui, name, online)
+            else -> stepUi(ui, step, name, online)
+        }
     DecisionSheet(
-        if (step == null) whenUi(ui, name, online) else stepUi(ui, step, name, online),
+        shown,
         onButton = { button ->
             when (button.key) {
                 NEXT -> viewModel.next()
@@ -141,9 +150,23 @@ private fun AskSheet(
             }
         },
         onClose = viewModel::close,
-        picture = if (step == null) ({ When(ui, viewModel) }) else null,
+        picture =
+            when {
+                opening -> ({ Opening() })
+                step == null -> ({ When(ui, viewModel) })
+                else -> null
+            },
     )
 }
+
+private fun openingUi(name: String) = DecisionUi(PantopusIcon.Utensils, CareTone.Sky, "Ask $name for a table")
+
+@Composable
+private fun Opening() =
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        repeat(2) { Shimmer(width = 260.dp, height = 20.dp) }
+        Shimmer(width = 320.dp, height = 52.dp, cornerRadius = 14.dp, modifier = Modifier.fillMaxWidth())
+    }
 
 private fun whenUi(
     ui: AskForTableUi,
@@ -185,7 +208,7 @@ private fun stepUi(
             else -> null
         },
     primary = DecisionButton(if (ui.busy) "Asking…" else "Ask $name", ASK, busy = ui.busy, enabled = online),
-    quiet = listOf(DecisionButton("Change the time", CHANGE, enabled = !ui.busy && !ui.maybe)),
+    quiet = listOf(DecisionButton("Change the time or the number", CHANGE, enabled = !ui.busy && !ui.maybe)),
     // Once it may have arrived, "no one is asked" may not be true any more.
     ifNothing = step.page.nothingLine.takeIf { !ui.maybe && !ui.busy },
 )

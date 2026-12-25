@@ -16,13 +16,13 @@ extension ChatConversationView {
         ScrollView {
             VStack(spacing: Spacing.s0) {
                 ChatAIAvatar(size: 88)
-                Text("Ask about your home and what\u{2019}s nearby")
+                Text(viewModel.aiTopic?.intro?.title ?? "Ask about your home and what\u{2019}s nearby")
                     .multilineTextAlignment(.center)
                     .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
                     .padding(.top, 16)
                 // Launch cuts #3 / #4 / #10: it names only what can be looked into and drafted.
-                Text(Self.aiWelcomeLine)
+                Text(viewModel.aiTopic?.intro?.line ?? Self.aiWelcomeLine)
                     .font(.system(size: 13))
                     .lineSpacing(5)
                     .foregroundStyle(Theme.Color.appTextSecondary)

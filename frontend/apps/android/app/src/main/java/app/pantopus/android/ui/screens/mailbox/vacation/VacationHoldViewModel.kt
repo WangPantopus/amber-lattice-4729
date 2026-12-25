@@ -11,6 +11,8 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.data.mailbox.MailboxRepository
 import app.pantopus.android.data.network.NetworkMonitor
+import app.pantopus.android.ui.screens.away.TripHome
+import app.pantopus.android.ui.screens.away.TripHomes
 import app.pantopus.android.ui.screens.mailbox.components.mailMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,6 +58,7 @@ class VacationHoldViewModel
         private val repository: MailboxRepository?,
         private val homesRepository: HomesRepository?,
         private val network: NetworkMonitor? = null,
+        private val tripHomes: TripHomes? = null,
     ) : ViewModel() {
         internal constructor(seed: VacationHoldSeed) : this(null, null) {
             _mode.value = makeMode(seed)
@@ -84,6 +87,32 @@ class VacationHoldViewModel
 
         /** Save / End-hold mutation in-flight; the chrome disables while it runs. */
         val mutationInFlight: StateFlow<Boolean> = _mutationInFlight.asStateFlow()
+
+        private val _homes = MutableStateFlow<List<TripHome>>(emptyList())
+
+        /** The homes the person lives in; empty until they are read. */
+        val homes: StateFlow<List<TripHome>> = _homes.asStateFlow()
+
+        private val _home = MutableStateFlow<TripHome?>(null)
+
+        /** The one these dates are for, named on the page: nothing is chosen for somebody with two without saying so. */
+        val home: StateFlow<TripHome?> = _home.asStateFlow()
+
+        /** Dates that are given already keep their home while they are changed. */
+        val canChooseHome: Boolean get() = editingHoldId == null && activeHoldDto == null
+
+        fun chooseHome(home: TripHome) {
+            if (canChooseHome) _home.value = home
+        }
+
+        private suspend fun readHomes() {
+            val read = tripHomes?.mine() ?: return
+            _homes.value = read
+            val held = activeHoldDto?.homeId
+            val chosen = _home.value?.id
+            // Dates that are given already have their home; a choice made here stays.
+            _home.value = read.firstOrNull { it.id == (held ?: chosen) } ?: read.firstOrNull().takeIf { held == null }
+        }
 
         fun consumeToast() {
             _toast.value = null
@@ -157,6 +186,7 @@ class VacationHoldViewModel
                         _loadError.value = result.error.mailMessage(online(), doing = "load your mail hold")
                     }
                 }
+                readHomes()
                 _isLoading.value = false
             }
         }
@@ -315,7 +345,7 @@ class VacationHoldViewModel
             _mutationInFlight.value = true
             viewModelScope.launch {
                 try {
-                    val homeId = if (editingHoldId != null) activeHoldDto?.homeId else resolveHomeId(homesRepo)
+                    val homeId = if (editingHoldId != null) activeHoldDto?.homeId else _home.value?.id ?: resolveHomeId(homesRepo)
                     if (homeId == null) {
                         if (editingHoldId != null) _toast.value = "Reload your mail hold before changing its dates."
                         return@launch

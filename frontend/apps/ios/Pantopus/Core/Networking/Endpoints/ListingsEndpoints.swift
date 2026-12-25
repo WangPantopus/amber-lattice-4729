@@ -65,6 +65,7 @@ public enum ListingsEndpoints {
         condition: String? = nil,
         minPrice: Double? = nil,
         maxPrice: Double? = nil,
+        isWanted: Bool? = nil,
         search: String? = nil,
         sort: String = "newest",
         limit: Int = 30,
@@ -85,6 +86,7 @@ public enum ListingsEndpoints {
         if let condition { query["condition"] = condition }
         if let minPrice { query["minPrice"] = String(minPrice) }
         if let maxPrice { query["maxPrice"] = String(maxPrice) }
+        if let isWanted { query["isWanted"] = isWanted ? "true" : "false" }
         if let search, !search.isEmpty { query["search"] = search }
         return Endpoint(method: .get, path: "/api/listings/nearby", query: query)
     }

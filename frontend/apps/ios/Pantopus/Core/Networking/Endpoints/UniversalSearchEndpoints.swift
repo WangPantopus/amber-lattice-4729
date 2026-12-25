@@ -19,6 +19,11 @@ import Foundation
 /// Endpoint builders for the search surfaces (tasks use the task list's own, `GigsEndpoints.search`) the universal search
 /// screen fans out to. Every helper names its backend route file + line.
 public enum UniversalSearchEndpoints {
+    /// `GET /api/go-to?q=`: the screens these words ask for, for the person asking. Route `backend/routes/goTo.js:28`.
+    static func goTo(words: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/go-to", query: ["q": words])
+    }
+
     /// `GET /api/users/search?q=&type=&limit=` — route
     /// `backend/routes/users.js:2367` (mounted `backend/app.js:306`).
     /// `type` is validated against `all | people | business`; the

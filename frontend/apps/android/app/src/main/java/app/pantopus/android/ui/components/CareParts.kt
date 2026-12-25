@@ -380,6 +380,8 @@ fun CarePageHeader(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     backTag: String = "care.back",
+    /** False: Back stands over the page by itself ([CareBackBar]), and these words scroll away under it. */
+    withBack: Boolean = true,
     action: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val large = largestText
@@ -399,23 +401,15 @@ fun CarePageHeader(
         }
     }
     Column(modifier = modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 2.dp, end = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier =
-                    Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(Radii.pill))
-                        .clickable(role = Role.Button, onClick = onBack)
-                        .testTag(backTag),
-                contentAlignment = Alignment.Center,
+        if (withBack) {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 2.dp, end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                PantopusIconImage(PantopusIcon.ChevronLeft, "Back", size = 24.dp, tint = PantopusColors.appText)
+                CareBack(onBack, backTag)
+                if (!large) words(Modifier.weight(1f))
+                if (beside) action?.invoke(Modifier.padding(start = 8.dp))
             }
-            if (!large) words(Modifier.weight(1f))
-            if (beside) action?.invoke(Modifier.padding(start = 8.dp))
         }
         if (large) words(Modifier.padding(horizontal = 18.dp))
         if (!beside) {
@@ -429,6 +423,29 @@ fun CarePageHeader(
         }
     }
 }
+
+@Composable
+private fun CareBack(
+    onBack: () -> Unit,
+    tag: String,
+) = Box(
+    modifier =
+        Modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(Radii.pill))
+            .clickable(role = Role.Button, onClick = onBack)
+            .testTag(tag),
+    contentAlignment = Alignment.Center,
+) {
+    PantopusIconImage(PantopusIcon.ChevronLeft, "Back", size = 24.dp, tint = PantopusColors.appText)
+}
+
+/** At the largest text sizes: Back alone, over a page whose title scrolls away. */
+@Composable
+fun CareBackBar(
+    onBack: () -> Unit,
+    tag: String = "care.back",
+) = Box(modifier = Modifier.fillMaxWidth().padding(start = 2.dp, top = 6.dp)) { CareBack(onBack, tag) }
 
 /** The shape of [rows] rows while they are read the first time. */
 @Composable

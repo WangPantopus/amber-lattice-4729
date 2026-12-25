@@ -23,6 +23,11 @@ public extension View {
     ) -> some View {
         modifier(ScaledSystemFont(size: size, weight: weight, design: design, style: style ?? Font.TextStyle.nearest(to: size)))
     }
+
+    /// For an amount of money: "$11.43" never breaks in two at a large text size. What stands beside it gives way.
+    func wholePrice() -> some View {
+        lineLimit(1).fixedSize().layoutPriority(1)
+    }
 }
 
 public extension Font.TextStyle {

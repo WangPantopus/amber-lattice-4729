@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.ui.components.CareBackBar
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CarePageHeader
@@ -104,13 +105,13 @@ fun CarePage(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val large = largestText
-    val header: @Composable () -> Unit = { CarePageHeader(title, onBack, subtitle = subtitle, action = action) }
+    val header: @Composable () -> Unit = { CarePageHeader(title, onBack, subtitle = subtitle, withBack = !large, action = action) }
     val page: @Composable () -> Unit = {
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(scroll),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // At the largest text a header that stays would leave little room for the page itself.
+            // At the largest text a title that stays would leave little room for the page itself: only Back does.
             if (large) header()
             Column(
                 modifier =
@@ -124,7 +125,7 @@ fun CarePage(
         }
     }
     Column(modifier = modifier.fillMaxSize().background(PantopusColors.appBg)) {
-        if (!large) header()
+        if (large) CareBackBar(onBack) else header()
         if (pull != null) {
             val state = rememberPullToRefreshState()
             PullToRefreshBox(

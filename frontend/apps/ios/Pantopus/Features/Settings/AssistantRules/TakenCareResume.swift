@@ -43,20 +43,36 @@ enum TakenCareResume {
     }
 
     private static func resume() async {
-        do {
-            let answer: AITakenCareOfResponse = try await APIClient.shared.request(AIEndpoints.takenCareOf(paused: false))
-            TakenCareOfCount.shared.keep(answer.count, isPaused: answer.paused != nil)
-            TakenCareOfViewModel.forgetKept(.shared)
-            say(TakenCareSentences.resumed)
-        } catch {
-            say(TakenCareSentences.notSaved)
+        if let answer: AITakenCareOfResponse = try? await APIClient.shared.request(AIEndpoints.takenCareOf(paused: false)) {
+            took(answer)
+        } else {
+            await look()
         }
     }
 
-    private static func say(_ words: String) {
+    /// No answer: what the page says now decides.
+    private static func look() async {
+        guard let now: AITakenCareOfResponse = try? await APIClient.shared.request(AIEndpoints.takenCareOf()) else {
+            return say(TakenCareSentences.unsure, again: true)
+        }
+        if now.paused == nil { took(now) } else { say(TakenCareSentences.notSaved) }
+    }
+
+    private static func took(_ answer: AITakenCareOfResponse) {
+        TakenCareOfCount.shared.keep(answer.count, isPaused: answer.paused != nil)
+        TakenCareOfViewModel.forgetKept(.shared)
+        say(TakenCareSentences.resumed)
+    }
+
+    private static func say(_ words: String, again: Bool = false) {
         guard let host = AppWindow.topViewController else { return }
         let alert = UIAlertController(title: nil, message: words, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        if again {
+            alert.addAction(UIAlertAction(title: TakenCareSentences.checkAgain, style: .default) { _ in
+                Task { @MainActor in await look() }
+            })
+        }
+        alert.addAction(UIAlertAction(title: "OK", style: again ? .cancel : .default))
         host.present(alert, animated: true)
     }
 }

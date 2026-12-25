@@ -59,6 +59,7 @@ extension StorefrontPresenter {
         let lines = link.lines(from: storefront)
         let gone = asked.filter { id in !lines.contains { $0.itemId == id } }
         if lines.isEmpty {
+            suggestedPlace = place
             // Something with a choice to make, or whose choices changed since: the person chooses.
             if asked.count == 1, let item = storefront.item(asked[0]), item.canOrder, item.inStock {
                 let hasChanged = !link.entries.isEmpty

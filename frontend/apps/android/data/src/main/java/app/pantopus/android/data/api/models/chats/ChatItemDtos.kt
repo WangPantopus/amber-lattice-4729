@@ -1,5 +1,6 @@
 package app.pantopus.android.data.api.models.chats
 
+import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -11,6 +12,8 @@ data class ChatItemActionDto(
     val style: String = "plain",
     /** `home`, `location`, `business`, `time` or `quote`. */
     val needs: String? = null,
+    /** Asked first, in these words; the answer goes out only after the yes. */
+    val confirm: AICareConfirmDto? = null,
 )
 
 /**

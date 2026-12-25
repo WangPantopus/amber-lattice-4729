@@ -23,13 +23,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -51,6 +61,7 @@ import app.pantopus.android.ui.components.LocalHostedInTab
 import app.pantopus.android.ui.components.largestText
 import app.pantopus.android.ui.components.rememberWaitingSheet
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.root.HoldsNotices
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -89,6 +100,10 @@ data class DecisionUi(
     val question: String? = null,
     val choices: List<DecisionButton> = emptyList(),
     val facts: List<DecisionFact> = emptyList(),
+    /** What the person did about it already, above everything else: "You told them at 10:38 PM". */
+    val alreadyDone: String? = null,
+    /** Under the facts, small: "With tax. You can add a tip on the next page." */
+    val smallPrint: String? = null,
     /** Good news in green: "You don't need to do anything." */
     val reassurance: String? = null,
     /** An amber note over a button that can't be pressed: "You're offline, so you can't order right now." */
@@ -126,6 +141,7 @@ fun DecisionSheet(
     /** [picture] has a box to type in. */
     takesKeyboard: Boolean = false,
 ) = CompositionLocalProvider(LocalHostedInTab provides (ui.business || LocalHostedInTab.current)) {
+    HoldsNotices()
     if (largestText) {
         DecisionFullPage(ui.isBusy, onClose, takesKeyboard) { DecisionPage(ui, onButton, onClose, picture) }
     } else {
@@ -155,6 +171,21 @@ private fun DecisionFullPage(
     ) { content() }
 }
 
+/** So many frames in one place: it isn't moving any more, about a tenth of a second. */
+private const val FRAMES_AT_REST = 6
+
+@OptIn(ExperimentalMaterial3Api::class)
+private suspend fun SheetState.comesToRest() {
+    var place: Float? = null
+    var still = 0
+    while (still < FRAMES_AT_REST) {
+        withFrameNanos {}
+        val now = runCatching { requireOffset() }.getOrNull()
+        still = if (now == place) still + 1 else 0
+        place = now
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DecisionBottomSheet(
@@ -165,6 +196,15 @@ private fun DecisionBottomSheet(
     takesKeyboard: Boolean,
 ) {
     val sheet = rememberWaitingSheet(busy = ui.isBusy, onDismiss = onClose)
+    var cutOff by remember { mutableStateOf(false) }
+    // It comes up to the place its height asks for. When what it was waiting for arrives just as it gets there, it is taller,
+    // and it stopped where the shorter one ended, its buttons below the edge (one opening in four): it goes on to its place.
+    // Only from where it lies still, and never when all of it shows: then somebody may be closing it.
+    LaunchedEffect(cutOff) {
+        if (!cutOff) return@LaunchedEffect
+        sheet.state.comesToRest()
+        sheet.state.show()
+    }
     ModalBottomSheet(
         onDismissRequest = sheet.onDismissRequest,
         sheetState = sheet.state,
@@ -175,6 +215,7 @@ private fun DecisionBottomSheet(
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .onGloballyPositioned { cutOff = it.positionInRoot().y + it.size.height > it.findRootCoordinates().size.height }
                     .verticalScroll(rememberScrollState())
                     .imePadding()
                     .navigationBarsPadding()
@@ -211,6 +252,7 @@ private fun ColumnScope.DecisionContent(
     /** It stays on the page after an answer: a screen reader says what became of it. */
     stays: Boolean = false,
 ) {
+    AlreadyDone(ui)
     Row(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier.semantics(mergeDescendants = true) { if (stays) liveRegion = LiveRegionMode.Polite },
@@ -271,6 +313,7 @@ private fun DecisionPage(
                 contentAlignment = Alignment.Center,
             ) { PantopusIconImage(PantopusIcon.X, "Close", size = 22.dp, tint = PantopusColors.appText) }
         }
+        AlreadyDone(ui)
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             DecisionTitle(ui)
             ui.subtitle?.let { Text(it, fontSize = 17.sp, lineHeight = 22.sp, color = PantopusColors.appTextSecondary) }
@@ -363,15 +406,24 @@ private fun DecisionQuestion(
 
 @Composable
 private fun DecisionFacts(ui: DecisionUi) {
-    if (ui.facts.isEmpty()) return
+    if (ui.facts.isEmpty() && ui.smallPrint == null) return
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ui.facts.forEach { fact -> FactRow(fact) }
+        ui.smallPrint?.let { Text(it, fontSize = 13.sp, lineHeight = 18.sp, color = PantopusColors.appTextSecondary) }
     }
 }
 
 @Composable
-fun FactRow(fact: DecisionFact) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.semantics(mergeDescendants = true) {}) {
+private fun AlreadyDone(ui: DecisionUi) {
+    ui.alreadyDone?.let { FactRow(DecisionFact(PantopusIcon.Check, it), Modifier.testTag("decision.alreadyDone")) }
+}
+
+@Composable
+fun FactRow(
+    fact: DecisionFact,
+    modifier: Modifier = Modifier,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = modifier.semantics(mergeDescendants = true) {}) {
         if (!largestText) {
             PantopusIconImage(
                 fact.icon,

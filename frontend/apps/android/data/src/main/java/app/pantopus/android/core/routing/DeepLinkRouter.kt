@@ -304,7 +304,12 @@ object DeepLinkRouter {
         data object YourWeek : Destination
 
         /** `pantopus://away` — home while the person is away (`home_while_away`). */
-        data object HomeWhileAway : Destination
+        data class HomeWhileAway(
+            val tripId: String? = null,
+        ) : Destination {
+            /** Which trip is nobody's business but the person's own. */
+            override fun toString(): String = "HomeWhileAway"
+        }
 
         /** `pantopus://tables/:id` — a table asked for at a café (`table_requests`). */
         data class Table(val requestId: String) : Destination
@@ -679,6 +684,11 @@ object DeepLinkRouter {
     var pendingFromChat: Boolean = false
         private set
 
+    /** True while [pending] was tapped on a page Back must return to (Needs you, Taken care of): no tab is changed for it. */
+    @Volatile
+    var pendingOverPage: Boolean = false
+        private set
+
     /**
      * Set when a signed-out deep link should auto-present Sign-in
      * (auth-owned or deferred content). The signed-out Place launch host
@@ -863,6 +873,9 @@ object DeepLinkRouter {
     /** [handle] for a card or a link tapped in a chat: Back from its screen returns to the chat. */
     fun handleFromChat(path: String) = arrive(path, fromOutside = false, fromChat = true)
 
+    /** [handle] for something listed on a page: it opens over that page, a chat too, so Back returns there. */
+    fun handleOver(path: String) = arrive(path, fromOutside = false, overPage = true)
+
     /** Whether [url], a link in a message, is Pantopus's own page of a thing a chat has a card of. */
     fun hasChatCard(url: String): Boolean {
         val page = OWN_PAGE.matchEntire(url) ?: return false
@@ -888,6 +901,7 @@ object DeepLinkRouter {
         path: String,
         fromOutside: Boolean,
         fromChat: Boolean = false,
+        overPage: Boolean = false,
     ) {
         val normalized = Paths.normalizeIncoming(path)
         if (Paths.isOAuthCallback(normalized)) return
@@ -896,6 +910,7 @@ object DeepLinkRouter {
             persistencePath = Paths.normalized(normalized),
             fromOutside = fromOutside,
             fromChat = fromChat,
+            overPage = overPage,
         )
     }
 
@@ -1050,6 +1065,7 @@ object DeepLinkRouter {
         _pending.value = null
         pendingFromOutside = false
         pendingFromChat = false
+        pendingOverPage = false
         return current
     }
 
@@ -1075,6 +1091,7 @@ object DeepLinkRouter {
         _pending.value = null
         pendingFromOutside = false
         pendingFromChat = false
+        pendingOverPage = false
         _prefersLoginPresentation.value = false
     }
 
@@ -1091,6 +1108,7 @@ object DeepLinkRouter {
         persistencePath: String,
         fromOutside: Boolean,
         fromChat: Boolean = false,
+        overPage: Boolean = false,
     ) {
         val userId = signedInUserIdProvider()
         when (routingKind(destination)) {
@@ -1103,6 +1121,7 @@ object DeepLinkRouter {
                 // in-memory only; do NOT persist across process death.
                 pendingFromOutside = fromOutside
                 pendingFromChat = fromChat
+                pendingOverPage = overPage
                 _pending.value = destination
                 if (userId == null) {
                     _prefersLoginPresentation.value = true
@@ -1118,6 +1137,7 @@ object DeepLinkRouter {
                     _prefersLoginPresentation.value = false
                     pendingFromOutside = fromOutside
                     pendingFromChat = fromChat
+                    pendingOverPage = overPage
                     _pending.value = destination
                     PendingDeepLinkStore.runOffMainIfNeeded {
                         if (retainsArrival(destination)) {
@@ -1371,7 +1391,12 @@ object DeepLinkRouter {
                     else -> Destination.Unknown(raw)
                 }
             // Your week: the app's own address. `pantopus.com/week` can be a person's own ([ProfileWebLink]).
-            "away" -> if (segments.size == 1 && !scheme.startsWith("http")) Destination.HomeWhileAway else Destination.Unknown(raw)
+            "away" ->
+                if (segments.size == 1 && !scheme.startsWith("http")) {
+                    Destination.HomeWhileAway(Paths.queryParam(queryPart, "id")?.takeIf { MAIL_UUID.matches(it) })
+                } else {
+                    Destination.Unknown(raw)
+                }
             "tables" ->
                 segments.getOrNull(1)?.takeIf { segments.size == 2 && MAIL_UUID.matches(it) }?.let { Destination.Table(it.lowercase()) }
                     ?: Destination.Unknown(raw)
