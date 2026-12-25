@@ -39,7 +39,7 @@ const listed = (pairs) => pairs.map(([key, label]) => ({ key, label }));
 const reasonLine = (why) => { const found = [...REASONS.buyer, ...REASONS.seller, ...PROBLEMS].find(([key]) => key === why); return found ? `${found[1]}.` : null; };
 
 /** What was said, for the person who looks at it. */
-const saidOf = (problem) => ({ no_answer: 'The seller says the buyer has it, and the buyer hasn’t answered for a day', blocked: 'One of them blocked the other after the seller said it was handed over', canceled: 'The buyer canceled after the seller said it was handed over' }[problem.what]
+const saidOf = (problem) => ({ pantopus: 'Pantopus held the card in a way the buyer hadn’t allowed', no_answer: 'The seller says the buyer has it, and the buyer hasn’t answered for a day', blocked: 'One of them blocked the other after the seller said it was handed over', canceled: 'The buyer canceled after the seller said it was handed over' }[problem.what]
   || [...PROBLEMS, NOT_RECEIVED, ...REASONS.buyer].find(([key]) => key === problem.what)?.[1] || problem.what);
 
 const CODE_WARNING = (price, noun) => `Giving this code to the seller pays them ${price}. Give it only when the ${noun} is in front of you and you’ve looked it over.`;
@@ -105,7 +105,7 @@ function view(listing, offer, { reader, held = null, name = null, now: ms = Date
     label: late ? 'Cancel' : 'Cancel for free', free_until: freeUntil,
     line: late ? `There’s no fee. Say why, and ${seller ? 'the buyer' : 'the seller'} reads it.${!seller && (offer.terms?.window?.start ? open : late) ? ' We ask them whether they still have it, and then the hold goes.' : ''}` : changed ? 'The seller changed something, so no reason is needed.' : `No reason needed until ${clock(freeUntil)}.`,
     // `late_line` is for a card that Pantopus held by itself. Something reserved by hand is canceled with a reason, and counts for nothing.
-    reasons: late ? listed(REASONS[reader]) : null, late_line: null,
+    reasons: late ? listed(REASONS[reader]) : null, late_line: late && held.payment.metadata?.agent_attempt_id ? `This is a late cancellation. After two in 30 days I stop buying ${seller ? 'from you' : 'for you'} by myself for 30 days.` : null,
   };
   const theyHaveIt = { label: asked ? 'No, they have it' : 'They have it and haven’t confirmed', done: given, enabled: open && !given, why: given ? 'We asked them to confirm.' : open ? null : early, title: `Does ${name || 'the buyer'} have it?`,
     body: asked ? 'The hold on their card stays, and somebody at Pantopus looks at it.' : 'We ask them to confirm, and you’re paid then. It charges nothing by itself.', yes: 'Yes, they have it', no: 'No' };

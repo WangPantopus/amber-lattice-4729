@@ -493,8 +493,9 @@ const duplicateOffer = () => refusal(409, 'OFFER_EXISTS', 'You already have an a
 /**
  * @param {object} [args.terms]  How it changes hands, checked field by field (deals/items/offers.js); `buyer` is then the signed-in person.
  * @param {object} [args.talk]  { id, revision }: the terms two people settled on (deals/items/talk). They come from the record, not from the app.
+ * @param {string} [args.rule]  The search that sends it for its owner (deals/spend/reserve.js). The database asks whether it may, and never changes an offer of theirs.
  */
-async function createOffer({ listingId, buyerId, amount, message, terms = null, talk = null, buyer = null }) {
+async function createOffer({ listingId, buyerId, amount, message, terms = null, talk = null, buyer = null, rule = null }) {
   if ((terms || talk) && !(await itemsOn(buyer))) throw OFF.items();
   // 1. Fetch listing and validate
   const { data: listing, error: listingErr } = await supabaseAdmin
@@ -530,7 +531,7 @@ async function createOffer({ listingId, buyerId, amount, message, terms = null, 
     .in('status', ['pending', 'accepted', 'countered'])
     .maybeSingle();
 
-  if (existing && !talk) throw duplicateOffer();
+  if (existing && (!talk || rule)) throw duplicateOffer();
 
   // What the buyer pays is worked out here, delivery included: an app never names two prices.
   const said = talk ? await require('../deals/items/talk/talks').settledFor(buyer, listing, talk) : terms ? await dealItems().built(buyer, listing, terms) : null;
@@ -559,6 +560,7 @@ async function createOffer({ listingId, buyerId, amount, message, terms = null, 
       status: 'pending',
       expires_at: said?.expires_at || new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
       ...(said ? { terms: said.terms, facts_version: said.facts_version } : {}),
+      ...(rule ? { sent_by_rule: rule } : {}),
     })
     .select('*')
     .single();
@@ -758,6 +760,13 @@ async function afterYes(offer, done) {
   const title = done.title || 'a listing';
   await letOthersGo(offer.listing_id, title, done.declined);
   const byBuyer = done.by === 'buyer';
+  // Where the buyer let Pantopus hold their card, they hear what became of that instead (deals/spend/hold.js).
+  const holds = !byBuyer && done.offer.sent_by_rule ? require('../deals/spend/hold') : null;
+  if (holds && await holds.mayHold(done.offer).catch(() => false)) {
+    holds.afterYes(done.offer);
+    require('../deals/household').heardYes(offer.buyer_id);
+    return;
+  }
   const buyerName = byBuyer ? await getUserName(offer.buyer_id) : null;
   // To the buyer, whose move it is now, also how long it is theirs.
   const held = byBuyer || !done.offer.accepted_until ? '' : ` It’s held for you until ${await untilWords(offer.buyer_id, done.offer.accepted_until)}.`;
@@ -1767,6 +1776,8 @@ async function onPaymentEvent(payment) {
   }
   // A payment page that was opened and left never held anything.
   if (offer.status !== 'accepted' || offer.ending || !(payment.held_at || payment.authorization_expires_at)) return;
+  // One of the automatic holds that wasn't to stay: the buyer has heard why.
+  if (await require('../deals/spend/hold').endedByUs(payment)) return;
   if ((await checkoutPayments(offer)).some((one) => one.payment_status !== PAYMENT_STATES.CANCELED && one.payment_status !== 'failed')) return;
   const { data: listing } = await supabaseAdmin.from('Listing').select('title').eq('id', offer.listing_id).maybeSingle();
   const title = listing?.title || 'your item';

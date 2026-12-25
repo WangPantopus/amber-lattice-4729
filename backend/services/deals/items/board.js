@@ -199,12 +199,14 @@ async function page(user, row, { at, history, all = false }) {
   const negotiating = config.level === 'negotiate' && state === 'on';
   const agreedOn = buyer && live && Boolean(settled?.agreed || config.agreed);
   const accepted = !buyer && read.offersOf(thingId(config), 'accepted').length > 0;
+  // What they let Pantopus agree to by itself, for the people of that switch alone (deals/spend).
+  const permission = buyer && live && !settled?.bought && !agreedOn ? await require('../spend/permission').forPage(user, row) : null;
   // The asking price is the listing's, as it is now. The rest is what the seller confirmed.
   if (said && listing && !config.private_id) said.summary = said.summary.map((item) => (item.label === 'Asking price' ? { ...item, value: listing.price ? words.dollars(Math.round(Number(listing.price) * 100)) : 'Not said' } : item));
   return {
     id: row.id, role: config.role, level: config.level, state, revision: row.revision, title: shown.title, status_line: buyer && state === 'on' && (bought || agreedOn) ? (bought ? 'BOUGHT' : 'YOU AGREED ON ONE') : !buyer && state === 'on' && accepted ? 'OFFER ACCEPTED' : negotiating ? 'NEGOTIATING FOR YOU' : STATUS[config.role][state], line: bought ? 'You bought one. I stopped looking.' : shown.line, sentence: said ? said.sentence : shown.detail.sentence,
-    rows: said ? said.summary : [], promise: over ? null : buyer ? 'You approve before I buy.' : `${config.auto ? 'I accept only what you allowed.' : 'You accept.'} Your minimum stays private.`, terms: { ...config, ...OWN_NOTES }, summary: said ? said.summary : [],
-    controls: shown.controls, history, talks, ...rest,
+    rows: said ? said.summary : [], promise: over ? null : buyer ? (permission?.take_back ? 'I agree only to what you allowed.' : 'You approve before I buy.') : `${config.auto ? 'I accept only what you allowed.' : 'You accept.'} Your minimum stays private.`, terms: { ...config, ...OWN_NOTES }, summary: said ? said.summary : [],
+    controls: shown.controls, history, talks, ...rest, ...(permission ? { permission } : {}),
   };
 }
 /** The discussions a goal is about, newest first: a seller's all on the item, a buyer's those it began. */

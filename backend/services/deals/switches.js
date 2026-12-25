@@ -40,6 +40,12 @@ const householdOn = async (user) => Boolean(user) && await isFeatureEnabled(DEAL
 const learningOn = async (user) => await isFeatureEnabled(DEAL_LEARNING, user) && (await dealsOn(user) || itemDealsOn(user));
 const learningOnOrThrow = async (user) => await isFeatureEnabledOrThrow(DEAL_LEARNING, user) && (await dealsOnOrThrow(user) || itemDealsOnOrThrow(user));
 
+// A hold on a card that nobody tapped for (13-spending-rules.md): only the people on its list, and never without reserving, negotiating and the instructions.
+const DEAL_AUTO_HOLD = 'deal_auto_hold';
+const AUTO_HOLD_NEEDS = ['deal_reserve', 'deal_negotiation', DEAL_AUTO_HOLD];
+const autoHoldOn = async (user) => await itemDealsOn(user) && (await Promise.all(AUTO_HOLD_NEEDS.map((name) => isFeatureEnabled(name, user)))).every(Boolean);
+const autoHoldOnOrThrow = async (user) => await itemDealsOnOrThrow(user) && (await Promise.all(AUTO_HOLD_NEEDS.map((name) => isFeatureEnabledOrThrow(name, user)))).every(Boolean);
+
 class DealError extends Error {
   constructor(status, code, message, more = {}) {
     super(message);
@@ -76,4 +82,4 @@ const scopeRoute = (handler) => dealRoute(scopeOn, OFF.scope, handler);
 const itemsRoute = (handler) => dealRoute(itemsOn, OFF.items, handler);
 const privateRoute = (handler) => dealRoute(privateOn, OFF.private, handler);
 
-module.exports = { GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, DEAL_PRIVATE, DEAL_LEARNING, DEAL_HOUSEHOLD, householdOn, learningOn, learningOnOrThrow, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, privateOn, privateOnOrThrow, DealError, OFF, dealRoute, scopeRoute, itemsRoute, privateRoute };
+module.exports = { DEAL_AUTO_HOLD, autoHoldOn, autoHoldOnOrThrow, GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, DEAL_PRIVATE, DEAL_LEARNING, DEAL_HOUSEHOLD, householdOn, learningOn, learningOnOrThrow, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, privateOn, privateOnOrThrow, DealError, OFF, dealRoute, scopeRoute, itemsRoute, privateRoute };

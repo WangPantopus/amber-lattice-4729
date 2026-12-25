@@ -169,7 +169,37 @@ BEGIN
  RETURN jsonb_build_object('done', true, 'keep', why IS NULL AND a.processor_payment_state = 'authorized', 'why', why, 'attempt', to_jsonb(a));
 END $$;
 
-REVOKE ALL ON FUNCTION public.allow_item_hold(uuid, uuid, integer, text, jsonb, timestamptz), public.guard_rule_offer(), public.follow_item_hold(uuid, public."Payment"), public.follow_item_hold(),
+-- ─── When nobody allowed it ────────────────────────────────────────────────
+
+/*
+ The second look found something that nobody allowed (services/marketplace/holdWatchman.js, which shares nothing with what places a hold): the switch goes off for
+ everybody, the purchase keeps the reason, and, once it was charged or the handover time has begun, a person has to look, all in one step. Before that the
+ caller lets the hold go. p_attempt_id is null for a payment that has none. Answers { first, person, offer_id }: `first` once for each purchase.
+*/
+CREATE FUNCTION public.stop_for_item_hold(p_attempt_id uuid, p_payment_id uuid, p_why text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+DECLARE a public."AgentAttempt"; o public."ListingOffer"; p public."Payment"; at timestamptz := clock_timestamp(); said boolean; person boolean := false; about uuid;
+BEGIN
+ PERFORM public.stop_item_holds(p_why);
+ SELECT * INTO a FROM public."AgentAttempt" WHERE id = p_attempt_id;
+ SELECT * INTO p FROM public."Payment" WHERE id = p_payment_id;
+ about := coalesce(p.metadata->>'offer_id', a.provider_ref)::uuid;
+ -- Item, offer, payment, attempt: as every other step.
+ PERFORM FROM public."Listing" WHERE id = (SELECT listing_id FROM public."ListingOffer" WHERE id = about) FOR UPDATE;
+ SELECT * INTO o FROM public."ListingOffer" WHERE id = about FOR UPDATE;
+ SELECT * INTO p FROM public."Payment" WHERE id = p_payment_id FOR UPDATE;
+ SELECT * INTO a FROM public."AgentAttempt" WHERE id = p_attempt_id FOR UPDATE;
+ said := coalesce(p.metadata ? 'hold_stopped_at', false) OR coalesce(jsonb_path_exists(a.events, '$[*] ? (@.did == "stopped")'), false);
+ IF p.id IS NOT NULL AND NOT said THEN UPDATE public."Payment" SET metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('hold_stopped_at', to_jsonb(at)) WHERE id = p.id; END IF;
+ IF a.id IS NOT NULL AND NOT said THEN UPDATE public."AgentAttempt" SET events = events || jsonb_build_array(jsonb_build_object('did', 'stopped', 'at', to_jsonb(at), 'why', left(p_why, 200))), updated_at = at WHERE id = a.id; END IF;
+ person := o.id IS NOT NULL AND (coalesce(o.ending IN ('charging', 'charged'), false) OR (o.ending IS NULL AND o.status = 'accepted' AND public.item_offer_money(o)->>'state' = 'held' AND coalesce(public.item_handover_from(o, public.item_offer_money(o)) <= at, false)));
+ IF person AND NOT said AND (o.handover->'problem' IS NULL OR o.handover->'problem'->>'solved_at' IS NOT NULL) THEN
+  UPDATE public."ListingOffer" SET handover = coalesce(handover, '{}'::jsonb) || jsonb_build_object('problem', jsonb_strip_nulls(jsonb_build_object('what', 'pantopus', 'by', 'pantopus', 'at', to_jsonb(at), 'has_it', false, 'after', CASE WHEN ending = 'charged' THEN true END))) WHERE id = o.id;
+ END IF;
+ RETURN jsonb_build_object('first', NOT said, 'person', person, 'offer_id', o.id);
+END $$;
+
+REVOKE ALL ON FUNCTION public.stop_for_item_hold(uuid, uuid, text), public.allow_item_hold(uuid, uuid, integer, text, jsonb, timestamptz), public.guard_rule_offer(), public.follow_item_hold(uuid, public."Payment"), public.follow_item_hold(),
  public.settle_item_hold(uuid, text, uuid, text, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.allow_item_hold(uuid, uuid, integer, text, jsonb, timestamptz), public.settle_item_hold(uuid, text, uuid, text, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.stop_for_item_hold(uuid, uuid, text), public.allow_item_hold(uuid, uuid, integer, text, jsonb, timestamptz), public.settle_item_hold(uuid, text, uuid, text, text) TO service_role;
 COMMIT;

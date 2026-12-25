@@ -4,8 +4,8 @@
 // Token: base64url(payloadJson) + "." + base64url(HMAC-SHA256(STEP_UP_SECRET, payloadJson))
 // payload { uid, sid, purpose, method, jti, exp }   — 5 min
 // purposes: delete_account | revoke_device | revoke_sessions |
-//           change_security_prefs | generic (wildcard, from /reauthenticate)
-// one-shot for delete_account | revoke_device | revoke_sessions — the jti is
+//           change_security_prefs | allow_item_hold | generic (wildcard, from /reauthenticate)
+// one-shot for delete_account | revoke_device | revoke_sessions | allow_item_hold — the jti is
 // consumed in AuthChallenge (purpose 'stepup_used', PK conflict ⇒ used).
 //
 // Restored-session rule: a token obtained with method 'device_key' is refused
@@ -24,8 +24,8 @@ const logger = require('../utils/logger');
 const authPolicy = require('../config/authPolicy');
 const authSessionService = require('../services/authSessionService');
 
-const PURPOSES = Object.freeze(['delete_account', 'revoke_device', 'revoke_sessions', 'change_security_prefs', 'generic']);
-const ONE_SHOT_PURPOSES = Object.freeze(['delete_account', 'revoke_device', 'revoke_sessions']);
+const PURPOSES = Object.freeze(['delete_account', 'revoke_device', 'revoke_sessions', 'change_security_prefs', 'allow_item_hold', 'generic']);
+const ONE_SHOT_PURPOSES = Object.freeze(['delete_account', 'revoke_device', 'revoke_sessions', 'allow_item_hold']);
 const METHODS = Object.freeze(['password', 'device_key', 'passkey', 'oauth']);
 const HEADER = 'x-step-up';
 

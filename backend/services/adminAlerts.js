@@ -650,6 +650,15 @@ async function notifyOwnRefundSentBack({ refundId, cents, forWhat, who = 'buyer'
     label: 'own-refund-sent-back', meta: { refundId } });
 }
 
+/** Pantopus held a card in a way nobody had allowed: automatic holds are off for everybody, and only the founder turns them on again. */
+async function notifyHoldsStopped({ offerId, why }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const url = `${appBaseUrl()}/app/admin/handovers${offerId ? `?offer=${encodeURIComponent(offerId)}` : ''}`;
+  const line = 'A second check found an automatic hold on a card that nobody had allowed. Automatic holds are off for everybody now, and stay off until you turn them on again.';
+  return deliver({ to, subject: '[Pantopus] Automatic holds have stopped', text: [line, `What was wrong: ${why}.`, url].join('\n\n'), html: `<p>${escapeHtml(line)}</p><p>What was wrong: ${escapeHtml(why)}.</p><p><a href="${escapeHtml(url)}">Open it</a></p>`, label: 'holds-stopped', meta: { offerId } });
+}
+
 /**
  * A buyer or a seller says that something is wrong with a Marketplace handover whose card is held, or was charged. `stage`: new, half (half of the time is
  * over and nobody has begun) or overdue. Only the case's number and its deadlines: who, what and how much are on its page.
@@ -1018,7 +1027,7 @@ module.exports = {
   notifyReportToReview,
   notifyRefundSentBack,
   notifyOwnRefundSentBack,
-  notifyHandoverProblem,
+  notifyHandoverProblem, notifyHoldsStopped,
   notifyGuestCardReported,
   notifyListingToReview,
   notifyRemovalVoteToReview,

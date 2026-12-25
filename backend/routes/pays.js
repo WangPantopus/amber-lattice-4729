@@ -327,10 +327,17 @@ async function resolveGigCheckout({ payerId, gigId }) {
   };
 }
 
+/** Pantopus is asking the bank for this very item right now, as its buyer allowed (services/deals/spend/hold.js): never a second hold beside it. */
+async function assertNotBeingHeld(offerId) {
+  const { data, error } = await supabaseAdmin.from('AgentAttempt').select('id').eq('provider_ref', offerId).eq('dispatch_state', 'claiming').limit(1);
+  if (error) throw paymentRouteError(503, 'Payment status is unavailable. Please check the status and try again.');
+  if (data.length) throw paymentRouteError(409, 'Your card is being held for this right now. Look again in a moment.');
+}
+
 async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
   const { data: offer, error: offerError } = await supabaseAdmin
     .from('ListingOffer')
-    .select('id, listing_id, buyer_id, seller_id, amount, status, terms, facts_version')
+    .select('id, listing_id, buyer_id, seller_id, amount, status, terms, facts_version, sent_by_rule')
     .eq('id', offerId)
     .single();
 
@@ -368,6 +375,8 @@ async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
   if (offer.facts_version != null && await itemsOn(payerId) && itemFacts.isOutdated(listing, offer)) {
     throw Object.assign(paymentRouteError(409, 'The seller corrected something about this item. Look at it before you pay.'), { offerCode: 'OFFER_OUTDATED' });
   }
+
+  if (offer.sent_by_rule) await assertNotBeingHeld(offerId);
 
   const amount = dollarsToCents(offer.amount);
   assertPayableAmount(amount);
@@ -523,7 +532,11 @@ async function linkGigCheckoutPayment({ checkout, result }) {
 /** The seller may have taken the item back while Stripe was asked: a payment for an offer that ended is let go, not handed over. */
 async function assertStillAccepted({ checkout, result }) {
   if (!checkout.offerId || !result?.paymentId) return;
-  const { data: offer, error } = await supabaseAdmin.from('ListingOffer').select('status, ending').eq('id', checkout.offerId).maybeSingle();
+  const { data: offer, error } = await supabaseAdmin.from('ListingOffer').select('status, ending, sent_by_rule').eq('id', checkout.offerId).maybeSingle();
+  if (offer?.sent_by_rule) {
+    // Both began in the same moment: this one gives way, as the other does when it finds this one (settle_item_hold).
+    try { await assertNotBeingHeld(checkout.offerId); } catch (err) { await stripeService.cancelAuthorization(result.paymentId); throw err; }
+  }
   if (error || (offer?.status === 'accepted' && !offer.ending)) return;
   await stripeService.cancelAuthorization(result.paymentId).catch((err) => logger.error('A payment for an ended offer was not let go', { paymentId: result.paymentId, error: err.message }));
   throw paymentRouteError(409, 'This offer has ended. Nothing was charged.');
