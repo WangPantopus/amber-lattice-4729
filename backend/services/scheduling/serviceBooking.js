@@ -461,6 +461,14 @@ async function syncServiceBooking(item) {
   if (!hidden && waiting.length) await keepPaused(item, []);
 }
 
+/** The same for many items at once, as after an import, a bulk change or a register's sync: only those that are booked are written. */
+async function syncServiceBookings(items) {
+  if (!items.length) return;
+  const linked = new Set((await readByIds(items.map((item) => item.id), (ids) => supabaseAdmin.from('EventType')
+    .select('catalog_item_id').in('catalog_item_id', ids))).map((link) => link.catalog_item_id));
+  for (const item of items) if (linked.has(item.id)) await syncServiceBooking(item);
+}
+
 // ── What others see ──────────────────────────────────────────
 
 async function linksByItem(items, columns) {
@@ -581,4 +589,4 @@ async function attachOwnerBooking(items) {
   });
 }
 
-module.exports = { readServiceBooking, setServiceBooking, syncServiceBooking, attachBooking, attachOwnerBooking, bookingSummary, bookingSlugs, isBookedOnline };
+module.exports = { readServiceBooking, setServiceBooking, syncServiceBooking, syncServiceBookings, attachBooking, attachOwnerBooking, bookingSummary, bookingSlugs, isBookedOnline };
