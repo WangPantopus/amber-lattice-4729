@@ -132,7 +132,7 @@ function SessionPackagesRow() {
 }
 
 /** Bookings: the scheduling list while scheduling is open on this build; otherwise the bookings and packages Phase A lists. */
-function BookingsSegment({ signedIn, onReview }: { signedIn: boolean; onReview: Review }) {
+function BookingsSegment({ signedIn, onReview, first }: { signedIn: boolean; onReview: Review; /** The booking they came for. */ first: string | null }) {
   const schedulingOpen = webFeatureFlags.scheduling && !isLaunchCutPath('/app/scheduling/my-bookings');
   const list = useTransactions('bookings', { filter: 'all', kind: ['booking', 'package'] }, signedIn && !schedulingOpen);
   const nothing = <WarmEmpty icon={CalendarCheck} title="No bookings yet" body="Book a service on a business’s page; your bookings and session packages show up here." />;
@@ -141,7 +141,7 @@ function BookingsSegment({ signedIn, onReview }: { signedIn: boolean; onReview: 
       <>
         <SessionPackagesRow />
         <SchedulingOwnerProvider>
-          <MyBookingsList nothing={nothing} />
+          <MyBookingsList nothing={nothing} first={first} />
         </SchedulingOwnerProvider>
       </>
     );
@@ -269,7 +269,7 @@ function HubContent({ initialTab }: { initialTab?: ActivityTab }) {
     switch (tab) {
       case 'active': return <ActiveSegment signedIn={signedIn} onReview={review} />;
       case 'orders': return <OrdersList empty={<WarmEmpty title="No orders yet" body="Order for pickup from a business’s page, and follow it here." />} />;
-      case 'bookings': return <BookingsSegment signedIn={signedIn} onReview={review} />;
+      case 'bookings': return <BookingsSegment signedIn={signedIn} onReview={review} first={searchParams.get('booking')} />;
       case 'receipts': return <ReceiptsSegment signedIn={signedIn} view={view} onView={(next) => write('receipts', next)} onReview={review} />;
       case 'rewards': return <RewardsList signedIn={signedIn} nothing={<WarmEmpty icon={Gift} title="No rewards yet" body="Punch cards and gift cards from the businesses you buy from show up here." />} />;
       default: return <Spinner />;

@@ -19,7 +19,7 @@ import { useIdeas } from './useIdeas';
 /** `onChangeAsk`: the person's words go back into the box; with words of its own, those do. */
 export default function IdeaCard({ answer: first, onChangeAsk }: { answer: IdeaAnswer; onChangeAsk?: (words?: string) => void }) {
   const { isOnline } = useOnlineStatus();
-  const ideas = useIdeas({ first });
+  const ideas = useIdeas({ first, keepAs: `card:${first.as_of}` });
   const { answer, question, trouble, over, busy, slow } = ideas;
   const [typed, setTyped] = useState<string | null>(null);
   const asking = !!question;

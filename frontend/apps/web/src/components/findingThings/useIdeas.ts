@@ -6,10 +6,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ai } from '@pantopus/api';
-import type { IdeaAnswer, IdeaPlace, IdeaWant, OrderAsk } from '@pantopus/types';
+import type { IdeaAnswer, IdeaPlace, IdeaWant } from '@pantopus/types';
 import { WORDS } from '@/lib/findingThings';
 import { isOnline } from '@/lib/connectivity';
 import { readRoundedLocation } from '@/lib/todayArea';
+import { keepAnswer, keptAnswer, type Ask } from './keptAnswers';
 
 /** What this website opens (contract, section 4). */
 export const OPENS = ['plan', 'post', 'task', 'business', 'assistant', 'start_plan'];
@@ -27,9 +28,6 @@ export interface Trouble {
   /** With "limited": when it may be asked again (ms). */
   until?: number;
 }
-
-/** `order`: what an order was asked for with ("soup", "no shellfish"); every request after it says so again. */
-interface Ask { want: IdeaWant; shown: string[]; order?: OrderAsk | null }
 
 export interface Ideas {
   /** What is on the screen: an idea, or why there is none. */
@@ -51,6 +49,8 @@ export interface Ideas {
   denied: boolean;
   canAnother: boolean;
   ask: (want: IdeaWant, where?: IdeaPlace) => void;
+  /** Brings back the answer that a page was opened from, under this name; false: there is none. */
+  restore: (name: string) => boolean;
   /** The place the answer on the screen came from, for another request made beside it. */
   placeNow: () => IdeaPlace | undefined;
   another: () => void;
@@ -79,22 +79,26 @@ const asks = (answer: IdeaAnswer | null) => answer?.state === 'where' || answer?
 
 /**
  * `first`: an answer the screen already has (the assistant's). `card`: one card among other things, where only an idea is
- * shown: when there is no other one, the one on the screen stays. `onOff`: the switch went off.
+ * shown: when there is no other one, the one on the screen stays. `onOff`: the switch went off. `keepAs`: the name its answer
+ * is kept under while a page opened from it is on the screen.
  */
-export function useIdeas({ first = null, card = false, onOff }: { first?: IdeaAnswer | null; card?: boolean; onOff?: () => void } = {}): Ideas {
+export function useIdeas({ first: given = null, card = false, onOff, keepAs = null }: { first?: IdeaAnswer | null; card?: boolean; onOff?: () => void; keepAs?: string | null } = {}): Ideas {
   const client = useQueryClient();
+  // The assistant's card, as it was when the person opened a page from it.
+  const [left] = useState(() => (given && keepAs ? keptAnswer(keepAs) : null));
+  const first = left?.answer ?? given;
   const [answer, setAnswer] = useState<IdeaAnswer | null>(asks(first) ? null : first);
   const [question, setQuestion] = useState<IdeaAnswer | null>(asks(first) ? first : null);
-  const [readAt, setReadAt] = useState(() => (first ? Date.parse(first.as_of) || Date.now() : 0));
+  const [readAt, setReadAt] = useState(() => left?.readAt ?? (first ? Date.parse(first.as_of) || Date.now() : 0));
   const [trouble, setTrouble] = useState<Trouble | null>(null);
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [slow, setSlow] = useState(false);
   const [locating, setLocating] = useState(false);
   const [denied, setDenied] = useState(false);
-  const place = useRef<IdeaPlace | undefined>(undefined);
+  const place = useRef<IdeaPlace | undefined>(left?.place);
   // What the answer on the screen came from, for "Another idea".
-  const asked = useRef<Ask | null>(first ? { want: first.want as IdeaWant, shown: first.idea ? [first.idea.id] : [], order: first.asked } : null);
+  const asked = useRef<Ask | null>(left ? left.asked : first ? { want: first.want as IdeaWant, shown: first.idea ? [first.idea.id] : [], order: first.asked } : null);
   // What the open question is for.
   const placeFor = useRef<Ask | null>(asked.current);
   // The last request, for "Try again".
@@ -170,6 +174,24 @@ export function useIdeas({ first = null, card = false, onOff }: { first?: IdeaAn
     setQuestion(null); setDenied(false); setTrouble(null); setOver(false);
     void send({ want, shown: [] }, where);
   }, [send, card]);
+  const restore = useCallback((name: string) => {
+    const back = keptAnswer(name);
+    if (!back) return false;
+    place.current = back.place;
+    asked.current = back.asked;
+    placeFor.current = back.asked;
+    last.current = back.asked && { next: back.asked, where: back.place };
+    setQuestion(null); setDenied(false); setTrouble(null); setOver(false);
+    setAnswer(back.answer);
+    setReadAt(back.readAt);
+    return true;
+  }, []);
+  const latest = useRef({ keepAs, answer, readAt });
+  useEffect(() => { latest.current = { keepAs, answer, readAt }; });
+  useEffect(() => () => {
+    const { keepAs: name, answer: shown, readAt: at } = latest.current;
+    if (name && shown) keepAnswer(name, { answer: shown, readAt: at, asked: asked.current, place: place.current });
+  }, []);
   const placeNow = useCallback(() => place.current, []);
   const another = useCallback(() => {
     if (!asked.current || running.current || performance.now() < settled.current) return;
@@ -222,6 +244,6 @@ export function useIdeas({ first = null, card = false, onOff }: { first?: IdeaAn
     answer, readAt, question, trouble, over, busy, slow, locating, denied,
     // An order that came without what it was asked for with ("no shellfish") can't be asked for again.
     canAnother: !!answer?.another && !(first?.idea?.order && first.asked === undefined && answer === first) && (asked.current?.shown.length ?? 0) < MOST_SHOWN,
-    ask, placeNow, another, again, locate, typing, lookIn, askWhere, closeQuestion, stop, close,
+    ask, restore, placeNow, another, again, locate, typing, lookIn, askWhere, closeQuestion, stop, close,
   };
 }

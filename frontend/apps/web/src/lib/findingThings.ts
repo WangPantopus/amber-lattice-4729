@@ -11,7 +11,8 @@ export const WORDS = {
   where: { title: 'Where are you?', line: 'So we can find something close.', note: 'Used for this answer, then forgotten.' },
   field: 'Town or ZIP code',
   denied: 'We can’t see where you are. Type a town or ZIP code instead.',
-  deniedFriends: 'We can’t see where you are, so we can’t look for plans near you.',
+  deniedFriends: 'We can’t see where you are, so we can’t look for plans near you. You can allow it in your browser’s settings, or start a plan yourself.',
+  startPlan: 'Start a plan',
   unavailable: { title: 'We couldn’t look just now', line: 'It may be your connection, or it may be us.' },
   limited: 'That’s a lot of ideas for now. Try again in a little while.',
   offline: { title: 'You’re offline', line: 'We can’t look for something nearby right now.' },
@@ -83,3 +84,9 @@ export function sayNotToday(account: string | null, zone?: string): void {
 let words: string | null = null;
 export const handToAsk = (text: string | null | undefined): void => { words = text?.trim() || null; };
 export const takeForAsk = (): string | null => { const given = words; words = null; return given; };
+
+/** What stands above its empty box, when a choice opened it at once ("What needs doing?"). */
+type AskLead = { title: string; line: string | null };
+let lead: AskLead | null = null;
+export const leadAskWith = (given: AskLead | null): void => { lead = given; };
+export const takeAskLead = (): AskLead | null => { const given = lead; lead = null; return given; };

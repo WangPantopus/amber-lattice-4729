@@ -298,7 +298,9 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
   };
   const needOf = (item: ai.NeedItem): Need => {
     const buttons = item.actions.flatMap((action, i) => buttonOf(item, action, i)).slice(0, 2);
-    const href = webPathForAppLink(item.link);
+    const page = webPathForAppLink(item.link);
+    // The booking it is about stands first there.
+    const href = page && item.type === 'booking_new_time' && item.subject?.id ? `${page}${page.includes('?') ? '&' : '?'}booking=${encodeURIComponent(item.subject.id)}` : page;
     const only = href ? undefined : buttons.find((button) => button.onPress && !button.filled)?.onPress;
     return { id: item.id, type: item.type, group: item.group, look: lookOf(item), title: item.title, subtitle: item.subtitle, line: item.line, buttons, href, onOpen: only };
   };
