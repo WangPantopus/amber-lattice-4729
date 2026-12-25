@@ -145,9 +145,8 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
         return copy
     }
 
-    /// The dialogs a row's ··· opens, on a clear view behind that button, which they point at: on every screen with
-    /// `DialogPlace.buttonOnEveryScreen` and the row's id, or only on an iPad and the open Duo with `DialogPlace.button`,
-    /// beside the screen's own at `DialogPlace.screen`.
+    /// The dialogs a row's ··· opens, on a clear view behind that button, which they point at. Each row draws its own, on
+    /// every device: open them only for the row they are given.
     func rowMenuDialogs(_ dialogs: @escaping @MainActor (RowModel) -> AnyView) -> Self {
         var copy = self
         copy.rowMenuDialogs = dialogs

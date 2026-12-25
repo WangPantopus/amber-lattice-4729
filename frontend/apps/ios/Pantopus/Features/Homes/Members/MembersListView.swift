@@ -182,7 +182,7 @@ public struct MembersListView: View {
     private func memberActions(ofRow id: String) -> MemberActionsDialogs {
         MemberActionsDialogs(
             viewModel: viewModel,
-            place: .buttonOnEveryScreen(id),
+            rowID: id,
             actionsTarget: $actionsTarget,
             roleTarget: $roleTarget,
             movedOutTarget: $movedOutTarget
@@ -233,7 +233,8 @@ public struct MembersListView: View {
 /// `ViewModifier` so the screen body stays under SwiftLint's body limit.
 private struct MemberActionsDialogs: ViewModifier {
     let viewModel: MembersListViewModel
-    let place: DialogPlace
+    /// The row whose ··· these are.
+    let rowID: String
     @Binding var actionsTarget: MemberActionTarget?
     @Binding var roleTarget: MemberActionTarget?
     @Binding var movedOutTarget: MemberActionTarget?
@@ -242,7 +243,7 @@ private struct MemberActionsDialogs: ViewModifier {
         content
             .confirmationDialog(
                 actionsTarget?.name ?? "Member",
-                isPresented: place.isPresented($actionsTarget),
+                isPresented: isOpenHere($actionsTarget),
                 titleVisibility: .visible,
                 presenting: actionsTarget
             ) { target in
@@ -278,7 +279,7 @@ private struct MemberActionsDialogs: ViewModifier {
             }
             .confirmationDialog(
                 roleTarget.map { "Change role: \($0.name)" } ?? "Change role",
-                isPresented: place.isPresented($roleTarget),
+                isPresented: isOpenHere($roleTarget),
                 titleVisibility: .visible,
                 presenting: roleTarget
             ) { target in
@@ -293,6 +294,15 @@ private struct MemberActionsDialogs: ViewModifier {
             } message: { target in
                 Text("Current role: \(MemberRole.parse(target.currentRole).label)")
             }
+    }
+
+    /// Open at this row while the target is its member. Phones too: from iOS 26 their dialogs are bubbles as well, and from
+    /// the screen one points at whichever row is there.
+    private func isOpenHere(_ target: Binding<MemberActionTarget?>) -> Binding<Bool> {
+        Binding(
+            get: { target.wrappedValue?.id == rowID },
+            set: { shown in if !shown, target.wrappedValue?.id == rowID { target.wrappedValue = nil } }
+        )
     }
 }
 
