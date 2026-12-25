@@ -608,7 +608,9 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
   };
   const flag = (name) => isFeatureEnabledOrThrow(name, viewer).catch((err) => { failed(`flag:${name}`, err); return false; });
   const [zone, plans, dispatch, ideas, weekly, trips] = await Promise.all([
-    zoneFor(user.id, deviceZone), flag('plans'), flag('real_world_dispatch'), ideasOn(viewer), week.weekOn(viewer), away.isOn(viewer).catch(() => false),
+    zoneFor(user.id, deviceZone), flag('plans'), flag('real_world_dispatch'), ideasOn(viewer), week.weekOn(viewer),
+    // Read by `flag` first: a switch that can't be read makes the list partial, like any other.
+    flag(away.SWITCH).then((on) => on && away.isOn(viewer)).catch(() => false),
   ]);
   let homes = null;
   let listed_ = null;
