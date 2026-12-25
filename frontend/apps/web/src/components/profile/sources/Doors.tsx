@@ -13,7 +13,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import Screen from './Screen';
 import { CircleFace } from './CircleView';
 import { card, overline } from './blocks';
-import { askBeforeLeaving } from '@/components/takenCareOf/useSettling';
+import { askBeforeLeaving, useBackAsks } from '@/components/takenCareOf/useSettling';
 
 /** "November 24" (or "November 24, 2025" another year) from a YYYY-MM-DD day. */
 export function dayText(value: string | null | undefined): string {
@@ -387,8 +387,10 @@ export function DoorsEditor({ firstName, onClose, onSaved }: { firstName: string
   const close = async () => {
     if (saving) return;
     if (changed && !(await askBeforeLeaving({ title: 'Leave without saving your doors?', confirmLabel: 'Leave without saving', cancelLabel: 'Keep changing', variant: 'destructive' }))) return;
+    await leave();
     onClose();
   };
+  const leave = useBackAsks(changed, () => { void close(); });
   const toggle = (key: string, on: boolean) => {
     setRows((list) => (on ? (list.length >= 5 || list.some((r) => r.key === key) ? list : [...list, { key, end: '', open_to: 'anyone' }]) : list.filter((r) => r.key !== key)));
   };
@@ -418,6 +420,7 @@ export function DoorsEditor({ firstName, onClose, onSaved }: { firstName: string
         ? { key: r.key, end: r.end.trim(), open_to: r.open_to }
         : { key: r.key, open_to: r.open_to }));
       await api.profilePage.saveDoors(body);
+      await leave();
       onSaved();
     } catch (err) {
       setError(extractApiError(err, 'Couldn’t save your doors. Try again.'));
