@@ -3189,15 +3189,25 @@ router.get('/price-benchmark', optionalAuth, async (req, res) => {
  * What a job of this kind can include, for the composer and the bid form.
  * MUST be before /:gigId routes so "requirements" is not matched as a gig ID.
  */
-router.get('/requirements', verifyToken, scopeRoute((req, res) => {
+/** The rows this person let Pantopus tick for them, and one that could be remembered (services/deals/learn); neither without that switch. */
+async function requirementsOf(user, category, text) {
+  const { use, ...learn } = { use: require('../services/deals/learn/use'), ...require('../services/deals/learn') };
+  const live = await use.liveFor(user);
+  if (!live) return jobScope.catalogue(category, text);
+  const list = jobScope.catalogue(category, text, use.includes(jobScope.catalogue(category).category, live));
+  const now = require('../services/deals/words').at(Date.now(), await require('../services/ai/plainTimes').zoneFor(user.id));
+  return { ...list, suggestion: await learn.suggestionFor(user, (one) => one.key === 'task_includes' && one.scope === list.category, now, now.zoneName).catch(() => null) };
+}
+
+router.get('/requirements', verifyToken, scopeRoute(async (req, res) => {
   if (typeof req.query.category !== 'string' || !req.query.category) return res.status(400).json({ error: 'category is required' });
-  return res.json(jobScope.catalogue(req.query.category, typeof req.query.text === 'string' ? req.query.text : ''));
+  return res.json(await requirementsOf(req.user, req.query.category, typeof req.query.text === 'string' ? req.query.text : ''));
 }));
 
 /** POST /api/gigs/requirements { category, text }: the same with the task's words, which don't belong in an address. */
 router.post('/requirements', verifyToken, dealQuestionLimiter, validate(Joi.object({
   category: Joi.string().max(100).required(), text: Joi.string().max(5000).allow('', null),
-}), { hide: ['text'] }), scopeRoute((req, res) => res.json(jobScope.catalogue(req.body.category, req.body.text || ''))));
+}), { hide: ['text'] }), scopeRoute(async (req, res) => res.json(await requirementsOf(req.user, req.body.category, req.body.text || ''))));
 
 /**
  * POST /api/gigs/:gigId/save

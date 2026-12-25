@@ -1,7 +1,7 @@
 -- Backwards compatible: yes. One column that no older code reads or writes, an index, two new functions that only the new backend calls, a
 -- switch that is off, a trigger function that lets go of what a withdrawn automatic yes held, and the clean-up function, which now keeps what
 -- is held beside a bid that waits (nothing held that before). No existing column or row changes.
--- Apply after 20261226213000_item_automatic_yes.sql and before the backend that uses it.
+-- Apply after 20261226230000_deal_learning.sql and before the backend that uses it.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

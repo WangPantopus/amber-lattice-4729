@@ -2,7 +2,7 @@
 
 **For:** the web, iPhone (with iPad and the open Duo) and Android builds of phase 5, as far as it goes without money: parts 5A and 5B of the design's page 21. Build from this page.
 **The design:** [Revision 2](./design-revision-2.html), pages 12, 13, 21, 25 and 26. **Why something is as it is:** [README.md](./README.md), decisions 58 and later.
-**Server code:** `backend/services/deals/accept.js`, `supabase/migrations/20261226220000_helper_accepts_work.sql`.
+**Server code:** `backend/services/deals/accept.js`, `supabase/migrations/20261226231500_helper_accepts_work.sql`.
 
 ## Changes
 

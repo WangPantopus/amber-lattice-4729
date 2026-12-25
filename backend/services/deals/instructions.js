@@ -9,6 +9,7 @@
  */
 
 const crypto = require('crypto');
+const Joi = require('joi');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { isUuid, clip } = require('../ai/assistantKit');
@@ -24,13 +25,20 @@ const work = require('./work');
 const gigEligibility = require('../gigEligibility');
 const scope = require('./scope');
 const { canonicalGigCategory } = require('../magicTaskService');
+const { DAYPARTS, sizeOf } = require('../../config/dealLearning');
 const talks = () => require('./talk/talks');
 // Buying and selling items (docs/product/deal-agent/07-items-contract.md): the same preview, confirmation and stop, with terms of their own.
 const goals = require('./items/goals');
 const board = () => require('./items/board');
+// What a person let Pantopus remember (docs/product/deal-agent/10-learning-contract.md): it fills in a form or breaks a tie, and is null without its switch.
+const learn = () => ({ use: require('./learn/use'), ...require('./learn') });
 const ITEM_ROLES = ['buyer', 'seller'];
 const isItem = (role) => ITEM_ROLES.includes(role);
 const SCHEMAS = { poster: terms.posterSchema, helper: terms.helperSchema, buyer: goals.buyerSchema, seller: goals.sellerSchema };
+// Fields that only exist with that switch. `undefined` is "not said", which is where a preference may stand in; null is "none".
+const LEARNED = Joi.array().max(8).items(Joi.object({ id: Joi.string().max(120).required(), memory_id: Joi.string().uuid().required(), field: Joi.string().max(40).required() }));
+const LEARNS = { poster: { prefer_time: Joi.string().valid(...Object.keys(DAYPARTS)).allow(null), learned: LEARNED }, helper: { learned: LEARNED }, buyer: { prefer: Joi.string().valid('delivery', 'pickup').allow(null), learned: LEARNED }, seller: { learned: LEARNED } };
+const schemaFor = (role, live) => (live ? SCHEMAS[role].keys(LEARNS[role]) : SCHEMAS[role]);
 /** Whether this person has the switches for this side. */
 const roleOn = (user, role) => (isItem(role) ? itemDealsOn(user) : dealsOn(user));
 /** The one thing a poster's or a seller's deal is about; a search has none. */
@@ -54,17 +62,17 @@ async function gigFor(userId, gigId) {
 }
 
 /** Terms read again for the person: what the sheet shows, with every default filled in. */
-async function understood(user, { role, subject, given, draft = null }, now) {
-  if (isItem(role)) return goals.understood(user, { role, subject, given }, now, { negotiation: await require('./items/talk/talks').talkOn(user) });
+async function understood(user, { role, subject, given, draft = null, raw = null, live = null }, now) {
+  if (isItem(role)) return goals.understood(user, { role, subject, given, raw }, now, { negotiation: await require('./items/talk/talks').talkOn(user), live });
   const negotiation = await talks().talkOn(user);
-  if (draft) return { ...terms.forPoster(draft, given, now, { negotiation }), gig: draft };
+  if (draft) return { ...terms.forPoster(draft, given, now, { negotiation, live }), gig: draft };
   if (role === 'poster') {
     const gig = await gigFor(user.id, subject?.id);
-    return { ...terms.forPoster(gig, given, now, { negotiation }), gig };
+    return { ...terms.forPoster(gig, given, now, { negotiation, live }), gig };
   }
   const accept = require('./accept');
   const [home, adult, automatic, paid] = await Promise.all([places.homeOf(user.id), gigEligibility.adultRefusal(user.id, 'take tasks'), accept.autoOn(user), given.auto ? accept.canBePaid(user.id) : true]);
-  return { ...terms.forHelper(home, given, now, { adult, negotiation, automatic, paid }), home };
+  return { ...terms.forHelper(home, given, now, { adult, negotiation, automatic, paid, live, raw }), home };
 }
 
 // The database keeps an object's fields in its own order, so a window is compared by what it says.
@@ -103,38 +111,39 @@ function draftGig(user, { title, category, requirements, location, device_zone: 
 }
 
 /** The same preview for a draft. It never has a card, so it can't be turned on: that takes a task that is there. */
-async function previewDraft(user, { subject, terms: raw = {}, device_time_zone: deviceZone = null }, now = new Date()) {
-  const { value: given, error } = terms.posterSchema.validate(raw || {}, { abortEarly: true, stripUnknown: true });
+async function previewDraft(user, { subject, terms: raw = {}, device_time_zone: deviceZone = null, live = null }, now = new Date()) {
+  const { value: given, error } = schemaFor('poster', live).validate(raw || {}, { abortEarly: true, stripUnknown: true });
   if (error) throw new DealError(400, 'TERMS_INVALID', 'Something in these instructions isn’t right. Check them again.', { field: error.details[0]?.path?.[0] ?? null });
   const { type: _type, ...task } = subject;
   const gig = draftGig(user, { ...task, device_zone: deviceZone });
-  const read = await understood(user, { role: 'poster', given, draft: gig }, now);
+  const read = await understood(user, { role: 'poster', given, draft: gig, raw, live }, now);
   await roomFor(user.id, read.terms);
   // What only a posted task has.
   const { gig_id: _id, scope_version: _version, task_key: _key, ...shown } = read.terms;
   return {
     card_id: null, expires_at: null, rule_id: null, revision: null, draft: true, title: read.title, terms: shown, summary: read.summary, allowed: read.allowed, never: read.never,
-    others_see: read.others_see, ends_line: read.ends_line, problems: read.problems, levels: read.levels, typical: await typicalFor(gig),
+    others_see: read.others_see, ends_line: read.ends_line, problems: read.problems, levels: read.levels, typical: await typicalFor(gig), ...(await beside(user, read, live, now)),
   };
 }
 
 /** The seller's sheet beside the form for a listing: what the terms would mean. Posting it, then reading the same terms once more, turns it on. */
-async function previewListingDraft(user, { subject, given }, now) {
-  const read = await understood(user, { role: 'seller', subject, given }, now);
+async function previewListingDraft(user, { subject, given, raw, live }, now) {
+  const read = await understood(user, { role: 'seller', subject, given, raw, live }, now);
   await roomFor(user.id, read.terms);
   const { listing_id: _id, item_key: _key, ...shown } = read.terms;
   return {
     card_id: null, expires_at: null, rule_id: null, revision: null, draft: true, title: read.title, terms: shown, summary: read.summary, allowed: read.allowed, never: read.never, others_see: read.others_see, ends_line: read.ends_line, problems: read.problems,
-    levels: read.levels, strategies: read.strategies, gross_cents: read.gross_cents, automatic: read.automatic,
+    levels: read.levels, strategies: read.strategies, gross_cents: read.gross_cents, automatic: read.automatic, ...(await beside(user, read, live, now, { kind: subject.kind })),
   };
 }
 
 async function preview(user, { role, subject = null, terms: raw = {}, rule_id: ruleId = null, revision = null, device_time_zone: deviceZone = null }, now = new Date()) {
   if (!(await roleOn(user, role))) throw OFF.deals();
-  if (subject?.type === 'draft') return previewDraft(user, { subject, terms: raw, device_time_zone: deviceZone }, now);
-  const { value: given, error } = SCHEMAS[role].validate(raw || {}, { abortEarly: true, stripUnknown: true });
+  const live = await learn().use.liveFor(user);
+  if (subject?.type === 'draft') return previewDraft(user, { subject, terms: raw, device_time_zone: deviceZone, live }, now);
+  const { value: given, error } = schemaFor(role, live).validate(raw || {}, { abortEarly: true, stripUnknown: true });
   if (error) throw new DealError(400, 'TERMS_INVALID', 'Something in these instructions isn’t right. Check them again.', { field: error.details[0]?.path?.[0] ?? null });
-  if (subject?.type === 'listing_draft') return previewListingDraft(user, { subject, given }, now);
+  if (subject?.type === 'listing_draft') return previewListingDraft(user, { subject, given, raw, live }, now);
   let row = null;
   if (ruleId) {
     row = await store.find(user.id, ruleId);
@@ -142,7 +151,7 @@ async function preview(user, { role, subject = null, terms: raw = {}, rule_id: r
     if (revision != null && row.revision !== revision) throw changed();
   } else if (role === 'poster') row = await store.forGig(user.id, subject?.id);
   else if (role === 'seller') row = await store.forListing(user.id, subject?.id);
-  const read = await understood(user, { role, subject: ['poster', 'seller'].includes(role) ? { id: (row && subjectOf(row.config)) || subject?.id } : null, given }, now);
+  const read = await understood(user, { role, subject: ['poster', 'seller'].includes(role) ? { id: (row && subjectOf(row.config)) || subject?.id } : null, given, raw, live }, now);
   if (!row) await roomFor(user.id, read.terms);
   await oneVoice(user.id, read.terms);
   const next = row ? row.revision + 1 : 1;
@@ -155,8 +164,25 @@ async function preview(user, { role, subject = null, terms: raw = {}, rule_id: r
     card_id: cardId, expires_at: cardId ? expiresAt : null, rule_id: row?.id || null, revision: next, title: read.title,
     terms: read.terms, summary: read.summary, allowed: read.allowed, never: read.never, others_see: read.others_see, ends_line: read.ends_line, problems: read.problems,
     levels: read.levels, ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(read.gig ? { typical: await typicalFor(read.gig) } : {}),
-    ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents } : {}), ...(read.automatic ? { automatic: read.automatic } : {}),
+    ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents } : {}), ...(read.automatic ? { automatic: read.automatic } : {}), ...(await beside(user, read, live, now, { kind: read.listing?.item_facts?.kind })),
   };
+}
+
+/**
+ * What a sheet shows of learning, only with its switch: `uses`, what a remembered preference filled in or decides, and `suggestion`, one that could be
+ * remembered for what this sheet asks. Unread, the sheet is as it is without it.
+ */
+async function beside(user, read, live, now, { kind = null } = {}) {
+  if (!live) return {};
+  const { role } = read.terms;
+  const wanted = { buyer: (one) => one.key === 'item_way' && read.terms.handoff === 'either' && !read.terms.prefer && one.scope === sizeOf(read.terms.kind), helper: (one) => one.key === 'job_kind' && !read.terms.categories.includes(one.value), poster: (one) => one.key === 'task_time' && !read.terms.prefer_time, seller: (one) => one.key === 'sale_loading' && !read.terms.loading && sizeOf(kind) === 'large' }[role];
+  const uses = learn().use.said(read.terms, live);
+  try {
+    return { uses, suggestion: await learn().suggestionFor(user, wanted, words.at(now, read.terms.zone), read.terms.zone) };
+  } catch (err) {
+    logger.warn('learning.suggestion_unread', { userId: user.id, error: err.message });
+    return { uses, suggestion: null };
+  }
 }
 
 /** The labeled price a poster can aim from, or null: "Typical for about an hour: $40 to $70. Our estimate, for the work alone." */
@@ -214,8 +240,11 @@ async function confirm(user, card, now = new Date()) {
   if (Date.parse(card.payload.expires_at) <= now.getTime()) throw new DealError(410, 'CARD_EXPIRED', 'These instructions are a while old. Read them once more.');
   if (await pauses.isPaused(user.id)) throw new DealError(409, 'PAUSED_ALL', 'Everything is paused. Resume first, then start this again.');
   // The task or the home may have changed since the preview.
-  const again = await understood(user, { role: deal.terms.role, subject: { id: subjectOf(deal.terms) }, given: isItem(deal.terms.role) ? SCHEMAS[deal.terms.role].validate(deal.terms, { stripUnknown: true }).value : deal.terms }, now);
+  const live = await learn().use.liveFor(user);
+  const again = await understood(user, { role: deal.terms.role, subject: { id: subjectOf(deal.terms) }, given: isItem(deal.terms.role) ? schemaFor(deal.terms.role, live).validate(deal.terms, { stripUnknown: true }).value : deal.terms, raw: deal.terms, live }, now);
   if (again.problems.length) throw new DealError(409, 'TERMS_CHANGED', again.problems[0].line);
+  // Forgotten, changed or put aside since, or the switch went off: what was read isn't what it would do.
+  if ((deal.terms.learned || []).length !== (again.terms.learned || []).length) throw new DealError(409, 'TERMS_CHANGED', 'What I remember changed. Read the instructions once more.');
   if (!deal.rule_id) await roomFor(user.id, deal.terms);
   await oneVoice(user.id, deal.terms);
   // Reviewed for the task as it was: one that asks for something else since is read again.
@@ -248,6 +277,7 @@ async function confirm(user, card, now = new Date()) {
     payload: { id: cardId, card: CARD, title: card.payload.title, expires_at: card.payload.expires_at, deal: { rule_id: saved.id } },
   }).eq('id', card.id);
   if (markError) logger.warn('deals.card_mark_failed', { userId: user.id, error: markError.message });
+  if (live) saved = await require('./learn/prefs').settle(user.id, saved);
   logger.info('deals.turned_on', { ruleId: saved.id, role: saved.config.role, revision: saved.revision });
   return { status: deal.rule_id ? 200 : 201, rule: ruleView(saved) };
 }
@@ -342,7 +372,7 @@ async function page(user, id, at = new Date()) {
       title: found.noHome ? 'Add your home to search near it.' : found.adult ? found.adult.error : 'Nothing fits yet.', code: found.adult?.code || null, line: `I’ll keep looking until ${until.toFormat('ccc, LLL d')}.`, actions: ['Change search', 'Stop'],
     } : null,
     // What the sheet opens with; its owner's alone.
-    terms: { ...config, card_id: undefined, auto_passed: undefined }, summary: said ? said.summary : [],
+    terms: { ...config, card_id: undefined, auto_passed: undefined, review_why: undefined }, summary: said ? said.summary : [],
     controls: view.controls, history, link: gig ? `pantopus://gigs/${gig.id}/bids` : null,
   };
 }
@@ -354,10 +384,10 @@ async function page(user, id, at = new Date()) {
 async function forTask(user, gigId) {
   const row = await dealsOn(user) ? await store.forGig(user.id, gigId) : null;
   const discussing = await talks().talkOn(user);
-  if (!row) return { terms: null, deal: null, discussing };
+  if (!row) return { terms: null, deal: null, discussing, prefer: null };
   const ended = Date.parse(row.ends_at) <= Date.now();
   const runs = row.enabled && !ended && !(await pauses.isPaused(user.id));
-  return { discussing, terms: runs ? row.config : null, deal: { id: row.id, state: runs ? 'on' : store.isOver(row) || ended ? 'over' : 'paused', level: row.config.level, revision: row.revision } };
+  return { discussing, terms: runs ? row.config : null, prefer: runs ? await learn().use.tieOf(row, 'task_time') : null, deal: { id: row.id, state: runs ? 'on' : store.isOver(row) || ended ? 'over' : 'paused', level: row.config.level, revision: row.revision } };
 }
 
 module.exports = { preview, cardOf, confirm, change, end, remove, page, forTask, ruleView, DAY_MS };

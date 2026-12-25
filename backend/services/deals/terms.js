@@ -15,6 +15,7 @@ const words = require('./words');
 const scope = require('./scope');
 const places = require('./places');
 const compare = require('./compare');
+const use = () => require('./learn/use');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -126,7 +127,7 @@ function clockProblem(windows, zone, now, until) {
 /**
  * The poster's terms for one task: { terms, problems, summary, … }. The task's own times win over the goal's.
  */
-function forPoster(gig, given, now, { negotiation = false } = {}) {
+function forPoster(gig, given, now, { negotiation = false, live = null } = {}) {
   const zone = places.gigZone(gig);
   const local = words.at(now, zone);
   const problems = [];
@@ -150,6 +151,8 @@ function forPoster(gig, given, now, { negotiation = false } = {}) {
     target_cents: given.target_cents ?? null, last_cents: given.last_cents ?? null, trades, questions: QUESTIONS.filter((kind) => (given.questions || QUESTIONS).includes(kind)),
     // What it was reviewed for: a task that asks for something else needs a new look.
     ...(given.level === 'negotiate' ? { scope_version: gig.scope_version ?? 1, task_key: compare.taskKey(gig) } : {}),
+    // What they let Pantopus remember (services/deals/learn), where the task's own hours leave a choice.
+    ...(live ? use().time(words.taskTimes(gig, zone), given, live) : {}),
   };
   problems.push(...(given.level === 'negotiate' && !levels[1].offered && levels[1].why ? [{ field: 'level', line: levels[1].why }] : []), ...posterPriceProblems(terms));
   return { terms, problems, levels, title: gig.title, ends: until, local, ...posterWords(gig, terms, local) };
@@ -208,6 +211,7 @@ function posterWords(gig, terms, now) {
       ...(scope.asked(gig).length ? [{ label: 'Must include', value: mustText(asked) }] : []),
       { label: 'Compare until', value: `${words.shortDay(until, now)} · ${words.hour(until)}` },
       { label: 'What matters most', value: PRIORITY_WORDS[terms.priority] },
+      ...(terms.prefer_time ? [{ label: 'At the same price', value: `${words.capital(terms.prefer_time)} first` }] : []),
       ...(terms.level === 'negotiate' ? negotiationRows(gig, terms) : []),
     ],
     ...(terms.level === 'negotiate' ? {
@@ -238,13 +242,14 @@ function negotiationRows(gig, terms) {
 }
 
 /** The helper's search: from their home, in its zone. */
-function forHelper(home, given, now, { adult = null, negotiation = false, automatic = false, paid = true } = {}) {
+function forHelper(home, given, now, { adult = null, negotiation = false, automatic = false, paid = true, live = null, raw = null } = {}) {
+  const filled = live ? use().kinds(raw, given, live) : { categories: given.categories };
   const problems = [];
   // Asked once, the way a first bid asks; a search for someone who can't take a task would only ever find nothing.
   if (adult) problems.push({ field: null, code: adult.body.code, line: adult.body.error });
   const zone = home?.zone || 'America/Los_Angeles';
   const local = words.at(now, zone);
-  const categories = [...new Set(given.categories.map((name) => canonicalGigCategory(name)).filter((name) => GIG_CATEGORIES.includes(name)))];
+  const categories = [...new Set(filled.categories.map((name) => canonicalGigCategory(name)).filter((name) => GIG_CATEGORIES.includes(name)))];
   const latest = local.plus({ days: HELPER_DAYS_MOST });
   const until = given.until ? words.at(given.until, zone) : local.plus({ days: HELPER_DAYS }).set({ hour: 21, minute: 0, second: 0, millisecond: 0 });
   if (!home) problems.push({ field: 'radius_miles', line: 'Add your home to search near it.' });
@@ -279,7 +284,7 @@ function forHelper(home, given, now, { adult = null, negotiation = false, automa
     if (!paid) problems.push({ field: 'auto', code: 'payout_onboarding_required', line: 'Set up how you get paid first. Open your Wallet to do it.' });
   }
   const more = { target_cents_per_hour: target ?? null, last_cents_per_hour: last ?? null, covers, other_minutes: given.other_minutes ?? 0, start_talks: given.start_talks ?? true, per_day: given.per_day ?? 3 };
-  const terms = { role: 'helper', level, ...more, categories, radius_miles: radius, windows, min_net_cents_per_hour: rate, trip_minutes: trip, cents_per_mile: perMile, buffer_minutes: buffer, until: until.toUTC().toISO(), zone, auto: given.auto ? { most_jobs: given.auto.most_jobs } : null };
+  const terms = { role: 'helper', level, ...more, categories, radius_miles: radius, windows, min_net_cents_per_hour: rate, trip_minutes: trip, cents_per_mile: perMile, buffer_minutes: buffer, until: until.toUTC().toISO(), zone, auto: given.auto ? { most_jobs: given.auto.most_jobs } : null, ...(live ? { learned: filled.learned } : {}) };
   return { terms, problems, levels: helperLevels(negotiation), automatic: { title: 'Handle everything', line: 'Say yes to jobs that fit, as many as you choose. The poster still picks and pays.', offered: automatic, why: automatic ? null : 'This isn’t available right now.', most: 5 }, covers_options: options, title: helperTitle(terms), ends: until, local, ...helperWords(terms, local) };
 }
 
