@@ -56,8 +56,7 @@ private fun IdeaOrderDto.facts(): List<DecisionFact> {
     val several = items.size > 1 || items.any { it.quantity > 1 }
     return listOfNotNull(
         fact(PantopusIcon.ShoppingBag, items.joinToString(", ") { "${it.quantity} × ${it.name}" }).takeIf { several },
-        fact(PantopusIcon.CreditCard, totalText, totalNote),
-        fact(PantopusIcon.Store, payLine),
+        fact(PantopusIcon.CreditCard, totalText, totalNote, payLine?.let { it.trimEnd('.') + "." }),
         fact(PantopusIcon.Clock, readyLine, byLine),
         fact(PantopusIcon.Store, answerLine, cancelLine),
         fact(PantopusIcon.MapPin, location?.name?.takeIf { it != business?.name }, location?.address),

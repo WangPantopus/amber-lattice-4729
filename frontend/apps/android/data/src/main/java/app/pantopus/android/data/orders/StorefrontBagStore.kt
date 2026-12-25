@@ -12,11 +12,14 @@ import com.squareup.moshi.Moshi
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -147,6 +150,12 @@ class StorefrontBagStore
     ) {
         private val adapter = moshi.adapter(StorefrontBag::class.java)
 
+        /**
+         * Counts what was written here. A bag that is being followed is read again after each: the very first one a phone ever
+         * keeps could otherwise go unseen by a checkout that opened in the same moment.
+         */
+        private val writes = MutableStateFlow(0)
+
         private fun accountId(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
 
         private fun keyOf(
@@ -160,13 +169,13 @@ class StorefrontBagStore
             auth.state
                 .map { (it as? AuthRepository.State.SignedIn)?.user?.id }
                 .distinctUntilChanged()
+                .combine(writes) { account, _ -> account }
                 .flatMapLatest { account ->
                     if (account == null) return@flatMapLatest flowOf(StorefrontBag())
                     context.storefrontBags.data
                         .catch { emit(emptyPreferences()) }
                         .map { read(it[keyOf(account, businessId)]) }
-                        .distinctUntilChanged()
-                }
+                }.distinctUntilChanged()
 
         suspend fun update(
             businessId: String,
@@ -177,13 +186,14 @@ class StorefrontBagStore
             runCatching {
                 context.storefrontBags.edit { prefs ->
                     val next = change(read(prefs[key]))
-                    if (next.isEmpty && next.offerDeliveryId == null) {
+                    if (next.isEmpty && next.offerDeliveryId == null && next.locationId == null) {
                         prefs.remove(key)
                     } else {
                         prefs[key] = adapter.toJson(next.copy(at = System.currentTimeMillis()))
                     }
                 }
             }
+            writes.update { it + 1 }
         }
 
         suspend fun clear(businessId: String) = update(businessId) { StorefrontBag() }

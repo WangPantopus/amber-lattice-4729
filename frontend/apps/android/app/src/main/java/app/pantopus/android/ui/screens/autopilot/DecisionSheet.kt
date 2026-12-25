@@ -440,7 +440,7 @@ private fun DecisionButtons(
             enabled = button.enabled,
         )
     }
-    if (ui.quiet.size > 1 && !largestText) {
+    if (ui.quiet.size > 1 && !largestText && ui.quiet.none { it.label.length > HALF_WIDTH_LABEL }) {
         Row(modifier = Modifier.fillMaxWidth()) {
             ui.quiet.forEach { button -> QuietChoice(button, onButton, Modifier.weight(1f)) }
         }
@@ -448,6 +448,9 @@ private fun DecisionButtons(
         ui.quiet.forEach { button -> QuietChoice(button, onButton, Modifier.fillMaxWidth()) }
     }
 }
+
+/** Longer than this, a label breaks in half a phone's width. */
+private const val HALF_WIDTH_LABEL = 20
 
 /** The second choice: words alone, never as loud as the first. */
 @Composable
