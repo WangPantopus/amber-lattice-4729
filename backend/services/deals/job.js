@@ -18,7 +18,8 @@ const scope = require('./scope');
 const rows = require('./rows');
 const board = require('./items/board');
 const { quietFor } = require('./learn/clock');
-const { dealsOnOrThrow, itemDealsOnOrThrow } = require('./switches');
+const weekend = require('./learn/weekend');
+const { dealsOnOrThrow, itemDealsOnOrThrow, learningOnOrThrow } = require('./switches');
 
 const BATCH = 50;
 const LEASE_MS = 15 * 60 * 1000;
@@ -77,13 +78,16 @@ async function begin(row, now) {
 }
 
 async function runHelper(row, now) {
-  const { fits } = await work.matchesFor(row, { now });
+  const { fits, schedule = null } = await work.matchesFor(row, { now });
+  // A weekend plan where something fell through: what fits now stands in Needs you again. No notice of its own.
+  const again = Boolean(schedule) && weekend.fellThrough(schedule, row.config.booked_ids);
+  const known = schedule ? { booked_ids: weekend.bookedIds(schedule) } : {};
   const before = await told(row);
   const fresh = fits.filter((item) => !before.ids.has(item.gig.id));
   const nextMs = Math.min(now + LOOK_MS, Date.parse(row.ends_at));
   await begin(row, now);
   if (!fresh.length || now - before.lastAt < TELL_EVERY_MS) {
-    await moveOn(row, { nextMs, config: { found: fits.length, fresh: Math.min(row.config.fresh || 0, fits.length) || null } }, now);
+    await moveOn(row, { nextMs, config: { found: fits.length, fresh: Math.min(again ? fits.length : row.config.fresh || 0, fits.length) || null, ...known } }, now);
     return undefined;
   }
   if (!(await stillOn(row))) return undefined;
@@ -91,9 +95,9 @@ async function runHelper(row, now) {
   const count = fresh.length;
   // Recorded before it is said: a stop in between costs one notice, never a second one.
   await runRecord(row, 'deal_found', `Found ${count} ${words.plural(count, 'job that fits', 'jobs that fit')}`, { count, about: title, gig_ids: fresh.map((item) => item.gig.id) });
-  if (!(await moveOn(row, { nextMs, config: { found: fits.length, fresh: count }, ran: true }, now))) return undefined;
+  if (!(await moveOn(row, { nextMs, config: { found: fits.length, fresh: count, ...known }, ran: true }, now))) return undefined;
   await standing.notify(row.user_id, {
-    title: `${count} ${words.plural(count, 'job fits', 'jobs fit')} your ${title === 'Weekend work' ? 'weekend' : 'search'}`, body: 'Open it to see when and how far.', link: rows.link(row),
+    title: `${count} ${words.plural(count, 'job fits', 'jobs fit')} your ${['Weekend work', 'Weekend plan'].includes(title) ? 'weekend' : 'search'}`, body: 'Open it to see when and how far.', link: rows.link(row),
     key: `deal:${row.id}:found:${new Date(now).toISOString().slice(0, 13)}`, ruleId: row.id, kind: 'deal_found', expiresAt: Math.min(now + TELL_EVERY_MS, Date.parse(row.ends_at)),
   });
   return 'told';
@@ -163,9 +167,12 @@ async function runBatch(due, { now, done, people }) {
         const { data: person, error } = await supabaseAdmin.from('User').select('id, role').eq('id', row.user_id).maybeSingle();
         if (error || !person) throw new Error('Owner read failed');
         people.set(key, await (item ? itemDealsOnOrThrow(person) : dealsOnOrThrow(person)));
+        people.set(`${key}:learning`, await learningOnOrThrow(person));
       }
       if (!people.get(key)) { await store.suspendAll(row.user_id, item ? board.ROLES : ['poster', 'helper']); done.suspended += 1; continue; }
       if (await pauses.isPaused(row.user_id)) { await store.suspendAll(row.user_id); done.suspended += 1; continue; }
+      // A weekend plan and what a repeating one started rest on a switch of their own.
+      if ((row.config.plan || row.config.repeat_id) && !people.get(`${key}:learning`)) { await store.change(row, { enabled: false, paused_reason: 'review' }); done.suspended += 1; continue; }
       // One that a repeating one started keeps that one's quiet hours: it does nothing at all until they are over.
       const quiet = quietFor(row.config, now);
       if (quiet && Date.parse(row.ends_at) > now) { await moveOn(row, { nextMs: Math.min(quiet, Date.parse(row.ends_at)) }, now); continue; }
