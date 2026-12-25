@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +45,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -169,11 +171,12 @@ fun MarkedOnPage(
     var shown by rememberSaveable { mutableStateOf(false) }
     // Clear of the page's round buttons above it and its dock below.
     val room = with(LocalDensity.current) { 180.dp.toPx() }
-    LaunchedEffect(height > 0) {
-        if (height == 0 || shown) return@LaunchedEffect
-        shown = true
+    LaunchedEffect(Unit) {
+        if (shown) return@LaunchedEffect
+        val tall = snapshotFlow { height }.first { it > 0 }
         withFrameNanos { }
-        place.bringIntoView(Rect(0f, -room, 1f, height + room))
+        place.bringIntoView(Rect(0f, -room, 1f, tall + room))
+        shown = true
     }
     Box(
         Modifier
