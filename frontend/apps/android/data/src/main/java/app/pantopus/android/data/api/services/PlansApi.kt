@@ -54,6 +54,7 @@ import app.pantopus.android.data.api.models.plans.PlansListResponse
 import app.pantopus.android.data.api.models.plans.PublicPlanDto
 import app.pantopus.android.data.api.models.plans.StillComingBody
 import app.pantopus.android.data.api.models.plans.UpdatePlanBody
+import app.pantopus.android.data.plans.PlanTellDto
 import okhttp3.RequestBody
 import retrofit2.Response
 import retrofit2.http.Body
@@ -73,6 +74,16 @@ import retrofit2.http.Query
  * Routes: `backend/routes/plans.js` (P1). Every request here also carries `biz=1` and `more=1` (`PlansBizInterceptor`).
  */
 interface PlansApi {
+    /** `GET /api/plans/:id/tell`: the message to the plan's group, and who finds it; it sends nothing (`plan_messages`). */
+    @GET("api/plans/{id}/tell")
+    suspend fun tell(
+        @Path("id") id: String,
+        /** `weather` or `table`. */
+        @Query("about") about: String,
+        /** With `table`: which one fell through. */
+        @Query("request_id") requestId: String? = null,
+    ): PlanTellDto
+
     /** `GET /api/feature-flags/:flagName` (`backend/routes/featureFlags.js:30`): `plans` or `plans_playdates`. */
     @GET("api/feature-flags/{flagName}")
     suspend fun flag(
@@ -172,7 +183,7 @@ interface PlansApi {
     suspend fun cancel(
         @Path("id") id: String,
         @Body body: CancelPlanBody,
-    ): Unit
+    ): PlanCancelReply
 
     /**
      * `POST /api/plans/:id/cancel` with `repeat: "keep"` (Plans step 2): cancels this date of a repeating plan only and

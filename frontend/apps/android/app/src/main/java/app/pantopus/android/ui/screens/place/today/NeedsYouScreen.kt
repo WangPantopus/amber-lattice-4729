@@ -57,6 +57,7 @@ fun NeedsYouScreen(
     /** Today's own calendar has the pickup days: back to it, with them in view. */
     onPickupDays: () -> Unit,
     onOpenLink: (String) -> Unit,
+    plan: NeedsPlanWays,
     viewModel: NeedsNowViewModel = hiltViewModel(),
 ) {
     val needs = viewModel.needs
@@ -70,6 +71,7 @@ fun NeedsYouScreen(
                 onPickupDays()
             },
             onOpenLink = onOpenLink,
+            plan = plan,
         )
     LifecycleResumeEffect(needs) {
         needs.appeared()

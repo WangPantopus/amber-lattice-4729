@@ -3,22 +3,32 @@ package app.pantopus.android.ui.screens.root
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.dialog
 import androidx.navigation.navArgument
 import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.api.models.ai.AITakingCareLineDto
+import app.pantopus.android.ui.screens.autopilot.TellGroupSheet
+import app.pantopus.android.ui.screens.autopilot.TellKeys
 import app.pantopus.android.ui.screens.autopilot.ideas.IdeaRoutes
 import app.pantopus.android.ui.screens.autopilot.week.YourWeekRoutes
 import app.pantopus.android.ui.screens.autopilot.week.YourWeekScreen
+import app.pantopus.android.ui.screens.away.AwayScreen
+import app.pantopus.android.ui.screens.place.today.NeedsPlanWays
 import app.pantopus.android.ui.screens.place.today.NeedsYouScreen
 import app.pantopus.android.ui.screens.place.today.SimplerTodayRoutes
 import app.pantopus.android.ui.screens.plans.PlansRoutes
@@ -47,6 +57,19 @@ object TakenCarePages {
 
     /** Your week (`your_week`), from its item in Needs you. */
     const val WEEK = "today/week"
+
+    /** Home while you're away (`home_while_away`). Its name doesn't say that anybody is. */
+    const val AT_HOME = "today/at-home"
+
+    /** "Tell the group", over whatever it was asked from. */
+    const val TELL =
+        "today/tell/{${TellKeys.PLAN}}/{${TellKeys.ABOUT}}?${TellKeys.REQUEST}={${TellKeys.REQUEST}}"
+
+    fun tell(
+        planId: String,
+        about: String,
+        requestId: String? = null,
+    ): String = "today/tell/${Uri.encode(planId)}/${Uri.encode(about)}?${TellKeys.REQUEST}=${Uri.encode(requestId.orEmpty())}"
 }
 
 /** What the app's root needs of `taken_care_of`. Off, everything here says so, and the app is as it was. */
@@ -54,6 +77,8 @@ object TakenCarePages {
 class TakenCareHost internal constructor(
     onNow: State<Boolean>,
     private val takingCare: State<AITakingCareLineDto?>,
+    private val awayNow: State<Boolean>,
+    private val seeHome: () -> Unit,
     private val todayRoutes: SimplerTodayRoutes,
     internal val routes: TakenCareRoutes,
 ) {
@@ -64,6 +89,9 @@ class TakenCareHost internal constructor(
 
     /** Today's one Ask bar and one thing at a time; null: Today as it was. */
     val today: SimplerTodayRoutes? get() = todayRoutes.takeIf { on }
+
+    /** The way to Home while you're away, under the travel dates; null while either switch is off. */
+    val onSeeHome: (() -> Unit)? get() = seeHome.takeIf { on && awayNow.value }
 
     /** The simpler Today says it is offline itself, with the time its page is from. */
     fun saysOffline(route: String?): Boolean = on && route == PantopusRoute.Today.path
@@ -77,24 +105,46 @@ fun rememberTakenCareHost(
     val gate: TakenCareGateViewModel = hiltViewModel()
     val on = gate.on.collectAsStateWithLifecycle()
     val takingCare = gate.takingCare.collectAsStateWithLifecycle()
+    val away = gate.homeWhileAway.collectAsStateWithLifecycle()
     // One for as long as the app's root stands, so a new number doesn't make the navigation graph again.
-    val host = remember(nav, gate) { TakenCareHost(on, takingCare, simplerTodayRoutes(nav), takenCareRoutes(nav)) }
+    val host =
+        remember(nav, gate) {
+            val seeHome = { nav.openOnce(TakenCarePages.AT_HOME) }
+            TakenCareHost(on, takingCare, away, seeHome, simplerTodayRoutes(nav), takenCareRoutes(nav))
+        }
     LaunchedEffect(menuOpen, host.on) { if (menuOpen && host.on) gate.menuOpened() }
     if (host.on) EverythingPausedQuestion(gate)
+    LetTheTableGoQuestion(gate)
     return host
 }
 
-private fun NavHostController.openOnce(route: String) = navigate(route) { launchSingleTop = true }
+internal fun NavHostController.openOnce(route: String) = navigate(route) { launchSingleTop = true }
 
 /**
  * What a row or a button opens. A plan, a check-back's notice, a post and Settings' pages open over the page they were
  * tapped on, so Back returns there; the app's own way for these links, made for notifications, moves to another tab.
  */
-private fun NavHostController.openLink(link: String) {
+internal fun NavHostController.openLink(link: String) {
     val to = DeepLinkRouter.resolveString(link)
-    val route = if (to == DeepLinkRouter.Destination.YourWeek) TakenCarePages.WEEK else to.planRoute() ?: takenCareLinkRoute(to)
+    val route =
+        when (to) {
+            DeepLinkRouter.Destination.YourWeek -> TakenCarePages.WEEK
+            DeepLinkRouter.Destination.HomeWhileAway -> TakenCarePages.AT_HOME
+            is DeepLinkRouter.Destination.Table -> TablePages.table(to.requestId)
+            else -> to.planRoute() ?: takenCareLinkRoute(to) ?: listRoute(link)
+        }
     if (route != null) openOnce(route) else DeepLinkRouter.handle(link)
 }
+
+/** The household's list of tasks, which has no link of its own anywhere else. */
+private val HOME_TASKS = Regex("^(?:pantopus://|/)homes/([0-9a-fA-F-]{36})/tasks$")
+
+private fun listRoute(link: String): String? =
+    HOME_TASKS.find(link)?.let { homeTasksRoute(it.groupValues[1].lowercase()) }
+        ?: PantopusRoute.messagesTab.path.takeIf { link == "pantopus://chat" }
+
+/** A link of Home while you're away that this build opens. */
+internal fun opensFromAway(link: String): Boolean = DeepLinkRouter.canRoute(link) || listRoute(link) != null
 
 private fun DeepLinkRouter.Destination.planRoute(): String? =
     when (val plan = takeIf { DeepLinkRouter.plansEnabled() }) {
@@ -113,6 +163,15 @@ private fun takenCareRoutes(nav: NavHostController) =
         onMemory = { nav.openOnce(settingsMemoryRoute()) },
         onAsk = { nav.navigate(askAboutTodayRoute()) },
         onOpenLink = nav::openLink,
+        onTell = { tell -> nav.openOnce(TakenCarePages.tell(tell.planId, tell.about, tell.requestId)) },
+    )
+
+/** What a plan's buttons open from Needs you: the sheet that tells its group, and its own change screen, filled in. */
+internal fun NavHostController.planWays() =
+    NeedsPlanWays(
+        onTell = { tell -> openOnce(TakenCarePages.tell(tell.planId, tell.about, tell.requestId)) },
+        onChange = { id, startsAt, place -> openOnce(PlansRoutes.change(id, startsAt, place)) },
+        onElsewhere = { openOnce(TablePages.ELSEWHERE) },
     )
 
 private fun simplerTodayRoutes(nav: NavHostController) =
@@ -120,6 +179,7 @@ private fun simplerTodayRoutes(nav: NavHostController) =
         onOpenNeeds = { nav.openOnce(TakenCarePages.NEEDS_YOU) },
         onOpenTakenCare = { nav.openOnce(TakenCarePages.LIST) },
         onOpenLink = nav::openLink,
+        plan = nav.planWays(),
         ideas =
             IdeaRoutes(
                 onOpenLink = nav::openLink,
@@ -141,7 +201,32 @@ fun NavGraphBuilder.takenCarePages(
     ) { WhileOn(host, back) { CareThingScreen(host.routes) } }
     composable(TakenCarePages.EARLIER) { WhileOn(host, back) { CareEarlierScreen(host.routes) } }
     composable(TakenCarePages.NEEDS_YOU) {
-        WhileOn(host, back) { NeedsYouScreen(onBack = back, onPickupDays = back, onOpenLink = nav::openLink) }
+        WhileOn(host, back) { NeedsYouScreen(onBack = back, onPickupDays = back, onOpenLink = nav::openLink, plan = nav.planWays()) }
+    }
+    sheetOver(
+        route = TakenCarePages.TELL,
+        arguments =
+            listOf(
+                navArgument(TellKeys.PLAN) { type = NavType.StringType },
+                navArgument(TellKeys.ABOUT) { type = NavType.StringType },
+                navArgument(TellKeys.REQUEST) {
+                    type = NavType.StringType
+                    defaultValue = ""
+                },
+            ),
+    ) {
+        TellGroupSheet(
+            onClose = { nav.popBackStack(TakenCarePages.TELL, inclusive = true) },
+            onChangePlan = { change ->
+                nav.navigate(PlansRoutes.change(change.planId.orEmpty(), change.startsAt, change.place)) {
+                    popUpTo(TakenCarePages.TELL) { inclusive = true }
+                }
+            },
+        )
+    }
+    composable(TakenCarePages.AT_HOME) {
+        val leave: () -> Unit = { nav.popBackStack(TakenCarePages.AT_HOME, inclusive = true) }
+        WhileOn(host, leave) { AwayScreen(onBack = leave, onOpenLink = nav::openLink) }
     }
     composable(TakenCarePages.WEEK) {
         // By its own name: both switches can close it at the same moment, and the page under it stays.
@@ -168,4 +253,20 @@ private fun WhileOn(
 ) {
     LaunchedEffect(host.on) { if (!host.on) onOff() }
     if (host.on) content()
+}
+
+/** A sheet with an address of its own: over the page it was opened from, which stays drawn under it. */
+internal fun NavGraphBuilder.sheetOver(
+    route: String,
+    arguments: List<NamedNavArgument>,
+    content: @Composable () -> Unit,
+) = dialog(
+    route = route,
+    arguments = arguments,
+    dialogProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+) {
+    // The sheet darkens the page itself: this window under it adds nothing.
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+    SideEffect { window?.setDimAmount(0f) }
+    content()
 }

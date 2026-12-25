@@ -2,6 +2,8 @@
 
 package app.pantopus.android.data.api.models.ai
 
+import app.pantopus.android.data.api.models.away.AwayTodayDto
+import app.pantopus.android.data.api.models.away.HomeClockDto
 import app.pantopus.android.data.api.models.ideas.IdeaDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -31,6 +33,9 @@ data class AINeedsTodayResponse(
     @Json(name = "taking_care") val takingCare: AITakingCareLineDto? = null,
     /** "Right now", while nothing needs them (`finding_things`; 11-finding-things-contract.md, section 7). */
     val idea: IdeaDto? = null,
+    /** While away (`home_while_away`): what is so at home. It never leaves the app's own screens. */
+    val away: AwayTodayDto? = null,
+    @Json(name = "home_clock") val homeClock: HomeClockDto? = null,
 )
 
 /** One thing that waits (section 3.1). */
@@ -66,6 +71,15 @@ data class AINeedsActionDto(
     /** With `booking_new_time_yes` and `booking_new_time_no`: the time that was on the screen. */
     @Json(name = "booking_id") val bookingId: String? = null,
     @Json(name = "start_at") val startAt: String? = null,
+    /** With `plan_tell_open`: `weather` or `table`, and with a table the request that fell through. */
+    val about: String? = null,
+    @Json(name = "request_id") val requestId: String? = null,
+    /** With `plan_change`: the time to fill in, or its list of places. */
+    @Json(name = "starts_at") val startsAt: String? = null,
+    val place: Boolean = false,
+    /** With `table_elsewhere`: what to ask another café for. */
+    val at: String? = null,
+    val people: Int? = null,
 )
 
 @JsonClass(generateAdapter = true)

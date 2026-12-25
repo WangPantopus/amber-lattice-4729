@@ -94,7 +94,8 @@ struct ConnectSheet: View {
         .background(Theme.Color.appSurface)
         .presentationDragIndicator(.visible)
         .mailClosesOnEscape(dropsWords: !note.isEmpty || isWorking) { dismiss() }
-        .keepsTypedWords(!note.isEmpty || isWorking)
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(!note.isEmpty, isBusy: isWorking)
         .accessibilityIdentifier("connectSheet")
     }
 

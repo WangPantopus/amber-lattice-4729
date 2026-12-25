@@ -317,6 +317,7 @@ struct HouseholdFactEditorSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                        .disabled(saving)
                         .accessibilityIdentifier("household_editor_cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -326,8 +327,8 @@ struct HouseholdFactEditorSheet: View {
                 }
             }
         }
-        // Not over something changed.
-        .keepsTypedWords(saving || !changes.isEmpty)
+        // Not over something changed; nor, on a phone too, while it is being saved: only it says when that failed.
+        .keepsTypedWords(!changes.isEmpty, isBusy: saving)
         .closesOnEscape(enabled: changes.isEmpty && !saving) { dismiss() }
         .sendsOnCommandReturn("Save", enabled: !changes.isEmpty, isSending: saving, perform: saveChanges)
     }

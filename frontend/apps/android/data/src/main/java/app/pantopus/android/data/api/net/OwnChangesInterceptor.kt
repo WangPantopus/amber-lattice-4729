@@ -31,8 +31,8 @@ class OwnChangesInterceptor(
         /** Writes that only ask what something would cost, or that a reader sends while reading: nothing changed. */
         private val CHANGES_NOTHING = Regex("/(preview|quote|estimate-reach|heartbeat|start|draft|draft-from-photos|event|translate)$")
         private val MONEY = Regex("^/api/(businesses/(.+/)?(invoices|quotes|counter-pay|pay-links|payments)|money|payments|wallet)(/|$)")
-        private val ORDERS = Regex("^/api/(businesses/[^/]+/orders|orders|scheduling|dispatch|me/transactions)(/|$)")
-        private val TAKEN_CARE = Regex("^/api/ai/(rules|follow-ups|memory|taken-care-of|week)(/|$)|^/api/chat/items/act$")
+        private val ORDERS = Regex("^/api/((businesses/[^/]+/)?(orders|table-requests)|scheduling|dispatch|me/transactions)(/|$)")
+        private val TAKEN_CARE = Regex("^/api/ai/(rules|follow-ups|memory|taken-care-of|week|away)(/|$)|^/api/chat/items/act$")
         private val MAIL = Regex("^/api/mailbox(/|$)")
 
         /** The topic a write to [path] changes, or null when no list depends on it. */

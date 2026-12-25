@@ -3,9 +3,9 @@
 // "Ask for a table" on a café's page (contract 15, section 6.2): when, and for how many; then exactly what the café will
 // see and until when it can answer. Nothing goes to the café before the last tap.
 
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, Eye, Minus, Plus } from 'lucide-react';
 import { getAuthToken, plans, tableRequests } from '@pantopus/api';
 import DecisionSheet from '@/components/decision/DecisionSheet';
@@ -16,7 +16,7 @@ import { dateFromToday, wallTime, zonedIso } from '@/components/quotes/zonedTime
 import { FILLED_BUTTON, FOCUS } from '@/components/takenCareOf/parts';
 import { TABLES_PATH, takenCareOfOn, useTableRequests } from '@/lib/takenCareOf';
 import { useHydrated } from '@/hooks/useHydrated';
-import { forgetWanted, wantedTable } from './elsewhere';
+import { forgetWanted, wantedTable, type WantedTable } from './elsewhere';
 import { isRefusal, whyNot } from './moves';
 
 const MAYBE_ASKED = 'We don’t know yet if they were asked. Try again: they can’t be asked twice.';
@@ -44,10 +44,20 @@ export default function AskForTable({ businessId, name, className = '' }: { busi
 }
 
 /** The button, and the sheet it opens. */
-export function AskAt({ businessId, name, places, className = '' }: { businessId: string; name: string; places: TablePlace[]; className?: string }) {
+export function AskAt({ businessId, name, places, className = '', start, trigger, onSheet }: {
+  businessId: string; name: string; places: TablePlace[]; className?: string;
+  /** Asked from a plan's own page: that plan, already filled in. */
+  start?: WantedTable;
+  /** What opens the sheet, in place of the button. */
+  trigger?: (open: () => void) => ReactNode;
+  /** Whether its sheet is open. */
+  onSheet?: (open: boolean) => void;
+}) {
+  const client = useQueryClient();
   const router = useRouter();
   const { isOnline } = useOnlineStatus();
   const [open, setOpen] = useState(false);
+  useEffect(() => { onSheet?.(open); }, [open, onSheet]);
   // Their own plans that could still get a table: offered first, so nothing has to be typed twice.
   const mine = useQuery({ queryKey: ['plans', 'mine', 'for-a-table'], queryFn: plans.mine, enabled: open && !!getAuthToken(), staleTime: 60_000, retry: 1 });
   const upcoming = (mine.data?.hosting ?? []).filter((plan) => {
@@ -77,7 +87,7 @@ export function AskAt({ businessId, name, places, className = '' }: { businessId
 
   const show = () => {
     // After another café's no: the same day, time and group, unless something was typed here already.
-    const same = Object.keys(typed).length ? null : wantedTable();
+    const same = Object.keys(typed).length ? null : start ?? wantedTable();
     if (same) {
       setBroughtId(same.planId);
       const { date, time } = wallTime(new Date(same.at), places[0].time_zone);
@@ -89,7 +99,7 @@ export function AskAt({ businessId, name, places, className = '' }: { businessId
     if (busy || waiting) return;
     const at = plan ? plan.starts_at : zonedIso(wanted.date, wanted.time, place.time_zone);
     if (!at) { setProblem('Choose a day and a time.'); return; }
-    const ask: tableRequests.TableAsk = { business_id: businessId, location_id: place.id, at, people: wanted.people, ...(plan ? { plan_id: plan.id } : mine.isError && typed.planId ? { plan_id: typed.planId } : {}) };
+    const ask: tableRequests.TableAsk = { business_id: businessId, location_id: place.id, at, people: wanted.people, ...(plan ? { plan_id: plan.id } : typed.planId && (mine.isError || (typed.planId === start?.planId && Date.parse(at) === Date.parse(start.at))) ? { plan_id: typed.planId } : {}) };
     setBusy(true);
     setProblem(null);
     try {
@@ -112,6 +122,7 @@ export function AskAt({ businessId, name, places, className = '' }: { businessId
       setMaybe(false);
       setTyped({});
       forgetWanted();
+      void client.invalidateQueries({ queryKey: ['plans'] });
     } catch (error) {
       // A clear no: back to the day and the time.
       const refused = isRefusal(error);
@@ -135,7 +146,7 @@ export function AskAt({ businessId, name, places, className = '' }: { businessId
   ) };
   return (
     <>
-      <button type="button" onClick={show} className={className} data-testid="business-ask-table">Ask for a table</button>
+      {trigger ? trigger(show) : <button type="button" onClick={show} className={className} data-testid="business-ask-table">Ask for a table</button>}
       <DecisionSheet opened={opened} onClose={() => { setOpen(false); setProblem(null); if (!maybe && !busy) setStep(null); }} />
     </>
   );

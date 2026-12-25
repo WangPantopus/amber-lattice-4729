@@ -67,8 +67,8 @@ struct PlanPaySpotSheet: View {
         )
         .presentationCornerRadius(26)
         .presentationBackground(Theme.Color.appSurface)
-        // While the payment runs, a tap beside it on a big screen doesn't close it either.
-        .keepsTypedWords(isPaying)
+        // While the payment runs it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(false, isBusy: isPaying)
         .task(id: "\(partySize) \(forLink) \(linkSpots)") { await requote() }
         .onChange(of: forLink) { _, link in if link { linkSpots = max(partySize, 2) } }
         .accessibilityElement(children: .contain)
@@ -99,6 +99,7 @@ struct PlanPaySpotSheet: View {
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
+            .disabled(isPaying)
             .accessibilityLabel("Close")
             // Not while the payment runs: its answer would never be seen.
             .closesOnEscape(enabled: !isPaying) { dismiss() }

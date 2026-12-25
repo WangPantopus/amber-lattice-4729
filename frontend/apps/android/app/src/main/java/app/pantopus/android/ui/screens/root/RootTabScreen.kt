@@ -132,6 +132,7 @@ import app.pantopus.android.ui.screens.beacon_profile.BeaconProfileScreen
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_BAG_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_BUSINESS_ID_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_ITEM_KEY
+import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_MARK_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_OFFER_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_PAGE_SLUG_KEY
 import app.pantopus.android.ui.screens.business_profile.BUSINESS_PROFILE_PICKUP_KEY
@@ -740,8 +741,12 @@ internal fun takenCareLinkRoute(to: DeepLinkRouter.Destination): String? =
             ).takeIf { to.starter == null && to.compose == null && to.surface == null }
         is DeepLinkRouter.Destination.Post -> ChildRoutes.pulsePost(to.id)
         DeepLinkRouter.Destination.NotificationSettings -> ChildRoutes.SETTINGS_NOTIFICATIONS
+        DeepLinkRouter.Destination.VacationHold -> ChildRoutes.MAILBOX_VACATION
         else -> null
     }
+
+/** A home's list of tasks. */
+internal fun homeTasksRoute(homeId: String): String = ChildRoutes.homeTasks(homeId)
 
 /** Non-tab routes reachable from within the Hub stack. */
 private object ChildRoutes {
@@ -1297,7 +1302,8 @@ private object ChildRoutes {
             "&$BUSINESS_PROFILE_SOURCE_KEY={$BUSINESS_PROFILE_SOURCE_KEY}&$BUSINESS_PROFILE_ITEM_KEY={$BUSINESS_PROFILE_ITEM_KEY}" +
             "&$BUSINESS_PROFILE_BAG_KEY={$BUSINESS_PROFILE_BAG_KEY}&$BUSINESS_PROFILE_OFFER_KEY={$BUSINESS_PROFILE_OFFER_KEY}" +
             "&$BUSINESS_PROFILE_PREFILL_KEY={$BUSINESS_PROFILE_PREFILL_KEY}&$BUSINESS_PROFILE_PICKUP_KEY={$BUSINESS_PROFILE_PICKUP_KEY}" +
-            "&$BUSINESS_PROFILE_PLACE_KEY={$BUSINESS_PROFILE_PLACE_KEY}&$BUSINESS_PROFILE_SEEN_KEY={$BUSINESS_PROFILE_SEEN_KEY}"
+            "&$BUSINESS_PROFILE_PLACE_KEY={$BUSINESS_PROFILE_PLACE_KEY}&$BUSINESS_PROFILE_SEEN_KEY={$BUSINESS_PROFILE_SEEN_KEY}" +
+            "&$BUSINESS_PROFILE_MARK_KEY={$BUSINESS_PROFILE_MARK_KEY}"
 
     /**
      * Build the concrete path for a Business Profile. [source] (Wave F §4.1) says where it was opened from, so its
@@ -1315,6 +1321,7 @@ private object ChildRoutes {
                 "$BUSINESS_PROFILE_REVIEW_KEY=true".takeIf { review },
                 source?.let { "$BUSINESS_PROFILE_SOURCE_KEY=$it" },
                 opening.itemId?.let { "$BUSINESS_PROFILE_ITEM_KEY=${Uri.encode(it)}" },
+                "$BUSINESS_PROFILE_MARK_KEY=true".takeIf { opening.marksItem },
                 "$BUSINESS_PROFILE_BAG_KEY=true".takeIf { opening.bag },
                 opening.offerDeliveryId?.let { "$BUSINESS_PROFILE_OFFER_KEY=${Uri.encode(it)}" },
                 opening.prefill?.let { "$BUSINESS_PROFILE_PREFILL_KEY=${Uri.encode(it)}" },
@@ -3798,6 +3805,22 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             DeepLinkRouter.Destination.RulesSettings -> {
                 navController.navigate(ChildRoutes.MENU)
                 navController.navigate(ChildRoutes.SETTINGS_RULES)
+                DeepLinkRouter.consume()
+            }
+            // A table asked for at a café: its page over Today, or the café's own in Business Mode.
+            is DeepLinkRouter.Destination.Table -> {
+                navController.navigateToRootTab(PantopusRoute.Today)
+                navController.navigate(TablePages.table(pending.requestId)) { launchSingleTop = true }
+                DeepLinkRouter.consume()
+            }
+            is DeepLinkRouter.Destination.BusinessTables -> {
+                bizLinks.business(pending.businessId)?.let { bizLinks.open?.invoke(it, BusinessTab.Home, null, null) }
+                navController.navigate(TablePages.cafe(pending.businessId, pending.requestId)) { launchSingleTop = true }
+                DeepLinkRouter.consume()
+            }
+            DeepLinkRouter.Destination.HomeWhileAway -> {
+                navController.navigateToRootTab(PantopusRoute.Today)
+                navController.navigate(TakenCarePages.AT_HOME) { launchSingleTop = true }
                 DeepLinkRouter.consume()
             }
             // Your week, over Today: the page itself leaves when its switch is off.
@@ -7614,6 +7637,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 defaultValue = null
                             },
                             optionalStringNavArg(BUSINESS_PROFILE_ITEM_KEY),
+                            navArgument(BUSINESS_PROFILE_MARK_KEY) {
+                                type = NavType.BoolType
+                                defaultValue = false
+                            },
                             navArgument(BUSINESS_PROFILE_BAG_KEY) {
                                 type = NavType.BoolType
                                 defaultValue = false
@@ -7640,6 +7667,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         opening =
                             StorefrontOpening(
                                 itemId = backStackEntry.arguments?.getString(BUSINESS_PROFILE_ITEM_KEY),
+                                marksItem = backStackEntry.arguments?.getBoolean(BUSINESS_PROFILE_MARK_KEY) == true,
                                 bag = backStackEntry.arguments?.getBoolean(BUSINESS_PROFILE_BAG_KEY) == true,
                                 offerDeliveryId = backStackEntry.arguments?.getString(BUSINESS_PROFILE_OFFER_KEY),
                                 prefill = backStackEntry.arguments?.getString(BUSINESS_PROFILE_PREFILL_KEY),
@@ -7653,6 +7681,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     },
                             ),
                         onOpenOrder = { navController.navigate(ChildRoutes.orderTracker(it)) },
+                        onOpenTable = { navController.navigate(TablePages.table(it)) },
                         onVerifyHome = { navController.navigate(ChildRoutes.MY_HOMES) },
                         onEdit = { navController.navigate(ChildRoutes.editBusinessPage(businessId)) },
                     )
@@ -7698,6 +7727,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onBookService = { navController.navigate(SchedulingRoutes.publicBooking(it.pageSlug, service = it.eventTypeSlug)) },
                         onBookTimes = { pageSlug -> navController.navigate(SchedulingRoutes.publicBooking(pageSlug)) },
                         onOpenOrder = { navController.navigate(ChildRoutes.orderTracker(it)) },
+                        onOpenTable = { navController.navigate(TablePages.table(it)) },
                         onVerifyHome = { navController.navigate(ChildRoutes.MY_HOMES) },
                         onEdit = { navController.navigate(ChildRoutes.editBusinessPage(businessId)) },
                     )
@@ -9006,6 +9036,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     MemorySettingsScreen(onBack = { navController.popBackStack() })
                 }
                 takenCarePages(navController, takenCare)
+                tablePages(navController)
                 composable(
                     route = ChildRoutes.SELL_ITEM,
                     arguments = listOf(optionalStringNavArg(SellItemViewModel.HOME_ID_KEY)),
@@ -9901,7 +9932,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 mailComposable(navController, ChildRoutes.MAILBOX_VACATION) {
                     if (!LaunchFeatures.mailbox) return@mailComposable LaunchCutPlaceholder("Mailbox", navController)
-                    VacationHoldScreen(onBack = { navController.popBackStack() })
+                    VacationHoldScreen(onBack = { navController.popBackStack() }, onSeeHome = takenCare.onSeeHome)
                 }
                 mailComposable(
                     navController,
@@ -12028,6 +12059,7 @@ private fun BusinessModeHome(
                 ({ navController.navigate(MomentsRoutes.composeAsBusiness(businessId)) }).takeIf { moments && storefronts.isNotEmpty() },
             onOpenPayouts = { navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
             onOpenOrder = { navController.openBizTab(businessId, BusinessTab.Orders, BusinessSub.Orders, orderId = it) },
+            onOpenTables = { navController.navigate(TablePages.cafe(businessId, it)) },
         )
     BusinessHome(businessId = businessId, access = access, newOrders = pending, waiting = waiting, routes = routes) {
         BusinessOwnerRoute(navController, businessId, onBack = {}, tabs = onOpenTab)
@@ -12088,6 +12120,7 @@ private fun DeepLinkRouter.Destination.leavesBusinessMode(): Boolean =
     when (this) {
         is DeepLinkRouter.Destination.Conversation, is DeepLinkRouter.Destination.Assistant -> !opensOverBusiness()
         is DeepLinkRouter.Destination.BusinessOwner,
+        is DeepLinkRouter.Destination.BusinessTables,
         is DeepLinkRouter.Destination.BusinessOrder,
         is DeepLinkRouter.Destination.BusinessConversation,
         is DeepLinkRouter.Destination.PosConnected,
@@ -12110,6 +12143,15 @@ private val searchWordsArgument =
         },
     )
 
+/** Its business's page, at the product or service itself. */
+private fun savedProductRoute(item: SavedItemDto): String? =
+    item.businessId?.let { ChildRoutes.businessProfile(it, opening = StorefrontOpening(itemId = item.id, marksItem = true)) }
+
+private fun savedPlaceRoute(item: SavedItemDto): String? =
+    item.latitude?.let { latitude ->
+        item.longitude?.let { longitude -> ChildRoutes.explore(latitude, longitude, item.title) }
+    }
+
 /** What a row of Saved opens: its own page over the list, so Back returns to it. */
 private fun NavHostController.openSaved(item: SavedItemDto) {
     val route =
@@ -12118,14 +12160,12 @@ private fun NavHostController.openSaved(item: SavedItemDto) {
             "plan" -> PlansRoutes.plan(item.id)
             "task" -> ChildRoutes.gigDetail(item.id)
             "item" -> ChildRoutes.listingDetail(item.id)
+            "product" -> savedProductRoute(item)
             "business" -> ChildRoutes.businessProfile(item.id)
             "offer" ->
                 item.deliveryId?.let { MailOffersRoutes.offer(it, null) }
                     ?: item.businessId?.let { ChildRoutes.businessProfile(it) }
-            "place" ->
-                item.latitude?.let { latitude ->
-                    item.longitude?.let { longitude -> ChildRoutes.explore(latitude, longitude, item.title) }
-                }
+            "place" -> savedPlaceRoute(item)
             "task_search" -> ChildRoutes.gigSearch(item.query.orEmpty())
             "item_search" -> ChildRoutes.marketplaceSearch(item.query.orEmpty())
             else -> null

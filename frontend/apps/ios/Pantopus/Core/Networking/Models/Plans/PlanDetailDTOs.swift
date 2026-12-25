@@ -136,13 +136,15 @@ public struct PlanDetailDTO: Decodable, Sendable, Hashable, Identifiable {
     public let chatOpen: Bool?
     /// The host's note when they cancelled.
     public let cancelNote: String?
+    /// Whether the viewer saved it; nil from a server that can't save a plan, and on a list's row.
+    public let saved: Bool?
 
     public var id: String {
         card.id
     }
 
     enum CodingKeys: String, CodingKey {
-        case place, people
+        case place, people, saved
         case chatRoomId = "chat_room_id"
         case chatOpen = "chat_open"
         case cancelNote = "cancel_note"
@@ -156,6 +158,7 @@ public struct PlanDetailDTO: Decodable, Sendable, Hashable, Identifiable {
         chatRoomId = try container.decodeIfPresent(String.self, forKey: .chatRoomId)
         chatOpen = try container.decodeIfPresent(Bool.self, forKey: .chatOpen)
         cancelNote = try container.decodeIfPresent(String.self, forKey: .cancelNote)
+        saved = try? container.decodeIfPresent(Bool.self, forKey: .saved)
     }
 
     /// The viewer's own request.
@@ -177,6 +180,7 @@ public struct PlanDetailDTO: Decodable, Sendable, Hashable, Identifiable {
         chatRoomId = nil
         chatOpen = nil
         cancelNote = nil
+        saved = nil
     }
 }
 

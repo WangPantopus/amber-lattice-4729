@@ -167,7 +167,7 @@ export function OneRequest({ request, several = false, onAnswer }: { request: Re
     if (await askFirst({ title: `Tell ${first} you can’t hold it?`, description: 'You can’t hold it again after this.', confirmLabel: `Tell ${first}`, cancelLabel: 'Keep holding it', variant: 'destructive' })) await send('table_take_back', { answer: 'take_back' });
   };
   const sayNo = async () => {
-    if (await askFirst({ title: `Tell ${first} you can’t?`, confirmLabel: `Tell ${first}`, cancelLabel: 'Not yet' })) await send('table_no', { answer: 'no' });
+    if (await askFirst({ title: `Tell ${first} you can’t?`, confirmLabel: `Tell ${first}`, cancelLabel: 'Not yet', givesUp: true })) await send('table_no', { answer: 'no' });
   };
   const stop = async () => {
     if (await askFirst({ title: 'Stop getting requests like this?', description: 'Requests that wait are answered with “We can’t”. You can turn them on again in your ordering settings.', confirmLabel: 'Stop them', cancelLabel: 'Keep getting them', variant: 'destructive' })) await send('table_stop', { answer: 'stop' });
@@ -193,7 +193,7 @@ export function OneRequest({ request, several = false, onAnswer }: { request: Re
     </div>
   ) : null;
 
-  const base: Pick<DecisionView, 'look' | 'business' | 'warning'> = { look: LOOKS.shop, business: true, warning: !isOnline ? 'You’re offline. You can look, but not answer.' : problem ?? undefined };
+  const base: Pick<DecisionView, 'look' | 'business' | 'warning'> = { look: LOOKS.shop, business: true, warning: !isOnline ? 'You can look, but not answer.' : problem ?? undefined };
   const view: DecisionView = step === 'time' ? {
     ...base, title: 'Offer another time', line: `${request.from}. They asked for ${request.line}${several && request.place ? `, ${request.place}` : ''}.`,
     extra: <div className="space-y-5"><div><label htmlFor={`${id}-time`} className="mb-1.5 block text-[16px] font-semibold text-app-text">What time, the same day?</label>
@@ -207,7 +207,8 @@ export function OneRequest({ request, several = false, onAnswer }: { request: Re
     extra: hold ?? undefined,
     yes: button('table_hold', () => { if (end) void send('table_hold', { answer: 'hold', until: end }); }, endFits ? {} : { disabled: true })[0] ?? button('table_take_back', () => { void takeBack(); }).map((one) => ({ ...one, plain: true }))[0],
     others: [...button('table_other_time', () => goTo('time')), ...button('table_no', () => { void sayNo(); })],
-    nothing: request.state === 'asked' ? request.nothing_line ?? undefined : undefined,
+    // The end is said once: by when to answer, above.
+    nothing: request.state === 'asked' && !request.answer_line ? request.nothing_line ?? undefined : undefined,
   };
   return (
     <>

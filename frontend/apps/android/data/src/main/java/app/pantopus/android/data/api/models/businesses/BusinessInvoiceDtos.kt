@@ -99,6 +99,8 @@ data class BusinessInvoiceDto(
     val state: String? = null,
     /** [state] in words for the payer ("To pay", "Declined", …). */
     val label: String? = null,
+    /** The payer's bank sent a refund back: what became of the money, in a sentence. */
+    @Json(name = "refund_note") val refundNote: String? = null,
 ) {
     /** A person's request (not a business's invoice): the received list's `kind`, or the invoice's `way_in`. */
     val isPersonRequest: Boolean
@@ -114,7 +116,11 @@ data class BusinessInvoiceDto(
 
     /** What went back: all of it when refunded in full, also where only the status says so. */
     val refundedBackCents: Int
-        get() = if (isRefunded) maxOf(refundedCents, totalCents) else refundedCents
+        get() = if (isRefunded && refundNote == null) maxOf(refundedCents, totalCents) else refundedCents
+
+    /** "Refunded", or for a payer whose bank sent it back how that stands ("Being refunded again"). */
+    val refundLabel: String?
+        get() = refund?.let { if (refundNote == null) it.label else label?.takeIf(String::isNotBlank) ?: REFUND_SENT }
 
     /** The status its pill says on the business's screens: the row's own, or what a refund made of it. */
     val shownStatus: String

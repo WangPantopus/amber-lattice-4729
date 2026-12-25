@@ -19,7 +19,7 @@ export function savedChanged(client: QueryClient) {
   void client.invalidateQueries({ queryKey: SAVED_COUNTS_KEY });
 }
 
-const CATEGORY_KEYS: readonly SavedCategoryKey[] = ['posts', 'plans', 'tasks', 'items', 'businesses', 'offers', 'places', 'guide', 'searches'];
+const CATEGORY_KEYS: readonly SavedCategoryKey[] = ['posts', 'plans', 'tasks', 'items', 'products', 'businesses', 'offers', 'places', 'guide', 'searches'];
 
 export const isSavedCategory = (value: string | null | undefined): value is SavedCategoryKey =>
   CATEGORY_KEYS.includes(value as SavedCategoryKey);
@@ -48,14 +48,14 @@ export function savedWhen(savedAt: string, now = new Date()): string {
 
 /** What the bookmark on a row does, by what it is: for a business it can be more than a bookmark. */
 export function removeWords(item: SavedItem): string {
-  if (item.following) return `Stop following ${item.title}`;
+  if (item.following && item.available) return `Stop following ${item.title}`;
   if (item.kind === 'task_search' || item.kind === 'item_search') return `Delete the search ${item.title} and its alerts`;
   return item.available ? `Remove ${item.title} from Saved` : `Remove this ${item.label.toLowerCase()} from Saved`;
 }
 
 /** What it did, on the row that stays in its place until the page is left. */
 export function removedWords(item: SavedItem): string {
-  if (item.following) return `You don’t follow ${item.title} any more`;
+  if (item.following && item.available) return `You don’t follow ${item.title} any more`;
   if (item.kind === 'task_search' || item.kind === 'item_search') return 'Search and its alerts deleted';
   return 'Removed from Saved';
 }

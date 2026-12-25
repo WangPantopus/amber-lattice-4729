@@ -297,6 +297,8 @@ final class DeepLinkRouter {
         /// existing recipient invoice detail, whose endpoint only returns an
         /// invoice addressed to the signed-in user.
         case invoiceDetail(invoiceId: String)
+        /// `/saved?category=` — everything the person saved, on one category (`SavedView`), in the profile cover.
+        case saved(category: String?)
         /// `/app/audience/inbox/:membershipId` — a fan's persona DM to the
         /// creator (`persona_dm_received_creator`). Opens the Creator Inbox;
         /// the link names a membership, not a thread.
@@ -772,6 +774,9 @@ final class DeepLinkRouter {
             return .cards(slug: segments.dropFirst().first)
         case "notifications":
             return .notifications
+        case "saved":
+            // `/saved?category=tasks`: everything the person saved, on one kind of it (the web's own address).
+            return .saved(category: queryValue("category", in: comps))
         case "support-trains", "support_train":
             guard let id = segments.dropFirst().first else { return .unknown(url) }
             // `/support-trains/:id/manage` → A13.13 organizer surface.

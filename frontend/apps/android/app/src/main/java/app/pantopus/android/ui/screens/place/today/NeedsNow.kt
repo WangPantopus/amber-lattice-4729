@@ -7,13 +7,18 @@ import app.pantopus.android.data.api.models.ai.AINeedsActionDto
 import app.pantopus.android.data.api.models.ai.AINeedsTodayItemDto
 import app.pantopus.android.data.api.models.ai.AINeedsTodayResponse
 import app.pantopus.android.data.api.models.ai.AITakingCareLineDto
+import app.pantopus.android.data.api.models.away.AwayTodayDto
+import app.pantopus.android.data.api.models.away.HomeClockDto
 import app.pantopus.android.data.api.models.homes.UpdateHomeTaskRequest
+import app.pantopus.android.data.api.models.tables.TableActionDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.homes.HomeTasksRepository
+import app.pantopus.android.data.plans.PlanTellRepository
 import app.pantopus.android.data.plans.PlansRepository
 import app.pantopus.android.data.scheduling.SchedulingRepository
+import app.pantopus.android.data.tables.TableRequestsRepository
 import app.pantopus.android.data.takencare.TakenCareFeature
 import app.pantopus.android.data.week.YourWeekRepository
 import app.pantopus.android.ui.screens.autopilot.ideas.isOver
@@ -44,6 +49,9 @@ data class NeedsNowState(
     /** "2 more, next by 7:40" from the newest answer, whatever is on show. */
     val moreLine: String? = null,
     val takingCare: AITakingCareLineDto? = null,
+    /** What is so at home while the person is away, and home's clock where this phone tells another time. */
+    val away: AwayTodayDto? = null,
+    val homeClock: HomeClockDto? = null,
     /** When the newest answer came (wall clock). */
     val fetchedAt: Long = 0L,
     val refreshing: Boolean = false,
@@ -56,6 +64,8 @@ data class NeedsNowState(
     /** The item and the button that is working. */
     val busy: String? = null,
     val message: String? = null,
+    /** A page that has to follow an answer; whoever shows the list opens it once. */
+    val opens: String? = null,
     /** Needs you asked for the pickup days: Today opens its calendar once. */
     val pickupDaysAsked: Boolean = false,
     /** Items past their `hide_after` are measured against this. */
@@ -99,6 +109,8 @@ class NeedsNow
         private val plans: PlansRepository,
         private val week: YourWeekRepository,
         private val bookings: SchedulingRepository,
+        private val tables: TableRequestsRepository,
+        private val tells: PlanTellRepository,
         private val feature: TakenCareFeature,
         auth: AuthRepository,
     ) {
@@ -147,6 +159,8 @@ class NeedsNow
                     pending = null
                     reading?.cancel()
                     overTimer?.cancel()
+                    tables.clear()
+                    tells.clear()
                     homeId = null
                     mayMove = true
                     _state.value = NeedsNowState()
@@ -162,7 +176,17 @@ class NeedsNow
             // The other home's read would only be set aside, and would keep this home's from starting.
             reading?.cancel()
             val copy = repo.needsTodayCopy(id, OPENS)
-            _state.update { it.copy(answer = null, moreLine = null, fetchedAt = 0L, refreshing = false, failed = false) }
+            _state.update {
+                it.copy(
+                    answer = null,
+                    moreLine = null,
+                    away = null,
+                    homeClock = null,
+                    fetchedAt = 0L,
+                    refreshing = false,
+                    failed = false,
+                )
+            }
             copy.data?.let { take(it, copy.fetchedAt) }
         }
 
@@ -232,6 +256,8 @@ class NeedsNow
                     // While another item stays first, the newest answer's own line leaves out the one it would lead with.
                     moreLine = data.moreLineKept?.takeIf { !moves && shown != null && data.lead?.id != shown } ?: data.moreLine,
                     takingCare = data.takingCare,
+                    away = data.away,
+                    homeClock = data.homeClock,
                     fetchedAt = fetchedAt,
                     now = now,
                 )
@@ -381,13 +407,39 @@ class NeedsNow
             }
         }
 
+        /** "Take it" or "Let it go", for a table a café holds. */
+        fun moveTable(
+            item: AINeedsTodayItemDto,
+            action: AINeedsActionDto,
+        ) {
+            val id = action.requestId ?: return
+            var problem: String? = null
+            answer(item, action, words = { problem ?: NEEDS_NOT_SAVED }, readsAgain = true) {
+                val moved = tables.move(id, action.kind)
+                problem = moved.problem
+                // Another time was taken and the plan still says the old one: the table's own page offers to change it.
+                if (problem == null && moved.request?.actions.orEmpty().any { it.kind == "plan_change" }) {
+                    _state.update { it.copy(opens = "pantopus://tables/$id") }
+                }
+                if (problem == null) NetworkResult.Success(Unit) else NetworkResult.Failure(NetworkError.ClientError(CONFLICT, problem))
+            }
+        }
+
+        /** What was wanted, for the next café that is looked at. */
+        fun wantTable(action: AINeedsActionDto) =
+            tables.remember(TableActionDto(kind = action.kind, planId = action.planId, at = action.at, people = action.people))
+
         fun askPickupDays() = _state.update { it.copy(pickupDaysAsked = true) }
 
         fun pickupDaysShown() = _state.update { it.copy(pickupDaysAsked = false) }
 
+        fun opened() = _state.update { it.copy(opens = null) }
+
         fun messageShown() = _state.update { it.copy(message = null) }
 
         companion object {
+            private const val CONFLICT = 409
+
             /** How long the page takes no taps after a change. */
             const val REST_MS = 500L
 
@@ -418,6 +470,9 @@ class NeedsNow
                     "activity" to "pantopus://activity?tab=active",
                     "mailbox" to "pantopus://mailbox",
                     "week" to "pantopus://week",
+                    "away" to "pantopus://away",
+                    "table" to "pantopus://tables/$ID",
+                    "business_tables" to "pantopus://business/$ID/tables/$ID",
                 )
 
             /** What this build really opens, by its own router: nothing it can't open may lead. */
@@ -426,7 +481,7 @@ class NeedsNow
                     LINKS.filter {
                             (_, link) ->
                         DeepLinkRouter.opensInApp(link)
-                    }.map { it.first } + "pickup_days"
+                    }.map { it.first } + "pickup_days" + "plan_tell"
                 ).joinToString(",")
             }
         }

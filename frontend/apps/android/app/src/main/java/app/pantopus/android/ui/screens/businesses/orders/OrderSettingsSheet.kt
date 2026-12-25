@@ -52,6 +52,8 @@ internal data class OrderSettingsForm(
     val windowMinutes: Int,
     /** Empty: no limit. */
     val perWindowText: String,
+    /** People may ask for a table. */
+    val tables: Boolean = true,
 ) {
     constructor(saved: CommerceSettingsDto) : this(
         ordering = saved.orderingEnabled,
@@ -70,6 +72,7 @@ internal data class OrderSettingsForm(
         noticeMinutes = saved.minScheduleLeadMinutes ?: DEFAULT_NOTICE,
         windowMinutes = saved.slotIntervalMinutes ?: DEFAULT_MINUTES,
         perWindowText = saved.maxOrdersPerSlot?.toString().orEmpty(),
+        tables = saved.tableRequestsOff != true,
     )
 
     val capCents: Int? get() = MoneyText.centsFromDollars(capText)?.takeIf { it in MIN_CAP..MAX_CAP }
@@ -116,6 +119,7 @@ internal data class OrderSettingsForm(
                 if (windowMinutes != before.windowMinutes) put("slot_interval_minutes", windowMinutes)
                 if (!perWindowWrong && perWindow != saved.maxOrdersPerSlot) put("max_orders_per_slot", perWindow)
             }
+            if (saved.tableRequestsOff != null && tables != before.tables) put("table_requests_off", !tables)
             if (saved.smsAlertAvailable == true) {
                 if (phoneDigits != before.phoneDigits) put("sms_alert_phone_e164", phoneDigits)
                 if (sms != before.sms) put("sms_alert_enabled", sms)
@@ -286,6 +290,19 @@ internal fun OrderSettingsSheet(
                 state = if (form.taxBps == null) PantopusFieldState.Error("Enter a rate from 0 to 20.") else PantopusFieldState.Default,
                 fieldTestTag = "businessOrders.settings.tax",
             )
+        }
+        // Here once somebody has turned them off (contract 15, section 6.4).
+        if (saved.tableRequestsOff != null) {
+            CommerceCard {
+                MoneySwitchRow(
+                    title = "Table requests",
+                    subtitle = "People can ask you for a table. You see a first name and the group's size.",
+                    checked = form.tables,
+                    onCheckedChange = { form = form.copy(tables = it) },
+                    testTag = "businessOrders.settings.tables",
+                    enabled = canEdit,
+                )
+            }
         }
         if (saved.smsAlertAvailable == true) {
             CommerceCard {

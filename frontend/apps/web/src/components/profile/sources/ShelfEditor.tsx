@@ -6,6 +6,7 @@ import * as api from '@pantopus/api';
 import type { ProfileShelfObject } from '@pantopus/api';
 import { extractApiError } from '@/lib/auth-utils';
 import Screen from './Screen';
+import { askBeforeLeaving, useBackAsks } from '@/components/takenCareOf/useSettling';
 
 const MAX = 5;
 const WAITING = 'Wait for the pictures to finish adding.';
@@ -76,12 +77,14 @@ export default function ShelfEditor({ onClose, onSaved }: { onClose: () => void;
     list.filter((i) => i.fresh && i.fileId).forEach((i) => { Promise.resolve().then(() => api.files.deleteFile(i.fileId!)).catch(() => {}); });
   };
 
-  const close = () => {
+  const close = async () => {
     if (saving) return;
-    if (changed && !window.confirm('Leave without saving your shelf?')) return;
+    if (changed && !(await askBeforeLeaving({ title: 'Leave without saving your shelf?', confirmLabel: 'Leave without saving', cancelLabel: 'Keep changing', variant: 'destructive' }))) return;
+    await leave();
     dropFresh(itemsRef.current);
     onClose();
   };
+  const leave = useBackAsks(changed, () => { void close(); });
 
   const focusLater = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus());
 
@@ -144,6 +147,7 @@ export default function ShelfEditor({ onClose, onSaved }: { onClose: () => void;
     setError(null);
     try {
       await api.profilePage.saveShelf(items.map((i) => ({ file_id: i.fileId!, caption: i.caption.trim() })));
+      await leave();
       onSaved();
     } catch (err) {
       setError(extractApiError(err, 'Couldn’t save your shelf. Try again.'));
@@ -154,7 +158,7 @@ export default function ShelfEditor({ onClose, onSaved }: { onClose: () => void;
   return (
     <Screen
       open
-      onClose={close}
+      onClose={() => { void close(); }}
       close="close"
       z="z-[60]"
       title="Your shelf"

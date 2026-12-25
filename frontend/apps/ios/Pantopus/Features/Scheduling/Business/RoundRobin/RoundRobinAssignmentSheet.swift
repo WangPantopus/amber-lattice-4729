@@ -32,7 +32,8 @@ struct RoundRobinAssignmentSheet: View {
             BizSheetHeader(
                 title: "Assign bookings",
                 subhead: "New bookings rotate across the members you pick.",
-                escCloses: !holdsChanges,
+                escCloses: !holdsChanges && !model.isSaving,
+                closeWaits: model.isSaving,
                 onClose: onClose
             )
             content
@@ -49,7 +50,8 @@ struct RoundRobinAssignmentSheet: View {
         .background(Theme.Color.appBg)
         // A page's width on an iPad, so the members stand beside the rule; as tall as what it holds.
         .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
-        .keepsTypedWords(holdsChanges)
+        // While it is being saved it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(holdsChanges, isBusy: model.isSaving)
         .task { await model.load() }
     }
 

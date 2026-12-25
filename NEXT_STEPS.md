@@ -635,6 +635,16 @@ Decided November 1 (section 0). Four sessions built it in parallel on November 1
   - At Android's font scale 2.0, the two-letter initials on Pulse cards overflow their circle in every feed.
 - [ ] Not checked: physical phones, production with real accounts, store builds, and screen readers speaking aloud (their reading order and labels were checked instead).
 
+## Saved (added December 24)
+
+You asked on December 24 that everything a person saves has a place to find it again, in the right category and newest first, and that it opens from Record on their own profile.
+
+- [x] One list on the web, iPhone and Android ([#6995](https://github.com/WangPantopus/amber-lattice-4729/pull/6995), [#7003](https://github.com/WangPantopus/amber-lattice-4729/pull/7003), [#7019](https://github.com/WangPantopus/amber-lattice-4729/pull/7019), [#7017](https://github.com/WangPantopus/amber-lattice-4729/pull/7017)): posts, plans, tasks, items, businesses, offers, places, the field guide and searches. It has a count for each kind, "Find in Saved", and Undo when something is taken off. Only the person sees it.
+- [x] Save was missing on a plan's page and is there now. Saving a task or an item says "Saved." with View. "Offer saved" in Earn, which kept nothing before, now keeps the offer.
+- [ ] **Yours to decide: saving one product or service of a business.** People can follow the business, but can't save a single thing it sells. That needs a new database table, so it needs your yes.
+- [ ] "Save this search" for items has no button. The server can keep such a search and send alerts, but it ignores distance, so alerts would come from the whole country. Distance comes first, then the button.
+- [ ] Not checked: physical phones, the hosted staging app, and a household coupon from a real mail campaign.
+
 ## Home Money Check (added November 9)
 
 *9 finished: [see them](docs/next-steps/done.md#home-money-check-added-november-9).*
@@ -1463,7 +1473,7 @@ You asked for every business Pantopus knows to be found from every search. It is
 You asked whether we hold every US business and what is broken on the server side. We hold about 73% of the businesses the Census counts, when no state counts above 100%; the build's own headline of 84% is too high. Most of what was found wrong is repaired in `dev`: [#7081](https://github.com/WangPantopus/amber-lattice-4729/pull/7081), [#7084](https://github.com/WangPantopus/amber-lattice-4729/pull/7084), [#7089](https://github.com/WangPantopus/amber-lattice-4729/pull/7089), [#7090](https://github.com/WangPantopus/amber-lattice-4729/pull/7090), [#7091](https://github.com/WangPantopus/amber-lattice-4729/pull/7091) and [#7092](https://github.com/WangPantopus/amber-lattice-4729/pull/7092).
 
 - [ ] **Yours: the legal check of New York's and Florida's company lists.** They are the two largest missing ones, about 7 million records together, and the code for both is written. Oregon's list (about 571,000) and Washington's childcare list wait for the same check.
-- [ ] **Yours, to decide: Puerto Rico, Guam and the other territories.** The listings leave them out. Puerto Rico alone has about 112,000 places in the source we already read.
+- **Puerto Rico, Guam, the US Virgin Islands, the Northern Mariana Islands and American Samoa are in**, as you decided on December 24 ([#7140](https://github.com/WangPantopus/amber-lattice-4729/pull/7140)). They come with the first catalog build after your promotion, by hand or by itself: a test build had about 147,600 live businesses there, 99,500 of them with a place listing. The 73% above stays about the fifty states and DC, because on the islands the Census counts only employers. No island publishes a list of its companies that we read, and addresses there are probably not checked against a register: the file we get them from has none.
 - [ ] **Before Square or Shopify is switched on:** something sold on Pantopus isn't taken off the register's own count, so the next sync can put it back on sale. The repair needs a Square and a Shopify test account, which are yours to make.
 - **Not built, for you to choose:** SKU and barcode, a count per size or color, a count per location, tax per item or per location. Most need a new table.
 - **Left as they are:** "Open now" finds only listings whose hours we have (about 3%). A search for a plumber or another trade that works from home finds it only when the middle of its ZIP is in view. Item search knows a business's main location only. A register connected again doubles two items that have the same name.
@@ -1472,7 +1482,7 @@ You asked whether we hold every US business and what is broken on the server sid
 
 *Finished: [see it](docs/next-steps/done.md#search-checked-everywhere-added-december-24).*
 
-You asked on December 24 that every search work as designed and be simple: an address, a person, a post, a business, a task, a plan, your mail, your home. It is on by itself, with no switch. It needs two database migrations, `20261224121500_search_words` and `20261225040000_chat_search_any_order`.
+You asked on December 24 that every search work as designed and be simple: an address, a person, a post, a business, a task, a plan, your mail, your home. It is on by itself, with no switch. It needs two database migrations, `20261224121500_search_words` and `20261225071500_chat_search_any_order`.
 
 - [ ] **Yours, on real phones:** type an address on the Pulse map, press Search, and see the map go there. Then type a name with an apostrophe (O'Brien, Joe's) in Mail and in Messages.
 - Not checked here: Google's and Apple's real maps on phones, and the address service with a real key on our own server (a stand-in answered with rows like the real ones).

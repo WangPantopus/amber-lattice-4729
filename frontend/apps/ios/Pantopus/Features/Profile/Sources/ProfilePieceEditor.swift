@@ -90,6 +90,7 @@ struct ProfilePieceEditor: View {
                 Button(action: close) {
                     Icon(.x, size: 20, strokeWidth: 2.25, color: Theme.Color.appText).frame(width: 44, height: 44)
                 }
+                .disabled(model.saving)
                 .accessibilityLabel("Close")
             }
             if model.isNew || model.isDraft {
@@ -102,8 +103,9 @@ struct ProfilePieceEditor: View {
             }
         }
         .closesOnEscape(enabled: !model.saving, perform: close)
-        // In a piece's own sheet a tap beside it would drop the changes without the question the X asks.
-        .keepsTypedWords(model.isDirty || model.saving)
+        // In a piece's own sheet a tap beside it would drop the changes without the question the X asks. While it is being saved
+        // it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(model.isDirty, isBusy: model.saving)
         .addsDroppedPhotos(
             limit: room,
             enabled: !model.loading && !model.loadFailed && !model.saving,

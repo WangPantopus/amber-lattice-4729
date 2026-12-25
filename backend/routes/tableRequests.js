@@ -10,6 +10,9 @@
  *   POST /  { business_id, location_id?, at, people, plan_id?, client_request_id }   asks, once
  *   GET  /:id                                                    one of their own requests
  *   POST /:id/take | /:id/let-go | /:id/withdraw                 their answer
+ *   POST /:id/ask-again { at, client_request_id }                the same café for the time its plan is at now; the old table goes back
+ *
+ * `device_time_zone` on any of them: whose clock the person reads by.
  *
  * businessRouter, mounted at /api/businesses, for staff with orders.manage or bookings.manage:
  *   GET  /:businessId/table-requests                             { requests, as_of }
@@ -45,14 +48,18 @@ async function refused(res, err, view, logLine) {
     return res.status(503).json({ error: "That didn't send. Try again.", code: 'TABLES_UNAVAILABLE' });
   }
   const request = err.row ? await view(err.row).catch(() => null) : null;
-  return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(request ? { request } : {}) });
+  return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.confirm ? { confirm: err.confirm } : {}), ...(request ? { request } : {}) });
 }
+
+const deviceZone = (req) => req.query.device_time_zone || req.body?.device_time_zone || null;
+/** The request as its person reads it. */
+const own = (req, row) => tables.viewForPerson(row, req.user, { deviceZone: deviceZone(req) });
 
 const forPerson = (act) => async (req, res) => {
   try {
     res.json(await act(req));
   } catch (err) {
-    await refused(res, err, (row) => tables.viewForPerson(row), 'Table request error');
+    await refused(res, err, (row) => own(req, row), 'Table request error');
   }
 };
 
@@ -64,10 +71,11 @@ const newOnes = async (req, res, next) => {
 personRouter.use(privateAnswer, verifyToken);
 personRouter.get('/places', newOnes, limiter('tables-places', 60), forPerson((req) => tables.places(req.user, req.query)));
 personRouter.get('/preview', newOnes, limiter('tables-preview', 60), forPerson((req) => tables.preview(req.user, req.query)));
-personRouter.post('/', newOnes, limiter('tables-ask', 20), forPerson(async (req) => ({ request: await tables.viewForPerson(await tables.ask(req.user, req.body || {})) })));
-personRouter.get('/:id', limiter('tables-read', 120), forPerson(async (req) => ({ request: await tables.viewForPerson(await tables.ofPerson(req.user.id, req.params.id)) })));
+personRouter.post('/', newOnes, limiter('tables-ask', 20), forPerson(async (req) => ({ request: await own(req, await tables.ask(req.user, req.body || {})) })));
+personRouter.get('/:id', limiter('tables-read', 120), forPerson(async (req) => ({ request: await own(req, await tables.ofPerson(req.user.id, req.params.id)) })));
+personRouter.post('/:id/ask-again', newOnes, limiter('tables-ask', 20), forPerson(async (req) => ({ request: await own(req, await tables.askAgain(req.user, req.params.id, req.body || {}, { deviceZone: deviceZone(req) })) })));
 for (const [path, what] of [['take', 'take'], ['let-go', 'let_go'], ['withdraw', 'withdraw']]) {
-  personRouter.post(`/:id/${path}`, limiter('tables-answer', 60), forPerson(async (req) => ({ request: await tables.viewForPerson(await tables.act(req.user, req.params.id, what)) })));
+  personRouter.post(`/:id/${path}`, limiter('tables-answer', 60), forPerson(async (req) => ({ request: await own(req, await tables.act(req.user, req.params.id, what, { deviceZone: deviceZone(req) })) })));
 }
 
 /** The signed-in person acting for the café; answers the refusal itself. { stop }: whether they may turn requests off. */

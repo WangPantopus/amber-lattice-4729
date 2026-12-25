@@ -58,10 +58,15 @@ import app.pantopus.android.ui.components.ToastMessage
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.autopilot.ideas.IdeaRoutes
 import app.pantopus.android.ui.screens.autopilot.ideas.isOver
+import app.pantopus.android.ui.screens.away.AtHomeLine
+import app.pantopus.android.ui.screens.away.HomeClock
 import app.pantopus.android.ui.screens.mailbox.cards.activity
 import app.pantopus.android.ui.screens.place.detail.LeadNote
 import app.pantopus.android.ui.screens.scheduling.invitee.customer.NEW_TIME_NO
 import app.pantopus.android.ui.screens.scheduling.invitee.customer.NEW_TIME_YES
+import app.pantopus.android.ui.screens.tables.AskFirst
+import app.pantopus.android.ui.screens.tables.TableQuestion
+import app.pantopus.android.ui.screens.tables.letGoQuestion
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -81,8 +86,24 @@ class SimplerTodayRoutes(
     /** "Pantopus is taking care of 3 things". */
     val onOpenTakenCare: () -> Unit,
     val onOpenLink: (String) -> Unit,
+    val plan: NeedsPlanWays,
     /** "Finding things": what an idea opens. */
     val ideas: IdeaRoutes,
+)
+
+/** Which group is told, and about what: the forecast, or a table that fell through. */
+data class TellAsk(
+    val planId: String,
+    val about: String,
+    val requestId: String? = null,
+)
+
+/** What a plan's own buttons open. Nothing is sent or changed before the tap there. */
+class NeedsPlanWays(
+    val onTell: (TellAsk) -> Unit,
+    val onChange: (planId: String, startsAt: String?, place: Boolean) -> Unit,
+    /** "Ask somewhere else": where businesses are found. */
+    val onElsewhere: () -> Unit,
 )
 
 /** Today and the page behind "2 more" share one [NeedsNow]. */
@@ -109,6 +130,8 @@ class NeedsYouActions internal constructor(
     private val undoMillis: Long,
     private val onOpenLink: (String) -> Unit,
     private val onPickupDays: () -> Unit,
+    private val plan: NeedsPlanWays,
+    private val onAskLetGo: (TableQuestion) -> Unit,
     private val onAskCantCome: (AINeedsTodayItemDto, AINeedsActionDto) -> Unit,
 ) {
     /** The buttons this build knows; one it doesn't is left out. */
@@ -138,6 +161,9 @@ class NeedsYouActions internal constructor(
             PICKUP_DAYS -> true
             WEEK_NOT_NOW -> action.weekId != null
             NEW_TIME_YES, NEW_TIME_NO -> action.bookingId != null && action.startAt != null
+            PLAN_TELL, PLAN_CHANGE -> action.planId != null
+            TABLE_TAKE, TABLE_LET_GO -> action.requestId != null
+            TABLE_ELSEWHERE -> true
             else -> false
         }
 
@@ -153,6 +179,15 @@ class NeedsYouActions internal constructor(
             PICKUP_DAYS -> onPickupDays()
             WEEK_NOT_NOW -> needs.notThisWeek(item, action)
             NEW_TIME_YES, NEW_TIME_NO -> needs.answerNewTime(item, action, accept = action.kind == NEW_TIME_YES)
+            PLAN_TELL -> plan.onTell(TellAsk(action.planId.orEmpty(), action.about ?: "weather", action.requestId))
+            PLAN_CHANGE -> plan.onChange(action.planId.orEmpty(), action.startsAt, action.place)
+            TABLE_TAKE -> needs.moveTable(item, action)
+            // It can't be taken back, so it asks once, as the table's own page does.
+            TABLE_LET_GO -> onAskLetGo(letGoQuestion(offered = action.label != "Let it go") { needs.moveTable(item, action) })
+            TABLE_ELSEWHERE -> {
+                needs.wantTable(action)
+                plan.onElsewhere()
+            }
         }
     }
 
@@ -167,7 +202,12 @@ class NeedsYouActions internal constructor(
         const val STILL_COMING = "still_coming"
         const val PICKUP_DAYS = "pickup_days"
         const val WEEK_NOT_NOW = "week_not_now"
-        val SENDS = setOf(TASK_DONE, STILL_COMING, WEEK_NOT_NOW, NEW_TIME_YES, NEW_TIME_NO)
+        const val PLAN_TELL = "plan_tell_open"
+        const val PLAN_CHANGE = "plan_change"
+        const val TABLE_TAKE = "table_take"
+        const val TABLE_LET_GO = "table_let_go"
+        const val TABLE_ELSEWHERE = "table_elsewhere"
+        val SENDS = setOf(TASK_DONE, STILL_COMING, WEEK_NOT_NOW, NEW_TIME_YES, NEW_TIME_NO, TABLE_TAKE, TABLE_LET_GO)
     }
 }
 
@@ -177,6 +217,7 @@ fun rememberNeedsYouActions(
     needs: NeedsNow,
     onPickupDays: () -> Unit,
     onOpenLink: (String) -> Unit,
+    plan: NeedsPlanWays,
 ): NeedsYouActions {
     val timeouts = LocalAccessibilityManager.current
     val undoMillis =
@@ -214,8 +255,19 @@ fun rememberNeedsYouActions(
             },
         )
     }
-    return remember(needs, undoMillis, onOpenLink, onPickupDays) {
-        NeedsYouActions(needs, undoMillis, onOpenLink, onPickupDays) { item, action -> cantCome = item to action }
+    val state by needs.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state.opens) {
+        state.opens?.let {
+            needs.opened()
+            onOpenLink(it)
+        }
+    }
+    var letsGo by remember { mutableStateOf<TableQuestion?>(null) }
+    letsGo?.let { AskFirst(it, onClose = { letsGo = null }) }
+    return remember(needs, undoMillis, onOpenLink, onPickupDays, plan) {
+        NeedsYouActions(needs, undoMillis, onOpenLink, onPickupDays, plan, onAskLetGo = { letsGo = it }) { item, action ->
+            cantCome = item to action
+        }
     }
 }
 
@@ -270,9 +322,13 @@ class SimplerToday internal constructor(
     ) {
         val ui = nowUi()?.takeUnless { onlyWaiting && (it is NeedsYouNowUi.Quiet || it is NeedsYouNowUi.Loading) }
         val line = state.takingCare?.line
-        if (ui == null && line == null) return
+        val clock = state.homeClock.takeUnless { onlyWaiting }
+        val away = state.away.takeUnless { onlyWaiting }
+        if (listOfNotNull(ui, line, away, clock).isEmpty()) return
         Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            clock?.let { HomeClock(it) }
             ui?.let { NeedsYouNow(it) }
+            away?.let { AtHomeLine(it, routes.onOpenLink) }
             line?.let { TakingCareLine(it, routes.onOpenTakenCare) }
         }
     }
@@ -346,15 +402,18 @@ internal fun needsNowIcon(type: String): PantopusIcon =
         "mail" -> PantopusIcon.Mail
         "pickup_tomorrow", "home_ask_back" -> PantopusIcon.Trash2
         "your_week" -> PantopusIcon.CalendarDays
+        "table_answer", "table_no", "table_lost" -> PantopusIcon.Utensils
+        "table_request" -> PantopusIcon.Store
+        "away_ready", "away_back" -> PantopusIcon.Home
         "suggestion", "check_back", "plan_weather" -> PantopusIcon.Sparkles
         else -> needsYouIcon(type)
     }
 
 internal fun needsNowTone(type: String): CareTone =
     when (type) {
-        "business_orders", "refund_asked" -> CareTone.Business
-        "order_ready", "order_help" -> CareTone.Amber
-        "pickup_tomorrow", "home_ask_back" -> CareTone.Home
+        "business_orders", "refund_asked", "table_request" -> CareTone.Business
+        "order_ready", "order_help", "table_lost" -> CareTone.Amber
+        "pickup_tomorrow", "home_ask_back", "away_ready", "away_back" -> CareTone.Home
         else -> CareTone.Sky
     }
 
@@ -372,7 +431,7 @@ fun rememberSimplerToday(
     val needs = viewModel.needs
     val state by needs.state.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
-    val actions = rememberNeedsYouActions(needs, onPickupDays = needs::askPickupDays, onOpenLink = routes.onOpenLink)
+    val actions = rememberNeedsYouActions(needs, onPickupDays = needs::askPickupDays, onOpenLink = routes.onOpenLink, plan = routes.plan)
     LaunchedEffect(homeId, known) {
         if (known) {
             needs.showHome(homeId)

@@ -16,11 +16,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * The person's own time zone: where they live or look from. When Pantopus knows no place of theirs, or couldn't read it just
  * now, the zone their device says it is in (`device_time_zone`), so nobody's morning is somebody else's.
  */
-async function zoneFor(userId, deviceZone = null) {
+const zoneFor = async (userId, deviceZone = null) => zoneOr(await knownZoneFor(userId, deviceZone));
+
+/** The same, or null when neither Pantopus nor their device knows it: for words that compare two clocks. */
+async function knownZoneFor(userId, deviceZone = null) {
   const { timeZone, sure } = await readTimeZone(userId).catch(() => ({ timeZone: null, sure: false }));
   const known = timeZone && timeZone !== 'UTC' ? timeZone : null;
-  if (known && sure) return zoneOr(known);
-  return zoneOr(validTimezone(typeof deviceZone === 'string' ? deviceZone : null) || known);
+  if (known && sure) return known;
+  return validTimezone(typeof deviceZone === 'string' ? deviceZone : null) || known;
 }
 
 const inZone = (value, zone) => {
@@ -63,4 +66,4 @@ function pastDay(at, now) {
 const capital = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const dayAndTime = (at, now) => `${dayWords(at, now)} at ${fullClock(at)}`;
 
-module.exports = { zoneFor, inZone, iso, daysFrom, clock, fullClock, monthDay, dayWords, pastDay, capital, dayAndTime };
+module.exports = { zoneFor, knownZoneFor, inZone, iso, daysFrom, clock, fullClock, monthDay, dayWords, pastDay, capital, dayAndTime };

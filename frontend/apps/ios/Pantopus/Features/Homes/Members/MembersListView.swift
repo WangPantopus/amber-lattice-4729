@@ -95,6 +95,7 @@ public struct MembersListView: View {
                     guard let userId = viewModel.profile(ofRow: row.id) else { return [] }
                     return [HubRoute.publicProfile(userId: userId), YouRoute.publicProfile(userId: userId)]
                 }
+                .rowMenuDialogs { row in AnyView(Color.clear.modifier(memberActions(ofRow: row.id))) }
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityElement(children: .contain)
@@ -158,12 +159,6 @@ public struct MembersListView: View {
             // A card sized to what it says in the middle of an iPad window; the full sheet on phones, as before.
             .presentationDetentsFittingContentOnIPad([.large])
         })
-        .modifier(MemberActionsDialogs(
-            viewModel: viewModel,
-            actionsTarget: $actionsTarget,
-            roleTarget: $roleTarget,
-            movedOutTarget: $movedOutTarget
-        ))
         .modifier(MovedOutDialogs(viewModel: viewModel, target: $movedOutTarget))
         .modifier(AccessRequestDialogs(
             viewModel: viewModel,
@@ -181,6 +176,17 @@ public struct MembersListView: View {
         } message: {
             Text(viewModel.actionError ?? "")
         }
+    }
+
+    /// A member's ··· menu, at that button on every screen.
+    private func memberActions(ofRow id: String) -> MemberActionsDialogs {
+        MemberActionsDialogs(
+            viewModel: viewModel,
+            rowID: id,
+            actionsTarget: $actionsTarget,
+            roleTarget: $roleTarget,
+            movedOutTarget: $movedOutTarget
+        )
     }
 
     private func handle(_ event: MembersListEvent?) {
@@ -227,6 +233,8 @@ public struct MembersListView: View {
 /// `ViewModifier` so the screen body stays under SwiftLint's body limit.
 private struct MemberActionsDialogs: ViewModifier {
     let viewModel: MembersListViewModel
+    /// The row whose ··· these are.
+    let rowID: String
     @Binding var actionsTarget: MemberActionTarget?
     @Binding var roleTarget: MemberActionTarget?
     @Binding var movedOutTarget: MemberActionTarget?
@@ -235,10 +243,7 @@ private struct MemberActionsDialogs: ViewModifier {
         content
             .confirmationDialog(
                 actionsTarget?.name ?? "Member",
-                isPresented: Binding(
-                    get: { actionsTarget != nil },
-                    set: { if !$0 { actionsTarget = nil } }
-                ),
+                isPresented: isOpenHere($actionsTarget),
                 titleVisibility: .visible,
                 presenting: actionsTarget
             ) { target in
@@ -274,10 +279,7 @@ private struct MemberActionsDialogs: ViewModifier {
             }
             .confirmationDialog(
                 roleTarget.map { "Change role: \($0.name)" } ?? "Change role",
-                isPresented: Binding(
-                    get: { roleTarget != nil },
-                    set: { if !$0 { roleTarget = nil } }
-                ),
+                isPresented: isOpenHere($roleTarget),
                 titleVisibility: .visible,
                 presenting: roleTarget
             ) { target in
@@ -292,6 +294,15 @@ private struct MemberActionsDialogs: ViewModifier {
             } message: { target in
                 Text("Current role: \(MemberRole.parse(target.currentRole).label)")
             }
+    }
+
+    /// Open at this row while the target is its member. Phones too: from iOS 26 their dialogs are bubbles as well, and from
+    /// the screen one points at whichever row is there.
+    private func isOpenHere(_ target: Binding<MemberActionTarget?>) -> Binding<Bool> {
+        Binding(
+            get: { target.wrappedValue?.id == rowID },
+            set: { shown in if !shown, target.wrappedValue?.id == rowID { target.wrappedValue = nil } }
+        )
     }
 }
 

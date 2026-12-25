@@ -4,6 +4,14 @@
 import { get, post } from '../client';
 
 const QUIET = { suppressDevErrorOverlay: true };
+/** This device's clock: where the café's differs from it, the words name the day and say "their time". */
+export function deviceZone(): { device_time_zone?: string } {
+  try {
+    return { device_time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  } catch {
+    return {};
+  }
+}
 
 export interface TableAction {
   /** A client leaves out one it doesn't know. */
@@ -36,8 +44,12 @@ export interface TableRequest {
   plan_id: string | null;
   /** With "other_time": the time they offer. */
   offered_at?: string;
+  /** With "let_go": nobody answered before the hold ended. The words say so already. */
+  ran_out?: boolean;
   /** When what is waited for, or held, ends. */
   ends_at: string | null;
+  /** The plan goes on at another time than the table's. `note`: what asking again does to the old table, or why the café can't be asked. */
+  moved?: { line: string; note: string | null } | null;
   actions: TableAction[];
 }
 
@@ -67,20 +79,37 @@ export async function getTablePlaces(businessId: string): Promise<{ places: Tabl
 
 /** Sends nothing. */
 export async function previewTable(ask: TableAsk): Promise<TablePreview> {
-  return get<TablePreview>('/api/table-requests/preview', { ...ask }, QUIET);
+  return get<TablePreview>('/api/table-requests/preview', { ...ask, ...deviceZone() }, QUIET);
 }
 /** The same `requestId` twice asks once. */
 export async function askForTable(ask: TableAsk, requestId: string): Promise<TableRequest> {
-  return (await post<{ request: TableRequest }>('/api/table-requests', { ...ask, client_request_id: requestId }, QUIET)).request;
+  return (await post<{ request: TableRequest }>('/api/table-requests', { ...ask, client_request_id: requestId }, { ...QUIET, params: deviceZone() })).request;
 }
 const one = (id: string) => `/api/table-requests/${encodeURIComponent(id)}`;
 export async function getTable(id: string): Promise<TableRequest> {
-  return (await get<{ request: TableRequest }>(one(id), undefined, QUIET)).request;
+  return (await get<{ request: TableRequest }>(one(id), deviceZone(), QUIET)).request;
 }
 /** Each answers with the request as it stands. A 409 (REQUEST_MOVED_ON) carries it as `data.request`, or null when nothing is left of it for the café. */
 export type TableMove = 'take' | 'let-go' | 'withdraw';
 export async function moveTable(id: string, move: TableMove): Promise<TableRequest> {
-  return (await post<{ request: TableRequest }>(`${one(id)}/${move}`, {}, QUIET)).request;
+  return (await post<{ request: TableRequest }>(`${one(id)}/${move}`, {}, { ...QUIET, params: deviceZone() })).request;
+}
+/** Asked first, in these words: the café said yes while the person took the request back. */
+export interface TableConfirm { title: string; line: string | null; yes: string; no: string }
+/** The same café at the plan's new time, and the old table goes back, in one step: answers with the new request. The same `requestId` twice asks once. 409 CANT_ASK_NOW: nothing changed. */
+export async function askTableAgain(id: string, at: string, requestId: string): Promise<TableRequest> {
+  return (await post<{ request: TableRequest }>(`${one(id)}/ask-again`, { at, client_request_id: requestId }, { ...QUIET, params: deviceZone() })).request;
+}
+
+/** The one quiet row on the plan's own page, for its host. */
+export interface PlanTableRow {
+  /** "can_ask", "asked", "held", "other_time", "taken" or "fell_through". */
+  state: string;
+  title: string;
+  line: string | null;
+  link: string | null;
+  /** With "can_ask": what the sheet is opened with. */
+  ask: { business_id: string; business_name?: string | null; location_id: string; time_zone: string; plan_id: string; at: string; people: number } | null;
 }
 
 // ─── The café's side ──────────────────────────────────────────

@@ -7,7 +7,7 @@
  *  - The business's view names the customer by first name only (money invariant 8): never a last name, an email, a
  *    phone or an address, and for a guest only the first word of the name they typed. Staff who run the queue see the
  *    order's totals (they hand it over, or take the money at the counter) and nothing else of the business's money:
- *    what was refunded is for finance.view, and refunding for finance.manage.
+ *    what was refunded is for finance.view, and for finance.manage, which refunds: nobody refunds without seeing what went back.
  *  - An order for a later pickup time (Phase C1) says so on both views, in the pickup location's own time zone.
  *  - What a gift card paid (Phase C1) is on a view only for a reader gift cards are on for (`giftCards`); what is
  *    left for a card to pay (`amount_due_cents`) and whether the discount is a reward are on every view.
@@ -358,10 +358,11 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
       ? { provider: order.external_provider, external_order_id: order.external_order_id || null, error: order.external_sync_error || null } : null,
     show_stripe_unlock_prompt: order.payment_mode === 'pay_at_pickup' && order.status === 'completed' && !payoutReady,
   };
-  if ((perms.finance || perms.refund) && payment?.returned) out.returned_note = returnedRefunds.shopNote(payment.returned, out.customer.first_name, { disputed: Boolean(payment.dispute_id) });
-  if (perms.finance) Object.assign(out, givenBack(payment, gift));
+  const seesRefunds = perms.finance || perms.refund;
+  if (seesRefunds && payment?.returned) out.returned_note = returnedRefunds.shopNote(payment.returned, out.customer.first_name, { disputed: Boolean(payment.dispute_id) });
+  if (seesRefunds) Object.assign(out, givenBack(payment, gift));
   else if (out.gift_card) {
-    // What went back is for finance.view, to a gift card as to a card.
+    // What went back isn't for everyone who runs the queue, to a gift card as to a card.
     const { refunded_cents: _cents, refunded_text: _text, ...paid } = out.gift_card;
     out.gift_card = paid;
   }

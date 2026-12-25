@@ -239,7 +239,7 @@ private fun GlanceGroupBody(
             }
         }
     }
-    if (group == GlanceGroup.IDENTITY) IdentityRows(sections.isNotEmpty(), actions)
+    if (group == GlanceGroup.IDENTITY) IdentityRows(intel, sections.isNotEmpty(), actions)
     PlaceHairline()
     PlaceGlanceOpenLink("Open ${group.page.title}", openPage, Modifier.testTag("place.glance.${group.key}.open"))
 }
@@ -300,26 +300,34 @@ private fun nextStep(
         else -> null
     }
 
+/** Letters and passes prove where someone lives: the server gives a guest or service provider none. */
+private fun offersLetters(
+    intel: PlaceIntelligence,
+    actions: GlanceActions,
+): Boolean = !actions.claimInReview && intel.viewer?.role != "nonresident"
+
 /** Residency letters and passes, the locked-until-verified items, and what neighbors see (not for a claim). */
 @Composable
 private fun IdentityRows(
+    intel: PlaceIntelligence,
     afterSections: Boolean,
     actions: GlanceActions,
 ) {
     if (actions.claimInReview) return
-    if (afterSections) PlaceHairline()
-    PlaceMessagesActionRow(
-        icon = PantopusIcon.IdCard,
-        title = "Residency letters & passes",
-        subtitle = "Prove where you live, on your terms.",
-        onTap = { actions.onOpenDetail(PlaceDetailGroup.IDENTITY) },
-        modifier = Modifier.testTag("place.identityEntry"),
-    )
-    val verify = actions.onVerify
-    if (actions.showsVerify && verify != null) {
-        PlaceVerifyLockedItems(verify)
+    val letters = offersLetters(intel, actions)
+    if (letters) {
+        if (afterSections) PlaceHairline()
+        PlaceMessagesActionRow(
+            icon = PantopusIcon.IdCard,
+            title = "Residency letters & passes",
+            subtitle = "Prove where you live, on your terms.",
+            onTap = { actions.onOpenDetail(PlaceDetailGroup.IDENTITY) },
+            modifier = Modifier.testTag("place.identityEntry"),
+        )
     }
-    PlaceHairline()
+    val verify = actions.onVerify.takeIf { actions.showsVerify }
+    if (verify != null) PlaceVerifyLockedItems(verify)
+    if (afterSections || letters || verify != null) PlaceHairline()
     PlaceMessagesActionRow(
         icon = PantopusIcon.Eye,
         title = "What others see",
@@ -366,7 +374,7 @@ private fun glanceSummary(
             GlanceGroup.IDENTITY ->
                 listOfNotNull(
                     topicsSummary(sections, zone),
-                    "Residency letters & passes".takeUnless { actions.claimInReview },
+                    "Residency letters & passes".takeIf { offersLetters(intel, actions) },
                     "locked until you verify".takeIf { !actions.claimInReview && actions.showsVerify && actions.onVerify != null },
                     "what others see".takeUnless { actions.claimInReview },
                 ).joinToString(" · ").ifEmpty { null }

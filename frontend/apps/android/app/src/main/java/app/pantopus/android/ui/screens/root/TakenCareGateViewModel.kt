@@ -1,6 +1,7 @@
 package app.pantopus.android.ui.screens.root
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -8,7 +9,11 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.ai.AITakenCareRepository
 import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import app.pantopus.android.data.api.models.ai.AITakingCareLineDto
+import app.pantopus.android.data.api.models.tables.TableActionDto
+import app.pantopus.android.data.api.models.tables.TableQuestionDto
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.away.HomeWhileAwayFeature
+import app.pantopus.android.data.tables.TableRequestsRepository
 import app.pantopus.android.data.takencare.PausedAsk
 import app.pantopus.android.data.takencare.TakenCareFeature
 import app.pantopus.android.ui.screens.place.today.NeedsNow
@@ -36,12 +41,50 @@ class TakenCareGateViewModel
         private val needs: NeedsNow,
         private val repo: AITakenCareRepository,
         private val pausedAsk: PausedAsk,
+        private val tables: TableRequestsRepository,
+        away: HomeWhileAwayFeature,
     ) : ViewModel() {
+        val homeWhileAway: StateFlow<Boolean> = away.on
+
         val on: StateFlow<Boolean> = feature.on
 
         /** What Pantopus takes care of, as Needs you's last answer said it. */
         val takingCare: StateFlow<AITakingCareLineDto?> =
             needs.state.map { it.takingCare }.stateIn(viewModelScope, SharingStarted.Eagerly, needs.state.value.takingCare)
+
+        /** "Let the table go too?", after a plan with a table moved or was canceled. */
+        val tableQuestion: StateFlow<TableQuestionDto?> = tables.question
+
+        private val _tableProblem = MutableStateFlow<String?>(null)
+
+        /** Letting it go didn't get through: the question stays and says so. */
+        val tableProblem: StateFlow<String?> = _tableProblem.asStateFlow()
+        private val _lettingGo = MutableStateFlow(false)
+
+        /** It is on its way: the question waits for what becomes of it. */
+        val lettingGo: StateFlow<Boolean> = _lettingGo.asStateFlow()
+
+        fun keepTable() {
+            if (!_lettingGo.value) nextTable()
+        }
+
+        private fun nextTable() {
+            _tableProblem.value = null
+            tables.questionAnswered()
+        }
+
+        fun letTableGo(action: TableActionDto) {
+            val id = action.requestId ?: return keepTable()
+            if (_lettingGo.value) return
+            _lettingGo.value = true
+            viewModelScope.launch {
+                val moved = tables.move(id, action.kind)
+                _lettingGo.value = false
+                // Over already, by the café or by its time: there is nothing left to let go.
+                val over = moved.request?.let { !it.waits && it.state != "taken" } == true
+                if (moved.problem == null || over) nextTable() else _tableProblem.value = moved.problem
+            }
+        }
 
         /** Something was turned on while everything is paused. */
         val asksToResume: StateFlow<Boolean> = pausedAsk.open
@@ -87,5 +130,25 @@ internal fun EverythingPausedQuestion(gate: TakenCareGateViewModel) {
         ),
         onYes = gate::resumeEverything,
         onNo = gate::notNow,
+    )
+}
+
+/** Pantopus never lets a table go by itself: closing the question keeps it. */
+@Composable
+internal fun LetTheTableGoQuestion(gate: TakenCareGateViewModel) {
+    val question by gate.tableQuestion.collectAsStateWithLifecycle()
+    val problem by gate.tableProblem.collectAsStateWithLifecycle()
+    val working by gate.lettingGo.collectAsStateWithLifecycle()
+    val asked = question ?: return
+    val go = asked.actions.firstOrNull { TableRequestsRepository.isMove(it.kind) }
+    if (go == null) {
+        LaunchedEffect(asked) { gate.keepTable() }
+        return
+    }
+    val keep = asked.actions.firstOrNull { it.kind == "keep" }?.label ?: "Keep it"
+    CareQuestion(
+        AICareConfirmDto(asked.title, problem ?: asked.line, if (working) "Saving…" else go.label, keep),
+        onYes = { gate.letTableGo(go) },
+        onNo = gate::keepTable,
     )
 }

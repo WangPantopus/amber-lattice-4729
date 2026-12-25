@@ -32,6 +32,8 @@ public struct UnifiedConversation: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     /// For `.room` rows: `group` | `home`. `nil` for `.conversation`.
     public let roomType: String?
+    /// For `.room` rows: false once a group or a plan's chat is closed.
+    public private(set) var isActive: Bool?
     /// For `.room` rows: associated gig id when the room is gig-typed.
     public let gigId: String?
     /// For `.room` rows: associated home id when the room is home-typed.
@@ -90,6 +92,7 @@ public struct UnifiedConversation: Codable, Sendable, Hashable, Identifiable {
         case roomName = "room_name"
         case gigId = "gig_id"
         case homeId = "home_id"
+        case isActive = "is_active"
     }
 
     private enum TopicKeys: String, CodingKey {
@@ -155,6 +158,7 @@ public struct UnifiedConversation: Codable, Sendable, Hashable, Identifiable {
             roomType = try c.decodeIfPresent(String.self, forKey: .roomType)
             gigId = try c.decodeIfPresent(String.self, forKey: .gigId)
             homeId = try c.decodeIfPresent(String.self, forKey: .homeId)
+            isActive = try c.decodeIfPresent(Bool.self, forKey: .isActive)
             roomIds = []
             identityKind = nil
             isVerified = nil
@@ -189,6 +193,7 @@ public struct UnifiedConversation: Codable, Sendable, Hashable, Identifiable {
             try c.encodeIfPresent(roomType, forKey: .roomType)
             try c.encodeIfPresent(gigId, forKey: .gigId)
             try c.encodeIfPresent(homeId, forKey: .homeId)
+            try c.encodeIfPresent(isActive, forKey: .isActive)
         }
     }
 
@@ -207,15 +212,19 @@ public struct ChatRoomDetailResponse: Decodable, Sendable {
         public let name: String?
         public let isActive: Bool?
         public let participants: [Participant]?
+        /// What the reader may do in a group people started; nil in any other room.
+        public let group: GroupChatRights?
 
         private enum CodingKeys: String, CodingKey {
-            case type, name, participants
+            case type, name, participants, group
             case isActive = "is_active"
         }
     }
 
     public struct Participant: Decodable, Sendable {
         public let userId: String?
+        /// `owner`, `admin` or `member`.
+        public let role: String?
         public let isActive: Bool?
         public let leftAt: String?
         /// The local-identity projection (`serializeUserAsLocalIdentity`).
@@ -225,12 +234,14 @@ public struct ChatRoomDetailResponse: Decodable, Sendable {
             case userId = "user_id"
             case isActive = "is_active"
             case leftAt = "left_at"
-            case user
+            case user, role
         }
     }
 
     public struct Identity: Decodable, Sendable {
         public let displayName: String?
+        public let handle: String?
+        public let avatarUrl: String?
     }
 
     public let room: Room

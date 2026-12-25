@@ -98,7 +98,9 @@ public struct ConversationRow: View {
                 .frame(width: isBig ? 44 : nil, height: isBig ? 44 : nil)
         case .aiAssistant:
             ChatAIAvatar(size: 44)
-        case let .group(extras, extraCount):
+        case .group(_, _, startedByPeople: true):
+            GroupMark(size: 44)
+        case let .group(extras, extraCount, _):
             GroupAvatarView(content: content, extras: extras, extraCount: extraCount)
         }
     }

@@ -21,6 +21,7 @@ import { CircleFace } from './CircleView';
 import { KnownForLineCard, LineChoices, TakeBack, WhoRow } from './KnownFor';
 import { CardsForYou, dayText } from './Doors';
 import type { FanDot } from './rings';
+import { askFirst } from '@/components/takenCareOf/useSettling';
 
 /** What a block needs to know about the page around it. */
 export interface BlockContext {
@@ -176,7 +177,7 @@ function BusinessSignature({ role, firstName, onChanged }: { role: ProfileRoleLi
     setBusy(false);
   };
   const off = async () => {
-    if (!window.confirm(`Take the name ${business} off ${firstName}’s role? The role stays in ${firstName}’s own words, without the name ${business}.`)) return;
+    if (!(await askFirst({ title: `Take the name ${business} off ${firstName}’s role?`, description: `The role stays in ${firstName}’s own words, without the name ${business}.`, confirmLabel: 'Take it off', cancelLabel: 'Not now', variant: 'destructive' }))) return;
     setBusy(true); setNote(null);
     try {
       await api.profilePage.removeTie(role.id);

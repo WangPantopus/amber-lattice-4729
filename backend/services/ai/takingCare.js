@@ -67,10 +67,10 @@ async function alertsOf(userId) {
 }
 
 /** Everything the page and its count rest on. Throws when any of it can't be read. */
-async function facts(userId, now) {
+async function facts(userId, now, reader = null) {
   const [paused, ruleRows, waiting, plans, alerts, asks, refunds, forecasts, checks, tableRows] = await Promise.all([
     pauses.pausedAt(userId), rules.readRules(userId), followUps.listWaiting(userId), planSeries.waitingOf(userId), alertsOf(userId),
-    homeAsks.mine(userId, new Date(now)), orderHelp.waitingOf(userId, now), planTell.watched(userId, now), planTell.isOn(userId), tables.mine(userId, now),
+    homeAsks.mine(userId, new Date(now)), orderHelp.waitingOf(userId, now), planTell.watched(userId, now), planTell.isOn(userId), tables.mine({ id: userId, role: null }, { now, reader, asking: false }),
   ]);
   return {
     paused,
@@ -255,7 +255,7 @@ function alertRow(alert, { now, state, off }) {
 }
 
 /**
- * "The bins, Wednesday": asked of someone at home (services/homeAsks.js). It goes on while everything else is paused, since the other
+ * "Recycling, Wednesday": asked of someone at home (services/homeAsks.js). It goes on while everything else is paused, since the other
  * person was told when it ends. Taking it back is the chat card's own `cancel`.
  */
 function askRow(ask, { now }) {
@@ -265,12 +265,13 @@ function askRow(ask, { now }) {
   const has = ask.state === 'accepted';
   const until = dayAndTime(answerBy, now);
   const by = daysFrom(answerBy, now) === 0 ? fullClock(answerBy) : until;
+  const what = `the ${homeAsks.binWords(ask.kinds)}`;
   return row({
-    id: `home_ask:${ask.id}`, kind: 'home_ask', title: `The bins, ${day.toLowerCase() === 'today' ? 'tonight' : day}`, at: has ? ask.due_at : ask.answer_by,
-    line: has ? `${ask.name} has them` : `Waiting for ${ask.name}. Still yours unless ${ask.name} says yes by ${by}.`,
-    sentence: has ? `${ask.name} is putting the bins out, just this once.` : `You asked ${ask.name} to put the bins out, just this once.`,
+    id: `home_ask:${ask.id}`, kind: 'home_ask', title: `${homeAsks.binTitle(ask.kinds)}, ${day.toLowerCase() === 'today' ? 'tonight' : day}`, at: has ? ask.due_at : ask.answer_by,
+    line: has ? (ask.gave ? `On ${ask.name}'s list` : `${ask.name} said yes`) : `Waiting for ${ask.name}. Still yours unless ${ask.name} says yes by ${by}.`,
+    sentence: !has ? `You asked ${ask.name} to put ${what} out, just this once.` : `${ask.gave || ask.name} said yes to putting ${what} out, just this once.`,
     next: has ? `By ${dayAndTime(due, now)}` : `${ask.name} can answer until ${until}`,
-    note: ask.gave ? `${ask.gave} gave them to ${ask.name}.` : has ? `If ${ask.name} can't after all, you get a message.` : 'After that the request closes and the bins are yours.',
+    note: ask.gave ? `${ask.gave} gave it to ${ask.name}.` : has ? `If ${ask.name} can't after all, you get a message.` : 'After that the request closes and the bins are yours.',
     controls: [
       ...(has ? [] : [control('take_back_ask', 'Take it back', { id: ask.message_id })]),
       control('open', 'Open the chat', { link: linkFor('chat', ask.room_id) }),
@@ -298,7 +299,7 @@ function tableRow({ row: request, state, view }, { now }) {
   const { outcome } = request;
   const at = state === 'asked' ? outcome.answer_by : state === 'taken' ? outcome.at : outcome.hold_until;
   // By the café's clock, like everything else that is said of it.
-  const when = tables.clockOf(outcome.zone, now.toMillis()).when(at);
+  const when = tables.clockOf(outcome.zone, now.toMillis(), now.zoneName).when(at);
   const name = view.business.name;
   return row({
     id: `table:${request.id}`, kind: 'table', title: `Table at ${name}`, at,
@@ -453,7 +454,7 @@ const byNext = (a, b) => (Date.parse(a.next_at) || Infinity) - (Date.parse(b.nex
  * from. Also for "Home while you're away" (services/away), which shows no forecasts and doesn't wait for them (`weather`).
  */
 async function rowsNow(user, now, { weather = true } = {}) {
-  const found = await facts(user.id, now.toMillis());
+  const found = await facts(user.id, now.toMillis(), now.zoneName);
   const both = [...found.on, ...found.off];
   const [runs, plans, nameFor, pickups, forecasts] = await Promise.all([
     both.length ? rules.runDetails(both) : new Map(),
@@ -484,13 +485,18 @@ async function rowsNow(user, now, { weather = true } = {}) {
   return { found, comingUp, off };
 }
 
+// The way to the page about being away (16-home-while-away-contract.md, section 4). Always these words: whether somebody gave travel
+// dates is for that page alone.
+const AWAY_ROW = { title: 'Going away?', line: 'See what falls in those days at home.', link: 'pantopus://away' };
+
 /** GET /api/ai/taken-care-of. Throws when what is coming up can't be read; what was done may be missing (`done_problem`). */
 async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
   const zone = await zoneFor(user.id, deviceZone);
   const now = clockIn(zone, at);
   const midnight = now.startOf('day').toUTC().toISO();
-  const [{ found, comingUp, off }, done] = await Promise.all([
+  const [{ found, comingUp, off }, away, done] = await Promise.all([
     rowsNow(user, now),
+    require('../away').isOn(user).catch(() => false),
     Promise.all([receipts(user.id, { from: midnight, limit: PAGE.max, now }), receipts(user.id, { to: midnight, limit: 1, now })])
       .catch((err) => {
         logger.warn('taking_care.done_unread', { userId: user.id, error: err.message });
@@ -510,6 +516,7 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
     done_problem: done ? null : DONE_UNREAD,
     has_earlier: hasEarlier,
     off,
+    ...(away ? { away_row: AWAY_ROW } : {}),
   };
 }
 

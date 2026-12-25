@@ -45,6 +45,7 @@ import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.ToastMessage
 import app.pantopus.android.ui.screens.place.today.AfterAQuestion
+import app.pantopus.android.ui.screens.place.today.TellAsk
 import app.pantopus.android.ui.screens.place.today.UpdatingLine
 import app.pantopus.android.ui.screens.place.today.pageAgeWords
 import app.pantopus.android.ui.screens.place.today.restsAfterAChange
@@ -61,7 +62,20 @@ class TakenCareRoutes(
     /** "Ask for something", with nothing on the page yet. */
     val onAsk: () -> Unit,
     val onOpenLink: (String) -> Unit,
+    /** "Tell the group" about the forecast. */
+    val onTell: (TellAsk) -> Unit,
 )
+
+/** A button that only opens something: it works offline too, and is never at work. */
+private val AICareControlDto.onlyOpens: Boolean get() = kind == "open" || kind == TELL_GROUP
+
+private fun TakenCareRoutes.open(control: AICareControlDto) {
+    if (control.kind == TELL_GROUP) {
+        onTell(TellAsk(control.planId ?: control.id.orEmpty(), control.about ?: "weather"))
+    } else {
+        control.link?.let(onOpenLink)
+    }
+}
 
 /**
  * Taken care of (`taken_care_of`, founder 2026-12-24): everything Pantopus does for the person, in one list with no tabs.
@@ -118,7 +132,7 @@ fun TakenCareScreen(
                             onTurnOn = { row ->
                                 data.off.firstOrNull { it.id == row.id }?.let { thing ->
                                     thing.rowControl?.let { control ->
-                                        if (control.kind == "open") control.link?.let(routes.onOpenLink) else viewModel.run(thing, control)
+                                        if (control.onlyOpens) routes.open(control) else viewModel.run(thing, control)
                                     }
                                 }
                             },
@@ -202,8 +216,10 @@ fun CareThingScreen(
                         onControl = { pressed ->
                             shown.controls.firstOrNull { it.kind == pressed.key }?.let { control ->
                                 when {
-                                    control.kind == "open" -> control.link?.let(routes.onOpenLink)
+                                    control.onlyOpens -> routes.open(control)
                                     control.confirm != null -> asks = control
+                                    control.kind == TABLE_LET_GO ->
+                                        asks = control.copy(confirm = AICareConfirmDto("Let the table go?", null, "Let it go", "Keep it"))
                                     else -> viewModel.run(shown, control)
                                 }
                             }
@@ -389,7 +405,7 @@ private fun AITakenCareResponse.toUi(
                 row.title,
                 row.line,
                 action = control?.label,
-                busy = control != null && (work.control != null || (!online && control.kind != "open")),
+                busy = control != null && (work.control != null || (!online && !control.onlyOpens)),
             )
         },
     updating = updating,
@@ -416,7 +432,7 @@ private fun AICareRowDto.toThing(
                 filled = control.style == "filled",
                 destructive = control.style == "destructive",
                 busy = work.control == TakenCareViewModel.workKey(this, control),
-                enabled = work.control == null && (online || control.kind == "open"),
+                enabled = work.control == null && (online || control.onlyOpens),
             )
         },
     lately =
@@ -433,7 +449,7 @@ private fun AICareRowDto.toThing(
 )
 
 /** A kind this build doesn't know gets the assistant's own sign and works like any other. */
-private fun careIcon(kind: String): PantopusIcon =
+internal fun careIcon(kind: String): PantopusIcon =
     when (kind) {
         "weekly_plan" -> PantopusIcon.Users
         "repeating_plan" -> PantopusIcon.ArrowsRepeat
@@ -442,10 +458,12 @@ private fun careIcon(kind: String): PantopusIcon =
         "refund_ask" -> PantopusIcon.CreditCard
         "plan_alert" -> PantopusIcon.Flag
         "card" -> PantopusIcon.Check
+        "plan_weather" -> PantopusIcon.Sun
+        "table" -> PantopusIcon.Store
         else -> PantopusIcon.Sparkles
     }
 
-private fun careTone(kind: String): CareTone =
+internal fun careTone(kind: String): CareTone =
     when (kind) {
         "pickup_reminder", "home_ask", "plan_alert" -> CareTone.Home
         else -> CareTone.Sky

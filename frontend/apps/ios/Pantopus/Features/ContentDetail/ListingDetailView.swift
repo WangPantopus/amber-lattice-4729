@@ -22,6 +22,8 @@ public struct ListingDetailView: View {
     /// The open-offer sheet's refused action (accept or withdraw), with the server's reason.
     @State private var myOfferError: String?
     @State private var toast: ToastMessage?
+    /// The toast is "Saved.": it has the way to Saved.
+    @State private var toastOpensSaved = false
     @State private var shareSheetVisible = false
     @Environment(\.besideList) private var besideList
     private let onBack: @MainActor () -> Void
@@ -67,6 +69,7 @@ public struct ListingDetailView: View {
         // From the photo's Share button: on an iPad the share list points at it.
         .buttonDialogs(glass: photoDialogs)
         .sendsInChat($sendingInChat)
+        .hearsSaved { viewModel.heard($0) }
         .task { await viewModel.load() }
         .sheet(isPresented: $offerSheetVisible) {
             MakeOfferSheet(
@@ -98,11 +101,12 @@ public struct ListingDetailView: View {
 
     @ViewBuilder private var toastOverlay: some View {
         if let toast {
-            ToastView(message: toast)
+            ToastView(message: toast, action: toastOpensSaved ? SavedDoor.toastAction("items") : nil)
                 .padding(.bottom, Spacing.s8)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
-                .dismissToast(after: toast, minimum: 2.5) {
+                .dismissToast(after: toast, minimum: toastOpensSaved ? 6 : 2.5) {
                     self.toast = nil
+                    toastOpensSaved = false
                 }
                 .accessibilityIdentifier("listing-detail-toast")
         }
@@ -187,9 +191,12 @@ public struct ListingDetailView: View {
             let saving = !viewModel.isSaved
             Task {
                 let ok = await viewModel.toggleSave()
-                if !ok {
+                toastOpensSaved = ok && saving
+                if ok {
+                    toast = ToastMessage(text: saving ? "Saved." : "Removed from Saved.", kind: saving ? .success : .neutral)
+                } else {
                     toast = ToastMessage(
-                        text: saving ? "Couldn't save this listing." : "Couldn't remove the save.",
+                        text: saving ? "Couldn't save this item. Try again." : "Couldn't take it off Saved. Try again.",
                         kind: .error
                     )
                 }
@@ -410,7 +417,8 @@ private struct MakeOfferSheet: View {
         .padding(Spacing.s5)
         .presentationDetentsFittingContentOnIPad([.medium])
         .sendsOnCommandReturn("Send Offer", enabled: canSend, isSending: sending, perform: send)
-        .keepsTypedWords(!closesFreely)
+        // While it is being sent it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(!closesFreely, isBusy: sending)
         .dismissesOnEscape(enabled: closesFreely)
     }
 
