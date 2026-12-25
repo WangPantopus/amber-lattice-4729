@@ -126,7 +126,7 @@ private struct CafeTableAnswers: View {
                 id: "cafeTable.time",
                 look: .cafeTable,
                 title: "Offer another time",
-                subtitle: "\(request.from). They asked for \(request.line).",
+                subtitle: "\(request.from)\nAsked for: \(request.line)",
                 note: note,
                 acts: [offer, back],
                 ifNothing: request.nothingLine,
