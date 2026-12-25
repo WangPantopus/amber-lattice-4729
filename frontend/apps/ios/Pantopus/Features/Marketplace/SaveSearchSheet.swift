@@ -138,7 +138,8 @@ private struct SaveSearchSheet: View {
     }
 
     private var distances: some View {
-        let shown = SearchDistance.offered.contains(miles) ? SearchDistance.offered : (SearchDistance.offered + [miles]).sorted()
+        let offered = SearchDistance.offered
+        let shown = offered.contains(miles) ? offered : (offered + [miles]).sorted()
         return VStack(alignment: .leading, spacing: Spacing.s1) {
             Text("How far to look")
                 .font(.system(size: 15, weight: .semibold))
@@ -146,7 +147,10 @@ private struct SaveSearchSheet: View {
             ChipPicker(
                 options: shown.map { ChipPicker.Option(id: SearchDistance.words($0), label: "\(SearchDistance.words($0)) mi") },
                 // One is always picked.
-                selection: Binding(get: { SearchDistance.words(miles) }, set: { if let picked = $0.flatMap(Double.init) { miles = picked } }),
+                selection: Binding(
+                    get: { SearchDistance.words(miles) },
+                    set: { if let picked = $0.flatMap(Double.init) { miles = picked } }
+                ),
                 identifier: "saveSearchDistance"
             )
             Text(areaInWords)
@@ -200,6 +204,50 @@ private struct SaveSearchSheet: View {
                 .disabled(searches.isBusy)
                 .accessibilityIdentifier("saveSearchDelete")
             }
+        }
+    }
+}
+
+/// What only a saved search is narrowed by ("Furniture · Under $25"), before the category chips; a tap takes it off.
+struct SavedSearchFiltersChip: View {
+    let filters: ItemSearchFilters
+    let onClear: @MainActor () -> Void
+
+    var body: some View {
+        let words = filters.inWords.joined(separator: " · ")
+        if !words.isEmpty {
+            Button(action: onClear) {
+                HStack(spacing: 6) {
+                    Text(words)
+                        .font(.system(size: 12.5, weight: .semibold))
+                    Icon(.x, size: 11, color: Theme.Color.appTextInverse)
+                }
+                .foregroundStyle(Theme.Color.appTextInverse)
+                .padding(.horizontal, 14)
+                .frame(height: 28)
+                .background(Theme.Color.primarySolid)
+                .clipShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(words)
+            .accessibilityHint("Removes this filter")
+            .accessibilityIdentifier("marketplaceExtras")
+        }
+    }
+}
+
+/// What was just saved or deleted; after a save, "View" opens Saved.
+struct SavedSearchToast: View {
+    let searches: SavedItemSearches
+
+    var body: some View {
+        if let toast = searches.toast {
+            ToastView(message: toast, action: searches.toastOpensSaved ? SavedDoor.toastAction("searches") : nil)
+                .padding(.bottom, Spacing.s8)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .dismissToast(after: toast, minimum: searches.toastOpensSaved ? 6 : 2.5) { searches.toast = nil }
+                .accessibilityIdentifier("marketplaceToast")
         }
     }
 }
