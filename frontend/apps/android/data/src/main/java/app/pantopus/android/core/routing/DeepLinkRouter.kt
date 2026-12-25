@@ -662,6 +662,11 @@ object DeepLinkRouter {
     var pendingFromOutside: Boolean = false
         private set
 
+    /** True while [pending] was tapped in a chat: its screen opens over the chat, so Back returns there. */
+    @Volatile
+    var pendingFromChat: Boolean = false
+        private set
+
     /**
      * Set when a signed-out deep link should auto-present Sign-in
      * (auth-owned or deferred content). The signed-out Place launch host
@@ -843,12 +848,34 @@ object DeepLinkRouter {
     /** Receive a payload path through the same resolver as full URL links. */
     fun handle(path: String) = arrive(path, fromOutside = false)
 
+    /** [handle] for a card or a link tapped in a chat: Back from its screen returns to the chat. */
+    fun handleFromChat(path: String) = arrive(path, fromOutside = false, fromChat = true)
+
+    /** Whether [url], a link in a message, is Pantopus's own page of a thing a chat has a card of. */
+    fun hasChatCard(url: String): Boolean {
+        val page = OWN_PAGE.matchEntire(url) ?: return false
+        val destination = resolveString(page.value)
+        return isLaunchAvailable(destination) &&
+            when (destination) {
+                is Destination.Plan, is Destination.Moment, is Destination.Post, is Destination.AroundStory,
+                is Destination.BusinessProfile, is Destination.BusinessPage, is Destination.User, is Destination.BeaconProfile,
+                is Destination.SupportTrain, is Destination.Gig, is Destination.Listing, is Destination.Order,
+                is Destination.BusinessOrder, is Destination.BookingDetail, Destination.MyBookings,
+                is Destination.HomeDetail, is Destination.HomeDashboard,
+                -> true
+                else -> false
+            }
+    }
+
+    private val OWN_PAGE = Regex("""https://((www|staging)\.)?pantopus\.(com|app)/.*""", RegexOption.IGNORE_CASE)
+
     /** [handle] for a path that came from outside the app: a push's link, or a link kept through sign-in. */
     fun handleArrival(path: String) = arrive(path, fromOutside = true)
 
     private fun arrive(
         path: String,
         fromOutside: Boolean,
+        fromChat: Boolean = false,
     ) {
         val normalized = Paths.normalizeIncoming(path)
         if (Paths.isOAuthCallback(normalized)) return
@@ -856,6 +883,7 @@ object DeepLinkRouter {
             destination = resolveString(normalized),
             persistencePath = Paths.normalized(normalized),
             fromOutside = fromOutside,
+            fromChat = fromChat,
         )
     }
 
@@ -1009,6 +1037,7 @@ object DeepLinkRouter {
         val current = _pending.value
         _pending.value = null
         pendingFromOutside = false
+        pendingFromChat = false
         return current
     }
 
@@ -1033,6 +1062,7 @@ object DeepLinkRouter {
     fun clearPending() {
         _pending.value = null
         pendingFromOutside = false
+        pendingFromChat = false
         _prefersLoginPresentation.value = false
     }
 
@@ -1048,6 +1078,7 @@ object DeepLinkRouter {
         destination: Destination,
         persistencePath: String,
         fromOutside: Boolean,
+        fromChat: Boolean = false,
     ) {
         val userId = signedInUserIdProvider()
         when (routingKind(destination)) {
@@ -1059,6 +1090,7 @@ object DeepLinkRouter {
                 // Auth stack ([AuthNavHost]) owns reset / verify — park
                 // in-memory only; do NOT persist across process death.
                 pendingFromOutside = fromOutside
+                pendingFromChat = fromChat
                 _pending.value = destination
                 if (userId == null) {
                     _prefersLoginPresentation.value = true
@@ -1073,6 +1105,7 @@ object DeepLinkRouter {
                 if (userId != null) {
                     _prefersLoginPresentation.value = false
                     pendingFromOutside = fromOutside
+                    pendingFromChat = fromChat
                     _pending.value = destination
                     PendingDeepLinkStore.runOffMainIfNeeded {
                         if (retainsArrival(destination)) {

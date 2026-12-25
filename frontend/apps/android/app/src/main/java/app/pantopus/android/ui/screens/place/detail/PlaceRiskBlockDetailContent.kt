@@ -109,10 +109,10 @@ fun PlaceRiskDetailContent(
         PlaceSourceNote("Ready.gov · American Red Cross")
 
         PlaceDetailSectionLabel("Fridge card")
-        // Verified by a fast check: the card's headline is a mail-proven address, so it needs the mailed code.
-        val mailCode = LocalPlaceDetailMailCode.current
-        if (intel.tier == PlaceTier.T4 && mailCode != null) {
-            PlaceMailCodeCard("The 911-ready household card", PantopusIcon.HeartPulse, mailCode)
+        // Verified by a fast check: the card's headline is a proven address, so it needs more proof.
+        val neededProof = LocalPlaceDetailNeededProof.current
+        if (intel.tier == PlaceTier.T4 && neededProof != null) {
+            PlaceNeededProofCard("The 911-ready household card", PantopusIcon.HeartPulse, neededProof)
         } else if (intel.tier == PlaceTier.T4) {
             LifecycleResumeEffect(Unit) {
                 viewModel.loadFridgeCards()

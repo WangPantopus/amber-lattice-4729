@@ -202,7 +202,6 @@ fun BusinessProfileScreen(
     val undo by savedPlacesStore.undo.collectAsStateWithLifecycle()
     val savedPlacesToast by savedPlacesStore.toast.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState()
-    val reportSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showReportSheet by remember { mutableStateOf(false) }
     var reportedReview by remember { mutableStateOf<String?>(null) }
     var showsAllReviews by rememberSaveable { mutableStateOf(false) }
@@ -486,7 +485,6 @@ fun BusinessProfileScreen(
                     userId = loaded.businessId,
                     handle = loaded.header.handle,
                     displayName = loaded.header.displayName,
-                    sheetState = reportSheetState,
                     onDismiss = { showReportSheet = false },
                     onSubmitted = {
                         showReportSheet = false
@@ -593,7 +591,6 @@ fun BusinessProfileScreen(
                 userId = loadedId.orEmpty(),
                 handle = null,
                 displayName = "",
-                sheetState = reportSheetState,
                 onDismiss = { reportedReview = null },
                 onSubmitted = {
                     reportedReview = null

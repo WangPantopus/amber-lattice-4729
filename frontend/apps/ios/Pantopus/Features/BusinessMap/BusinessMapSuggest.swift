@@ -81,10 +81,16 @@ final class BusinessMapSuggestModel: NSObject, MKLocalSearchCompleterDelegate {
     private(set) var items: [BusinessMapSuggestItem] = []
     private(set) var recents: [BusinessMapRecentSearch] = []
     private(set) var loading = false
+    /// Where the place just tapped is couldn't be looked up: the list says so and stays, to tap it again.
+    private(set) var notFound = false
 
     @ObservationIgnored private var remoteItems: [BusinessSuggestion] = []
     @ObservationIgnored private var localCompletions: [MKLocalSearchCompletion] = []
     @ObservationIgnored private var activeQuery = ""
+    /// The words `localCompletions` are for: they come a moment after they are typed.
+    @ObservationIgnored private var answered = ""
+    /// Goes up with every look-up of a place, and when the person goes on without its answer.
+    @ObservationIgnored private var finds = 0
     @ObservationIgnored private var fetchTask: Task<Void, Never>?
     @ObservationIgnored private let completer = MKLocalSearchCompleter()
     @ObservationIgnored private let api: APIClient
@@ -124,6 +130,7 @@ final class BusinessMapSuggestModel: NSObject, MKLocalSearchCompleterDelegate {
         filters: BusinessMapEndpoints.Filters
     ) {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed != activeQuery { forgetFind() }
         activeQuery = trimmed
         fetchTask?.cancel()
 
@@ -165,6 +172,8 @@ final class BusinessMapSuggestModel: NSObject, MKLocalSearchCompleterDelegate {
                 rebuild()
             } catch {
                 guard !Task.isCancelled, activeQuery == trimmed else { return }
+                // The last words' places aren't these words'.
+                remoteItems = []
                 loading = false
                 rebuild()
             }
@@ -173,9 +182,49 @@ final class BusinessMapSuggestModel: NSObject, MKLocalSearchCompleterDelegate {
 
     func close() {
         isOpen = false
+        notFound = false
     }
 
-    func resolve(_ completion: MKLocalSearchCompletion) async -> CLLocationCoordinate2D? {
+    /// The person went on: a place still being looked up isn't gone to.
+    func forgetFind() {
+        finds += 1
+        notFound = false
+    }
+
+    /// The place the words name, once the phone has looked them up; nil for any other words.
+    func place(named words: String) async -> BusinessMapSuggestItem.LocalPlace? {
+        let typed = TypedPlace(words)
+        let until = ContinuousClock.now + .seconds(typed.isAddressOrZip ? 3 : 1)
+        // Waits at least once: Return puts the keyboard away, which closes the list, and what is said here comes after.
+        try? await Task.sleep(for: .milliseconds(50))
+        while answered != words, activeQuery == words, ContinuousClock.now < until {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard activeQuery == words else { return nil }
+        for case let .localPlace(place) in Self.addressAndPlaceItems(from: localCompletions, maxCount: 10)
+            where typed.isNamed(title: place.title, subtitle: place.subtitle) {
+            return place
+        }
+        return nil
+    }
+
+    /// An address or a ZIP code the phone doesn't know: said in the list, never as "no businesses".
+    func saysNotFound() {
+        notFound = true
+        isOpen = true
+    }
+
+    /// Where a place tapped is; nil when it couldn't be looked up (`notFound`), or the person has gone on meanwhile.
+    func find(_ place: BusinessMapSuggestItem.LocalPlace) async -> CLLocationCoordinate2D? {
+        forgetFind()
+        let mine = finds
+        let found = await resolve(place.completion)
+        guard mine == finds else { return nil }
+        if found == nil { saysNotFound() }
+        return found
+    }
+
+    private func resolve(_ completion: MKLocalSearchCompletion) async -> CLLocationCoordinate2D? {
         let request = MKLocalSearch.Request(completion: completion)
         let response = try? await MKLocalSearch(request: request).start()
         return response?.mapItems.first?.placemark.coordinate
@@ -211,11 +260,19 @@ final class BusinessMapSuggestModel: NSObject, MKLocalSearchCompleterDelegate {
         let updated = completer.results
         MainActor.assumeIsolated {
             self.localCompletions = updated
+            self.answered = completer.queryFragment
             if self.activeQuery.count >= 2 { self.rebuild() }
         }
     }
 
-    nonisolated func completer(_: MKLocalSearchCompleter, didFailWithError _: any Error) {}
+    nonisolated func completer(_ completer: MKLocalSearchCompleter, didFailWithError _: any Error) {
+        // Nothing for these words, or no connection: the last words' places aren't theirs.
+        MainActor.assumeIsolated {
+            self.localCompletions = []
+            self.answered = completer.queryFragment
+            if self.activeQuery.count >= 2 { self.rebuild() }
+        }
+    }
 
     // MARK: - Merge & Ranking
 
@@ -261,7 +318,8 @@ final class BusinessMapSuggestModel: NSObject, MKLocalSearchCompleterDelegate {
                 id: "local:\(key)",
                 title: title,
                 subtitle: subtitle,
-                isAddress: startsWithDigit,
+                // A ZIP code is an area, shown at a town's size.
+                isAddress: startsWithDigit && !TypedPlace.isZip(title),
                 completion: comp
             )))
             if out.count >= maxCount { break }

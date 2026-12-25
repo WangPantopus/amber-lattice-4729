@@ -36,6 +36,8 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     private let recentQueries: [String]
     private let onRecentTap: (String) -> Void
     private let emptyState: EmptyStateContent
+    /// The last search couldn't be read: under `emptyState`'s words, "Try again".
+    private let tryAgain: (@MainActor () -> Void)?
     /// Optional chrome rendered between the search field and the phase
     /// body — e.g. a category-chip filter strip. Visible in every phase
     /// so the user can pre-filter before (or while) typing. `nil` keeps
@@ -96,6 +98,7 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
         onRecentTap: @escaping (String) -> Void = { _ in },
         filters: AnyView? = nil,
         emptyState: EmptyStateContent,
+        tryAgain: (@MainActor () -> Void)? = nil,
         focusesOnOpen: Bool = true,
         listsBeforeTyping: Bool = false,
         topResult: Binding<Result?>? = nil,
@@ -111,13 +114,15 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
         self.resultsFooter = resultsFooter
         _returnTopResult = State(initialValue: topResult?.wrappedValue)
         self.placeholder = placeholder
-        _query = query
+        // The field writes its text back when typing ends: not a new search.
+        _query = Binding(get: { query.wrappedValue }, set: { if $0 != query.wrappedValue { query.wrappedValue = $0 } })
         self.results = results
         self.isLoading = isLoading
         self.recentQueries = recentQueries
         self.onRecentTap = onRecentTap
         self.filters = filters
         self.emptyState = emptyState
+        self.tryAgain = tryAgain
         self.row = row
         self.onCancel = onCancel
     }
@@ -225,6 +230,7 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
                 TextField(placeholder, text: $query)
                     .font(Theme.Font.role(.body))
                     .foregroundStyle(Theme.Color.appText)
+                    .autocorrectionDisabled()
                     .submitLabel(.search)
                     .focused($fieldFocused)
                     .onKeyPress(.downArrow) { goToResults() }
@@ -278,8 +284,9 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     private var phase: BodyPhase {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty, !listsBeforeTyping || (!isLoading && results.isEmpty) { return .recent }
-        if isLoading { return .typing }
+        // The last results stay up, dimmed, until the next answer: grey rows only where there is nothing to keep.
         if !results.isEmpty { return .results }
+        if isLoading { return .typing }
         // After the debounce echo catches up, an empty result set is genuinely empty; before it catches up, keep
         // shimmering so the user doesn't see an empty-result flash on every keystroke.
         if debouncedQuery == query { return .empty }
@@ -305,6 +312,7 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
                         resultsFooter
                     }
                 }
+                .dimmed(whileSearching: isLoading)
                 // While the field has the keyboard, a tap only closes it (founder request 2026-10-29); tap again to open.
                 .closesKeyboardFirst(fieldFocused && !(tookCursorOverList && query.isEmpty))
             }
@@ -313,6 +321,8 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
             .background(Theme.Color.appBg)
             .accessibilityIdentifier("searchListResults")
             .task { await returnToTopResult(proxy) }
+            // New words are read from their first result, not from where the last ones were scrolled to.
+            .onChange(of: query) { if let first = results.first { proxy.scrollTo(first, anchor: .top) } }
             .background { keyButtons(opensBeside: opensBeside, proxy: proxy) }
         }
     }
@@ -358,7 +368,8 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
         EmptyState(
             icon: emptyState.icon,
             headline: emptyState.headline,
-            subcopy: emptyState.subcopy
+            subcopy: emptyState.subcopy,
+            cta: tryAgain.map { again in EmptyState.CTA(title: "Try again") { await MainActor.run { again() } } }
         )
         .accessibilityIdentifier("searchListEmpty")
     }
@@ -447,7 +458,7 @@ private extension SearchListShell {
     /// that failed.
     func readResultIDs(_ beside: Beside) -> [AnyHashable]? {
         switch phase {
-        case .results: results.map(beside.id)
+        case .results: isLoading ? nil : results.map(beside.id)
         case .empty: beside.searchFailed ? nil : []
         case .recent, .typing: nil
         }

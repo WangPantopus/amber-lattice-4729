@@ -237,8 +237,9 @@ struct MailVaultShelf: View {
             TextField("Search everything you have filed", text: $viewModel.vaultQuery)
                 .font(.system(size: 15))
                 .focused($searchFocused)
+                .autocorrectionDisabled()
                 .submitLabel(.search)
-                .onSubmit { Task { await viewModel.searchVault() } }
+                .onSubmit { Task { await viewModel.submitVaultSearch() } }
                 .accessibilityIdentifier("mailVaultSearch")
             if viewModel.vaultSearching {
                 ProgressView()
@@ -297,8 +298,12 @@ struct MailVaultShelf: View {
     @ViewBuilder
     private func searchResults(_ results: [MailPieceModel]) -> some View {
         if !results.isEmpty {
-            sectionTitle(results.count == 1 ? "1 filed piece matches" : "\(results.count) filed pieces match")
-            pieceRows(results)
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                let count = "\(results.count)" + (viewModel.vaultHasMore ? "+" : "")
+                sectionTitle(results.count == 1 ? "1 filed piece matches" : "\(count) filed pieces match")
+                pieceRows(results)
+            }
+            .dimmed(whileSearching: viewModel.vaultAwaitsAnswer)
         }
         if results.isEmpty, !viewModel.vaultSearching, viewModel.vaultSearchFailure == nil {
             Text("Nothing you've filed matches. Try a sender or a word from the letter.")

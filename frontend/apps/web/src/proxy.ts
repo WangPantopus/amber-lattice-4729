@@ -306,7 +306,8 @@ export const config = {
   matcher: [
     '/((?!api|_next/static|_next/image|favicon.ico|.*\\..*).*)',
     '/api/:path*',
-    // Not /socket.io: an open signed-in tab polls it about 20 times a minute (Vercel doesn't pass WebSockets on) and
-    // every run of this file is billed. The API's Socket.IO answers before Express, so it never reads the edge secret.
+    // Not /socket.io: a signed-in tab that can't reach the API directly (src/lib/liveConnection.ts) polls it about 20
+    // times a minute (Vercel doesn't pass WebSockets on) and every run of this file is billed. The API's Socket.IO
+    // answers before Express, so it never reads the edge secret.
   ],
 };

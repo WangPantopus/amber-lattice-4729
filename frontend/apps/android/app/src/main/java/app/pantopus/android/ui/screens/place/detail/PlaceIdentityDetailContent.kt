@@ -119,11 +119,11 @@ private fun ResidencySections(
     nonResident: Boolean,
     viewModel: PlaceDetailViewModel,
 ) {
-    // Verified by a fast check: letters and passes need the mailed code, so the page offers the postcard.
-    val mailCode = LocalPlaceDetailMailCode.current
+    // Verified by a fast check: letters and passes need more proof, so the page offers the way to it.
+    val neededProof = LocalPlaceDetailNeededProof.current
     PlaceDetailSectionLabel("Residency letter")
-    if (isVerified && mailCode != null) {
-        PlaceMailCodeCard("Verified residency letter", PantopusIcon.FileText, mailCode)
+    if (isVerified && neededProof != null) {
+        PlaceNeededProofCard("Verified residency letter", PantopusIcon.FileText, neededProof)
     } else if (isVerified) {
         LaunchedEffect(Unit) { viewModel.loadLetters() }
         ResidencyLetterSection(viewModel)
@@ -143,8 +143,8 @@ private fun ResidencySections(
     }
 
     PlaceDetailSectionLabel("Residency Pass")
-    if (isVerified && mailCode != null) {
-        PlaceMailCodeCard("Prove residency without sharing your address", PantopusIcon.IdCard, mailCode)
+    if (isVerified && neededProof != null) {
+        PlaceNeededProofCard("Prove residency without sharing your address", PantopusIcon.IdCard, neededProof)
     } else if (isVerified) {
         LaunchedEffect(Unit) { viewModel.loadClaims() }
         PlaceResidencyPassSection(viewModel)

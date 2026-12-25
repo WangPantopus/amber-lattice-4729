@@ -19,16 +19,16 @@ const homeRecordService = require('./homeRecordService');
 const { firstNameOf } = require('./ai/assistantKit');
 const { idFrom } = require('./week/store');
 const { ORIGIN } = require('./week/quiet');
+const { openFor } = require('./week/when');
 
 const KIND = 'home_ask';
 const HOUR_MS = 60 * 60 * 1000;
 // The bins go out on the evening before pickup. An answer comes two hours earlier, or two days after asking when that is sooner,
-// and nobody is asked for it later than this, nor earlier than six days before: the words name only a weekday.
+// and nobody is asked for it later than this.
 const DUE_HOUR = 20;
 const ANSWER_HOUR = 18;
 const LAST_ASK_HOUR = 16;
 const ANSWER_DAYS = 2;
-const FIRST_ASK_DAYS = 6;
 // Somebody asked must have this long outside their quiet hours to answer.
 const AWAKE_MS = 2 * HOUR_MS;
 // Somebody said yes, and it holds.
@@ -168,11 +168,17 @@ const faceOf = ({ user_id, name, picture_url }) => ({ user_id, name, picture_url
 /** The people this person could ask at home: [{ user_id, name, picture_url }]. */
 const peopleToAsk = async (homeId, userId) => (await peopleAtHome(homeId, userId)).filter((one) => one.may_ask).map(faceOf);
 
-/** The times of a request for the bins of `pickupDate` made at `now`, in the home's time zone. */
+/**
+ * The times of a request for the bins of `pickupDate` made at `now`, in the home's time zone. It can be asked for only while Your week
+ * shows that day's week, wherever it is asked: a request on any other day could come only from the page about being away, and whoever
+ * gets it would know. `lastAsk` is before `firstAsk` for a Monday's pickup: that one can't be asked for at all.
+ */
 function binTimes(pickupDate, now) {
-  const evening = DateTime.fromISO(pickupDate, { zone: now.zoneName }).minus({ days: 1 });
+  const day = DateTime.fromISO(pickupDate, { zone: now.zoneName });
+  const evening = day.minus({ days: 1 });
+  const { opens, closes } = openFor(day);
   return {
-    evening, due: evening.set({ hour: DUE_HOUR }), firstAsk: evening.minus({ days: FIRST_ASK_DAYS }), lastAsk: evening.set({ hour: LAST_ASK_HOUR }),
+    evening, due: evening.set({ hour: DUE_HOUR }), firstAsk: opens, lastAsk: DateTime.min(closes, evening.set({ hour: LAST_ASK_HOUR })),
     answerBy: DateTime.min(evening, now.startOf('day').plus({ days: ANSWER_DAYS })).set({ hour: ANSWER_HOUR }),
   };
 }
@@ -196,6 +202,35 @@ async function placesAt(homeIds) {
 
 /** Who lives here now, by id. */
 const householdOf = async (homeId) => new Set((await placesAt([homeId])).filter((row) => currentOccupancy(row)).map((row) => String(row.user_id)));
+
+/**
+ * Those who live here and get a reminder for this pickup by themselves: [{ id, kinds }]. Not from somebody who paused everything, nor to
+ * somebody who turned home reminders off, nor to this person, whose own reminder is no reason not to ask.
+ */
+async function remindedAt(homeId, userId) {
+  const { data, error } = await supabaseAdmin.from('AgentRule').select('user_id, config').eq('home_id', homeId).eq('kind', 'pickup_reminder').eq('enabled', true).limit(20);
+  if (error) throw new Error(`Standing reminders read failed: ${error.message}`);
+  const others = (data || []).filter((rule) => rule.config?.member_user_id && String(rule.config.member_user_id) !== String(userId));
+  if (!others.length) return [];
+  const members = [...new Set(others.map((rule) => String(rule.config.member_user_id)))];
+  const [paused, { data: prefs, error: prefsError }] = await Promise.all([
+    require('./ai/pauses').pausedAmong(others.map((rule) => rule.user_id)), supabaseAdmin.from('UserNotificationPreferences').select('user_id, home_reminders_enabled').in('user_id', members),
+  ]);
+  if (prefsError) throw new Error(`Preferences read failed: ${prefsError.message}`);
+  const off = new Set((prefs || []).filter((row) => row.home_reminders_enabled === false).map((row) => String(row.user_id)));
+  return others.filter((rule) => !paused.has(String(rule.user_id)) && !off.has(String(rule.config.member_user_id)))
+    .map((rule) => ({ id: String(rule.config.member_user_id), kinds: rule.config.kinds || null }));
+}
+
+/** Of these reminders, the one for these kinds of pickup that somebody who is there on that evening gets, or null. */
+const reminderFor = (reminders, kinds, isThere) => reminders.find((one) => isThere(one.id) && (!one.kinds || kinds.every((kind) => one.kinds.includes(kind)))) || null;
+
+/** Who of these people is out with this person that evening: in one of their plans too. */
+async function outTogether({ homeId, plans, evening, ids }) {
+  const near = plansThatEvening(plans, evening, new Set());
+  const out = near.length ? plansThatEvening(near, evening, await householdOf(homeId)) : [];
+  return out.length ? inPlans(out, ids) : new Set();
+}
 
 /** Who of these people is in one of these plans too, so is out that evening as well. */
 async function inPlans(plans, userIds) {
@@ -231,31 +266,35 @@ async function binsQuestion({ homeId, userId, now, dates, plans, settled = [] })
   const day = found.days.find(({ date }) => dates.includes(date) && !settled.includes(`bins:${date}`)
     && inTime(date) && out(date).length);
   if (!day) return null;
-  const [{ data: rules, error }, before, everyone] = await Promise.all([
-    supabaseAdmin.from('AgentRule').select('id').eq('home_id', homeId).eq('kind', 'pickup_reminder').eq('enabled', true).limit(1),
-    asksFor(homeId, day.date), peopleToAsk(homeId, userId),
-  ]);
-  if (error) throw new Error(`Standing reminders read failed: ${error.message}`);
-  if (rules.length) return null;
-  const question = await questionFor({ userId, now, date: day.date, before, people: everyone, without: async (ids) => inPlans(out(day.date), ids) });
+  const [before, everyone] = await Promise.all([asksFor(homeId, day.date), peopleToAsk(homeId, userId)]);
+  const question = await questionFor({ homeId, userId, now, date: day.date, kinds: day.kinds, before, people: everyone, plans });
   return question && { ...question, line: `You have a plan ${question.evening.hasSame(now, 'day') ? 'this evening' : `on ${question.evening.toFormat('cccc')} evening`}` };
 }
 
 /**
- * The request for the bins of one pickup, as it would be sent now, or null: too early or too late, somebody has them or is being asked,
- * or nobody could answer in time. **The same from wherever it is asked.** The words never tell whether the asker is at home, when
- * they are back or why they ask (16-home-while-away-contract.md, section 5).
+ * The request for the bins of one pickup, as it would be sent now, or null: too early or too late, somebody has them, gets a reminder or
+ * is being asked, or nobody could answer in time. **The same from wherever it is asked:** on the same days, for the same pickups and to
+ * the same people, since each of these is something whoever is asked can notice. The words never tell whether the asker is at home,
+ * when they are back or why they ask (16-home-while-away-contract.md, section 5). Both the page and the tap go by this.
  * @param {object} o
  * @param {string} o.date      The pickup's day.
+ * @param {string[]} o.kinds   What is picked up.
  * @param {object[]} o.before  Everyone's requests for it (`asksFor`).
  * @param {object[]} o.people  Whom this person could ask (`peopleToAsk`).
- * @param {(ids: string[]) => Promise<Set<string>>} [o.without]  Of these, whom to leave out.
+ * @param {object[]} o.plans   The person's own plans, as cards: nobody is asked who is out with them that evening.
  */
-async function questionFor({ userId, now, date, before, people: everyone, without = async () => new Set() }) {
+async function questionFor({ homeId, userId, now, date, kinds, before, people: everyone, plans }) {
   const times = binTimes(date, now);
   if (now < times.firstAsk || now >= times.lastAsk || before.some((ask) => ['asked', ...HAS].includes(ask.state))) return null;
   const asked = new Set(before.filter((ask) => ask.user_id === String(userId) && ask.state !== 'cancelled').map((ask) => ask.asked));
-  const left = everyone.length ? await without(everyone.map((one) => one.user_id)) : new Set();
+  if (!everyone.length) return null;
+  const night = times.evening.set({ hour: DUE_HOUR }).toMillis();
+  const reminders = await remindedAt(homeId, userId);
+  if (reminders.length) {
+    const places = await placesAt([homeId]);
+    if (reminderFor(reminders, kinds, (id) => places.some((place) => String(place.user_id) === id && currentOccupancy(place, night)))) return null;
+  }
+  const left = await outTogether({ homeId, plans, evening: times.evening, ids: everyone.map((one) => one.user_id) });
   const free = everyone.filter((one) => !asked.has(one.user_id) && !left.has(one.user_id));
   const awake = await Promise.all(free.map((one) => awakeBetween(one.user_id, now.toMillis(), times.answerBy.toMillis(), now.zoneName)));
   const people = free.filter((_, i) => awake[i] >= AWAKE_MS);
@@ -487,20 +526,21 @@ async function follow(found, now) {
   // Once the bins should be out there is nothing left to tell: nobody is to put them out tonight.
   const late = now > Date.parse(ask.due_at);
   const evening = now >= Date.parse(ask.due_at) - (DUE_HOUR - ANSWER_HOUR) * HOUR_MS;
+  const away = () => require('./away').awayAt(ask.user_id, ask.home_id, DateTime.fromISO(ask.date).minus({ days: 1 }).toISODate());
   if (ask.state === 'closed') {
     // An answer given at the very last moment wins or loses as a whole.
     if (stored === 'open' && !(await chatItems.settle(ask.message, 'closed'))) return;
     // Until that evening somebody else can still be asked, so nothing is told before it, nor when somebody has them by then.
     if (!evening) return noteSeen(ask);
     // Somebody who is away, and has the page that says so, isn't told that they are theirs tonight (services/away).
-    const away = () => require('./away').awayAt(ask.user_id, ask.home_id, DateTime.fromISO(ask.date).minus({ days: 1 }).toISODate());
     if (!late && !(await asksFor(ask.home_id, ask.date)).some((other) => HAS.includes(other.state)) && !(await away())) {
       await tellAsker(ask, { title: 'The bins are yours tonight', body: 'Nobody answered in time. Pickup is tomorrow.', once: `${ask.home_id}:${ask.date}:${ask.user_id}` });
     }
   }
   if (ask.state === 'returned' && stored === 'accepted' && !late) {
     // They removed the task, which nobody told the asker: "I can't after all" sends a message, and giving it to them a notice.
-    if (ask.holder !== ask.user_id) await tellAsker(ask, { title: 'The bins are yours again', body: `Pickup is on ${DateTime.fromISO(ask.date).toFormat('cccc')}.` });
+    // Somebody who is away then can't take them: nobody has them.
+    if (ask.holder !== ask.user_id) await tellAsker(ask, { title: await away() ? 'Nobody has the bins' : 'The bins are yours again', body: `Pickup is on ${DateTime.fromISO(ask.date).toFormat('cccc')}.` });
     await chatItems.settle(ask.message, 'returned', 'accepted');
   }
   // Never ticked off, or the task removed afterwards: nobody is said to have done it.
@@ -544,4 +584,4 @@ async function runHomeAsks({ now = Date.now() } = {}) {
   return { open: asks.length, failed };
 }
 
-module.exports = { KIND, JOBS, peopleAtHome, faceOf, questionFor, binTimes, placesAt, householdOf, accept, handBack, mayHandBack, taskOf, dropTask, mayBeAsked, binsQuestion, asksFor, mine, binsOf, withoutTaken, send, runHomeAsks };
+module.exports = { KIND, JOBS, peopleAtHome, faceOf, questionFor, binTimes, remindedAt, reminderFor, placesAt, householdOf, accept, handBack, mayHandBack, taskOf, dropTask, mayBeAsked, binsQuestion, asksFor, mine, binsOf, withoutTaken, send, runHomeAsks };

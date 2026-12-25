@@ -34,6 +34,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.ExperimentalMaterialApi
 import androidx.compose.material.pullrefresh.PullRefreshIndicator
@@ -419,6 +420,7 @@ fun FeedScreen(
                         onValueChange = { viewModel.setSearchText(it) },
                         placeholder = { Text("Search posts", fontSize = 14.sp) },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
                         shape = RoundedCornerShape(Radii.pill),
                         trailingIcon = {
                             Box(

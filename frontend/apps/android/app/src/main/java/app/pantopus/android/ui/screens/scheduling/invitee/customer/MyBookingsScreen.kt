@@ -349,7 +349,7 @@ private fun SearchBar(
             singleLine = true,
             textStyle = PantopusTextStyle.body.copy(color = PantopusColors.appText),
             cursorBrush = SolidColor(PantopusColors.primary600),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { defaultKeyboardAction(ImeAction.Done) }),
             modifier = Modifier.weight(1f).focusRequester(focus).testTag("myBookings.searchField"),
             decorationBox = { field ->
