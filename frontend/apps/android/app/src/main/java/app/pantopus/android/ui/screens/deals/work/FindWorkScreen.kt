@@ -1,4 +1,4 @@
-@file:Suppress("PackageNaming", "MagicNumber")
+@file:Suppress("PackageNaming", "MagicNumber", "MatchingDeclarationName")
 
 package app.pantopus.android.ui.screens.deals.work
 
@@ -114,6 +114,7 @@ fun FindWorkScreen(
 private val UNTIL = DateTimeFormatter.ofPattern("MMM d", Locale.US)
 
 @Composable
+@Suppress("LongMethod") // One form, row by row.
 private fun FindWorkForm(
     ui: FindWorkUi,
     viewModel: FindWorkViewModel,

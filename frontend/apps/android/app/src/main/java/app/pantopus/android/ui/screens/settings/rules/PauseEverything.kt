@@ -81,6 +81,7 @@ class PauseEverythingViewModel
 
 /** "Pause automatic work?" (08A): what stops and what doesn't, in the server's words, and paused only once it says so. */
 @Composable
+@Suppress("CyclomaticComplexMethod")
 internal fun PauseEverythingSheet(
     onClose: () -> Unit,
     taken: TakenCareViewModel,

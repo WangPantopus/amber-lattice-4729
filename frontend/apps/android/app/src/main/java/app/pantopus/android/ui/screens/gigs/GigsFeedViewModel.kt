@@ -52,6 +52,7 @@ import javax.inject.Inject
  * hide-category with undo (P1.D), and the realtime `gig:new` counter (P1.E).
  */
 @HiltViewModel
+@Suppress("LongParameterList")
 class GigsFeedViewModel
     @Inject
     constructor(

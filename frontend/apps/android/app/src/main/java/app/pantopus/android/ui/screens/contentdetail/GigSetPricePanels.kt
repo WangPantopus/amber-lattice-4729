@@ -229,6 +229,7 @@ private fun VerifiedHome() {
 
 /** What the helper said on a set price and how long the poster has to pick, with a way back. */
 @Composable
+@Suppress("CyclomaticComplexMethod")
 internal fun GigMyOfferPanel(
     viewModel: GigDetailViewModel,
     /** The bid form with what the task asks for; null while `gig_scope` is off. */

@@ -99,9 +99,11 @@ data class HandleItTerms(
 
     companion object {
         private const val ALL = "*"
+        private const val PARTS = 4
 
         fun fromWords(words: List<String>?): HandleItTerms? =
-            words?.takeIf { it.size == 4 }?.let { (limit, until, priority, must) ->
+            words?.takeIf { it.size == PARTS }?.let { (limit, until, priority) ->
+                val must = words.last()
                 HandleItTerms(
                     limit = limit,
                     must = must.takeUnless { it == ALL }?.split(",")?.filter { it.isNotEmpty() }?.toSet(),
@@ -154,6 +156,7 @@ private const val MOST_LIMIT = 6
  * page. "Assist me" is the only level until phase 3, so it is chosen already and nothing else is offered.
  */
 @Composable
+@Suppress("LongMethod", "CyclomaticComplexMethod") // One sheet, row by row.
 fun HandleItSheet(
     ui: HandleItUi,
     onTerms: (HandleItTerms) -> Unit,

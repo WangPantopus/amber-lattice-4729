@@ -410,6 +410,7 @@ internal fun AINeedsTodayItemDto.toLead(
 ) = NeedsYouLeadUi(id, type, needsNowIcon(type), needsNowTone(type), title, subtitle, line, buttons, onOpen)
 
 /** The old list's picture for the same thing (contract section 3.5); a type this build doesn't know gets the bell. */
+@Suppress("CyclomaticComplexMethod") // One line for each kind of thing.
 internal fun needsNowIcon(type: String): PantopusIcon =
     when (type) {
         "business_orders", "refund_asked" -> PantopusIcon.Store

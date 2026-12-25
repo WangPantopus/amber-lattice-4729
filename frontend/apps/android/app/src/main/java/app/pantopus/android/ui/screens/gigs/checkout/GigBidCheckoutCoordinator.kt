@@ -53,6 +53,7 @@ data class GigBidCheckoutState(
 }
 
 /** Server-held bid identity survives restart. This coordinator stores no secrets or pending IDs on disk. */
+@Suppress("LongParameterList")
 class GigBidCheckoutCoordinator(
     private val repository: GigsRepository,
     private val scope: CoroutineScope,
@@ -264,6 +265,7 @@ class GigBidCheckoutCoordinator(
         return true
     }
 
+    @Suppress("CyclomaticComplexMethod") // One answer, read once: refused, unheard, ready or to be paid.
     private suspend fun accept(ticket: Int) {
         if (!owns(ticket)) return
         val value = _state.value

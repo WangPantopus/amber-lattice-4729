@@ -141,7 +141,7 @@ internal fun typedDollars(value: Double): String =
 /** Digits and one point, two places after it. */
 internal fun cleanDollars(typed: String): String {
     val kept = typed.filter { it.isDigit() || it == '.' }
-    val whole = kept.substringBefore('.').take(6)
+    val whole = kept.substringBefore('.').take(MOST_DIGITS)
     return if ('.' in kept) whole + "." + kept.substringAfter('.').filter { it.isDigit() }.take(2) else whole
 }
 
@@ -192,11 +192,13 @@ internal fun extrasWords(
 
 // ---- "Your time" ----
 
+private const val NOON = 12
+private const val MOST_DIGITS = 6
 private val HOUR = DateTimeFormatter.ofPattern("h", Locale.US)
 private val HOUR_MINUTE = DateTimeFormatter.ofPattern("h:mm", Locale.US)
 
 private fun ZonedDateTime.clock(half: Boolean): String {
-    if (minute == 0 && hour == 12) return "noon"
+    if (minute == 0 && hour == NOON) return "noon"
     if (minute == 0 && hour == 0) return "midnight"
     return format(if (minute == 0) HOUR else HOUR_MINUTE) + if (half) format(DateTimeFormatter.ofPattern(" a", Locale.US)) else ""
 }
@@ -207,7 +209,7 @@ internal fun rangeWords(
     to: ZonedDateTime,
 ): String {
     val named = setOf("noon", "midnight")
-    val sameHalf = (from.hour < 12) == (to.hour < 12) && from.toLocalDate() == to.toLocalDate()
+    val sameHalf = (from.hour < NOON) == (to.hour < NOON) && from.toLocalDate() == to.toLocalDate()
     val plain = sameHalf && from.clock(false) !in named && to.clock(false) !in named
     return "${from.clock(half = !plain)}–${to.clock(half = true)}"
 }

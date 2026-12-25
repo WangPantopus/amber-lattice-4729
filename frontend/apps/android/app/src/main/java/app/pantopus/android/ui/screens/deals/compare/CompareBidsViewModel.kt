@@ -207,8 +207,8 @@ class CompareBidsViewModel
         /** A choice is for one bid as it was read: when that has moved, the sheet closes and says so. */
         private fun keepReview(page: CompareBidsResponse) {
             val (id, cents, at) = savedState.get<ArrayList<String>>(REVIEW_KEY)?.takeIf { it.size == REVIEW_PARTS } ?: return
-            val bid = page.bids.firstOrNull { it.id == id }
-            if (bid != null && bid.review.enabled && "${bid.amountCents}" == cents && bid.updatedAt.orEmpty() == at) {
+            val bid = page.bids.firstOrNull { it.id == id && it.review.enabled }
+            if (bid != null && "${bid.amountCents}" == cents && bid.updatedAt.orEmpty() == at) {
                 _ui.update { it.copy(reviewing = bid) }
             } else {
                 closeReview()

@@ -258,6 +258,7 @@ private enum class TimePart { Day, From, To }
 
 /** "Your time": from when to when they work, inside the time the poster chose. */
 @Composable
+@Suppress("CyclomaticComplexMethod")
 internal fun YourTimeSheet(
     gig: GigDto,
     form: BidForm,

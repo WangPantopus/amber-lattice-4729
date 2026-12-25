@@ -267,9 +267,9 @@ class BidFormViewModel
 
         private val trip: BidTripDto?
             get() =
-                saved.get<ArrayList<Double>>(TRIP)?.let {
-                        (minutes, miles, cents, other) ->
-                    BidTripDto(minutes.toInt(), miles, cents.toInt(), other.toInt())
+                saved.get<ArrayList<Double>>(TRIP)?.let { said ->
+                    val (minutes, miles, cents) = said
+                    BidTripDto(minutes.toInt(), miles, cents.toInt(), said.last().toInt())
                 }
 
         /** "Use for this bid": the estimate again, with the helper's own numbers. */

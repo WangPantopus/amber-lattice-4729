@@ -103,7 +103,7 @@ private fun AINeedsTodayItemDto.isOver(now: Long): Boolean = hideAfter?.epochMs(
  *   app, since hearing of it notifies whoever made the task.
  */
 @Singleton
-@Suppress("TooManyFunctions") // reading, the three actions and what each screen reports
+@Suppress("TooManyFunctions", "LongParameterList") // reading, the three actions and what each screen reports
 class NeedsNow
     @Inject
     constructor(

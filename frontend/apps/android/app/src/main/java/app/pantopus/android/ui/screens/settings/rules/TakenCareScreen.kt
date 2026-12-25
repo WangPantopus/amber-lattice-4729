@@ -94,6 +94,7 @@ private fun TakenCareRoutes.open(control: AICareControlDto) {
  * `pantopus://settings/rules` (a rule card's Open, the assistant's link, a rule's notification).
  */
 @Composable
+@Suppress("LongMethod", "CyclomaticComplexMethod") // One list, and the sheets it opens.
 fun TakenCareScreen(
     routes: TakenCareRoutes,
     viewModel: TakenCareViewModel = hiltViewModel(),

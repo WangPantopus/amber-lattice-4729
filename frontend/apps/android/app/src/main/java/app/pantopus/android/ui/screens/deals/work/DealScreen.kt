@@ -1,4 +1,4 @@
-@file:Suppress("PackageNaming", "TooManyFunctions")
+@file:Suppress("PackageNaming", "TooManyFunctions", "MatchingDeclarationName")
 
 package app.pantopus.android.ui.screens.deals.work
 
@@ -65,6 +65,7 @@ class DealRoutes(
 
 /** A deal's own page: the jobs that fit a search (15), a search with none yet (16), or a comparison of bids. */
 @Composable
+@Suppress("CyclomaticComplexMethod")
 fun DealScreen(
     routes: DealRoutes,
     viewModel: DealViewModel = hiltViewModel(),

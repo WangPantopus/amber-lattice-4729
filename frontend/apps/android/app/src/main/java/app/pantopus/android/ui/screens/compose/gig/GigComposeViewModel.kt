@@ -134,6 +134,7 @@ enum class PostedInstructions { None, Saving, Saved, Failed }
  * death (config changes keep the VM alive, so rotation is safe).
  */
 @HiltViewModel
+@Suppress("LongParameterList")
 open class GigComposeViewModel
     @Inject
     constructor(
@@ -326,19 +327,13 @@ open class GigComposeViewModel
             val state = _state.value
             val gigId = state.createdGigId ?: return
             val terms = state.form.handleIt ?: return
-            val by = saver ?: return
-            if (!state.offersHandleIt || state.form.way == GigEngagementMode.InstantAccept) return
+            val by = saver?.takeIf { state.offersHandleIt && state.form.way != GigEngagementMode.InstantAccept } ?: return
             if (state.instructions == PostedInstructions.Saving) return
             _state.update { it.copy(instructions = PostedInstructions.Saving) }
             viewModelScope.launch {
                 withContext(NonCancellable) {
-                    val asked =
-                        state.form.includes.orEmpty().filterValues { it == RequirementPickDto.BY_HELPER }.keys.map {
-                            MustRow(
-                                it,
-                                it,
-                            )
-                        }
+                    val byHelper = state.form.includes.orEmpty().filterValues { it == RequirementPickDto.BY_HELPER }.keys
+                    val asked = byHelper.map { MustRow(it, it) }
                     val saved = by.save(DealRole.Poster, terms.toDto(asked), gigId)
                     val deal = (saved as? DealSaved.Done)?.dealId
                     // Taken back while they were being saved: they go with their task.

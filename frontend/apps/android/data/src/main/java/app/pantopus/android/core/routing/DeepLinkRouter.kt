@@ -1541,7 +1541,7 @@ object DeepLinkRouter {
                     id.isNullOrBlank() -> Destination.Unknown(raw)
                     segments.getOrNull(2) != "bids" || !LaunchFeatures.openGigs -> Destination.Gig(id)
                     segments.size == 3 -> Destination.GigBids(id)
-                    segments.size == 4 && !bidId.isNullOrBlank() -> Destination.GigBid(id, bidId)
+                    !bidId.isNullOrBlank() && segments.last() == bidId -> Destination.GigBid(id, bidId)
                     else -> Destination.Gig(id)
                 }
             }

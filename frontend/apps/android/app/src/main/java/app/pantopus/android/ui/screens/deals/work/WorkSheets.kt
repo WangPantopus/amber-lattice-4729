@@ -97,6 +97,7 @@ internal fun CategoriesSheet(
 }
 
 @Composable
+@Suppress("LongParameterList")
 private fun WorkChip(
     label: String,
     on: Boolean,
@@ -143,6 +144,7 @@ private const val TO = 't'
 
 /** "Edit availability": the days and hours, and the day the search ends. */
 @Composable
+@Suppress("LongMethod")
 internal fun AvailabilitySheet(
     terms: WorkTerms,
     until: String?,
@@ -249,7 +251,7 @@ private fun WindowEditor(
     onPick: (Char) -> Unit,
 ) = DealGroup(Modifier.testTag("work.window.$index")) {
     val days: @Composable (Modifier) -> Unit = { place ->
-        (1..7).forEach { day ->
+        for (day in 1..7) {
             val on = day in window.days
             WorkChip(dayShort(day), on, tag = "work.window.$index.day.$day", modifier = place, tight = !largestText, says = dayLong(day)) {
                 onChange(window.copy(days = (if (on) window.days - day else window.days + day).sorted()))
