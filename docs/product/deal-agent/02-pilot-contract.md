@@ -8,6 +8,15 @@
 
 Anything that changes after December 25, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 25, from reading the server against the design ([14-checked-server.md](./14-checked-server.md)). No field is new:**
+  - **A bid whose own hours have passed** has its button in gray, "The time in this bid has passed.", is never the pick, and answers `409 BID_CHANGED`.
+  - **A task that says when it starts and not until when** takes bids for that day only: else `400 TIME_OUTSIDE_TASK`, "That’s another day than the poster chose."
+  - **Best value** counts what the poster said more work is worth to them ("More for haul-away: up to $15"), then a time given, then the fewest things left unsaid. The reason says so: "You said haul-away is worth up to $15 more."
+  - **Whoever blocked the poster, or was blocked,** since the bid can't be booked: `409 BIDDER_NOT_ELIGIBLE`, without saying which.
+  - **A booked task that is rescheduled** takes the helper's own hours along.
+  - **"Hired before"** is only for work the poster confirmed was done. **A bid that ran out with a counter waiting** counts as expired. **"Neighbors paid $40 to $70 …"** now ends "Some of it can be for materials or disposal.", because what was paid there can include them.
+  - **A drafted change** is left empty when the typical price is over the poster's own limit. Nothing says so.
+
 - **December 25, phase 3 on the server. New fields only, and nothing to do for the pilot's screens:** offers for discussion and "Negotiate for me" are in [05-negotiation-contract.md](./05-negotiation-contract.md), behind a switch of their own, `deal_negotiation`. While it is off, everything here answers as before, with these beside it, all empty or `null`: `talk` and `propose` on a bid and `talks` on the page in Compare bids; `levels`, `typical` and, for a helper, `covers_options` in a preview; `level`, `talks` and `would_offer` on a deal's page; `level` on a row. `terms` has a few more fields: send them back as you got them.
 - **December 25, for the installed apps of later.** Values will be added that this version doesn't know:
   - **`role` of a deal** will also be `buyer` and `seller` (contract 07). An app that doesn't know a role shows what every deal has (`title`, `status_line`, `line`, `sentence`, `rows`, `promise`, `history`) with the controls `deal_pause`, `deal_end` and `delete_rule`, and never previews or edits it as if it were one of its own two.
@@ -214,8 +223,8 @@ The poster's only (`gigs.manage` for a business). Not for `need_now` (`409 NOT_C
 
 ### 6.1 How the pick is made (no model)
 
-1. Out: withdrawn, expired, outdated or countered bids; people who are blocked or no longer eligible; anything over the poster's limit; anything not `complete` for the requirements marked as a must; a time outside the task's window.
-2. Then by the poster's priority. **Best value** (default): the lowest total, then a time given over none, then the earlier start. **Lowest cost**: the lowest total, then the earliest end. **Soonest**: the earliest end, then the lowest total.
+1. Out: withdrawn, expired, outdated or countered bids; people who are blocked or no longer eligible; anything over the poster's limit; anything not `complete` for the requirements marked as a must; a time outside the task's window, on another day than its start, or already passed.
+2. Then by the poster's priority. **Best value** (default): the lowest total, less what the poster said the extra work in it is worth, then a time given over none, then the fewest things left unsaid, then the earlier start. **Lowest cost**: the lowest total, then the earliest end. **Soonest**: the earliest end, then the lowest total.
 3. A tie: the bid that came first, then the id.
 
 The line under "Why I'd pick …" says only what is true of that bid: "Jamie confirmed every requirement." and, when it is the reason, "It's the lowest total of the two that do." or "They can do it first."; then "You pay $85 including $0 in poster fees." A cheaper bid that lost says why: "Alex's $70 bid leaves out haul-away."

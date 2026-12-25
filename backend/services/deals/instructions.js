@@ -461,7 +461,7 @@ async function page(user, id, at = new Date(), { all = false } = {}) {
     return require('./learn/repeatRows').page(user, repeating, at);
   }
   const row = await store.find(user.id, id);
-  if (!row) throw notFound();
+  if (!row || row.config.emptied) throw notFound();
   if (!(await roleOn(user, row.config.role))) throw OFF.deals();
   // One about a private match goes with that switch, and is there again with it.
   if (row.config.private_id && !(await privateOn(user))) throw OFF.deals();

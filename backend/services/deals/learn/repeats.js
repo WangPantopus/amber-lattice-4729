@@ -141,13 +141,13 @@ function sheet(read, given, now, row = null) {
 
 const find = async (userId, id) => {
   if (!isUuid(id)) return null;
-  const { data, error } = await supabaseAdmin.from('AgentRule').select(dealStore.FIELDS).eq('id', id).eq('user_id', userId).eq('kind', KIND).maybeSingle();
+  const { data, error } = await supabaseAdmin.from('AgentRule').select(dealStore.FIELDS).eq('id', id).eq('user_id', userId).eq('kind', KIND).is('config->>emptied', null).maybeSingle();
   if (error) throw new Error(`Repeating deal read failed: ${error.message}`);
   return data;
 };
 /** This person's, newest first; those over for a month are left out. */
 async function mine(userId) {
-  const { data, error } = await supabaseAdmin.from('AgentRule').select(dealStore.FIELDS).eq('user_id', userId).eq('kind', KIND).order('created_at', { ascending: false }).limit(40);
+  const { data, error } = await supabaseAdmin.from('AgentRule').select(dealStore.FIELDS).eq('user_id', userId).eq('kind', KIND).is('config->>emptied', null).order('created_at', { ascending: false }).limit(40);
   if (error) throw new Error(`Repeating deals read failed: ${error.message}`);
   return (data || []).filter((row) => !dealStore.isOver(row) || Math.max(Date.parse(row.updated_at), Date.parse(row.ends_at)) > Date.now() - dealStore.KEEP_MS);
 }
@@ -263,7 +263,7 @@ async function noteGone(child) {
   throw new Error('Repeating deal kept changing');
 }
 
-/** One it had started, with the terms that were just read; one whose period or task is over by them ends. */
+/** One it had started, with the terms that were just read; one whose period or task is over by them ends. One its owner paused by hand stays paused. */
 async function renew(row, user, child, now) {
   const { repeat, card_id: _card, review_why: _why, state: _state, ...template } = row.config;
   const gigId = child.config.gig_id || null;
@@ -271,7 +271,7 @@ async function renew(row, user, child, now) {
   const limit = repeat.cap_cents ? Math.min(template.limit_cents ?? repeat.cap_cents, Math.max(0, repeat.cap_cents - cents)) : template.limit_cents;
   const read = await instructions().readAgain(user, { role: template.role, subject: gigId ? { id: gigId } : null, given: { ...template, ...(template.role === 'helper' ? {} : { limit_cents: limit || null }), ...(gigId ? {} : { until: iso(Math.min(Date.parse(child.config.period.to), Date.parse(repeat.until))) }) } }, new Date(now));
   if (read.problems.length || (repeat.cap_cents && limit < LEAST_CENTS)) { await letGo(child); return; }
-  await dealStore.change(child, { config: { ...read.terms, repeat_id: row.id, period: child.config.period, quiet: repeat.quiet, found: child.config.found, ...(child.config.agreed ? { agreed: true } : {}), ...(child.config.agreed_in ? { agreed_in: child.config.agreed_in } : {}), ...(child.config.before ? { before: child.config.before } : {}) }, enabled: true, paused_reason: null, ends_at: read.ends.toUTC().toISO(), next_run_at: iso(now + 60 * 1000) });
+  await dealStore.change(child, { config: { ...read.terms, repeat_id: row.id, period: child.config.period, quiet: repeat.quiet, found: child.config.found, ...(child.config.agreed ? { agreed: true } : {}), ...(child.config.agreed_in ? { agreed_in: child.config.agreed_in } : {}), ...(child.config.before ? { before: child.config.before } : {}) }, ...(child.enabled || child.paused_reason === 'review' ? { enabled: true, paused_reason: null, next_run_at: iso(now + 60 * 1000) } : {}), ends_at: read.ends.toUTC().toISO() });
 }
 
 /** The poster's own new tasks of these kinds that have no instruction yet, oldest first: those posted since it was turned on, and since its first day. */

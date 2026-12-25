@@ -64,6 +64,8 @@ const moved = (listing, step) => facts.movedAt(listing) > step.facts_version;
 const ENDED = {
   expired: ({ settled }) => (settled ? 'Time ran out before it was sold.' : 'Time ran out before you settled on terms.'), taken: ({ role }) => (role === 'seller' ? 'You accepted someone else’s offer.' : 'This one went to someone else.'),
   booked: ({ role, name }) => (role === 'seller' ? `You accepted ${name}’s offer.` : `${name} accepted your offer.`),
+  // Settled terms end when the item isn't what they were about (end_terms_of_changed_item).
+  subject_closed: ({ role, name, settled, changed }) => (!settled || !changed ? 'This discussion has ended.' : role === 'seller' ? `You changed the listing after this. ${name} has to make a new offer.` : 'The listing changed after this. Make a new offer instead.'),
 };
 
 /** { label, line } for the top. `sent`: the buyer's offer that says what was settled, or null. */
@@ -73,7 +75,7 @@ function standing(listing, thread, steps, { role, name, now, sent, on = true }) 
   if (!isLive(thread, now)) {
     const last = steps[steps.length - 1];
     if (thread.state === 'passed') return { label: 'ENDED', line: last.side === role ? 'You passed.' : `${name} passed.` };
-    return { label: 'ENDED', line: (ENDED[thread.state === 'closed' ? thread.ended_reason : 'expired'] || (() => 'This discussion has ended.'))({ role, name, settled: Boolean(thread.agreed_revision) }) };
+    return { label: 'ENDED', line: (ENDED[thread.state === 'closed' ? thread.ended_reason : 'expired'] || (() => 'This discussion has ended.'))({ role, name, settled: Boolean(thread.agreed_revision), changed: listing.status === 'active' }) };
   }
   if (thread.state === 'agreed') {
     const price = words.dollars(steps.find((step) => step.revision === thread.agreed_revision).terms.total_cents);
