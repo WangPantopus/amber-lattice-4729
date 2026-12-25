@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -413,6 +414,9 @@ private fun OrderCard(
     onReview: (TransactionDto) -> Unit,
     onShare: (path: String, name: String) -> Unit,
 ) {
+    // At the largest text the mark stands under the words: beside them it would break a name in two.
+    val markBelow = LocalDensity.current.fontScale >= LARGE_TEXT
+    val mark: @Composable () -> Unit = { item.chipText?.let { StatusChip(text = it, variant = variantOf(item.status)) } }
     Column(
         modifier =
             Modifier
@@ -443,9 +447,10 @@ private fun OrderCard(
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
                 item.amountText?.let { Text(it, color = PantopusColors.appText, fontSize = 14.5.sp, fontWeight = FontWeight.Bold) }
-                item.chipText?.let { StatusChip(text = it, variant = variantOf(item.status)) }
+                if (!markBelow) mark()
             }
         }
+        if (markBelow) mark()
         item.refundNote?.let { RefundNote(it) }
         // What reached the person, unless the line above says it already.
         item.refundedText?.takeIf { item.refundNote != null || item.detailText?.contains(it) != true }?.let { Quiet("$it refunded") }
@@ -489,6 +494,8 @@ private fun papersOf(item: TransactionDto): List<TransactionReceiptDto> {
     val before = item.pdfUrl?.takeIf { it.isNotBlank() } ?: return emptyList()
     return listOf(TransactionReceiptDto(label = if (item.kind == "quote") "Quote (PDF)" else "Invoice (PDF)", url = before))
 }
+
+private const val LARGE_TEXT = 1.5f
 
 /** The server's words for how it stands; short where the bank sent a refund back, because the sentence below says the rest. */
 private val TransactionDto.chipText: String?

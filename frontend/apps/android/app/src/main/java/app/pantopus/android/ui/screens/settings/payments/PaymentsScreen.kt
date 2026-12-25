@@ -793,7 +793,7 @@ private fun TransactionLine(
                     text = transaction.meta,
                     color = PantopusColors.appTextSecondary,
                     fontSize = 12.sp,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp),
                 )
