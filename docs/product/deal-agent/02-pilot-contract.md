@@ -29,7 +29,7 @@ Those of contract 10, section 2 (the server's words as they are, unknown fields 
 - **A limit, a minimum rate, a travel allowance and the reason for a recommendation are private.** They are only ever in the answer to their owner. Never put them in analytics, Sentry, a log, a notification or a link.
 - **Money** in the new fields is whole cents (`*_cents`). `bid_amount` and the other old fields stay dollars. Show the server's text (`$85`, `$72.25`), don't format cents yourself.
 - **Success is what the server said.** Nothing is shown as sent, saved, paused or accepted from a tap alone. Without a connection the button is gray and nothing is kept to send later.
-- **Short times.** On these screens the server writes days and times the design's way: "Sat · 9 AM–noon", "Fri at 4 PM".
+- **Short times.** On these screens the server writes days and times the design's way: "Sat · 9 AM–noon", "Fri at 4 PM"; more than six days away with the date, "Sat, Jan 9".
 
 ## 3. What a job must include
 
@@ -113,7 +113,7 @@ Request: `{ bid_amount, starts_at?, ends_at?, scope?, trip?: { minutes, miles, c
 
 - `rate` is `null` when the length isn't known: show "Say how long it takes to see your hourly pay." in its place. `tone: "warn"` (amber) when it is under their minimum: "Estimated $28 per hour" · "$42 for 90 minutes after travel. That's under your $35 minimum."
 - `least_cents`: the smallest whole-dollar bid that reaches their minimum, or `null`. Show it only under a rate that is too low: "$70 or more reaches your minimum."
-- `warnings` never stop the bid. `kind`: `overlap`, `short_gap` ("Only 15 minutes after “Move boxes”. You asked for 30."), `missing` ("You marked haul-away as not included. The poster asked for it.").
+- `warnings` never stop the bid, and are the helper's alone. `kind`: `overlap`, `short_gap` ("Only 15 minutes after “Move boxes”. You asked for 30."), `missing` ("You marked haul-away as not included. The poster asked for it.").
 - **"Edit estimate ›"** opens a sheet "Your trip" with four fields: "Round-trip time", "Miles there and back", "Cost per mile", "Setup and disposal time". "Use for this bid" asks for the preview again. The line under it: "Only you see this."
 - With extras, more rows before "Helper fee": "Extra bags × 4 $8.00" and "Total bid $93.00". What goes out again (bags, materials, fuel, a rental, a second helper) is a row of its own after the travel cost, "What the extras cost you −$8.00", and isn't counted as pay.
 
@@ -123,13 +123,14 @@ The poster's only (`gigs.manage` for a business). Not for `need_now` (`409 NOT_C
 
 | Field | What it is |
 |---|---|
+| `gig_id` | |
 | `title` | "Two bids for Saturday". On a set price: "Two people for Saturday" |
 | `count_line`, `subject_line` | "2 bids", "Saturday · Leaf cleanup" (the wide layout) |
 | `as_of` | |
 | `bids` | Bid[], in the server's order (today's: verified home first, and so on). Never sort them |
 | `recommendation` | `{ bid_id, title, line }` or `null`. "Why I'd pick Jamie" · "Jamie confirmed every requirement. You pay $85 including $0 in poster fees." |
 | `no_pick` | A line when there are bids and no recommendation: "No bid covers everything yet. You can ask for what's missing." or `null` |
-| `review_line` | "Review by Friday at 4 PM." or `null` |
+| `review_line`, `review_by` | "Review by Friday at 4 PM." or `null`: whichever closes first, a waiting bid (they lapse after 48 hours) or "Compare until"; and that moment |
 | `profiles_label` | "See both profiles", "See all 4 profiles", "See their profile" |
 | `empty` | `{ title, line }` when nobody has bid: "No bids yet" · "You'll get a notification when someone names a price." |
 
@@ -137,16 +138,17 @@ The poster's only (`gigs.manage` for a business). Not for `need_now` (`409 NOT_C
 
 | Field | What it is |
 |---|---|
-| `id`, `user_id`, `updated_at` | |
-| `person` | `{ name, photo_url, initials, rating_line, badges, profile_link }`. `rating_line`: "★ 4.9 (28 reviews) · 3 mi" or "New here · 3 mi". `rating_short`: "★ 4.9 (28) · 3 mi". `badges`: `["Verified home", "Hired before"]` |
+| `id`, `user_id`, `updated_at`, `amount_cents` | The last two go back with `accept` as `expected` |
+| `person` | `{ name, handle, photo_url, initials, rating_line, rating_short, badges }`. Open the profile the way the app opens a bidder today, by `user_id` or `handle`. `rating_line`: "★ 4.9 (28 reviews) · 3 mi" or "New here · 3 mi". `rating_short`: "★ 4.9 (28) · 3 mi". `badges`: `["Verified home", "Hired before"]` |
 | `total_line`, `total_short` | "$85 total · Fees included", "$85 total" |
-| `scope_line` | "10–11 AM · Brings a rake and bags. Includes haul-away and disposal." · "9–10 AM · Bagging only. No haul-away." · "10 AM · Hasn't said if haul-away is included." |
-| `scope_short` | "10 AM · All work included", "9 AM · No haul-away" |
+| `scope_line` | "10–11 AM · Brings a rake and bags. Includes haul-away and disposal." · "9–10 AM · Bagging only. No haul-away." · "10 AM · Hasn’t said if haul-away is included." · "Hasn’t said what’s included." |
+| `scope_short` | "10 AM · All work included", "9 AM · No haul-away", "Hasn’t said what’s included" |
 | `scope_state` | As in section 4. `complete` gets the green check |
-| `rows` | `{ mark: "yes" \| "no" \| "unknown", text }[]` for the bid's own page: "Haul away all bags", "Haul away all bags: not included", "Haul away all bags: not said" |
+| `rows` | `{ key, mark: "yes" \| "no" \| "unknown", text }[]` for the bid's own page: "Haul away all bags", "Haul away all bags: not included", "Haul away all bags: not said" |
 | `time_line` | "Saturday · 10–11 AM" |
+| `extras` | `{ label, value }[]`: what part of the total is for what, under the rows. Can be empty |
 | `fee_line` | `{ label: "Total with $0 poster fee", value: "$85" }` |
-| `message` | The helper's own words, or `null`. Under the rows, never as a fact |
+| `message` | The helper's own words, or `null`. Under the rows with "In their words", never as a fact |
 | `review` | `{ label: "Review $85 booking", enabled, why }`. Not enabled: `why` is shown under the gray button: "This bid expired." · "The task changed after this bid. Jamie has to confirm it first." · "You've asked Jamie for $80. Take that back first to hire at $85." |
 | `counter` | `{ label: "Ask for a change" }` or `null` (never on a set price) |
 
@@ -213,7 +215,7 @@ The answer writes no permission:
 
 ### 8.2 Turn it on: `POST /api/ai/rules` with `{ "card_id" }`
 
-Today's route for standing rules. `201` the first time, `200` with the same rule for a repeat. `410 CARD_EXPIRED`: preview again. `409 DEAL_CHANGED`: another device changed it meanwhile. `409 DEAL_LIMIT`: five deals at a time. The answer's `rule` has `{ id, kind: "deal", role, revision, state, … }`.
+Today's route for standing rules. `201` the first time, `200` with the same rule for a repeat. `410 CARD_EXPIRED`: preview again. `409 DEAL_CHANGED`: another device changed it meanwhile. `409 DEAL_LIMIT`: five deals at a time. `409 PAUSED_ALL`: everything is paused; "Resume" first. `409 TERMS_CHANGED`: the task or home changed since the preview; show `error` and preview again. The answer's `rule` has `{ id, kind: "deal", role, revision, state, … }`.
 
 **Editing:** preview with `rule_id` and its `revision`, then the same call: the rule keeps its id and `revision` goes up by one.
 
@@ -240,10 +242,10 @@ Saving is 8.1 and 8.2 with `role: "helper"`, `subject: null`. A clock change tha
 
 ```json
 { "id": "…", "role": "helper", "state": "on", "revision": 2, "title": "Weekend work", "status_line": "SEARCH IN PROGRESS",
-  "sentence": "Gardening and moving within 8 miles, Saturday and Sunday 9–5.",
+  "sentence": "Gardening and moving within 8 miles, Sat–Sun · 9–5.",
   "rows": [ { "label": "Minimum net rate", "value": "$35 / hour" }, { "label": "Search ends", "value": "Fri, Jan 8" } ],
   "promise": "You choose which bids to send.",
-  "matches": [ … ], "matches_line": "3 jobs fit", "none": null, "terms": { … }, "controls": [ … ], "history": [ { "at", "day", "line" } ] }
+  "line": "Looking for weekend jobs within 8 miles. No bookings yet.", "matches": [ … ], "matches_line": "Three jobs fit", "none": null, "terms": { … }, "controls": [ … ], "history": [ { "at", "day", "line" } ] }
 ```
 
 - `terms` is what the sheet needs to open for editing.
@@ -259,10 +261,13 @@ Saving is 8.1 and 8.2 with `role: "helper"`, `subject: null`. A clock change tha
 |---|---|---|
 | Helper | Weekend work · Weekday work · Work near you | Looking for Saturday jobs within 8 miles. No bookings yet. · 3 jobs fit within 8 miles. · 3 jobs fit. 1 booked. |
 | Poster | the task's title | No bids yet. Ends Fri at 4 PM. · Comparing two bids. Ends Fri at 4 PM. You pick and pay. |
-| Paused | | You paused it. · Paused. Review it to start again. |
-| Off | | Search ended. No matches. · Ended Fri at 4 PM. · You hired Jamie. |
+| Paused, in Off | | You paused it. · Paused. Review it to start again. |
+| While everything is paused, in Coming up | | Paused with everything else |
+| Over, in Off | | Search ended. No matches. · Search ended Fri at 4 PM. · Ended Fri at 4 PM. · You hired Jamie. · The task is closed. |
 
-**Controls** (new): `deal_open` (opens `link`), `deal_edit` (opens the sheet with `terms`), `deal_pause` ("Pause this search", `filled`: `PATCH /api/ai/rules/{id}` with `{"enabled":false}`), `deal_resume` ("Review and start again": shows the summary of a preview made from the current terms, then section 8.2), `deal_end` ("Stop looking", asks first: `DELETE /api/ai/rules/{id}`).
+A row has three more fields: `deal_id`, `revision` and `link` (the deal's page). `why` in Off: `you`, `review`, `ended`, `fulfilled` or `closed`.
+
+**Controls** (new): `deal_open` (opens `link`), `deal_edit` (opens the sheet with `terms`), `deal_pause` ("Pause this search", `filled`: `PATCH /api/ai/rules/{id}` with `{"enabled":false}`), `deal_resume` ("Review and start again": shows the summary of a preview made from the current terms, then section 8.2), `deal_end` ("Stop looking", asks first: `POST /api/ai/deals/{id}/end`; the row then stands in Off for a month, where the known `delete_rule` control removes it).
 
 - **Resume always shows the current terms first.** `PATCH` with `{"enabled":true}` answers `409 REVIEW_FIRST` for a deal.
 - **Pause all pauses each deal by itself.** After Resume, deals stay paused with "Paused. Review it to start again."; the other things start as today.
@@ -277,9 +282,9 @@ Saving is 8.1 and 8.2 with `role: "helper"`, `subject: null`. A clock change tha
 
 If the pause can't be confirmed: **"I couldn't confirm the pause. Check your active deals."** with "Try again".
 
-**Receipts** in Done today and Earlier: `kind: "deal"`: "Found 3 jobs that fit" · "Compared two bids: Leaf cleanup" · "Search ended: Weekend work".
+**Receipts** in Done today and Earlier: `kind: "deal"`: "Found 3 jobs that fit" · "Compared two bids: Leaf cleanup" · "Search ended: Weekend work" · "Comparison ended: Leaf cleanup".
 
-**Needs you** (`view=today`), new names for `opens`: `bids` and `deal`.
+**Needs you** (`view=today`), new names for `opens`: `bids`, `deal` and `gig` (a task's own page, `pantopus://gigs/{id}`).
 
 | `type` | `title` | `line` | Buttons |
 |---|---|---|---|
