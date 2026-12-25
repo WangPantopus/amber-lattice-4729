@@ -90,11 +90,15 @@ public struct ListingDetailView: View {
             }
         }
         .sheet(item: $changingItem) { editing in
-            ListingItemSheet(editing: editing, onSaved: {
-                changingItem = nil
-                toast = ToastMessage(text: "Saved.", kind: .success)
-                Task { await viewModel.refresh() }
-            }, onClose: { changingItem = nil })
+            ListingItemSheet(
+                editing: editing,
+                onSaved: {
+                    changingItem = nil
+                    toast = ToastMessage(text: "Saved.", kind: .success)
+                    Task { await viewModel.refresh() }
+                },
+                onClose: { changingItem = nil }
+            )
         }
         .onChange(of: listedFacts) { old, new in
             if old != nil, new != nil { besideList?.itemChanged() }

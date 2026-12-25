@@ -292,7 +292,8 @@ public struct ItemFactsBody: Encodable, Sendable, Hashable {
         try box.encodeIfPresent(kind, forKey: .kind)
         var inner = box.nestedContainer(keyedBy: Key.self, forKey: .facts)
         for (key, value) in facts {
-            if let value { try inner.encode(value, forKey: Key(stringValue: key)) } else { try inner.encodeNil(forKey: Key(stringValue: key)) }
+            let key = Key(stringValue: key)
+            if let value { try inner.encode(value, forKey: key) } else { try inner.encodeNil(forKey: key) }
         }
     }
 }

@@ -42,7 +42,9 @@ struct ListingItemSections: View {
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                 ForEach(Array(block.missing.enumerated()), id: \.element.id) { index, fact in
                     if index > 0 { PlaceRowDivider() }
-                    DealRow(label: fact.label, value: "Add it", opens: true, identifier: "listingItem.add.\(fact.key)") { onChange(fact.key) }
+                    DealRow(label: fact.label, value: "Add it", opens: true, identifier: "listingItem.add.\(fact.key)") {
+                        onChange(fact.key)
+                    }
                 }
             }
         }
