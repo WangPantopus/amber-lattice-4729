@@ -21,6 +21,13 @@ extension NeedsYouNowModel {
         }
     }
 
+    /// "At home", while they are away: "Everything on the list has someone" only while the last read says so, or offline under
+    /// the page's age.
+    var away: NeedsYouAnswer.Words? {
+        guard isLive ? !couldNotRead || !NetworkMonitor.shared.isOnline : !NetworkMonitor.shared.isOnline else { return nil }
+        return answer?.away
+    }
+
     /// "Take Monday" or "Keep Thursday". A no from the server says why, and the list is read again: the time may have
     /// changed, or be taken.
     func answerNewTime(_ thing: NeedsYouThing, _ act: NeedsYouAct, _ answer: BookingNewTimeAnswer) async {
