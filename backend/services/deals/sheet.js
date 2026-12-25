@@ -71,7 +71,7 @@ function adjustLine(terms) {
   const parts = {
     poster: () => (negotiates ? [starts(terms.target_cents), terms.questions?.length ? `asks about ${words.numberWord(terms.questions.length).toLowerCase()} ${words.plural(terms.questions.length, 'thing')}` : 'asks nothing'] : []),
     helper: () => [negotiates ? starts(terms.target_cents_per_hour, ' an hour') : terms.auto ? 'Posted prices only' : null, terms.trip_minutes ? `${words.minutesText(terms.trip_minutes)} travel` : null, terms.buffer_minutes ? `${words.minutesText(terms.buffer_minutes)} between jobs` : null],
-    buyer: () => [negotiates ? starts(terms.target_cents) : null, WAY[terms.handoff], terms.condition ? `${facts.CONDITIONS[terms.condition]} or better` : null],
+    buyer: () => [negotiates ? starts(terms.target_cents) : null, WAY[terms.handoff], terms.condition ? `${facts.CONDITIONS[terms.condition]}${['good', 'fair'].includes(terms.condition) ? ' condition' : ''} or better` : null],
     seller: () => [negotiates ? starts(terms.target_cents) : null, LOADING[terms.loading] || null],
   }[terms.role]().filter(Boolean);
   if (!parts.length) return null;
