@@ -181,6 +181,7 @@ struct PayWalletPersonPicker: View {
     @State private var failed = false
     @State private var search = ""
     @State private var opening: String?
+    @State private var asking: Task<Void, Never>?
     @State private var problem: String?
 
     var body: some View {
@@ -238,6 +239,7 @@ struct PayWalletPersonPicker: View {
                 }
             }
             .searchable(text: $search, prompt: "Search your connections")
+            .autocorrectionDisabled()
             .refreshable { await load() }
             // Under the list, so it is seen whichever person was tapped.
             .safeAreaInset(edge: .bottom, spacing: Spacing.s0) {
@@ -264,15 +266,16 @@ struct PayWalletPersonPicker: View {
             }
         }
         .task { await load() }
+        // Closed while it asks about someone: that answer opens nothing.
+        .onDisappear { asking?.cancel() }
         .accessibilityIdentifier("payWallet.picker")
         // On an iPad a card as tall as the people in it (a search changes nothing about it), up to the window's height.
         .presentationFitsRowsOnIPad(max(4, people.count), rowHeight: 60, rest: mode == .request ? 190 : onBusiness == nil ? 275 : 320)
     }
 
     private var shown: [RelationshipDTO] {
-        let needle = search.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !needle.isEmpty else { return people }
-        return people.filter { (Self.name(of: $0) ?? "").lowercased().contains(needle) }
+        let words = SearchWords(search)
+        return words.isEmpty ? people : people.filter { words.match(Self.name(of: $0)) }
     }
 
     private static func name(of relationship: RelationshipDTO) -> String? {
@@ -282,7 +285,7 @@ struct PayWalletPersonPicker: View {
     private func personRow(_ relationship: RelationshipDTO) -> some View {
         let name = Self.name(of: relationship) ?? "Member"
         return Button {
-            Task { await open(relationship, name: name) }
+            asking = Task { await open(relationship, name: name) }
         } label: {
             HStack(spacing: Spacing.s3) {
                 Circle()
@@ -313,10 +316,8 @@ struct PayWalletPersonPicker: View {
 
     private func load() async {
         do {
-            let response: RelationshipsListResponse = try await APIClient.shared.request(
-                RelationshipsEndpoints.list(status: "accepted", limit: 200)
-            )
-            people = response.relationships.filter { $0.otherUser != nil }
+            let connections = try await RelationshipsEndpoints.allAccepted { try await APIClient.shared.request($0) }
+            people = connections.filter { $0.otherUser != nil }
             failed = false
         } catch {
             if !Task.isCancelled { failed = people.isEmpty }
@@ -331,6 +332,7 @@ struct PayWalletPersonPicker: View {
         defer { opening = nil }
         do {
             let moneyPeople: MoneyPeopleDTO = try await APIClient.shared.request(MoneyEndpoints.people(userId: userId))
+            guard !Task.isCancelled else { return }
             onPicked(PersonMoneyViewModel(mode: mode, otherUserId: userId, otherName: name, people: moneyPeople))
         } catch {
             problem = MoneyErrorBody.message(for: error, fallback: "Couldn't start this. Try again.")

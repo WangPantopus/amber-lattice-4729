@@ -38,8 +38,8 @@ export default function OrderHelp({ order, onOrder, onAgain }: { order: BuyerOrd
   const { help } = order;
   const shop = order.business.name;
   const [step, setStep] = useState<Step | null>(null);
-  /** Their own words for "Something else", kept while they look at another choice. */
-  const [own, setOwn] = useState('');
+  /** Their own words for each choice that has a field, kept while they look at another. */
+  const [typed, setTyped] = useState<Record<string, string>>({});
   const [letter, setLetter] = useState('');
   /** Its answer was lost: another try can reach Pantopus twice, and says so. */
   const [maybeSent, setMaybeSent] = useState(false);
@@ -88,10 +88,10 @@ export default function OrderHelp({ order, onOrder, onAgain }: { order: BuyerOrd
     }
   };
   const send = async (reason: string, words: string, ask: boolean) => {
-    const now = await run(ask ? 'ask' : 'tell', () => storefrontOrders.askOrderHelp(order.id, { reason, words, ask }), (after) => (ask ? !CHOOSING.has(after.help?.state ?? 'can_ask') : !!after.help?.told_line));
+    const now = await run(ask ? 'ask' : 'tell', () => storefrontOrders.askOrderHelp(order.id, { reason, words: words || null, ask }), (after) => (ask ? !CHOOSING.has(after.help?.state ?? 'can_ask') : !!after.help?.told_line));
     if (!now) return;
     // Asked: the page itself says how it stands. Told: that is all there is to it.
-    if (ask) { close(); setOwn(''); } else setStep({ at: 'done', title: now.help?.told_line ?? `${shop} has your note`, line: 'Nothing else was asked.' });
+    if (ask) { close(); setTyped({}); } else setStep({ at: 'done', title: now.help?.told_line ?? `${shop} has your note`, line: 'Nothing else was asked.' });
   };
   const write = async () => {
     if (busy || !isOnline || !letter.trim()) return;
@@ -133,16 +133,20 @@ export default function OrderHelp({ order, onOrder, onAgain }: { order: BuyerOrd
     const reason = help.reasons.find(({ key }) => key === step.reason);
     if (!reason) return null;
     const theirs = reason.words === null || reason.key === 'other';
-    const words = theirs ? own : reason.words ?? '';
-    const empty = !words.trim();
+    const field = theirs ? { label: 'What was wrong?', required: true } : reason.question ? { label: reason.question, required: false } : null;
+    const own = typed[reason.key] ?? '';
+    // A field beside a sentence sends only what was typed: the server puts the two together, and both are on the screen.
+    const words = field ? own : reason.words ?? '';
+    const empty = field ? !!field.required && !own.trim() : !words.trim();
+    const whole = theirs || !field ? null : own.trim() ? [reason.words, reason.answer_starts, own.trim()].filter(Boolean).join(' ') : reason.words;
     const [asking, telling] = [can('ask_refund'), can('tell_shop')];
     const asks = asking && help.ask;
     const tell: DecisionButton | null = telling ? { label: telling.label, disabled: !isOnline || empty || busy === 'ask', working: busy === 'tell' ? 'Sending…' : undefined, onPress: () => { void send(reason.key, words.trim(), false); } } : null;
     if (!asks && !tell) return null;
     const view: DecisionView = {
       look: LOOKS.money, title: asks ? asks.title : reason.label, line: (asks ? asks.line : help.line) ?? undefined,
-      words, wordsLabel: theirs ? 'What was wrong?' : undefined, onWords: theirs ? (next) => { setOwn(next); setProblem(null); } : undefined, wordsMax: OWN_WORDS,
-      facts: [...(asks ? [{ icon: Store, title: asks.seen_by, line: asks.after }] : [{ icon: Store, title: `Only ${shop} sees this` }]), ...(help.told_line ? [{ icon: Info, title: help.told_line }] : [])],
+      words, wordsLabel: field?.label, onWords: field ? (next) => { setTyped((was) => ({ ...was, [reason.key]: next })); setProblem(null); } : undefined, wordsMax: OWN_WORDS,
+      facts: [...(whole ? [{ icon: Mail, title: `They read: “${whole}”` }] : []), ...(asks ? [{ icon: Store, title: asks.seen_by, line: asks.after }] : [{ icon: Store, title: `Only ${shop} sees this` }]), ...(help.told_line ? [{ icon: Info, title: help.told_line }] : [])],
       warning: isOnline ? problem ?? undefined : offline,
       yes: asks ? { label: asking.label, disabled: !isOnline || empty || busy === 'tell', working: busy === 'ask' ? 'Sending…' : undefined, onPress: () => { void send(reason.key, words.trim(), true); } } : tell!,
       others: [...(asks && tell ? [tell] : []), back({ at: 'why' })],

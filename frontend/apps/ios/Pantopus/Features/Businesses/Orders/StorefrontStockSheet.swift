@@ -102,8 +102,8 @@ struct StorefrontStockSheet: View {
     }
 
     private var found: [StorefrontStockModel.Item] {
-        let typed = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        return typed.isEmpty ? model.items : model.items.filter { $0.name.localizedCaseInsensitiveContains(typed) }
+        let typed = SearchWords(words)
+        return model.items.filter { typed.match($0.name) }
     }
 
     var body: some View {
@@ -165,7 +165,12 @@ struct StorefrontStockSheet: View {
                         PantopusTextField("Find an item", text: $words, placeholder: "Sourdough", identifier: "businessOrders.stock.search")
                             .frame(maxWidth: WideLayout.isBigScreen ? 480 : .infinity)
                     }
-                    if wide, shown.count > 1 {
+                    if shown.isEmpty {
+                        Text("No item by that name. Try another word.")
+                            .scaledFont(14)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .accessibilityIdentifier("businessOrders.stock.none")
+                    } else if wide, shown.count > 1 {
                         // A wide sheet: each item its own card, side by side, so a long menu is seen at a glance.
                         LazyVGrid(columns: Self.cardColumns, spacing: Spacing.s2) {
                             ForEach(shown) { item in

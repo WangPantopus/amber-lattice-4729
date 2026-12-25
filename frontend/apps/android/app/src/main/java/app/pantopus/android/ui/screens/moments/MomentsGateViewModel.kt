@@ -52,7 +52,7 @@ class MomentsGateViewModel
         /** A push or link named a Moment that ended or can't be seen any more: the map says so. */
         fun ended() = repository.noteOnMap(ENDED)
 
-        private companion object {
+        companion object {
             const val ENDED = "This Moment has ended."
         }
     }

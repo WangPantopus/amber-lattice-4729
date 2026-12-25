@@ -59,6 +59,28 @@ public enum GigsEndpoints {
         return Endpoint(method: .get, path: "/api/gigs", query: query)
     }
 
+    /// The one search for tasks, in the Tasks search and in the main one: `list` by the words typed. It looks everywhere,
+    /// the nearest first where the phone already knows where it is.
+    static func search(
+        _ words: String,
+        category: String? = nil,
+        near point: UserCoordinate?,
+        limit: Int = 20,
+        offset: Int = 0
+    ) -> Endpoint {
+        list(
+            category: category,
+            sort: point == nil ? nil : "distance",
+            latitude: point?.latitude,
+            longitude: point?.longitude,
+            // Around the world: the server's widest.
+            radiusMiles: point == nil ? nil : 25000,
+            search: words,
+            limit: limit,
+            offset: offset
+        )
+    }
+
     /// `GET /api/gigs/browse` — sectioned browse feed (best matches /
     /// urgent / clusters / high paying / new today / quick jobs) around
     /// `lat`/`lng`. `radius` is **meters** to match the backend

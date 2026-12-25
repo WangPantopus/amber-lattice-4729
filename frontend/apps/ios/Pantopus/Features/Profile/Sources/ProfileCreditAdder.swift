@@ -158,10 +158,8 @@ struct ProfileCreditAdder: View {
         .navigationTitle(pick == nil || beside ? "Who was on it?" : "What they did")
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            let answer: RelationshipsListResponse? = try? await APIClient.shared.request(
-                RelationshipsEndpoints.list(status: "accepted", limit: 100)
-            )
-            connections = (answer?.relationships ?? []).compactMap(\.otherUser)
+            let found = try? await RelationshipsEndpoints.allAccepted { try await APIClient.shared.request($0) }
+            connections = (found ?? []).compactMap(\.otherUser)
         }
     }
 
@@ -204,6 +202,7 @@ struct ProfileCreditAdder: View {
     private var chooser: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             TextField("A name", text: $search)
+                .autocorrectionDisabled()
                 .textInputAutocapitalization(.words)
                 .submitLabel(.done)
                 .profileEditorBox()
@@ -274,8 +273,7 @@ struct ProfileCreditAdder: View {
     }
 
     private func matches(_ name: String) -> Bool {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return query.isEmpty || name.localizedCaseInsensitiveContains(query)
+        SearchWords(search).match(name)
     }
 
     private static func name(of person: RelationshipUserDTO) -> String {

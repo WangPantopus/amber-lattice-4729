@@ -654,7 +654,14 @@ fun ChatConversationScreen(
                                     linkPreviews = linkPreviews,
                                     onResolveLink = viewModel::resolveLinkPreview,
                                     // Links in messages and their previews are anyone's: they open only as web pages.
-                                    onOpenUrl = { url -> ExternalLinks.open(context, url) },
+                                    // Pantopus's own page of a thing with a card opens as its card does.
+                                    onOpenUrl = { url ->
+                                        if (args.mode !is ChatThreadMode.Ai && DeepLinkRouter.hasChatCard(url)) {
+                                            itemsHost.onOpen(url)
+                                        } else {
+                                            ExternalLinks.open(context, url)
+                                        }
+                                    },
                                     onOpenPhotos = { items, index -> viewerPhotos = items to index },
                                     onOpenAttachment = { attachment ->
                                         val folder = ChatMediaUrl.openedFilesFolder(context.cacheDir).apply { mkdirs() }

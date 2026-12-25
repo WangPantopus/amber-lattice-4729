@@ -211,6 +211,7 @@ router.post('/', async (req, res) => {
         if (await require('../services/appealPacket').stripeChargeChanged(event.data.object, event.account)) break;
         if (await require('../services/campaignMoney/settlement').stripeDisputeCreated(event.data.object, event.account)) break;
         await handleDisputeCreated(event.data.object);
+        await returnedRefundsHear(event.data.object);
         await handlePersonaChargeDisputeCreated(event.data.object, event.account);
         break;
 
@@ -221,6 +222,7 @@ router.post('/', async (req, res) => {
       case 'charge.dispute.closed':
         if (await require('../services/campaignMoney/settlement').stripeDisputeClosed(event.data.object, event.account)) break;
         await handleDisputeClosed(event.data.object);
+        await returnedRefundsHear(event.data.object);
         break;
 
       // ============ TRANSFER EVENTS ============
@@ -263,6 +265,8 @@ router.post('/', async (req, res) => {
       case 'charge.refund.updated':
         if (await require('../services/campaignMoney/settlement').stripeRefundChanged(event.data.object)) break;
         await handleRefundUpdated(event.data.object);
+        // One of the messages about the same refund, so that it is told of once.
+        if (event.type === 'refund.failed') await require('../services/mailStamps').stripeRefundFailed(event.data.object, event.account);
         break;
 
       // ============ PAYMENT METHOD EVENTS ============
@@ -1402,7 +1406,32 @@ async function refundedAfterLostDispute(payment, dispute) {
   }
   const charged = capturedFeeCents(payment) ?? payment.amount_total;
   const refundedAmount = Math.max(recorded, Math.min(charged, refunds + dispute.amount));
-  return { refundedAmount, status: refundedAmount >= charged ? PAYMENT_STATES.REFUNDED_FULL : PAYMENT_STATES.REFUNDED_PARTIAL };
+  // What the bank took beyond that: money the payer had back already, or a refund that their bank had sent back (returnedRefunds.js).
+  return { refundedAmount, excess: Math.max(0, refunds + dispute.amount - charged), status: refundedAmount >= charged ? PAYMENT_STATES.REFUNDED_FULL : PAYMENT_STATES.REFUNDED_PARTIAL };
+}
+
+/** Kept on the payment, so that a refund that came back, or comes back later, isn't owed a second time. Throws: Stripe sends the message again. */
+async function keepDisputeExcess(paymentId, cents) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const { data: now, error } = await supabaseAdmin.from('Payment').select('metadata, updated_at').eq('id', paymentId).single();
+    if (error) throw lookupUnavailable('Lost dispute payment lookup failed', { paymentId }, error);
+    if (now.metadata?.dispute_excess_cents === cents) return;
+    // Only on the row as it was read: other steps write to its metadata too.
+    const { data: saved } = assertSupabaseOk(await supabaseAdmin.from('Payment').update({ metadata: { ...now.metadata, dispute_excess_cents: cents } })
+      .eq('id', paymentId).eq('updated_at', now.updated_at).select('id'), 'Lost dispute note failed', { paymentId });
+    if (saved?.length) return;
+  }
+  throw new Error('Lost dispute note failed: the payment kept changing');
+}
+
+/** A dispute changes what the admins should do about a refund of the same payment that the bank sent back. Never throws. */
+async function returnedRefundsHear(dispute) {
+  try {
+    const payment = (await findPaymentByCharge(dispute.charge)) || (dispute.payment_intent && await findPaymentByPI(dispute.payment_intent));
+    if (payment) await require('../services/paymentRefundService').tellReturned(payment.id);
+  } catch (err) {
+    logger.warn('A returned refund was not told of after a dispute', { disputeId: dispute.id, error: err.message });
+  }
 }
 
 async function handleDisputeCreated(dispute) {
@@ -1694,7 +1723,8 @@ async function handleDisputeClosed(dispute) {
     });
 
     // The bank took the money: refunded in full, or in part when the dispute was over less than was left.
-    const { refundedAmount, status: refundedStatus } = await refundedAfterLostDispute(payment, dispute);
+    const { refundedAmount, status: refundedStatus, excess } = await refundedAfterLostDispute(payment, dispute);
+    if (excess > 0) await keepDisputeExcess(payment.id, excess);
     try {
       // disputed → refund_pending → refunded_full or refunded_partial
       await transitionPaymentStatus(payment.id, PAYMENT_STATES.REFUND_PENDING, {

@@ -98,6 +98,14 @@ struct BusinessMapSuggestOverlay: View {
 
     private func suggestionsBody(query: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            if model.notFound {
+                Text("Couldn\u{2019}t find that place. Try again.")
+                    .pulseFont(sized: 13, weight: .semibold)
+                    .foregroundStyle(Theme.Color.error)
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.top, Spacing.s3)
+                    .accessibilityIdentifier("businessMap.suggest.notFound")
+            }
             ForEach(model.items) { item in
                 Button { onPickItem(item) } label: {
                     suggestRow(item, query: query)

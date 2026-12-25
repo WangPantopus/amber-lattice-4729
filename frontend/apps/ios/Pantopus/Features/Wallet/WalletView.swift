@@ -121,6 +121,8 @@ public struct WalletView: View {
             PayWalletPersonPicker(
                 mode: mode,
                 onPicked: { model in
+                    // The answer came after Cancel: nothing opens, now or the next time this list closes.
+                    guard picking == mode else { return }
                     afterPicker = .money(model)
                     picking = nil
                 },

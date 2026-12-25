@@ -76,10 +76,22 @@ export async function moveTable(client: QueryClient, kind: string, id: string): 
  * it go by itself: closing the question keeps it.
  */
 export async function askAboutTable(client: QueryClient, question: plans.TableQuestion | null | undefined): Promise<void> {
-  const go = question?.actions.find((action) => isTableMove(action.kind));
-  if (!question || !go) return;
+  const failed: string[] = [];
+  for (let one = question; one; one = one.next) {
+    const problem = await askAboutOne(client, one);
+    if (problem) failed.push(question?.next && [DID_NOT_SEND, MAYBE_SENT].includes(problem) ? `${one.line} ${problem}` : problem);
+  }
+  // Said once nothing is asked any more: a message behind the next question would be missed.
+  failed.forEach((problem) => toast.error(problem));
+}
+
+/** Answers why it didn't go through. */
+async function askAboutOne(client: QueryClient, question: plans.TableQuestion): Promise<string | null> {
+  const go = question.actions.find((action) => isTableMove(action.kind));
+  if (!go) return null;
   const keep = question.actions.find((action) => action.kind === 'keep');
-  if (!(await askFirst({ title: question.title, description: question.line, confirmLabel: go.label, cancelLabel: keep?.label ?? 'Keep it' }))) return;
+  if (!(await askFirst({ title: question.title, description: question.line, confirmLabel: go.label, cancelLabel: keep?.label ?? 'Keep it' }))) return null;
   const { request, problem } = await moveTable(client, go.kind, go.request_id);
-  if (problem) toast.error(problem); else if (request) toast.success(request.title);
+  if (!problem && request) toast.success(request.title);
+  return problem;
 }

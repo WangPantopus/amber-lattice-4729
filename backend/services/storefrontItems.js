@@ -18,7 +18,7 @@ const { money, readByIds } = require('./businessMoney/shared');
 
 const MIN_Q = 2;
 const MAX_Q = 80;
-const MATCH_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, image_url, tags, is_orderable, in_stock, sort_order';
+const MATCH_COLUMNS = 'id, business_user_id, name, description, kind, price_cents, price_max_cents, price_unit, image_url, tags, is_orderable, in_stock, sort_order';
 const KINDS = ['service', 'product', 'menu_item', 'class', 'rental', 'membership', 'donation', 'event', 'other'];
 const MAX_MATCHES_A_CHUNK = 400;
 
@@ -88,6 +88,13 @@ async function bookableIds(itemIds) {
   }
 }
 
+/** An item's price in words: "$12.00", "$3.99/lb", "$50.00 – $150.00/hour"; null without one. */
+function priceText(item) {
+  if (item.price_cents == null) return null;
+  const upTo = item.price_max_cents > item.price_cents ? ` – ${money(item.price_max_cents)}` : '';
+  return `${money(item.price_cents)}${upTo}${item.price_unit ? `/${item.price_unit}` : ''}`;
+}
+
 /** One matched item as a card shows it (contract §6.2 `matched_items`). */
 function card(item, { ordering, bookable }) {
   return {
@@ -95,7 +102,7 @@ function card(item, { ordering, bookable }) {
     name: item.name,
     kind: item.kind,
     price_cents: item.price_cents ?? null,
-    price_text: item.price_cents != null ? money(item.price_cents) : null,
+    price_text: priceText(item),
     image_url: item.image_url || null,
     is_orderable: item.is_orderable === true && ordering.has(String(item.business_user_id)),
     in_stock: item.in_stock !== false,
@@ -124,4 +131,4 @@ async function matchedItemsFor(businessIds, text, perBusiness = 3) {
   return new Map([...byBusiness].map(([businessId, list]) => [businessId, list.map((item) => card(item, { ordering, bookable }))]));
 }
 
-module.exports = { MIN_Q, MAX_Q, KINDS, searchText, parseKinds, textRank, matchItems, orderingOn, bookableIds, card, matchedItemsFor };
+module.exports = { MIN_Q, MAX_Q, KINDS, searchText, parseKinds, textRank, matchItems, orderingOn, bookableIds, priceText, card, matchedItemsFor };

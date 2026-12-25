@@ -39,6 +39,7 @@ import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.place.components.placeCard
+import app.pantopus.android.ui.screens.place.components.placeColumn
 import app.pantopus.android.ui.screens.place.detail.PlaceDetailHeader
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -83,11 +84,11 @@ fun NeighborMessageInboxScreen(
                 is NeighborInboxUiState.Loaded ->
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        contentPadding = PaddingValues(vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(items = current.messages, key = { it.id }) { message ->
-                            InboxRow(message = message, onClick = { onOpenMessage(message.id) })
+                            InboxRow(message = message, onClick = { onOpenMessage(message.id) }, modifier = Modifier.placeColumn())
                         }
                     }
             }
@@ -99,10 +100,11 @@ fun NeighborMessageInboxScreen(
 private fun InboxRow(
     message: ReceivedNeighborMessage,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val unread = message.readAt == null
     Row(
-        modifier = Modifier.fillMaxWidth().placeCard().clickable(onClick = onClick).padding(14.dp),
+        modifier = modifier.padding(horizontal = 16.dp).fillMaxWidth().placeCard().clickable(onClick = onClick).padding(14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
@@ -170,7 +172,7 @@ private fun InboxRow(
 @Suppress("MagicNumber")
 private fun InboxSkeleton() {
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = 12.dp),
+        modifier = Modifier.fillMaxSize().placeColumn().padding(horizontal = 16.dp).padding(top = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         repeat(4) {

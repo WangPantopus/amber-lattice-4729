@@ -176,8 +176,7 @@ struct BusinessOrderRefundSheet: View {
     }
 
     private var canSend: Bool {
-        if let waiting { return !isSomebodyElses(waiting) }
-        return !isPart || cents.map { $0 > 0 && $0 <= left } ?? false
+        waiting != nil || !isPart || cents.map { $0 > 0 && $0 <= left } ?? false
     }
 
     /// The iPad card's height for this form at the default text size.
@@ -251,8 +250,7 @@ struct BusinessOrderRefundSheet: View {
             note: words.isEmpty ? nil : words,
             askId: opened.refundAsk?.refund?.askId,
             amount: BusinessMoneyFormat.money(isPart ? cents ?? 0 : left),
-            refundedBefore: order.refundedCents,
-            by: PlansStoreReads.viewerId
+            refundedBefore: order.refundedCents
         )
     }
 
@@ -277,17 +275,8 @@ struct BusinessOrderRefundSheet: View {
         "We don\u{2019}t know yet if your refund of \(amount) went through. Finish this one before you refund anything else."
     }
 
-    /// The server takes the same refund again only from the person who made it.
-    private func isSomebodyElses(_ attempt: BusinessRefundAttempt) -> Bool {
-        attempt.by != nil && attempt.by != PlansStoreReads.viewerId
-    }
-
     private func unfinished(_ waiting: BusinessRefundAttempt) -> some View {
-        let words = isSomebodyElses(waiting)
-            ? "Someone else on this phone started a refund of \(waiting.amount), and it isn\u{2019}t known yet if it went through. "
-            + "They have to finish it."
-            : Self.unknown(waiting.amount)
-        return StorefrontNotice(icon: .alertCircle, text: words, tone: .warning)
+        StorefrontNotice(icon: .alertCircle, text: Self.unknown(waiting.amount), tone: .warning)
             .accessibilityIdentifier("businessOrders.refund.unfinished")
     }
 

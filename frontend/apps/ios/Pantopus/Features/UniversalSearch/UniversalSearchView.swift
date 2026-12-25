@@ -120,6 +120,8 @@ public struct UniversalSearchView: View {
                 text: Binding(
                     get: { viewModel.query },
                     set: { newValue in
+                        // The field writes its text back when typing ends: not a new search.
+                        guard newValue != viewModel.query else { return }
                         viewModel.query = newValue
                         viewModel.onQueryChanged()
                     }
@@ -270,9 +272,13 @@ public struct UniversalSearchView: View {
         viewModel.activeTab == .items && UniversalSearchItemList.showsCards(typeSize)
     }
 
+    private static let top = "universalSearchTop", cardTop = "universalSearchCard"
+
     private func resultsSection(_ sections: [UniversalSearchSection]) -> some View {
         ScrollViewReader { proxy in
             resultsScroll(sections)
+                // New words are read from their first result, not from where the last ones were scrolled to.
+                .onChange(of: viewModel.query) { proxy.scrollTo(card == nil ? Self.top : Self.cardTop, anchor: .top) }
                 .environment(\.universalSearchKeyRow, keyRow)
                 .background {
                     UniversalSearchKeyButtons(row: $keyRow, lines: keyLines, proxy: proxy, open: openFromKeys)
@@ -282,7 +288,7 @@ public struct UniversalSearchView: View {
 
     private func resultsScroll(_ sections: [UniversalSearchSection]) -> some View {
         ScrollView {
-            cardAnswer
+            cardAnswer.id(Self.cardTop)
             ListKeySections {
                 if viewModel.activeTab == .businesses {
                     UniversalSearchBrowseNearbyCard(onTap: onBrowseNearbyBusinesses)
@@ -312,7 +318,10 @@ public struct UniversalSearchView: View {
                         resultsGroup(section, isOnly: true)
                     }
                 }
+                UniversalSearchMore(viewModel: viewModel)
             }
+            .id(Self.top)
+            .dimmed(whileSearching: viewModel.awaitsAnswer)
             .wideColumnsMargins()
             .padding(.bottom, Spacing.s10)
             // While the field has the keyboard, a tap on the results only

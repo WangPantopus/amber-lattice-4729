@@ -947,3 +947,42 @@ export async function resolveAddressReviewCase(
 export async function liftAddressReviewHold(caseId: string, lift: { note?: string; seen: string }): Promise<{ message: string }> {
   return post(`/api/admin/address-review/${encodeURIComponent(caseId)}/lift`, lift);
 }
+
+// ─── Refunds the bank sent back (docs/product/autopilot-v2/14-ordering-contract.md, 8.1) ───
+
+/** A refund that a customer's bank returned. No customer is named. */
+export interface ReturnedRefundRow {
+  id: string;
+  /** "Order P-1042". */
+  about: string;
+  /** At Stripe, and in our own payments: to look up. */
+  refund_id: string | null;
+  payment_id: string;
+  returned_at: string | null;
+  cents_text: string;
+  /** Cents nobody has repaid or settled yet. */
+  owed_cents: number;
+  owed_text: string;
+  /** Cents repaid at Stripe that aren't confirmed yet. */
+  again: number;
+  settled: boolean;
+  settled_cents: number;
+  /** Cents that may have been paid twice. */
+  over: number;
+  /** Stripe's word for a dispute about the payment. */
+  dispute: string | null;
+  /** Also beside `settled`: what came back later is owed again. */
+  can_settle: boolean;
+  repaid: { refund_id: string; status: string; text: string }[];
+  log: { did: string; text: string | null; at: string; by: string; note: string | null }[];
+}
+
+/** Those still owed first; with `refundId` only that one. */
+export async function getReturnedRefunds(refundId?: string | null): Promise<{ refunds: ReturnedRefundRow[] }> {
+  return get('/api/admin/payment-ops/returned-refunds', refundId ? { refund: refundId } : undefined);
+}
+
+/** "Settled another way", with how and the amount that was on the page (409 OWED_CHANGED when it is another by now), or the undo of all of it. It moves no money. */
+export async function settleReturnedRefund(id: string, settled: { settled: true; owed_cents: number; note: string } | { settled: false }): Promise<{ refund: ReturnedRefundRow }> {
+  return post(`/api/admin/payment-ops/returned-refunds/${encodeURIComponent(id)}/settled`, settled);
+}

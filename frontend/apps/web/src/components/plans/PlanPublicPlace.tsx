@@ -76,6 +76,7 @@ export default function PlanPublicPlace({
           <label className="block text-sm font-medium">
             Find a public place
             <input
+              autoCorrect="off"
               className={fieldClass}
               value={search}
               maxLength={100}
@@ -238,6 +239,7 @@ export default function PlanPublicPlace({
       <label className="block text-sm font-medium">
         Meeting address (optional)
         <input
+          autoCorrect="off"
           className={fieldClass}
           name="placeAddress"
           value={address}

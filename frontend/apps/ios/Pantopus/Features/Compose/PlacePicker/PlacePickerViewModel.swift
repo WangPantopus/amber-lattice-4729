@@ -70,7 +70,7 @@ public final class PlacePickerViewModel {
     }
 
     public var searchText: String = "" {
-        didSet { scheduleSearch() }
+        didSet { if searchText != oldValue { scheduleSearch() } }
     }
 
     private let api: APIClient
@@ -87,6 +87,8 @@ public final class PlacePickerViewModel {
     /// Monotonic load stamp — an anchor switch starts a NEW load, and a
     /// stale in-flight load must not clobber the newer anchor's state.
     private var loadGeneration = 0
+    /// The nearby list is on its way.
+    private var isLoadingNearby = false
     /// How often, and how many times, a nearby list still loading is asked
     /// for again (the server keeps gathering meanwhile). Internal so tests
     /// can shorten it.
@@ -131,6 +133,8 @@ public final class PlacePickerViewModel {
     public func load() async {
         loadGeneration &+= 1
         let generation = loadGeneration
+        isLoadingNearby = true
+        defer { if generation == loadGeneration { isLoadingNearby = false } }
         findingTask?.cancel()
         findingTask = nil
         isFindingPlaces = false
@@ -271,7 +275,12 @@ public final class PlacePickerViewModel {
             if let nearby = lastNearby {
                 state = .loaded(nearby: nearby.places, locality: nearby.locality)
                 attribution = nearby.attribution
+                return
             }
+            // The nearby list hasn't come: it is asked for again unless it is on its way, and the last search's places go.
+            state = .loading
+            attribution = nil
+            if !isLoadingNearby { Task { [weak self] in await self?.load() } }
             return
         }
         searchTask = Task { [weak self] in

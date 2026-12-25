@@ -750,6 +750,8 @@ export type ManageBookingRow = PublicBookingSummary &
   > & {
     location_mode: EventTypeLocationMode | null;
     location_detail: string | null;
+    /** Another time the business suggested; absent with the switch off, or for a booking that isn't a business's. */
+    new_time?: Booking["new_time"];
   };
 
 /** POST /public/book/... success body. Persist `manageToken`. */

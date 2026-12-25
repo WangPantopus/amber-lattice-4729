@@ -19,14 +19,12 @@ struct BusinessRefundAttempt: Codable, Equatable {
     var askId: String?
     /// "$3.00", as the button said it.
     let amount: String
-    /// What had been refunded on the order when the button was pressed.
+    /// What had been refunded on the order as the page showed it: when more has been since, the server sends nothing.
     let refundedBefore: Int
-    /// Who pressed it: only the same person can finish it.
-    let by: String?
 
     /// "Refund anyway": the same amount, as the shop's own refund, and a new one.
     var anyway: BusinessRefundAttempt {
-        BusinessRefundAttempt(cents: cents, note: note, askId: nil, amount: amount, refundedBefore: refundedBefore, by: by)
+        BusinessRefundAttempt(cents: cents, note: note, askId: nil, amount: amount, refundedBefore: refundedBefore)
     }
 }
 

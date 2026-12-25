@@ -58,7 +58,7 @@ const { MAIL_TOOL_NAMES } = require('./readToolsMail');
 const { CHAT_TOOL_NAMES } = require('./readToolsChats');
 const { MOMENT_TOOL_NAMES } = require('./readToolsMoments');
 const { AROUND_TOOL_NAMES } = require('./readToolsAround');
-const { IDEA_TOOL_NAMES, ORDER_TOOL_NAME } = require('./readToolsIdeas');
+const { IDEA_TOOL_NAMES, ORDER_TOOL_NAME, careLineLeftOut } = require('./readToolsIdeas');
 const { ordersOn } = require('../ideas/orders');
 const { COMPOSE_TOOL_NAMES, COMPOSE_DRAFT_TYPES, composeToolOffered, cardsOn } = require('./composeDrafts');
 const { WALLET_TOOL_NAMES } = require('./readToolsWallet');
@@ -896,6 +896,13 @@ async function streamChat({
     }
   }
   if (askIdentity) links.push({ ...VERIFY_LINK });
+  // A dish was suggested in words: that nobody checked its ingredients is there, whatever the model wrote.
+  const careLine = turn.outcome === 'complete' ? careLineLeftOut([...ran.values()], turn.messages, toolContext) : null;
+  if (careLine) {
+    replyText.push(`\n\n${careLine}`);
+    const last = [...turn.messages].reverse().find((m) => m.role === 'assistant' && Array.isArray(m.content) && m.content.some((b) => b.type === 'text'));
+    if (last) last.content = [...last.content, { type: 'text', text: `\n\n${careLine}` }];
+  }
 
   const logged = {
     inputTokens: usage.inputTokens,

@@ -175,7 +175,8 @@ function searchFlightKey(release, exVersion, params) {
 async function read(kind, params) {
   const started = performance.now();
   const map = catalog.mapHandle();
-  // No search file here: the answer is the empty one, at once.
+  // No search file set up here: the answer is the empty one, at once. One that should be here and isn't is an error.
+  if (!map) catalog.assertLoaded();
   if (!map) return kind === 'map' ? mapMod.listingsForMap(params) : searchMod.listingsForSearch(params);
   // `extra`: a promise of the rows a list takes from beside the catalog (listingsForSearch).
   const { ex: givenEx, extra = [], ...restParams } = params || {};
@@ -351,6 +352,7 @@ const OSM_FURTHER_M = 16000;
  */
 async function listingsNear(params) {
   const map = catalog.mapHandle();
+  if (!map) catalog.assertLoaded();
   if (!map || !params?.center) return { q: params?.q || '', meant: params?.q || '', listings: [] };
   const started = performance.now();
   const { ex: givenEx, patient = false, ...rest } = params;

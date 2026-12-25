@@ -8,14 +8,15 @@ const { isUuid } = require('../utils/pagingValues');
 const { isBlocked, blockCheckUnavailable } = require('./blockService');
 const { closedGigRoomIds, isRoomClosedForWrites } = require('./chatGigRoomAccess');
 const { buildReactionSummary } = require('./chatSync');
+const { mayReadFrom } = require('./chatReadState');
 const chatRealtime = require('./chatRealtime');
 const syncChangedService = require('./syncChangedService');
 
 const refuse = (status, error, code) => ({ refusal: { status, error, ...(code ? { code } : {}) } });
 
 // A message that isn't deleted, with its room, the room's task or plan, and who is in it.
-const MESSAGE_WITH_ROOM = 'id, room_id, user_id, room:room_id(id, type, gig_id, is_active, '
-  + 'gig:gig_id(id, user_id, accepted_by), plans:Plan(status, chat_closed_at), members:ChatParticipant(user_id, is_active))';
+const MESSAGE_WITH_ROOM = 'id, room_id, user_id, created_at, room:room_id(id, type, gig_id, is_active, '
+  + 'gig:gig_id(id, user_id, accepted_by), plans:Plan(status, chat_closed_at), members:ChatParticipant(user_id, is_active, history_from))';
 
 /**
  * `reacted`: the state the person asked for, which a retry keeps; undefined toggles (older apps).
@@ -32,8 +33,9 @@ async function react({ userId, messageId, reaction, reacted }) {
   if (!message) return refuse(404, 'Message not found');
   const { room } = message;
   if (!room || !Array.isArray(room.members)) throw blockCheckUnavailable();
-  if (!room.members.some((member) => String(member.user_id) === String(userId) && member.is_active)
-    || (await closedGigRoomIds([room], userId)).size) return refuse(403, 'Access denied');
+  const me = room.members.find((member) => String(member.user_id) === String(userId) && member.is_active);
+  if (!me || (await closedGigRoomIds([room], userId)).size) return refuse(403, 'Access denied');
+  if (!mayReadFrom(me, message.created_at)) return refuse(404, 'Message not found');
   if (await isRoomClosedForWrites(room.id, room)) return refuse(403, 'This chat has closed.', 'ROOM_INACTIVE');
   // In a direct chat a block either way stops reactions as it stops messages, whether or not the other person is still
   // active in it.

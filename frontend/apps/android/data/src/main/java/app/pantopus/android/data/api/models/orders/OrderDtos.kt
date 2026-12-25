@@ -121,6 +121,14 @@ data class BuyerOrderDto(
     @Json(name = "amount_due_text") val amountDueText: String? = null,
     /** What its card on the lock screen says; null for one never sent, and from an older server. */
     val card: LiveCardDto? = null,
+    /** "Paid with Visa ending 4242", once the card was charged (`order_help`, as the two below). */
+    @Json(name = "paid_with") val paidWith: String? = null,
+    /** "Picked up at 7:42 AM · $6.25". */
+    @Json(name = "receipt_line") val receiptLine: String? = null,
+    /** "Something was wrong": what can be done, and how it stands. */
+    val help: OrderHelpDto? = null,
+    /** Only once a bank sent a refund back. */
+    val refund: OrderRefundDto? = null,
 ) {
     val isOpen: Boolean get() = status !in OrderStatus.CLOSED
     val isPrepaid: Boolean get() = paymentMode == OrderPaymentMode.PREPAID
@@ -222,6 +230,10 @@ data class BusinessOrderDto(
     @Json(name = "start_prep_at") val startPrepAt: String? = null,
     /** Accepted for later: nothing to do for it yet. */
     @Json(name = "scheduled_hold") val scheduledHold: Boolean? = null,
+    /** Its customer asks for the money back, or left a note. */
+    @Json(name = "refund_ask") val refundAsk: RefundAskDto? = null,
+    /** "The bank sent back $3.00 of Maya's refund. Pantopus is repaying it, so don't refund it again." */
+    @Json(name = "returned_note") val returnedNote: String? = null,
 ) {
     val isPrepaid: Boolean get() = paymentMode == OrderPaymentMode.PREPAID
 }
@@ -287,6 +299,8 @@ data class RefundOrderRequest(
     val reason: String? = null,
     val note: String? = null,
     @Json(name = "client_request_id") val clientRequestId: String,
+    /** The customer's request it answers; left out when the shop refunds by itself. */
+    @Json(name = "ask_id") val askId: String? = null,
 )
 
 /** Sold out, or back in stock; a null count is left out, which keeps what the item tracks. */

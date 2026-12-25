@@ -120,6 +120,8 @@ export const queryKeys = {
   placeMyHomes: () => ['place', 'my-homes'] as const,
   /** Your own ownership and residency claims (GET /api/homes/my-ownership-claims); lib/myHomes.ts. */
   placeMyClaims: () => ['place', 'my-claims'] as const,
+  /** Your saved addresses (GET /api/saved-places). */
+  savedPlaces: (userId: string | null) => ['place-entry', userId, 'saved'] as const,
   placeIntelligence: (homeId: string) =>
     ['place', 'intelligence', homeId] as const,
   /** The civic_election section alone (Today's ballot card). */
@@ -135,8 +137,6 @@ export const queryKeys = {
     ['place', 'residency-letters', homeId] as const,
   residencyClaims: (homeId: string) =>
     ['place', 'residency-claims', homeId] as const,
-  residencyClaimViews: (homeId: string, claimId: string) =>
-    ['place', 'residency-claims', homeId, claimId, 'views'] as const,
   fridgeCards: (homeId: string) =>
     ['place', 'fridge-cards', homeId] as const,
   mailboxCheck: (homeId: string) =>

@@ -16,6 +16,7 @@ import app.pantopus.android.data.mailbox.MailEnclosureFiles
 import app.pantopus.android.data.mailbox.MailboxRepository
 import app.pantopus.android.data.moments.MomentsPosting
 import app.pantopus.android.data.moments.MomentsRepository
+import app.pantopus.android.data.orders.SentRefunds
 import app.pantopus.android.data.orders.StorefrontBagStore
 import app.pantopus.android.data.plans.PlansRepository
 import app.pantopus.android.data.posts.PostCameraPhotos
@@ -121,6 +122,8 @@ class AccountDeviceData
                 // And what it was about to order.
                 runCatching { StorefrontBagStore.forgetAccounts(context) }
                     .onFailure { Timber.w(it, "Sign-out could not remove the bags") }
+                runCatching { SentRefunds.forgetAccounts(context) }
+                    .onFailure { Timber.w(it, "Sign-out could not remove the refunds being sent") }
                 // And what it searched for lately, in Pulse and on the business map.
                 runCatching {
                     ReinventedPulseSuggestViewModel.forgetAccounts(context)

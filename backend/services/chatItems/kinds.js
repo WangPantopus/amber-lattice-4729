@@ -417,7 +417,9 @@ const story = {
   kind: 'story', label: 'Around you', plural: 'Around you', noun: 'a story', icon: 'newspaper', action: 'Read it',
   async read(ids) {
     const rows = await rowsBy('around_you_stories', 'id, headline, dek, hero_kind, hero_json, place_label, state_code, city_slug, slug, brief_status', ids);
-    return new Map([...rows].filter(([, row]) => row.brief_status === 'ready' && row.slug).map(([id, row]) => [id, card({
+    // As the Story Reader has it: with every source left out there is nothing to open.
+    const sources = await require('../aroundYou/magazine').sourcesOf([...rows.keys()]);
+    return new Map([...rows].filter(([id, row]) => row.brief_status === 'ready' && row.slug && sources.has(id)).map(([id, row]) => [id, card({
       title: line(row.headline, 110),
       detail: row.place_label || null,
       image_url: row.hero_kind === 'photo' ? picture(row.hero_json?.url, row.hero_json?.image_url) : null,

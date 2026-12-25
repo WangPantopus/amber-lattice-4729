@@ -70,6 +70,7 @@ function draw(pdf, doc) {
   rule(8);
   for (const line of doc.lines) row(line.label, line.text, { bold: line.strong === true, size: line.strong ? 12 : 10.5 });
   if (doc.refunded_text) row(doc.refunded_text.split(':')[0], doc.refunded_text.split(': ')[1], { bold: true, color: '#b45309' });
+  if (doc.returned_text) row(doc.returned_text.split(': ')[0], doc.returned_text.split(': ')[1], { bold: true, color: '#b45309' });
 
   if (doc.note) {
     rule(8);

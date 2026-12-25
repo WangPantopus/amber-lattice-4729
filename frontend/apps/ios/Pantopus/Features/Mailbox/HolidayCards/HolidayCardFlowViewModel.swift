@@ -120,6 +120,11 @@ enum HolidayCardSearch: Equatable {
     case looking
     case found([MailRecipientDTO])
     case failed(String)
+
+    /// While newer words are looked for: the people found last stay up until the answer.
+    var whileLooking: Self {
+        if case let .found(people) = self, !people.isEmpty { self } else { .looking }
+    }
 }
 
 @Observable
@@ -719,6 +724,7 @@ final class HolidayCardFlowViewModel {
             search = .idle
             return
         }
+        search = search.whileLooking
         searchTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
@@ -726,11 +732,15 @@ final class HolidayCardFlowViewModel {
         }
     }
 
+    /// "Try again" under a search that couldn't be read.
+    func searchAgain() {
+        scheduleSearch()
+    }
+
     private func runSearch(_ text: String) async {
-        search = .looking
         do {
             let response: MailComposeRecipientsResponse = try await api.request(
-                MailComposeEndpoints.recipients(query: text, peopleOnly: true)
+                MailComposeEndpoints.recipients(query: text, homeId: HomesStoreReads.knownHomeId, peopleOnly: true)
             )
             guard !Task.isCancelled else { return }
             search = .found(response.recipients)
