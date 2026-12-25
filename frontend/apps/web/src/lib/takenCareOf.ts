@@ -40,6 +40,7 @@ const GROUP_CHATS_KEPT = 'pantopus.groupChats';
 /** And for `gig_scope` and `deal_agent`: only that the screens are there, never what is in them. */
 const GIG_SCOPE_KEPT = 'pantopus.gigScope';
 const DEAL_AGENT_KEPT = 'pantopus.dealAgent';
+const NEGOTIATION_KEPT = 'pantopus.dealNegotiation';
 
 function keptFor(key: string): string | null {
   try {
@@ -115,6 +116,15 @@ export const useDealAgent = (enabled = true): { on: boolean; known: boolean } =>
   const scope = useGigScope(enabled);
   const deals = useInnerSwitch('deal_agent', DEAL_AGENT_KEPT, enabled && scope.on);
   return scope.on ? deals : { on: false, known: scope.known };
+};
+/**
+ * Beginning an offer for discussion (`deal_negotiation`; docs/product/deal-agent/05-negotiation-contract.md, section 2): by hand it needs only
+ * `gig_scope`. One that is under way opens whatever this says.
+ */
+export const useNegotiation = (enabled = true): { on: boolean; known: boolean } => {
+  const scope = useGigScope(enabled);
+  const talks = useKeptSwitch('deal_negotiation', NEGOTIATION_KEPT, enabled && scope.on);
+  return scope.on ? talks : { on: false, known: scope.known };
 };
 /** For code outside rendering (which links to open): the last answers on this device. */
 export const gigScopeOn = (): boolean => launchFeatures.openGigs && typeof window !== 'undefined' && !!keptFor(GIG_SCOPE_KEPT);

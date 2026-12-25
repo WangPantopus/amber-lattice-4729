@@ -1,7 +1,9 @@
-// The few sentences these screens hold themselves (docs/product/deal-agent/02-pilot-contract.md, section 15). Everything else is the server's.
+// The few sentences these screens hold themselves (docs/product/deal-agent/02-pilot-contract.md, section 15, and 05-negotiation-contract.md, section 11). Everything else is the server's.
 
 export const NOT_LOADED = 'We couldn’t load this.';
 export const OFFLINE_NOT_SENT = 'You’re offline. Nothing was sent.';
+/** Certain: the page was read again and the step isn't in it. */
+export const NOT_SENT = 'We couldn’t send this. Try again.';
 export const NOT_CONFIRMED = 'I couldn’t confirm that. Check before you try again.';
 /** What it does and doesn't do, said wherever it is turned on. */
 export const PROMISE = 'I’ll look for the best fit within your rules. You can see what I did and stop new actions at any time.';
