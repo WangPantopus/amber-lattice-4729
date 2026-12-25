@@ -892,7 +892,7 @@ export default function GigDetailsPage() {
                 currentUserId={currentUserId} onChanged={handleRefresh} refreshKey={offersRefreshKey} />
             </ErrorBoundary>}
             {scope && isMyGig && gig?.price_style !== 'need_now' && <ErrorBoundary>
-              <PosterCard gigId={gigId} category={gig.category} rows={gig.requirements} open={gigStatus === 'open'} />
+              <PosterCard gigId={gigId} setPrice={setPrice} category={gig.category} rows={gig.requirements} open={gigStatus === 'open'} />
             </ErrorBoundary>}
             {launchFeatures.openGigs && setPrice && isMyGig && <ErrorBoundary>
               <OfferPicks gigId={gigId} gigStatus={gigStatus} refreshKey={offersRefreshKey} compare={scope} />

@@ -65,15 +65,15 @@ export function useBidPreview(gigId: string, terms: deals.BidTerms | null, trip:
   return { answer, error, retry: useCallback(() => setRound((n) => n + 1), []) };
 }
 
-export function ReviewBody({ id, preview, error, onRetry, onEditTrip, onSend, onEdit, sending, failure }: {
-  id: string; preview: deals.BidPreview | null; error: unknown; onRetry: () => void; onEditTrip: () => void; onSend: () => void; onEdit: () => void; sending: boolean; failure: ReactNode;
+export function ReviewBody({ id, offer = false, preview, error, onRetry, onEditTrip, onSend, onEdit, sending, failure }: {
+  id: string; /** On a set price it is an offer, not a bid. */ offer?: boolean; preview: deals.BidPreview | null; error: unknown; onRetry: () => void; onEditTrip: () => void; onSend: () => void; onEdit: () => void; sending: boolean; failure: ReactNode;
 }) {
   const offline = !useOnlineStatus().isOnline;
   return (
     <div className="space-y-3.5" data-testid="reviewBid">
       <div>
-        <p className="pr-10 text-[14px] font-semibold text-app-text-secondary">Review your bid</p>
-        <h2 id={id} tabIndex={-1} className="break-words pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">{preview?.title ?? 'Your bid'}</h2>
+        <p className="pr-10 text-[14px] font-semibold text-app-text-secondary">{offer ? 'Review your offer' : 'Review your bid'}</p>
+        <h2 id={id} tabIndex={-1} className="break-words pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">{preview?.title ?? (offer ? 'Your offer' : 'Your bid')}</h2>
       </div>
       {error ? (
         <InfoCard tone="warn" title={isRefusal(error) ? reasonOf(error) : NOT_LOADED} status testId="reviewBid.error">
@@ -82,7 +82,7 @@ export function ReviewBody({ id, preview, error, onRetry, onEditTrip, onSend, on
       ) : !preview ? <p role="status" className="px-1 text-[15px] text-app-text-secondary">Working out what you’d take home…</p> : (
         <>
           <Lines rows={preview.work} testId="reviewBid.work" />
-          <div className="pt-1"><Caption>Your bid</Caption></div>
+          <div className="pt-1"><Caption>{offer ? 'Your offer' : 'Your bid'}</Caption></div>
           <Lines rows={preview.money} testId="reviewBid.money" />
           {preview.rate ? (
             <InfoCard tone={toneOf(preview.rate.tone)} title={preview.rate.title} line={preview.rate.line} testId="reviewBid.rate">
@@ -97,7 +97,7 @@ export function ReviewBody({ id, preview, error, onRetry, onEditTrip, onSend, on
       {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
       <SheetButtons>
         {preview ? <button type="button" onClick={onSend} disabled={sending || offline} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="reviewBid.send">{sending ? 'Sending…' : preview.button}</button> : null}
-        <button type="button" onClick={onEdit} disabled={sending} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="reviewBid.edit">Edit bid</button>
+        <button type="button" onClick={onEdit} disabled={sending} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="reviewBid.edit">{offer ? 'Change it' : 'Edit bid'}</button>
       </SheetButtons>
     </div>
   );

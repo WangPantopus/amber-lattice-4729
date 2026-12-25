@@ -138,7 +138,7 @@ export function DraftInstructions({ open, onClose, value, onUse, onManual, asked
 }
 
 /** For a task that is posted: read back by the server, then turned on or changed as it was shown. `rule`: the one being changed. */
-export function TaskInstructions({ gigId, category = null, asked: rows, open, onClose, onSaved, rule = null }: { gigId: string; /** For the short names of what it includes. */ category?: string | null; asked: Asked[]; open: boolean; onClose: () => void; onSaved?: () => void; rule?: { id: string; revision: number } | null }) {
+export function TaskInstructions({ gigId, category = null, asked: rows, open, onClose, onSaved, rule = null, start = null }: { gigId: string; /** What they had chosen already, when it couldn't be saved: it opens with that, the limit too. */ start?: deals.PosterTerms | null; /** For the short names of what it includes. */ category?: string | null; asked: Asked[]; open: boolean; onClose: () => void; onSaved?: () => void; rule?: { id: string; revision: number } | null }) {
   const client = useQueryClient();
   const offline = !useOnlineStatus().isOnline;
   const [read, setRead] = useState<{ until: Date; rule: { id: string; revision: number } | null } | null>(null);
@@ -163,10 +163,10 @@ export function TaskInstructions({ gigId, category = null, asked: rows, open, on
       const first = ruleId ? null : await deals.previewForTask(gigId, {});
       const running = ruleId ?? first?.rule_id ?? null;
       const now = running ? await deals.getDeal(running) : null;
-      const terms = now?.terms ?? first?.terms;
+      const terms = now?.terms ?? (start && first ? { ...first.terms, ...start } : first?.terms);
       if (!current || !terms) return;
       const keys = latestAsked.current.map((item) => item.key);
-      setValue({ limit: terms.limit_cents ? String(terms.limit_cents / 100) : '', mustNot: terms.must && !terms.must_all ? keys.filter((key) => !terms.must?.includes(key)) : [], until: now ? toField(terms.until) : null, priority: terms.priority });
+      setValue({ limit: terms.limit_cents ? String(terms.limit_cents / 100) : '', mustNot: terms.must && !terms.must_all ? keys.filter((key) => !terms.must?.includes(key)) : [], until: now || start ? toField(terms.until) : null, priority: terms.priority });
       setProblems((first?.problems ?? []).filter((problem) => problem.code !== 'ADULT_CONFIRM_NEEDED'));
       setRead({ until: new Date(terms.until ?? Date.now()), rule: now ? { id: now.id, revision: now.revision } : null });
     })().catch((error) => {

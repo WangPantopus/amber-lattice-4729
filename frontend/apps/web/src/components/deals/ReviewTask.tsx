@@ -119,7 +119,7 @@ export function useStartAfterPosting() {
 export function StartingCard({ starting, category, asked, onRetry, onOpenTask }: { starting: Starting; category: string | null; asked: Asked[]; onRetry: () => void; onOpenTask: () => void }) {
   const [changing, setChanging] = useState(false);
   if (starting.state !== 'failed') {
-    return <InfoCard title={starting.state === 'on' ? 'I’ll compare the bids as they come in.' : 'Saving your instructions…'} line={starting.state === 'on' ? `${starting.why ?? ''} You pick and pay.`.trim() : 'Your task is posted.'} status testId="starting" />;
+    return <InfoCard title={starting.state === 'on' ? 'I’ll compare them as they come in.' : 'Saving your instructions…'} line={starting.state === 'on' ? `${starting.why ?? ''} You pick and pay.`.trim() : 'Your task is posted.'} status testId="starting" />;
   }
   // With a reason, the same instructions would be refused again: they are changed instead.
   return (
@@ -129,12 +129,12 @@ export function StartingCard({ starting, category, asked, onRetry, onOpenTask }:
         <button type="button" onClick={onOpenTask} className={`flex-1 basis-32 ${QUIET_BUTTON}`}>See your task</button>
       </span>
     </InfoCard>
-    <TaskInstructions gigId={starting.gigId} category={category} asked={asked} open={changing} onClose={() => setChanging(false)} onSaved={onOpenTask} /></>
+    <TaskInstructions gigId={starting.gigId} category={category} asked={asked} open={changing} start={starting.terms} onClose={() => setChanging(false)} onSaved={onOpenTask} /></>
   );
 }
 
-/** Saving over a draft that is still offered, not opened: there is one place for it. */
-export const mayReplaceDraft = (): Promise<boolean> => askFirst({ title: 'Replace your saved draft?', description: 'This device keeps one draft here. The one you haven’t opened goes.', confirmLabel: 'Replace it', cancelLabel: 'Not now', variant: 'destructive' });
+/** Saving over a draft this page hasn't opened: there is one place for it. */
+export const mayReplaceDraft = (): Promise<boolean> => askFirst({ title: 'Replace your saved draft?', description: 'This device keeps one draft here. The one that is there now goes.', confirmLabel: 'Replace it', cancelLabel: 'Not now', variant: 'destructive' });
 
 /** A draft kept on this device, offered when the composer opens. */
 export function DraftOffer({ title, savedAt, onOpen, onDelete }: { title: string; savedAt: number; onOpen: () => void; onDelete: () => void }) {

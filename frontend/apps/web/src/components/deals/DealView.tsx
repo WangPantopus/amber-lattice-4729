@@ -103,8 +103,8 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
           <Lines rows={deal.summary} testId="deal.terms" />
           <Note>I never widen the distance or lower your minimum by myself.</Note>
         </>
-      ) : over ? null : <Lines rows={helper || !deal.summary.length ? deal.rows : deal.summary} testId="deal.terms" />}
-      {over || (fits.length && deal.matches_note && !wide) ? null : <Note testId="deal.promise">{deal.promise}</Note>}
+      ) : <Lines rows={over || helper || !deal.summary.length ? deal.rows : deal.summary} testId="deal.terms" />}
+      {!deal.promise || (fits.length && deal.matches_note && !wide) ? null : <Note testId="deal.promise">{deal.promise}</Note>}
       <div className="flex flex-wrap gap-2.5">
         <DealControls controls={deal.controls} dealId={deal.id} revision={deal.revision} about={deal.title} helper={helper} skipOpen={helper} first={deal.none ? 'deal_edit' : null} busy={busy} onGone={onGone} />
         {over && helper ? <Link href={FIND_WORK_PATH} className={`flex-1 basis-40 text-center ${FILLED_BUTTON}`} data-testid="deal.again">Find work for me</Link> : null}
