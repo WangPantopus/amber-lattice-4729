@@ -18,7 +18,9 @@ enum DealWords {
     static let promise = "I\u{2019}ll look for the best fit within your rules. You can see what I did and stop new actions at any time."
 
     /// On a deal of a kind this version has no screens for.
-    static let newer = "You can pause or stop this one here. To change it, update Pantopus or open it on the website."
+    static let newer = "You can pause or stop this one here. To change it or start it again, update Pantopus or open it on the website."
+    /// Instructions this version can only show.
+    static let elsewhere = "To change these, update Pantopus or open them on the website."
 
     /// What "Assist me" does; on a price the poster set people make offers.
     static func assist(isOffers: Bool) -> String {

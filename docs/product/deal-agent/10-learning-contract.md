@@ -155,6 +155,7 @@ The one sheet of contracts 02 and 07 with a row more, **"Repeat this"**, off at 
 - **The week behind:** `learning.week` on Taken care of, once one has run for a week: `{ title: "Your last seven days", range: "Dec 18–25", rows: [{ title, line, missed: [{ title, line }], link }], decide: [{ title, line, link }] }`. A closed block at the end of "Done today"; `decide` first when it isn't empty. No notification, no badge.
 - A paused one that something remembered had filled in reads "You forgot what this was filled in from. Review it to start again.", or "You turned off what this was filled in from. …".
 - `409 DEAL_EXISTS` (`rule_id`): the same one repeats already. `409 DEAL_LIMIT`: one that repeats counts as one of the five. `400 CANT_REPEAT`.
+- **Private matches** (contract 08): what was agreed on privately counts towards the caps like a public purchase, also while their switch is off. Nothing is learned from one: it is never asked about in section 3 and never makes a suggestion.
 
 ## 9. "Plan my weekend"
 
@@ -181,7 +182,7 @@ The one sheet of contracts 02 and 07 with a row more, **"Repeat this"**, off at 
 
 ## 10. Counts
 
-`GET /api/admin/deals/measure?days=30`, for admins: for each role how many instructions found something, came to terms and were finished, each `{ count, of, percent }`, beside tasks and items without one; discussions settled, passed and taken over; what was remembered, declined and forgotten; what repeats. No name, no limit. A middle value only from five on. Taps aren't measured, and nothing is called a saving. No app shows any of it.
+`GET /api/admin/deals/measure?days=30`, for admins: for each role how many instructions found something, came to terms and were finished, each `{ count, of, percent }`, beside tasks and items without one; discussions settled, passed and taken over; what was remembered, declined and forgotten; what repeats. No name, no limit. A middle value only from five on. Taps aren't measured, an instruction about a private match, or a search that came to terms on one, is left out, and nothing is called a saving. No app shows any of it.
 
 ## 11. Links, and words the apps hold themselves
 

@@ -209,7 +209,10 @@ async function usedIn(row, from, to) {
     const { data, error } = await supabaseAdmin.from('ListingOffer').select(`id, amount, status, reversal, responded_at, completed_at, updated_at, listing:listing_id!inner(${FIELDS})`).eq('buyer_id', row.user_id).in('status', TOOK).gte('updated_at', iso(from)).order('updated_at', { ascending: false }).limit(500);
     if (error) throw new Error(`Purchases of a repeating deal read failed: ${error.message}`);
     const stands = (data || []).filter((offer) => { const at = Date.parse(offer.responded_at || offer.completed_at || offer.updated_at); return at >= from && at < to && !['refunded', 'cancelled'].includes(offer.reversal) && isIt(offer.listing, config); });
-    return { count: stands.length, cents: stands.reduce((sum, offer) => sum + Math.round(Number(offer.amount) * 100), 0), ids: stands.map((offer) => offer.id) };
+    // Something private counts as much as something public.
+    const hidden = await require('../items/private/find').tookBetween(row.user_id, config, from, to);
+    const cents = [...stands.map((offer) => Math.round(Number(offer.amount) * 100)), ...hidden.map((one) => one.cents)].reduce((sum, one) => sum + one, 0);
+    return { count: stands.length + hidden.length, cents, ids: stands.map((offer) => offer.id) };
   }
   const helper = config.role === 'helper';
   const { data, error } = await supabaseAdmin.from('Gig').select('id, category, price').eq(helper ? 'accepted_by' : 'user_id', row.user_id).in('status', ['assigned', 'in_progress', 'completed']).gte('accepted_at', iso(from)).lt('accepted_at', iso(to)).limit(200);
@@ -231,7 +234,7 @@ async function startOne(row, user, { period, n, gig = null, limitCents }, now) {
   if (gig && read.problems.length && config.level === 'negotiate') read = await instructions().readAgain(user, { role: config.role, subject: { id: gig.id }, given: { ...given, level: 'assist' } }, new Date(now));
   if (read.problems.length) return { why: read.problems[0].line };
   const id = idFrom(KIND, row.id, gig ? gig.id : `${period.from.toISODate()}:${row.revision}:${n}`);
-  const fields = { ...read.terms, repeat_id: row.id, period: { n: period.n, from: period.from.toUTC().toISO(), to: period.to.toUTC().toISO() }, quiet: repeat.quiet, ...await instructions().foundNow(user, read.terms, new Date(now)) };
+  const fields = { ...read.terms, repeat_id: row.id, period: { n: period.n, from: period.from.toUTC().toISO(), to: period.to.toUTC().toISO() }, quiet: repeat.quiet, ...await instructions().foundNow(user, read.terms, new Date(now)), ...await instructions().beforeOf(user, read.terms, null) };
   const at = new Date(now).toISOString();
   const { data, error } = await supabaseAdmin.from('AgentRule').insert({
     id, user_id: row.user_id, kind: dealStore.KIND, revision: 1, summary: clip(read.sentence, 200), config: fields, home_id: read.home?.id || null, enabled: true, ends_at: read.ends.toUTC().toISO(), next_run_at: iso(now + 60 * 1000), created_at: at, updated_at: at,
@@ -268,7 +271,7 @@ async function renew(row, user, child, now) {
   const limit = repeat.cap_cents ? Math.min(template.limit_cents ?? repeat.cap_cents, Math.max(0, repeat.cap_cents - cents)) : template.limit_cents;
   const read = await instructions().readAgain(user, { role: template.role, subject: gigId ? { id: gigId } : null, given: { ...template, ...(template.role === 'helper' ? {} : { limit_cents: limit || null }), ...(gigId ? {} : { until: iso(Math.min(Date.parse(child.config.period.to), Date.parse(repeat.until))) }) } }, new Date(now));
   if (read.problems.length || (repeat.cap_cents && limit < LEAST_CENTS)) { await letGo(child); return; }
-  await dealStore.change(child, { config: { ...read.terms, repeat_id: row.id, period: child.config.period, quiet: repeat.quiet, found: child.config.found, ...(child.config.agreed ? { agreed: true } : {}) }, enabled: true, paused_reason: null, ends_at: read.ends.toUTC().toISO(), next_run_at: iso(now + 60 * 1000) });
+  await dealStore.change(child, { config: { ...read.terms, repeat_id: row.id, period: child.config.period, quiet: repeat.quiet, found: child.config.found, ...(child.config.agreed ? { agreed: true } : {}), ...(child.config.agreed_in ? { agreed_in: child.config.agreed_in } : {}), ...(child.config.before ? { before: child.config.before } : {}) }, enabled: true, paused_reason: null, ends_at: read.ends.toUTC().toISO(), next_run_at: iso(now + 60 * 1000) });
 }
 
 /** The poster's own new tasks of these kinds that have no instruction yet, oldest first: those posted since it was turned on, and since its first day. */

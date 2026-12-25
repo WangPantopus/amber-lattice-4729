@@ -28,7 +28,7 @@ struct BidExtraDraft: Codable, Equatable {
 
 @MainActor
 enum BidDraftStore {
-    private static let key = "pantopus.bidDrafts.v1"
+    private static let file = PhoneOnlyFile(name: "bids")
     /// The oldest go first.
     private static let most = 20
 
@@ -58,19 +58,20 @@ enum BidDraftStore {
 
     /// Drops the drafts of accounts that don't stay, and those older than a month.
     static func keepOnly(_ stays: (String) -> Bool) {
-        guard UserDefaults.standard.data(forKey: key) != nil else { return }
-        save(all.filter { stays($0.owner) && !SavedDrafts.isOver($0.savedAt) })
+        let kept = all
+        let left = kept.filter { stays($0.owner) && !SavedDrafts.isOver($0.savedAt) }
+        if left.count < kept.count { save(left) }
     }
 
     private static var all: [Kept] {
-        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([Kept].self, from: $0) } ?? []
+        file.read().flatMap { try? JSONDecoder().decode([Kept].self, from: $0) } ?? []
     }
 
     private static func save(_ kept: [Kept]) {
         if kept.isEmpty {
-            UserDefaults.standard.removeObject(forKey: key)
+            file.write(nil)
         } else if let data = try? JSONEncoder().encode(kept) {
-            UserDefaults.standard.set(data, forKey: key)
+            file.write(data)
         }
     }
 }

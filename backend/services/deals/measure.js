@@ -58,9 +58,10 @@ async function measure({ days = 30, now = Date.now() } = {}) {
   const span = Math.min(180, Math.max(1, parseInt(days, 10) || 30));
   const since = new Date(now - span * DAY_MS).toISOString();
   // Only what says how it went: no limit, minimum, aim or travel number leaves the database here.
-  const rules = await all(() => supabaseAdmin.from('AgentRule').select('id, user_id, kind, enabled, paused_reason, ends_at, created_at, role:config->>role, level:config->>level, gig_id:config->>gig_id, listing_id:config->>listing_id, repeat_id:config->>repeat_id, found:config->>found, categories:config->categories, item_kind:config->>kind, booked:config->booked_ids, plan:config->plan->>weekend_of').in('kind', ['deal', 'deal_repeat']).gte('created_at', since).order('created_at', { ascending: true }), 'Instructions');
+  const rules = await all(() => supabaseAdmin.from('AgentRule').select('id, user_id, kind, enabled, paused_reason, ends_at, created_at, role:config->>role, level:config->>level, gig_id:config->>gig_id, listing_id:config->>listing_id, private_id:config->>private_id, agreed_in:config->>agreed_in, repeat_id:config->>repeat_id, found:config->>found, categories:config->categories, item_kind:config->>kind, booked:config->booked_ids, plan:config->plan->>weekend_of').in('kind', ['deal', 'deal_repeat']).gte('created_at', since).order('created_at', { ascending: true }), 'Instructions');
   const deals = rules.filter((row) => row.kind === 'deal');
-  const of = (role) => deals.filter((row) => row.role === role);
+  // What is private is counted nowhere, so an instruction about it would only look like one that found nothing.
+  const of = (role) => deals.filter((row) => row.role === role && !row.private_id && !row.agreed_in);
   const people = (role) => [...new Set(of(role).map((row) => row.user_id))];
   const [gigs, bids, jobs, listings, bought, tasks, items, threads] = await Promise.all([
     allIn(of('poster').map((row) => row.gig_id), (ids) => supabaseAdmin.from('Gig').select('id, status, accepted_at, payment_id').in('id', ids), 'Tasks'), allIn(of('poster').map((row) => row.gig_id), (ids) => supabaseAdmin.from('GigBid').select('gig_id').in('gig_id', ids), 'Bids'),
@@ -101,7 +102,7 @@ async function measure({ days = 30, now = Date.now() } = {}) {
     // No part of a deal asks a model today. Once one does, which deals it was asked for has to be noted before a share can be said.
     model: { calls, finished_without_one: calls ? null : share(finished, finished) },
     learning: await learning(since, rules, { finished: [...tasks.filter((gig) => gig.status === 'completed')].length + items.filter((item) => item.status === 'sold').length }),
-    not_measured: ['Taps: the server doesn’t see them.', 'Savings: the gap to what somebody would have paid at most is private, and no saving.'],
+    not_measured: ['Taps: the server doesn’t see them.', 'Private matches: an instruction about one, or a search that came to terms on one, is left out.', 'Savings: the gap to what somebody would have paid at most is private, and no saving.'],
   };
 }
 

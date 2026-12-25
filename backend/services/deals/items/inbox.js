@@ -110,9 +110,9 @@ async function buyersOf(list) {
 
 /**
  * GET /api/listings/:id/inbox, for its seller. `deal`: their own instruction for this item, { id, state, revision, terms } or null; its order and its
- * reasons only count while it runs.
+ * reasons only count while it runs. `prices: false`: without what others sold for, where many are read at once (private/inbox.js).
  */
-async function page(listing, { deal = null, on = true, at = new Date() } = {}) {
+async function page(listing, { deal = null, on = true, at = new Date(), prices: withPrices = true } = {}) {
   const zone = handoff.zoneOf(listing);
   const now = words.at(at, zone);
   const terms = deal?.state === 'on' ? deal.terms : null;
@@ -123,7 +123,7 @@ async function page(listing, { deal = null, on = true, at = new Date() } = {}) {
   ranked.unshift(...won);
   const [buyers, money, prices] = await Promise.all([
     buyersOf(ranked.map((one) => one.offer)), Promise.all(ranked.map((one) => offers.sellerMoney(listing.user_id, one.said.total_cents))),
-    evidence.about({ kind: facts.kindOf(listing), condition: listing.condition, point: handoff.shownPoint(listing), except: { listingId: listing.id, sellerId: listing.user_id } }, at.getTime()),
+    withPrices && evidence.about({ kind: facts.kindOf(listing), condition: listing.condition, point: handoff.shownPoint(listing), except: { listingId: listing.id, sellerId: listing.user_id } }, at.getTime()),
   ]);
   const count = waiting.length;
   const why = found?.why || null;
@@ -134,7 +134,7 @@ async function page(listing, { deal = null, on = true, at = new Date() } = {}) {
   return {
     as_of: at.toISOString(), listing_id: listing.id, title: listing.title, status: listing.status, count_line: count ? `${words.numberWord(count)} ${words.plural(count, 'offer')}` : null, asking_line: listing.price ? `You ask ${words.dollars(Number(listing.price) * 100)}` : null,
     offers: ranked.map((one, i) => ({
-      id: one.offer.id, status: one.offer.status, buyer: buyers.get(one.offer.id) || null, message: one.offer.message || null, counter_cents: one.offer.status === 'countered' ? Math.round(Number(one.offer.counter_amount) * 100) : null, updated_at: one.offer.updated_at,
+      id: one.offer.id, status: one.offer.status, buyer: buyers.get(one.offer.id) || null, message: one.offer.message || null, counter_cents: one.offer.status === 'countered' ? Math.round(Number(one.offer.counter_amount) * 100) : null, updated_at: one.offer.updated_at, expires_at: one.offer.expires_at,
       // Until when the item is held for them, once it was accepted.
       accepted_until: one.offer.status === 'accepted' ? one.offer.accepted_until : null, held_line: one.offer.status === 'accepted' && one.offer.accepted_until ? `It’s held for them until ${words.near(words.at(one.offer.accepted_until, zone), now)}.` : null,
       ...offers.view(listing, one.offer, { reader: 'seller', at, money: money[i], why: found?.best?.offer.id === one.offer.id ? why : null, payment: one.payment || null }),
@@ -142,7 +142,7 @@ async function page(listing, { deal = null, on = true, at = new Date() } = {}) {
       note_line: !terms || one.offer.status !== 'pending' ? null : !one.reaches ? `Under your ${words.dollars(terms.min_net_cents)} minimum after fees.` : !one.inTime ? 'Later than you want it gone.' : null,
     })),
     talks: [...talking].filter(([buyerId, one]) => !offered.has(buyerId) && ['open', 'agreed'].includes(one.state)).map(([, one]) => one),
-    recommendation: found?.best ? { offer_id: found.best.offer.id, title: 'Why I’d accept', line: why } : null, no_pick: found && !found.best ? found.none : null, deal: deal && { id: deal.id, state: deal.state, revision: deal.revision }, evidence: prices,
+    recommendation: found?.best ? { offer_id: found.best.offer.id, title: 'Why I’d accept', line: why } : null, no_pick: found && !found.best ? found.none : null, deal: deal && { id: deal.id, state: deal.state, revision: deal.revision }, evidence: prices || null,
     empty: ranked.length || talking.size ? null : { title: 'No offers yet', line: 'You’ll get a notification when someone makes one.' },
   };
 }

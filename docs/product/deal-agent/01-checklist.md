@@ -266,11 +266,19 @@ Built and tried against a real local database on December 25, 2026; the results 
 - **Done:** 02.6, 02.7, 05.1 to 05.9, 06.1 to 06.5, 07.1 to 07.5, 12.1, 12.4, 14.4, 16.1 to 16.4 for public listings, 20.1 to 20.5, and 23.1 for negotiation and the automatic yes.
 - **Partly:**
   - 07.4: both see the state of the payment on the offer, as today. One shared commit comes with phase 5.
-  - 06.2: every listing is public; choosing an audience comes with private matching (4B).
+  - 06.2: every listing is public; choosing an audience comes with private matching (4B, below).
+
+## Phase 4B, the server: what is done
+
+Built and tried against a real local database on December 25, 2026; the results are in section 9 of [the storage page](./04-storage-proposal.md), the fields in [the contract](./08-private-matches-contract.md). The apps' halves of these lines are open.
+
+- **Done:** 06.2 and 06.6, 16.1 and 16.2 for both audiences, 16.3 for private sales (left out), 20.6 and 20.7.
+- **Partly:**
+  - 20.6, the runner: what exists is shown, as a favor without pay. A paid one waits for the founder (the README, "Kept for later phases").
 
 ## Phase 6, the server: what is done
 
-Built and tried against a real local database on December 25, 2026; the fields are in [the contract](./10-learning-contract.md), what is stored and what was seen in section 9 of [the storage page](./04-storage-proposal.md). The apps' halves of these lines are open.
+Built and tried against a real local database on December 25, 2026; the fields are in [the contract](./10-learning-contract.md), what is stored and what was seen in section 10 of [the storage page](./04-storage-proposal.md). The apps' halves of these lines are open.
 
 - **Done:** 02.5, 02.9, 15.2, 15.3, 15.6, 22.1 to 22.5, 26.2, 28.1, and 23.1 for learning.
 - **Partly:**

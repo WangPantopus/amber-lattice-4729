@@ -63,6 +63,14 @@ async function forListing(userId, listingId) {
   return data;
 }
 
+/** The owner's deal for one private thing (items/private/goal.js), or null. */
+async function forPrivate(userId, id) {
+  if (!isUuid(id)) return null;
+  const { data, error } = await supabaseAdmin.from('AgentRule').select(FIELDS).eq('user_id', userId).eq('kind', KIND).eq('config->>role', 'seller').eq('config->>private_id', id).maybeSingle();
+  if (error) throw new Error(`Deal read failed: ${error.message}`);
+  return data;
+}
+
 /** The helper's own numbers: from their newest search, on or paused, else null. */
 async function helperPrefs(userId) {
   const row = (await mine(userId)).find((one) => one.config?.role === 'helper' && !isOver(one)) || null;
@@ -108,4 +116,4 @@ async function suspendAll(userId, roles = null) {
   throw new Error('Deals not paused: they kept changing');
 }
 
-module.exports = { KIND, LIMIT, OVER, KEEP_MS, FIELDS, REVIEW_LINE, isOver, stateOf, mine, find, forGig, forListing, helperPrefs, change, finish, suspendAll };
+module.exports = { KIND, LIMIT, OVER, KEEP_MS, FIELDS, REVIEW_LINE, isOver, stateOf, mine, find, forGig, forListing, forPrivate, helperPrefs, change, finish, suspendAll };

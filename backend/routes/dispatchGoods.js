@@ -55,6 +55,8 @@ const logger = require('../utils/logger');
 const { isStripeFault } = require('../services/businessMoney/shared');
 const goods = require('../services/dispatch/goods');
 const { member, privateAnswer, NOT_FOUND } = require('../services/dispatch/gate');
+const itemFacts = () => require('../services/deals/items/private/facts');
+const audience = () => require('../services/deals/items/private/audience');
 
 const router = express.Router();
 const { v1 } = goods;
@@ -171,6 +173,8 @@ router.post('/items', member, contentCreationLimiter, route("Couldn't save this"
     terms: object(body.terms, 'terms') || null,
     photoFileIds: uuidList(body.item_specs?.photo_file_ids ?? body.photo_file_ids, 'item_specs.photo_file_ids', { max: 6 }),
     clientRequestId: uuid(body.client_request_id, 'client_request_id', { required: true }),
+    // What the owner confirmed about it, from the list for its kind (docs/product/deal-agent/08-private-matches-contract.md); left out without that switch.
+    itemFacts: await itemFacts().given(req.user, object(body.item, 'item'), body.item_specs?.category),
   });
   res.status(made ? 201 : 200).json(answer);
 }));
@@ -238,9 +242,13 @@ router.patch('/:id', member, contentCreationLimiter, route("Couldn't save this",
 
 router.post('/:id/publish', member, contentCreationLimiter, route("Couldn't put this up", async (req, res) => {
   const body = bodyOf(req);
+  const given = object(body.replaces, 'replaces');
+  const replaces = given ? { listing_id: uuid(given.listing_id, 'replaces', { required: true }), review_key: text(given.review_key, 'replaces', { max: 64, required: true }) } : null;
   res.json(await v1.publish({
     user: req.user, dispatchId: req.params.id,
     ...(body.floor_cents !== undefined ? { floorCents: whole(body.floor_cents, 'floor_cents') } : {}),
+    // `replaces: { listing_id, review_key }`: the public listing it takes the place of, as its seller reviewed that.
+    beforeUp: (row) => audience().beforeUp(req.user, row, replaces),
   }));
 }));
 
