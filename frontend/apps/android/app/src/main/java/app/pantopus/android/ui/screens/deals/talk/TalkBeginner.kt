@@ -61,7 +61,17 @@ internal class TalkBeginner(
         name: String,
         form: TalkFormDto,
         table: String?,
-    ) = writer.open(Writing.Offer(OFFER + bidId, "Suggest a change to $name", form, poster = true, bidId = bidId, table = table))
+    ) = writer.open(
+        Writing.Offer(
+            OFFER + bidId,
+            "Suggest a change to $name",
+            form,
+            poster = true,
+            bidId = bidId,
+            table = table,
+            tableIs = "$name’s bid",
+        ),
+    )
 
     /** A question about a bid: only what it leaves open. */
     fun ask(

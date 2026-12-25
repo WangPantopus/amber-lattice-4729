@@ -117,7 +117,7 @@ private fun OfferSheet(
         takesKeyboard = true,
         picture = {
             DealGroup {
-                writing.table?.let { DealRowsCard(Modifier.testTag("offer.table"), listOf({ DealRow("On the table", it) })) }
+                writing.table?.let { DealRowsCard(Modifier.testTag("offer.table"), listOf({ DealRow(writing.tableIs, it) })) }
                 DealLabel("Your offer")
                 DealRowsCard(
                     rows =

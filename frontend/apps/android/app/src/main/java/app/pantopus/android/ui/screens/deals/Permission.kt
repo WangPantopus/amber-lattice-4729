@@ -11,7 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,8 +70,7 @@ private fun PermissionLine(
     line: String,
     may: Boolean,
 ) = Row(
-    // The sign says it to the eye, the heading to the ear.
-    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).semantics(mergeDescendants = true) { contentDescription = line },
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).semantics(mergeDescendants = true) {},
     horizontalArrangement = Arrangement.spacedBy(10.dp),
 ) {
     PantopusIconImage(

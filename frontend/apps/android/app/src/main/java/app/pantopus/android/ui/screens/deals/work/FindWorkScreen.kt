@@ -72,7 +72,10 @@ fun FindWorkScreen(
             ui.loading -> CareRowsPlaceholder(rows = 6)
             else -> {
                 FindWorkForm(ui, viewModel, routes, onCategories = { categories = true }, onAvailability = { availability = true })
-                if (ui.negotiates) FindBar(ui, online, viewModel) { availability = true }
+                if (ui.negotiates) {
+                    ui.missing?.let { DealCard(it, null, Modifier.testTag("findWork.missing"), tone = DealTone.Warn, live = true) }
+                    FindBar(ui, online, viewModel) { availability = true }
+                }
             }
         }
     }

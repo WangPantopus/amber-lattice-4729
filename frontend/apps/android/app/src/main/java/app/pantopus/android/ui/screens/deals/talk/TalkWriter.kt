@@ -36,6 +36,8 @@ internal sealed interface Writing {
         val bidId: String? = null,
         /** What it answers: "$85 · 10–11 AM". */
         val table: String? = null,
+        /** "On the table", or "Alex’s bid" before there is a discussion. */
+        val tableIs: String = "On the table",
     ) : Writing
 
     /** What an offer or a bid leaves open: made of taps. */

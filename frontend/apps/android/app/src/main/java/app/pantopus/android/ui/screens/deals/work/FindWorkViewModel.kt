@@ -58,6 +58,9 @@ data class FindWorkUi(
     /** The permission is read before it is given: the button waits until it is about exactly what is on the screen. */
     val canFind: Boolean get() = !busy && (!negotiates || (reading.settled && reading.read != null))
 
+    /** After a tap on the button: the first thing that is missing, over it and not only at its own row. */
+    val missing: String? get() = if (tried && negotiates) reading.read?.found()?.firstOrNull()?.line else null
+
     fun problem(field: String): String? {
         val typed =
             when (field) {

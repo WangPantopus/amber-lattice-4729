@@ -141,7 +141,8 @@ class CompareBidsViewModel
 
         fun suggestChange(bid: ComparedBidDto) {
             val form = bid.propose?.form ?: return
-            beginner.offer(bid.id, bid.person.firstName, form, table = bid.totalLine.substringBefore(" total"))
+            val said = listOfNotNull(bid.totalLine.substringBefore(" total"), bid.timeLine?.substringAfterLast(" · "))
+            beginner.offer(bid.id, bid.person.firstName, form, table = said.joinToString(" · "))
         }
 
         fun askMissing(bid: ComparedBidDto) {

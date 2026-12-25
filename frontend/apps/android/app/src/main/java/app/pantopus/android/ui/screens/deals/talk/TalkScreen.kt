@@ -96,7 +96,7 @@ fun TalkScreen(
         onDispose { viewModel.unfollow() }
     }
     LaunchedEffect(ui.leave) { if (ui.leave) routes.onTask() }
-    LaunchedEffect(ui.notice) { if (ui.notice != null) scroll.animateScrollTo(0) }
+    LaunchedEffect(ui.notice, ui.steps) { if (ui.notice != null || ui.steps > 0) scroll.animateScrollTo(0) }
     val press: (TalkControlDto) -> Unit = { control ->
         when {
             control.kind == TalkViewModel.BOOK -> control.link?.let(routes.onOpenLink)
@@ -162,7 +162,7 @@ private fun TalkBody(
             modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("talk.status"),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            DealLabel(talk.status.label)
+            DealLabel(talk.status.label.lowercase().replaceFirstChar { it.uppercase() })
             Text(
                 talk.status.line,
                 fontSize = 16.sp,

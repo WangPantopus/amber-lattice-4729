@@ -221,7 +221,7 @@ fun HandleItSheet(
                 title = DealWords.HANDLE_IT,
                 subtitle = "What can I do for you?",
                 warning =
-                    (ui.warning ?: OFFLINE_HERE.takeIf { !ui.online && (ui.posted || ui.negotiates) })
+                    (ui.warning ?: OFFLINE_HERE.takeIf { !ui.online && (ui.posted || ui.negotiates) } ?: ui.missing)
                         ?.let { DecisionFact(PantopusIcon.AlertCircle, it) },
                 primary = DecisionButton("Use these instructions", USE, busy = ui.busy, enabled = ui.canUse),
                 quiet = listOf(DecisionButton(if (ui.editing) "Not now" else "Keep it manual", MANUAL, enabled = !ui.busy)),
@@ -333,6 +333,10 @@ fun HandleItSheet(
         )
     }
 }
+
+/** After a tap on the button: the first thing that is missing, in sight over it and not only at its own row. */
+private val HandleItUi.missing: String?
+    get() = if (tried && negotiates) (wrong + reading.read?.found().orEmpty()).firstOrNull()?.line else null
 
 /** Once "Use these instructions" is tapped, and before that for what is typed already. */
 internal fun HandleItUi.problemOf(field: String?): String? {

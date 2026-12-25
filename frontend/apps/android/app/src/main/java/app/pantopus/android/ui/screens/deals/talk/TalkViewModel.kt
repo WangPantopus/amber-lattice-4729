@@ -52,6 +52,8 @@ data class TalkUi(
     val busy: String? = null,
     /** Right after a step no button answers: "Send $85 bid" stands where "I like these terms" was. */
     val held: Boolean = false,
+    /** Counts one's own steps that went through: the page goes back to its top, where it says who is next. */
+    val steps: Int = 0,
     /** This person's instructions have a page to go to. */
     val dealsOn: Boolean = false,
 )
@@ -254,6 +256,7 @@ class TalkViewModel
             val talk = _ui.value.talk ?: return TalkWent(TalkWent.Outcome.NotSent)
             // Whoever leaves the page meanwhile has still sent it.
             val went = withContext(NonCancellable) { talks.step(tap, talk, step) }
+            if (went.sent) stepped()
             went.talk?.let { newest ->
                 // One's own step makes the page newer, too: that closes nothing.
                 openedOn = newest.revision
@@ -262,6 +265,8 @@ class TalkViewModel
             }
             return went
         }
+
+        private fun stepped() = _ui.update { it.copy(steps = it.steps + 1) }
 
         /** A step without a sheet: what came of it is said at the top. */
         private fun step(
@@ -293,7 +298,10 @@ class TalkViewModel
                 val error = (result as? NetworkResult.Failure)?.error
                 val refused = error?.code in REFUSED
                 when {
-                    error == null -> say("Bid sent.")
+                    error == null -> {
+                        stepped()
+                        say("Bid sent.")
+                    }
                     // Settled, and nothing left to send: the bid is there, and only the answer was lost.
                     !refused && now != null && now.state == TalkDto.AGREED && now.send == null -> say("Bid sent.")
                     refused -> notice(error.message, error.serverCode in PAYOUTS_FIRST)
