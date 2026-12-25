@@ -33,6 +33,7 @@ import app.pantopus.android.data.analytics.PilotEvents
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.auth.OAuthSessionStore
 import app.pantopus.android.data.auth.TokenStorage
+import app.pantopus.android.data.away.HomeWhileAwayFeature
 import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
 import app.pantopus.android.data.chats.ActiveChatThread
 import app.pantopus.android.data.chats.ChatOutbox
@@ -70,6 +71,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.ChristmasToday
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTheme
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
@@ -77,7 +79,6 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import javax.inject.Inject
 
 /**
  * The single Activity that hosts the whole Compose UI tree.
@@ -150,6 +151,8 @@ class MainActivity : FragmentActivity() {
 
     /** Your week (`your_week`), only while the simpler Today is on. */
     @Inject lateinit var yourWeek: YourWeekFeature
+
+    @Inject lateinit var homeWhileAway: HomeWhileAwayFeature
 
     /** The business map's server switch (founder, 2026-12-09): read at sign-in and on every foreground. */
     @Inject lateinit var businessMap: BusinessMapFeature
@@ -292,6 +295,7 @@ class MainActivity : FragmentActivity() {
         takenCare.foregrounded()
         findingThings.refresh()
         yourWeek.refresh()
+        homeWhileAway.refresh()
         businessMap.foregrounded()
         publicScheduling.foregrounded()
         postcardWidget.foregrounded()
