@@ -511,7 +511,7 @@ async function weekItems(read, homeId, deviceZone, names) {
 async function awayParts(read) {
   const found = await away.today({ user: read.user, opens: read.names, now: read.now.toJSDate() });
   return {
-    away: found.away,
+    away: found.away, gone: found.gone,
     items: found.items.map(({ hide_after: until, link, ...item }) => ({
       ...item, step: STEP.optional, line: null, deadline: null, hideAfter: inZone(until, read.timeZone), link, subject: null, actions: [open('Take a look', link)], private: true,
     })),
@@ -608,7 +608,9 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
   };
   const flag = (name) => isFeatureEnabledOrThrow(name, viewer).catch((err) => { failed(`flag:${name}`, err); return false; });
   const [zone, plans, dispatch, ideas, weekly, trips] = await Promise.all([
-    zoneFor(user.id, deviceZone), flag('plans'), flag('real_world_dispatch'), ideasOn(viewer), week.weekOn(viewer), away.isOn(viewer).catch(() => false),
+    zoneFor(user.id, deviceZone), flag('plans'), flag('real_world_dispatch'), ideasOn(viewer), week.weekOn(viewer),
+    // Read by `flag` first: a switch that can't be read makes the list partial, like any other.
+    flag(away.SWITCH).then((on) => on && away.isOn(viewer)).catch(() => false),
   ]);
   let homes = null;
   let listed_ = null;
@@ -644,7 +646,7 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
     ['nudges', nudgeItems],
   ].filter(([, run]) => run);
   // The line under Needs you is told beside it, and so are Today's one idea (Finding things) and Your week: none of them makes
-  // the list partial.
+  // the list partial. What waits at home does.
   const [results, taking, idea, weekFound, home, clockAtHome] = await Promise.all([
     Promise.allSettled(sources.map(([, run]) => withinTime(run(read)))),
     withinTime(takingCare.summary(user.id, at)).catch((err) => {
@@ -658,17 +660,18 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
     }) : [],
     // Also after its switch went off: what was paused from there can still be turned on again.
     names?.has('away') ? withinTime(awayParts(read)).catch((err) => {
-      // Not whose: it is slowest for somebody with travel dates.
+      // Not whose: it is slowest for somebody with travel dates. For somebody without the switch nothing is missing.
       logger.warn('needs_you.away_failed', { error: err.message });
-      return { away: null, items: [] };
-    }) : { away: null, items: [] },
+      if (trips) partial = true;
+      return { away: null, items: [], gone: false };
+    }) : { away: null, items: [], gone: false },
     trips ? withinTime(homeClock(read, deviceZone)).catch(() => null) : null,
   ]);
   const found = [];
   results.forEach((result, i) => (result.status === 'fulfilled' ? found.push(...result.value) : failed(sources[i][0], result.reason)));
 
-  // After everything else that waits, suggestions too.
-  found.push(...weekFound, ...home.items);
+  // After everything else that waits, suggestions too. Jobs for the house aren't for somebody who is away.
+  found.push(...(home.gone ? [] : weekFound), ...home.items);
 
   const all = withoutRepeats(found).filter((item) => !item.hideAfter || item.hideAfter > read.now);
   const items = all.filter((item) => canOpen(item, names)).map((item) => placed(item, read.now)).sort(inOrder);
@@ -690,7 +693,8 @@ async function needsYouToday({ user, homeId = null, opens = null, kept = null, d
     more_line_kept: moreLineKept(items, kept, read.now),
     page_line: pageLine(soon.length, items.length, before, items.some((item) => item.deadline && item.deadline < read.now)),
     groups: GROUPS.filter((key) => items.some((item) => item.group === key)).map((key) => ({ key, title: titles[key] })),
-    quiet: state === 'quiet' ? quietWords(read.now) : null,
+    // While something at home is open, the line about home stands in its place.
+    quiet: state === 'quiet' && !home.away?.open ? quietWords(read.now) : null,
     problem: !partial ? null : lead
       ? { title: "We couldn't check everything.", line: 'Something else may be waiting.' }
       : { title: "We couldn't check what needs you", line: "Something may be waiting. Things you've set up, like a weekly plan, may still go ahead." },
