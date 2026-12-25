@@ -1455,11 +1455,11 @@ router.get('/:id/similar', optionalAuth, async (req, res) => {
     // Fetch the source listing's category and price
     const { data: listing, error: fetchErr } = await supabaseAdmin
       .from('Listing')
-      .select('id, category, condition, listing_type, price, latitude, longitude, location_precision, reveal_policy, visibility_scope')
+      .select('id, user_id, status, category, condition, listing_type, price, latitude, longitude, location_precision, reveal_policy, visibility_scope')
       .eq('id', id)
       .single();
 
-    if (fetchErr || !listing) {
+    if (fetchErr || !listing || (listing.status === 'draft' && listing.user_id !== viewerUserId)) {
       return res.status(404).json({ error: 'Listing not found' });
     }
 
@@ -2273,7 +2273,7 @@ router.post('/:listingId/questions', verifyToken, async (req, res) => {
       .eq('id', listingId)
       .single();
 
-    if (listingErr || !listing) return res.status(404).json({ error: 'Listing not found' });
+    if (listingErr || !listing || (listing.status === 'draft' && listing.user_id !== userId)) return res.status(404).json({ error: 'Listing not found' });
     await assertListingInteractionAllowed(listing.user_id, userId);
 
     // Rate limit: max 5 questions per user per listing
