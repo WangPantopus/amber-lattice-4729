@@ -102,8 +102,8 @@ async function whyOf(agent, thread) {
 }
 
 async function pageOf(ctx) {
-  const agent = await agentOf(ctx);
-  return view.page({ ...ctx, userId: ctx.role === 'poster' ? ctx.gig.user_id : ctx.user.id, agent, why: await whyOf(agent, ctx.thread) });
+  const [agent, on] = await Promise.all([agentOf(ctx), talkOn(ctx.user)]);
+  return view.page({ ...ctx, on, userId: ctx.role === 'poster' ? ctx.gig.user_id : ctx.user.id, agent, why: await whyOf(agent, ctx.thread) });
 }
 /** GET /api/gigs/:gigId/talks/:id */
 const read = async (user, gigId, talkId) => pageOf(await open(user, gigId, talkId));
@@ -117,7 +117,7 @@ async function list(user, gigId, at = new Date()) {
   const [steps, people] = await Promise.all([store.stepsOf(threads), view.peopleOf(threads.map((thread) => store.personOn(thread, view.other(role))), { gig: role === 'poster' ? gig : null })]);
   const bids = await view.bidsFor(new Map([[gig.id, gig]]), threads, steps);
   const talks = threads.filter((thread) => steps.get(thread.id).length)
-    .map((thread) => view.listItem(gig, thread, steps.get(thread.id), { role, them: people.get(store.personOn(thread, view.other(role))), bid: sentFor(bids, thread), at }));
+    .map((thread) => view.listItem(gig, thread, steps.get(thread.id), { role, them: people.get(store.personOn(thread, view.other(role))), bid: sentFor(bids, thread), on, at }));
   return { gig_id: gig.id, you: role, talks, start: role === 'helper' && on && !threads.length ? await startOf(gig, sender) : null };
 }
 
@@ -347,7 +347,7 @@ async function bidBody(user, gigId, body) {
 // ─── For Compare bids ──────────────────────────────────────────────────────
 
 /** What Compare bids shows of them: { byHelper: Map(helper id → { id, line, link, … }), others: list items of people without a bid }. */
-async function forCompare(gig, bids, at = new Date()) {
+async function forCompare(gig, bids, at = new Date(), { on = true } = {}) {
   const threads = await store.ofGig(gig.id);
   if (!threads.length) return { byHelper: new Map(), others: [] };
   const steps = await store.stepsOf(threads);
@@ -355,7 +355,7 @@ async function forCompare(gig, bids, at = new Date()) {
   const without = threads.filter((thread) => ['open', 'agreed'].includes(thread.state) && Date.parse(thread.expires_at) > at.getTime() && !helpers.has(store.personOn(thread, 'helper')));
   const people = await view.peopleOf(without.map((thread) => store.personOn(thread, 'helper')), { gig });
   const sent = await view.bidsFor(new Map([[gig.id, gig]]), threads, steps);
-  const item = (thread, them) => view.listItem(gig, thread, steps.get(thread.id), { role: 'poster', them, bid: sentFor(sent, thread), at });
+  const item = (thread, them) => view.listItem(gig, thread, steps.get(thread.id), { role: 'poster', them, bid: sentFor(sent, thread), on, at });
   const byHelper = new Map(threads.filter((thread) => helpers.has(store.personOn(thread, 'helper'))).map((thread) => {
     const { id, state, waiting_on: waiting, status_line: line, link } = item(thread, null);
     return [store.personOn(thread, 'helper'), { id, state, waiting_on: waiting, line: line.replace(/Someone/g, compare.firstName(bids.find((bid) => bid.user_id === store.personOn(thread, 'helper')))), link }];

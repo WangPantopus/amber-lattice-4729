@@ -108,7 +108,7 @@ const turnsLeft = (steps, role) => packet.TURNS / 2 - steps.filter((step) => ste
 const isLive = (thread, now) => ['open', 'agreed'].includes(thread.state) && Date.parse(thread.expires_at) > now.toMillis();
 
 /** { label, line } for the top of the page. */
-function standing(gig, thread, steps, { role, name, now, bid }) {
+function standing(gig, thread, steps, { role, name, now, bid, on = true }) {
   const until = (iso) => words.shortWhen(words.at(iso, now.zoneName), now);
   if (thread.state === 'committed' && !stillBooked(gig, thread, steps)) return { label: 'ENDED', line: 'That booking has ended.' };
   if (thread.state === 'committed') return { label: 'BOOKED', line: role === 'poster' ? `You booked ${name} on these terms.` : `${name} booked you on these terms.` };
@@ -126,12 +126,12 @@ function standing(gig, thread, steps, { role, name, now, bid }) {
   if (lastOffer(steps).facts_version !== (gig.scope_version ?? 1)) return { label: 'FOR DISCUSSION', line: 'The task changed after this offer. It needs a new one.' };
   const over = Date.parse(last.expires_at) <= now.toMillis();
   if (last.side === role) return { label: 'FOR DISCUSSION', line: over ? `${name} hasn’t answered, and the time you gave is up.` : `Waiting for ${name}. Open until ${until(last.expires_at)}.` };
-  if (over) return { label: 'FOR DISCUSSION', line: turnsLeft(steps, role) > 0 ? 'This offer’s time is up. You can still send one of your own.' : 'This offer’s time is up.' };
-  return { label: 'FOR DISCUSSION', line: `Your answer. Open until ${until(last.expires_at)}.` };
+  if (over) return { label: 'FOR DISCUSSION', line: on && turnsLeft(steps, role) > 0 ? 'This offer’s time is up. You can still send one of your own.' : 'This offer’s time is up.' };
+  return { label: 'FOR DISCUSSION', line: `${on ? 'Your answer. ' : ''}Open until ${until(last.expires_at)}.` };
 }
 
 /** What this person can do now, in order; the first one filled. Each is asked again by the server when it is tapped. */
-function controls(gig, thread, steps, { role, name, now, bid, agent }) {
+function controls(gig, thread, steps, { role, name, now, bid, agent, on = true }) {
   if (!isLive(thread, now)) return [];
   const table = lastOffer(steps);
   const last = steps[steps.length - 1];
@@ -146,6 +146,8 @@ function controls(gig, thread, steps, { role, name, now, bid, agent }) {
     if (role === 'poster' && bid) out.push(control('talk_book', `Review ${price} booking`, { style: 'filled', link: `pantopus://gigs/${gig.id}/bids/${bid.id}` }));
     return [...out, pass];
   }
+  // With the switch off nothing new can be said here; ending it always can.
+  if (!on) return [pass];
   if (yours && last.intent === 'question') out.push(control('talk_answer', 'Answer', { style: 'filled' }));
   else if (yours) {
     const open = Date.parse(last.expires_at) > now.toMillis();
@@ -229,8 +231,15 @@ async function bidsFor(gigs, threads, steps) {
 }
 const sameAsAgreed = (gig, bid, terms) => packet.digest(packet.fromBid(gig, bid), 0) === packet.digest({ ...terms, duration_minutes: terms.window ? terms.duration_minutes : null }, 0);
 
-/** GET /api/gigs/:gigId/talks/:id, for one of its two sides. `agent`: this person's own instruction here, or null (talks.agentOf). */
-async function page({ gig, thread, steps, role, userId, agent, why = [], at = new Date() }) {
+const OFF = 'New offers and answers are off right now. You can still read this, or pass.';
+/** Whose turn it is, as it is shown: an answer that can't be given while the switch is off isn't asked for. What was settled goes on. */
+const turnOf = (thread, steps, role, { live, on }) => {
+  const turn = live ? waitingOn(thread, steps, role) : null;
+  return turn === 'you' && !on ? null : turn;
+};
+
+/** GET /api/gigs/:gigId/talks/:id, for one of its two sides. `agent`: this person's own instruction here, or null (talks.agentOf). `on`: this person can still discuss (the switches). */
+async function page({ gig, thread, steps, role, userId, agent, why = [], on = true, at = new Date() }) {
   const zone = places.gigZone(gig);
   const now = words.at(at, zone);
   const people = await peopleOf([personOn(thread, other(role))], { gig: role === 'poster' ? gig : null });
@@ -242,36 +251,37 @@ async function page({ gig, thread, steps, role, userId, agent, why = [], at = ne
   const bid = settled ? waiting : null;
   const table = (agreed || lastOffer(steps));
   const left = turnsLeft(steps, role);
-  const yours = live && waitingOn(thread, steps, role) === 'you';
+  const turn = turnOf(thread, steps, role, { live, on });
+  const yours = turn === 'you';
   const { first: _first, ...card } = them;
   const sends = live && role === 'helper' && agreed && !bid;
   return {
     id: thread.id, gig_id: gig.id, title: gig.title, you: role, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision,
-    status: standing(gig, thread, steps, { role, name, now, bid }), waiting_on: live ? waitingOn(thread, steps, role) : null,
+    status: standing(gig, thread, steps, { role, name, now, bid, on }), waiting_on: turn,
     answer_by: live ? new Date(thread.state === 'agreed' ? thread.expires_at : steps[steps.length - 1].expires_at).toISOString() : null,
     steps: stepViews(gig, thread, steps, { role, name, now }), on_table: table.revision,
-    turns: { yours_left: left, line: thread.state !== 'open' || !live ? null : left === 0 ? 'You’ve made both your offers. You can still say yes or pass.' : left === 1 ? 'You can make one more offer.' : 'Each side can make two offers.' },
+    turns: { yours_left: left, line: thread.state !== 'open' || !live ? null : !on ? OFF : left === 0 ? 'You’ve made both your offers. You can still say yes or pass.' : left === 1 ? 'You can make one more offer.' : 'Each side can make two offers.' },
     note: ['open', 'agreed'].includes(thread.state) && live ? `For discussion. Nothing is booked until ${role === 'helper' ? 'you send a bid and they' : `${name} sends a bid and you`} pick and pay.` : null,
     // From here on, the reader's own.
     money: live ? await moneyFor(gig, table.terms, { role, userId, deal: agent?.rule, at }).catch((err) => { if (err.status && err.status < 500) return null; throw err; }) : null,
     question: yours ? questionFor(gig, steps) : null, can_ask: yours && !steps.some((step) => step.side === role && step.intent === 'question') ? askable(gig, table.terms) : [],
-    form: live && thread.state === 'open' && left > 0 ? formFor(gig, table.terms, role) : null,
+    form: live && on && thread.state === 'open' && left > 0 ? formFor(gig, table.terms, role) : null,
     send: sends ? { bid_id: waiting?.id || null, method: waiting ? 'PUT' : 'POST', path: `/api/gigs/${gig.id}/bids${waiting ? `/${waiting.id}` : ''}`,
       body: { ...packet.asBid(agreed.terms), scope: { version: agreed.facts_version, answers: packet.asBid(agreed.terms).scope.answers.map(({ key, answer }) => ({ key, answer })), extras: packet.asBid(agreed.terms).scope.extras }, talk: { id: thread.id, revision: thread.agreed_revision } } } : null,
     agent: agent ? { deal_id: agent.rule.id, on: agent.on && live && thread.state === 'open', line: !live ? null : thread.state === 'agreed' ? 'The rest is yours. Pantopus never sends a bid or books.' : agent.on ? 'Pantopus is handling this one inside your instructions.' : manualAt(thread, role) ? 'You’re doing this one by hand.' : 'Pantopus isn’t acting here now.', why } : null,
-    controls: controls(gig, thread, steps, { role, name, now, bid, agent }), link: link(thread), time_zone: zone,
+    controls: controls(gig, thread, steps, { role, name, now, bid, agent, on }), link: link(thread), time_zone: zone,
   };
 }
 
 /** One line for a list: who, the newest offer, whose turn. */
-function listItem(gig, thread, steps, { role, them, bid = null, at }) {
+function listItem(gig, thread, steps, { role, them, bid = null, on = true, at }) {
   const now = words.at(at, places.gigZone(gig));
   const table = lastOffer(steps);
   const { first, ...card } = them || NOBODY;
-  const said = standing(gig, thread, steps, { role, name: first, now, bid });
+  const said = standing(gig, thread, steps, { role, name: first, now, bid, on });
   const live = isLive(thread, now);
   return {
-    id: thread.id, gig_id: gig.id, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision, waiting_on: live ? waitingOn(thread, steps, role) : null,
+    id: thread.id, gig_id: gig.id, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision, waiting_on: turnOf(thread, steps, role, { live, on }),
     line: `${words.dollars(table.terms.total_cents)} ${thread.state === 'agreed' ? 'settled' : 'on the table'}`, status_line: said.line, link: link(thread),
   };
 }

@@ -103,6 +103,7 @@ Every write answers with the whole page. **A `409` has the newest page in `talk`
 | Field | What it is |
 |---|---|
 | `state` | `open`, `agreed` (both like the terms, nothing is booked), `committed` (it led to a booking; `status` says whether that still stands), `passed`, `expired`, `closed` |
+| *Switch off, discussion open* | The page can still be read, and passed on. `controls` has only `talk_pass`; `form` and `question` are `null`, `can_ask` is empty, `waiting_on` isn't `you`, and `turns.line` says so: "New offers and answers are off right now. You can still read this, or pass." Needs you doesn't ask for the answer. What was settled can still be sent and booked |
 | `status` | The label at the top and the line under it. All the words for every end are in `line` |
 | `waiting_on` | `you`, `them` or `null` |
 | `steps[].kind` | `offer`, `question`, `answer`, `agree`, `pass`. `offer` is `null` but for an offer and an answer |
