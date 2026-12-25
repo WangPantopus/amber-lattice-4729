@@ -60,20 +60,23 @@ import app.pantopus.android.ui.theme.PantopusIcon
 
 private const val NOT_NOW = "not_now"
 
-/** Under the travel dates: the way to what falls in those days at home. */
+/** Under the travel dates: the way to what falls in those days at home. Without [onOpen] there is no way, and nothing shows. */
 @Composable
 internal fun AwayDoor(
-    onOpen: () -> Unit,
+    onOpen: (() -> Unit)?,
     modifier: Modifier = Modifier,
-) = CareRows(listOf(Unit), modifier) {
-    CareRow(
-        PantopusIcon.Home,
-        CareTone.Home,
-        "See what's happening at home while you're away",
-        null,
-        onOpen,
-        Modifier.testTag("vacationHold.seeHome"),
-    )
+) {
+    if (onOpen == null) return
+    CareRows(listOf(Unit), modifier) {
+        CareRow(
+            PantopusIcon.Home,
+            CareTone.Home,
+            "See what's happening at home while you're away",
+            null,
+            onOpen,
+            Modifier.testTag("vacationHold.seeHome"),
+        )
+    }
 }
 
 @Composable
@@ -143,23 +146,7 @@ private fun ColumnScope.AwayBody(
     onOpenLink: (String) -> Unit,
 ) {
     var asks by remember { mutableStateOf<AICareRowDto?>(null) }
-    asks?.let { row ->
-        val control = row.controls.firstOrNull { it.kind == "pause" }
-        val rule = control?.id
-        CareQuestion(
-            control?.confirm ?: AICareConfirmDto(
-                "Pause “${row.title}”?",
-                "It stays paused until you turn it on again. We'll remind you when you're back.",
-                "Pause",
-                "Not now",
-            ),
-            onYes = {
-                asks = null
-                rule?.let(viewModel::pause)
-            },
-            onNo = { asks = null },
-        )
-    }
+    asks?.let { PauseQuestion(it, viewModel::pause, onClose = { asks = null }) }
     val ready = online && ui.busy == null
     page.turnOn?.takeIf { it.rows.isNotEmpty() }?.let { turnOn ->
         CareSectionTitle(turnOn.title)
@@ -175,18 +162,7 @@ private fun ColumnScope.AwayBody(
         WarningNote(DecisionFact(PantopusIcon.AlertCircle, listOfNotNull(problem.title, problem.line).joinToString(". ")))
     }
     if (page.state != "none") {
-        CareSectionTitle("At home")
-        if (page.rows.isNotEmpty()) {
-            CareRows(page.rows) { row -> HomeRow(row, ui, ready, viewModel, onOpenLink) }
-        }
-        // Also beside rows: "You can't see the household's tasks, so only the bins would be here."
-        page.nothingLine?.let { Quiet(it) }
-        page.alone?.let { alone ->
-            Quiet(alone.line)
-            alone.link?.takeIf(::opensFromAway)?.let { CareTextAction(alone.label, { onOpenLink(it) }) }
-        }
-        page.askedLine?.takeIf { page.alone == null }?.let { Quiet(it) }
-        page.mailLine?.let { Quiet(it) }
+        AtHome(page, ui, ready, viewModel, onOpenLink)
         if (page.plans.isNotEmpty()) {
             CareSectionTitle("Your plans")
             CareRows(page.plans) { plan ->
@@ -208,6 +184,51 @@ private fun ColumnScope.AwayBody(
             kind = if (page.state == "none" && index == 0) CareButtonKind.Filled else CareButtonKind.Outlined,
         )
     }
+}
+
+/** What falls in those days at home, who was asked, and when the letters come. */
+@Composable
+private fun AtHome(
+    page: AwayPageDto,
+    ui: AwayUi,
+    ready: Boolean,
+    viewModel: AwayViewModel,
+    onOpenLink: (String) -> Unit,
+) {
+    CareSectionTitle("At home")
+    if (page.rows.isNotEmpty()) {
+        CareRows(page.rows) { row -> HomeRow(row, ui, ready, viewModel, onOpenLink) }
+    }
+    // Also beside rows: "You can't see the household's tasks, so only the bins would be here."
+    page.nothingLine?.let { Quiet(it) }
+    page.alone?.let { alone ->
+        Quiet(alone.line)
+        alone.link?.takeIf(::opensFromAway)?.let { CareTextAction(alone.label, { onOpenLink(it) }) }
+    }
+    page.askedLine?.takeIf { page.alone == null }?.let { Quiet(it) }
+    page.mailLine?.let { Quiet(it) }
+}
+
+@Composable
+private fun PauseQuestion(
+    row: AICareRowDto,
+    onPause: (ruleId: String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val control = row.controls.firstOrNull { it.kind == "pause" }
+    CareQuestion(
+        control?.confirm ?: AICareConfirmDto(
+            "Pause “${row.title}”?",
+            "It stays paused until you turn it on again. We'll remind you when you're back.",
+            "Pause",
+            "Not now",
+        ),
+        onYes = {
+            onClose()
+            control?.id?.let(onPause)
+        },
+        onNo = onClose,
+    )
 }
 
 @Composable

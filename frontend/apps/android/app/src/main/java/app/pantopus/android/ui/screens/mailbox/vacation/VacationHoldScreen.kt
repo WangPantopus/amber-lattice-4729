@@ -190,7 +190,7 @@ fun VacationHoldScreen(
                                 onEndHold = { showEndHoldConfirm = true },
                             )
                     }
-                    onSeeHome?.let { AwayDoor(it, Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s4)) }
+                    AwayDoor(onSeeHome, Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s4))
                 }
             }
         }

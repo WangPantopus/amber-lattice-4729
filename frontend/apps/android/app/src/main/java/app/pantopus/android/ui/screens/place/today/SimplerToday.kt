@@ -324,7 +324,7 @@ class SimplerToday internal constructor(
         val line = state.takingCare?.line
         val clock = state.homeClock.takeUnless { onlyWaiting }
         val away = state.away.takeUnless { onlyWaiting }
-        if (ui == null && line == null && away == null && clock == null) return
+        if (listOfNotNull(ui, line, away, clock).isEmpty()) return
         Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             clock?.let { HomeClock(it) }
             ui?.let { NeedsYouNow(it) }
