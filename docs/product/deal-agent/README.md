@@ -151,6 +151,11 @@ Where the design left something open, or the app already does it another way.
 | 116 | A yes whose charge didn't go through is used up, and so is its code: the next one has other digits. Wrong tries stay counted | The seller knows the digits by then |
 | 117 | The person who looks at a problem can let go, set a new time, ask again, give back or say that the sale stands, each with a line in a log: who, when, and why for whatever decides something, written before it is tried. There is no word for charging | Nobody confirms for the buyer (13, section 8), and whoever asks later has to see who decided what |
 | 118 | The list has names, what was said by a button and the deadlines, and not what the two wrote to each other | It is enough to begin, and their messages are theirs. Who needs more asks them |
+| 119 | Pantopus sends an offer by itself only for settled terms, or at a full price that is no more than the buyer aims for. One at a time, never where an offer of theirs was turned down | Anything else is a choice between things, and that is the buyer's |
+| 120 | Any doubt but the hours and the card's reach ends the permission, and the buyer is asked | One that was refused on Monday would else go through on Friday, when nobody thinks of it any more |
+| 121 | A hold that Stripe never answered for is looked up, sent again under the same key for ten minutes, and then its key is used up by a request that asks no card | After that nothing can arrive late, and the money can count as free |
+| 122 | The second look judges by the moment a hold was sent, and shares no code with what places one | One mistake can't hide in both |
+| 123 | A seller never reads that a search sent an offer or that a hold was automatic, except in the line about their own late cancellation | It would say that a permission exists |
 
 ## Kept for later phases
 

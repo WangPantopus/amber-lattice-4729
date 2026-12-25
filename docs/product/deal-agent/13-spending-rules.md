@@ -39,6 +39,7 @@ Where this page and the design differ, this page is newer. What the lead added t
 - A person can **narrow** it, apart for Monday to Friday and Saturday to Sunday: "9 AM to 7 PM" and "10 AM to 8 PM". Never wider than 8 to 9. At least an hour. With "until 7 PM" the last hold is at 6:30 PM.
 - **Outside these hours it goes on looking and negotiating.** Only the hold waits: "I found one. I can reserve it from 9 AM."
 - **If an offer ends during the night,** Pantopus may ask the seller once to keep it open until noon the next day: always noon, so that the seller learns nothing about the buyer's hours. It says no more than that: no yes, no promise, no reason. The seller's quiet hours hold here too. If they don't answer or say no, it is gone and the search goes on.
+- **As built:** the question is never needed. What Pantopus sends is an offer, at any hour, and the seller's yes to it keeps the item for a week without a card. Only the hold waits for the hours. (lead to confirm)
 - **In the morning everything is read again:** price, facts, time, limits, pause. Nothing is bought on last night's answer.
 
 ## 4. Which card
