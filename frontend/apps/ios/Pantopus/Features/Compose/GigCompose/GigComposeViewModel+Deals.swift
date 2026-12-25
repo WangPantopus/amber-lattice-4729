@@ -127,7 +127,9 @@ extension GigComposeViewModel {
                 LetPantopusModel.Requirement(id: $0.key, label: $0.label, short: $0.short, isCore: $0.core == true)
             }
         }
-        instructing = LetPantopusModel(draft: form.instructions, requirements: asked, starts: starts, closes: nil)
+        instructing = LetPantopusModel(
+            draft: form.instructions, requirements: asked, starts: starts, closes: nil, isOffers: priceStyle == .setPrice
+        )
     }
 
     func useInstructions(_ terms: PosterTerms?) {

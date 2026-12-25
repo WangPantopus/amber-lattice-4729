@@ -70,13 +70,18 @@ final class LetPantopusModel: Identifiable {
     @ObservationIgnored private var opened: PosterTerms
     /// The clock at the task; this phone's for a draft.
     private(set) var zone = TimeZone.current
+    /// The poster names the price, so people make offers.
+    private(set) var speaksOfOffers = false
 
     nonisolated var id: ObjectIdentifier {
         ObjectIdentifier(self)
     }
 
     /// For a draft: `starts` and `closes` are the task's own times, where it has them.
-    init(draft terms: PosterTerms?, requirements: [Requirement], starts: Date?, closes: Date?, now: Date = Date()) {
+    init(
+        draft terms: PosterTerms?, requirements: [Requirement], starts: Date?, closes: Date?, isOffers: Bool = false, now: Date = Date()
+    ) {
+        speaksOfOffers = isOffers
         api = .shared
         subject = .draft
         stage = .ready
@@ -171,6 +176,7 @@ final class LetPantopusModel: Identifiable {
             latest = [gig.timeWindowStart ?? gig.scheduledStart, gig.deadline].compactMap { DealTimes.date($0) }.min()
             zone = gig.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
             opened = terms
+            speaksOfOffers = gig.priceStyle == .setPrice
             show(seen.problems ?? [])
             stage = .ready
         } catch {

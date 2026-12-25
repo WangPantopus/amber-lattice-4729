@@ -106,8 +106,9 @@ struct CompareBidsView: View {
             placeholder: {
                 BesideListNote(
                     icon: .copy,
-                    title: "Compare bids",
-                    line: "Choose a bid to see everything it includes.",
+                    title: model.title,
+                    line: model.page?.speaksOfOffers == true
+                        ? "Choose someone to see everything they include." : "Choose a bid to see everything it includes.",
                     identifier: "compareBids.placeholder"
                 )
             }
@@ -163,7 +164,7 @@ struct CompareBidsView: View {
 
     private func list(isBeside: Bool) -> some View {
         VStack(spacing: Spacing.s0) {
-            DealTopBar(title: "Compare bids", onBack: onBack) {
+            DealTopBar(title: model.title, onBack: onBack) {
                 if isBeside, let count = model.page?.countLine {
                     Text(count)
                         .scaledFont(14, weight: .semibold)
@@ -335,7 +336,13 @@ struct LetPantopusCard: View {
     var body: some View {
         switch page.liveDeal?.state {
         case "on":
-            DealCard(title: "Assist me", line: "Compare bids and draft replies.", opens: true, identifier: identifier, action: onOpen)
+            DealCard(
+                title: "Assist me",
+                line: DealWords.assist(isOffers: page.speaksOfOffers),
+                opens: true,
+                identifier: identifier,
+                action: onOpen
+            )
         case "paused":
             DealCard(
                 title: "Review and start again",
@@ -400,7 +407,13 @@ private struct CompareBidCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .multilineTextAlignment(.leading)
-            DealCard(title: bid.totalLine, line: bid.scopeLine, isChosen: isPicked, isComplete: bid.isComplete, opens: true)
+            DealCard(
+                title: bid.totalLine,
+                line: [bid.scopeLine, bid.counterLine].compactMap(\.self).joined(separator: "\n"),
+                isChosen: isPicked,
+                isComplete: bid.isComplete,
+                opens: true
+            )
         }
         .padding(.top, Spacing.s1)
     }
@@ -426,6 +439,9 @@ private struct CompareBidCard: View {
             if let scope = bid.scopeShort {
                 Text(scope).scaledFont(14).foregroundStyle(Theme.Color.appTextStrong)
             }
+            if let line = bid.counterLine {
+                Text(line).scaledFont(14).foregroundStyle(Theme.Color.appTextSecondary)
+            }
         }
         .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
@@ -443,7 +459,8 @@ private struct CompareBidCard: View {
     private var spoken: String {
         [
             bid.person.name, bid.person.ratingLine, bid.person.badges?.joined(separator: ", "), bid.totalLine,
-            isBeside ? bid.scopeShort : bid.scopeLine, isPicked ? "Pantopus would pick this one" : nil
+            isBeside ? bid.scopeShort : bid.scopeLine, bid.counterLine,
+            isPicked ? "Pantopus would pick this one" : nil
         ]
         .compactMap(\.self).joined(separator: ". ")
     }

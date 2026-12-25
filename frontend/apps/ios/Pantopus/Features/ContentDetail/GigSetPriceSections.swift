@@ -28,7 +28,7 @@ struct GigViewerOfferPanel: View {
     var body: some View {
         GigNoteCard(title: "Your offer", text: words, identifier: "gigDetail.yourOffer") {
             if viewModel.viewerBidIsOutdated, let onAnswer {
-                GigNoteButton(title: "Check your bid", identifier: "gigDetail.yourOffer.check") {
+                GigNoteButton(title: "Check your offer", identifier: "gigDetail.yourOffer.check") {
                     onAnswer(viewModel.viewerBid?.isSuggestedPrice == true ? .suggest : .yes)
                 }
             }
@@ -52,7 +52,7 @@ struct GigViewerOfferPanel: View {
     }
 
     private var words: String {
-        viewModel.viewerBidIsOutdated ? "The task changed. Check your bid.\n\(note)" : note
+        viewModel.viewerBidIsOutdated ? "The task changed. Check your offer.\n\(note)" : note
     }
 
     private func takePostedPrice(_ price: Double) {

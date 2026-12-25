@@ -17,7 +17,7 @@ struct BidReviewPage: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            DealSheetBar(title: "Review your bid", isBusy: model.isSending, onBack: back, onClose: onClose)
+            DealSheetBar(title: "Review your \(model.noun)", isBusy: model.isSending, onBack: back, onClose: onClose)
             ScrollView {
                 if let preview = model.preview {
                     content(preview)
@@ -34,7 +34,7 @@ struct BidReviewPage: View {
                         isBusy: model.isSending,
                         identifier: "bidReview.send"
                     ) { Task { if await model.send() { onSent() } } },
-                    quiet: DealAct(title: "Edit bid", identifier: "bidReview.edit", run: back),
+                    quiet: DealAct(title: "Edit \(model.noun)", identifier: "bidReview.edit", run: back),
                     why: NetworkMonitor.shared.isOnline ? nil : DealWords.offline
                 )
             }
@@ -50,7 +50,7 @@ struct BidReviewPage: View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             DealHeading(text: preview.title)
             DealRowGroup(rows: preview.work, identifier: "bidReview.work")
-            DealOverline(text: "Your bid")
+            DealOverline(text: "Your \(model.noun)")
             DealRowGroup(rows: preview.money, identifier: "bidReview.money")
             if let rate = preview.rate {
                 DealCard(title: rate.title, line: rate.line, tone: rate.tone == "warn" ? .warning : .info, identifier: "bidReview.rate")
@@ -138,7 +138,7 @@ struct BidTripPage: View {
             }
             .scrollDismissesKeyboard(.interactively)
             DealBottomBar(primary: DealAct(
-                title: "Use for this bid",
+                title: "Use for this \(model.noun)",
                 isEnabled: NetworkMonitor.shared.isOnline,
                 isBusy: model.isLooking,
                 identifier: "bidTrip.use"

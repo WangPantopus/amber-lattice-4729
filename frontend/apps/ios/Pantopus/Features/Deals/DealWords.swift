@@ -17,6 +17,11 @@ enum DealWords {
     static let unsure = "I couldn\u{2019}t confirm that. Check before you try again."
     static let promise = "I\u{2019}ll look for the best fit within your rules. You can see what I did and stop new actions at any time."
 
+    /// What "Assist me" does; on a price the poster set people make offers.
+    static func assist(isOffers: Bool) -> String {
+        isOffers ? "Compare offers and draft replies." : "Compare bids and draft replies."
+    }
+
     /// "All four requirements covered": numbers to ten as words.
     static func number(_ count: Int) -> String {
         let words = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]

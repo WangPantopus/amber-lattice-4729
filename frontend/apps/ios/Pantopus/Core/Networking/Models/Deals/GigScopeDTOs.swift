@@ -269,6 +269,11 @@ public struct GigCompareResponse: Decodable, Sendable, Hashable {
         public let revision: Int?
     }
 
+    /// On a price the poster set people make offers: the server counts "2 people" there, "2 bids" elsewhere.
+    public var speaksOfOffers: Bool {
+        countLine?.contains("bid") == false
+    }
+
     public let gigId: String
     public let title: String
     public let countLine: String?
@@ -370,6 +375,8 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
     public let counter: Act?
     /// While a change that was asked for waits for an answer.
     public let takeBack: Act?
+    /// What came of one: "Alex said no to $80."
+    public let counterLine: String?
     public let status: String?
 
     /// Its payment was begun and not finished: "Finish $85 booking".
@@ -395,6 +402,7 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
         case timeLine = "time_line"
         case feeLine = "fee_line"
         case takeBack = "take_back"
+        case counterLine = "counter_line"
     }
 }
 

@@ -62,7 +62,8 @@ struct GigDealPriceStep: View {
         let isOn = viewModel.form.instructions != nil
         DealCard(
             title: "Let Pantopus handle it",
-            line: isOn ? "Assist me. Compare bids and draft replies." : "Set a limit and choose when to ask you.",
+            line: isOn ? "Assist me. \(DealWords.assist(isOffers: viewModel.priceStyle == .setPrice))"
+                : "Set a limit and choose when to ask you.",
             tone: .info,
             opens: true,
             identifier: "gigPrice.letPantopus"
@@ -147,7 +148,7 @@ struct GigDealReviewStep: View {
         DealOverline(text: "Only you see this")
         DealCard(
             title: "Assist me",
-            line: "Compare bids and draft replies.",
+            line: DealWords.assist(isOffers: viewModel.priceStyle == .setPrice),
             tone: .info,
             opens: true,
             identifier: "gigReview.instructions"
@@ -160,6 +161,10 @@ struct GigDealReviewStep: View {
 struct GigInstructionsNote: View {
     let viewModel: GigComposeViewModel
 
+    private var compares: String {
+        "I\u{2019}ll compare the \(viewModel.priceStyle == .setPrice ? "offers" : "bids") as they come in."
+    }
+
     var body: some View {
         switch viewModel.instructionSaver.stage {
         case .idle:
@@ -169,7 +174,7 @@ struct GigInstructionsNote: View {
         case let .saved(ends):
             DealCard(
                 title: "You\u{2019}ll pick and pay.",
-                line: ["I\u{2019}ll compare the bids as they come in.", ends].compactMap(\.self).joined(separator: " "),
+                line: [compares, ends].compactMap(\.self).joined(separator: " "),
                 tone: .info,
                 identifier: "gigCompose.success.instructions"
             )

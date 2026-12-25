@@ -50,7 +50,7 @@ struct LetPantopusSheet: View {
             DealNote(text: DealWords.promise)
             DealCard(
                 title: "Assist me",
-                line: "Compare bids and draft replies.",
+                line: DealWords.assist(isOffers: model.speaksOfOffers),
                 isChosen: true,
                 identifier: "letPantopus.assist"
             )

@@ -41,7 +41,7 @@ struct BidFormSheet: View {
         .task { await model.read() }
         .interactiveDismissDisabled(model.isTouched || model.isSending)
         .closesOnEscape(enabled: !model.isSending, perform: close)
-        .confirmationDialog("Keep this bid as a draft?", isPresented: $asksToClose, titleVisibility: .visible) {
+        .confirmationDialog("Keep this \(model.noun) as a draft?", isPresented: $asksToClose, titleVisibility: .visible) {
             Button("Save draft") { saveDraft() }
             Button("Discard changes", role: .destructive) { dismiss() }
             Button("Keep editing", role: .cancel) {}
@@ -124,9 +124,14 @@ private struct BidFormPage: View {
                 time
                 PlaceRowDivider()
                 if model.target.kind == .yes {
-                    DealRow(label: "Total bid", value: model.totalText ?? "", identifier: "bidForm.total")
+                    DealRow(label: "Their price", value: model.totalText ?? "", identifier: "bidForm.total")
                 } else {
-                    DealAmountRow(label: "Total bid", placeholder: "$0", text: $model.total, identifier: "bidForm.total")
+                    DealAmountRow(
+                        label: model.target.kind == .bid ? "Total bid" : "Your price",
+                        placeholder: "$0",
+                        text: $model.total,
+                        identifier: "bidForm.total"
+                    )
                 }
             }
             if !model.rows.isEmpty {
@@ -248,7 +253,7 @@ private struct BidFormPage: View {
     private var buttons: some View {
         DealBottomBar(
             primary: DealAct(
-                title: "Review \(model.totalText.map { "\($0) " } ?? "")bid",
+                title: "Review \(model.totalText.map { "\($0) " } ?? "")\(model.noun)",
                 isEnabled: model.canReview && NetworkMonitor.shared.isOnline,
                 isBusy: model.isLooking,
                 identifier: "bidForm.review"

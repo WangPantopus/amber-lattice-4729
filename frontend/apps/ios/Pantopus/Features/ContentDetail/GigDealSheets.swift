@@ -82,9 +82,13 @@ struct GigCompareEntry: View {
 
     var body: some View {
         VStack(spacing: Spacing.s3) {
-            DealCard(title: "Compare bids", line: line, tone: .info, opens: true, identifier: "gigDetail.compareBids") {
-                pages.comparing = OpenedPage()
-            }
+            DealCard(
+                title: viewModel.priceStyle == .setPrice ? "Compare helpers" : "Compare bids",
+                line: line,
+                tone: .info,
+                opens: true,
+                identifier: "gigDetail.compareBids"
+            ) { pages.comparing = OpenedPage() }
             if let page, DealAgentFlags.shared.isOn {
                 LetPantopusCard(page: page, identifier: "gigDetail.letPantopus") {
                     instructing = LetPantopusModel(gigId: viewModel.gigId, ruleId: page.liveDeal?.id)

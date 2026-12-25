@@ -41,6 +41,10 @@ final class CompareBidsModel {
         page?.bids.first { $0.id == id }
     }
 
+    var title: String {
+        page?.speaksOfOffers == true ? "Compare helpers" : "Compare bids"
+    }
+
     var picked: GigCompareBid? {
         page?.recommendation.flatMap { bid($0.bidId) }
     }

@@ -155,7 +155,7 @@ final class BidFormModel {
             self.starts = nil
             ends = nil
         }
-        if live?.scopeOutdated == true { taskChanged = "The task changed. Check your bid." }
+        if live?.scopeOutdated == true { taskChanged = "The task changed. Check your \(noun)." }
         opened = draft
         changed()
     }

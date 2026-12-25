@@ -39,9 +39,13 @@ extension BidFormModel {
     var screenTitle: String {
         switch target.kind {
         case .bid: isEditing ? "Edit bid" : gig.map(Self.isLicensed) == true ? "Send a quote" : "Send a bid"
-        case .yes: "Your yes"
-        case .suggest: "Suggest a different price"
+        case .yes, .suggest: isEditing ? "Edit offer" : "Send an offer"
         }
+    }
+
+    /// On a price the poster set nobody bids: people make an offer.
+    var noun: String {
+        target.kind == .bid ? "bid" : "offer"
     }
 
     private static func isLicensed(_ gig: GigDTO) -> Bool {
@@ -93,7 +97,7 @@ extension BidFormModel {
         if left > 0 {
             let title = left == 1 ? "One requirement isn\u{2019}t covered"
                 : "\(DealWords.capital(DealWords.number(left))) requirements aren\u{2019}t covered"
-            let line = "The poster asked for \(left == 1 ? "it" : "them"). You can still send the bid."
+            let line = "The poster asked for \(left == 1 ? "it" : "them"). You can still send the \(noun)."
             return Coverage(title: title, line: line, tone: .warning)
         }
         if unsure > 0 {

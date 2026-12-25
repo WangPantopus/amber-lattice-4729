@@ -592,7 +592,7 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
         guard let gigId = dto.gigId else { return }
         // A task that says what it includes is answered row by row; one from before the list keeps the older form.
         if GigScopeFlags.shared.isOn, dto.scopeState != nil {
-            formTarget = BidFormTarget(gigId: gigId)
+            formTarget = BidFormTarget(gigId: gigId, kind: dto.postedPrice == nil ? .bid : dto.isSuggestedPrice ? .suggest : .yes)
         } else {
             openOlderForm(dto, gigId: gigId)
         }
@@ -1030,7 +1030,7 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     private static func subtitle(for dto: BidDTO, now: Date) -> String {
         // The poster can't take it until the helper has looked at it again.
         if GigScopeFlags.isOnAnywhere, dto.scopeOutdated == true, dto.status == "pending" {
-            return "The task changed. Check your bid."
+            return dto.postedPrice == nil ? "The task changed. Check your bid." : "The task changed. Check your offer."
         }
         var parts: [String] = []
         if let category = dto.gig?.category, !category.isEmpty {

@@ -20,7 +20,7 @@ struct CompareBidPage: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            if !isBeside { DealTopBar(title: model.bid(bidId)?.person.name ?? "Compare bids", onBack: onBack) }
+            if !isBeside { DealTopBar(title: model.bid(bidId)?.person.name ?? model.title, onBack: onBack) }
             ScrollView {
                 if let bid = model.bid(bidId) {
                     content(bid)
@@ -64,6 +64,7 @@ struct CompareBidPage: View {
                     DealRow(label: "Total", value: bid.totalShort ?? bid.totalLine, isStrong: true, identifier: "compareBid.total")
                 }
             }
+            if let line = bid.counterLine { DealNote(text: line).accessibilityIdentifier("compareBid.counterLine") }
             if let message = bid.message, !message.isEmpty {
                 DealOverline(text: "In their words")
                 Text("\u{201C}\(message)\u{201D}")
