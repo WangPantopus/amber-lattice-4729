@@ -15,8 +15,8 @@ import { useDealAgent, useGigScope } from '@/lib/takenCareOf';
 import { useMe } from '@/lib/me';
 import { dropDraft, handOver, readDraft, saveDraft } from '@/components/deals/drafts';
 import JobIncludes, { NO_TAPS, useJobIncludes, type JobTaps } from '@/components/deals/JobIncludes';
-import { DraftInstructions, HandleItCard, draftLines, termsFor, type DraftTerms } from '@/components/deals/Instructions';
-import ReviewTask, { DraftOffer, StartingCard, useStartAfterPosting, type PublicTask } from '@/components/deals/ReviewTask';
+import { DraftInstructions, HandleItCard, draftLines, termsFor, untilProblem, type DraftTerms } from '@/components/deals/Instructions';
+import ReviewTask, { DraftOffer, StartingCard, alsoPublic, mayReplaceDraft, useStartAfterPosting, type PublicTask } from '@/components/deals/ReviewTask';
 import { compareUntil, endOf, fromField, lengthText, momentText, timeField, toField, whenText } from '@/components/deals/times';
 import type {
   ScheduleType,
@@ -295,10 +295,12 @@ function QuickComposerContent() {
   const canHandle = dealsOn && choice.way !== 'need_now';
   const mine = canHandle ? (terms ? draftLines(terms, job.asked, compareAt) : null) : undefined;
   const modules = { deliveryData, proServicesData, careData, logisticsData, remoteData, eventData, urgentData };
-  const keepDraft = () => {
+  const keepDraft = async () => {
+    if (offered && !(await mayReplaceDraft())) return;
     const kept = !!me && saveDraft<QuickDraft>(DRAFT, me, { text, scheduleType, scheduledDate, until, choice, location: selectedLocation, response: draftResponse, category: draftCategory, archetype: archetypeOverride, modules, taps, terms });
     if (!kept) { toast.error('This browser couldn’t keep the draft.'); return; }
     setSheet(null);
+    setOffered(null);
     toast.success('Draft saved on this device. Nothing is posted.');
   };
   const openDraft = (draft: QuickDraft) => {
@@ -311,12 +313,12 @@ function QuickComposerContent() {
     setOffered(null);
   };
   const missing = (): string | null => (activeArchetype !== 'remote_task' && !selectedLocation?.address ? 'Please select a location before posting.'
-    : scope && scheduleType === 'scheduled' && (!startsAt || startsAt <= new Date()) ? 'Choose a day and time that hasn’t passed.' : priceProblem(choice));
+    : scope && scheduleType === 'scheduled' && (!startsAt || startsAt <= new Date()) ? 'Choose a day and time that hasn’t passed.' : priceProblem(choice) ?? (canHandle ? untilProblem(terms, startsAt) : null));
   const review = () => { const problem = missing(); setPostError(problem ?? ''); if (!problem) setSheet('review'); };
   const publicTask: PublicTask | null = draftResponse ? {
     title: draftResponse.draft.title, words: draftResponse.draft.description,
     line: [whenText(startsAt, endsAt) ?? { asap: 'As soon as possible', today: 'Today', flexible: 'Any day', scheduled: '' }[scheduleType], lengthText(choice.hours), activeArchetype === 'remote_task' ? 'online' : 'your area'].filter(Boolean).join(' · '),
-    price: priceSaid(choice, draftCategory), hold: holdSaid(choice), includes: job.shown && !job.failed ? job.rows : null, more: [{ label: 'Category', value: draftCategory || 'General' }],
+    price: priceSaid(choice, draftCategory), hold: holdSaid(choice), includes: job.shown && !job.failed ? job.rows : null, more: alsoPublic({ category: draftCategory, tags: draftResponse.draft.tags, policy: draftResponse.draft.cancellation_policy ?? 'standard', urgent: choice.way === 'need_now' }),
   } : null;
 
   const handlePost = async () => {
@@ -470,7 +472,7 @@ function QuickComposerContent() {
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
         {starting && starting.gigId === postResult.gig.id ? (
-          <div className="w-full max-w-md px-4"><StartingCard starting={starting} onRetry={() => { void start(starting.gigId, starting.terms); }} onOpenTask={() => router.push(`/app/gigs-v2/${starting.gigId}`)} /></div>
+          <div className="w-full max-w-md px-4"><StartingCard starting={starting} category={draftCategory} asked={job.asked} onRetry={() => { void start(starting.gigId, starting.terms); }} onOpenTask={() => router.push(`/app/gigs-v2/${starting.gigId}`)} /></div>
         ) : null}
         <UndoToast
           gigId={postResult.gig.id}
@@ -523,7 +525,7 @@ function QuickComposerContent() {
               disabled={drafting}
               placeholder="e.g. I need someone to help me move a couch this Saturday…"
               rows={4}
-              className="w-full rounded-xl border border-app-border bg-white px-4 py-3 text-base resize-none focus:ring-2 focus:ring-primary-400 focus:border-transparent disabled:opacity-60 placeholder:text-gray-400"
+              className="w-full rounded-xl border border-app-border bg-app-surface text-app-text px-4 py-3 text-base resize-none focus:ring-2 focus:ring-primary-400 focus:border-transparent disabled:opacity-60 placeholder:text-app-text-muted"
             />
             <div className="absolute top-3 right-3 text-primary-400">
               <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
@@ -543,7 +545,7 @@ function QuickComposerContent() {
                   className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
                     scheduleType === opt.value
                       ? 'bg-primary-600 text-white'
-                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                      : 'bg-app-surface-sunken text-app-text-strong hover:bg-app-hover'
                   }`}
                 >
                   {opt.icon} {opt.label}
@@ -556,7 +558,7 @@ function QuickComposerContent() {
                 aria-label="Day and time"
                 value={scheduledDate}
                 onChange={e => { pickedWhen.current = true; setScheduledDate(e.target.value); }}
-                className="mt-2 rounded-lg border border-app-border px-3 py-2 text-sm"
+                className="mt-2 rounded-lg border border-app-border bg-app-surface text-app-text px-3 py-2 text-sm"
               />
             )}
             {scope && scheduleType === 'scheduled' && (
@@ -651,11 +653,11 @@ function QuickComposerContent() {
         <div className="lg:w-[40%] lg:min-w-[340px]">
           {draft ? (
             <div className="sticky top-8 space-y-4">
-              <div className="bg-white border border-app-border rounded-2xl p-6 shadow-sm">
-                <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">Preview</h3>
+              <div className="bg-app-surface border border-app-border rounded-2xl p-6 shadow-sm">
+                <h3 className="text-xs font-semibold text-app-text-muted uppercase tracking-wide mb-3">Preview</h3>
 
-                <h2 className="text-xl font-bold text-gray-900 mb-2">{draft.title}</h2>
-                <p className="text-sm text-gray-600 leading-relaxed mb-4 line-clamp-4">{draft.description}</p>
+                <h2 className="text-xl font-bold text-app-text mb-2">{draft.title}</h2>
+                <p className="text-sm text-app-text-secondary leading-relaxed mb-4 line-clamp-4">{draft.description}</p>
 
                 {/* Chips */}
                 <div className="flex flex-wrap gap-2 mb-3">
@@ -668,7 +670,7 @@ function QuickComposerContent() {
                       {draftCategory || 'Category'}
                     </button>
                     {showCategoryPicker && (
-                      <div className="absolute top-full left-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-10 max-h-48 overflow-y-auto w-48">
+                      <div className="absolute top-full left-0 mt-1 bg-app-surface border border-app-border rounded-lg shadow-lg z-10 max-h-48 overflow-y-auto w-48">
                         {ALL_CATEGORIES.map(cat => (
                           <button
                             key={cat}
@@ -676,8 +678,8 @@ function QuickComposerContent() {
                               chooseCategory(cat);
                               setShowCategoryPicker(false);
                             }}
-                            className={`block w-full text-left px-3 py-2 text-sm hover:bg-gray-50 ${
-                              cat === draftCategory ? 'font-semibold text-primary-600' : 'text-gray-700'
+                            className={`block w-full text-left px-3 py-2 text-sm hover:bg-app-hover ${
+                              cat === draftCategory ? 'font-semibold text-primary-600' : 'text-app-text-strong'
                             }`}
                           >
                             {cat}
@@ -688,18 +690,18 @@ function QuickComposerContent() {
                   </div>
 
                   {scheduleLabel && (
-                    <span className="px-3 py-1 rounded-full text-sm font-medium bg-gray-100 text-gray-700">
+                    <span className="px-3 py-1 rounded-full text-sm font-medium bg-app-surface-sunken text-app-text-strong">
                       {scheduleLabel.icon} {scheduleLabel.label}
                     </span>
                   )}
 
-                  <span className="px-3 py-1 rounded-full text-sm font-medium bg-gray-100 text-gray-700">
+                  <span className="px-3 py-1 rounded-full text-sm font-medium bg-app-surface-sunken text-app-text-strong">
                     {scope && (choice.way === 'quotes' || Number(choice.price) > 0) ? priceSaid(choice, draftCategory) : payLabel}
                   </span>
                 </div>
 
                 {/* Privacy note */}
-                <div className="flex items-center gap-1.5 pt-3 border-t border-gray-100 text-xs text-gray-500">
+                <div className="flex items-center gap-1.5 pt-3 border-t border-app-border-subtle text-xs text-app-text-secondary">
                   <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
                     <path fillRule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clipRule="evenodd" />
                   </svg>
@@ -717,7 +719,7 @@ function QuickComposerContent() {
               {scope ? (
                 <div className="space-y-1">
                   <button type="button" onClick={review} className="w-full bg-primary-600 text-white py-3.5 rounded-xl font-semibold text-lg hover:bg-primary-700 transition-colors" data-testid="gig.review">Review task</button>
-                  <button type="button" onClick={keepDraft} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="gig.saveDraft">Save draft</button>
+                  <button type="button" onClick={() => { void keepDraft(); }} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="gig.saveDraft">Save draft</button>
                 </div>
               ) : <button
                 onClick={handlePost}
@@ -742,9 +744,9 @@ function QuickComposerContent() {
               </button>
             </div>
           ) : (
-            <div className="sticky top-8 bg-gray-50 border border-dashed border-gray-300 rounded-2xl p-8 text-center">
+            <div className="sticky top-8 bg-app-surface-raised border border-dashed border-app-border-strong rounded-2xl p-8 text-center">
               <div className="text-4xl mb-3">✨</div>
-              <p className="text-gray-500 text-sm">
+              <p className="text-app-text-secondary text-sm">
                 Type what you need and tap <strong>Go</strong> — your draft will appear here
               </p>
             </div>
@@ -752,7 +754,7 @@ function QuickComposerContent() {
         </div>
       </div>
       {scope && publicTask ? (
-        <ReviewTask open={sheet === 'review'} onClose={() => setSheet(null)} task={publicTask} mine={mine} onPost={() => { void handlePost(); }} onSaveDraft={keepDraft} posting={posting} failure={sheet === 'review' ? postError || null : null} />
+        <ReviewTask open={sheet === 'review'} onClose={() => setSheet(null)} task={publicTask} mine={mine} onPost={() => { void handlePost(); }} onSaveDraft={() => { void keepDraft(); }} posting={posting} failure={sheet === 'review' ? postError || null : null} />
       ) : null}
       {canHandle ? (
         <DraftInstructions open={sheet === 'instructions'} onClose={() => setSheet(null)} value={terms} onUse={(next) => { setTerms(next); setSheet(null); }} onManual={() => { setTerms(null); setSheet(null); }}

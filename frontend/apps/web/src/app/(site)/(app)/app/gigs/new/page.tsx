@@ -20,8 +20,8 @@ import { useDealAgent, useGigScope } from '@/lib/takenCareOf';
 import { useMe } from '@/lib/me';
 import { dropDraft, readDraft, saveDraft, takeOver } from '@/components/deals/drafts';
 import JobIncludes, { NO_TAPS, tapsOf, useJobIncludes, type JobTaps } from '@/components/deals/JobIncludes';
-import { DraftInstructions, HandleItCard, draftLines, termsFor, type DraftTerms } from '@/components/deals/Instructions';
-import ReviewTask, { DraftOffer, StartingCard, useStartAfterPosting, type PublicTask } from '@/components/deals/ReviewTask';
+import { DraftInstructions, HandleItCard, draftLines, termsFor, untilProblem, type DraftTerms } from '@/components/deals/Instructions';
+import ReviewTask, { DraftOffer, StartingCard, alsoPublic, mayReplaceDraft, useStartAfterPosting, type PublicTask } from '@/components/deals/ReviewTask';
 import { compareUntil, endOf, fromField, lengthText, momentText, timeField, toField, whenText } from '@/components/deals/times';
 
 interface TaskItem {
@@ -315,16 +315,18 @@ function PostTaskPageContent() {
     line: [whenText(startsAt, endsAt) ?? (choice.way === 'need_now' ? 'As soon as possible' : 'Any day'), lengthText(choice.hours), 'your area'].filter(Boolean).join(' · '),
     price: priceSaid(choice, category), hold: holdSaid(choice), includes: job.shown && !job.failed ? job.rows : null,
     more: [
-      { label: 'Category', value: category || 'General' },
+      ...alsoPublic({ category, tags: tags.split(',').map((tag) => tag.trim()).filter(Boolean), policy: cancellationPolicy, urgent: isUrgent, items: items.map((item) => item.name.trim()).filter(Boolean) }),
       ...(selectedBeneficiary ? [{ label: 'Posted by', value: myBusinesses.find((biz) => biz.business_user_id === selectedBeneficiary)?.business?.name || 'Your business' }] : []),
       ...(closesAt ? [{ label: 'Deadline', value: momentText(closesAt).replace(' · ', ' at ') }] : []),
       ...(mediaFiles.length ? [{ label: 'Files', value: String(mediaFiles.length) }] : []),
     ],
   };
-  const keepDraft = () => {
+  const keepDraft = async () => {
+    if (offered && !(await mayReplaceDraft())) return;
     const kept = !!me && saveDraft<FullDraft>(DRAFT, me, { title, description, category, choice, from, until, deadline, deadlineTime, tags, isUrgent, items, cancellationPolicy, location: selectedLocation, beneficiary: selectedBeneficiary, taps, terms });
     if (!kept) { toast.error('This browser couldn’t keep the draft.'); return; }
     setSheet(null);
+    setOffered(null);
     toast.success(mediaFiles.length ? 'Draft saved on this device, without the files. Nothing is posted.' : 'Draft saved on this device. Nothing is posted.');
   };
   const openDraft = (draft: FullDraft) => {
@@ -391,6 +393,8 @@ function PostTaskPageContent() {
       setError('Please fix the highlighted fields.');
       return;
     }
+    const late = canHandle ? untilProblem(terms, startsAt ?? closesAt) : null;
+    if (late) { setSheet(null); setError(late); window.scrollTo({ top: 0 }); return; }
     if (scope && !isEditMode && !confirmed) { setSheet('review'); return; }
 
     // Combine date + optional time for deadline
@@ -579,7 +583,7 @@ function PostTaskPageContent() {
   if (posted && starting) {
     return (
       <div className="mx-auto max-w-md px-4 py-10">
-        <StartingCard starting={starting} onOpenTask={() => router.push(`/app/gigs/${posted}`)}
+        <StartingCard starting={starting} category={category} asked={job.asked} onOpenTask={() => router.push(`/app/gigs/${posted}`)}
           onRetry={() => { void start(posted, starting.terms).then((on) => { if (on) { toast.success('Your instructions are on.'); router.push(`/app/gigs/${posted}`); } }); }} />
       </div>
     );
@@ -1062,12 +1066,12 @@ function PostTaskPageContent() {
             >
               {submitting ? (uploadProgress || (isEditMode ? 'Saving…' : 'Posting…')) : (isEditMode ? 'Save Changes' : scope ? 'Review task' : 'Post Task')}
             </button>
-            {scope && !isEditMode ? <button type="button" onClick={keepDraft} disabled={submitting} className={`mt-1 w-full justify-center ${TEXT_BUTTON}`} data-testid="gig.saveDraft">Save draft</button> : null}
+            {scope && !isEditMode ? <button type="button" onClick={() => { void keepDraft(); }} disabled={submitting} className={`mt-1 w-full justify-center ${TEXT_BUTTON}`} data-testid="gig.saveDraft">Save draft</button> : null}
           </div>
         </form>
         )}
         {scope && !isEditMode ? (
-          <ReviewTask open={sheet === 'review'} onClose={() => setSheet(null)} task={publicTask} mine={mine} posting={submitting} failure={sheet === 'review' ? error || null : null} onSaveDraft={keepDraft}
+          <ReviewTask open={sheet === 'review'} onClose={() => setSheet(null)} task={publicTask} mine={mine} posting={submitting} failure={sheet === 'review' ? error || null : null} onSaveDraft={() => { void keepDraft(); }}
             onPost={() => { reviewed.current = true; void handleSubmit(); }} />
         ) : null}
         {canHandle ? (

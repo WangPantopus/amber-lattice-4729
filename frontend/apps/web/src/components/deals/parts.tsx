@@ -78,6 +78,11 @@ export const FIELD = `min-h-[44px] rounded-lg border border-app-border-strong bg
 /** Holds rows that are filled in. */
 export const FIELDS = 'divide-y divide-app-border-subtle rounded-xl border border-app-border bg-app-surface';
 
+/** A sheet's buttons: in sight at its end while what is above them scrolls. In a window with little height they come after it. */
+export function SheetButtons({ children }: { children: ReactNode }) {
+  return <div className="-mx-4 -mb-4 space-y-1 border-t border-app-border-subtle bg-app-surface px-4 pb-3 pt-3 [@media(min-height:561px)]:sticky [@media(min-height:561px)]:-bottom-4 [@media(min-height:561px)]:z-10">{children}</div>;
+}
+
 const TONES = {
   info: { box: 'border-primary-200 bg-primary-50 dark:border-primary-800', title: 'text-primary-700' },
   plain: { box: 'border-app-border bg-app-surface', title: 'text-app-text' },

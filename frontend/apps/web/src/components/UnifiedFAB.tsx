@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { openFeedComposer } from '@/lib/feedComposerEvents';
 import { launchFeatures } from '@/lib/featureFlags';
+import { gigScopeOn } from '@/lib/takenCareOf';
 
 export interface UnifiedFABAction {
   key: string;
@@ -44,8 +45,11 @@ const ROUTES_WITHOUT_FAB = ['/app/chat', '/app/mailbox', '/app/moments', '/app/p
 export const isBusinessChat = (pathname: string) => /^\/app\/business(?:es)?\/[^/]+\/(?:chat|inbox)(?:\/|$)/.test(pathname);
 
 /** Whether a quick-actions button (global or page-level) floats over this route. */
+// The deal agent's pages, and the composers while they hold its list, sheet and review: the button covered their words and ticks.
+const isDealPage = (pathname: string) => /^\/app\/(?:deals|gigs\/[^/]+\/bids)(?:\/|$)/.test(pathname) || (/^\/app\/gigs(?:-v2)?\/new\/?$/.test(pathname) && gigScopeOn());
+
 export function routeHasFab(pathname: string): boolean {
-  return !isBusinessChat(pathname) && !ROUTES_WITHOUT_FAB.some((r) => pathname === r || pathname.startsWith(`${r}/`));
+  return !isBusinessChat(pathname) && !isDealPage(pathname) && !ROUTES_WITHOUT_FAB.some((r) => pathname === r || pathname.startsWith(`${r}/`));
 }
 
 interface UnifiedFABProps {

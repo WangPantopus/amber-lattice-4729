@@ -11,7 +11,7 @@ import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { FILLED_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { toast } from '@/components/ui/toast-store';
 import { COMPARE_KEY } from './keys';
-import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Lines, Note, centsOf, dollarsOf } from './parts';
+import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Lines, Note, SheetButtons, centsOf, dollarsOf } from './parts';
 import { NOT_LOADED, OFFLINE_NOT_SENT, isRefusal, reasonOf } from './words';
 
 export default function AskForChange({ gigId, bid, onClose }: { gigId: string; bid: deals.ComparedBid | null; onClose: () => void }) {
@@ -23,13 +23,15 @@ export default function AskForChange({ gigId, bid, onClose }: { gigId: string; b
   const [left, setLeft] = useState<string[]>([]);
   const [amount, setAmount] = useState('');
   const [words, setWords] = useState('');
+  /** They wrote something of their own: it isn't rewritten under them. */
+  const [own, setOwn] = useState(false);
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const bidId = bid?.id ?? null;
   useEffect(() => {
     if (!bidId) return undefined;
     let current = true;
-    setDraft(null); setError(null); setFailure(null); setLeft([]);
+    setDraft(null); setError(null); setFailure(null); setLeft([]); setOwn(false);
     deals.draftChange(gigId, bidId).then((next) => {
       if (!current) return;
       setDraft(next); setAmount(next.amount_cents ? String(next.amount_cents / 100) : ''); setWords(next.message ?? '');
@@ -41,6 +43,16 @@ export default function AskForChange({ gigId, bid, onClose }: { gigId: string; b
   // The server's button names whom it goes to: "Send to Alex".
   const name = draft?.button.replace(/^Send to /, '') ?? '';
   const include = (draft?.include ?? []).filter((item) => !left.includes(item.key)).map((item) => item.key);
+  // The words follow the ticks until the poster writes their own: a helper never reads a request that isn't one.
+  const tick = (key: string, on: boolean) => {
+    if (!draft) return;
+    const next = on ? left.filter((one) => one !== key) : [...left, key];
+    setLeft(next);
+    if (own) return;
+    const asked = draft.include.filter((item) => !next.includes(item.key)).map((item) => `${item.label.charAt(0).toLowerCase()}${item.label.slice(1)}`);
+    setWords(!next.length ? draft.message ?? '' : asked.length ? `Could you also ${asked.length > 1 ? `${asked.slice(0, -1).join(', ')} and ` : ''}${asked[asked.length - 1]}?` : '');
+  };
+  const same = !include.length && cents === bid?.amount_cents;
   const readAgain = () => client.invalidateQueries({ queryKey: [...COMPARE_KEY, gigId] });
   const send = async () => {
     if (!bidId || !cents || sending) return;
@@ -70,7 +82,7 @@ export default function AskForChange({ gigId, bid, onClose }: { gigId: string; b
               {draft.include.length ? (
                 <div role="group" aria-label={`Ask ${name} to add`} className="space-y-2.5">
                   <Caption>Ask {name} to add</Caption>
-                  {draft.include.map((item) => <Choice key={item.key} on={!left.includes(item.key)} title={item.label} onChange={(on) => setLeft(on ? left.filter((key) => key !== item.key) : [...left, item.key])} testId={`askForChange.${item.key}`} />)}
+                  {draft.include.map((item) => <Choice key={item.key} on={!left.includes(item.key)} title={item.label} onChange={(on) => tick(item.key, on)} testId={`askForChange.${item.key}`} />)}
                 </div>
               ) : null}
               <div className={FIELDS}>
@@ -80,16 +92,17 @@ export default function AskForChange({ gigId, bid, onClose }: { gigId: string; b
               </div>
               {draft.amount_note || (cents && cents !== draft.amount_cents) ? <Note>{cents && cents !== draft.amount_cents ? 'You typed this. ' : ''}{draft.amount_note}</Note> : null}
               <label className="block"><span className="px-1 text-[13px] font-bold uppercase tracking-wide text-app-text-secondary">Message</span>
-                <textarea rows={3} maxLength={500} value={words} onChange={(event) => setWords(event.target.value)} className={`mt-2 w-full resize-y !font-normal ${FIELD}`} data-testid="askForChange.message" /></label>
+                <textarea rows={3} maxLength={500} value={words} onChange={(event) => { setOwn(true); setWords(event.target.value); }} className={`mt-2 w-full resize-y !font-normal ${FIELD}`} data-testid="askForChange.message" /></label>
               <Note>{draft.after}{draft.expires_line ? ` ${draft.expires_line}` : ''}</Note>
             </>
           )}
+          {draft && same ? <Note testId="askForChange.same">Nothing is different yet. Change the total, or ask for something to add.</Note> : null}
           {failure ? <InfoCard tone="warn" title={failure} status testId="askForChange.failure" /> : null}
           {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
-          <div className="space-y-1 pt-1">
-            {draft ? <button type="submit" disabled={!cents || sending || offline} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="askForChange.send">{sending ? 'Sending…' : cents ? `Send ${dollarsOf(cents)} to ${name}` : draft.button}</button> : null}
+          <SheetButtons>
+            {draft ? <button type="submit" disabled={!cents || same || sending || offline} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="askForChange.send">{sending ? 'Sending…' : cents ? `Send ${dollarsOf(cents)} to ${name}` : draft.button}</button> : null}
             <button type="button" onClick={onClose} disabled={sending} className={`w-full justify-center ${TEXT_BUTTON}`}>Not now</button>
-          </div>
+          </SheetButtons>
         </form>
       ),
     }} />

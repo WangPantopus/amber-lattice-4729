@@ -38,6 +38,7 @@ import { useToPayCount } from '@/components/money/useToPay';
 import { useMyOrdersRow } from '@/components/storefront/useOrders';
 import { useRewardsRow } from '@/components/loyalty/useRewards';
 import { ACTIVITY_PATH, activityHref } from '@/lib/activityHub';
+import { dropOthersDrafts } from '@/components/deals/drafts';
 import { TAKEN_CARE_OF_PATH, gigScopeOn, useDealAgent, useTakenCareOf } from '@/lib/takenCareOf';
 import { useTakingCare } from '@/components/takenCareOf/useTakingCare';
 import CreateSheetHost, { openCreateSheet } from '@/components/nav/CreateSheet';
@@ -476,6 +477,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const { on: takenCareOf } = useTakenCareOf(Boolean(user?.id));
   // The deal agent's switches are read here too, so a link or a button knows them wherever the person starts (only while Gigs is open).
   useDealAgent(Boolean(user?.id));
+  const signedInAs = user?.id ?? null;
+  useEffect(() => { if (signedInAs) dropOthersDrafts(String(signedInAs)); }, [signedInAs]);
   const takingCare = useTakingCare(takenCareOf && shellReadsReleased, 5 * 60_000).data;
   const takingCareCount = takingCare && !takingCare.paused ? takingCare.count : 0;
   const isPersonalContext = !isBusinessContext && !isHomeContext;

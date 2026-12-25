@@ -19,7 +19,7 @@ import { TAKEN_CARE_OF_PATH, useDealAgent } from '@/lib/takenCareOf';
 import { previewAsking } from './adult';
 import { useDealPage } from './guard';
 import { DEAL_KEY } from './keys';
-import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, centsOf } from './parts';
+import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, SheetButtons, centsOf } from './parts';
 import { dealPath } from './paths';
 import { fromField, toField } from './times';
 import { NOT_LOADED, OFFLINE_NOT_SENT, PROMISE, codeOf, reasonOf } from './words';
@@ -39,7 +39,7 @@ interface Search {
 }
 const typed = (terms: deals.HelperTerms): Search => ({
   categories: terms.categories, radius: String(terms.radius_miles), windows: terms.windows, rate: terms.min_net_cents_per_hour ? String(terms.min_net_cents_per_hour / 100) : '',
-  estimates: true, trip: String(terms.trip_minutes), perMile: (terms.cents_per_mile / 100).toFixed(2), buffer: String(terms.buffer_minutes), until: toField(terms.until).slice(0, 10),
+  estimates: true, trip: String(terms.trip_minutes), perMile: terms.cents_per_mile ? (terms.cents_per_mile / 100).toFixed(2) : '', buffer: String(terms.buffer_minutes), until: toField(terms.until).slice(0, 10),
 });
 /** `was`: the end as it is saved; only another day changes it. */
 const termsOf = (search: Search, was: string | null): deals.HelperTerms => ({
@@ -89,13 +89,13 @@ function Availability({ id, search, onSave, onBack }: { id: string; search: Sear
       ))}
       {windows.length < MOST_WINDOWS ? <button type="button" onClick={() => setWindows([...windows, { days: [], from: '18:00', to: '21:00' }])} className={`gap-1.5 ${TEXT_BUTTON}`}><Plus aria-hidden className="h-4 w-4" />Add other times</button> : null}
       <div className={FIELDS}>
-        <FieldRow label="Look until">{(field) => <input id={field} type="date" value={until} onChange={(event) => setUntil(event.target.value)} className={FIELD} data-testid="availability.until" />}</FieldRow>
+        <FieldRow label="Search ends">{(field) => <input id={field} type="date" value={until} onChange={(event) => setUntil(event.target.value)} className={FIELD} data-testid="availability.until" />}</FieldRow>
       </div>
       {wrong ? <InfoCard tone="warn" title={wrong} status /> : null}
-      <div className="space-y-1">
+      <SheetButtons>
         <button type="submit" disabled={!!wrong} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="availability.save">Save</button>
         <button type="button" onClick={onBack} className={`w-full justify-center ${TEXT_BUTTON}`}>Back</button>
-      </div>
+      </SheetButtons>
     </form>
   );
 }
@@ -124,6 +124,7 @@ function SearchForm({ start, saved, othersSee, home, onDone }: { start: Search; 
   const others = problems.filter((problem) => !['categories', 'radius_miles', 'windows', 'until', 'min_net_cents_per_hour', 'trip_minutes', 'cents_per_mile', 'buffer_minutes'].includes(problem.field ?? ''));
   const find = async () => {
     if (working || Object.values(wrong).some(Boolean)) return;
+    if (!search.categories.length) { setOpen(true); setProblems([{ field: 'categories', line: 'Choose at least one kind of job.' }]); return; }
     setWorking(true); setProblems([]); setFailure(null);
     try {
       const preview = await previewAsking(() => deals.previewSearch(termsOf(search, saved?.until ?? null), saved));
@@ -180,7 +181,7 @@ function SearchForm({ start, saved, othersSee, home, onDone }: { start: Search; 
       <div className={FIELDS}>
         {small('Round-trip time allowance', 'trip', 'min', wrong.trip, !search.estimates)}
         <FieldRow label="Cost per mile" hint={wrong.perMile}>
-          {(field) => <span className="flex items-center gap-1.5 text-[15px] text-app-text-secondary"><span aria-hidden>$</span><input id={field} inputMode="decimal" autoComplete="off" disabled={!search.estimates} value={search.perMile} onChange={(event) => change({ perMile: event.target.value.replace(/[^\d.]/g, '').slice(0, 5) })} className={`w-20 text-right disabled:opacity-60 ${FIELD}`} data-testid="findWork.perMile" /></span>}
+          {(field) => <span className="flex items-center gap-1.5 text-[15px] text-app-text-secondary"><span aria-hidden>$</span><input id={field} inputMode="decimal" autoComplete="off" placeholder="None" disabled={!search.estimates} value={search.perMile} onChange={(event) => change({ perMile: event.target.value.replace(/[^\d.]/g, '').slice(0, 5) })} className={`w-20 text-right disabled:opacity-60 ${FIELD}`} data-testid="findWork.perMile" /></span>}
         </FieldRow>
         {small('Time between jobs', 'buffer', 'min', wrong.buffer)}
       </div>
@@ -192,7 +193,7 @@ function SearchForm({ start, saved, othersSee, home, onDone }: { start: Search; 
       {failure ? <InfoCard tone="warn" title={failure.words} status testId="findWork.failure">{failure.id ? <Link href={dealPath(failure.id)} className={TEXT_BUTTON}>Open it</Link> : null}</InfoCard> : null}
       {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
       <div className="space-y-1.5">
-        <button type="submit" disabled={working || offline || !home || !search.categories.length || Object.values(wrong).some(Boolean)} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="findWork.find">{working ? 'Saving…' : 'Find matching jobs'}</button>
+        <button type="submit" disabled={working || offline || !home || Object.values(wrong).some(Boolean)} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="findWork.find">{working ? 'Saving…' : 'Find matching jobs'}</button>
         <button type="button" onClick={() => setWhen(true)} className={`w-full ${QUIET_BUTTON}`} data-testid="findWork.edit">Edit availability</button>
       </div>
       <DecisionSheet onClose={() => setWhen(false)} opened={when ? { kind: 'other', name: 'availability', body: (id) => <Availability id={id} search={search} onBack={() => setWhen(false)} onSave={(windows, until) => { change({ windows, until }); setWhen(false); }} /> } : null} />

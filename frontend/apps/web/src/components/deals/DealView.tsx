@@ -6,7 +6,7 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ai, deals, getAuthToken } from '@pantopus/api';
-import { CouldNotLoad, DANGER_BUTTON, FOCUS, Row, RowList, RowsWaiting, Section } from '@/components/takenCareOf/parts';
+import { CouldNotLoad, DANGER_BUTTON, FILLED_BUTTON, FOCUS, Row, RowList, RowsWaiting, Section } from '@/components/takenCareOf/parts';
 import AgeLine from '@/components/takenCareOf/AgeLine';
 import Link from '@/components/takenCareOf/OnlineLink';
 import { askFirst } from '@/components/takenCareOf/useSettling';
@@ -16,6 +16,7 @@ import { webPathForAppLink } from '@/lib/appLinks';
 import DealControls, { useDealsChanged } from './DealControls';
 import { DEAL_KEY } from './keys';
 import { Caption, InfoCard, Lines, Note } from './parts';
+import { FIND_WORK_PATH } from './paths';
 import { NOT_LOADED, codeOf, reasonOf, statusOf } from './words';
 
 export function useDeal(id: string | null, enabled = true) {
@@ -56,6 +57,7 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
     return <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us." trying={read.isFetching} onRetry={() => { void read.refetch(); }} testId="deal.error" />;
   }
   const helper = deal.role === 'helper';
+  const over = deal.state === 'over';
   const fits = deal.matches.filter((match) => match.fit !== 'ask');
   const ask = deal.matches.filter((match) => match.fit === 'ask');
   const remove = deal.controls.find((control) => control.kind === 'delete_rule');
@@ -78,14 +80,19 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
           <ul className="space-y-2.5">{fits.map((match) => <Match key={match.gig_id} match={match} />)}</ul>
         </section>
       ) : null}
-      {fits.length && deal.matches_note ? <Note testId="deal.matchesNote">{deal.matches_note}</Note> : null}
-      {deal.none ? <InfoCard title={deal.none.title} line={<>{deal.none.line} You get at most one notification a day, and only when something new fits.</>} testId="deal.none" /> : null}
+      {deal.none ? (
+        <section aria-labelledby="deal-none" className="space-y-2.5" data-testid="deal.none">
+          <h3 id="deal-none" className="px-1 text-[19px] font-bold leading-7 text-app-text">{deal.none.title}</h3>
+          <InfoCard title={deal.none.line} line="You get at most one notification a day, and only when something new fits." />
+        </section>
+      ) : null}
       {ask.length ? (
         <section aria-label="Ask first" className="space-y-2.5">
           <Caption>Ask first</Caption>
           <ul className="space-y-2.5">{ask.map((match) => <Match key={match.gig_id} match={match} />)}</ul>
         </section>
       ) : null}
+      {fits.length && deal.matches_note ? <Note testId="deal.matchesNote">{deal.matches_note}</Note> : null}
     </>
   );
   const terms = (
@@ -96,10 +103,11 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
           <Lines rows={deal.summary} testId="deal.terms" />
           <Note>I never widen the distance or lower your minimum by myself.</Note>
         </>
-      ) : <Lines rows={deal.rows} testId="deal.terms" />}
-      {fits.length && deal.matches_note && !wide ? null : <Note testId="deal.promise">{deal.promise}</Note>}
+      ) : over ? null : <Lines rows={helper || !deal.summary.length ? deal.rows : deal.summary} testId="deal.terms" />}
+      {over || (fits.length && deal.matches_note && !wide) ? null : <Note testId="deal.promise">{deal.promise}</Note>}
       <div className="flex flex-wrap gap-2.5">
-        <DealControls controls={deal.controls} dealId={deal.id} revision={deal.revision} about={deal.title} helper={helper} skipOpen={helper} busy={busy} onGone={onGone} />
+        <DealControls controls={deal.controls} dealId={deal.id} revision={deal.revision} about={deal.title} helper={helper} skipOpen={helper} first={deal.none ? 'deal_edit' : null} busy={busy} onGone={onGone} />
+        {over && helper ? <Link href={FIND_WORK_PATH} className={`flex-1 basis-40 text-center ${FILLED_BUTTON}`} data-testid="deal.again">Find work for me</Link> : null}
         {remove ? <button type="button" onClick={() => { void forget(); }} disabled={busy} className={`flex-1 basis-40 ${DANGER_BUTTON}`} data-testid="deal.delete">{remove.label}</button> : null}
       </div>
     </>

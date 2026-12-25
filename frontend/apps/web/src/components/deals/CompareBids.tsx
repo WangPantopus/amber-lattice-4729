@@ -142,12 +142,15 @@ export default function CompareBids({ gigId }: { gigId: string }) {
   const allowed = useDealPage(useGigScope(), pathname, task);
   const dealsOn = useDealAgent(allowed).on;
   const read = useCompare(gigId, allowed);
+  const offline = !useOnlineStatus().isOnline;
   const page = read.data;
   const [asking, setAsking] = useState<string | null>(null);
   const [profiles, setProfiles] = useState(false);
   const [instructing, setInstructing] = useState(false);
   const gig = useQuery({ queryKey: [...COMPARE_KEY, gigId, 'task'], queryFn: () => gigs.getGigById(gigId), enabled: allowed && instructing });
   const asked = ((gig.data as unknown as { requirements?: deals.RequirementRow[] } | undefined)?.requirements ?? []).filter((row) => row.by !== 'poster');
+  const lostTask = instructing && gig.isError;
+  useEffect(() => { if (lostTask) { setInstructing(false); toast.error(NOT_LOADED); } }, [lostTask]);
   const refused = codeOf(read.error) === 'GIG_SCOPE_OFF';
   useEffect(() => { if (refused) void client.invalidateQueries({ queryKey: ['featureFlag', 'gig_scope'] }); }, [refused, client]);
 
@@ -188,7 +191,7 @@ export default function CompareBids({ gigId }: { gigId: string }) {
   const theList = !page ? null : page.empty ? (
     <div className="space-y-4" data-testid="compare.empty">
       <InfoCard tone="plain" title={page.empty.title} line={page.empty.line} />
-      {!dealsOn ? null : page.deal ? <DealStatusCard deal={page.deal} askAgain={() => setInstructing(true)} /> : <HandleItCard onPress={() => setInstructing(true)} />}
+      {!dealsOn ? null : page.deal ? <DealStatusCard deal={page.deal} bids={0} askAgain={() => setInstructing(true)} /> : <HandleItCard onPress={() => setInstructing(true)} />}
     </div>
   ) : (
     <div className="space-y-3.5">
@@ -198,10 +201,10 @@ export default function CompareBids({ gigId }: { gigId: string }) {
       {page.no_pick ? <InfoCard tone="warn" title={page.no_pick} testId="compare.noPick" /> : null}
       {page.review_line ? <Note testId="compare.reviewBy">{page.review_line}</Note> : null}
       {!wide && pick ? (
-        <button type="button" disabled={!pick.review.enabled} onClick={() => router.push(gigBidCheckoutUrl(gigId, pick.id, { amount_cents: pick.amount_cents, updated_at: pick.updated_at }))} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="compare.reviewPick">{pick.review.label}</button>
+        <button type="button" disabled={!pick.review.enabled || offline} onClick={() => router.push(gigBidCheckoutUrl(gigId, pick.id, { amount_cents: pick.amount_cents, updated_at: pick.updated_at }))} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="compare.reviewPick">{pick.review.label}</button>
       ) : null}
       {page.profiles_label ? <button type="button" onClick={() => { const only = page.bids.length === 1 ? profileOf(page.bids[0]) : null; if (only) router.push(only); else setProfiles(true); }} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="compare.profiles">{page.profiles_label}</button> : null}
-      {!dealsOn ? null : page.deal ? <DealStatusCard deal={page.deal} askAgain={() => setInstructing(true)} /> : <HandleItCard onPress={() => setInstructing(true)} />}
+      {!dealsOn ? null : page.deal ? <DealStatusCard deal={page.deal} bids={page.bids.length} askAgain={() => setInstructing(true)} /> : <HandleItCard onPress={() => setInstructing(true)} />}
     </div>
   );
   const detail = open ? <BidDetail key={open.id} gigId={gigId} bid={open} onAsk={() => setAsking(open.id)} />
@@ -231,7 +234,7 @@ export default function CompareBids({ gigId }: { gigId: string }) {
           </div>
         ),
       } : null} />
-      {dealsOn && gig.data ? <TaskInstructions gigId={gigId} asked={asked} open={instructing} onClose={() => setInstructing(false)} /> : null}
+      {dealsOn && gig.data ? <TaskInstructions gigId={gigId} category={(gig.data as unknown as { category?: string }).category} asked={asked} open={instructing} onClose={() => setInstructing(false)} /> : null}
     </div>
   );
 }

@@ -9,7 +9,8 @@ import DecisionSheet from '@/components/decision/DecisionSheet';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { FILLED_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { webPathForAppLink } from '@/lib/appLinks';
-import { InfoCard, Note, toneOf } from './parts';
+import { InfoCard, Note, SheetButtons, toneOf } from './parts';
+import { OFFLINE_NOT_SENT } from './words';
 
 export const NOT_PAUSED = 'I couldn’t confirm the pause. Check your active deals.';
 
@@ -40,11 +41,12 @@ export default function PauseQuestion({ open, onClose, onPause }: { open: boolea
           <h2 id={id} tabIndex={-1} className="break-words pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">{preview?.title ?? 'Pause automatic work?'}</h2>
           {preview ? <>{preview.cards.map((card) => <InfoCard key={card.title} tone={toneOf(card.tone)} title={card.title} line={card.line} href={webPathForAppLink(card.link)} />)}<Note>{preview.note}</Note></>
             : lost ? <Note>Everything Pantopus does by itself stops until you resume. Briefings stay on.</Note> : <p role="status" className="text-[15px] text-app-text-secondary">Checking what will pause…</p>}
-          {failure || offline ? <InfoCard tone="warn" title={failure ?? NOT_PAUSED} status testId="pauseQuestion.failure" /> : null}
-          <div className="space-y-1">
+          {failure ? <InfoCard tone="warn" title={failure} status testId="pauseQuestion.failure" /> : null}
+          {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
+          <SheetButtons>
             <button type="button" onClick={() => { void pause(); }} disabled={working || offline} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="pauseQuestion.yes">{working ? 'Pausing…' : failure ? 'Try again' : preview?.yes ?? 'Pause all now'}</button>
             <button type="button" onClick={onClose} disabled={working} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="pauseQuestion.no">{preview?.no ?? 'Keep running'}</button>
-          </div>
+          </SheetButtons>
         </div>
       ),
     } : null} />

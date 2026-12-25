@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import * as api from '@pantopus/api';
+import BookingSummary from '@/components/deals/BookingSummary';
 import StripeProvider from '@/components/payments/StripeProvider';
 import GigPaymentSetup from '@/components/payments/GigPaymentSetup';
 
@@ -176,11 +177,21 @@ function Checkout({ gigId, actorId, onAccepted, requestedBid, seen }: Props & { 
     }
   };
 
+  // Opened from Compare bids: the page's top is not where they were sent, so the step comes into sight and takes the keyboard.
+  const arrived = !!seen && loaded;
+  useEffect(() => {
+    if (!arrived) return;
+    const step = document.getElementById('payment-checkout');
+    step?.scrollIntoView({ block: 'center' });
+    step?.focus({ preventScroll: true });
+  }, [arrived]);
+
   if (!loaded || (!bid && !error && !completed)) return null;
   const selectedAmount = bid?.counter_status === 'accepted' ? bid.counter_amount : bid?.bid_amount;
   return (
-    <section id="payment-checkout" aria-label="Bid payment" className="rounded-xl border border-app-border bg-app-surface p-5 space-y-3">
+    <section id="payment-checkout" tabIndex={seen ? -1 : undefined} aria-label="Bid payment" className="outline-none rounded-xl border border-app-border bg-app-surface p-5 space-y-3">
       <h3 className="font-semibold text-app-text">{completed ? 'Offer accepted' : 'Confirm this offer'}</h3>
+      {seen && requestedBid ? <BookingSummary gigId={gigId} bidId={requestedBid} /> : null}
       {completed ? <p>Bid acceptance is confirmed. See the current gig status above.</p> : bid && (
         <>
           <p>{Number.isFinite(Number(selectedAmount)) && Number(selectedAmount) > 0

@@ -80,7 +80,7 @@ export function useJobIncludes({ on, category, text, taps, onTaps, own = false }
   const chosen = useMemo(() => (mine && !taps.skipped ? mine.items.filter(isOn) : []), [mine, taps.skipped, isOn]);
   const requirements = useMemo(() => (mine?.items.length ? chosen.map((item): deals.Requirement => ({ key: item.key, by: isMine(item) ? 'poster' : 'helper' })) : undefined), [mine, chosen, isMine]);
   const asked = useMemo(() => chosen.filter((item) => !isMine(item)).map(({ key, label, short, core }): Asked => ({ key, label, short, core })), [chosen, isMine]);
-  const rows = useMemo(() => chosen.map((item) => (isMine(item) ? item.poster_label ?? item.label : item.label)), [chosen, isMine]);
+  const rows = useMemo(() => chosen.map((item) => (isMine(item) ? `The poster has: ${(item.short ?? item.label).toLowerCase()}` : item.label)), [chosen, isMine]);
   return {
     shown: !!wanted && (mine ? mine.items.length > 0 : failed),
     list: mine, failed: failed && !mine, retry: () => { setFailed(false); setAgain((n) => n + 1); },

@@ -38,6 +38,8 @@ import { useGigScope } from '@/lib/takenCareOf';
 import JobRows from '@/components/deals/JobRows';
 import PosterCard from '@/components/deals/PosterCard';
 import ScopedBid from '@/components/deals/ScopedBid';
+import ToYourBid from '@/components/deals/ToYourBid';
+import { whenText } from '@/components/deals/times';
 import { bidGigOf } from '@/components/deals/bid';
 import { bidsPath } from '@/components/deals/paths';
 import PaymentSection from '@/components/gig-detail/PaymentSection';
@@ -543,6 +545,7 @@ export default function GigDetailsPage() {
                 <span>•</span>
                 <span className="font-medium text-primary-600">{gig.category || 'General'}</span>
               </div>
+              {scoped && !isMyGig && currentUserId && gigStatus === 'open' ? <ToYourBid /> : null}
             </div>
 
             <div className="bg-app-surface rounded-xl p-6 border border-app-border">
@@ -728,7 +731,9 @@ export default function GigDetailsPage() {
                   );
                 })()}
 
-                {gig.scheduled_start && (
+                {scope && gig.time_window_end && (gig.time_window_start || gig.scheduled_start) ? (
+                  <DetailRow label="Scheduled for" value={whenText(new Date(gig.time_window_start || gig.scheduled_start), new Date(gig.time_window_end), gig.time_zone)} />
+                ) : gig.scheduled_start && (
                   <DetailRow
                     label="Scheduled for"
                     value={new Date(gig.scheduled_start).toLocaleString('en-US', {
@@ -887,10 +892,10 @@ export default function GigDetailsPage() {
                 currentUserId={currentUserId} onChanged={handleRefresh} refreshKey={offersRefreshKey} />
             </ErrorBoundary>}
             {scope && isMyGig && gig?.price_style !== 'need_now' && <ErrorBoundary>
-              <PosterCard gigId={gigId} rows={gig.requirements} open={gigStatus === 'open'} />
+              <PosterCard gigId={gigId} category={gig.category} rows={gig.requirements} open={gigStatus === 'open'} />
             </ErrorBoundary>}
             {launchFeatures.openGigs && setPrice && isMyGig && <ErrorBoundary>
-              <OfferPicks gigId={gigId} gigStatus={gigStatus} refreshKey={offersRefreshKey} />
+              <OfferPicks gigId={gigId} gigStatus={gigStatus} refreshKey={offersRefreshKey} compare={scope} />
             </ErrorBoundary>}
             {launchFeatures.openGigs && !setPrice && <ErrorBoundary>
               <OffersPanel
@@ -903,6 +908,7 @@ export default function GigDetailsPage() {
                 onStatusChange={handleRefresh}
                 onOpenChat={handleOpenGigChat}
                 refreshKey={offersRefreshKey}
+                compare={scope}
               />
             </ErrorBoundary>}
 

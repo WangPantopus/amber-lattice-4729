@@ -16,7 +16,7 @@ import { toast } from '@/components/ui/toast-store';
 import { previewAsking } from './adult';
 import type { Asked } from './JobIncludes';
 import { COMPARE_KEY, DEAL_KEY } from './keys';
-import { Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, Segments, centsOf, numberWord } from './parts';
+import { Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, Segments, SheetButtons, centsOf, numberWord } from './parts';
 import { fromField, momentText, toField } from './times';
 import { NOT_LOADED, OFFLINE_NOT_SENT, PROMISE, codeOf, reasonOf } from './words';
 
@@ -50,6 +50,14 @@ export const draftLines = (draft: DraftTerms, asked: Asked[], until: Date) => [
   { label: 'Compare until', value: momentText(fromField(draft.until ?? '') ?? until) },
   { label: 'What matters most', value: PRIORITIES.find((item) => item.value === draft.priority)?.label ?? 'Best value' },
 ];
+
+/** The job moved after the time was chosen: said before anything is posted, not after. */
+export function untilProblem(draft: DraftTerms | null, latest: Date | null): string | null {
+  const at = fromField(draft?.until ?? '');
+  if (!at) return null;
+  if (at.getTime() <= Date.now()) return 'The time to compare until has passed. Open “Let Pantopus handle it” and choose a later one.';
+  return latest && at > latest ? `Pantopus would compare until ${momentText(at).replace(' · ', ' at ')}, after the job starts. Open “Let Pantopus handle it” and choose an earlier time.` : null;
+}
 
 interface FormProps {
   id: string; value: DraftTerms; onChange: (next: DraftTerms) => void; asked: Asked[]; until: Date;
@@ -105,10 +113,10 @@ function Form({ id, value, onChange, asked, until, latest, start, yes, no, worki
       {general.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />)}
       {failure ? <InfoCard tone="warn" title={failure} status testId="instructions.failure" /> : null}
       {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
-      <div className="space-y-1">
+      <SheetButtons>
         <button type="button" onClick={onYes} disabled={working || offline || limitWrong || !!untilWrong} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="instructions.use">{working ? 'Saving…' : yes}</button>
         <button type="button" onClick={onNo} disabled={working} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="instructions.manual">{no}</button>
-      </div>
+      </SheetButtons>
     </div>
   );
 }
@@ -130,7 +138,7 @@ export function DraftInstructions({ open, onClose, value, onUse, onManual, asked
 }
 
 /** For a task that is posted: read back by the server, then turned on or changed as it was shown. `rule`: the one being changed. */
-export function TaskInstructions({ gigId, asked, open, onClose, onSaved, rule = null }: { gigId: string; asked: Asked[]; open: boolean; onClose: () => void; onSaved?: () => void; rule?: { id: string; revision: number } | null }) {
+export function TaskInstructions({ gigId, category = null, asked: rows, open, onClose, onSaved, rule = null }: { gigId: string; /** For the short names of what it includes. */ category?: string | null; asked: Asked[]; open: boolean; onClose: () => void; onSaved?: () => void; rule?: { id: string; revision: number } | null }) {
   const client = useQueryClient();
   const offline = !useOnlineStatus().isOnline;
   const [read, setRead] = useState<{ until: Date; rule: { id: string; revision: number } | null } | null>(null);
@@ -140,6 +148,8 @@ export function TaskInstructions({ gigId, asked, open, onClose, onSaved, rule = 
   const [lost, setLost] = useState(false);
   const [working, setWorking] = useState(false);
   const [round, setRound] = useState(0);
+  const [short, setShort] = useState<Record<string, Pick<Asked, 'short' | 'core'>>>({});
+  const asked = rows.map((row) => ({ ...row, ...short[row.key] }));
   const latestAsked = useRef(asked);
   useEffect(() => { latestAsked.current = asked; });
   const ruleId = rule?.id ?? null;
@@ -148,6 +158,7 @@ export function TaskInstructions({ gigId, asked, open, onClose, onSaved, rule = 
     let current = true;
     setRead(null); setLost(false); setProblems([]); setFailure(null);
     // The server's own defaults, or what runs now.
+    if (category) deals.getJobList(category).then((list) => { if (current) setShort(Object.fromEntries(list.items.map((item) => [item.key, { short: item.short, core: item.core }]))); }, () => { /* the long names do */ });
     (async () => {
       const first = ruleId ? null : await deals.previewForTask(gigId, {});
       const running = ruleId ?? first?.rule_id ?? null;
@@ -164,7 +175,7 @@ export function TaskInstructions({ gigId, asked, open, onClose, onSaved, rule = 
     });
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, gigId, ruleId, round]);
+  }, [open, gigId, ruleId, round, category]);
 
   const save = async () => {
     if (!read || working) return;

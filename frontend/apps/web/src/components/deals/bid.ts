@@ -31,6 +31,8 @@ export interface BidDraft {
   note: string;
   /** The person's own numbers for this bid. null: the server starts from their search, or from the straight line. */
   trip: deals.Trip | null;
+  /** They chose the end themselves: it no longer moves with the start. */
+  ownEnd?: boolean;
 }
 /** The task happens on one day: only the hours are asked. */
 export const oneDay = (gig: BidGig): boolean => !!gig.opens && (!gig.closes || toField(gig.opens, gig.zone).slice(0, 10) === toField(new Date(Date.parse(gig.closes) - 1), gig.zone).slice(0, 10));
@@ -43,7 +45,7 @@ export function draftOf(gig: BidGig, bid: deals.ScopedBid): BidDraft {
   const asked = new Set(gig.requirements.filter((row) => row.by !== 'poster').map((row) => row.key));
   return {
     ...base, amount: String(Number(bid.bid_amount)), note: bid.message ?? '',
-    ...(bid.starts_at ? { day: toField(bid.starts_at, gig.zone).slice(0, 10), from: timeField(bid.starts_at, gig.zone), to: timeField(bid.ends_at, gig.zone) } : {}),
+    ...(bid.starts_at ? { day: toField(bid.starts_at, gig.zone).slice(0, 10), from: timeField(bid.starts_at, gig.zone), to: timeField(bid.ends_at, gig.zone), ownEnd: true } : {}),
     answers: Object.fromEntries((bid.scope?.answers ?? []).filter((item) => asked.has(item.key)).map((item) => [item.key, item.answer])),
     extras: Object.fromEntries((bid.scope?.extras ?? []).map((item) => [item.key, { quantity: String(item.quantity), amount: String(item.amount_cents / 100) }])),
   };
@@ -54,6 +56,9 @@ export function timesOf(gig: BidGig, draft: BidDraft): { from: Date; to: Date } 
   const to = endOf(from, draft.to, gig.zone);
   return from && to ? { from, to } : null;
 }
+/** On a task of one day an end before the start isn't the next morning. */
+export const endsFirst = (gig: BidGig, draft: BidDraft): boolean => oneDay(gig) && !!draft.from && !!draft.to && draft.to <= draft.from;
+export const ENDS_FIRST = 'The end has to come after the start.';
 export const extrasOf = (draft: BidDraft): deals.BidExtra[] => Object.entries(draft.extras).flatMap(([key, item]) => {
   const cents = centsOf(item.amount);
   const quantity = Number(item.quantity || '1');
@@ -76,6 +81,7 @@ export function bidProblem(gig: BidGig, draft: BidDraft, suggesting: boolean): s
   if (suggesting && cents <= Math.round(gig.price * 100)) return `Enter more than $${gig.price}.`;
   if (suggesting && draft.note.trim().length < 5) return 'Say why, in a few words.';
   if ((draft.from || draft.to) && !timesOf(gig, draft)) return 'Choose when you start and when you finish.';
+  if (endsFirst(gig, draft)) return ENDS_FIRST;
   if (extrasOf(draft).reduce((sum, item) => sum + item.amount_cents, 0) >= cents && extrasOf(draft).length) return 'The extras are part of your total, so they have to be less than it.';
   return null;
 }

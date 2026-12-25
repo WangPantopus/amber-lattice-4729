@@ -8,9 +8,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { deals } from '@pantopus/api';
 import DecisionSheet from '@/components/decision/DecisionSheet';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
+import { askFirst } from '@/components/takenCareOf/useSettling';
 import { FILLED_BUTTON, QUIET_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { previewAsking } from './adult';
-import { Caption, InfoCard, Lines, Note } from './parts';
+import { TaskInstructions } from './Instructions';
+import type { Asked } from './JobIncludes';
+import { Caption, InfoCard, Lines, Note, SheetButtons } from './parts';
 import { isRefusal, reasonOf } from './words';
 
 export interface PublicTask {
@@ -27,6 +30,18 @@ export interface PublicTask {
   /** Anything else that goes out ("3 photos", "Deadline: Jan 9"). */
   more: { label: string; value: string }[];
 }
+
+const POLICIES: Record<string, string> = {
+  flexible: 'Flexible: free any time before work starts', standard: 'Standard: free within 1 hour of accepting, 5% after', strict: 'Strict: 10% after accepting, 50% after work starts',
+};
+/** What else goes out with a task, in the composer's own words. */
+export const alsoPublic = ({ category, tags = [], policy, urgent = false, items = [] }: { category: string; tags?: string[]; policy?: string | null; urgent?: boolean; items?: string[] }): { label: string; value: string }[] => [
+  { label: 'Category', value: category || 'General' },
+  ...(urgent ? [{ label: 'Marked', value: 'Urgent' }] : []),
+  ...(tags.length ? [{ label: 'Tags', value: tags.join(', ') }] : []),
+  ...(items.length ? [{ label: 'Items', value: items.join(', ') }] : []),
+  ...(policy ? [{ label: 'If it’s cancelled', value: POLICIES[policy] ?? policy }] : []),
+];
 
 export default function ReviewTask({ open, onClose, task, mine, onPost, onSaveDraft, posting, failure }: {
   open: boolean; onClose: () => void; task: PublicTask;
@@ -49,8 +64,8 @@ export default function ReviewTask({ open, onClose, task, mine, onPost, onSaveDr
           </div>
           <Lines rows={[
             { label: 'Price', value: task.price },
-            ...(task.includes ? [count ? { label: 'Included', value: `${count} ${count === 1 ? 'thing' : 'things'}`, onPress: () => setAll(!all), expanded: all, testId: 'reviewTask.included' } : { label: 'Included', value: 'Nothing in particular' }] : []),
             ...task.more,
+            ...(task.includes ? [count ? { label: 'Included', value: `${count} ${count === 1 ? 'thing' : 'things'}`, onPress: () => setAll(!all), expanded: all, testId: 'reviewTask.included' } : { label: 'Included', value: 'Nothing in particular' }] : []),
           ]} />
           {all && count ? <ul className="list-disc space-y-1 pl-8 text-[15px] leading-6 text-app-text">{task.includes?.map((row) => <li key={row}>{row}</li>)}</ul> : null}
           {task.hold ? <Note testId="reviewTask.hold">{task.hold}</Note> : null}
@@ -62,15 +77,15 @@ export default function ReviewTask({ open, onClose, task, mine, onPost, onSaveDr
                   <InfoCard title="Assist me" line="Compare bids and draft replies." />
                   <Lines rows={mine} />
                 </div>
-              ) : <InfoCard tone="plain" title="Nothing" line="You didn’t give Pantopus instructions. You compare the bids yourself." testId="reviewTask.private" />}
+              ) : <InfoCard tone="plain" title="Nothing" line="You didn’t give Pantopus instructions. You look through the answers yourself." testId="reviewTask.private" />}
             </>
           ) : null}
           <Note>Nothing is posted until you tap Post task. Helpers see your area, never your address, until you pick one.</Note>
           {failure ? <InfoCard tone="warn" title={failure} status testId="reviewTask.failure" /> : null}
-          <div className="space-y-1">
+          <SheetButtons>
             <button type="button" onClick={onPost} disabled={posting} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="reviewTask.post">{posting ? 'Posting…' : 'Post task'}</button>
             <button type="button" onClick={onSaveDraft} disabled={posting} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="reviewTask.saveDraft">Save draft</button>
-          </div>
+          </SheetButtons>
         </div>
       ),
     } : null} />
@@ -101,19 +116,25 @@ export function useStartAfterPosting() {
 }
 
 /** After "Post task": what became of the instructions, and the way to the task. */
-export function StartingCard({ starting, onRetry, onOpenTask }: { starting: Starting; onRetry: () => void; onOpenTask: () => void }) {
+export function StartingCard({ starting, category, asked, onRetry, onOpenTask }: { starting: Starting; category: string | null; asked: Asked[]; onRetry: () => void; onOpenTask: () => void }) {
+  const [changing, setChanging] = useState(false);
   if (starting.state !== 'failed') {
-    return <InfoCard title={starting.state === 'on' ? 'I’m comparing the bids for you.' : 'Saving your instructions…'} line={starting.state === 'on' ? `${starting.why ?? ''} You pick and pay.`.trim() : 'Your task is posted.'} status testId="starting" />;
+    return <InfoCard title={starting.state === 'on' ? 'I’ll compare the bids as they come in.' : 'Saving your instructions…'} line={starting.state === 'on' ? `${starting.why ?? ''} You pick and pay.`.trim() : 'Your task is posted.'} status testId="starting" />;
   }
+  // With a reason, the same instructions would be refused again: they are changed instead.
   return (
-    <InfoCard tone="warn" title="Your task is posted. I couldn’t save your instructions." line={starting.why} status testId="starting">
+    <><InfoCard tone="warn" title="Your task is posted. I couldn’t save your instructions." line={starting.why} status testId="starting">
       <span className="mt-3 flex flex-wrap gap-2.5">
-        <button type="button" onClick={onRetry} className={`flex-1 basis-32 ${FILLED_BUTTON}`}>Try again</button>
+        <button type="button" onClick={starting.why ? () => setChanging(true) : onRetry} className={`flex-1 basis-32 ${FILLED_BUTTON}`} data-testid="starting.again">{starting.why ? 'Change them' : 'Try again'}</button>
         <button type="button" onClick={onOpenTask} className={`flex-1 basis-32 ${QUIET_BUTTON}`}>See your task</button>
       </span>
     </InfoCard>
+    <TaskInstructions gigId={starting.gigId} category={category} asked={asked} open={changing} onClose={() => setChanging(false)} onSaved={onOpenTask} /></>
   );
 }
+
+/** Saving over a draft that is still offered, not opened: there is one place for it. */
+export const mayReplaceDraft = (): Promise<boolean> => askFirst({ title: 'Replace your saved draft?', description: 'This device keeps one draft here. The one you haven’t opened goes.', confirmLabel: 'Replace it', cancelLabel: 'Not now', variant: 'destructive' });
 
 /** A draft kept on this device, offered when the composer opens. */
 export function DraftOffer({ title, savedAt, onOpen, onDelete }: { title: string; savedAt: number; onOpen: () => void; onDelete: () => void }) {
@@ -122,7 +143,7 @@ export function DraftOffer({ title, savedAt, onOpen, onDelete }: { title: string
     <InfoCard tone="plain" title={`Your draft: ${title || 'a task'}`} line={`Saved ${at}, on this device. It isn’t posted.`} testId="draftOffer">
       <span className="mt-3 flex flex-wrap gap-2.5">
         <button type="button" onClick={onOpen} className={`flex-1 basis-32 ${FILLED_BUTTON}`}>Go on with it</button>
-        <button type="button" onClick={onDelete} className={`flex-1 basis-32 ${QUIET_BUTTON}`}>Delete draft</button>
+        <button type="button" onClick={() => { void askFirst({ title: 'Delete this draft?', description: 'It can’t be brought back.', confirmLabel: 'Delete draft', cancelLabel: 'Keep it', variant: 'destructive' }).then((yes) => { if (yes) onDelete(); }); }} className={`flex-1 basis-32 ${QUIET_BUTTON}`}>Delete draft</button>
       </span>
     </InfoCard>
   );

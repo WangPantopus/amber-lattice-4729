@@ -7,14 +7,14 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { deals } from '@pantopus/api';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { FILLED_BUTTON, FOCUS, TEXT_BUTTON } from '@/components/takenCareOf/parts';
-import { Caption, FIELD, FIELDS, FieldRow, InfoCard, Lines, Note, dollarsOf, toneOf } from './parts';
+import { Caption, FIELD, FIELDS, FieldRow, InfoCard, Lines, Note, SheetButtons, dollarsOf, toneOf } from './parts';
 import { NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from './words';
 
 const NO_LENGTH = 'Say how long it takes to see your hourly pay.';
 
 /** The four numbers, as typed. */
 export function TripBody({ id, trip, onUse, onBack }: { id: string; trip: deals.Trip; onUse: (trip: deals.Trip) => void; onBack: () => void }) {
-  const [typed, setTyped] = useState({ minutes: String(trip.minutes), miles: String(trip.miles), perMile: (trip.cents_per_mile / 100).toFixed(2), other: String(trip.other_minutes) });
+  const [typed, setTyped] = useState({ minutes: trip.minutes ? String(trip.minutes) : '', miles: trip.miles ? String(trip.miles) : '', perMile: trip.cents_per_mile ? (trip.cents_per_mile / 100).toFixed(2) : '', other: trip.other_minutes ? String(trip.other_minutes) : '' });
   const number = (text: string) => (text.trim() === '' ? 0 : Number(text));
   const next = { minutes: number(typed.minutes), miles: number(typed.miles), cents_per_mile: Math.round(number(typed.perMile) * 100), other_minutes: number(typed.other) };
   const good = [next.minutes, next.other_minutes].every((n) => Number.isInteger(n) && n >= 0 && n <= 1440) && next.miles >= 0 && next.miles <= 500 && next.cents_per_mile >= 0 && next.cents_per_mile <= 1000;
@@ -22,7 +22,7 @@ export function TripBody({ id, trip, onUse, onBack }: { id: string; trip: deals.
     <FieldRow label={label}>
       {(at) => (
         <span className="flex items-center gap-1.5 text-[15px] text-app-text-secondary">{before ? <span aria-hidden>{before}</span> : null}
-          <input id={at} inputMode="decimal" autoComplete="off" value={typed[name]} aria-describedby={`${at}-unit`} onChange={(event) => setTyped({ ...typed, [name]: event.target.value.replace(/[^\d.]/g, '') })} className={`w-20 text-right ${FIELD}`} data-testid={`trip.${name}`} />
+          <input id={at} inputMode="decimal" autoComplete="off" placeholder={before ? 'None' : '0'} value={typed[name]} aria-describedby={`${at}-unit`} onChange={(event) => setTyped({ ...typed, [name]: event.target.value.replace(/[^\d.]/g, '') })} className={`w-20 text-right ${FIELD}`} data-testid={`trip.${name}`} />
           <span id={`${at}-unit`}>{unit}</span></span>
       )}
     </FieldRow>
@@ -38,10 +38,10 @@ export function TripBody({ id, trip, onUse, onBack }: { id: string; trip: deals.
       </div>
       <Note>Only you see this.</Note>
       {good ? null : <InfoCard tone="warn" title="Check these numbers." status />}
-      <div className="space-y-1">
+      <SheetButtons>
         <button type="submit" disabled={!good} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="trip.use">Use for this bid</button>
         <button type="button" onClick={onBack} className={`w-full justify-center ${TEXT_BUTTON}`}>Back</button>
-      </div>
+      </SheetButtons>
     </form>
   );
 }
@@ -95,10 +95,10 @@ export function ReviewBody({ id, preview, error, onRetry, onEditTrip, onSend, on
       )}
       {failure}
       {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
-      <div className="space-y-1">
+      <SheetButtons>
         {preview ? <button type="button" onClick={onSend} disabled={sending || offline} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="reviewBid.send">{sending ? 'Sending…' : preview.button}</button> : null}
         <button type="button" onClick={onEdit} disabled={sending} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="reviewBid.edit">Edit bid</button>
-      </div>
+      </SheetButtons>
     </div>
   );
 }

@@ -48,6 +48,15 @@ export function takeOver<T>(id: unknown, user: string): T | null {
   return kept?.id === id ? kept.data : null;
 }
 
+/** Someone is signed in: what another account left here (its session ran out, without signing out) goes now, not when a composer opens. */
+export function dropOthersDrafts(user: string): void {
+  for (const store of ['localStorage', 'sessionStorage'] as const) {
+    try {
+      for (const key of Object.keys(window[store])) if (key.startsWith(PREFIX)) read(window[store], key, user);
+    } catch { /* storage refused */ }
+  }
+}
+
 /** Everything of this kind on this browser, whoever's it is: on signing out. */
 export function clearDealDrafts(): void {
   for (const store of ['localStorage', 'sessionStorage'] as const) {

@@ -20,7 +20,7 @@ import { previewAsking } from './adult';
 import { TaskInstructions } from './Instructions';
 import type { Asked } from './JobIncludes';
 import { COMPARE_KEY, DEAL_KEY } from './keys';
-import { Caption, InfoCard, Lines, Note } from './parts';
+import { Caption, InfoCard, Lines, Note, SheetButtons } from './parts';
 import { dealPath } from './paths';
 import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } from './words';
 
@@ -90,13 +90,13 @@ function ResumeBody({ id, dealId, onStarted, onClose, onEdit }: { id: string; de
         )}
       {failure ? <InfoCard tone="warn" title={failure} status testId="resume.failure" /> : null}
       {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
-      <div className="space-y-1">
+      <SheetButtons>
         {preview ? <button type="button" onClick={() => { void start(); }} disabled={!preview.card_id || working || offline} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="resume.start">{working ? 'Saving…' : 'Start again'}</button> : null}
         <div className="flex flex-wrap justify-center gap-x-3">
           <button type="button" onClick={() => { onClose(); onEdit(); }} disabled={working} className={TEXT_BUTTON} data-testid="resume.edit">Change it first</button>
           <button type="button" onClick={onClose} disabled={working} className={TEXT_BUTTON}>Not now</button>
         </div>
-      </div>
+      </SheetButtons>
     </div>
   );
 }
@@ -105,23 +105,23 @@ function ResumeBody({ id, dealId, onStarted, onClose, onEdit }: { id: string; de
  * The buttons of one deal. `onRow`: on a row of the list, beside its name. `skipOpen`: on its own page. `onGone`: it was
  * deleted elsewhere.
  */
-export default function DealControls({ controls, dealId, revision, about, helper, onRow = false, skipOpen = false, busy = false, onGone }: {
-  controls: deals.DealControl[]; dealId: string; revision: number; about: string; helper: boolean; onRow?: boolean; skipOpen?: boolean; /** Something else is being saved. */ busy?: boolean; onGone?: () => void;
+export default function DealControls({ controls, dealId, revision, about, helper, onRow = false, skipOpen = false, first = null, busy = false, onGone }: {
+  controls: deals.DealControl[]; dealId: string; revision: number; about: string; helper: boolean; onRow?: boolean; skipOpen?: boolean; /** The one that leads here, whatever its order: "Change search" when nothing fits. */ first?: string | null; /** Something else is being saved. */ busy?: boolean; onGone?: () => void;
 }) {
   const router = useRouter();
   const changed = useDealsChanged();
   const offline = !useOnlineStatus().isOnline;
   const [working, setWorking] = useState<string | null>(null);
   const [resuming, setResuming] = useState(false);
-  const [editing, setEditing] = useState<{ gigId: string; asked: Asked[] } | null>(null);
+  const [editing, setEditing] = useState<{ gigId: string; category: string | null; asked: Asked[] } | null>(null);
   const edit = async () => {
     if (helper) { router.push(`${dealPath(dealId)}/edit`); return; }
     setWorking('deal_edit');
     try {
       const now = await deals.getDeal(dealId);
       const gigId = String(now.terms.gig_id);
-      const gig = await gigs.getGigById(gigId) as unknown as { requirements?: deals.RequirementRow[] };
-      setEditing({ gigId, asked: (gig.requirements ?? []).filter((row) => row.by !== 'poster').map(({ key, label }) => ({ key, label })) });
+      const gig = await gigs.getGigById(gigId) as unknown as { category?: string | null; requirements?: deals.RequirementRow[] };
+      setEditing({ gigId, category: gig.category ?? null, asked: (gig.requirements ?? []).filter((row) => row.by !== 'poster').map(({ key, label }) => ({ key, label })) });
     } catch (error) {
       toast.error(isRefusal(error) ? reasonOf(error) : NOT_LOADED);
     } finally { setWorking(null); }
@@ -149,7 +149,9 @@ export default function DealControls({ controls, dealId, revision, about, helper
       setWorking(null);
     }
   };
-  const shown = controls.filter((control) => isDealControl(control.kind) && !(skipOpen && control.kind === 'deal_open') && (!onRow || control.on_row));
+  const listed = controls.filter((control) => isDealControl(control.kind) && !(skipOpen && control.kind === 'deal_open') && (!onRow || control.on_row));
+  const shown = first && listed.some((control) => control.kind === first)
+    ? [...listed.filter((control) => control.kind === first).map((control) => ({ ...control, style: 'filled' })), ...listed.filter((control) => control.kind !== first).map((control) => (control.style === 'filled' ? { ...control, style: 'plain' } : control))] : listed;
   return (
     <>
       {shown.map((control) => {
@@ -162,7 +164,7 @@ export default function DealControls({ controls, dealId, revision, about, helper
         return <button key={control.kind} type="button" onClick={() => { void run(control); }} disabled={working !== null || busy || offline} className={look} data-testid={`deal.control.${control.kind}`}>{inside}</button>;
       })}
       <DecisionSheet onClose={() => setResuming(false)} opened={resuming ? { kind: 'other', name: 'resume', body: (id) => <ResumeBody id={id} dealId={dealId} onStarted={changed} onClose={() => setResuming(false)} onEdit={() => { void edit(); }} /> } : null} />
-      {helper ? null : <TaskInstructions gigId={editing?.gigId ?? ''} asked={editing?.asked ?? []} open={!!editing} rule={{ id: dealId, revision }} onClose={() => setEditing(null)} onSaved={changed} />}
+      {helper ? null : <TaskInstructions gigId={editing?.gigId ?? ''} category={editing?.category} asked={editing?.asked ?? []} open={!!editing} rule={{ id: dealId, revision }} onClose={() => setEditing(null)} onSaved={changed} />}
     </>
   );
 }

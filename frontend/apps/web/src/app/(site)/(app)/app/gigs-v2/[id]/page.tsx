@@ -39,7 +39,9 @@ import JobRows from '@/components/deals/JobRows';
 import PosterCard from '@/components/deals/PosterCard';
 import ScopedBid from '@/components/deals/ScopedBid';
 import { bidGigOf } from '@/components/deals/bid';
-import { bidsPath } from '@/components/deals/paths';
+import { bidPath, bidsPath } from '@/components/deals/paths';
+import ToYourBid from '@/components/deals/ToYourBid';
+import { lengthText, whenText } from '@/components/deals/times';
 
 // V2 components (extracted from inline)
 import OffersPanelV2Comp from '@/components/gig-detail-v2/OffersPanelV2';
@@ -607,7 +609,7 @@ function GigDetailV2Content() {
     }
   };
   const handleAcceptOffer = (offerId: string) => {
-    if (gigId && isSessionCurrent()) router.push(gigBidCheckoutUrl(gigId, offerId));
+    if (gigId && isSessionCurrent()) router.push(scope ? bidPath(gigId, offerId) : gigBidCheckoutUrl(gigId, offerId));
   };
   const handleDeclineOffer = async (offerId: string) => {
     if (!gigId || !isSessionCurrent()) return;
@@ -666,6 +668,7 @@ function GigDetailV2Content() {
           {/* ── Gig info card ── */}
           <div className="bg-white border border-gray-200 rounded-2xl p-6 space-y-4">
             <h1 className="text-2xl font-bold text-gray-900">{gig.title || 'Untitled Task'}</h1>
+            {scoped && !isMyGig && currentUserId && gigStatus === 'open' ? <ToYourBid /> : null}
             {gig.description && (
               <p className="text-gray-600 leading-relaxed whitespace-pre-line">{gig.description}</p>
             )}
@@ -697,6 +700,9 @@ function GigDetailV2Content() {
                   : `$${Number(gig.price || 0)}`}
               </span>
             </div>
+            {scope && gig.time_window_start && (gig.time_window_end || gig.estimated_duration) ? (
+              <p className="text-sm text-app-text-secondary">{[whenText(new Date(gig.time_window_start), gig.time_window_end ? new Date(gig.time_window_end) : null, gig.time_zone), lengthText(Number(gig.estimated_duration))].filter(Boolean).join(' · ')}</p>
+            ) : null}
             {(gig.exact_city || gig.exact_state || gig.approx_address) && (
               <p className="text-sm text-gray-500">
                 📍 {[gig.exact_city, gig.exact_state].filter(Boolean).join(', ') || gig.approx_address}
@@ -820,18 +826,19 @@ function GigDetailV2Content() {
               isWorker={iAmWorker} currentUserId={currentUserId} onChanged={handleStatusChange} refreshKey={gigReads} />
           )}
 
-          {scope && isMyGig && gig.price_style !== 'need_now' && <PosterCard gigId={gigId!} rows={gig.requirements} open={gigStatus === 'open'} />}
+          {scope && isMyGig && gig.price_style !== 'need_now' && <PosterCard gigId={gigId!} category={gig.category} rows={gig.requirements} open={gigStatus === 'open'} />}
 
           {scoped && !isMyGig && (
             <ScopedBid gig={bidGigOf(gig)} currentUserId={currentUserId} onChanged={handleStatusChange} onOpenChat={handleOpenChat} refreshKey={gigReads} />
           )}
 
-          {launchFeatures.openGigs && setPrice && isMyGig && <OfferPicks gigId={gigId!} gigStatus={gigStatus} refreshKey={gigReads} />}
+          {launchFeatures.openGigs && setPrice && isMyGig && <OfferPicks gigId={gigId!} gigStatus={gigStatus} refreshKey={gigReads} compare={scope} />}
 
           {launchFeatures.openGigs && !setPrice && (engagementMode === 'curated_offers' || engagementMode === 'quotes') && isMyGig && (
             <div className="bg-white border border-gray-200 rounded-2xl p-5">
               <OffersPanelV2Comp
-                offers={offersV2}
+                // One recommendation, on Compare bids: this list keeps the server's order and calls none of them the best.
+                offers={scope ? offersV2.map((offer) => ({ ...offer, is_recommended: false, match_rank: null })) : offersV2}
                 gig={gig}
                 onAcceptOffer={handleAcceptOffer}
                 onDeclineOffer={handleDeclineOffer}

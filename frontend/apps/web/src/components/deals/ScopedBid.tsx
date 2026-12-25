@@ -18,9 +18,9 @@ import { askFirst } from '@/components/takenCareOf/useSettling';
 import { toast } from '@/components/ui/toast-store';
 import { askingAdult } from '@/lib/askingAdult';
 import { useMe } from '@/lib/me';
-import { bidProblem, draftOf, emptyBid, extrasOf, oneDay, outgoing, timesOf, type BidDraft, type BidGig } from './bid';
+import { ENDS_FIRST, bidProblem, draftOf, emptyBid, endsFirst, extrasOf, oneDay, outgoing, timesOf, type BidDraft, type BidGig } from './bid';
 import { dropDraft, readDraft, saveDraft } from './drafts';
-import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Lines, Note, centsOf, dollarsOf, numberWord } from './parts';
+import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Lines, Note, SheetButtons, centsOf, dollarsOf, numberWord } from './parts';
 import { ReviewBody, TripBody, useBidPreview } from './ReviewBid';
 import { dayText, fromField, otherClock, rangeText, timeField, whenText } from './times';
 import { NOT_CONFIRMED, OFFLINE_NOT_SENT, codeOf, isRefusal, statusOf } from './words';
@@ -33,8 +33,10 @@ const COUNT = (n: number) => numberWord(n).toLowerCase();
 function Covered({ asked, answers }: { asked: deals.RequirementRow[]; answers: Record<string, deals.ScopeAnswer> }) {
   if (!asked.length) return null;
   const not = asked.filter((row) => answers[row.key] === 'excluded').length;
-  const unsure = asked.filter((row) => !answers[row.key] || answers[row.key] === 'unsure').length;
+  const unsure = asked.filter((row) => answers[row.key] === 'unsure').length;
+  const open = asked.filter((row) => !answers[row.key]).length;
   if (not) return <InfoCard tone="warn" title={not === 1 ? 'One requirement isn’t covered' : `${numberWord(not)} requirements aren’t covered`} line={`The poster asked for ${not === 1 ? 'it' : 'them'}. You can still send the bid.`} status testId="bid.covered" />;
+  if (open) return <InfoCard tone="warn" title={`${numberWord(open)} not answered yet`} line="The poster will see that you haven’t said." status testId="bid.covered" />;
   if (unsure) return <InfoCard tone="warn" title={`You’re unsure about ${COUNT(unsure)}`} line="The poster will see that." status testId="bid.covered" />;
   const all = asked.length === 1 ? 'The one requirement is covered' : asked.length === 2 ? 'Both requirements covered' : `All ${COUNT(asked.length)} requirements covered`;
   return <InfoCard tone="good" title={all} line="Review your take-home estimate next." status testId="bid.covered" />;
@@ -50,7 +52,7 @@ function AnswerRow({ label, answer, onPress, testId }: { label: string; answer?:
         <span className={`block break-words text-[15px] font-semibold leading-5 ${yes ? 'text-primary-700' : 'text-app-text'}`}>{label}</span>
         <span className={yes ? 'sr-only' : 'mt-0.5 block text-[14px] leading-5 text-app-text-secondary'}>{answer ? ANSWER_WORDS[answer] : 'Not answered yet'}</span>
       </span>
-      <Icon aria-hidden className={`h-5 w-5 shrink-0 ${yes ? 'text-primary-700' : 'text-app-text-muted'}`} strokeWidth={2.5} />
+      <Icon aria-hidden className={`h-5 w-5 shrink-0 max-[260px]:hidden ${yes ? 'text-primary-700' : 'text-app-text-muted'}`} strokeWidth={2.5} />
     </button>
   );
 }
@@ -78,10 +80,10 @@ function AnswerBody({ id, row, excluded, answer, total, extras, onExtras, onSave
           <Note>An extra is part of your total, so the poster always sees one price.</Note>
         </>
       ) : null}
-      <div className="space-y-1 pt-1">
+      <SheetButtons>
         <button type="button" onClick={() => { if (now) onSave(now); }} disabled={!now} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="answer.save">Save</button>
         <button type="button" onClick={onClear} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="answer.clear">Clear my answer</button>
-      </div>
+      </SheetButtons>
     </div>
   );
 }
@@ -103,22 +105,21 @@ function ExtrasBody({ id, list, value, total, onSave, onBack }: { id: string; li
             {(field) => (
               <span className="flex items-center gap-2 text-[15px] text-app-text-secondary">
                 {extra.max_quantity > 1 ? (
-                  <><input aria-label={`${extra.label}, how many (up to ${extra.max_quantity})`} inputMode="numeric" autoComplete="off" placeholder="1" value={now[extra.key]?.quantity ?? ''} onChange={(event) => set(extra.key, { quantity: event.target.value.replace(/\D/g, '').slice(0, 3) })} className={`w-16 text-right ${FIELD}`} data-testid={`extras.${extra.key}.quantity`} /><span aria-hidden>×</span></>
+                  <><input aria-label={`${extra.label}: how many, up to ${extra.max_quantity}. The price beside it is for all of them`} inputMode="numeric" autoComplete="off" placeholder="1" value={now[extra.key]?.quantity ?? ''} onChange={(event) => set(extra.key, { quantity: event.target.value.replace(/\D/g, '').slice(0, 3) })} className={`w-16 text-right ${FIELD}`} data-testid={`extras.${extra.key}.quantity`} /><span aria-hidden>for</span></>
                 ) : null}
                 <span aria-hidden>$</span>
-                <input id={field} inputMode="decimal" autoComplete="off" placeholder="None" value={now[extra.key]?.amount ?? ''} onChange={(event) => set(extra.key, { amount: event.target.value.replace(/[^\d.]/g, '').slice(0, 9) })} className={`w-24 text-right ${FIELD}`} data-testid={`extras.${extra.key}.amount`} />
+                <input id={field} inputMode="decimal" autoComplete="off" placeholder="None" value={now[extra.key]?.amount ?? ''} onChange={(event) => set(extra.key, { amount: event.target.value.replace(/[^\d.]/g, '').slice(0, 9) })} className={`w-24 text-right ${FIELD}`} data-testid={`extras.${extra.key}.amount`} />{extra.max_quantity > 1 ? <span aria-hidden>in all</span> : null}
               </span>
             )}
           </FieldRow>
         ))}
       </div>
-      <Note>The amount is for all of them together.</Note>
       {wrong ? <InfoCard tone="warn" title="Check the number and the price." status /> : null}
       {over ? <InfoCard tone="warn" title="The extras are part of your total, so they have to be less than it." status /> : null}
-      <div className="space-y-1 pt-1">
+      <SheetButtons>
         <button type="button" onClick={() => onSave(Object.fromEntries(filled))} disabled={wrong || over} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="extras.save">Save</button>
         <button type="button" onClick={onBack} className={`w-full justify-center ${TEXT_BUTTON}`}>Back</button>
-      </div>
+      </SheetButtons>
     </div>
   );
 }
@@ -138,6 +139,7 @@ function BidForm({ gig, bid, suggesting, onCancel, onSent, onTaskChanged, user }
   const [sheet, setSheet] = useState<Sheet>(null);
   const [list, setList] = useState<deals.JobList | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [tried, setTried] = useState(false);
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<ReactNode>(null);
   useEffect(() => {
@@ -153,11 +155,12 @@ function BidForm({ gig, bid, suggesting, onCancel, onSent, onTaskChanged, user }
   // The hours: the end follows the start by the task's own length, until it is changed.
   const setFrom = (from: string) => {
     const at = draft.day && from ? fromField(`${draft.day}T${from}`, gig.zone) : null;
-    change({ from, ...(at && gig.hours && !draft.to ? { to: timeField(new Date(at.getTime() + gig.hours * 3600000), gig.zone) } : {}) });
+    change({ from, ...(at && gig.hours && !draft.ownEnd ? { to: timeField(new Date(at.getTime() + gig.hours * 3600000), gig.zone) } : {}) });
   };
   const oneDayOnly = oneDay(gig);
   const times = timesOf(gig, draft);
-  const outside = !!times && ((!!gig.opens && times.from < new Date(gig.opens)) || (!!gig.closes && times.to > new Date(gig.closes)));
+  const backwards = endsFirst(gig, draft);
+  const outside = !!times && !backwards && ((!!gig.opens && times.from < new Date(gig.opens)) || (!!gig.closes && times.to > new Date(gig.closes)));
   const theirTime = whenText(gig.opens ? new Date(gig.opens) : null, gig.closes ? new Date(gig.closes) : null, gig.zone);
   const clock = otherClock(gig.zone, times?.from ?? new Date(gig.opens ?? Date.now()));
   const extras = extrasOf(draft);
@@ -173,7 +176,7 @@ function BidForm({ gig, bid, suggesting, onCancel, onSent, onTaskChanged, user }
 
   const review = () => {
     const wrong = bidProblem(gig, draft, suggesting) ?? (outside ? `That’s outside the time the poster chose: ${theirTime}.` : null);
-    setProblem(wrong); setFailure(null);
+    setProblem(wrong); setFailure(null); setTried(true);
     if (!wrong) setSheet({ kind: 'review' });
   };
   const keep = () => {
@@ -198,11 +201,11 @@ function BidForm({ gig, bid, suggesting, onCancel, onSent, onTaskChanged, user }
     }
   };
   const row = sheet?.kind === 'answer' ? asked.find((item) => item.key === sheet.key) : undefined;
-  const label = total ? `Review ${dollarsOf(total)} bid` : 'Review bid';
+  const label = fixed ? `Review your yes to ${money(gig.price)}` : suggesting ? (total ? `Review ${dollarsOf(total)}` : 'Review your price') : total ? `Review ${dollarsOf(total)} bid` : 'Review bid';
   return (
     <form className="space-y-3.5" data-testid="bidForm" onSubmit={(event) => { event.preventDefault(); review(); }}>
       <div>
-        <h3 className="text-[19px] font-bold leading-6 text-app-text">{suggesting ? 'Suggest a different price' : 'Send a bid'}</h3>
+        <h3 className="text-[19px] font-bold leading-6 text-app-text">{suggesting ? 'Suggest a different price' : fixed ? `Say yes to ${money(gig.price)}` : 'Send a bid'}</h3>
         <p className="text-[15px] text-app-text-secondary">{[gig.title, day].filter(Boolean).join(' · ')}</p>
       </div>
       {kept ? (
@@ -212,19 +215,20 @@ function BidForm({ gig, bid, suggesting, onCancel, onSent, onTaskChanged, user }
         <div className="px-3.5 py-2">
           <div role="group" aria-label="Your time" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
             <span className="text-[15px] text-app-text">Your time</span>
-            <span className="flex min-w-0 flex-1 basis-[14.5rem] flex-wrap items-center justify-end gap-1.5">
+            <span className="flex min-w-0 flex-1 basis-[14.5rem] flex-wrap items-center justify-end gap-1.5 max-[260px]:basis-full">
               {oneDayOnly ? null : <input type="date" aria-label="Day" value={draft.day} onChange={(event) => change({ day: event.target.value })} className={`basis-full ${FIELD}`} data-testid="bid.day" />}
-              <input type="time" aria-label="From" value={draft.from} onChange={(event) => setFrom(event.target.value)} className={`min-w-0 max-w-[8rem] flex-1 !px-2 [&::-webkit-calendar-picker-indicator]:hidden ${FIELD}`} data-testid="bid.from" />
+              <input type="time" aria-label="From" value={draft.from} onChange={(event) => setFrom(event.target.value)} className={`min-w-0 max-w-[8rem] flex-1 !px-2 [&::-webkit-calendar-picker-indicator]:hidden max-[260px]:max-w-none max-[260px]:basis-full max-[260px]:!px-1 max-[260px]:!text-[14px] ${FIELD}`} data-testid="bid.from" />
               <span aria-hidden className="text-app-text-secondary">–</span>
-              <input type="time" aria-label="Until" value={draft.to} onChange={(event) => change({ to: event.target.value })} className={`min-w-0 max-w-[8rem] flex-1 !px-2 [&::-webkit-calendar-picker-indicator]:hidden ${FIELD}`} data-testid="bid.to" />
+              <input type="time" aria-label="Until" value={draft.to} onChange={(event) => change({ to: event.target.value, ownEnd: !!event.target.value })} className={`min-w-0 max-w-[8rem] flex-1 !px-2 [&::-webkit-calendar-picker-indicator]:hidden max-[260px]:max-w-none max-[260px]:basis-full max-[260px]:!px-1 max-[260px]:!text-[14px] ${FIELD}`} data-testid="bid.to" />
             </span>
           </div>
+          {backwards ? <p className="pt-1 text-[14px] font-semibold leading-5 text-app-warning">{ENDS_FIRST}</p> : null}
           {theirTime ? <p className={`pt-1 text-[14px] leading-5 ${outside ? 'font-semibold text-app-warning' : 'text-app-text-secondary'}`}>{outside ? 'That’s outside the time the poster chose: ' : 'The poster chose '}{theirTime}.</p> : null}
           {clock ? <p className="pt-1 text-[14px] leading-5 text-app-text-secondary" data-testid="bid.clock">Times are at the task: {clock}.</p> : null}
         </div>
-        {fixed ? <Lines rows={[{ label: 'Total bid', value: money(gig.price) }]} /> : (
-          <FieldRow label="Total bid">
-            {(field) => <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={field} inputMode="decimal" autoComplete="off" value={draft.amount} onChange={(event) => change({ amount: event.target.value.replace(/[^\d.]/g, '').slice(0, 9) })} className={`w-28 text-right ${FIELD}`} data-testid="bid.amount" /></span>}
+        {fixed ? <Lines rows={[{ label: 'Their price', value: money(gig.price) }]} /> : (
+          <FieldRow label={suggesting ? 'Your price' : 'Total bid'}>
+            {(field) => <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={field} inputMode="decimal" autoComplete="off" value={draft.amount} onChange={(event) => change({ amount: event.target.value.replace(/[^\d.]/g, '').slice(0, 9) })} className={`w-28 min-w-0 text-right max-[260px]:w-24 ${FIELD}`} data-testid="bid.amount" /></span>}
           </FieldRow>
         )}
       </div>
@@ -240,7 +244,8 @@ function BidForm({ gig, bid, suggesting, onCancel, onSent, onTaskChanged, user }
       <label className="block px-1 text-[15px] text-app-text">{suggesting ? 'Why?' : 'Notes (optional)'}
         <textarea rows={2} maxLength={500} value={draft.note} onChange={(event) => change({ note: event.target.value })} className={`mt-1 w-full resize-y !font-normal ${FIELD}`} data-testid="bid.note" /></label>
       {suggesting ? <Note>You can do this once. They’ll say yes or pass.</Note> : null}
-      <Covered asked={asked} answers={draft.answers} />
+      {/* Said once they have begun to answer, or tried to go on without. */}
+      {tried || Object.keys(draft.answers).length ? <Covered asked={asked} answers={draft.answers} /> : null}
       {problem ? <p role="alert" className="px-1 text-[15px] font-semibold text-red-600" data-testid="bid.problem">{problem}</p> : null}
       <div className="space-y-1">
         <button type="submit" className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="bid.review">{label}</button>
@@ -266,12 +271,22 @@ function BidForm({ gig, bid, suggesting, onCancel, onSent, onTaskChanged, user }
 
 /** What was sent, row by row, as the poster reads it. */
 function Sent({ gig, bid }: { gig: BidGig; bid: deals.ScopedBid }) {
+  const [list, setList] = useState<deals.JobList | null>(null);
+  const extras = bid.scope?.extras ?? [];
+  const named = extras.length > 0;
+  useEffect(() => {
+    if (!named || !gig.category) return undefined;
+    let current = true;
+    deals.getJobList(gig.category).then((next) => { if (current) setList(next); }, () => { /* their names are missing: the total stands */ });
+    return () => { current = false; };
+  }, [named, gig.category]);
   const answers = Object.fromEntries((bid.scope?.answers ?? []).map((item) => [item.key, item.answer]));
   const rows = gig.requirements.filter((row) => row.by !== 'poster');
   return (
     <>
       {bid.starts_at && bid.ends_at ? <p className="text-[15px] text-app-text-secondary">{dayText(new Date(bid.starts_at), gig.zone)} · {rangeText(new Date(bid.starts_at), new Date(bid.ends_at), gig.zone)}{otherClock(gig.zone, new Date(bid.starts_at)) ? `, ${otherClock(gig.zone, new Date(bid.starts_at))}` : ''}</p> : null}
-      {rows.length ? <Lines rows={rows.map((row) => ({ label: row.label, value: ANSWER_WORDS[answers[row.key] ?? 'unsure'] }))} testId="bid.sentRows" /> : null}
+      {rows.length ? <Lines rows={rows.map((row) => ({ label: row.label, value: answers[row.key] ? ANSWER_WORDS[answers[row.key]] : <span className="text-app-warning">Not answered yet</span> }))} testId="bid.sentRows" /> : null}
+      {list && named ? <Lines rows={extras.map((item) => ({ label: `${list.extras.find((extra) => extra.key === item.key)?.label ?? 'Extra'}${item.quantity > 1 ? ` × ${item.quantity}` : ''}`, value: dollarsOf(item.amount_cents) }))} testId="bid.sentExtras" /> : null}
     </>
   );
 }
@@ -374,7 +389,7 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
       onSent={(terms, note) => send(terms, note, suggesting)} />
   );
   return (
-    <section className={box} aria-label="Your bid" data-testid="scopedBid">
+    <section id="your-bid" tabIndex={-1} className={`scroll-mt-20 outline-none ${box}`} aria-label="Your bid" data-testid="scopedBid">
       {moved || outdated ? <InfoCard tone="warn" title={outdated ? 'The task changed. Check your bid.' : 'The task changed. Check what it includes now.'} line={outdated ? 'The poster can’t take it until you send it again.' : undefined} status testId="bid.moved" /> : null}
       {asks && !open ? (
         <div className="space-y-3" data-testid="bid.asked">
@@ -391,7 +406,7 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
         <div className="space-y-3" data-testid="bid.sent">
           <h3 className="text-[19px] font-bold leading-6 text-app-text">{setPrice ? (waiting.is_suggested_price ? `You suggested ${money(waiting.bid_amount)}.` : `You said yes to ${money(waiting.bid_amount)}.`) : `You bid ${money(waiting.bid_amount)}.`}</h3>
           <Sent gig={gig} bid={waiting} />
-          {waiting.status === 'pending_payment' ? <Note>They’re booking you now.</Note> : waiting.expires_at ? <Note>They have until {pickBy(waiting.expires_at)} to pick.</Note> : null}
+          {waiting.status === 'pending_payment' ? <Note>They’re booking you now.</Note> : waiting.expires_at && !outdated ? <Note>They have until {pickBy(waiting.expires_at)} to pick.</Note> : null}
           {waiting.status !== 'pending_payment' && isOpen ? (
             <div className="flex flex-wrap gap-2.5">
               {setPrice && waiting.is_suggested_price
