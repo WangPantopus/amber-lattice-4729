@@ -31,7 +31,12 @@ export default function DecisionSheet({ opened, onClose }: { opened: Opened; onC
   }, [key]);
   const settling = useSettling(key ?? '', acted);
   useEffect(() => {
-    if (key && lastKey.current && lastKey.current !== key) document.getElementById(id)?.focus({ preventScroll: true });
+    if (key && lastKey.current && lastKey.current !== key) {
+      const title = document.getElementById(id);
+      title?.focus({ preventScroll: true });
+      // What comes next is read from its beginning, however far down the last one was.
+      for (let part = title?.parentElement; part; part = part.parentElement) { if (part.scrollTop) part.scrollTop = 0; if (part.getAttribute('role') === 'dialog') break; }
+    }
     lastKey.current = key;
     if (loading) acted.current = true;
   }, [key, id, loading]);
