@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import * as api from '@pantopus/api';
 import { Wallet, Gift, Search, Home, Car, Wrench, MapPin, Globe, Navigation, AlertTriangle } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -20,7 +20,9 @@ import SellDraftSheet, { type Selling } from '@/components/deals/items/SellDraft
 import { handSelling, startSelling } from '@/components/deals/items/sell';
 import { listingLines } from '@/components/deals/items/draft';
 import { listingPath } from '@/components/deals/items/paths';
+import { dropDraft, readDraft, saveDraft as keepDraft } from '@/components/deals/drafts';
 import { InfoCard } from '@/components/deals/parts';
+import { useMe } from '@/lib/me';
 import { useDealItems, useItemDeals } from '@/lib/takenCareOf';
 import { useRouter } from 'next/navigation';
 import type { SnapSellListingBootstrap } from './snapSellTypes';
@@ -38,6 +40,8 @@ interface CreateListingModalProps {
 
 // ── Location sharing options ────────────────────────────────
 type LocationMode = 'meetup' | 'neighborhood' | 'none' | 'exact';
+/** What "Save draft" keeps. */
+interface KeptListing { type: ListingTypeKey; title: string; description: string; price: string; category: string; condition: string; meetup: string; negotiable: boolean; location: LocationMode; item: ItemDraft }
 
 const LOCATION_MODE_DEFAULTS: Record<string, LocationMode> = {
   sell_item: 'meetup',
@@ -131,15 +135,32 @@ export default function CreateListingModal({
   const facts = offersItem && !factList.isError ? factList.data ?? null : null;
   const itemWrong = offersItem ? itemProblem(item, facts, isFree) : null;
 
+  // "Save draft" on "Sell with Pantopus": the whole form but its photos, for this account on this device. It opens with it
+  // once, and it goes when the listing is posted and on signing out.
+  const account = useMe({ enabled: itemsOn }).data?.id ?? null;
+  const [fromDraft, setFromDraft] = useState(false);
+  const draftRead = useRef(false);
+  const nothingTyped = !title && !description && !snapSellBootstrap;
+  useEffect(() => {
+    if (!account || draftRead.current) return;
+    draftRead.current = true;
+    const kept = nothingTyped ? readDraft<KeptListing>('listing', String(account))?.data : null;
+    if (!kept) return;
+    setSelectedType(kept.type); setTitle(kept.title); setDescription(kept.description); setPrice(kept.price); setCategory(kept.category); setCondition(kept.condition);
+    setMeetupPreference(kept.meetup); setIsNegotiable(kept.negotiable); setLocationMode(kept.location); setItem({ ...EMPTY_ITEM, ...kept.item }); setFromDraft(true); setStep('form');
+  }, [account, nothingTyped]);
+  const keepListing = (): boolean => !!account && !!selectedType && keepDraft('listing', String(account), { type: selectedType, title, description, price, category, condition, meetup: meetupPreference, negotiable: isNegotiable, location: locationMode, item } satisfies KeptListing);
+  const startOver = () => { dropDraft('listing'); setFromDraft(false); setTitle(''); setDescription(''); setPrice(''); setCategory('other'); setItem(EMPTY_ITEM); setStep('type'); };
+
   // Auto-save draft on field changes
   useEffect(() => {
     if (!title && !description) return;
     saveDraft({
       title, description, price, category, condition,
       meetupPreference, deliveryAvailable, openToTrades,
-      isNegotiable, isAddressAttached, ingredients, bestByDate, ...(itemsOn ? { item } : {}),
+      isNegotiable, isAddressAttached, ingredients, bestByDate,
     });
-  }, [itemsOn, item, title, description, price, category, condition, meetupPreference, deliveryAvailable, openToTrades, isNegotiable, isAddressAttached, ingredients, bestByDate, saveDraft]);
+  }, [title, description, price, category, condition, meetupPreference, deliveryAvailable, openToTrades, isNegotiable, isAddressAttached, ingredients, bestByDate, saveDraft]);
 
   // Restore draft on mount
   useEffect(() => {
@@ -155,7 +176,6 @@ export default function CreateListingModal({
     if (existingDraft.isNegotiable != null) setIsNegotiable(existingDraft.isNegotiable);
     if (existingDraft.ingredients) setIngredients(existingDraft.ingredients);
     if (existingDraft.bestByDate) setBestByDate(existingDraft.bestByDate);
-    if (existingDraft.item) setItem({ ...EMPTY_ITEM, ...existingDraft.item });
     if (existingDraft.title || existingDraft.description) setStep('form');
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -288,6 +308,7 @@ export default function CreateListingModal({
       }
 
       clearDraft();
+      dropDraft('listing');
       // With the same tap, and only if the server reads the very same permission for the listing as it is posted.
       const sells = sell && newListing?.id ? await startSelling(newListing.id, sell.terms, sell.shown) : null;
       if (sells === false && sell && newListing?.id) handSelling(newListing.id, sell.draft);
@@ -354,6 +375,7 @@ export default function CreateListingModal({
         {step === 'form' && (
           <>
             <div className="p-6 space-y-5">
+              {fromDraft ? <p className="text-sm text-app-text-secondary" data-testid="listing.fromDraft">From your draft. Add your photos again. <button type="button" onClick={startOver} className="font-semibold text-primary-600 hover:underline">Start over</button></p> : null}
               {/* Title */}
               <div>
                 <label className="block text-sm font-medium text-app-text-strong mb-1">Title *</label>
@@ -647,7 +669,11 @@ export default function CreateListingModal({
                 description={description}
                 posting={creating}
                 blocked={title.trim().length < 3 ? 'The listing needs a title first.' : !price ? 'Name a price on the listing first.' : foodDetailsMissing ? 'Say what’s in it and by when it’s best.' : itemWrong}
-                onClose={(saved) => { setSelling(false); if (saved) { toast.success('Draft saved. Your minimum isn’t kept with it.'); onClose(); } }}
+                onClose={(saved) => {
+                  setSelling(false);
+                  if (!saved) return;
+                  if (keepListing()) { toast.success('Draft saved on this device. Photos and your minimum aren’t kept with it.'); onClose(); } else toast.error('This browser doesn’t keep drafts. Nothing was saved.');
+                }}
                 onPost={(sell) => { void handleCreate(sell); }}
               />
             ) : null}

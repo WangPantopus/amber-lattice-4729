@@ -26,6 +26,7 @@ import { itemOf } from '@/components/deals/items/draft';
 import ItemOffer from '@/components/deals/items/ItemOffer';
 import HaveIt from '@/components/deals/items/HaveIt';
 import MyOffer, { LookAgainCard } from '@/components/deals/items/MyOffer';
+import ItemTalkWay from '@/components/deals/items/ItemTalkWay';
 import { offersPath } from '@/components/deals/items/paths';
 import { toast } from '@/components/ui/toast-store';
 
@@ -178,6 +179,8 @@ export default function ListingDetailPage() {
           listingIsFree={listing.is_free}
           hasExistingOffer={!!existingOffer}
         />
+
+        {item && user && !isOwner ? <ItemTalkWay listingId={listingId} className="mb-6" /> : null}
 
         <SellerSection listing={listing} />
 

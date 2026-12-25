@@ -4,7 +4,7 @@
 // what was offered before, the offer on the table whole, what it comes to for them, then the buttons. The buttons come after
 // all of it and are never pinned over it: a yes is never to a price alone. Nothing is booked here.
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
@@ -42,8 +42,7 @@ export function Face({ person, size = 44 }: { person: Pick<deals.TalkPerson, 'ph
 const firstOf = (name: string) => name.split(' ')[0];
 
 /** A step that isn't the one a yes would be about, in a few lines. */
-function Step({ step, why }: { step: deals.TalkStep; why: string[] }) {
-  const { offer } = step;
+export function Step({ step, line, why }: { step: Pick<deals.TalkStep, 'kind' | 'automatic' | 'title' | 'when_line' | 'by'>; /** What it changed, or what it says. */ line: string | null; why: string[] }) {
   const plain = step.kind === 'agree' || step.kind === 'pass';
   return (
     <li className="rounded-xl border border-app-border bg-app-surface px-3.5 py-2.5" data-testid={`talk.step.${step.kind}`}>
@@ -51,11 +50,24 @@ function Step({ step, why }: { step: deals.TalkStep; why: string[] }) {
         {plain ? <span className="font-semibold text-app-text"><By automatic={step.automatic}>{step.title}</By></span> : <By automatic={step.automatic}>{step.by}</By>}<span>{step.when_line}</span>
       </p>
       {plain ? (step.automatic ? <p className="text-[14px] leading-5 text-app-text-secondary">{step.by}</p> : null) : <p className="break-words text-[15px] font-bold leading-6 text-app-text">{step.title}</p>}
-      {offer ? <p className="break-words text-[14px] leading-5 text-app-text-secondary">{offer.changes.length ? offer.changes.join(' · ') : [offer.time_line && !offer.line ? offer.time_line : null, offer.line].filter(Boolean).join(' · ')}</p> : null}
+      {line ? <p className="break-words text-[14px] leading-5 text-app-text-secondary">{line}</p> : null}
       {why.map((line) => <OwnReason key={line}>{line}</OwnReason>)}
     </li>
   );
 }
+
+/** The steps before the offer on the table: a few as they are, more of them folded into one row. */
+export function Earlier({ count, children }: { count: number; children: ReactNode }) {
+  const [all, setAll] = useState(false);
+  if (!count) return null;
+  return (
+    <section aria-label="Earlier" className="space-y-2">
+      {count >= FOLD_FROM ? <button type="button" onClick={() => setAll(!all)} aria-expanded={all} className={`flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl border border-app-border bg-app-surface px-3.5 py-2 text-left text-[15px] font-semibold text-primary-700 transition hover:bg-app-hover ${FOCUS}`} data-testid="talk.earlier">{count} earlier steps<ChevronRight aria-hidden className={`h-4 w-4 shrink-0 ${all ? 'rotate-90' : ''}`} strokeWidth={2.25} /></button> : null}
+      {count < FOLD_FROM || all ? <ol className="space-y-2">{children}</ol> : null}
+    </section>
+  );
+}
+const lineOf = ({ offer }: deals.TalkStep) => (!offer ? null : offer.changes.length ? offer.changes.join(' · ') : [offer.time_line && !offer.line ? offer.time_line : null, offer.line].filter(Boolean).join(' · ') || null);
 
 /** `back`: where someone goes when it has ended. */
 export default function TalkView({ talk, back }: { talk: deals.Talk; back: { href: string; label: string } }) {
@@ -68,7 +80,6 @@ export default function TalkView({ talk, back }: { talk: deals.Talk; back: { hre
   const [offering, setOffering] = useState<OfferStart | null>(null);
   const [sheet, setSheet] = useState<'ask' | 'answer' | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [all, setAll] = useState(false);
   const top = useRef<HTMLDivElement>(null);
   // A second press on "I like these terms" is never the tap that sends a bid.
   const held = useHeld(talk.revision);
@@ -185,14 +196,9 @@ export default function TalkView({ talk, back }: { talk: deals.Talk; back: { hre
       <ClockNote zone={talk.time_zone} />
       {notice ? <InfoCard tone="warn" title={notice.words} status testId="talk.notice">{notice.payout ? <Link href="/app/settings/payments" className={TEXT_BUTTON}>Open payments</Link> : null}</InfoCard> : null}
 
-      {earlier.length ? (
-        <section aria-label="Earlier" className="space-y-2">
-          {earlier.length >= FOLD_FROM ? <button type="button" onClick={() => setAll(!all)} aria-expanded={all} className={`flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl border border-app-border bg-app-surface px-3.5 py-2 text-left text-[15px] font-semibold text-primary-700 transition hover:bg-app-hover ${FOCUS}`} data-testid="talk.earlier">{earlier.length} earlier steps<ChevronRight aria-hidden className={`h-4 w-4 shrink-0 ${all ? 'rotate-90' : ''}`} strokeWidth={2.25} /></button> : null}
-          {earlier.length < FOLD_FROM || all ? <ol className="space-y-2">{earlier.map((one) => <Step key={one.revision} step={one} why={whyOf(one.revision)} />)}</ol> : null}
-        </section>
-      ) : null}
+      <Earlier count={earlier.length}>{earlier.map((one) => <Step key={one.revision} step={one} line={lineOf(one)} why={whyOf(one.revision)} />)}</Earlier>
       {table?.offer ? <OfferCard by={table.by} automatic={table.automatic} when={table.when_line} title={table.kind === 'answer' ? table.title : undefined} offer={table.offer} why={whyOf(table.revision)} testId="talk.table" /> : null}
-      {later.length ? <ol className="space-y-2">{later.map((one) => (one.kind === 'question' && talk.question ? null : <Step key={one.revision} step={one} why={whyOf(one.revision)} />))}</ol> : null}
+      {later.length ? <ol className="space-y-2">{later.map((one) => (one.kind === 'question' && talk.question ? null : <Step key={one.revision} step={one} line={lineOf(one)} why={whyOf(one.revision)} />))}</ol> : null}
       {talk.question ? (
         <div className="rounded-2xl border-2 border-primary-600 bg-primary-50 p-4" data-testid="talk.question">
           <p className="text-[14px] leading-5 text-app-text-secondary">{name} asks</p>
