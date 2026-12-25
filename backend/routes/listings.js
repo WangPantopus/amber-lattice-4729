@@ -1653,7 +1653,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
       listing: {
         ...visibleListing,
         ...await dealItems.onPage(listing, req.user),
-        ...await audience().movedOf(listing, req.user),
+        ...(isOwner && listing.status === 'draft' ? await audience().movedOf(listing, req.user) : {}),
         userHasSaved,
         creator: visibleListing.creator ? { ...visibleListing.creator, reputation } : null,
       },
