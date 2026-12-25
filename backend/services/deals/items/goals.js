@@ -16,8 +16,9 @@ const places = require('../places');
 const facts = require('./facts');
 const handoff = require('./handoff');
 const offers = require('./offers');
-const privately = require('./private/find');
-const watches = require('./private/watches');
+// Lazily, as in find.js.
+const privately = () => require('./private/find');
+const watches = () => require('./private/watches');
 const { DealError, privateOn } = require('../switches');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -230,7 +231,7 @@ async function understood(user, { role, subject, given }, now, { negotiation }) 
     const [listing, feePct] = await Promise.all([listingFor(user.id, subject?.id), stripeService.getEffectiveFeeRate(user.id)]);
     return { ...forSeller(listing, given, now, { negotiation, feePct, automatic: await require('./auto').autoOn(user) }), listing };
   }
-  const [home, saved, linked] = await Promise.all([places.homeOf(user.id), given.saved_search_id ? fromSavedSearch(user.id, given.saved_search_id) : null, given.watch_id && await privateOn(user) ? watches.termsOf(user.id, given.watch_id) : null]);
+  const [home, saved, linked] = await Promise.all([places.homeOf(user.id), given.saved_search_id ? fromSavedSearch(user.id, given.saved_search_id) : null, given.watch_id && await privateOn(user) ? watches().termsOf(user.id, given.watch_id) : null]);
   // Taken off Saved since: a goal that says by itself what it looks for goes on without it.
   if (given.saved_search_id && !saved) {
     if (!given.query && !given.kind && !given.category) throw new DealError(404, 'SEARCH_NOT_FOUND', 'This saved search isn’t here any more.');
@@ -241,7 +242,7 @@ async function understood(user, { role, subject, given }, now, { negotiation }) 
     given = { ...given, watch_id: null };
   }
   const read = forBuyer(home, given, now, { negotiation, saved: saved || linked });
-  const line = await privately.lineOf(user, home?.id || null, read.terms.radius_miles);
+  const line = await privately().lineOf(user, home?.id || null, read.terms.radius_miles);
   return { ...read, home, private: { line, linked_line: linked ? `Your quiet heads-up for “${linked.query}” stays silent while I look, and ends when you’ve found one.` : null } };
 }
 
