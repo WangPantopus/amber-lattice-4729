@@ -562,6 +562,7 @@ export default function QuickModifiers({
         {editingCurrentAddress && (
           <div className="edit-address-box">
             <input
+              autoCorrect="off"
               type="text"
               value={editedAddress}
               onChange={(e) => setEditedAddress(e.target.value)}

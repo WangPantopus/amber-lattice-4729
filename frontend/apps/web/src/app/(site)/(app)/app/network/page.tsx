@@ -203,6 +203,7 @@ function DiscoverPageContent() {
         <div className="rounded-xl border border-app bg-surface p-4 mb-5">
           <div className="flex gap-2">
             <input
+              autoCorrect="off"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {

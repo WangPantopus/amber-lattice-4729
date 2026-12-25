@@ -195,6 +195,8 @@ fun BusinessProfileScreen(
     // Pantopus suggested ordering here: a bag started on this visit says so.
     val orderWayIn = if (opening.suggested == null) viewModel.wayIn else StorefrontBag.SUGGESTED
     var asksToReplace by rememberSaveable { mutableStateOf(false) }
+    // The page's own: the question's would end with it, and "Replace" with nothing done.
+    val scope = rememberCoroutineScope()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toast by viewModel.toastMessage.collectAsStateWithLifecycle()
     val showOverflow by viewModel.showOverflow.collectAsStateWithLifecycle()
@@ -205,7 +207,6 @@ fun BusinessProfileScreen(
     val undo by savedPlacesStore.undo.collectAsStateWithLifecycle()
     val savedPlacesToast by savedPlacesStore.toast.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState()
-    val reportSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showReportSheet by remember { mutableStateOf(false) }
     var reportedReview by remember { mutableStateOf<String?>(null) }
     var showsAllReviews by rememberSaveable { mutableStateOf(false) }
@@ -493,7 +494,6 @@ fun BusinessProfileScreen(
                     userId = loaded.businessId,
                     handle = loaded.header.handle,
                     displayName = loaded.header.displayName,
-                    sheetState = reportSheetState,
                     onDismiss = { showReportSheet = false },
                     onSubmitted = {
                         showReportSheet = false
@@ -519,7 +519,6 @@ fun BusinessProfileScreen(
                 )
             }
             if (asksToReplace) {
-                val scope = rememberCoroutineScope()
                 ReplaceBagDialog(
                     bag = bag,
                     businessName = loaded.header.displayName,
@@ -600,7 +599,6 @@ fun BusinessProfileScreen(
                 userId = loadedId.orEmpty(),
                 handle = null,
                 displayName = "",
-                sheetState = reportSheetState,
                 onDismiss = { reportedReview = null },
                 onSubmitted = {
                     reportedReview = null

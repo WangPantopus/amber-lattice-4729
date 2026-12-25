@@ -200,6 +200,31 @@ struct UniversalSearchNotice: View {
     }
 }
 
+/// Under the results: a grey row while some sources haven't answered yet, or the "Tasks" tab's next page.
+struct UniversalSearchMore: View {
+    let viewModel: UniversalSearchViewModel
+
+    var body: some View {
+        if viewModel.awaitsMore {
+            SearchResultShimmerRow()
+                .padding(.horizontal, -Spacing.s4)
+                .padding(.top, Spacing.s3)
+                .accessibilityLabel("Still searching")
+        } else if viewModel.activeTab == .tasks, !viewModel.awaitsAnswer, viewModel.moreTasks?.words == viewModel.trimmedQuery {
+            Button { Task { await viewModel.loadMoreTasks() } } label: {
+                Text("Show more")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+                    .pointerRowHover()
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("universalSearchMoreTasks")
+        }
+    }
+}
+
 /// "Browse nearby businesses" card — RN renders this above the results
 /// whenever the Businesses tab is active (`src/app/discover.tsx:412`).
 struct UniversalSearchBrowseNearbyCard: View {

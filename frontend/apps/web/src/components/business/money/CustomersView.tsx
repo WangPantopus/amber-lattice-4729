@@ -148,7 +148,7 @@ export default function CustomersView({ businessId, onOpenPayment, onInvoice, ac
       </div>
       <div className="relative">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-app-text-muted" aria-hidden />
-        <input aria-label="Search by first name" placeholder="Search by first name" value={typed} onChange={(e) => setTyped(e.target.value)}
+        <input autoCorrect="off" aria-label="Search by first name" placeholder="Search by first name" value={typed} onChange={(e) => setTyped(e.target.value)}
           className="h-10 w-full rounded-lg border border-app-border bg-app-surface pl-9 pr-3 text-sm text-app-text" />
       </div>
       <div className="flex gap-2 overflow-x-auto" role="group" aria-label="Show">

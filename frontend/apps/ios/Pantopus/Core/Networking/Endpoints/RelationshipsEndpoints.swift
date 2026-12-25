@@ -25,6 +25,34 @@ public enum RelationshipsEndpoints {
         return Endpoint(method: .get, path: "/api/relationships", query: query)
     }
 
+    /// The most the app asks for at once.
+    static let pageSize = 200
+
+    /// Everyone I'm connected with, newest first: every page of `list`, so a search through connections looks through
+    /// all of them. `load` reads one page, so each caller keeps its own cache.
+    @MainActor
+    static func allAccepted(
+        load: (Endpoint) async throws -> RelationshipsListResponse
+    ) async throws -> [RelationshipDTO] {
+        var people: [RelationshipDTO] = []
+        var seen = Set<String>()
+        var offset = 0
+        while true {
+            try Task.checkCancellation()
+            let page = try await load(accepted(offset: offset)).relationships
+            let new = page.filter { seen.insert($0.id).inserted }
+            people += new
+            // A short page is the last one; one with nobody new would come again and again.
+            guard page.count >= pageSize, !new.isEmpty else { return people }
+            offset += page.count
+        }
+    }
+
+    /// One page of `allAccepted`.
+    static func accepted(offset: Int) -> Endpoint {
+        list(status: "accepted", limit: pageSize, offset: offset)
+    }
+
     /// `GET /api/relationships/requests/pending` — list pending requests
     /// received by me. Route `backend/routes/relationships.js:669`.
     public static let pending = Endpoint(

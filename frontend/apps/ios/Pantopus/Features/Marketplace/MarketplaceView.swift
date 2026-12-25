@@ -136,6 +136,7 @@ public struct MarketplaceView: View {
                 .font(.system(size: 13.5, weight: .medium))
                 .foregroundStyle(Theme.Color.appText)
                 .focused($searchFocused)
+                .autocorrectionDisabled()
                 .submitLabel(.search)
                 .onSubmit { Task { await viewModel.submitSearch() } }
             if !viewModel.searchText.isEmpty {

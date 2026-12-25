@@ -300,28 +300,26 @@ private struct ReinventedPlaceFinder: View {
     /// What following does, said until something is typed; nil leaves the list empty, as on a phone.
     let note: String?
     let onPick: (String, CLLocationCoordinate2D) -> Void
+    /// Where the place just tapped is couldn't be looked up.
+    @State private var notFound = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            List(search.results, id: \.self) { result in
-                Button {
-                    Task {
-                        guard let coordinate = await search.coordinate(of: result) else { return }
-                        onPick(result.title, coordinate)
-                    }
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(result.title).foregroundStyle(Theme.Color.appText)
-                        if !result.subtitle.isEmpty {
-                            Text(result.subtitle)
-                                .pulseFont(13)
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                        }
-                    }
+            List {
+                if notFound {
+                    Text("Couldn\u{2019}t find that place. Try again.")
+                        .pulseFont(13, weight: .semibold)
+                        .foregroundStyle(Theme.Color.error)
+                        .accessibilityIdentifier("reinventedPlaces.notFound")
+                }
+                ForEach(search.results, id: \.self) { result in
+                    row(result)
                 }
             }
+            .onChange(of: search.text) { notFound = false }
             .searchable(text: $search.text, placement: .navigationBarDrawer(displayMode: .always), prompt: "A town or a place")
+            .autocorrectionDisabled()
             .navigationTitle("Follow a place")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -344,16 +342,46 @@ private struct ReinventedPlaceFinder: View {
         }
         .mailClosesOnEscape("Cancel") { dismiss() }
     }
+
+    private func row(_ result: MKLocalSearchCompletion) -> some View {
+        Button {
+            Task {
+                notFound = false
+                let coordinate = await search.coordinate(of: result)
+                if let coordinate { onPick(result.title, coordinate) } else { notFound = true }
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(result.title).foregroundStyle(Theme.Color.appText)
+                if !result.subtitle.isEmpty {
+                    Text(result.subtitle)
+                        .pulseFont(13)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+            }
+        }
+    }
 }
 
 @Observable
 @MainActor
 final class ReinventedPlaceSearch: NSObject, MKLocalSearchCompleterDelegate {
     var text = "" {
-        didSet { completer.queryFragment = text }
+        didSet {
+            completer.queryFragment = text
+            // Nothing is looked up for no words, so no answer comes.
+            if text.isEmpty { (results, answered) = ([], "") }
+        }
+    }
+
+    /// The part of the map on screen: what is there comes first.
+    @ObservationIgnored var region: MKCoordinateRegion? {
+        didSet { if let region { completer.region = region } }
     }
 
     private(set) var results: [MKLocalSearchCompletion] = []
+    /// The words `results` are for: they come a moment after they are typed.
+    @ObservationIgnored private var answered = ""
     @ObservationIgnored private let completer = MKLocalSearchCompleter()
 
     override init() {
@@ -364,7 +392,26 @@ final class ReinventedPlaceSearch: NSObject, MKLocalSearchCompleterDelegate {
 
     nonisolated func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
         // The completer calls back on the main thread.
-        MainActor.assumeIsolated { results = completer.results }
+        MainActor.assumeIsolated {
+            results = text.isEmpty ? [] : completer.results
+            answered = completer.queryFragment
+        }
+    }
+
+    nonisolated func completer(_ completer: MKLocalSearchCompleter, didFailWithError _: any Error) {
+        // Nothing for these words, or no connection: the last words' places aren't theirs.
+        MainActor.assumeIsolated {
+            results = []
+            answered = completer.queryFragment
+        }
+    }
+
+    /// Returns once the words typed are answered, or after `limit`.
+    func waitForAnswer(atMost limit: Duration) async {
+        let until = ContinuousClock.now + limit
+        while answered != text, ContinuousClock.now < until, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     func coordinate(of completion: MKLocalSearchCompletion) async -> CLLocationCoordinate2D? {

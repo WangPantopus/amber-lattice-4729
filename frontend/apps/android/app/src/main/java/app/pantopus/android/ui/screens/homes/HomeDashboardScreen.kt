@@ -122,6 +122,8 @@ fun HomeDashboardScreen(
     onOpenOwnership: ((String) -> Unit)? = null,
     /** "Your home's record" near the top: the Home's record page. */
     onOpenRecord: ((String) -> Unit)? = null,
+    /** "Residency status", for someone who can't open this home yet: what happens next with their request. */
+    onOpenResidencyStatus: ((String) -> Unit)? = null,
     viewModel: HomeDashboardViewModel = hiltViewModel(),
 ) {
     RefreshOnStoreChange(viewModel::recheck)
@@ -468,6 +470,10 @@ fun HomeDashboardScreen(
                         onTasks = { viewModel.currentHomeId()?.let { onOpenTasks?.invoke(it) } },
                         onOwnership = { viewModel.currentHomeId()?.let { onClaimOwnership?.invoke(it) } },
                         onOpenRecord = openRecord,
+                        onResidencyStatus =
+                            onOpenResidencyStatus?.let { handler ->
+                                { viewModel.currentHomeId()?.let { homeId -> handler(homeId) } }
+                            },
                     )
             }
         }
@@ -1213,6 +1219,7 @@ private fun LimitedLayout(
     onTasks: () -> Unit,
     onOwnership: () -> Unit,
     onOpenRecord: (() -> Unit)? = null,
+    onResidencyStatus: (() -> Unit)? = null,
 ) {
     ContentDetailShell(title = "Home", onBack = onBack, header = {}, body = {
         Column(
@@ -1254,6 +1261,12 @@ private fun LimitedLayout(
                     onClick = onTasks,
                     modifier = Modifier.testTag("homeDashboard_limitedTasks"),
                 ) { Text("Open your Tasks") }
+            }
+            if (state.verificationKind == "residency" && onResidencyStatus != null) {
+                Button(
+                    onClick = onResidencyStatus,
+                    modifier = Modifier.testTag("homeDashboard_residencyStatus"),
+                ) { Text("Residency status") }
             }
             if (state.verificationKind == "ownership") {
                 Button(

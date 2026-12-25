@@ -60,7 +60,7 @@ const LINKS = [
   ['task', /^pantopus:\/\/homes\/[^/]+\/tasks\//], ['home_members', /^pantopus:\/\/homes\/[^/]+\/members/],
   ['notifications', /^pantopus:\/\/notifications/], ['connections', /^pantopus:\/\/connections/],
   ['assistant', /^pantopus:\/\/assistant/], ['post', /^pantopus:\/\/posts\//], ['dispatch', /^pantopus:\/\/dispatch\//],
-  ['business_dispatch', /^pantopus:\/\/business\/[^/]+\/dispatch\//], ['business_orders', /^pantopus:\/\/business(?:es\/[^/]+\/orders|\/[^/]+\/orders\/[^/]+)$/],
+  ['business_dispatch', /^pantopus:\/\/business\/[^/]+\/dispatch\//], ['business_orders', /^pantopus:\/\/business(?:es\/[^/?]+\/orders(?:\?status=refund_asks)?|\/[^/]+\/orders\/[^/?]+)$/],
   ['order', /^pantopus:\/\/order\//], ['invoice', /^pantopus:\/\/invoice\//], ['activity', /^pantopus:\/\/activity/],
   ['chat', /^pantopus:\/\/chat\/[^/?]+$/], ['mailbox', /^pantopus:\/\/mailbox/], ['week', /^pantopus:\/\/week$/],
   ['table', /^pantopus:\/\/tables\/[^/]+$/], ['business_tables', /^pantopus:\/\/business\/[^/]+\/tables(?:\/[^/]+)?$/],
@@ -311,7 +311,7 @@ async function tableItems(read) {
       id: `${type}:${row.id}`, type, step: type === 'table_lost' ? STEP.commitment : STEP.waiting, closes: type === 'table_answer', title: view.title,
       subtitle: type === 'table_answer' ? view.facts[0].replace(' Do you want it?', '') : view.line, line: ends ? `Answer by ${byWords(ends.setZone(row.outcome.zone), read.now.setZone(row.outcome.zone))}` : null,
       deadline: ends, hideAfter: until, today: type === 'table_lost', link, subject: { type: 'table', id: row.id },
-      actions: [...view.actions.filter((action) => action.kind !== 'table_elsewhere' || type === 'table_no'), open('See it', link)],
+      actions: [...view.actions.filter((action) => action.kind !== 'table_elsewhere' || type !== 'table_answer'), open('See it', link)],
     }];
   });
 }
@@ -333,7 +333,8 @@ async function tableRequestItems(read) {
     const link = `pantopus://business/${seat.id}/tables${rows.length === 1 ? `/${rows[0].id}` : ''}`;
     return {
       id: `table_request:${seat.id}`, type: 'table_request', step: STEP.waiting, closes: true, title: tables.countWords(rows, read.now.toMillis()), subtitle: seat.name,
-      line: `Answer by ${byWords(until.setZone(rows[0].outcome.zone), read.now.setZone(rows[0].outcome.zone))}`, deadline: until, hideAfter: inZone(rows[rows.length - 1].outcome.answer_by, read.timeZone), link,
+      // By the café's clock, with the time: it closes at that minute.
+      line: `Answer by ${dayAndTime(until.setZone(rows[0].outcome.zone), read.now.setZone(rows[0].outcome.zone))}`, deadline: until, hideAfter: inZone(rows[rows.length - 1].outcome.answer_by, read.timeZone), link,
       subject: { type: 'business', id: seat.id }, actions: [open(rows.length === 1 ? 'See the request' : 'See the requests', link)],
     };
   });

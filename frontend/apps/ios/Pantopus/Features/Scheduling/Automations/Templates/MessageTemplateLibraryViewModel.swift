@@ -51,18 +51,14 @@ final class MessageTemplateLibraryViewModel {
         theme.accentBg
     }
 
-    private var needle: String {
-        query.trimmingCharacters(in: .whitespaces).lowercased()
-    }
-
     var visibleStarters: [StarterTemplate] {
-        guard !needle.isEmpty else { return starters }
-        return starters.filter { $0.name.lowercased().contains(needle) || $0.body.lowercased().contains(needle) }
+        let words = SearchWords(query)
+        return starters.filter { words.match($0.name, $0.body) }
     }
 
     var visibleTemplates: [MessageTemplateDTO] {
-        guard !needle.isEmpty else { return templates }
-        return templates.filter { $0.name.lowercased().contains(needle) || $0.body.lowercased().contains(needle) }
+        let words = SearchWords(query)
+        return templates.filter { words.match($0.name, $0.body) }
     }
 
     init(

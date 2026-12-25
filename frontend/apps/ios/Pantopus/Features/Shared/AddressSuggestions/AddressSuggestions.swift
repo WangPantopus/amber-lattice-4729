@@ -6,8 +6,8 @@
 //  `GET /api/geo/autocomplete` (debounced); picking one resolves it with
 //  `POST /api/geo/resolve` so the form can fill its street, city, state
 //  and ZIP. The field itself stays the screen's own, so every form keeps
-//  its look; this adds the list under it. A failed lookup just shows no
-//  list: the field still takes a typed address.
+//  its look; this adds the list under it. A failed lookup says so in one
+//  line with Try again: the field still takes a typed address.
 //  Parity: Android `AddressSuggestions` (ui/components/AddressSuggestions.kt).
 //
 
@@ -18,6 +18,8 @@ import SwiftUI
 final class AddressSuggestions {
     private(set) var suggestions: [GeoSuggestion] = []
     private(set) var isResolving = false
+    /// Why the last search, or the address just picked, didn't come: said under the field with Try again.
+    private(set) var problem: String?
     /// Favor suggestions near this point, e.g. the person's own home when
     /// they type a neighbor's address.
     var near: (latitude: Double, longitude: Double)?
@@ -29,6 +31,8 @@ final class AddressSuggestions {
     private var searchTask: Task<Void, Never>?
     /// The address a pick wrote into the field: an answer, not a new question.
     private var pickedText: String?
+    /// The words last typed.
+    private var asked = ""
 
     init(streetOnly: Bool = true, api: APIClient = .shared) {
         self.streetOnly = streetOnly
@@ -37,13 +41,22 @@ final class AddressSuggestions {
 
     /// Call on every change of the street field's text.
     func textChanged(_ text: String) {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Some fields write their text back when typing ends: not a new question.
+        guard words != asked else { return }
         searchTask?.cancel()
-        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard query.count >= 3, text != pickedText else {
+        problem = nil
+        asked = words
+        guard words.count >= 3, text != pickedText else {
             suggestions = []
             return
         }
         pickedText = nil
+        search()
+    }
+
+    private func search() {
+        let query = asked
         searchTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled, let self else { return }
@@ -52,31 +65,52 @@ final class AddressSuggestions {
     }
 
     private func fetch(_ query: String) async {
-        let response: GeoAutocompleteResponse? = try? await api.request(
-            GeoEndpoints.autocomplete(query: query, near: near ?? homeArea.point, streetOnly: streetOnly)
-        )
-        guard !Task.isCancelled else { return }
-        suggestions = response?.suggestions ?? []
+        do {
+            let response: GeoAutocompleteResponse = try await api.request(
+                GeoEndpoints.autocomplete(query: query, near: near ?? homeArea.point ?? Self.knownPoint, streetOnly: streetOnly)
+            )
+            guard !Task.isCancelled else { return }
+            suggestions = response.suggestions
+        } catch {
+            guard !Task.isCancelled else { return }
+            suggestions = []
+            problem = SearchFailure.words(for: error, or: "Couldn't look up addresses. Try again, or type the whole address.")
+        }
     }
 
     /// Resolves a picked suggestion into its parts; nil when it can't be
-    /// resolved, and the typed text stays as it was.
+    /// resolved (`problem` says so) or the words changed meanwhile, and the
+    /// typed text stays as it was.
     func choose(_ suggestion: GeoSuggestion) async -> NormalizedAddress? {
         guard suggestions.contains(suggestion), !isResolving else { return nil }
         searchTask?.cancel()
+        problem = nil
+        let words = asked
         isResolving = true
         defer { isResolving = false }
-        guard let result: GeoResolveResponse = try? await api.request(
-            GeoEndpoints.resolve(suggestionId: suggestion.suggestionId)
-        ) else { return nil }
-        suggestions = []
-        pickedText = result.normalized.address
-        return result.normalized
+        do {
+            let result: GeoResolveResponse = try await api.request(GeoEndpoints.resolve(suggestionId: suggestion.suggestionId))
+            guard words == asked else { return nil }
+            suggestions = []
+            pickedText = result.normalized.address
+            return result.normalized
+        } catch {
+            guard words == asked else { return nil }
+            problem = SearchFailure.words(for: error, or: "Couldn't load that address. Try again.")
+            return nil
+        }
+    }
+
+    /// "Try again" under a search that didn't come; an address that didn't is picked again from the list.
+    func searchAgain() {
+        problem = nil
+        search()
     }
 
     func dismiss() {
         searchTask?.cancel()
         suggestions = []
+        problem = nil
     }
 
     /// Takes a suggestion as it reads, for a free-text location field that keeps the whole line (no resolve).
@@ -84,6 +118,14 @@ final class AddressSuggestions {
         searchTask?.cancel()
         pickedText = suggestion.label
         suggestions = []
+        problem = nil
+    }
+
+    /// The best point this phone already holds, asking nobody: one of your homes', else where the phone last was while
+    /// its location is allowed.
+    static var knownPoint: (latitude: Double, longitude: Double)? {
+        if let homes = HomesStoreReads.peekMyHomes()?.value, let point = point(in: homes, homeId: nil) { return point }
+        return DeviceLocationProvider.shared.lastKnown().map { ($0.latitude, $0.longitude) }
     }
 
     /// Favors suggestions near one of your homes (`homeId` nil: your default Home) without holding the screen up:
@@ -116,6 +158,17 @@ final class AddressSuggestions {
         let preferred = response.defaultHomeId.flatMap { id in homes.first { $0.home.id == id } }
         guard let point = preferred?.location ?? homes.compactMap(\.location).first else { return nil }
         return (point.latitude, point.longitude)
+    }
+}
+
+extension GeoSuggestion {
+    /// Return on `typed` means this one: every word typed begins one of its words ("123 main st" and "123 Main Street,
+    /// Camas"), and the house number is the same.
+    func isNamed(by typed: String) -> Bool {
+        let words = typed.split { $0.isWhitespace || $0 == "," || $0 == "." }
+        guard let first = words.first, SearchWords(words.joined(separator: " ")).begin(label) else { return false }
+        return first.first?.isNumber != true
+            || primaryText.split(separator: " ").first?.caseInsensitiveCompare(String(first)) == .orderedSame
     }
 }
 
@@ -157,6 +210,26 @@ struct AddressSuggestionList: View {
     let onChoose: (GeoSuggestion) -> Void
 
     var body: some View {
+        if let problem = suggestions.problem {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+                Text(problem)
+                    .pantopusTextStyle(.small)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                // An address that didn't load is still in the list, to pick again.
+                if suggestions.suggestions.isEmpty {
+                    Button { suggestions.searchAgain() } label: { Text("Try again").pantopusTextStyle(.small) }
+                        .foregroundStyle(Theme.Color.primaryInk)
+                        .buttonStyle(.plain)
+                        .frame(minHeight: 44)
+                        .pointerHighlightsWords()
+                        .accessibilityIdentifier("\(identifier).retry")
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("\(identifier).problem")
+        }
         if !suggestions.suggestions.isEmpty {
             VStack(spacing: Spacing.s0) {
                 ForEach(Array(suggestions.suggestions.enumerated()), id: \.element.id) { index, suggestion in

@@ -52,8 +52,13 @@ as it is.
   `removed` and `left` (with `user_ids`), `owner`, `closed`. An open chat reads the group again when one arrives, so the name,
   the people and what is allowed change at once.
 - `GET /api/chat/unified-conversations` gives a group's row `is_active`; false is closed.
+- A group's `last_message_preview`, and `preview` on a live `message:new`, say who wrote it: "Maria: See you at six", "You: On
+  my way", "Maria started the group". Show them as they are.
+- A line about the group ends a run of one person's messages, so the next one shows its sender's name.
+- Someone who left or was removed sees "You're no longer in it" and what was said before, not who is in the group now.
 - Android reads a conversation again on every `sync:changed` that names its room. In a busy group that is one read per message
-  per open phone; the web and the iPhone skip a signal they have just heard as a message. Android should too before 200 is on.
+  per open phone; the web and the iPhone skip a signal they have just heard as a message. Android should too before 200 is on. The web reads
+  a group's details again only when a system line arrives, not with every message.
 
 ## What 200 people cost
 

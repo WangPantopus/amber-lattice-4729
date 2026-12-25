@@ -163,7 +163,7 @@ The answer of Finding things, with two additions.
 | `total_cents`, `total_text` | `1240`, "$12.40" |
 | `total_note` | "With tax. You can add a tip." Without the first part when the shop adds no tax, without the second when it is paid at pickup. |
 | `ready_line` | "About 15 minutes once they accept" · "Pickup 12:15 to 12:30 PM" |
-| `care_line` | "We can't check ingredients. Ask Pier Kitchen about allergies." Always there for food. With something in `avoid`: "We left out dishes whose menu mentions fish or nuts. We can't check ingredients. Ask Pier Kitchen." It says what was done, never that a dish is safe. |
+| `care_line` | "We can't check ingredients. Ask Pier Kitchen about allergies." Always there for food. With something in `avoid`: "We left out dishes whose menu mentions fish or nuts. We can't check ingredients. Ask Pier Kitchen." It says what was done, never that a dish is safe. **It is always there** when a dish is suggested after somebody named something they avoid. In Ask Pantopus, without a card, the server adds the line itself when the answer leaves it out. |
 | `nothing_line` | "If you do nothing, nothing is ordered." |
 | `by_line` | "We can't tell how long the way takes." when there was a `by`, else `null` |
 
@@ -390,7 +390,7 @@ In Business Mode, on the order and in its list. Only for people on the team who 
 - **Doing nothing:** the request ends at its time, and the customer is told.
 - **A note without a request** has `note_only: true` and no buttons.
 - **Business Home** gets one more line: "1 refund asked for" (`refund_asks` on the dashboard: `{ "count", "line", "order_id" }`). `order_id` only when `count` is 1, else `null`: then the line opens the orders below.
-- **On Today,** several of them open `pantopus://businesses/{business}/orders?status=refund_asks`, the same list. An app that doesn't know the filter opens the orders.
+- **On Today,** several of them open `pantopus://businesses/{business}/orders?status=refund_asks`, the same list: the orders whose refund was asked for. An app that doesn't know the filter opens the usual list of orders, as the iPhone and Android do today. In `opens` it is `business_orders`, like the link without it.
 - **"Refunds asked for":** `GET /api/businesses/{business}/orders?status=refund_asks` answers the orders whose request waits, the first to end first, up to 100 and all at once. `counts.refund_asks` is beside the other counts in every list. For people who may not refund: `403`, and no such count.
 - The team is told once when it comes, and once more a day before it ends, unless it came less than two hours before that. When its refund fails, it is told that too.
 

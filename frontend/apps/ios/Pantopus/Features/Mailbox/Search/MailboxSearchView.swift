@@ -49,6 +49,7 @@ struct MailboxSearchView: View {
             results: viewModel.results,
             isLoading: viewModel.isLoading,
             emptyState: viewModel.emptyState,
+            tryAgain: viewModel.tryAgain,
             // Two pieces of mail across where a big screen has the room, as in the Mailbox.
             resultColumns: MailPadLayout.cardColumns(in: width, hinge: hinge, minimum: Self.resultWidth, spacing: 0),
             resultsFooter: viewModel.hasMore ? AnyView(showMore) : nil,

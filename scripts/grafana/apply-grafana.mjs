@@ -231,6 +231,19 @@ const groups = {
         + ' and on (environment) max by (environment) (max_over_time(up{job="integrations/unix"}[5m])) == 1',
       op: 'gt', threshold: 0, pendingFor: '10m', range: hours(25), summary: 'The API or worker stopped serving its numbers',
       description: 'The shipper read this process\'s numbers on port 9464 within the last day but not for 15 minutes, while the host itself reports: the process is gone, stuck, or no longer serves /metrics. Request and job alerts cannot fire meanwhile. An environment where the numbers never arrived stays quiet.' }),
+    // The national business listings, one large file on the API server's own disk (backend/services/businessCatalog/watcher.js).
+    promRule({ uid: 'pantopus-business-catalog-missing', title: 'Business listings missing',
+      expr: 'max by (environment) (pantopus_business_catalog_rows{service="api"})', op: 'lt', threshold: 1, pendingFor: '2h',
+      summary: 'The API has no business listings file',
+      description: 'The API has had no business listings open for two hours, so the business map and its searches ask people to try again. Look for business_catalog.check_failed in the API\'s log: the bucket or its key, the disk, or a damaged file.' }),
+    promRule({ uid: 'pantopus-business-catalog-old', title: 'Business listings out of date',
+      expr: 'max by (environment) (pantopus_business_catalog_release_age_seconds{service="api"}) / 86400', op: 'gt', threshold: 40, pendingFor: '6h',
+      summary: 'The business listings are over 40 days old',
+      description: 'A new file is built on the 26th of each month. Look at the last run of the Business Catalog workflow (a refused build says why in its summary), then for business_catalog.check_failed in the API\'s log.' }),
+    promRule({ uid: 'pantopus-business-catalog-disk', title: 'No room for the next business listings',
+      expr: 'min by (environment) (pantopus_business_catalog_disk_free_bytes{service="api"} and pantopus_business_catalog_rows{service="api"} > 0) / 1e9', op: 'lt', threshold: 21, pendingFor: '48h',
+      summary: 'Under 21 GB free for the next business listings',
+      description: 'The next month\'s files need about 19 GB beside the ones in use, on the volume at /var/lib/pantopus/business-catalog. The files they replace are deleted a day later, so this has already waited two days.' }),
   ],
 };
 

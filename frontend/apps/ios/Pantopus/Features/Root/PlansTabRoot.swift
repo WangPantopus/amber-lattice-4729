@@ -149,12 +149,13 @@ public struct PlansTabRoot: View {
         .readsActiveFold($fold)
         .accessibilityIdentifier("plansTabRoot")
         .offersKeys(create: hostKey)
-        .onChange(of: plansPath) { _, path in
+        .onChange(of: plansPath) { old, path in
             pages.columnChanged(to: path)
             // Back to the list beside the map: no plan is selected there.
             if pages.hasRoom, path.isEmpty, map.selectedId != nil { map.clearSelection() }
             // Back from the plan a new account opened on: the app's usual first screen (JOURNEYS 2, change 3).
             if PlanFirstOpen.shared.leftPlan(path: path) { rootTabs.selected = .place }
+            rootTabs.chatCardStackChanged(in: .plans, from: old, to: path)
         }
         .sheet(isPresented: $showsAreaPicker) {
             PlansAreaPicker(viewModel: map) { showsAreaPicker = false }
@@ -300,6 +301,8 @@ public struct PlansTabRoot: View {
     /// A screen a link asked for, in place of what is open. One of a plan's own pages opens beside its plan where there is
     /// room for both, over what isn't saved yet for that plan.
     private func openLinked(_ route: PlansRoute) {
+        // Tapped in a chat in this tab: on top of the chat, wherever it is open.
+        if rootTabs.takesOnTop(in: .plans) { return pages.isOpen ? pages.push(route) : plansPath.append(route) }
         if case let .plan(id, .chat) = route, showsChat(of: id) { return }
         if let planId = route.planOfPage, pages.takes(pageOf: planId) {
             let stays = PlansPagesBeside.plan(in: plansPath) == planId && !plansPath.contains(route)

@@ -164,7 +164,7 @@ struct BusinessMapSuggestSheet: View {
                             .autocorrectionDisabled()
                             .onChange(of: street) { _, typed in suggestions.textChanged(typed) }
                             .accessibilityIdentifier("businessMap.suggest.street")
-                        if !suggestions.suggestions.isEmpty {
+                        if !suggestions.suggestions.isEmpty || suggestions.problem != nil {
                             AddressSuggestionList(suggestions: suggestions, identifier: "businessMap.suggest.addressSuggestion") { picked in
                                 Task { await fill(from: picked) }
                             }

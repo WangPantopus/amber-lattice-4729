@@ -267,14 +267,23 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
 
     /// The store's copies of the lists, if it holds the accepted list.
     private func showStoredCopy() {
-        guard let copy = store.peek(RelationshipsEndpoints.list(status: "accepted"), as: RelationshipsListResponse.self)
-        else { return }
-        accepted = copy.value.relationships
+        guard let connections = storedConnections() else { return }
+        accepted = connections
         pending = store.peek(RelationshipsEndpoints.pending, as: PendingRequestsResponse.self)?.value.requests ?? []
         sent = store.peek(ConnectionsEndpoints.sentRequests, as: SentRequestsResponse.self)?.value.requests ?? []
         blocked = store.peek(ConnectionsEndpoints.blocked, as: BlockedRelationshipsResponse.self)?.value.blocked ?? []
         loadedOnce = true
         rebuild()
+    }
+
+    /// Every page of the accepted list the store holds; nil while one is missing.
+    private func storedConnections() -> [RelationshipDTO]? {
+        var people: [RelationshipDTO] = []
+        while let page = store.peek(RelationshipsEndpoints.accepted(offset: people.count), as: RelationshipsListResponse.self) {
+            people += page.value.relationships
+            if page.value.relationships.count < RelationshipsEndpoints.pageSize { return people }
+        }
+        return nil
     }
 
     /// Your change went through: the next showing reads the lists again.
@@ -291,7 +300,7 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
     }
 
     public func loadMoreIfNeeded() async {
-        // Single-shot list — no pagination on the new design.
+        // Every page is read at once, so the search looks through all of them.
     }
 
     // MARK: - Search
@@ -498,12 +507,9 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
 
     private func fetchAccepted(force: Bool) async -> Bool {
         do {
-            let response = try await read(
-                RelationshipsEndpoints.list(status: "accepted"),
-                as: RelationshipsListResponse.self,
-                force: force
-            )
-            accepted = response.relationships
+            accepted = try await RelationshipsEndpoints.allAccepted { page in
+                try await read(page, as: RelationshipsListResponse.self, force: force)
+            }
             return true
         } catch {
             return false
@@ -561,9 +567,8 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
     }
 
     private func applySearch<T>(_ items: [T], by text: (T) -> String) -> [T] {
-        let needle = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !needle.isEmpty else { return items }
-        return items.filter { text($0).contains(needle) }
+        let words = SearchWords(searchText)
+        return words.isEmpty ? items : items.filter { words.match(text($0)) }
     }
 
     private func rebuild() {
@@ -881,7 +886,7 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
         if let username = user?.username { parts.append(username) }
         if let city = user?.city { parts.append(city) }
         if let state = user?.state { parts.append(state) }
-        return parts.joined(separator: " ").lowercased()
+        return parts.joined(separator: " ")
     }
 
     // MARK: - Date helpers
