@@ -6,6 +6,7 @@
 
 ## Changes
 
+- **December 25, 2026, a seller's way into a discussion:** each offer in the inbox has `propose`: `{ label: "Suggest a change", form }`, `form` as in a discussion (`terms` from the offer, `ways`, `loading`, `time_zone`), or `null` where it can't be discussed: it only names a price, doesn't wait any more, was corrected since, there was a discussion with that buyer already, or a switch is off on either side. Send `{ request_id, offer_id, terms }` to `POST /api/listings/{id}/talks`; keep "Ask for another price" where it is `null`. And a buyer's answers no longer hold `final_fee_cents`: what a sale cost the seller is the seller's alone.
 - **December 25, 2026, three points from the website. Fields are added:** something whose price alone is over the buyer's total is never under "would fit", also when its seller hasn't said any hours; an accepted offer in the inbox has `accepted_until` and `held_line` ("It’s held for them until Friday, January 1 at 11 AM."), `null` otherwise; `GET /api/listings/{id}/ask` has `facts_version`, to send back with an answer.
 
 ## 1. In short
@@ -185,7 +186,7 @@ Contract 05 with a seller for the poster and a buyer for the helper, and these d
 |---|---|
 | Routes | `/api/listings/{id}/talks`, `…/preview`, `…/{t}`, `…/{t}/offer`, `/agree`, `/pass`, `/take-over`. There is no `ask` and no `answer`: questions are section 6 |
 | `terms` | Section 5's, without `expires_at` |
-| To begin | A buyer from `start` in `GET …/talks` ("Suggest terms first"); a seller by answering a waiting offer that has terms: `{ request_id, offer_id, terms }`. `409 ONLY_A_PRICE` for one that only names a price: counter it |
+| To begin | A buyer from `start` in `GET …/talks` ("Suggest terms first"); a seller by answering a waiting offer that has terms, from its `propose` in the inbox: `{ request_id, offer_id, terms }`. `409 ONLY_A_PRICE` for one that only names a price: counter it |
 | The page | `you` is `buyer` or `seller`; `steps[].offer` has `price_line`, `rows` and `changes` ("$40 less", "You load it"); `form` has `terms`, and `ways`, `loading` and `time_zone` as in section 5. `with` has no stars or badges, and there is no `question` and no `can_ask`. To a seller who suggests a delivery nobody says whether it reaches the buyer; the buyer reads it (`OUT_OF_REACH`, `HOME_NEEDED`) when they say yes |
 | `send` | For the buyer once terms are settled: `{ method, path, body, review }`. Show `review` first, then send `body` as it is |
 | Controls | `talk_agree`, `talk_edit`, `talk_send_offer` ("Send $385 offer"), `talk_accept` for the seller (today's accept, with `offer_id`), `talk_take_over`, `talk_pass` |

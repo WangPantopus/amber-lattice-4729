@@ -38,6 +38,13 @@ const completeSchema = Joi.object({
   paid_another_way: Joi.boolean(),
 });
 
+/** An offer as one of its two people reads it: what the sale cost the seller is the seller's alone. */
+function shownOffer(offer, userId) {
+  if (!offer || offer.seller_id === userId) return offer;
+  const { final_fee_cents: _fee, ...shown } = offer;
+  return shown;
+}
+
 // ============ MIDDLEWARE ============
 
 /**
@@ -137,7 +144,7 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
     const views = offers?.length && await itemsOn(req.user) ? await dealItems.viewsOf(listing, offers, { reader: isSeller ? 'seller' : 'buyer' }) : null;
     const enriched = await Promise.all(
       (offers || []).map(async (offer, i) => ({
-        ...offer,
+        ...shownOffer(offer, userId),
         ...(views ? { view: views.get(offer.id) } : {}),
         ...(!isSeller ? { checkout: await listingOfferService.buyerCheckoutSummary({ offer, listing, buyerId: userId }) } : {}),
         buyer: serializeTaskPerson(people[i].buyer.creator),
@@ -164,7 +171,7 @@ router.post('/:listingId/offers/:offerId/counter', verifyToken, verifyOfferBelon
       counterAmount: req.body.counterAmount,
       counterMessage: req.body.counterMessage,
     });
-    return res.json({ offer });
+    return res.json({ offer: shownOffer(offer, req.user.id) });
   } catch (err) {
     logger.error('Counter offer failed', { error: err.message, offerId: req.params.offerId });
     return res.status(err.status || 500).json(refused(err, 'Failed to counter offer'));
@@ -181,7 +188,7 @@ router.post('/:listingId/offers/:offerId/accept', verifyToken, verifyOfferBelong
       offerId: req.params.offerId,
       userId: req.user.id,
     });
-    return res.json({ offer });
+    return res.json({ offer: shownOffer(offer, req.user.id) });
   } catch (err) {
     logger.error('Accept offer failed', { error: err.message, offerId: req.params.offerId });
     return res.status(err.status || 500).json(refused(err, 'Failed to accept offer'));
@@ -195,7 +202,7 @@ router.post('/:listingId/offers/:offerId/accept', verifyToken, verifyOfferBelong
 router.post('/:listingId/offers/:offerId/review', verifyToken, verifyOfferBelongsToListing, validate(Joi.object({ facts_version: Joi.number().integer().min(1).required(), keep: Joi.boolean().required() })), itemsRoute(async (req, res) => {
   try {
     const { offer } = await listingOfferService.reviewOffer({ offerId: req.params.offerId, buyerId: req.user.id, factsVersion: req.body.facts_version, keep: req.body.keep });
-    return res.json({ offer });
+    return res.json({ offer: shownOffer(offer, req.user.id) });
   } catch (err) {
     if (!err.status) logger.error('Review offer failed', { error: err.message, offerId: req.params.offerId });
     return res.status(err.status || 500).json(refused(err, 'Failed to save this'));
@@ -212,7 +219,7 @@ router.post('/:listingId/offers/:offerId/decline', verifyToken, verifyOfferBelon
       offerId: req.params.offerId,
       sellerId: req.user.id,
     });
-    return res.json({ offer });
+    return res.json({ offer: shownOffer(offer, req.user.id) });
   } catch (err) {
     logger.error('Decline offer failed', { error: err.message, offerId: req.params.offerId });
     return res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to decline offer' });
@@ -229,7 +236,7 @@ router.post('/:listingId/offers/:offerId/withdraw', verifyToken, verifyOfferBelo
       offerId: req.params.offerId,
       buyerId: req.user.id,
     });
-    return res.json({ offer });
+    return res.json({ offer: shownOffer(offer, req.user.id) });
   } catch (err) {
     logger.error('Withdraw offer failed', { error: err.message, offerId: req.params.offerId });
     return res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to withdraw offer' });
@@ -250,7 +257,7 @@ router.post('/:listingId/offers/:offerId/complete', verifyToken, verifyOfferBelo
       completedBy: req.user.id,
       paidAnotherWay: req.body?.paid_another_way === true,
     });
-    return res.json({ offer, payment });
+    return res.json({ offer: shownOffer(offer, req.user.id), payment });
   } catch (err) {
     logger.error('Complete transaction failed', { error: err.message, offerId: req.params.offerId });
     return res.status(err.status || 500).json({
