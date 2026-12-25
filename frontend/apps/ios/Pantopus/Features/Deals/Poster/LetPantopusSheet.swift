@@ -94,16 +94,22 @@ struct LetPantopusSheet: View {
                 if model.isFull {
                     DealQuietButton(act: DealAct(title: DealWords.seeRunning, identifier: "letPantopus.running") { seesRunning = true })
                         .showsWhatRuns($seesRunning) { await model.readAgain() }
+                } else if negotiates, model.permission == nil {
+                    DealQuietButton(act: DealAct(title: DealWords.tryAgain, identifier: "letPantopus.readAgain") {
+                        Task { await model.readAgain() }
+                    })
                 }
             }
             if negotiates { buttons }
         }
     }
 
-    /// Before the server said which there are, only the one that is always there.
+    /// Before the server said which there are, the one that is always there, and the one that was chosen.
     private var levels: [DealLevelChoice] {
+        guard model.levels.isEmpty else { return model.levels }
         let assist = DealWords.assist(isOffers: model.speaksOfOffers)
-        return model.levels.isEmpty ? [DealLevelChoice(id: .assist, title: "Assist me", line: assist, isOffered: true)] : model.levels
+        let first = DealLevelChoice(id: .assist, title: "Assist me", line: assist, isOffered: true)
+        return model.negotiation.isOn ? [first, .negotiate] : [first]
     }
 
     /// 23B: what it may do and never does, in full, and what helpers see.
@@ -121,10 +127,6 @@ struct LetPantopusSheet: View {
             DealNote(text: DealWords.promise)
         } else if model.refusal == nil {
             DealSkeleton(rows: 3)
-        } else {
-            DealQuietButton(act: DealAct(title: DealWords.tryAgain, identifier: "letPantopus.readAgain") {
-                Task { await model.readAgain() }
-            })
         }
     }
 

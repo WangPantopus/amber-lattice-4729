@@ -45,10 +45,6 @@ struct FindWorkNegotiate: View {
                 if let line = words.endsLine { DealNote(text: line).accessibilityIdentifier("findWork.permission.ends") }
             } else if model.refusal == nil {
                 DealSkeleton(rows: 3)
-            } else {
-                DealQuietButton(act: DealAct(title: DealWords.tryAgain, identifier: "findWork.readAgain") {
-                    Task { await model.readBack() }
-                })
             }
         }
     }

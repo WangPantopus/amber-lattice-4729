@@ -32,6 +32,14 @@ struct DealLevelChoice: Identifiable, Equatable {
     /// One that can't be chosen says why, in gray.
     let isOffered: Bool
 
+    /// As the server words it for a poster, for a sheet that opens with it chosen and has no answer yet.
+    static let negotiate = DealLevelChoice(
+        id: .negotiate,
+        title: "Negotiate for me",
+        line: "Ask about supplies and send proposals. You approve the hire.",
+        isOffered: true
+    )
+
     /// The server's; one that isn't offered and has no reason isn't shown at all.
     static func from(_ levels: [DealLevelDTO]?) -> [DealLevelChoice] {
         (levels ?? []).compactMap { level in

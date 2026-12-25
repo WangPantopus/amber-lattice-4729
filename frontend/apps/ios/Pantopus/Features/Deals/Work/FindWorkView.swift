@@ -169,6 +169,11 @@ struct FindWorkView: View {
                     action: model.existing.map { id in { onFound(id) } }
                 )
                 .id(RefusalInSight.place)
+                if model.level == .negotiate, model.permission == nil {
+                    DealQuietButton(act: DealAct(title: DealWords.tryAgain, identifier: "findWork.readAgain") {
+                        Task { await model.readBack() }
+                    })
+                }
             }
             if model.level == .negotiate { buttons }
         }

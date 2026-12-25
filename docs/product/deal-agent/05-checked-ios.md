@@ -78,7 +78,8 @@ file of its own, so that the sessions for the web, iOS and Android don't edit th
 
 Seen on December 25, 2026 on an iPhone, a 13" iPad and the iPhone Duo with two people, on a local backend with the job that answers for
 Pantopus run by hand. Built from [the contract](./05-negotiation-contract.md) and [the drawings](./06-six-screens.html). Behind
-`deal_negotiation`, off. A fresh reviewer then read all of it beside the design and used the running app; 15 points, all repaired.
+`deal_negotiation`, off. Two fresh reviewers, one after the other, then read all of it beside the design and the contract; 25 points,
+all repaired.
 
 | Line | Where in the app | Seen |
 |---|---|---|
@@ -89,7 +90,7 @@ Pantopus run by hand. Built from [the contract](./05-negotiation-contract.md) an
 | 19.1 | "For discussion" on every page, row and preview; both people can do all of it by hand | ✓ |
 | 19.5 | Every offer says who made it, with a line when Pantopus wrote it, when it runs out and what changed; the yes stands under the whole offer | ✓ |
 | 19.6 | A yes to an older offer, a lost answer, a pass while the other one writes, taking over: one step each | ✓ |
-| 23.2 to 23.4 | Closed and opened again, dark mode, the largest text; with the switch off no new button, and a discussion under way still opens, can be read and passed | ✓ |
+| 23.2 to 23.4 | Closed and opened again, dark mode, the largest text, a server that doesn't answer; with the switch off no new button, and a discussion under way still opens, can be read and passed | ✓ |
 | 30.1 | A poster's discussion beside the bids on the iPad and the open Duo; what is being written stays through a turn of the iPad and through a fold | ✓ |
 
 ## Decided on iOS
@@ -99,6 +100,10 @@ Pantopus run by hand. Built from [the contract](./05-negotiation-contract.md) an
 | While a discussion is open and there is no bid yet, the task page's main button is "See the discussion", with a quiet "Send a bid without it" that first says that it ends the discussion | Two forms for one price side by side, and one quietly ends the other |
 | A sheet that is open while the other person answers closes, and the page says so; if they passed, it says "Nothing was sent." | What was being written was about an older offer |
 | When a step's answer got lost, the page is read before anything is said: it is there, or it wasn't sent, or nobody knows yet | An offer uses a turn. A second try carries the same number, so it can't count twice |
+| An offer whose answer got lost, and whose check failed too, counts as sent when the page shows it later | "There's a newer answer" stood over one's own offer |
+| "Send a bid" first asks the server whether a discussion is under way, where the page doesn't know yet | On a slow connection the form opened, and sending it ended the discussion without a question |
+| Instructions that were changed or paused elsewhere are read again while their sheet is open, and the reason stands at the top | "Try again" sent the old ones again and again, and the button stayed gray |
+| "Negotiate for me" stands in gray only where the task is the reason, or where it is what was chosen | With the switch off the sheet is the one from before |
 | After a step the buttons wait a second and a half | "Send $85 bid" takes the place of the yes, and a second tap sent it |
 | Why something wasn't sent stands over a sheet's buttons and scrolls the row it is about into sight | Under the form it was out of sight, and the button seemed to do nothing |
 | A tap on an amount that is already there selects all of it | "80" before "70" made $8,070 |
@@ -113,3 +118,5 @@ Pantopus run by hand. Built from [the contract](./05-negotiation-contract.md) an
   managers.
 - An offer that is being written is lost when the sheet closes. It is never kept, so that it can't be sent late.
 - Pantopus answers after about five minutes. The page doesn't say so while it waits.
+- On an iPad the number pad is the system's small one beside the field; the first tap elsewhere only closes it.
+- A search that negotiates still says "Negotiating for you" while the switch is off. The line is the server's.
