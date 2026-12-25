@@ -170,7 +170,7 @@ async function openCode({ offerId, buyerId, listing, totalCents, termsKey }) {
   const offer = await mine(offerId, buyerId, 'buyer');
   const held = await heldFor(offer);
   if (!held) throw offer.ending || offer.status !== 'accepted' ? second({ ...offer }, 'buyer') : NO_CARD();
-  if (await sales.isUnread(offer)) throw new DealError(409, 'OUTDATED', 'The seller changed something about this item. Look at it first.');
+  if (await sales.isUnread(offer)) throw new DealError(409, 'OFFER_OUTDATED', 'The seller corrected something about this item. Look at it first.');
   const cents = held.payment.amount_total;
   if (totalCents !== cents || termsKey !== sales.termsKey(offer)) throw new DealError(409, 'CONFIRM_TOTAL', `Your card is held for ${words.dollars(cents)}. Look at the total again first.`, { total_cents: cents });
   await decide(offer, 'open_code', 'buyer', { listing, more: { code_for: codeFor(offer, held.payment) } });

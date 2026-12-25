@@ -160,7 +160,8 @@ BEGIN
    IF card = 'held' THEN
     -- A day after the agreed time. While something is open, or the seller says they gave it away, not before the bank's own end.
     IF o.handover->>'handed_over_at' IS NOT NULL OR (o.handover->'problem' IS NOT NULL AND o.handover->'problem'->>'solved_at' IS NULL) THEN free := (money->>'ends_at')::timestamptz <= at + interval '1 hour';
-    ELSE free := coalesce((o.terms->'window'->>'end')::timestamptz + interval '1 day', o.accepted_until) <= at OR (money->>'ends_at')::timestamptz <= at + interval '1 hour'; END IF;
+    -- Nor before a whole day with the card held. Without an agreed time only the bank's end counts.
+    ELSE free := coalesce(greatest((o.terms->'window'->>'end')::timestamptz, CASE WHEN o.terms->'window'->>'end' IS NOT NULL THEN (money->>'held_at')::timestamptz END) + interval '1 day' <= at, false) OR (money->>'ends_at')::timestamptz <= at + interval '1 hour'; END IF;
    ELSE free := card = 'none' AND o.accepted_until <= at AND l.status = 'pending_pickup'; END IF;
    IF NOT coalesce(free, false) THEN RETURN jsonb_build_object('error', CASE WHEN card = 'none' THEN 'NOT_DUE' ELSE 'PAYMENT' END); END IF;
   END IF;

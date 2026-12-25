@@ -1571,8 +1571,7 @@ async function askAfterTime(offer, now = Date.now()) {
 }
 
 /**
- * A held card whose handover never came: a day after the agreed time, a week after the yes when no time was agreed, or right before the bank's own end
- * it is let go, and both are told in the same words. The database says when that is (end_item_offer), and nothing is ever charged because time passed.
+ * A held card whose handover never came: a day after the agreed time, or, when no time was agreed, right before the bank's own end, it is let go, and both are told in the same words. The database says when that is (end_item_offer), and nothing is ever charged because time passed.
  */
 async function endHeld() {
   let ended = 0;

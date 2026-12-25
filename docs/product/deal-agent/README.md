@@ -112,6 +112,13 @@ Where the design left something open, or the app already does it another way.
 | 98 | Nothing private is negotiated, and nobody says yes for its owner | A private offer has no counter, on purpose, and stays as it is (storage page, section 1) |
 | 99 | On a private thing, prices under the asking one are judged one at a time, and after an offer was taken back a lower one waits twelve hours. A higher one doesn't | By going down step by step, or with several at once, anybody could find the lowest price |
 | 100 | An offer that crosses a change of the thing is refused with "The owner just changed something about it" | It was made on terms that don't stand, and nobody could have accepted it |
+| 101 | The accepted offer is the one row that decides how a sale ends. A card held without a tap, once that is built, points to it | A card held by hand has no attempt of the AI. Two rows that decide would sooner or later decide differently |
+| 102 | The six digits are stored nowhere: the server works them out from its own key, the hold and the terms | An offer's row goes to both people. What isn't there can't leak, and a correction makes the old code void by itself |
+| 103 | After "I handed it over" a buyer's cancel, or a block, keeps the hold and asks a person | Else a buyer could take the thing, cancel, and leave the seller with neither (13, section 6) |
+| 104 | The seller's "Done" in an app that doesn't know the new button counts as "I handed it over" once the agreed time has begun | It says the same, and those apps would else have no protection |
+| 105 | A buyer who doesn't answer "I handed it over" for a day: a person looks at it | The hold would else end quietly and the seller would have neither |
+| 106 | A sale that the backend before this one had marked done, without noting what the card is for, is reserved again and its buyer asked | Nobody knows who said that it was done, and only the buyer's own yes charges |
+| 107 | "Back on sale" within a minute of a sale is refused once | The tap was about an item that hadn't been sold yet |
 
 ## Kept for later phases
 

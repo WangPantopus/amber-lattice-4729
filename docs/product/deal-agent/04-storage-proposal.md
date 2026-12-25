@@ -250,3 +250,25 @@ Run on December 25, 2026 against a real local database (Postgres 17) and the loc
 | A private sale, paid by card | No price evidence | The comparison is the same before and after |
 
 **Not part of it:** real Stripe, a hosted database, phone notifications, many people at once, and the apps.
+
+## 10. What the end of a sale stores (5C, first piece)
+
+No new table. `ListingOffer` has four columns, all empty until something ends: `ending` (`charging`, `charged`, `letting_go`, `let_go`, `closed`), `ending_at`, `ending_note` (who, why, late or not, what the listing was before) and `handover` (handed over when, the code's tries, a problem). No route gives them out: a page reads sentences. `Payment.held_at` says when the bank said yes, once. `status` moves as it always did, so older apps read what they read before.
+
+`end_item_offer` is the one step: it locks the listing, then the offer, and writes who won. `settle_item_ending` writes what Stripe said, for that ending alone. `take_listing_back`, `review_listing_offer` and `end_accepted_offer` go through it.
+
+Played on December 25, 2026 against a local database and server, with a stand-in for Stripe that can be slow, silent, or lose its answer. Each pair six times, with a head start that grows, so that either could win:
+
+| What | Should | Seen |
+|---|---|---|
+| The buyer cancels while the seller types the code; the seller cancels while the buyer confirms; both cancel; the tap and the code | One end, and Stripe is only asked for that one | Always |
+| The time ends, a block, back on sale, sold to someone else, paid another way, or deleted, while the buyer confirms | The same | Always. Found on the way: an item that had just been paid for could be put back on sale by a tap that came a blink later. It is refused now |
+| "I handed it over" and "Cancel" at once | The hold stays and somebody looks, or it was let go before | Always one of the two |
+| Eight wrong codes, seven of them at once | Five count, then it is locked, also for the right one | As it should |
+| Stripe charges and its answer is lost | "Checking payment" for both, no button does anything, then paid, once, under one key | As it should |
+| Stripe never hears the charge, or the letting go | Asked again under the same key | As it should |
+| The server stops before or after Stripe was asked | It ends as it began | As it should |
+| The backend before this one stops after each of its five writes | As it was, reserved again and asked, or charged when it had noted that | As it should |
+| Looking at everything between two people after a block | All of it | At first only fifty offers, in no order. Repaired |
+
+**Not part of it:** real Stripe, a hosted database, phone notifications, many people at once, and the apps.
