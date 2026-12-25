@@ -7,7 +7,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { CalendarCheck, ChevronRight, FileText, HandCoins, MessageSquareQuote, QrCode, Ticket, Users } from 'lucide-react';
 import { customerTransactions, scheduling } from '@pantopus/api';
 import { buildBookingManagePath } from '@pantopus/utils';
-import { apiError } from '@/components/money/money';
+import { apiError, isPartly, refundedOf } from '@/components/money/money';
 import PdfButton from '@/components/money/PdfButton';
 import RefundNote, { REFUND_CAME_BACK } from '@/components/money/RefundNote';
 import { TRANSACTIONS_KEY } from '@/components/money/useToPay';
@@ -70,7 +70,7 @@ export function TransactionRow({ item, onReview }: { item: Item; onReview: ((ite
         <span className="block truncate text-sm font-semibold text-app-text">{item.business.name}</span>
         <span className="mt-0.5 block break-words text-xs text-app-text-secondary">{detail}</span>
         <span className="mt-0.5 block text-[11px] text-app-text-muted">
-          {[item.kind_text, item.when_text ? detailText : item.date_text].filter(Boolean).join(' · ')}
+          {[item.kind_text, item.when_text ? detailText : item.date_text, isPartly(item.refunded_cents, item.amount_cents) ? `${refundedOf(item.refunded_cents, item.amount_cents)} refunded` : null].filter(Boolean).join(' · ')}
         </span>
       </span>
       <span className="shrink-0 text-right">

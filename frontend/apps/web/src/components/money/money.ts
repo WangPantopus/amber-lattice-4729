@@ -38,6 +38,11 @@ export function refundState(invoice: { status?: unknown; paid_at?: unknown; refu
   return back >= (Number(invoice.total_cents) || 0) ? 'refunded' : 'partly_refunded';
 }
 
+/** Some of it is back with them, and not all. */
+export const isPartly = (refundedCents: number | null | undefined, totalCents: number): boolean => (refundedCents ?? 0) > 0 && (refundedCents ?? 0) < totalCents;
+/** "$1.75 of $6.25": beside "refunded" the whole amount never stands alone. */
+export const refundedOf = (refundedCents: number, totalCents: number): string => `${formatCents(refundedCents)} of ${formatCents(totalCents)}`;
+
 /** A fresh id for one request that must not happen twice (an invoice, a refund, a counter payment). */
 export function requestId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID()
