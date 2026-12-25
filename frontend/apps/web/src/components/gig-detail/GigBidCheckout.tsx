@@ -1,15 +1,23 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import * as api from '@pantopus/api';
+import BookingSummary from '@/components/deals/BookingSummary';
 import StripeProvider from '@/components/payments/StripeProvider';
 import GigPaymentSetup from '@/components/payments/GigPaymentSetup';
 
 type Bid = { id: string; user_id?: string; bid_amount: number; status: string; counter_status?: string; counter_amount?: number };
 
-export const gigBidCheckoutUrl = (gigId: string, bidId: string): string =>
-  `/app/gigs/${encodeURIComponent(gigId)}?action=payment_setup&bid=${encodeURIComponent(bidId)}#payment-checkout`;
+type Expected = { amount_cents: number; updated_at: string };
+/** `seen`: the bid as Compare bids showed it. When it has moved since, nothing begins. */
+export const gigBidCheckoutUrl = (gigId: string, bidId: string, seen?: Expected): string =>
+  `/app/gigs/${encodeURIComponent(gigId)}?action=payment_setup&bid=${encodeURIComponent(bidId)}${seen ? `&seen=${seen.amount_cents}-${Date.parse(seen.updated_at)}` : ''}#payment-checkout`;
+const expectedOf = (seen: string | null): Expected | undefined => {
+  const parts = /^(\d{1,10})-(\d{1,16})$/.exec(seen ?? '');
+  return parts ? { amount_cents: Number(parts[1]), updated_at: new Date(Number(parts[2])).toISOString() } : undefined;
+};
 
 /** The backend retains checkout identity. URLs carry only the selected bid;
  * payment secrets are fetched after current owner authorization and kept in memory. */
@@ -32,10 +40,13 @@ export default function GigBidCheckout(props: Props) {
       window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
     }
   }, [search]);
-  return <Checkout key={`${props.actorId}:${props.gigId}:${requestedBid ?? ''}`} {...props} requestedBid={requestedBid} />;
+  const seen = search.get('seen');
+  return <Checkout key={`${props.actorId}:${props.gigId}:${requestedBid ?? ''}:${seen ?? ''}`} {...props} requestedBid={requestedBid} seen={seen} />;
 }
 
-function Checkout({ gigId, actorId, onAccepted, requestedBid }: Props & { requestedBid: string | null }) {
+function Checkout({ gigId, actorId, onAccepted, requestedBid, seen }: Props & { requestedBid: string | null; seen: string | null }) {
+  /** It isn't the bid they looked at any more: they compare again before anything is paid. */
+  const [moved, setMoved] = useState(false);
   const [bid, setBid] = useState<Bid | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -96,7 +107,8 @@ function Checkout({ gigId, actorId, onAccepted, requestedBid }: Props & { reques
         await finish(bid.id);
         return;
       }
-      const result = await api.gigs.acceptBid(gigId, bid.id);
+      const expected = requestedBid === bid.id ? expectedOf(seen) : undefined;
+      const result = await (expected ? api.gigs.acceptBid(gigId, bid.id, expected) : api.gigs.acceptBid(gigId, bid.id));
       if (!mounted.current) return;
       if (result.bid?.id !== bid.id) throw new Error('Could not confirm this selected bid. Refresh to check its progress.');
       if (result.authorizationReady === true) {
@@ -119,7 +131,10 @@ function Checkout({ gigId, actorId, onAccepted, requestedBid }: Props & { reques
       setAmountCents(exactAmount!);
       setSecret(clientSecret);
     } catch (failure) {
-      if (mounted.current) setError(failure instanceof Error ? failure.message : 'Payment progress is unconfirmed. Please retry.');
+      if (mounted.current) {
+        setError(failure instanceof Error ? failure.message : 'Payment progress is unconfirmed. Please retry.');
+        setMoved(['BID_CHANGED', 'BID_OUTDATED', 'COUNTER_WAITING'].includes((failure as { code?: string } | null)?.code ?? ''));
+      }
     } finally {
       flight.current = false;
       if (mounted.current) setBusy(false);
@@ -162,19 +177,29 @@ function Checkout({ gigId, actorId, onAccepted, requestedBid }: Props & { reques
     }
   };
 
+  // Opened from Compare bids: the page's top is not where they were sent, so the step comes into sight and takes the keyboard.
+  const arrived = !!seen && loaded;
+  useEffect(() => {
+    if (!arrived) return;
+    const step = document.getElementById('payment-checkout');
+    step?.scrollIntoView({ block: 'center' });
+    step?.focus({ preventScroll: true });
+  }, [arrived]);
+
   if (!loaded || (!bid && !error && !completed)) return null;
   const selectedAmount = bid?.counter_status === 'accepted' ? bid.counter_amount : bid?.bid_amount;
   return (
-    <section id="payment-checkout" aria-label="Bid payment" className="rounded-xl border border-app-border bg-app-surface p-5 space-y-3">
+    <section id="payment-checkout" tabIndex={seen ? -1 : undefined} aria-label="Bid payment" className="outline-none rounded-xl border border-app-border bg-app-surface p-5 space-y-3">
       <h3 className="font-semibold text-app-text">{completed ? 'Offer accepted' : 'Confirm this offer'}</h3>
+      {seen && requestedBid ? <BookingSummary gigId={gigId} bidId={requestedBid} /> : null}
       {completed ? <p>Bid acceptance is confirmed. See the current gig status above.</p> : bid && (
         <>
           <p>{Number.isFinite(Number(selectedAmount)) && Number(selectedAmount) > 0
             ? `The selected offer is $${Number(selectedAmount).toFixed(2)}. Authorize the agreed amount before the worker starts; capture follows your completion confirmation.`
             : 'Confirm the selected offer to assign this task.'}</p>
-          <button disabled={busy} onClick={() => void continueCheckout()} className="rounded-lg bg-emerald-600 px-4 py-2 text-white disabled:opacity-50">
+          {moved ? <Link href={`/app/gigs/${encodeURIComponent(gigId)}/bids`} className="inline-block rounded-lg bg-emerald-600 px-4 py-2 text-white">Compare bids again</Link> : <button disabled={busy} onClick={() => void continueCheckout()} className="rounded-lg bg-emerald-600 px-4 py-2 text-white disabled:opacity-50">
             {busy ? 'Confirming…' : needsFinalize ? 'Confirm authorization' : bid.status === 'pending_payment' ? 'Resume payment' : 'Continue'}
-          </button>
+          </button>}
           {(bid.status === 'pending_payment' || needsFinalize) && (
             <button disabled={busy} onClick={() => void cancelCheckout()} className="ml-3 rounded-lg border border-app-border px-4 py-2 disabled:opacity-50">
               Cancel payment setup

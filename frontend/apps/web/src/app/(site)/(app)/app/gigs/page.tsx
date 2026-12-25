@@ -4,6 +4,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
+import { FindWorkLink } from '@/components/deals/FindWorkCard';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import { GIG_BROWSE_CATEGORIES } from '@pantopus/ui-utils';
@@ -530,6 +531,7 @@ export default function GigsBrowsePage() {
           >
             Saved tasks
           </button>
+          <FindWorkLink />
         </div>
       </div>
     </div>
