@@ -105,6 +105,7 @@ async function catalogObjects(accessToken, since) {
   let cursor = null;
   let latest = null;
   let truncated = true;
+  let optionsChanged = false;
   for (let page = 0; page < MAX_PAGES; page += 1) {
     let answer;
     if (since) {
@@ -117,6 +118,7 @@ async function catalogObjects(accessToken, since) {
       answer = await api(accessToken, `/v2/catalog/list?${new URLSearchParams({ types: 'ITEM,CATEGORY,IMAGE,MODIFIER_LIST', ...(cursor ? { cursor } : {}) })}`);
     }
     objects.push(...(answer.objects || []));
+    optionsChanged ||= (answer.objects || []).some((object) => object.type === 'MODIFIER_LIST');
     latest = answer.latest_time || latest;
     cursor = answer.cursor || null;
     if (!cursor) {
@@ -124,7 +126,7 @@ async function catalogObjects(accessToken, since) {
       break;
     }
   }
-  return { objects, latest, truncated };
+  return { objects, latest, truncated, optionsChanged };
 }
 
 /** Units in stock by variation id, at one location. */
@@ -178,7 +180,9 @@ async function snapshot(accessToken, row, { since = null } = {}) {
   const locationId = row.external_location_id;
   if (!locationId) throw new PosError('POS_LOCATION_REQUIRED', 'Choose which Square location to sync.');
   const startedAt = new Date().toISOString();
-  const { objects, latest, truncated } = await catalogObjects(accessToken, since);
+  const { objects, latest, truncated, optionsChanged } = await catalogObjects(accessToken, since);
+  // Square names the option list that changed, not the items that offer it: only reading everything finds those.
+  if (since && optionsChanged) return snapshot(accessToken, row);
   const images = new Map();
   const lists = new Map();
   const categories = [];

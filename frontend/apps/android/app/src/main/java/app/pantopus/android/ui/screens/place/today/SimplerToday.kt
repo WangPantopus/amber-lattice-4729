@@ -60,6 +60,8 @@ import app.pantopus.android.ui.screens.autopilot.ideas.IdeaRoutes
 import app.pantopus.android.ui.screens.autopilot.ideas.isOver
 import app.pantopus.android.ui.screens.mailbox.cards.activity
 import app.pantopus.android.ui.screens.place.detail.LeadNote
+import app.pantopus.android.ui.screens.scheduling.invitee.customer.NEW_TIME_NO
+import app.pantopus.android.ui.screens.scheduling.invitee.customer.NEW_TIME_YES
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -135,6 +137,7 @@ class NeedsYouActions internal constructor(
             STILL_COMING -> action.planId != null && action.coming != null
             PICKUP_DAYS -> true
             WEEK_NOT_NOW -> action.weekId != null
+            NEW_TIME_YES, NEW_TIME_NO -> action.bookingId != null && action.startAt != null
             else -> false
         }
 
@@ -149,6 +152,7 @@ class NeedsYouActions internal constructor(
             STILL_COMING -> if (action.coming == false) onAskCantCome(item, action) else needs.stillComing(item, action)
             PICKUP_DAYS -> onPickupDays()
             WEEK_NOT_NOW -> needs.notThisWeek(item, action)
+            NEW_TIME_YES, NEW_TIME_NO -> needs.answerNewTime(item, action, accept = action.kind == NEW_TIME_YES)
         }
     }
 
@@ -163,7 +167,7 @@ class NeedsYouActions internal constructor(
         const val STILL_COMING = "still_coming"
         const val PICKUP_DAYS = "pickup_days"
         const val WEEK_NOT_NOW = "week_not_now"
-        val SENDS = setOf(TASK_DONE, STILL_COMING, WEEK_NOT_NOW)
+        val SENDS = setOf(TASK_DONE, STILL_COMING, WEEK_NOT_NOW, NEW_TIME_YES, NEW_TIME_NO)
     }
 }
 
@@ -333,10 +337,10 @@ internal fun AINeedsTodayItemDto.toLead(
 /** The old list's picture for the same thing (contract section 3.5); a type this build doesn't know gets the bell. */
 internal fun needsNowIcon(type: String): PantopusIcon =
     when (type) {
-        "business_orders" -> PantopusIcon.Store
+        "business_orders", "refund_asked" -> PantopusIcon.Store
         "order_ready" -> PantopusIcon.ShoppingBag
         "task" -> PantopusIcon.ListChecks
-        "bill", "money_request" -> PantopusIcon.ReceiptText
+        "bill", "money_request", "order_help" -> PantopusIcon.ReceiptText
         "appointment", "booking_new_time" -> PantopusIcon.CalendarCheck
         "quote" -> PantopusIcon.FileText
         "mail" -> PantopusIcon.Mail
@@ -348,8 +352,8 @@ internal fun needsNowIcon(type: String): PantopusIcon =
 
 internal fun needsNowTone(type: String): CareTone =
     when (type) {
-        "business_orders" -> CareTone.Business
-        "order_ready" -> CareTone.Amber
+        "business_orders", "refund_asked" -> CareTone.Business
+        "order_ready", "order_help" -> CareTone.Amber
         "pickup_tomorrow", "home_ask_back" -> CareTone.Home
         else -> CareTone.Sky
     }

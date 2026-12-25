@@ -9,6 +9,9 @@ const isRead = (req) => req.method === 'GET' || req.method === 'HEAD' || req.met
 function chatTrafficKind(req) {
   const path = String(req.originalUrl || req.url || '').split('?')[0];
   const id = '[0-9a-fA-F-]{36}';
+  // A web tab's pass for its live connection, one at every connect: tabs that keep reconnecting on a bad network must
+  // not use up the person's ordinary writes.
+  if (req.method === 'POST' && path === '/api/auth/live-pass') return 'read';
   // Reading a topic, and catching up on what changed (a read sent as a POST because its cursors outgrow a URL).
   if (req.method === 'POST' && new RegExp(`^/api/chat/(?:rooms|conversations)/${id}/(?:topics/${id}/)?(?:read|changes)$`).test(path)) return 'read';
   if ((req.method === 'POST' && (path === '/api/chat/messages'
@@ -250,6 +253,16 @@ const ownershipClaimLimiter = rateLimit({
 const identityCheckLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id || clientIpKey(req),
+  message: { error: 'Too many identity check requests. Please try again later.' },
+});
+
+// While Stripe looks at a resident's ID (VERIFY2) the app reads the result every 3 seconds for up to 30.
+const homeIdCheckStatusLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 120,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   keyGenerator: (req) => req.user?.id || clientIpKey(req),
@@ -695,6 +708,7 @@ module.exports = {
   homeDocumentFactsLimiter,
   ownershipClaimLimiter,
   identityCheckLimiter,
+  homeIdCheckStatusLimiter,
   homeResidencySubmissionLimiter,
   homePostcardRequestLimiter,
   postcardLimiter,

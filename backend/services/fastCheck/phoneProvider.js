@@ -147,9 +147,12 @@ const STRONG = new Set(['exact_match', 'high_partial_match']);
  * SPEC section 4's pass rule: an exact or high-partial match on address line 1, an exact match on postal code, and an
  * exact or high-partial match on last name. Anything else, "no data" included, is no match. Returns a reason code
  * for the counting only (never shown, never a per-field level).
+ * Twilio's docs spell the street's level two ways, address_lines_match (the response example and the Lookup v2 schema) and
+ * address_line_match (the attributes table), read 2026-12-24. `eitherSpelling` takes whichever comes back (VERIFY2).
  */
-function matchResult(identity) {
-  if (!identity || identity.error_code) return { pass: false, reason: 'no_data' };
+function matchResult(answer, { eitherSpelling = false } = {}) {
+  if (!answer || answer.error_code) return { pass: false, reason: 'no_data' };
+  const identity = eitherSpelling ? { ...answer, address_lines_match: answer.address_lines_match ?? answer.address_line_match } : answer;
   const levels = [identity.address_lines_match, identity.postal_code_match, identity.last_name_match];
   if (levels.every((level) => level === 'no_data_available' || level == null)) return { pass: false, reason: 'no_data' };
   const pass = STRONG.has(identity.address_lines_match) && identity.postal_code_match === 'exact_match'

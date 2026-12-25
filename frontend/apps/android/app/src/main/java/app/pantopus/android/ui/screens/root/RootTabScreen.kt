@@ -660,6 +660,7 @@ import app.pantopus.android.ui.screens.settings.SuggestionsNotice
 import app.pantopus.android.ui.screens.settings.about.AboutScreen
 import app.pantopus.android.ui.screens.settings.blocks.BlockedUsersScreen
 import app.pantopus.android.ui.screens.settings.data_export.DataExportScreen
+import app.pantopus.android.ui.screens.settings.help.FEEDBACK_ABOUT_KEY
 import app.pantopus.android.ui.screens.settings.help.HelpCenterScreen
 import app.pantopus.android.ui.screens.settings.help.SendFeedbackScreen
 import app.pantopus.android.ui.screens.settings.knownbusinesses.BusinessesThatKnowMeScreen
@@ -1473,7 +1474,11 @@ private object ChildRoutes {
     const val SETTINGS_HELP = "settings/help"
 
     /** Settings → Help → Send feedback: the in-app feedback form (Google Play's Child Safety Standards policy). */
-    const val SETTINGS_FEEDBACK = "settings/help/feedback"
+    const val SETTINGS_FEEDBACK = "settings/help/feedback?$FEEDBACK_ABOUT_KEY={$FEEDBACK_ABOUT_KEY}"
+
+    /** The same form about one thing: "Order P-1042, Mill Café" (contract 14, section 7.2). */
+    fun feedbackAbout(about: String?): String =
+        "settings/help/feedback" + (about?.let { "?$FEEDBACK_ABOUT_KEY=${android.net.Uri.encode(it)}" } ?: "")
 
     /** Help's “Tips for each screen” (guidance cards, spec §4): the tab cards, each shown again on a tap. */
     const val GUIDANCE_TIPS = "settings/help/tips"
@@ -5750,6 +5755,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             navController.navigate(ChildRoutes.homeOwnershipSecurity(homeId))
                         },
                         onOpenRecord = { homeId -> navController.navigate(ChildRoutes.homeRecord(homeId)) },
+                        onOpenResidencyStatus = { homeId -> navController.navigate(ChildRoutes.homeResidency(homeId)) },
                         onOpenPropertyDetails = { homeId ->
                             navController.navigate(ChildRoutes.propertyDetails(homeId))
                         },
@@ -9017,14 +9023,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onEmailSupport = {
                             showsEmailFallback = !context.openMailto("mailto:support@pantopus.com?subject=Help")
                         },
-                        onSendFeedback = { navController.navigate(ChildRoutes.SETTINGS_FEEDBACK) },
+                        onSendFeedback = { navController.navigate(ChildRoutes.feedbackAbout(null)) },
                         onOpenTips = { navController.navigate(ChildRoutes.GUIDANCE_TIPS) }.takeIf { guidance?.tipsAvailable() == true },
                     )
                     if (showsEmailFallback) {
                         EmailFallbackDialog("support@pantopus.com") { showsEmailFallback = false }
                     }
                 }
-                composable(ChildRoutes.SETTINGS_FEEDBACK) {
+                composable(ChildRoutes.SETTINGS_FEEDBACK, arguments = listOf(optionalStringNavArg(FEEDBACK_ABOUT_KEY))) {
                     SendFeedbackScreen(onBack = { navController.popBackStack() })
                 }
                 composable(ChildRoutes.GUIDANCE_TIPS) {
@@ -10117,6 +10123,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenChat = businessActions.openChat,
                         onOpenBusiness = { navController.navigate(ChildRoutes.businessProfile(it)) },
                         onOpenBag = { navController.openBag(it) },
+                        onWrite = { navController.navigate(ChildRoutes.feedbackAbout(it)) },
                     )
                 }
                 // Rewards (Wave 1) lives in "Orders, bookings & rewards" now: its route opens the hub on Rewards.
@@ -10681,6 +10688,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenClaimOwnership = { homeId ->
                             navController.navigate(ChildRoutes.claimOwnership(homeId))
                         },
+                        onOpenHome = { homeId -> navController.navigate(ChildRoutes.homeDashboard(homeId)) },
                         onOpenAddHome = { navController.navigate(ChildRoutes.ADD_HOME) },
                         onOpenInviteToken = { token ->
                             navController.navigate(ChildRoutes.tokenAccept(token))
@@ -11925,6 +11933,7 @@ private fun BusinessModeHome(
             onPostMoment =
                 ({ navController.navigate(MomentsRoutes.composeAsBusiness(businessId)) }).takeIf { moments && storefronts.isNotEmpty() },
             onOpenPayouts = { navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
+            onOpenOrder = { navController.openBizTab(businessId, BusinessTab.Orders, BusinessSub.Orders, orderId = it) },
         )
     BusinessHome(businessId = businessId, access = access, newOrders = pending, waiting = waiting, routes = routes) {
         BusinessOwnerRoute(navController, businessId, onBack = {}, tabs = onOpenTab)

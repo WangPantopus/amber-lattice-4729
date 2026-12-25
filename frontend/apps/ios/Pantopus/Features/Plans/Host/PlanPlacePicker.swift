@@ -115,6 +115,7 @@ struct PlanPlacePicker: View {
                 .allowsHitTesting(false)
             TextField(model.kind == .studyGroup ? "Search libraries, cafés" : "Search parks, courts, cafés", text: $query)
                 .planFont(.body)
+                .autocorrectionDisabled()
                 .submitLabel(.search)
                 .accessibilityLabel("Search places")
                 .accessibilityIdentifier("planPlaceSearch")

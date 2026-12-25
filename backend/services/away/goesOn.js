@@ -56,7 +56,7 @@ async function goesOn({ userId, trip, record, care }) {
       if (rule.kind === 'plan_repeat') times.set(`rule:${rule.id}`, { at: weeklyIn(rule, from, to), say: (at) => `Posts again ${dayAndTime(at, trip.now)}` });
       else {
         // eslint-disable-next-line no-await-in-loop -- a person has a few
-        const [first] = await pickupsIn(trip, userId, rule.home_id);
+        const [first] = await pickupsIn(trip, userId, rule.home_id) || [];
         times.set(`rule:${rule.id}`, { at: first ? first.evening.set({ hour: 18 }).toMillis() : null, say: (at) => `${at.toFormat('cccc')} evening, ${monthDay(at, trip.now)}` });
       }
     }
@@ -78,7 +78,10 @@ async function goesOn({ userId, trip, record, care }) {
 
 // What has no pause of its own opens its page: a check-back's is Taken care of.
 const TAKEN_CARE_OF = { kind: 'open', label: 'See it', style: 'plain', id: null, link: 'pantopus://settings/rules', on_row: false, confirm: null };
-const controlsOf = (row) => { const fit = row.controls.filter((one) => ['pause', 'open'].includes(one.kind)); return fit.length ? fit : [TAKEN_CARE_OF]; };
+// Asked first here: from this page a pause outlives the trip.
+const askFirst = (row, one) => (one.kind !== 'pause' ? one : { ...one,
+  confirm: { title: `Pause “${row.title}”?`, body: "It stays paused until you turn it on again. We'll remind you when you're back.", yes: 'Pause', no: 'Keep it on' } });
+const controlsOf = (row) => { const fit = row.controls.filter((one) => ['pause', 'open'].includes(one.kind)); return fit.length ? fit.map((one) => askFirst(row, one)) : [TAKEN_CARE_OF]; };
 
 /** What this record says was paused from the page, as far as it is still there and still off. */
 const backRows = (record, care) => (record?.outcome.paused || []).flatMap((id) => care.off.filter((row) => row.id === `rule:${id}`))

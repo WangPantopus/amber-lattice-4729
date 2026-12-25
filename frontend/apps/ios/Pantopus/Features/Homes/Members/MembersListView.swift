@@ -34,7 +34,7 @@ public struct MembersListView: View {
     private let onAddGuest: () -> Void
     /// A member's or requester's row: their profile.
     private let onOpenProfile: (String) -> Void
-    /// "I moved out": the Leave home screen, which also knows where to go afterwards.
+    /// "I moved out" and "Remove from home" on their own row: the Leave home screen, which also knows where to go afterwards.
     private let onLeaveHome: () -> Void
 
     /// `initialTab` opens a notification's section (Requests); the model
@@ -193,7 +193,8 @@ public struct MembersListView: View {
         case let .openInvitationSender(target):
             invitationTarget = target
         case let .openMemberRemoval(target):
-            removalPresentation = .init(target: target)
+            // The person's own row: this list can't load once they've left, so they leave on the page that takes them out.
+            if viewModel.isSignedInPerson(target.userId) { onLeaveHome() } else { removalPresentation = .init(target: target) }
         case .openAddGuest:
             onAddGuest()
         case let .openMemberActions(target):

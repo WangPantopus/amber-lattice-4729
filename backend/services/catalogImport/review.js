@@ -128,6 +128,7 @@ function readReview(job, body) {
       image_read: stagedImage,
       cleared: clearedIn(sent, before),
       ref: before?.ref || null,
+      choices_left_out: before?.choices_left_out === true,
       duplicate_of_item_id: before?.duplicate_of_item_id || null,
     };
   });

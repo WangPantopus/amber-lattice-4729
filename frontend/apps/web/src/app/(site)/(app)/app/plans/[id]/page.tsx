@@ -32,6 +32,7 @@ import { PlanChecks, TipLater } from '@/components/plans/PlanChecks';
 import { PlanPaymentReturn } from '@/components/plans/PlanPayment';
 import { buildPlanShareUrl } from '@pantopus/utils';
 import ShareButton from '@/components/chat/send/ShareButton';
+import RefundNote from '@/components/money/RefundNote';
 
 const reasons: Record<string, string> = {
   too_far: 'You can ask to join when you’re closer to this plan.',
@@ -406,6 +407,7 @@ export default function PlanPage() {
       {plan.paid && (
         <div className="space-y-2">
           <p className="font-semibold">{plan.paid.text}</p>
+          <RefundNote note={plan.paid.refund_note} className="text-sm" />
           {plan.paid.receipt?.link && (
             <Link className="text-primary-700" href={plan.paid.receipt.link}>
               View booking receipt

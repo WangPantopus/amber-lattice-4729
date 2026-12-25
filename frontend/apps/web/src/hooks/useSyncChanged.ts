@@ -11,7 +11,7 @@
 // lib/syncSignals.ts. Called once, in the app shell.
 
 import { isRoomEcho } from '@/lib/chatEcho';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useSocket } from '@/contexts/SocketContext';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
@@ -91,6 +91,9 @@ function isGroupMessage(client: QueryClient, topic: string): boolean {
 export function useSyncChanged(): void {
   const client = useQueryClient();
   const socket = useSocket();
+  // Kept over a new socket: one that takes another's place (a renewed sign-in, another way to the server) comes after
+  // a gap like any reconnect.
+  const connectedBefore = useRef(false);
 
   useEffect(() => {
     if (!socket) return;
@@ -113,9 +116,8 @@ export function useSyncChanged(): void {
       emitSyncTopics(topics);
     };
     // A reconnect may have missed signals: Household, Messages and Notifications are marked.
-    let connectedBefore = socket.connected;
     const connected = () => {
-      if (connectedBefore) {
+      if (connectedBefore.current) {
         mark(client, ['homes']);
         // The list first, as for the `homes` topic: the primary read derives from it.
         mark(client, queryKeys.placeMyHomes());
@@ -127,8 +129,9 @@ export function useSyncChanged(): void {
         mark(client, queryKeys.notifications());
         emitSyncTopics([RECONNECTED]);
       }
-      connectedBefore = true;
+      connectedBefore.current = true;
     };
+    if (socket.connected) connected();
     socket.on('sync:changed', changed);
     // Account-scoped and emitted only when notification preferences change.
     // Ordinary message/read events must not refetch every open mute control.

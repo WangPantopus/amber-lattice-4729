@@ -182,8 +182,10 @@ function defaultKind(businessKind, { duration = null, name = '', category = '' }
 
 /** True when a customer can be charged this price for one of it: one amount, not a range. */
 const onePrice = (item) => Number.isInteger(item.price_cents) && !(item.price_max_cents > item.price_cents);
+/** True when the item has sizes or colors we couldn't bring over, and nobody has added any: a customer couldn't say which. */
+const missesChoices = (item) => item.choices_left_out === true && !item.modifiers?.length;
 /** True when the item can be put in a bag. */
-const canOrder = (item) => ORDERED_KINDS.has(item.kind) && onePrice(item) && item.price_cents >= MIN_ORDER_CENTS;
+const canOrder = (item) => ORDERED_KINDS.has(item.kind) && onePrice(item) && item.price_cents >= MIN_ORDER_CENTS && !missesChoices(item);
 /** True when the item can be booked online with its own length. */
 const canBook = (item) => BOOKED_KINDS.has(item.kind) && Number.isInteger(item.duration_minutes)
   && item.duration_minutes >= 5 && item.duration_minutes <= 1440;
@@ -242,7 +244,8 @@ function cleanModifiers(groups) {
  * can only pick what exists at the price it has.
  * @param {{ options: string[], cents: number|null, available: boolean }[]} variants  option values, in `names` order
  * @param {string[]} names  the options' names ("Size", "Color")
- * @returns {{ price_cents: number|null, price_max_cents: number|null, modifiers: object[], in_stock: boolean }}
+ * @returns {{ price_cents: number|null, price_max_cents: number|null, modifiers: object[], in_stock: boolean, choices_left_out?: true }}
+ *   `choices_left_out`: there is something to choose that doesn't fit, so the item can't be ordered as it is
  */
 function fromVariants(variants, names) {
   const inStock = variants.some((v) => v.available);
@@ -252,7 +255,7 @@ function fromVariants(variants, names) {
   const low = Math.min(...prices);
   const high = Math.max(...prices);
   if (sold.length === 1) return { price_cents: low, price_max_cents: null, modifiers: [], in_stock: inStock };
-  const range = { price_cents: low, price_max_cents: high > low ? high : null, modifiers: [], in_stock: inStock };
+  const range = { price_cents: low, price_max_cents: high > low ? high : null, modifiers: [], in_stock: inStock, choices_left_out: true };
   if (prices.length !== sold.length) return range;
 
   const dims = names.map((name, i) => ({ name, values: [...new Set(sold.map((v) => v.options[i]).filter(Boolean))] }))
@@ -351,7 +354,8 @@ function buildJob(raw, { businessKind, confidence }) {
     }
     let modifiers = cleanModifiers(line.modifiers);
     const options = modifiers.reduce((n, group) => n + group.options.length, 0);
-    if (options > optionsLeft) modifiers = [];
+    const noRoom = options > optionsLeft;
+    if (noRoom) modifiers = [];
     else optionsLeft -= options;
     const description = [line.from, htmlText(line.description)].filter(Boolean).join('. ');
     const item = {
@@ -372,6 +376,7 @@ function buildJob(raw, { businessKind, confidence }) {
       confidence: line.confidence || confidence,
       in_stock: line.in_stock !== false,
       ref: typeof line.ref === 'string' ? line.ref.slice(0, 120) : null,
+      ...((noRoom && !line.modifiers.every((group) => !group.required)) || (line.choices_left_out && !modifiers.length) ? { choices_left_out: true } : {}),
     };
     item.suggested_mode = modeOf(item);
     items.push(item);
@@ -381,6 +386,6 @@ function buildJob(raw, { businessKind, confidence }) {
 
 module.exports = {
   MAX_ITEMS, MAX_CATEGORIES, MAX_NAME, MAX_CATEGORY_NAME, MAX_PRICE_CENTS, MAX_GROUPS, MAX_OPTIONS, BUSINESS_KINDS, CATALOG_ITEM_KINDS,
-  htmlText, cleanText, nameKey, parsePrice, parseDuration, kindOf, businessKindOf, defaultKind, canOrder, canBook, modeOf,
+  htmlText, cleanText, nameKey, parsePrice, parseDuration, kindOf, businessKindOf, defaultKind, missesChoices, canOrder, canBook, modeOf,
   cleanModifiers, fromVariants, mergeLines, buildJob, httpUrl, dollars,
 };

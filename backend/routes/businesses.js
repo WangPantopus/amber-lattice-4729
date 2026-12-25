@@ -91,7 +91,7 @@ const {
   writeAuditLog,
   BUSINESS_ROLE_RANK,
 } = require('../utils/businessPermissions');
-const { RESERVED_USERNAMES, ENTITY_TYPES, VERIFICATION_STATUSES } = require('../utils/businessConstants');
+const { RESERVED_USERNAMES, ENTITY_TYPES, VERIFICATION_STATUSES, pointOf } = require('../utils/businessConstants');
 const { applyEntityTypeSideEffects } = require('../services/businessEntityService');
 const stripeService = require('../stripe/stripeService');
 const { calculateAndStoreCompleteness, calculateProfileCompleteness } = require('../utils/businessCompleteness');
@@ -580,6 +580,11 @@ async function bootstrapOwnerSeat(businessUserId, actorId) {
   }
 }
 
+/** What the address check proved of a location: nothing while its house number, or all but its town, is unknown. */
+function provedTier(verdict) {
+  return verdict.decision.status === 'ok' && !(verdict.decision.reasons || []).includes('HOUSE_NUMBER_NOT_FOUND') ? 'bl1_deliverable' : 'bl0_none';
+}
+
 // The create wizard saves its address without coordinates. Looking the address up once gives the location its time
 // zone, so the profile and Discover read its hours where it is. The coordinates aren't saved: the wizard's location
 // has never had a map pin, and giving it one is a visible change of its own.
@@ -872,7 +877,11 @@ router.post('/', verifyToken, validate(createBusinessSchema), async (req, res) =
  * Used by the refactored creation wizard.
  */
 const createBusinessFullSchema = Joi.object({
-  username: Joi.string().min(3).max(40).regex(/^[a-z0-9_]+$/).required(),
+  // The account's column holds 30. A longer one (an app builds it from the business's name) is cut, and ends in a mark of
+  // the whole so two long names stay two and the same one is the same again.
+  username: Joi.string().min(3).max(40).regex(/^[a-z0-9_]+$/).required()
+    .custom((name) => (name.length <= 30 ? name
+      : `${name.slice(0, 23).replace(/_+$/, '')}_${createHash('sha256').update(name).digest('hex').slice(0, 6)}`)),
   name: Joi.string().min(1).max(100).required(),
   email: Joi.string().email().required(),
   business_type: Joi.string().valid(...Array.from(ENTITY_TYPES)).optional(),
@@ -2081,7 +2090,7 @@ router.post('/:businessId/locations', verifyToken, validate(createLocationSchema
       decision_reasons: verdict.decision.reasons || [],
       capabilities: verdict.decision.allowed_capabilities || { map_pin: false, show_in_nearby: false, receive_mail: true, enable_payouts: false },
       required_verification: verdict.decision.required_verification || [],
-      location_verification_tier: status === 'ok' ? 'bl1_deliverable' : 'bl0_none',
+      location_verification_tier: provedTier(verdict),
       service_area: body.service_area || null,
       show_exact_location: body.show_exact_location === true,
     };
@@ -2091,16 +2100,16 @@ router.post('/:businessId/locations', verifyToken, validate(createLocationSchema
     let resolvedAccuracy = body.geocode_accuracy || 'address';
     if (verdict.coordinates) {
       locationData.location = formatLocationForDB(verdict.coordinates.lat, verdict.coordinates.lng);
-      resolvedProvider = verdict.validation_provider || 'google_validation';
-      resolvedAccuracy = verdict.geocode_accuracy || 'rooftop';
+      resolvedProvider = verdict.validation_provider || 'mapbox';
+      resolvedAccuracy = verdict.geocode_accuracy || 'address';
     } else if (body.latitude != null && body.longitude != null) {
       locationData.location = formatLocationForDB(body.latitude, body.longitude);
     } else {
-      const geo = await geocodeAddress(body.address, body.city, body.state, body.zipcode, body.country);
+      const geo = verdict.town_coordinates ? null : pointOf(await geocodeAddress(body.address, body.city, body.state, body.zipcode, body.country));
       if (geo) {
         locationData.location = formatLocationForDB(geo.latitude, geo.longitude);
         resolvedProvider = 'mapbox';
-        resolvedAccuracy = 'address';
+        resolvedAccuracy = geo.granularity || 'address';
         logger.info('Server-side geocoding succeeded for new location', { businessId, lat: geo.latitude, lon: geo.longitude });
       } else {
         logger.warn('Geocoding returned no result — location will be invisible in map discovery', { businessId, address: body.address, city: body.city });
@@ -2109,7 +2118,8 @@ router.post('/:businessId/locations', verifyToken, validate(createLocationSchema
 
     // Hours are read in the location's own time zone (Discover's open state, the apps' profile).
     const coords = parsePostGISPoint(locationData.location);
-    locationData.timezone = timezoneFromCoordinates(coords?.latitude, coords?.longitude, validTimezone(body.timezone));
+    const town = verdict.town_coordinates;
+    locationData.timezone = timezoneFromCoordinates(coords?.latitude ?? town?.lat, coords?.longitude ?? town?.lng, validTimezone(body.timezone));
 
     // Geocode provenance
     locationData.geocode_provider = resolvedProvider;
@@ -2266,7 +2276,7 @@ router.patch('/:businessId/locations/:locationId', verifyToken, validate(updateL
       // What was proved about the old address says nothing about the new one.
       updateData.address_id = verdict.canonical_address_id || null;
       updateData.address_hash = computeAddressHash(full.address, full.address2, full.city, full.state, full.zipcode, country);
-      updateData.location_verification_tier = verdict.decision.status === 'ok' ? 'bl1_deliverable' : 'bl0_none';
+      updateData.location_verification_tier = provedTier(verdict);
       updateData.verified_at = null;
     }
     if (newType) {
@@ -2296,9 +2306,14 @@ router.patch('/:businessId/locations/:locationId', verifyToken, validate(updateL
     // A place that moved and wasn't found by the check is looked up; one that has no point yet gets one when its address
     // is sent again as it is.
     if (!moved && (elsewhere || !existingLoc.location) && ['address', 'city', 'state', 'zipcode'].some((f) => body[f])) {
-      moved = await geocodeAddress(full.address, full.city, full.state, full.zipcode, country);
+      moved = verdict?.town_coordinates ? null : pointOf(await geocodeAddress(full.address, full.city, full.state, full.zipcode, country));
     }
     let locationChanging = false;
+    // Only its town was found: where the old address was says nothing about the new one, so it has no point for now.
+    const pointless = !moved && elsewhere && Boolean(existingLoc.location);
+    if (pointless) {
+      Object.assign(updateData, { location: null, display_location: null, geocode_accuracy: verdict?.geocode_accuracy || null });
+    }
     if (moved) {
       const block = elsewhere ? { blocked: false } : shouldBlockCoordinateOverwrite(existingLoc, { geocode_mode: 'permanent' }, 'PATCH /api/businesses/:id/locations/:locationId');
       if (block.blocked) {
@@ -2314,7 +2329,7 @@ router.patch('/:businessId/locations/:locationId', verifyToken, validate(updateL
         updateData.geocode_created_at = new Date().toISOString();
       }
     }
-    const point = locationChanging ? moved : parsePostGISPoint(existingLoc.location);
+    const point = locationChanging ? moved : pointless ? null : parsePostGISPoint(existingLoc.location);
 
     // The nearby point a place with a hidden address is found at: a new one only when it moved or has none, since
     // several points around one home would give the home away.

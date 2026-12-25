@@ -461,17 +461,8 @@ public final class VaultListViewModel: ListOfRowsDataSource {
     }
 
     static func filter(rows: [VaultListRow], query: String) -> [VaultListRow] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return rows }
-        let needle = trimmed.lowercased()
-        return rows.filter { row in
-            let haystack = [
-                row.title,
-                row.subtitle,
-                row.folder?.label
-            ].compactMap { $0 }.joined(separator: " ").lowercased()
-            return haystack.contains(needle)
-        }
+        let words = SearchWords(query)
+        return rows.filter { words.match($0.title, $0.subtitle, $0.folder?.label) }
     }
 
     private func row(for vaultRow: VaultListRow) -> RowModel {

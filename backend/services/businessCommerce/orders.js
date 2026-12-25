@@ -1000,10 +1000,13 @@ async function cancelRefunded(order) {
 /**
  * The business refunds a card order (wire contract 5.4): all of it, or a part. Delegates to the money engine
  * (businessMoney/refunds), whose rules and refusals are its own. `askId`: the customer's request it answers, when it starts
- * from one. Answers { order, refund }.
+ * from one. `expectedRefundedCents`: what the order's page showed as refunded (`refunded_cents`, a gift card's part included),
+ * so that a new refund never comes on top of one that person hasn't seen. Answers { order, refund }.
  */
 async function refund(order, { askId = null, ...asked }) {
   if (!UUID.test(String(asked.clientRequestId || ''))) throw invalid('client_request_id', 'This refund could not be started. Reload and try again.');
+  const seen = asked.expectedRefundedCents ?? null;
+  if (seen !== null && !(Number.isSafeInteger(seen) && seen >= 0)) throw invalid('expected_refunded_cents', 'This refund could not be started. Reload and try again.');
   if (!askId) return refundOnce(order, asked);
   // Started from what the customer asked for (orderHelp.js): only while they still ask for it.
   const key = String(asked.clientRequestId).toLowerCase();
@@ -1020,10 +1023,10 @@ async function refund(order, { askId = null, ...asked }) {
   }
 }
 
-async function refundOnce(order, { amountCents = null, reason = null, note = null, clientRequestId, actorId, giftCards = false }) {
+async function refundOnce(order, { amountCents = null, reason = null, note = null, clientRequestId, actorId, giftCards = false, expectedRefundedCents = null }) {
   // Paid in part or in full with a gift card, and accepted (until then the gift card's money is only held).
   if (order.payment_mode === 'prepaid' && order.accepted_at && order.gift_card_id && order.gift_card_applied_cents > 0) {
-    return refundWithGiftCard(order, { amountCents, reason, note, clientRequestId, actorId, giftCards });
+    return refundWithGiftCard(order, { amountCents, reason, note, clientRequestId, actorId, giftCards, expectedRefundedCents });
   }
   const payment = order.payment_mode === 'prepaid' ? await payments.readPayment(order.payment_id) : null;
   if (!payment || !payments.wasTaken(payment.payment_status)) {
@@ -1034,7 +1037,7 @@ async function refundOnce(order, { amountCents = null, reason = null, note = nul
   const result = await require('../businessMoney/refunds').refundBusinessPayment({
     businessId: order.business_user_id, paymentId: payment.id, amountCents: amountCents ?? null,
     reason: ['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer',
-    note, clientRequestId, actorId,
+    note, clientRequestId, actorId, expectedRefundedCents,
   });
   const after = result.payment;
   const amount = result.refund?.amountCents ?? amountCents ?? payment.amount_total - (payment.refunded_amount || 0);
@@ -1068,7 +1071,7 @@ function refundSplitRefusal({ giftLeft, cardLeft, cardPart, refundable }) {
  * refunded is asked before anything goes back on the gift card, and each part is keyed by the request, so trying again
  * finishes the same refund and never makes a second one. `giftCards`: whether the caller may read gift-card keys.
  */
-async function refundWithGiftCard(order, { amountCents, reason, note, clientRequestId, actorId, giftCards }) {
+async function refundWithGiftCard(order, { amountCents, reason, note, clientRequestId, actorId, giftCards, expectedRefundedCents = null }) {
   const refunds = require('../businessMoney/refunds');
   const all = amountCents === null || amountCents === undefined;
   if (!all && !(Number.isSafeInteger(amountCents) && amountCents > 0)) throw invalid('amount_cents', 'Enter the amount to refund.');
@@ -1107,6 +1110,14 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
     // "all" only when the gift card had all it could take back.
     ? cardPart !== 0 || (all && giftLeft > 0)
     : earlier.data.idempotency_key !== splitKey)) throw reusedRefund();
+  // What was refunded when they looked, for a refund that isn't known yet, or whose card part never started: that much, and
+  // its own gift card part, is all that may have gone back.
+  const started = earlier.data ? earlier.data.amount_cents : 0;
+  if (expectedRefundedCents !== null && !prior.data && earlier.data?.idempotency_key !== giftKey
+    && (payment?.refunded_amount || 0) + giftBack !== expectedRefundedCents + started) {
+    throw fail(409, 'REFUND_STATE_CHANGED', started > 0 ? `${shared.money(started)} went back to the gift card. More was refunded on this order since, so nothing went to the card. Look at the order again.`
+      : 'More was refunded on this order since you opened it. Check what was refunded and try again.');
+  }
   if (!all && cardPart > cardLeft && !prior.data) {
     throw fail(422, 'VALIDATION', giftLeft + cardLeft > 0 ? `You can refund up to ${shared.money(giftLeft + cardLeft)} on this order.`
       : 'There is nothing left to refund on this order.', { field: 'amount_cents' });
@@ -1141,7 +1152,7 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
       result = await refunds.refundBusinessPayment({
         businessId: order.business_user_id, paymentId: payment.id, amountCents: cardAmount,
         reason: ['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer',
-        note, clientRequestId, actorId,
+        note, clientRequestId, actorId, expectedRefundedCents: expectedRefundedCents === null ? null : payment.refunded_amount || 0,
       });
     } catch (err) {
       // It was refundable a moment ago (a payout, a dispute or another refund came in between): the business is told

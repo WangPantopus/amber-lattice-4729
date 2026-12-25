@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
+import type { OwnerCheck } from '@pantopus/api';
+import { placeHomeParam } from '@/components/archetypes/place';
 import { claimAddress, myClaimsQuery, myHomesQuery, type MyHomesReply } from '@/lib/myHomes';
 import { showsMyHomesCopy } from '@/lib/householdCopy';
 import { getAuthToken } from '@pantopus/api';
@@ -20,6 +22,9 @@ import { validateResidencyPage, residencyRequestLabel, residencyReviewLabel } fr
 import { unitText } from '@/components/homes/creation/homeCreationModel';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
 import { useMailAvailable } from '@/components/place/fastVerify/useVerifyOptions';
+import { ownerHref } from '@/components/place/fastVerify/version2';
+import { claimHasDocument, claimOwnerCheck, ownerLabel, ownerStep } from '@/components/place/fastVerify/ownerCheck';
+import OwnerCheckPanel from '@/components/place/fastVerify/OwnerCheckPanel';
 import ClaimApprovalChecklist, { claimStatusLabel, openInfoRequest } from '@/components/homes/ClaimApprovalChecklist';
 import ClaimInfoRequestNote from '@/components/homes/ClaimInfoRequestNote';
 import { EVERYTHING, RECONNECTED, onSyncTopic } from '@/lib/syncSignals';
@@ -51,6 +56,57 @@ function HeldHomeMailLink({ homeId }: { homeId: string }) {
       Verify by mail
     </Link>
   );
+}
+
+/** What the claim waits on: an owner's ID and title check has its own words (VERIFY2). */
+function ClaimChip({ claim }: { claim: Claim }) {
+  const owner = claimOwnerCheck(claim);
+  const waiting = owner && !openInfoRequest(claim) ? ownerLabel(owner, claimHasDocument(claim)) : null;
+  return <>{waiting ? `Ownership claim · ${waiting}` : claimStatusLabel(claim)}</>;
+}
+
+/** The card's own link: what opening the claim is for. */
+function ClaimNext({ claim }: { claim: Claim }) {
+  const owner = claimOwnerCheck(claim);
+  if (openInfoRequest(claim)) return <>Upload documents →</>;
+  if (claim.claim_type === 'resident') return <>Continue →</>;
+  // Nothing left for the owner to do (VERIFY2): the check is running, waiting, or with a person.
+  return <>{owner && ['checking', 'waiting', 'person'].includes(ownerStep(owner)) ? 'See where it stands →' : 'Continue ownership verification →'}</>;
+}
+
+/** What the claim still needs: an owner's ID and title check, or today's checklist. */
+function ClaimProgress({ claim, onUpload, onOwner }: { claim: Claim; onUpload: () => void; onOwner: (owner: OwnerCheck) => void }) {
+  const router = useRouter();
+  const owner = claimOwnerCheck(claim);
+  const page = ownerHref(claim.home_id, claim.id);
+  // With a document already in, or no ID check to offer, today's checklist says what is left; the ID check still
+  // starts on the claim's page, which says what is sent where.
+  const start = owner?.state === 'can_start' || owner?.state === 'id_needed';
+  if (owner && !(start && (!owner.id_check_available || claimHasDocument(claim)))) {
+    return (
+      <div className="mt-3 rounded-lg border border-violet-200 dark:border-violet-800 bg-white/70 dark:bg-app-surface/40 p-4">
+        <OwnerCheckPanel
+          compact
+          homeId={claim.home_id}
+          owner={{ ...owner, claim_id: owner.claim_id ?? claim.id }}
+          identity={claim.approval?.identity}
+          onStart={() => router.push(page)}
+          onUpload={() => router.push(`${page}&upload=1`)}
+          onOwner={onOwner}
+        />
+      </div>
+    );
+  }
+  return claim.approval ? (
+    <ClaimApprovalChecklist
+      homeId={claim.home_id}
+      claimId={claim.id}
+      residency={claim.claim_type === 'resident'}
+      approval={claim.approval}
+      onIdentity={owner ? () => router.push(page) : undefined}
+      onUpload={onUpload}
+    />
+  ) : null;
 }
 
 export default function HomesPage() {
@@ -91,6 +147,7 @@ export default function HomesPage() {
   // A refresh that replaces the residency list bumps this, so an older "Load more" page isn't appended to it.
   const residencyEpoch = useRef(0);
   const morePages = useRef(false);
+  const identityReturn = useRef<string | null>(null);
   const retire = useCallback(() => {
     generation.current++; ready.current = null; setHomes([]); setPendingClaims([]); setAskedClaims([]); setLoading(true);
     setResidencyRequests([]); setResidencyCursor(null); setLoadingMore(false); setMoreError(''); setRefreshError('');
@@ -141,6 +198,12 @@ export default function HomesPage() {
       const sharedIds = new Set(list.filter(h => h.access_kind === 'shared').map(h => h.id));
       const claims = claimsRes?.claims;
       if (!Array.isArray(claims)) throw new Error('Your verification progress could not be loaded. Please retry.');
+      // An owner back from Stripe goes on to the claim's page, which waits for the ID and title check (VERIFY2).
+      const checked = identityReturn.current ? claims.find((c) => c.id === identityReturn.current && claimOwnerCheck(c)) : undefined;
+      if (checked) {
+        identityReturn.current = null;
+        router.replace(`${ownerHref(checked.home_id, checked.id)}&returned=1`);
+      }
       // Each claim is named by the address you claimed (your own entry), as on iOS and Android.
       const enriched = claims.filter((c) => claimInProgress(c.status) && c.home_id
         && (!homeIds.has(c.home_id) || (c.claim_type === 'owner' && sharedIds.has(c.home_id))))
@@ -237,15 +300,17 @@ export default function HomesPage() {
 
   // Back from Stripe's identity check (?identity_check=<claim id>): read the check once the claims
   // are listed, refresh the list and say where it stands.
-  const identityReturn = useRef<string | null>(null);
   useEffect(() => {
     const url = new URL(window.location.href);
+    // Back from a resident's ID check (?id_check=<home id>, VERIFY2): its own page reads the answer.
+    const idCheckHome = placeHomeParam(url.searchParams.get('id_check'));
+    if (idCheckHome) { router.replace(`/app/homes/${idCheckHome}/verify-id?returned=1`); return; }
     const claimId = url.searchParams.get('identity_check');
     if (!claimId) return;
     identityReturn.current = claimId;
     url.searchParams.delete('identity_check');
     window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
-  }, []);
+  }, [router]);
   const identityPoll = useRef<(() => void) | null>(null);
   useEffect(() => () => identityPoll.current?.(), []);
   useEffect(() => {
@@ -411,14 +476,14 @@ export default function HomesPage() {
                           <div className="text-base font-semibold text-app-text">{addressLine}</div>
                           <div className="text-sm text-app-text-secondary">{cityLine}</div>
                           <div className="mt-2 inline-flex items-center rounded-full bg-violet-100 dark:bg-violet-900/50 px-2.5 py-1 text-xs font-semibold text-violet-800 dark:text-violet-200">
-                            {claimStatusLabel(claim)}
+                            <ClaimChip claim={claim} />
                           </div>
                           {asked ? <ClaimInfoRequestNote request={asked} className="mt-3" /> : null}
                           <p className="mt-2 text-xs text-app-text-secondary">
                             This claim does not grant household access.
                             {hasPrivateSetup ? ' Your private tasks remain available while verification is pending.' : ''}
                           </p>
-                          <p className="mt-2 text-sm text-app-text-secondary">{asked ? 'Upload documents →' : residency ? 'Continue →' : 'Continue ownership verification →'}</p>
+                          <p className="mt-2 text-sm text-app-text-secondary"><ClaimNext claim={claim} /></p>
                         </div>
                         <button
                           type="button"
@@ -429,15 +494,12 @@ export default function HomesPage() {
                           {busy ? '…' : 'Withdraw'}
                         </button>
                       </div>
-                      {claim.approval ? (
-                        <ClaimApprovalChecklist
-                          homeId={claim.home_id}
-                          claimId={claim.id}
-                          residency={residency}
-                          approval={claim.approval}
-                          onUpload={() => router.push(href)}
-                        />
-                      ) : null}
+                      <ClaimProgress
+                        claim={claim}
+                        onUpload={() => router.push(href)}
+                        onOwner={(owner) => setPendingClaims((previous) => previous.map((item) => (item.claim.id === claim.id
+                          ? { ...item, claim: { ...item.claim, owner } } : item)))}
+                      />
                       </div>
                     );
                   })}

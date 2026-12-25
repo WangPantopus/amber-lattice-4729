@@ -87,9 +87,10 @@ struct BookingFilterSheet: View {
         return HStack(spacing: Spacing.s2 + 1) {
             Icon(.search, size: 16, color: Theme.Color.appTextMuted)
                 .allowsHitTesting(false)
-            TextField("Search invitee or intake text", text: $viewModel.searchText)
+            TextField("Search by name or email", text: $viewModel.searchText)
                 .font(.system(size: 12.5))
                 .foregroundStyle(Theme.Color.appText)
+                .autocorrectionDisabled()
                 .submitLabel(.search)
         }
         .padding(.horizontal, Spacing.s3)
