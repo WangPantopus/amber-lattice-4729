@@ -118,7 +118,7 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
           <Lines rows={deal.summary} testId="deal.terms" />
           <Note>I never widen the distance or lower your minimum by myself.</Note>
         </>
-      ) : <Lines rows={over || (helper && !negotiating) || !deal.summary.length ? deal.rows : deal.summary} testId="deal.terms" />}
+      ) : <Lines rows={over || helper || !deal.summary.length ? deal.rows : deal.summary} testId="deal.terms" />}
       {!deal.promise || (fits.length && deal.matches_note && !wide) ? null : <Note testId="deal.promise">{deal.promise}</Note>}
       <div className="flex flex-wrap gap-2.5">
         <DealControls controls={deal.controls} dealId={deal.id} revision={deal.revision} about={deal.title} helper={helper} skipOpen={helper} first={deal.none ? 'deal_edit' : null} busy={busy} onGone={onGone} />
@@ -133,8 +133,7 @@ export default function DealView({ id, titled = false, busy = false, onGone }: {
       <div>
         <p className="text-[13px] font-bold uppercase tracking-wide text-app-text-secondary" data-testid="deal.status">{deal.status_line}</p>
         {titled ? null : <h2 className="break-words text-[22px] font-bold leading-8 text-app-text">{deal.title}</h2>}
-        {/* What it does for a poster is only true while it does it. A helper's is what they look for. */}
-        {helper || deal.state === 'on' ? <p className="mt-0.5 break-words text-[16px] leading-6 text-app-text">{deal.sentence}</p> : null}
+        <p className="mt-0.5 break-words text-[16px] leading-6 text-app-text" data-testid="deal.sentence">{deal.sentence}</p>
         {deal.state !== 'on' || !helper || negotiating ? <p className="mt-0.5 text-[15px] leading-6 text-app-text-secondary" data-testid="deal.line">{deal.line}</p> : null}
         {withAll ? <Link href={TAKEN_CARE_OF_PATH} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.resumeAll">Resume in Taken care of</Link> : null}
       </div>

@@ -78,7 +78,7 @@ interface FormProps {
   /** The ways to be helped. null: there is only the one. */
   levels: deals.DealPreview['levels'] | null;
   /** With "Negotiate for me": the permission for what is on the screen, and whether that is still being read. */
-  permission: Allowed | null; reading?: boolean; unread?: { words: string; again: () => void } | null;
+  permission: Allowed | null; reading?: boolean; unread?: { words: string; again: () => void; /** There are as many as there can be: one has to end first. */ full: boolean } | null;
   /** "Typical: $40 to $70 for about 1 hour." */
   typical?: string | null;
 }
@@ -159,12 +159,14 @@ function Form({ id, value, onChange, asked, until, latest, start, yes, no, worki
       </div>
       <Segments label="What matters most" options={PRIORITIES} value={value.priority} onChange={(priority) => onChange({ ...value, priority })} testId="instructions.priority" />
       {!negotiating ? <Note>Only you see this limit. Helpers see the task and the time window.</Note> : permission ? <div aria-busy={reading} className={reading ? 'opacity-60' : ''}><Permission words={permission} others="What helpers see" /></div>
-        : unread ? <InfoCard tone="warn" title={unread.words} status testId="instructions.unread"><button type="button" onClick={unread.again} className={TEXT_BUTTON}>Try again</button></InfoCard> : <p role="status" className="px-1 text-[15px] text-app-text-secondary">Reading them back…</p>}
+        : unread ? <InfoCard tone="warn" title={unread.words} status testId="instructions.unread"><span className="flex flex-wrap gap-x-3"><button type="button" onClick={unread.again} className={TEXT_BUTTON}>Try again</button>{unread.full ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : null}</span></InfoCard> : <p role="status" className="px-1 text-[15px] text-app-text-secondary">Reading them back…</p>}
       <InfoCard title="You’ll pick and pay." line={start} />
       <Note>{PROMISE}</Note>
       {general.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />)}
       {/* The permission is read before it is given: its button comes after it. */}
       <SheetButtons after={negotiating}>
+        {/* Refused before anything is posted, such as one instruction too many: said here, not after. */}
+        {!negotiating && unread ? <InfoCard tone="warn" title={unread.words} status testId="instructions.unread">{unread.full ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : null}</InfoCard> : null}
         {failure ? <InfoCard tone="warn" title={failure} status testId="instructions.failure">{paused ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : null}</InfoCard> : null}
         {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
         {tried && own.length ? <InfoCard tone="warn" title={own[0].line} status testId="instructions.problem" /> : null}
@@ -188,13 +190,15 @@ export function DraftInstructions({ open, onClose, value, onUse, onManual, asked
   const offline = !useOnlineStatus().isOnline;
   const negotiating = now.level === 'negotiate';
   const terms = termsFor(now, asked, until);
-  const back = useReadBack(open && negotiating ? JSON.stringify([terms, task]) : null, () => deals.previewDraft(task, terms));
+  // "Assist me" is read back too: a refusal is better heard now than after the task is posted.
+  const back = useReadBack(open ? JSON.stringify([terms, task]) : null, () => deals.previewDraft(task, terms));
+  const refused = isRefusal(back.error);
   return (
     <DecisionSheet onClose={onClose} opened={open ? {
       kind: 'other', name: 'instructions', body: (id) => (
         <Form id={id} value={now} onChange={setNow} asked={asked} until={until} latest={latest} start="I’ll start when you post the task." yes="Use these instructions" no="Keep it manual"
           working={false} onYes={() => onUse(now)} onNo={onManual} problems={[]} failure={null} levels={negotiable ? POSTER_LEVELS : null} permission={back.read} reading={negotiating && !back.settled} typical={back.read?.typical?.line} offline={negotiating && offline}
-          unread={back.error ? { words: isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED, again: back.again } : null} />
+          unread={back.error && (negotiating || refused) ? { words: refused ? reasonOf(back.error) : NOT_LOADED, again: back.again, full: codeOf(back.error) === 'DEAL_LIMIT' } : null} />
       ),
     } : null} />
   );
@@ -209,7 +213,7 @@ export function TaskInstructions({ gigId, category = null, asked: rows, open, on
   const [problems, setProblems] = useState<deals.DealProblem[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
-  const [lost, setLost] = useState(false);
+  const [lost, setLost] = useState<{ words: string; full: boolean } | null>(null);
   const [working, setWorking] = useState(false);
   const [round, setRound] = useState(0);
   const [short, setShort] = useState<Record<string, Pick<Asked, 'short' | 'core' | 'kind' | 'noun'>>>({});
@@ -220,7 +224,7 @@ export function TaskInstructions({ gigId, category = null, asked: rows, open, on
   useEffect(() => {
     if (!open) return undefined;
     let current = true;
-    setRead(null); setLost(false); setProblems([]); setFailure(null);
+    setRead(null); setLost(null); setProblems([]); setFailure(null);
     // The server's own defaults, or what runs now.
     if (category) deals.getJobList(category).then((list) => { if (current) setShort(Object.fromEntries(list.items.map((item) => [item.key, { short: item.short, core: item.core, kind: item.kind, noun: item.noun }]))); }, () => { /* the long names do */ });
     (async () => {
@@ -235,7 +239,7 @@ export function TaskInstructions({ gigId, category = null, asked: rows, open, on
       setRead({ until: new Date(terms.until ?? Date.now()), rule: now ? { id: now.id, revision: now.revision } : null, levels: first.levels ?? null });
     })().catch((error) => {
       if (!current) return;
-      if (codeOf(error) === 'DEALS_OFF') { void client.invalidateQueries({ queryKey: ['featureFlag', 'deal_agent'] }); onClose(); } else setLost(true);
+      if (codeOf(error) === 'DEALS_OFF') { void client.invalidateQueries({ queryKey: ['featureFlag', 'deal_agent'] }); onClose(); } else setLost({ words: isRefusal(error) ? reasonOf(error) : NOT_LOADED, full: codeOf(error) === 'DEAL_LIMIT' });
     });
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -277,11 +281,11 @@ export function TaskInstructions({ gigId, category = null, asked: rows, open, on
         ? <Form id={id} value={draft} onChange={setValue} asked={asked} until={read.until} latest={null} start={`${read.rule ? 'I’ll use the new instructions from now on.' : 'I’ll start now.'}${negotiating && back.read ? ` ${back.read.ends_line}` : ''}`} yes="Use these instructions" no={read.rule ? 'Leave it as it is' : 'Keep it manual'}
             working={working} onYes={() => { void save(); }} onNo={onClose} problems={problems} failure={failure} paused={paused} offline={offline}
             levels={negotiation ? read.levels : null} permission={back.read} reading={negotiating && !back.settled} typical={back.read?.typical?.line}
-            unread={back.error ? { words: isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED, again: back.again } : null} />
+            unread={back.error ? { words: isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED, again: back.again, full: codeOf(back.error) === 'DEAL_LIMIT' } : null} />
         : (
           <div className="space-y-4 py-2">
             <h2 id={id} tabIndex={-1} className="pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">Let Pantopus handle it</h2>
-            {lost ? <InfoCard tone="plain" title={NOT_LOADED} status><button type="button" onClick={() => setRound((n) => n + 1)} className={TEXT_BUTTON}>Try again</button></InfoCard>
+            {lost ? <InfoCard tone="plain" title={lost.words} status testId="instructions.lost">{lost.full ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : <button type="button" onClick={() => setRound((n) => n + 1)} className={TEXT_BUTTON}>Try again</button>}</InfoCard>
               : <p role="status" className="text-[15px] text-app-text-secondary">Loading…</p>}
           </div>
         )),

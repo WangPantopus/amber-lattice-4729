@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import { Bookmark, Pause, Repeat, Sparkles } from 'lucide-react';
+import { Bookmark, History, Pause, Repeat, Sparkles } from 'lucide-react';
 import { ai, chatItems, storefrontOrders } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { ASSISTANT_PATH, webPathForAppLink } from '@/lib/appLinks';
@@ -29,6 +29,7 @@ import { DID_NOT_SAVE } from './useNeedsYou';
 import { askFirst } from './useSettling';
 import { tablePage, useSetTakingCare, useTakingCare } from './useTakingCare';
 
+const EARLIER_LOOK: Look = { icon: History, tile: 'bg-app-surface-sunken text-app-text-secondary' };
 const MEMORY_LOOK: Look = { icon: Bookmark, tile: 'bg-app-surface-sunken text-app-text-secondary' };
 const pathOf = (id: string) => `${TAKEN_CARE_OF_PATH}/${encodeURIComponent(id)}`;
 const GONE = 'That isn’t here any more.';
@@ -273,7 +274,7 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
       ) : null}
       {page.done_today.length || page.has_earlier || page.done_problem ? (
         <Section title="Done today" testId="takenCareOf.done"
-          action={page.has_earlier ? <Link href={`${TAKEN_CARE_OF_PATH}/${EARLIER}`} className={TEXT_BUTTON} data-testid="takenCareOf.earlier">Earlier</Link> : null}>
+          action={page.has_earlier && !page.deals ? <Link href={`${TAKEN_CARE_OF_PATH}/${EARLIER}`} className={TEXT_BUTTON} data-testid="takenCareOf.earlier">Earlier</Link> : null}>
           {page.done_problem ? <p role="status" className="px-1 text-[15px] text-app-text-secondary">{page.done_problem}</p>
             : page.done_today.length ? <Receipts items={page.done_today} onOpen={onReceipt} /> : <p className="px-1 text-[15px] text-app-text-secondary">Nothing yet today</p>}
         </Section>
@@ -292,7 +293,9 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
           </RowList>
         </Section>
       ) : null}
-      <RowList>{page.deals ? findWork : null}<Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" />{alsoLast}{away}</RowList>
+      <RowList>{page.deals ? findWork : null}<Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" />{alsoLast}{away}
+        {/* With the deal agent on it has its own row, by the design's name (06A). */}
+        {page.deals && page.has_earlier ? <Row look={EARLIER_LOOK} title="View earlier activity" href={`${TAKEN_CARE_OF_PATH}/${EARLIER}`} testId="takenCareOf.earlier" /> : null}</RowList>
     </>
   );
 }
