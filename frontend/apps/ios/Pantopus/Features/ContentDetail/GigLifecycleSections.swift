@@ -40,8 +40,9 @@ struct GigOwnerBidsPanel: View {
     var isRefreshing = false
     /// On a set price the rows are offers to pick from or pass on, in the server's order.
     var style: GigPriceStyle = .openBids
-    /// Off beside Compare bids: there is one recommendation, not two.
-    var saysBestMatch = true
+    /// Beside Compare bids: a tap opens the bid there, nobody is "Best match" here, and the order is the same.
+    var comparesBids = false
+    var compared: GigCompareResponse?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
@@ -88,28 +89,6 @@ struct GigOwnerBidsPanel: View {
         .padding(.top, 22)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("gigDetail.bids")
-    }
-
-    private var emptyCard: some View {
-        VStack(spacing: Spacing.s2) {
-            Icon(.handCoins, size: 24, strokeWidth: 1.8, color: Theme.Color.appTextSecondary)
-            Text(style.hasPostersPrice ? "No offers yet" : "No bids yet")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(Theme.Color.appText)
-            Text(style.hasPostersPrice ? style.subcopy : "People usually bid within the first few hours.")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Spacing.s5)
-        .background(Theme.Color.appSurfaceMuted)
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .strokeBorder(Theme.Color.appBorder, style: StrokeStyle(lineWidth: 1.5, dash: [5]))
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .accessibilityIdentifier("gigDetail.bids.empty")
     }
 
     private func bidCard(_ bid: GigBidDTO) -> some View {
@@ -173,7 +152,7 @@ struct GigOwnerBidsPanel: View {
                 }
             }
             Spacer(minLength: Spacing.s2)
-            if saysBestMatch, rankings[bid.id]?.isRecommended == true {
+            if !comparesBids, rankings[bid.id]?.isRecommended == true {
                 Text("BEST MATCH")
                     .font(.system(size: 9, weight: .bold))
                     .kerning(0.5)
@@ -244,6 +223,7 @@ struct GigOwnerBidsPanel: View {
                 label: isSetPrice ? "Passed" : "Rejected", icon: .x, fg: Theme.Color.appTextSecondary, bg: Theme.Color.appSurfaceSunken
             )
         } else if status == "pending" {
+            waitsNote(bid)
             actionRow(bid, inFlight: inFlight)
         }
     }
@@ -251,8 +231,8 @@ struct GigOwnerBidsPanel: View {
     private func actionRow(_ bid: GigBidDTO, inFlight: Bool) -> some View {
         HStack(spacing: Spacing.s2) {
             panelButton(
-                isSetPrice ? "Pick" : "Accept",
-                icon: .check,
+                comparesBids ? "Review" : isSetPrice ? "Pick" : "Accept",
+                icon: comparesBids ? .arrowRight : .check,
                 style: .primary,
                 identifier: "gigDetail.bid_\(bid.id).accept"
             ) { onAccept(bid) }
@@ -353,9 +333,45 @@ private extension GigOwnerBidsPanel {
         style == .setPrice
     }
 
+    var emptyCard: some View {
+        VStack(spacing: Spacing.s2) {
+            Icon(.handCoins, size: 24, strokeWidth: 1.8, color: Theme.Color.appTextSecondary)
+            Text(style.hasPostersPrice ? "No offers yet" : "No bids yet")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Theme.Color.appText)
+            Text(style.hasPostersPrice ? style.subcopy : "People usually bid within the first few hours.")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Spacing.s5)
+        .background(Theme.Color.appSurfaceMuted)
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .strokeBorder(Theme.Color.appBorder, style: StrokeStyle(lineWidth: 1.5, dash: [5]))
+        )
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .accessibilityIdentifier("gigDetail.bids.empty")
+    }
+
     /// Offers that lapsed or were taken back are nothing to pick from.
     var listedBids: [GigBidDTO] {
-        isSetPrice ? bids.filter { !["expired", "withdrawn"].contains($0.status?.lowercased() ?? "") } : bids
+        let listed = isSetPrice ? bids.filter { !["expired", "withdrawn"].contains($0.status?.lowercased() ?? "") } : bids
+        guard comparesBids, let order = compared?.bids.map(\.id), !order.isEmpty else { return listed }
+        return order.compactMap { id in listed.first { $0.id == id } } + listed.filter { !order.contains($0.id) }
+    }
+
+    /// Why this one can't be taken as it stands: "The task changed after this bid. Jamie has to confirm it first."
+    @ViewBuilder
+    func waitsNote(_ bid: GigBidDTO) -> some View {
+        if comparesBids, let known = compared?.bids.first(where: { $0.id == bid.id }), !known.review.enabled, let why = known.review.why {
+            Text(why)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(Theme.Color.warning)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("gigDetail.bid_\(bid.id).waits")
+        }
     }
 
     /// "Pick by Thu 9:40 PM, or the first offer lapses."

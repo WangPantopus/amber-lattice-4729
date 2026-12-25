@@ -271,7 +271,12 @@ private struct BidFormPage: View {
                 Keyboard.close()
                 Task { await model.review() }
             },
-            quiet: DealAct(title: "Save draft", identifier: "bidForm.saveDraft", run: onSaveDraft),
+            // For one that is out already "Save draft" would read like saving the change.
+            quiet: DealAct(
+                title: model.isEditing ? "Keep as a draft" : "Save draft",
+                identifier: "bidForm.saveDraft",
+                run: onSaveDraft
+            ),
             why: NetworkMonitor.shared.isOnline ? model.stillNeeds ?? firstStep : DealWords.offline,
             isNextStep: NetworkMonitor.shared.isOnline && model.stillNeeds == nil
         )
@@ -285,7 +290,12 @@ struct BidRefusal: View {
 
     var body: some View {
         if let words = model.refusal {
-            DealCard(title: words, tone: .warning, identifier: "bidForm.refusal")
+            DealCard(
+                title: model.refusalTitle ?? words,
+                line: model.refusalTitle == nil ? nil : words,
+                tone: .warning,
+                identifier: "bidForm.refusal"
+            )
                 .id(RefusalInSight.place)
             if model.needsPayouts {
                 DecisionButton(act: Decision.Act(id: "wallet", title: "Go to Wallet", style: .outlined), action: onSetUpPayouts)

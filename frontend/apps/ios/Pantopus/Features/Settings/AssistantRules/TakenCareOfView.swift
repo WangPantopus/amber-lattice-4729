@@ -274,7 +274,7 @@ struct TakenCareOfView: View {
             TakenCareHeading(title: TakenCareSentences.off)
             rows(page.off, isBeside: isBeside, isOff: true)
         }
-        if page.deals { findWork }
+        if page.deals { findWork.padding(.top, page.off.isEmpty ? 0 : Spacing.s4) }
         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
             TakenCareRow(
                 look: NeedsYouLook(.bookmark, Theme.Color.appTextSecondary, Color.clear),
@@ -303,7 +303,7 @@ struct TakenCareOfView: View {
                 let isBesideIt = isBeside && row.dealId != nil && openPage == page(of: row)
                 let onRow = isOff && !isBesideIt ? row.buttons.first { $0.onRow == true } : nil
                 TakenCareRow(
-                    look: isOff ? .off : .of(row),
+                    look: isOff ? (isOver(row) ? .over : .off) : .of(row),
                     title: row.title,
                     line: row.line,
                     isOpen: isBeside && openPage == page(of: row),
@@ -319,6 +319,11 @@ struct TakenCareOfView: View {
                 ) { show(page(of: row), isBeside: isBeside) }
             }
         }
+    }
+
+    /// A deal that can't be started again.
+    private func isOver(_ row: AITakenCareRowDTO) -> Bool {
+        row.dealId != nil && !row.buttons.contains { $0.known == .dealResume }
     }
 
     /// A row's own button: one that only opens something ("Open notification settings") opens it, and a deal's terms are read

@@ -447,7 +447,13 @@ private struct CompareBidCard: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
             if let scope = bid.scopeShort {
-                Text(scope).scaledFont(14).foregroundStyle(Theme.Color.appTextStrong)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(scope).scaledFont(14).foregroundStyle(Theme.Color.appTextStrong)
+                    if bid.isComplete {
+                        Icon(.check, size: 13, strokeWidth: 2.8, color: Theme.Color.success)
+                            .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                    }
+                }
             }
             if let line = bid.counterLine {
                 Text(line).scaledFont(14).foregroundStyle(Theme.Color.appTextSecondary)

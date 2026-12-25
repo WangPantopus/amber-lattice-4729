@@ -31,7 +31,7 @@ struct BidReviewPage: View {
                 DealBottomBar(
                     primary: DealAct(
                         title: preview.button,
-                        isEnabled: NetworkMonitor.shared.isOnline,
+                        isEnabled: NetworkMonitor.shared.isOnline && !model.isClosedToThem,
                         isBusy: model.isSending,
                         identifier: "bidReview.send"
                     ) { Task { if await model.send() { onSent() } } },

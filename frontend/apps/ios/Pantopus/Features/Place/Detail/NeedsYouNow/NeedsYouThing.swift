@@ -373,6 +373,8 @@ struct NeedsYouLook: Equatable {
     ]
 
     static let off = NeedsYouLook(.pause, Theme.Color.appTextSecondary, Theme.Color.appHover)
+    /// A search or comparison that ended: there is nothing to turn on again.
+    static let over = NeedsYouLook(.check, Theme.Color.appTextSecondary, Theme.Color.appHover)
 }
 
 extension NeedsYouNowModel {

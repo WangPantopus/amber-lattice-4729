@@ -80,7 +80,7 @@ struct DealAmountRow: View {
                     .foregroundStyle(isStrong ? Theme.Color.primaryInkStrong : Theme.Color.appText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityHidden(true)
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
                     if !text.isEmpty || isTyping, !prefix.isEmpty { words(prefix) }
                     // A placeholder keeps its own width under a shorter number, so it goes once one is there.
                     TextField(text.isEmpty ? placeholder : "", text: $text)
@@ -97,7 +97,7 @@ struct DealAmountRow: View {
                         }
                         .accessibilityLabel(unit.map { "\(label), \($0)" } ?? label)
                         .accessibilityIdentifier(identifier)
-                    if !text.isEmpty || isTyping, let unit { words(unit) }
+                    if !text.isEmpty || isTyping, let unit { words(unit).padding(.leading, 2) }
                     // It can be typed in, as a chevron says that a row opens.
                     Icon(.pencil, size: 13, strokeWidth: 2.2, color: Theme.Color.appTextMuted)
                         .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }

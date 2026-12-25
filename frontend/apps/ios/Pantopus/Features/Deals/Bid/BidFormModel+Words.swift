@@ -52,6 +52,17 @@ extension BidFormModel {
         GigComposeCategory.from(backendCategory: gig.category)?.isLicensedWork == true
     }
 
+    /// Over the server's reason for a no, so that it doesn't read like one more hint about the bid.
+    var refusalTitle: String? {
+        guard refusal != nil, refusedCode != nil else { return nil }
+        return isEditing ? "Your change wasn\u{2019}t sent." : "Your \(noun) wasn\u{2019}t sent."
+    }
+
+    /// Nothing about the bid itself would change that answer.
+    var isClosedToThem: Bool {
+        refusedCode == "LICENSE_REQUIRED"
+    }
+
     var totalCents: Int? {
         DealMoney.cents(typed: total)
     }
@@ -61,7 +72,7 @@ extension BidFormModel {
     }
 
     var timeText: String {
-        guard let starts, let ends else { return "Not said" }
+        guard let starts, let ends else { return "Choose" }
         let window = DealTimes.date(gig?.timeWindowStart ?? gig?.scheduledStart)
         let isThatDay = window.map { DealTimes.calendar(zone).isDate($0, inSameDayAs: starts) } ?? false
         let hours = DealTimes.range(starts, ends, zone: zone)

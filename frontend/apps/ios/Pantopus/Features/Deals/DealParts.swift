@@ -381,6 +381,7 @@ struct DealBottomBar: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity)
                     .padding(.top, Spacing.s1)
+                    .padding(.bottom, quiet == nil ? Spacing.s2 : 0)
                     .accessibilityIdentifier("deal.why")
             }
             if let quiet { DealQuietButton(act: quiet, rests: isOff(quiet, beside: primary)) }

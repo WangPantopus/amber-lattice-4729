@@ -385,7 +385,8 @@ public struct GigDetailView: View {
                     onRetry: { Task { await viewModel.retryOwnerBids() } },
                     isRefreshing: viewModel.ownerBidsRefreshing,
                     style: viewModel.priceStyle,
-                    saysBestMatch: !viewModel.comparesBids
+                    comparesBids: viewModel.comparesBids,
+                    compared: deals.compared
                 )
             }
             // Urgent / starts-asap live stepper (RN `ActiveTaskPanel`).

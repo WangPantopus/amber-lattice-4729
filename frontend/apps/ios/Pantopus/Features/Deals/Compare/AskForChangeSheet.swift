@@ -185,7 +185,7 @@ struct AskForChangeSheet: View {
 
     /// Whose amount it is, then what is typical.
     private func amountNote(_ draft: GigCounterDraftResponse) -> String? {
-        let whose = model.cents == nil ? nil : model.isDraftedAmount ? nil : "You typed this."
+        let whose = model.cents == nil ? nil : model.isDraftedAmount ? "I suggested this." : "You typed this."
         let words = [whose, draft.amountNote].compactMap(\.self).joined(separator: " ")
         return words.isEmpty ? nil : words
     }

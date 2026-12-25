@@ -76,7 +76,12 @@ final class GigBidAcceptanceCoordinator {
             case .canceled:
                 return await abort(gigId: gigId, bidId: bidId, scope: scope)
             case let .declined(message), let .failed(message):
-                return .failed("\(message) Resume or cancel this payment to check its progress.")
+                guard expected != nil else {
+                    return .failed("\(message) Resume or cancel this payment to check its progress.")
+                }
+                let said = message.trimmingCharacters(in: .whitespacesAndNewlines)
+                let ends = said.last.map { ".!?".contains($0) } == true
+                return .failed("\(said)\(ends ? "" : ".") Finish the booking, or cancel the payment setup.")
             }
         } catch {
             // Only where the bid was sent along: the older way in keeps its words.

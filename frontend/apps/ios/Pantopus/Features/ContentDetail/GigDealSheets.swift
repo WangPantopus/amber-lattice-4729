@@ -14,6 +14,8 @@ struct GigDealPages {
     var form: BidFormTarget?
     var asking: GigBidDTO?
     var comparing: GigComparing?
+    /// What Compare bids last said of this task's bids.
+    var compared: GigCompareResponse?
 }
 
 /// Compare bids, on one of them where that was tapped.
@@ -130,6 +132,7 @@ struct GigCompareEntry: View {
     private func read() async {
         if let fresh: GigCompareResponse = try? await APIClient.shared.request(GigScopeEndpoints.compare(gigId: viewModel.gigId)) {
             page = fresh
+            pages.compared = fresh
         }
     }
 }

@@ -19,7 +19,7 @@ struct GigIncludesStep: View {
             DealNote(
                 text: viewModel.includes.picked.isEmpty
                     ? "Tap what the job needs."
-                    : "I ticked what your description names. Tap to change it."
+                    : "I ticked what I found in your description. Check the rest."
             )
             GigIncludesPicker(list: viewModel.includes, chosen: $viewModel.requirements) { await viewModel.readIncludes() }
         }
@@ -55,6 +55,9 @@ struct GigDealPriceStep: View {
             if viewModel.priceStyle.hasPostersPrice, viewModel.form.pricing.length ?? .notSure == .notSure {
                 DealNote(text: "Say how long it takes to see a typical price.").accessibilityIdentifier("gigPrice.noRange")
             }
+            if viewModel.priceStyle.hasPostersPrice, viewModel.form.pricing.price.isEmpty {
+                DealNote(text: "Enter a price to go on.").accessibilityIdentifier("gigPrice.needsPrice")
+            }
             if viewModel.canHandle { handle }
         }
         // After a relaunch on this step the list isn't here yet, and the instructions name its rows.
@@ -64,7 +67,7 @@ struct GigDealPriceStep: View {
     @ViewBuilder private var handle: some View {
         let isOn = viewModel.form.instructions != nil
         DealCard(
-            title: "Let Pantopus handle it",
+            title: isOn ? "Your instructions" : "Let Pantopus handle it",
             line: isOn ? "Assist me. \(DealWords.assist(isOffers: viewModel.priceStyle == .setPrice))"
                 : "Set a limit and choose when to ask you.",
             tone: .info,
