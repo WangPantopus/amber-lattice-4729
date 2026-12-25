@@ -81,6 +81,7 @@ import { ballotTeaserData } from '@/components/ballot/BallotCard';
 import SunCard from '@/components/sky/SunCard';
 import { useMe } from '@/lib/me';
 import { CompareAddressesPanel, LicensedProsBridge, StartGrowthBar } from './StartGrowthExtras';
+import TaxDeadlineCard from './TaxDeadlineCard';
 import { areaSunData, areaTodayQuery, useHasNoPlace, useKeptArea } from '@/lib/todayArea';
 
 
@@ -1101,13 +1102,18 @@ function AppDownloadLink({ invite }: { invite?: StartInvite }) {
 // The link is the preview of THIS address; the card image is rendered
 // on the fly by /api/og/place (nothing is stored). Web Share where it
 // exists, copy-to-clipboard elsewhere.
-function ShareAddressLink({ address, layout }: { address: string; layout: FunnelLayout }) {
+function ShareAddressLink({ address, taxCheck, layout }: {
+  address: string;
+  /** The property tax check: the check itself is shared, never the address that was looked up. */
+  taxCheck: boolean;
+  layout: FunnelLayout;
+}) {
   const [copied, setCopied] = useState(false);
   const share = async () => {
     if (typeof window === 'undefined') return;
     // The link is the preview of THIS address; the browser URL is left alone.
-    const url = `${window.location.origin}/start?address=${encodeURIComponent(address)}`;
-    const title = "What's true about this address";
+    const url = taxCheck ? `${window.location.origin}/tax-check` : `${window.location.origin}/start?address=${encodeURIComponent(address)}`;
+    const title = taxCheck ? 'I just checked my home’s property tax value. Check yours, free.' : "What's true about this address";
     // Funnel: the share rate (D5). Method only — never the address.
     api.recordFunnelEvent('t0_share_clicked', { method: typeof navigator.share === 'function' ? 'share' : 'copy', layout });
     try {
@@ -1125,16 +1131,17 @@ function ShareAddressLink({ address, layout }: { address: string; layout: Funnel
   return (
     <button type="button" onClick={share} className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-primary-600 hover:text-primary-700">
       <Share2 size={14} strokeWidth={2} />
-      {copied ? 'Link copied' : 'Share this address'}
+      {copied ? 'Link copied' : taxCheck ? 'Share this check' : 'Share this address'}
     </button>
   );
 }
 
 // ── Sticky wall bar ─────────────────────────────────────────
 // The bar says what saving gives (LOOKUPORDER): this page kept, fresh each day.
-function WallBar({ onWall, shareAddress, invite, signedIn, layout }: {
+function WallBar({ onWall, shareAddress, taxCheck, invite, signedIn, layout }: {
   onWall: () => void;
   shareAddress: string;
+  taxCheck: boolean;
   invite?: StartInvite;
   signedIn: boolean;
   layout: FunnelLayout;
@@ -1161,7 +1168,7 @@ function WallBar({ onWall, shareAddress, invite, signedIn, layout }: {
         </button>
       </div>
       <div className="mt-2 flex items-center justify-center gap-4">
-        <ShareAddressLink address={shareAddress} layout={layout} />
+        <ShareAddressLink address={shareAddress} taxCheck={taxCheck} layout={layout} />
         <AppDownloadLink invite={invite} />
       </div>
     </div>
@@ -1614,6 +1621,8 @@ export default function StartFunnel({ invite, topic }: { invite?: StartInvite; t
                   ) : null}
                 </>
               ) : null}
+              {/* Someone who came about their tax sees the date first. */}
+              {topic === 'tax' && preview.tax_appeal ? <TaxDeadlineCard appeal={preview.tax_appeal} /> : null}
               {side === 'v1' ? (
                 <>
                   {preview.status === 'ready' || preview.status === 'partial' ? (
@@ -1664,7 +1673,7 @@ export default function StartFunnel({ invite, topic }: { invite?: StartInvite; t
               ) : null}
               <div className="h-4" />
             </div>
-            <WallBar onWall={goWall} shareAddress={selected?.label ?? submitted ?? ''} invite={invite} signedIn={liveSession} layout={side} />
+            <WallBar onWall={goWall} shareAddress={selected?.label ?? submitted ?? ''} taxCheck={topic === 'tax'} invite={invite} signedIn={liveSession} layout={side} />
           </>
         ) : null}
       </div>

@@ -69,9 +69,19 @@ Five signed-in events, sent once and forgotten, with no words, ids, places or na
 | iPhone | [#6587](https://github.com/WangPantopus/amber-lattice-4729/pull/6587), [#6588](https://github.com/WangPantopus/amber-lattice-4729/pull/6588), [#6596](https://github.com/WangPantopus/amber-lattice-4729/pull/6596), [#6597](https://github.com/WangPantopus/amber-lattice-4729/pull/6597), [#6779](https://github.com/WangPantopus/amber-lattice-4729/pull/6779) |
 | Android | [#6583](https://github.com/WangPantopus/amber-lattice-4729/pull/6583), [#6584](https://github.com/WangPantopus/amber-lattice-4729/pull/6584), [#6593](https://github.com/WangPantopus/amber-lattice-4729/pull/6593), [#6594](https://github.com/WangPantopus/amber-lattice-4729/pull/6594), [#6746](https://github.com/WangPantopus/amber-lattice-4729/pull/6746) |
 
+## Step 2: Post opens on the words (December 25, 2026)
+
+The founder asked for it to be built on December 25. It changes their November 29 choice, where Post opened the full form.
+
+- `+`, Post, and the keyboard is up: the words, a photo, two pills (who sees it, and its kind, Update to begin with) and the place. Before, nine kinds came first and then a form with everything on it.
+- **"More options"** opens the whole form in its place, with everything kept. A kind that asks for more than words (Event, Heads-up, Deal, Lost and found) opens it too.
+- **The place** is the device's, only where the person already allowed it. It never asks by itself. Post without a place offers "Use my location" or "Only my connections".
+- Posting under a made-up name, writing with Pantopus AI, a title and tags are in the whole form.
+- The older Pulse's composer, editing, reposting with your words and the Sports lane are as they were.
+
 ## Not approved
 
-These came out of the same research and wait for the founder's yes: a writing screen of its own for Posts, a friend's question pinned on top, fewer reactions, changes to Close circle, and quieter pop-ups beyond "Set your Home once…".
+These came out of the same research and wait for the founder's yes: a friend's question pinned on top, fewer reactions, changes to Close circle, and quieter pop-ups beyond "Set your Home once…".
 
 ## How it was checked
 

@@ -29,8 +29,8 @@ function hasBeenHere(accountId: string): boolean {
 /** One of Today's questions, or its answer, is open: also beside the page, or in Ask Pantopus, where it covers nothing. */
 const askingNow = () => pageIsBusy() || choiceInAddress() !== null || !!document.querySelector('[data-testid="decision.beside"], [data-testid="whereAreYou"], [data-testid="whichPlace"]');
 
-/** `gentle` (the simpler Today): never on the first visit, and never over something that is open. */
-export default function BriefingNotice({ accountId, gentle = false }: { accountId: string; gentle?: boolean }) {
+/** Never on the first visit, which is the person's own, and never over something that is open. */
+export default function BriefingNotice({ accountId }: { accountId: string }) {
   const router = useRouter();
   const { data: preferences } = useNotificationPreferences();
   const [open, setOpen] = useState(false);
@@ -44,11 +44,10 @@ export default function BriefingNotice({ accountId, gentle = false }: { accountI
   useEffect(() => {
     if (!preferences || preferences.daily_briefing_prompted_at || attempted.current) return;
     const show = () => { attempted.current = true; setOpen(true); };
-    if (!gentle) { show(); return; }
-    // The first visit is the question's alone; from the second on it waits until the page is plain.
+    // From the second visit on it waits until the page is plain.
     const look = setInterval(() => { if (hasBeenHere(accountId) && !askingNow()) { clearInterval(look); show(); } }, LOOK_AGAIN_MS);
     return () => clearInterval(look);
-  }, [preferences, gentle, accountId]);
+  }, [preferences, accountId]);
 
   async function recordNotice() {
     if (acknowledged.current) return true;

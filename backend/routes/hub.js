@@ -29,6 +29,7 @@ const { fastVerified, fastCheckStands, fastVerifyOn, FAST_CHECK_COLUMNS } = requ
 const homeFastCheckService = require('../services/homeFastCheckService');
 const { stableEtag } = require('../utils/stableEtag');
 const { recordFunnelEvent, APP_POSTABLE_EVENT_TYPES, PULSE_EVENT_VALUES } = require('../services/funnelEvents');
+const { sharesUsage } = require('../services/usageAnalytics');
 const { validTimezone } = require('../utils/timezone');
 const { resolveNotificationTimezone } = require('../services/context/locationResolver');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
@@ -50,7 +51,8 @@ router.post('/funnel-events', verifyToken, async (req, res) => {
   const meta = Object.fromEntries(PILOT_EVENT_META_KEYS
     .filter(key => typeof input[key] === 'string' && input[key].length <= 40 && (!known || known[key]?.includes(input[key])))
     .map(key => [key, input[key]]));
-  await recordFunnelEvent(body.event_type, { userId: req.user.id, meta });
+  // Whose it was is kept only for someone who shares how they use Pantopus (Settings → Privacy).
+  await recordFunnelEvent(body.event_type, { userId: (await sharesUsage(req.user.id)) ? req.user.id : null, meta });
   return res.status(204).end();
 });
 
