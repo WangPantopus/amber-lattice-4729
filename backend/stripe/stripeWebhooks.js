@@ -265,6 +265,8 @@ router.post('/', async (req, res) => {
       case 'charge.refund.updated':
         if (await require('../services/campaignMoney/settlement').stripeRefundChanged(event.data.object)) break;
         await handleRefundUpdated(event.data.object);
+        // One of the messages about the same refund, so that it is told of once.
+        if (event.type === 'refund.failed') await require('../services/mailStamps').stripeRefundFailed(event.data.object, event.account);
         break;
 
       // ============ PAYMENT METHOD EVENTS ============
