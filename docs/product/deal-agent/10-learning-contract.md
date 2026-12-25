@@ -160,7 +160,7 @@ The one sheet of contracts 02 and 07 with a row more, **"Repeat this"**, off at 
 
 **10A.** `role: "helper"` with `plan` in `terms`: `{ weekend_of: "2027-01-02" | null, target_cents, most_jobs }`, beside a helper's own fields. `windows` left out are Saturday 9 to 5 and Sunday 9 to 3; only those two days count. `weekend_of` left out is the next one with hours left. The button is **"Build my weekend"**, the other "Change preferences". The summary has the design's rows. Under them `ends_line`: "I stop looking when expected net pay from booked work reaches $300."
 
-- Problems: `plan.target_cents` ("Say how much you want to earn after costs."), `plan.weekend_of`, and `level`: a plan asks before each job, so it doesn't negotiate, and its preview has `automatic: { offered: false }`. `409 DEAL_EXISTS`: one plan for a weekend.
+- Problems: `plan.target_cents` ("Say how much you want to earn after costs."), `plan.weekend_of`, and `level`: a plan asks before each job, so it doesn't negotiate, and its preview has `automatic: { offered: false, why: "A weekend plan asks before each job." }`: show the reason in gray, or leave the row out. `409 DEAL_EXISTS`: one plan for a weekend.
 
 **10B** is the deal's page, `status_line: "PLANNING YOUR WEEKEND"`, with `schedule` (`null` while it is paused or over):
 

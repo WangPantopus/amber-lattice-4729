@@ -225,6 +225,8 @@ async function turn(rule, owner, thread, now, { spent = false } = {}) {
   if (!ctx.counterparty || last.side === role || store.lookedAt(ctx.thread, role) >= last.revision) return null;
   if (Date.parse(last.created_at) + ANSWER_AFTER_MS > now || Date.parse(last.expires_at) <= now) return null;
   if (role === 'poster' && (await stopIfChanged(rule, ctx.gig))) return null;
+  // Reserved by hand for two hours at most (reserve.js): nobody else hears anything meanwhile.
+  if (role === 'poster' && (await require('../reserve').liveOf(ctx.gig.id, now))) return null;
   let decision = spent ? { do: 'owner', why: 'busy' } : await decide(rule, ctx, now);
   // The last check before anything goes out: an offer the owner's own limit doesn't allow, or whose time doesn't fit the task, is never sent.
   if (decision.do === 'offer' && (!(await allowed(rule, ctx.gig, decision.terms, now)) || !fitsTask(ctx.gig, decision.terms))) decision = { do: 'owner', why: 'no_basis' };
@@ -330,7 +332,7 @@ async function begin(rule, now = Date.now()) {
 
 async function beginPoster(rule, owner, now, room) {
   const { gig, role, sender } = await talks.sideOf(owner, rule.config.gig_id);
-  if (role !== 'poster' || !view.talkable(gig) || (await stopIfChanged(rule, gig))) return 0;
+  if (role !== 'poster' || !view.talkable(gig) || (await stopIfChanged(rule, gig)) || (await require('../reserve').liveOf(gig.id, now))) return 0;
   const live = (await store.ofGig(gig.id)).filter((thread) => ['open', 'agreed'].includes(thread.state));
   if (live.some((thread) => thread.state === 'agreed')) return 0;
   room = Math.min(room, AT_ONCE - live.length);
@@ -402,9 +404,13 @@ async function runTalks({ now = Date.now() } = {}) {
   const done = { ended: 0, looked: 0, stepped: 0, left: 0 };
   const startedAt = Date.now();
   done.ended = (await store.expire()).length;
+  // Reservations that ran out just now, or ended by something else: both are told.
+  await require('../reserve').sweepEnded().catch((err) => logger.warn('deals.reservations_not_told', { error: err.message }));
   await items().store.settle().catch((err) => logger.warn('deals.item_talks_not_settled', { error: err.message }));
   // Before anyone is answered: what a seller allowed to be accepted (items/auto.js).
   await require('../items/auto').runAll(now).catch((err) => logger.warn('deals.auto_yes_failed', { error: err.message }));
+  // And what a helper allowed to be said yes to (accept.js).
+  await require('../accept').runAll(now).catch((err) => logger.warn('deals.auto_work_failed', { error: err.message }));
   await sweep(now).catch((err) => logger.warn('deals.talk_sweep_failed', { error: err.message }));
   const owners = new Map();
   /** { owner, spent } while they may be spoken for, else null. Read once a run. */
@@ -473,4 +479,4 @@ async function sweep(now) {
   }
 }
 
-module.exports = { runTalks, begin, stopIfChanged, wouldSend, decide, turn, openings, ANSWER_AFTER_MS, STEPS_A_DAY, PROBES };
+module.exports = { helperFacts, runTalks, begin, stopIfChanged, wouldSend, decide, turn, openings, ANSWER_AFTER_MS, STEPS_A_DAY, PROBES };

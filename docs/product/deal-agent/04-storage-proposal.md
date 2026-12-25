@@ -196,7 +196,29 @@ Two fresh reviews read the whole of it afterwards. They found three serious faul
 
 **Not part of it:** real Stripe, a hosted database, phone notifications, many people at once, and the apps.
 
-## 8. Phase 6: what learning, repeating and the weekend plan store
+## 8. What phase 5 stores (5A and 5B)
+
+No new table. `GigBid.sent_by_rule` says which instruction sent a bid, for counting; no route gives it out. A reservation is the claim on the task that was there already, with four columns: its end, the total, the most the poster allowed, and whether both were told that it ended. An item that is held needs nothing new.
+
+Played on December 25, 2026 against a local database and server, with a stand-in for Stripe:
+
+| What | Should | Seen |
+|---|---|---|
+| Three passes of the job at once, with two searches of one helper and three jobs at the same hour | One yes | One |
+| The helper's own tap and the job at once | One bid | One |
+| A poster asks $25, then $70, then posts anew at $90 | No automatic yes, and the helper is shown the jobs | None |
+| Pause all, the switch off and on, an end that passes in between | Nothing is promised | Nothing |
+| The server stops right after a yes is written | Said by the next pass, once | Once |
+| The whole job, again and again, while a yes waits | The hours stay kept | At first they were let go within minutes, and two posters were promised the same hours: the clean-up knew only bids that are booked. Repaired before merging |
+| Two devices reserve two offers at once | One is reserved | One |
+| One device reserves while another books somebody else | One holds the task | One |
+| Letting go in the moment it ends, with the job twice | Over once, told once | Once |
+| A checkout that is left before the end, and after it | Reserved until the same end; over | As it should |
+| "I have it" and "Cancel for free" at once, for an item with a held card | Sold and charged, or let go and nothing charged | Always one of the two |
+
+**Not part of it:** real Stripe, a hosted database, phone notifications, many people at once, and the apps.
+
+## 9. Phase 6: what learning, repeating and the weekend plan store
 
 No new table and no new column. One step (`20261226230000_deal_learning.sql`) widens two lists of allowed values and adds the switch `deal_learning`, off.
 
