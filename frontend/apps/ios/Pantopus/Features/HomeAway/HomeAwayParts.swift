@@ -34,6 +34,13 @@ struct HomeAwayRow: View {
                         .scaledFont(14)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                     who
+                    if let line = row.askLine, !line.isEmpty {
+                        Text(line)
+                            .scaledFont(14)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .padding(.top, 2)
+                            .accessibilityIdentifier("away.askLine")
+                    }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -57,7 +64,7 @@ struct HomeAwayRow: View {
 
     private var who: some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.s1) {
-            if row.state == "covered" {
+            if row.isTicked {
                 Icon(.check, size: 13, strokeWidth: 2.75, color: Theme.Color.success)
                     .accessibilityHidden(true)
             }

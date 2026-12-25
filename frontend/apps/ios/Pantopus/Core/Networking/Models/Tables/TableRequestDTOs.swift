@@ -165,10 +165,29 @@ public struct TableQuestionDTO: Decodable, Sendable, Hashable {
     public let title: String
     public let line: String
     public let actions: [TableActionDTO]
+    /// A list only so that a question can hold another one.
+    private let following: [TableQuestionDTO]
+
+    /// The same about the next café's table: asked once this one is answered.
+    public var next: TableQuestionDTO? {
+        following.first
+    }
 
     /// The button that lets it go, with the request it is about.
     var letsGo: TableActionDTO? {
         actions.first { ($0.known == .letGo || $0.known == .withdraw) && $0.requestId != nil }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case title, line, actions, next
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = try c.decode(String.self, forKey: .title)
+        line = try c.decode(String.self, forKey: .line)
+        actions = c.lossyList(TableActionDTO.self, forKey: .actions)
+        following = [c.lenient(TableQuestionDTO.self, forKey: .next)].compactMap(\.self)
     }
 }
 

@@ -322,6 +322,7 @@ struct TakenCareQuestions: ViewModifier {
                 presenting: viewModel.asking
             ) { asking in
                 Button(asking.words.yes, role: asking.control.style == "destructive" ? .destructive : nil) {
+                    guard !TableMoves.isTooSoon(after: asking.askedAt) else { return }
                     Task { await viewModel.run(asking.control) }
                 }
                 Button(asking.words.no, role: .cancel) {}

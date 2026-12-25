@@ -286,6 +286,8 @@ struct NeedsYouLook: Equatable {
         "pickup_reminder": home(.trash),
         "mail": NeedsYouLook(.mail, Theme.Color.error, Theme.Color.errorBg),
         "still_coming": sky(.calendarCheck),
+        "plan_invite": sky(.calendarCheck),
+        "chat_ask": sky(.messageSquare),
         "plan_requests": sky(.users),
         "weekly_plan": sky(.users),
         "repeating_plan": sky(.users),
@@ -334,7 +336,8 @@ extension NeedsYouNowModel {
             ("activity", "activity?tab=active"),
             ("table", "tables/\(id)"),
             ("business_tables", "business/\(id)/tables/\(id)"),
-            ("mailbox", "mailbox")
+            ("mailbox", "mailbox"),
+            ("chat", "chat/\(id)")
         ]
         let plans = PlansFlags.shared.plans ? ["plan", "plan_requests", "plan_tell"] : []
         let week = YourWeekFlags.shared.isOn ? ["week"] : []

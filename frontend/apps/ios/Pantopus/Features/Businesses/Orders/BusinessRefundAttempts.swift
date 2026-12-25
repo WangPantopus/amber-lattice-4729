@@ -19,8 +19,9 @@ struct BusinessRefundAttempt: Codable, Equatable {
     var askId: String?
     /// "$3.00", as the button said it.
     let amount: String
-    /// What had been refunded on the order as the page showed it: when more has been since, the server sends nothing.
-    let refundedBefore: Int
+    /// What had been refunded on the order as the page showed it: when more has been since, the server sends nothing. Nil
+    /// where the order didn't say, and then nothing is claimed about it.
+    let refundedBefore: Int?
 
     /// "Refund anyway": the same amount, as the shop's own refund, and a new one.
     var anyway: BusinessRefundAttempt {

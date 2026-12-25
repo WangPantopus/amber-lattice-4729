@@ -250,7 +250,7 @@ struct BusinessOrderRefundSheet: View {
             note: words.isEmpty ? nil : words,
             askId: opened.refundAsk?.refund?.askId,
             amount: BusinessMoneyFormat.money(isPart ? cents ?? 0 : left),
-            refundedBefore: order.refundedCents
+            refundedBefore: order.refundedCentsSaid
         )
     }
 

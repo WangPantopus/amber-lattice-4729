@@ -18,6 +18,7 @@ final class TakenCareOfViewModel {
     struct Asking: Equatable {
         let control: AITakenCareRowDTO.Control
         let words: AITakenCareRowDTO.Confirm
+        let askedAt = Date()
     }
 
     private(set) var page: AITakenCareOfResponse?

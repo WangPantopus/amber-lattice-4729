@@ -78,6 +78,10 @@ public struct HomeAwayDTO: Decodable, Sendable, Hashable {
         public let who: String
         /// `covered`, `waiting`, `open` or `hidden`.
         public let state: String
+        /// Somebody really said yes, or it is done: the only thing a tick is drawn for. On somebody's list isn't enough.
+        public let isTicked: Bool
+        /// Why the bins can't be asked for now, or from when: "You can ask Sam from Sunday at 5:00 PM".
+        public let askLine: String?
         public let actions: [Action]
 
         public var buttons: [Action] {
@@ -92,11 +96,15 @@ public struct HomeAwayDTO: Decodable, Sendable, Hashable {
             day = try c.decode(String.self, forKey: .day)
             who = try c.decode(String.self, forKey: .who)
             state = try c.decode(String.self, forKey: .state)
+            isTicked = c.lenient(Bool.self, forKey: .isTicked) ?? false
+            askLine = c.lenient(String.self, forKey: .askLine)
             actions = c.lossyList(Action.self, forKey: .actions)
         }
 
         private enum CodingKeys: String, CodingKey {
             case id, kind, title, day, who, state, actions
+            case isTicked = "ticked"
+            case askLine = "ask_line"
         }
     }
 

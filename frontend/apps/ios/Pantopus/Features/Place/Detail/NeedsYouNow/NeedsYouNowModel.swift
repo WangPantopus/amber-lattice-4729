@@ -163,11 +163,6 @@ extension NeedsYouNowModel {
         return idea
     }
 
-    /// There is more to show than that nothing needs them.
-    var hasSomething: Bool {
-        lead != nil || problem != nil || elsewhere != nil || answer?.takingCare != nil
-    }
-
     /// What couldn't be checked, with nothing to show instead.
     var problem: NeedsYouAnswer.Words? {
         guard lead == nil else { return nil }
@@ -317,12 +312,22 @@ extension NeedsYouNowModel {
             readAt = fresh.fetchedAt
             isLive = true
             couldNotRead = false
+            Task { await readLine(read) }
         } catch is CancellationError {
             return
         } catch {
             guard read == readNumber, !Task.isCancelled else { return }
             couldNotRead = true
         }
+    }
+
+    /// While a newer list waits: the line under the thing still shown first, which counts all the others.
+    private func readLine(_ read: Int) async {
+        guard waiting != nil, let kept = lead?.id else { return }
+        let endpoint = AIEndpoints.needsYouToday(homeId: homeId, opens: Self.opens(homeId: homeId), kept: kept)
+        let fresh: AINeedsYouTodayResponse? = try? await api.request(endpoint)
+        guard read == readNumber, waiting != nil, lead?.id == kept, let line = fresh?.moreLineKept else { return }
+        answer?.moreLine = line
     }
 
     /// An answer that comes by itself with another thing first waits: only the line under the one shown follows it.

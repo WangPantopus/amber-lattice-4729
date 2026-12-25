@@ -20,7 +20,11 @@ final class TablePageModel {
     private(set) var busy: String?
     private(set) var problem: String?
     /// "Let the table go?", before it is sent.
-    var asking: TableActionDTO?
+    var asking: TableActionDTO? {
+        didSet { if asking != nil { askedAt = Date() } }
+    }
+
+    @ObservationIgnored private var askedAt = Date.distantPast
     var telling: PlanTellAsk?
     private var clock = Date()
     @ObservationIgnored private var settledAt = Date.distantPast
@@ -84,7 +88,7 @@ final class TablePageModel {
     }
 
     func confirmed(_ action: TableActionDTO) {
-        guard busy == nil, let move = TableMove(action.known) else { return }
+        guard busy == nil, !TableMoves.isTooSoon(after: askedAt), let move = TableMove(action.known) else { return }
         Task { await run(move, action) }
     }
 

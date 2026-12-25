@@ -143,15 +143,17 @@ struct DecisionView: View {
     }
 
     private func message(_ words: String) -> some View {
-        Text(words)
-            .scaledFont(16)
-            .lineSpacing(3)
-            .foregroundStyle(Theme.Color.appText)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Spacing.s4)
-            .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-            .accessibilityIdentifier("decision.words")
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            if let label = decision.wordsLabel {
+                Text(label).scaledFont(14, weight: .semibold).foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            Text(words).scaledFont(16).lineSpacing(3).foregroundStyle(Theme.Color.appText)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Spacing.s4)
+        .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .accessibilityIdentifier("decision.words")
     }
 
     // MARK: Facts

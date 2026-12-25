@@ -97,8 +97,9 @@ struct Decision: Identifiable, Equatable {
     var look: NeedsYouLook?
     let title: String
     var subtitle: String?
-    /// The exact words that go out.
+    /// The exact words that go out, and "Sam gets:" above them where it isn't plain whose they are.
     var words: String?
+    var wordsLabel: String?
     /// In place of `words`, for the person's own.
     var field: Field?
     var card: Card?

@@ -52,6 +52,12 @@ enum TableMoves {
             : Question(title: "Let the table go?", yes: "Let it go", no: "Keep it")
     }
 
+    /// Whether a yes came so soon after its question opened that it was meant for the button that asked: a second press of
+    /// Return, or the second of two quick taps. Nothing is given up by that.
+    static func isTooSoon(after asked: Date) -> Bool {
+        Date().timeIntervalSince(asked) < 0.5
+    }
+
     struct Question {
         let title: String
         let yes: String
@@ -95,11 +101,14 @@ enum WantedTable {
 }
 
 /// "Let the table go too?", after the host moved or canceled a plan a café has a table for. Pantopus never lets it go by
-/// itself: closing the question keeps it.
+/// itself: closing the question keeps it. With tables at several cafés the question comes once for each.
 struct AsksAboutTable: ViewModifier {
     @Binding var question: TableQuestionDTO?
-    /// Answered; with what came of it, where the table was let go.
+    /// Answered, the last one too; with what came of it, where a table was let go.
     let onDone: (_ words: String?) -> Void
+    @State private var askedAt = Date.distantPast
+    /// What came of the ones before.
+    @State private var said: [String] = []
 
     func body(content: Content) -> some View {
         content.alert(
@@ -109,15 +118,31 @@ struct AsksAboutTable: ViewModifier {
         ) { asked in
             if let go = asked.letsGo, let move = TableMove(go.known), let id = go.requestId {
                 Button(go.label, role: .destructive) {
+                    guard !TableMoves.isTooSoon(after: askedAt) else { return answered(asked, nil) }
                     Task {
                         let outcome = await TableMoves.run(move, id: id)
-                        onDone(outcome.problem ?? outcome.request?.title ?? "You let the table go")
+                        answered(asked, outcome.problem ?? outcome.request?.title ?? "You let the table go")
                     }
                 }
             }
-            Button(asked.actions.first { $0.known == .keep }?.label ?? "Keep it", role: .cancel) { onDone(nil) }
+            Button(asked.actions.first { $0.known == .keep }?.label ?? "Keep it", role: .cancel) { answered(asked, nil) }
         } message: { asked in
             Text(asked.line)
+        }
+        .onChange(of: question, initial: true) { _, asked in if asked != nil { askedAt = Date() } }
+    }
+
+    private func answered(_ asked: TableQuestionDTO, _ words: String?) {
+        if let words { said.append(words) }
+        guard let next = asked.next, next.letsGo != nil else {
+            let words = said.isEmpty ? nil : said.joined(separator: ". ")
+            said = []
+            return onDone(words)
+        }
+        Task {
+            // One question can't take the place of another while that one still closes.
+            try? await Task.sleep(for: .milliseconds(650))
+            question = next
         }
     }
 }

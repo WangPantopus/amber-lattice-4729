@@ -218,6 +218,7 @@ private struct NeedsYouToasts: ViewModifier {
             ) { asked in
                 let words = TableMoves.question(for: .letGo, isOffer: asked.isOffer)
                 Button(words?.yes ?? "", role: asked.isOffer ? nil : .destructive) {
+                    guard !TableMoves.isTooSoon(after: asked.askedAt) else { return }
                     Task { await model.answerTable(asked.thing, asked.act, .letGo, requestId: asked.requestId) }
                 }
                 Button(words?.no ?? "", role: .cancel) {}

@@ -29,8 +29,13 @@ enum HomeAwaySentences {
         "Pause \u{201C}\(title)\u{201D}?"
     }
 
-    static func notTold(_ name: String) -> String {
-        "\(name) isn\u{2019}t told that you\u{2019}re away, or why you ask"
+    static func gets(_ name: String) -> String {
+        "\(name) gets:"
+    }
+
+    /// `asks`: a request, not a task that is given.
+    static func notTold(_ name: String, asks: Bool) -> String {
+        "\(name) isn\u{2019}t told that you\u{2019}re away" + (asks ? ", or why you ask" : "")
     }
 
     static func unsure(_ name: String) -> String {

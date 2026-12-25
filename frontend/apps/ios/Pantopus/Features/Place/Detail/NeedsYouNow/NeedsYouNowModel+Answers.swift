@@ -14,11 +14,17 @@ extension NeedsYouNowModel {
         let thing: NeedsYouThing
         let act: NeedsYouAct
         let requestId: String
+        let askedAt = Date()
 
         /// The café only offered another time: "No, thanks" lets nothing go.
         var isOffer: Bool {
             act.label.hasPrefix("No")
         }
+    }
+
+    /// There is more to show than that nothing needs them.
+    var hasSomething: Bool {
+        lead != nil || problem != nil || elsewhere != nil || answer?.takingCare != nil
     }
 
     /// "At home", while they are away: "Everything on the list has someone" only while the last read says so, or offline under

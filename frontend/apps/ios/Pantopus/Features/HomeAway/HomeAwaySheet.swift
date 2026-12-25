@@ -16,15 +16,20 @@ struct HomeAwaySheet: ViewModifier {
         content
             .decision(shown) { _, tap in tapped(tap) }
             .alert(
-                model.pausing.map { HomeAwaySentences.pause($0.title) } ?? "",
+                model.pausing.map { confirm($0)?.title ?? HomeAwaySentences.pause($0.title) } ?? "",
                 isPresented: Binding(get: { model.pausing != nil }, set: { if !$0 { model.pausing = nil } }),
                 presenting: model.pausing
             ) { row in
-                Button("Pause") { model.pause(row) }
-                Button("Not now", role: .cancel) {}
-            } message: { _ in
-                Text(HomeAwaySentences.pauseBody)
+                Button(confirm(row)?.yes ?? "Pause") { model.pause(row) }
+                Button(confirm(row)?.no ?? "Not now", role: .cancel) {}
+            } message: { row in
+                Text(confirm(row)?.body ?? HomeAwaySentences.pauseBody)
             }
+    }
+
+    /// What "Pause" asks first, in the server's words.
+    private func confirm(_ row: AITakenCareRowDTO) -> AITakenCareRowDTO.Confirm? {
+        row.buttons.first { $0.known == .pause }?.confirm
     }
 
     /// Not closed while it sends: nobody would see that it failed.
@@ -87,14 +92,20 @@ struct HomeAwaySheet: ViewModifier {
             title: "\(label)?",
             subtitle: line,
             words: person.says,
-            facts: [
-                person.line.map { Decision.Fact(icon: kind == .ask ? .messageCircle : .users, title: $0) },
-                Decision.Fact(icon: .eyeOff, title: HomeAwaySentences.notTold(person.name))
-            ].compactMap(\.self),
+            wordsLabel: person.says == nil ? nil : HomeAwaySentences.gets(person.name),
+            facts: facts(person, asks: kind == .ask),
             note: note(person),
             acts: acts(label, person, hasOthers: people.count > 1) + [notNow],
             ifNothing: model.isUnsure || model.busy == HomeAwayModel.sending ? nil : HomeAwaySentences.nothing
         )
+    }
+
+    private func facts(_ person: HomeAwayDTO.Person, asks: Bool) -> [Decision.Fact] {
+        let notTold = Decision.Fact(icon: .eyeOff, title: HomeAwaySentences.notTold(person.name, asks: asks))
+        guard let line = person.line, !line.isEmpty else { return [notTold] }
+        let known = Decision.Fact(icon: asks ? .messageCircle : .users, title: line)
+        // The server's line about a task says it too, from a newer server.
+        return line.contains("told that you") ? [known] : [known, notTold]
     }
 
     private func acts(_ label: String, _ person: HomeAwayDTO.Person, hasOthers: Bool) -> [Decision.Act] {
