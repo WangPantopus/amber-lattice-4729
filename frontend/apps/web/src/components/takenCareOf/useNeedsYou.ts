@@ -17,7 +17,7 @@ import { webPathForAppLink } from '@/lib/appLinks';
 import { launchFeatures } from '@/lib/featureFlags';
 import { sayNotToday, saidNotToday } from '@/lib/findingThings';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
-import { TABLES_PATH, useFindingThings } from '@/lib/takenCareOf';
+import { TABLES_PATH, useDealAgent, useFindingThings, useGigScope } from '@/lib/takenCareOf';
 import { planChangePath } from '@/components/planMessages/planChange';
 import { tellAbout, type Tell } from '@/components/planMessages/TellGroup';
 import { ELSEWHERE, remember } from '@/components/tableRequests/elsewhere';
@@ -106,9 +106,13 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
   const client = useQueryClient();
   /** The first item on the screen, for the line under it when a new answer would lead with another. */
   const firstShown = useRef<string | null>(null);
+  // With the deal agent's switches on also Compare bids, a task, and a deal's own page.
+  const scope = useGigScope(enabled).on;
+  const dealsOn = useDealAgent(enabled).on;
+  const alsoOpens = [...(scope ? ['bids', 'gig'] : []), ...(dealsOn ? ['deal'] : [])];
   const query = useQuery({
-    queryKey: [...NEEDS_YOU_KEY, homeId],
-    queryFn: () => ai.getNeedsYouToday(homeId, homeId ? [...OPENS, 'pickup_days'] : OPENS, firstShown.current),
+    queryKey: [...NEEDS_YOU_KEY, homeId, ...alsoOpens],
+    queryFn: () => ai.getNeedsYouToday(homeId, [...OPENS, ...alsoOpens, ...(homeId ? ['pickup_days'] : [])], firstShown.current),
     enabled,
     staleTime: 0,
     refetchOnWindowFocus: true,

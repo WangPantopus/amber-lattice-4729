@@ -12,7 +12,11 @@ import { toast } from '@/components/ui/toast-store';
 import { ASSISTANT_PATH, webPathForAppLink } from '@/lib/appLinks';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { isOnline } from '@/lib/connectivity';
-import { MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, usePlanMessages } from '@/lib/takenCareOf';
+import { MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, useDealAgent, usePlanMessages } from '@/lib/takenCareOf';
+import DealControls, { isDealControl } from '@/components/deals/DealControls';
+import DealView from '@/components/deals/DealView';
+import PauseQuestion, { NOT_PAUSED } from '@/components/deals/PauseQuestion';
+import { FIND_WORK_PATH } from '@/components/deals/paths';
 import { isTableMove, mayMove, moveTable } from '@/components/tableRequests/moves';
 import { LOOKS } from '@/components/dayHelp/looks';
 import TellGroup, { tellAbout, type Tell } from '@/components/planMessages/TellGroup';
@@ -80,8 +84,26 @@ function useControls(onGone: (rowId: string | undefined) => void, forecasts = fa
     client.invalidateQueries({ queryKey: NEEDS_YOU_KEY }),
   ]);
 
+  /** With the deal agent on, "Pause all" says first what it stops (screen 08A), on a sheet of its own. */
+  const [asking, setAsking] = useState(false);
+  const pauseDeals = async (): Promise<string | null> => {
+    setBusy('pause');
+    setDoubt(null);
+    try {
+      let now = await ai.pauseTakenCareOf(true).catch(() => null);
+      // Its answer was lost, or it was refused: only the page itself says how it stands.
+      now ??= await ai.getTakenCareOf().catch(() => null);
+      if (now) setPage(now);
+      void readAgain();
+      return now?.paused ? null : NOT_PAUSED;
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const pauseAll = async (paused: boolean) => {
     if (busy) return;
+    if (paused && page?.deals) { setAsking(true); return; }
     if (paused && !(await askFirst({
       title: 'Pause everything?',
       description: `Weekly and repeating plans, pickup reminders, check-backs${forecasts ? ', plan alerts and forecast checks for your plans' : ' and plan alerts'} stop. Your briefings stay on. What is already posted stays up.`,
@@ -91,7 +113,7 @@ function useControls(onGone: (rowId: string | undefined) => void, forecasts = fa
     setDoubt(null);
     const settle = (now: ai.TakenCareOf) => {
       if (!!now.paused !== paused) toast.error(DID_NOT_SAVE);
-      else if (!paused) toast.success('Everything is back on. Nothing is sent late.');
+      else if (!paused) toast.success(now.off.some((row) => row.deal_id && row.why === 'review') ? 'Back on. Nothing is sent late. Review your deals to start them again.' : 'Everything is back on. Nothing is sent late.');
     };
     try {
       await ai.pauseTakenCareOf(paused).then((now) => { setPage(now); settle(now); }, async (error) => { if (isRefusal(error)) throw error; await decide(settle); });
@@ -171,7 +193,7 @@ function useControls(onGone: (rowId: string | undefined) => void, forecasts = fa
     }
     if (waits && await askFirst({ title: 'Everything is paused', description: 'This is on, but it won’t start until you resume.', confirmLabel: 'Resume everything', cancelLabel: 'Not now' })) await pauseAll(false);
   };
-  return { busy, pauseAll, run, telling, setTelling, unsure: doubt !== null };
+  return { busy, pauseAll, run, telling, setTelling, unsure: doubt !== null, asking, setAsking, pauseDeals };
 }
 type Held = ReturnType<typeof useControls>;
 export type Controls = Pick<Held, 'busy' | 'pauseAll' | 'run'> & Partial<Pick<Held, 'setTelling'>>;
@@ -207,7 +229,7 @@ function Receipts({ items, onOpen }: { items: ai.TakenCareReceipt[]; onOpen?: (i
   return <RowList>{items.map((item) => <Row key={item.id} look={kindLook(item.kind)} title={item.title} line={item.line} href={webPathForAppLink(item.link)} onOpen={onOpen ? () => onOpen(item.id) : undefined} testId="takenCareOf.receipt" />)}</RowList>;
 }
 
-const quick = (row: ai.TakenCareRow) => row.controls.filter((control) => control.on_row && control.kind !== 'open');
+const quick = (row: ai.TakenCareRow) => row.controls.filter((control) => control.on_row && control.kind !== 'open' && !isDealControl(control.kind));
 const leads = (row: ai.TakenCareRow) => row.controls.filter((control) => control.on_row && control.kind === 'open');
 
 /** The page's list. `repeats`: how often a row happens ("Weekdays"), by its id. `alsoLast`: another quiet row at the end. */
@@ -216,6 +238,7 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
   repeats?: Record<string, string>; hrefOf?: (id: string) => string; alsoLast?: ReactNode; onReceipt?: (id: string) => void;
 }) {
   const awayHref = webPathForAppLink(page.away_row?.link);
+  const findWork = <Row look={LOOKS.help} title="Find work for me" line="Say which jobs fit. You choose which bids to send." href={FIND_WORK_PATH} testId="takenCareOf.findWork" />;
   const away = page.away_row && awayHref ? <Row look={LOOKS.home} title={page.away_row.title} line={page.away_row.line} href={awayHref} testId="takenCareOf.away" /> : null;
   if (page.empty) {
     return (
@@ -226,7 +249,7 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
           <p className="mt-1 max-w-xs text-[16px] leading-6 text-app-text-secondary">When you ask Pantopus for something, you can follow it here.</p>
           <Link href={ASSISTANT_PATH} className={`mt-6 px-6 ${FILLED_BUTTON}`}>Ask for something</Link>
         </div>
-        <RowList><Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" />{away}</RowList>
+        <RowList>{page.deals ? findWork : null}<Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" />{away}</RowList>
       </>
     );
   }
@@ -260,13 +283,30 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
               <Row key={row.id} look={pausedLook} title={row.title} line={row.line} href={hrefOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
                 // A button that opens a page has a long name: under the words, where a phone has room for it.
                 trailing={quick(row).map((control) => <ControlButton key={control.kind} control={control} about={row.title} controls={controls} onRow />)}
-                under={leads(row).map((control) => <ControlButton key={control.kind} control={control} about={row.title} controls={controls} onRow />)} />
+                under={row.deal_id && row.controls.some((control) => control.on_row && isDealControl(control.kind))
+                  ? <DealControls controls={row.controls} dealId={row.deal_id} revision={row.revision ?? 1} about={row.title} helper={row.kind === 'deal_work'} onRow busy={controls.busy !== null} />
+                  : leads(row).map((control) => <ControlButton key={control.kind} control={control} about={row.title} controls={controls} onRow />)} />
             ))}
           </RowList>
         </Section>
       ) : null}
-      <RowList><Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" />{alsoLast}{away}</RowList>
+      <RowList>{page.deals ? findWork : null}<Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" />{alsoLast}{away}</RowList>
     </>
+  );
+}
+
+/** Beside the list, before anything is chosen: how much there is, and nothing of what it is about. */
+function Overview({ page }: { page: ai.TakenCareOf }) {
+  const count = (kind: string) => page.coming_up.filter((row) => row.kind === kind).length;
+  const lines = [
+    [count('deal_work'), 'search for work', 'searches for work'], [count('deal_bids'), 'comparison', 'comparisons'],
+    [page.coming_up.length - count('deal_work') - count('deal_bids'), 'other thing coming up', 'other things coming up'], [page.done_today.length, 'thing done today', 'things done today'], [page.off.length, 'thing off', 'things off'],
+  ] as const;
+  return (
+    <div className="px-6 py-16 text-center" data-testid="takenCareOf.overview">
+      <p className="text-[17px] font-bold text-app-text">Choose one to see what it’s doing.</p>
+      <ul className="mt-3 space-y-1 text-[15px] text-app-text-secondary">{lines.filter(([n]) => n > 0).map(([n, one, many]) => <li key={many}>{n} {n === 1 ? one : many}</li>)}</ul>
+    </div>
   );
 }
 
@@ -374,7 +414,9 @@ export default function TakenCareOf() {
   useEffect(() => { if (table) router.replace(table); }, [table, router]);
   const unsure = controls.unsure
     ? <Unsure trying={read.isFetching} onCheck={() => { void read.refetch(); }} /> : null;
-  const beside = named === EARLIER || !!open || (!!named && !page);
+  const dealsOn = useDealAgent(allowed).on;
+  const overview = !!page?.deals && dealsOn && !named && !page.empty;
+  const beside = named === EARLIER || !!open || (!!named && !page) || overview;
   // On a narrow window the opened thing takes the list's place: a screen reader starts at its name.
   const pane = useRef<HTMLDivElement>(null);
   useEffect(() => { if (named && pane.current && window.matchMedia?.('(max-width: 1023px)').matches) { window.scrollTo(0, 0); pane.current.focus({ preventScroll: true }); } }, [named]);
@@ -394,7 +436,7 @@ export default function TakenCareOf() {
   const canPause = !!page && !page.paused && page.count > 0;
   return (
     <div className={beside ? 'lg:mx-auto lg:grid lg:max-w-6xl lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]' : ''}>
-      <div className={beside ? 'hidden lg:block' : ''}>
+      <div className={beside && !overview ? 'hidden lg:block' : ''}>
         <PageFrame title="Taken care of" back="/app/today" testId="takenCareOf.screen"
           action={canPause ? <button type="button" onClick={() => { void controls.pauseAll(true); }} disabled={controls.busy !== null} data-testid="takenCareOf.pauseAll" className={`gap-2 rounded-full ${QUIET_BUTTON.replace('rounded-xl ', '')}`}><Pause aria-hidden className="h-4 w-4" />{controls.busy === 'pause' ? 'Pausing…' : 'Pause all'}</button> : null}>
           {page ? <AgeLine readAt={read.dataUpdatedAt} updating={read.isFetching} /> : null}
@@ -404,17 +446,18 @@ export default function TakenCareOf() {
         </PageFrame>
       </div>
       {beside ? (
-        <div ref={pane} tabIndex={-1} className="outline-none lg:sticky lg:top-14 lg:max-h-[calc(100dvh-3.5rem)] lg:self-start lg:overflow-y-auto">
-          <PageFrame title={named === EARLIER ? 'Earlier' : open?.title ?? 'Taken care of'} back={TAKEN_CARE_OF_PATH} onBack={toList} backClass="lg:hidden" testId="takenCareOf.detail">
+        <div ref={pane} tabIndex={-1} className={`${overview ? 'hidden lg:block ' : ''}outline-none lg:sticky lg:top-14 lg:max-h-[calc(100dvh-3.5rem)] lg:self-start lg:overflow-y-auto`}>
+          {overview && page ? <Overview page={page} /> : <PageFrame title={named === EARLIER ? 'Earlier' : open?.title ?? 'Taken care of'} back={TAKEN_CARE_OF_PATH} onBack={toList} backClass="lg:hidden" testId="takenCareOf.detail">
             {page ? <AgeLine className="lg:hidden" readAt={read.dataUpdatedAt} updating={read.isFetching} /> : null}
             {named === EARLIER ? <Earlier enabled={allowed} />
-              : open ? <>{unsure ? <div className="lg:hidden">{unsure}</div> : null}<OneThing row={open} controls={controls} /></>
+              : open ? <>{unsure ? <div className="lg:hidden">{unsure}</div> : null}{open.deal_id ? <DealView key={open.deal_id} id={open.deal_id} titled busy={controls.busy !== null} onGone={() => { left.current = named; router.replace(TAKEN_CARE_OF_PATH); }} /> : <OneThing row={open} controls={controls} />}</>
                 : failed ? <PageProblem trying={read.isFetching} onRetry={() => { void read.refetch(); }} />
                   : <RowsWaiting rows={2} label="Loading" />}
-          </PageFrame>
+          </PageFrame>}
         </div>
       ) : null}
       <TellGroup tell={controls.telling} onClose={() => controls.setTelling(null)} />
+      <PauseQuestion open={controls.asking} onClose={() => controls.setAsking(false)} onPause={controls.pauseDeals} />
     </div>
   );
 }
