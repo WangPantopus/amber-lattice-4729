@@ -24,6 +24,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -123,7 +126,18 @@ fun CarePage(
     Column(modifier = modifier.fillMaxSize().background(PantopusColors.appBg)) {
         if (!large) header()
         if (pull != null) {
-            PullToRefreshBox(isRefreshing = pull.refreshing, onRefresh = pull.onPull, modifier = Modifier.fillMaxSize()) { page() }
+            val state = rememberPullToRefreshState()
+            PullToRefreshBox(
+                isRefreshing = pull.refreshing,
+                onRefresh = pull.onPull,
+                modifier = Modifier.fillMaxSize(),
+                state = state,
+                // At rest it isn't on the screen, so a screen reader doesn't stop at "0 percent" either.
+                indicator = {
+                    val quiet = if (pull.refreshing) Modifier else Modifier.clearAndSetSemantics {}
+                    PullToRefreshDefaults.Indicator(state, pull.refreshing, Modifier.align(Alignment.TopCenter).then(quiet))
+                },
+            ) { page() }
         } else {
             page()
         }

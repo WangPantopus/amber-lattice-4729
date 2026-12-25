@@ -27,6 +27,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -141,6 +143,8 @@ fun CareTextAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** What a screen reader says in place of [label]. */
+    saidAs: String? = null,
 ) {
     Box(
         modifier =
@@ -157,9 +161,14 @@ fun CareTextAction(
             lineHeight = 20.sp,
             fontWeight = FontWeight.SemiBold,
             color = if (enabled) PantopusColors.primary600 else PantopusColors.appTextMuted,
+            modifier = saidAs.replacesWords(),
         )
     }
 }
+
+/** On a button's words: said in their place, not after them. */
+private fun String?.replacesWords(): Modifier =
+    if (this == null) Modifier else Modifier.clearAndSetSemantics { contentDescription = this@replacesWords }
 
 /** One thing in a list: what it is, one line about it, and the way to it (or a quiet action of its own). */
 @Composable
@@ -210,7 +219,9 @@ fun CareRow(
                 CareTile(icon, tone)
             }
         }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // One stop for a screen reader: a row that opens is one already. Its buttons stay their own.
+        val words = if (onClick == null) Modifier.semantics(mergeDescendants = true) {} else Modifier
+        Column(modifier = Modifier.weight(1f).then(words), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 title,
                 fontSize = 16.sp,
@@ -282,6 +293,8 @@ fun CareButton(
     enabled: Boolean = true,
     busy: Boolean = false,
     icon: PantopusIcon? = null,
+    /** What a screen reader says in place of [label]: which of several alike it is. */
+    saidAs: String? = null,
 ) {
     val background =
         when (kind) {
@@ -319,7 +332,15 @@ fun CareButton(
         } else if (icon != null) {
             PantopusIconImage(icon, null, size = 18.dp, strokeWidth = 2.2f, tint = color)
         }
-        Text(label, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = color, textAlign = TextAlign.Center)
+        Text(
+            label,
+            fontSize = 16.sp,
+            lineHeight = 21.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = color,
+            textAlign = TextAlign.Center,
+            modifier = saidAs.replacesWords(),
+        )
     }
 }
 

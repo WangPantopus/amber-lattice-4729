@@ -17,7 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -285,8 +284,9 @@ private fun People(
     CareButton(
         "−",
         { onCount(count - 1) },
-        Modifier.semantics { contentDescription = "One fewer" }.testTag("askTable.fewer"),
+        Modifier.testTag("askTable.fewer"),
         kind = CareButtonKind.Quiet,
+        saidAs = "One fewer",
         enabled = count > AskForTableUi.FEWEST,
     )
     Text(
@@ -300,8 +300,9 @@ private fun People(
     CareButton(
         "+",
         { onCount(count + 1) },
-        Modifier.semantics { contentDescription = "One more" }.testTag("askTable.more"),
+        Modifier.testTag("askTable.more"),
         kind = CareButtonKind.Quiet,
+        saidAs = "One more",
         enabled = count < AskForTableUi.MOST,
     )
 }

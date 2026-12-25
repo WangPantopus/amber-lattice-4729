@@ -197,7 +197,7 @@ fun DecisionCard(
 ) = CompositionLocalProvider(LocalHostedInTab provides (ui.business || LocalHostedInTab.current)) {
     CareCard(modifier.testTag("decision.card")) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            DecisionContent(ui, onButton, picture = null, extra = extra)
+            DecisionContent(ui, onButton, picture = null, extra = extra, stays = true)
         }
     }
 }
@@ -208,8 +208,13 @@ private fun ColumnScope.DecisionContent(
     onButton: (DecisionButton) -> Unit,
     picture: (@Composable () -> Unit)?,
     extra: (@Composable () -> Unit)? = null,
+    /** It stays on the page after an answer: a screen reader says what became of it. */
+    stays: Boolean = false,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.semantics(mergeDescendants = true) {}) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.semantics(mergeDescendants = true) { if (stays) liveRegion = LiveRegionMode.Polite },
+    ) {
         if (!largestText) CareTile(ui.icon, ui.tone, size = 52.dp)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             DecisionTitle(ui)
