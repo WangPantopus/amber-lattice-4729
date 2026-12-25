@@ -115,7 +115,8 @@ class HomeLocationRecheck
             val now = ZonedDateTime.now(homeZone)
             // A night belongs to its evening, as on the server: 1 AM after a match at 10 PM is the same night.
             val evening = { at: ZonedDateTime -> at.minusHours(waiting.toHour.toLong()).toLocalDate() }
-            val firstAt = options.evidence.firstOrNull { it.kind == "location" }?.at ?: options.fast?.takeIf { it.kind == "location" }?.at
+            // The mark keeps the first match's date; `evidence` moves with every later one.
+            val firstAt = options.fast?.takeIf { it.kind == "location" }?.at
             val first = runCatching { evening(OffsetDateTime.parse(firstAt).atZoneSameInstant(homeZone)) }.getOrNull()
             val inHours =
                 if (waiting.fromHour <= waiting.toHour) {
