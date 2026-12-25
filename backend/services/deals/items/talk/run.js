@@ -105,6 +105,7 @@ function ownLine(role, decision, { name, offer, config }) {
   }
   return {
     no_basis: role === 'buyer' ? `${name} asks ${price}. Tell me what to aim for, or answer yourself.` : `${name} offers ${price}. Tell me what you’d come down to, or answer yourself.`, beaten: `${name}’s ${price} fits, but ${role === 'buyer' ? 'another one that fits' : 'another offer you have'} is better. Compare them.`,
+    worth: `${name}’s ${price} costs more than another one that fits. You said what it brings is worth more to you, so this one is yours to answer.`,
     item_changed: 'The listing changed, so I stopped here. Answer yourself.', taken: role === 'buyer' ? 'You’ve settled on another one, so I left this one to you.' : 'You’ve settled terms with someone else, so I left this one to you.', gone: 'Someone else is settling this one, so I stopped here.',
     way: `${name} suggests ${offer?.handoff === 'delivery' ? 'a delivery, and you asked for a pickup' : 'a pickup, and you asked for a delivery'}. Answer yourself.`, far: `${name} suggests a delivery that doesn’t come as far as your home. Answer yourself.`, busy: `That’s all I do in a day for one instruction. Answer ${name} yourself.`,
   }[why] || 'This one needs you.';
@@ -152,8 +153,17 @@ async function decide(rule, ctx, now) {
   // Another one that fits, at its seller's own price, against this offer.
   const other = find.together(found, config).find((item) => item.listing.id !== listing.id && item.total);
   const order = find.ORDERS[config.priority] || find.ORDERS.best_value;
-  const beaten = (terms) => Boolean(other) && order(other, { listing, total: terms.total_cents, slot: terms.window && { end: Date.parse(terms.window.end) } }) < 0;
-  return engine.forBuyer({ steps, strategy: buyerStrategy(config), allows: buyerAllows(config), room: roomIn(listing, { by: config.by, now, named: true }), isToday: isTodayAt(listing, now), beaten });
+  const offered = (terms) => {
+    const slot = terms.window && { start: Date.parse(terms.window.start), end: Date.parse(terms.window.end) };
+    const item = { listing, total: terms.total_cents, way: terms.handoff, slot, today: find.isToday(slot, handoff.zoneOf(listing), now) };
+    return { ...item, worth: find.worthOf(item, config) };
+  };
+  const beaten = (terms) => Boolean(other) && order(other, offered(terms)) < 0;
+  // Where what a delivery or today is worth to them says otherwise than the price, it is theirs to decide, and the seller is told nothing.
+  const byWorth = found.weighed && find.orderFor(config.priority, null, true);
+  const [favorite] = byWorth ? [...found.weighed, ...(found.private?.fits || [])].filter((item) => item.listing.id !== listing.id && item.total).sort(byWorth) : [];
+  const weighs = (terms) => { const less = Boolean(favorite) && byWorth(favorite, offered(terms)) < 0; return !byWorth || less === beaten(terms) ? null : less ? 'beaten' : 'worth'; };
+  return engine.forBuyer({ steps, strategy: buyerStrategy(config), allows: buyerAllows(config), room: roomIn(listing, { by: config.by, now, named: true }), isToday: isTodayAt(listing, now), beaten, weighs });
 }
 
 /** Does it. Answers the kind of refusal when something came first, else the negotiation as it is then. */

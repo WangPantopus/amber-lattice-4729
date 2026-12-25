@@ -67,6 +67,18 @@ router.post('/guest-receipt', guestAnswer('guest-receipt', (req) => guestCheckou
 router.post('/guest-claim/preview', guestAnswer('guest-claim/preview', (req) => guestCheckout.claimPreview(req.body?.claim_token)));
 router.post('/guest-claim', require('../middleware/verifyToken'), guestAnswer('guest-claim', (req) => guestCheckout.saveToAccount(req.body?.claim_token, req.user.id)));
 
+// ── GET /api/public/deals-in-use ─────────────────────────────
+// What the privacy page speaks of, of the deal agent's parts: whether each is in use at all. Never for whom.
+router.get('/deals-in-use', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    return res.json(await require('../services/deals/switches').inUse());
+  } catch (err) {
+    logger.warn('public.deals_in_use_unread', { error: err.message });
+    return res.status(503).json({ error: 'This can’t be read right now.' });
+  }
+});
+
 // ── GET /api/public/plans/:id[?invite=<token>] ──────────────
 // Nearby Plans share page (web /plans/:id). Area only: no host user id, no
 // point, no viewer; a playdate answers only its kind and city (planPublic.js).

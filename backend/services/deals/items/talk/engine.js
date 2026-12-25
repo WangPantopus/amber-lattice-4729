@@ -64,8 +64,10 @@ const worthTo = (base, terms, strategy, isToday) => base + (strategy.same_day_ce
  * @param {(terms) => object|null} input.room  Hours that are in time for the buyer: the same window when it is, another of the seller's, or null
  * @param {(terms) => boolean} input.isToday
  * @param {(terms) => boolean} [input.beaten]  Whether another item that fits now is better by their own priority
+ * @param {(terms) => string|null} [input.weighs]  Where what something is worth to them ("Worth to you") says otherwise than the price does: 'worth', this
+ *   one is better after all, or 'beaten'. Then it is theirs to weigh. No amount and no answer to a seller is ever made from it.
  */
-function forBuyer({ steps, strategy, allows, room, isToday, beaten = () => false }) {
+function forBuyer({ steps, strategy, allows, room, isToday, beaten = () => false, weighs = () => null }) {
   const theirs = theirsOf(steps, 'buyer');
   if (!theirs) return { do: 'owner', why: 'nothing_said' };
   const offer = theirs.terms;
@@ -78,7 +80,8 @@ function forBuyer({ steps, strategy, allows, room, isToday, beaten = () => false
   const loads = offer.handoff !== 'pickup' || offer.loading !== 'buyer' || strategy.can_load;
   const whole = inTime && loads;
   const good = whole && Boolean(step) && offer.total_cents <= worthTo(step, offer, strategy, isToday);
-  if (good && beaten(offer)) return { do: 'owner', why: 'beaten' };
+  const own = allows(offer) ? weighs(offer) : null;
+  if (good && (own || beaten(offer))) return { do: 'owner', why: own || 'beaten' };
   if (good) return allows(offer) ? { do: 'agree', why: 'fits' } : { do: 'pass', why: 'limit' };
   if (left > 0 && step && window) {
     // The last one has everything they can give: loading it themself is worth something to the seller.
@@ -90,6 +93,7 @@ function forBuyer({ steps, strategy, allows, room, isToday, beaten = () => false
   }
   if (!inTime) return { do: 'pass', why: 'time' };
   if (!loads) return { do: 'pass', why: 'loading' };
+  if (own) return { do: 'owner', why: own };
   if (beaten(offer)) return { do: 'pass', why: 'beaten' };
   return allows(offer) ? { do: 'agree', why: 'within' } : { do: 'pass', why: 'limit' };
 }
