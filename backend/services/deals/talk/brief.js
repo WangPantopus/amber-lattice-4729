@@ -76,8 +76,9 @@ async function waitingFor(user, now = Date.now()) {
   const steps = await store.stepsOf(data);
   const roleIn = (thread) => (store.personOn(thread, 'poster') === user.id ? 'poster' : 'helper');
   const last = (thread) => steps.get(thread.id).at(-1);
-  // What can't be this person's to do is left out before anything more is read.
-  const mine = data.filter((thread) => last(thread) && (thread.state === 'agreed' || (last(thread).side !== roleIn(thread) && Date.parse(last(thread).expires_at) > now)));
+  // What can't be this person's to do is left out before anything more is read: also an answer, while the switch is off.
+  const on = await talks.talkOn(user);
+  const mine = data.filter((thread) => last(thread) && (thread.state === 'agreed' || (on && last(thread).side !== roleIn(thread) && Date.parse(last(thread).expires_at) > now)));
   const gigs = new Map(await Promise.all([...new Set(mine.map((thread) => thread.subject_id))].map(async (id) => [id, await compare.readGig(id).catch(() => null)])));
   const bids = await view.bidsFor(gigs, mine, steps);
   return (await Promise.all(mine.map(async (thread) => {
