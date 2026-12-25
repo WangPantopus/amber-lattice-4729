@@ -86,16 +86,20 @@ fun NewGroupScreen(
                 .testTag("newGroup"),
     ) {
         GroupTopBar(title = "New group", action = "Cancel", onAction = onCancel)
-        PantopusTextField(
-            label = "Group name",
-            value = state.name,
-            onValueChange = viewModel::rename,
-            placeholder = "Block party, Book club…",
-            enabled = !state.starting,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-            fieldTestTag = "groupName",
-            modifier = Modifier.padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s4),
-        )
+        // With nobody to add there is nothing to name or start.
+        val nobody = (state.people as? GroupPeopleState.Loaded)?.people?.isEmpty() == true
+        if (!nobody) {
+            PantopusTextField(
+                label = "Group name",
+                value = state.name,
+                onValueChange = viewModel::rename,
+                placeholder = "Block party, Book club…",
+                enabled = !state.starting,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                fieldTestTag = "groupName",
+                modifier = Modifier.padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s4),
+            )
+        }
         GroupPeoplePicker(
             state = state.people,
             chosen = state.chosen,
@@ -109,8 +113,7 @@ fun NewGroupScreen(
             onInvite = onInvite,
             onSearching = { searching = it },
         )
-        // While searching, the names have the room; with nobody to add there is nothing to start.
-        val nobody = (state.people as? GroupPeopleState.Loaded)?.people?.isEmpty() == true
+        // While searching, the names have the room.
         if (nobody || (searching && WindowInsets.isImeVisible)) return@Column
         GroupFooter(
             error = state.error,
