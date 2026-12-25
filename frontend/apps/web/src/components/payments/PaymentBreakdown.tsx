@@ -2,7 +2,7 @@
 
 import type { Payment, PaymentGigFee } from '@pantopus/types';
 import { verifiedSettlement } from './payeeRelease';
-import RefundNote, { REFUND_SENT } from '@/components/money/RefundNote';
+import RefundNote, { REFUND_CAME_BACK } from '@/components/money/RefundNote';
 
 interface PaymentBreakdownProps {
   payment: Payment;
@@ -77,9 +77,9 @@ export default function PaymentBreakdown({
           <span className="font-semibold">{formatCents(total + tip)}</span>
         </div>
         {refunded > 0 && (
-          <div className="flex justify-between text-red-600">
-            <span>{payment.refund_note ? REFUND_SENT : 'Refunded'}</span>
-            <span>-{formatCents(refunded)}</span>
+          <div className={`flex justify-between ${payment.refund_note ? 'text-app-text' : 'text-red-600'}`}>
+            <span>{payment.refund_note ? REFUND_CAME_BACK : 'Refunded'}</span>
+            {payment.refund_note ? null : <span>-{formatCents(refunded)}</span>}
           </div>
         )}
         <RefundNote note={payment.refund_note} className="text-xs" />
@@ -159,9 +159,10 @@ export default function PaymentBreakdown({
         {refunded > 0 && (
           <>
             <div className="border-t border-app-border-subtle my-1" />
-            <div className="flex justify-between text-red-600">
-              <span>{payment.refund_note ? REFUND_SENT : perspective === 'payer' ? 'Refunded' : 'Refunded to payer'}</span>
-              <span>-{formatCents(refunded)}</span>
+            {/* How much of it is with them isn't known here: the note says what came back. */}
+            <div className={`flex justify-between ${payment.refund_note ? 'text-app-text' : 'text-red-600'}`}>
+              <span>{payment.refund_note ? REFUND_CAME_BACK : perspective === 'payer' ? 'Refunded' : 'Refunded to payer'}</span>
+              {payment.refund_note ? null : <span>-{formatCents(refunded)}</span>}
             </div>
             <RefundNote note={payment.refund_note} />
             {/* What they are out of pocket isn't known while a refund the bank sent back is being looked at. */}

@@ -564,7 +564,7 @@ export default function GigDetailsPage() {
               {paymentStatusFromGig !== 'none' && (
                 <div className="mt-3 pt-3 border-t border-app-border-subtle flex items-center gap-2">
                   <span className="text-xs text-app-text-secondary">Payment:</span>
-                  <PaymentStatusBadge status={refundReturned ? 'refund_sent' : paymentStatusFromGig} />
+                  <PaymentStatusBadge status={refundReturned ? 'refund_came_back' : paymentStatusFromGig} />
                 </div>
               )}
             </div>
