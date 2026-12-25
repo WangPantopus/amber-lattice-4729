@@ -291,7 +291,6 @@ async function historyOf(row, now) {
   return (data || []).map((run) => ({ at: new Date(run.closed_at).toISOString(), day: pastDay(words.at(run.closed_at, now.zoneName), now), line: run.summary }));
 }
 
-const STATUS = { on: 'SEARCH IN PROGRESS', paused: 'PAUSED', over: 'ENDED' };
 
 /** GET /api/ai/deals/:id */
 async function page(user, id, at = new Date()) {
@@ -324,17 +323,17 @@ async function page(user, id, at = new Date()) {
   const negotiating = config.level === 'negotiate';
   return {
     id: row.id, role: config.role, level: config.level, talks: discussed.talks, would_offer: discussed.would, state: over ? 'over' : view.state === 'paused' ? 'paused' : store.stateOf(row), revision: row.revision,
-    title: view.title, status_line: over ? 'ENDED' : helper ? STATUS[store.stateOf(row)] : { on: negotiating ? 'NEGOTIATING FOR YOU' : 'COMPARING BIDS', paused: 'PAUSED' }[store.stateOf(row)],
+    title: view.title, status_line: over ? 'ENDED' : store.stateOf(row) === 'on' ? (negotiating ? 'NEGOTIATING FOR YOU' : helper ? 'SEARCH IN PROGRESS' : 'COMPARING BIDS') : 'PAUSED',
     line: view.line, sentence: said ? said.sentence : view.detail.sentence,
     rows: [
-      ...(said ? said.summary.filter((item) => (helper ? ['Minimum net rate', 'Aim for'].includes(item.label) : ['Total limit, with fees', 'Must include', 'Aim for', 'Last offer'].includes(item.label))) : []),
+      ...(said ? said.summary.filter((item) => (helper ? ['Minimum net rate', 'Aim for', 'Last offer', 'What you do and bring', 'New discussions a day'].includes(item.label) : ['Total limit, with fees', 'Must include', 'Aim for', 'Last offer'].includes(item.label))) : []),
       { label: over ? (helper ? 'Search ended' : 'Compared until') : helper ? 'Search ends' : 'Compare until', value: helper ? until.toFormat('ccc, LLL d') : `${words.shortDay(until, now)} · ${words.hour(until)}` },
     ],
     promise: over ? null : helper ? (negotiating ? 'You send every bid yourself.' : 'You choose which bids to send.') : 'You pick and pay.',
     matches: found ? [...found.fits, ...found.ask].map((item) => work.matchView(item, config, now)) : [],
     matches_line: found && count ? `${words.numberWord(count)} ${words.plural(count, 'job fits', 'jobs fit')}` : null,
     // Under the list, whether or not something fits yet.
-    matches_note: found && !found.noHome && !found.adult ? `I’ll keep looking until ${until.toFormat('ccc, LLL d')}. You choose which bids to send.` : null,
+    matches_note: found && !found.noHome && !found.adult ? `I’ll keep looking until ${until.toFormat('ccc, LLL d')}.${negotiating ? '' : ' You choose which bids to send.'}` : null,
     none: found && !count ? {
       title: found.noHome ? 'Add your home to search near it.' : found.adult ? found.adult.error : 'Nothing fits yet.', code: found.adult?.code || null, line: `I’ll keep looking until ${until.toFormat('ccc, LLL d')}.`, actions: ['Change search', 'Stop'],
     } : null,
@@ -354,7 +353,7 @@ async function forTask(user, gigId) {
   if (!row) return { terms: null, deal: null, discussing };
   const ended = Date.parse(row.ends_at) <= Date.now();
   const runs = row.enabled && !ended && !(await pauses.isPaused(user.id));
-  return { discussing, terms: runs ? row.config : null, deal: { id: row.id, state: runs ? 'on' : store.isOver(row) || ended ? 'over' : 'paused', revision: row.revision } };
+  return { discussing, terms: runs ? row.config : null, deal: { id: row.id, state: runs ? 'on' : store.isOver(row) || ended ? 'over' : 'paused', level: row.config.level, revision: row.revision } };
 }
 
 module.exports = { preview, cardOf, confirm, change, end, remove, page, forTask, ruleView, DAY_MS };

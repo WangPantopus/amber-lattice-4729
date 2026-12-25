@@ -131,15 +131,17 @@ function standing(gig, thread, steps, { role, name, now, bid, on = true }) {
 }
 
 /** What this person can do now, in order; the first one filled. Each is asked again by the server when it is tapped. */
-function controls(gig, thread, steps, { role, name, now, bid, agent, on = true }) {
+function controls(gig, thread, steps, { role, name, now, bid, waiting = null, agent, on = true }) {
   if (!isLive(thread, now)) return [];
   const table = lastOffer(steps);
   const last = steps[steps.length - 1];
   const yours = waitingOn(thread, steps, role) === 'you';
   const current = table.facts_version === (gig.scope_version ?? 1);
   const out = [];
+  // The bid they settled on, or the one the discussion began from: ending the discussion touches neither.
+  const stands = (bid || waiting) && words.dollars(Math.round(Number((bid || waiting).bid_amount) * 100));
   const pass = control('talk_pass', thread.state === 'agreed' ? 'Call it off' : 'Pass', { style: 'destructive', confirm: {
-    title: thread.state === 'agreed' ? 'Call it off?' : 'Pass on this?', body: `This discussion ends for good. ${name} is told that you ${thread.state === 'agreed' ? 'called it off' : 'passed'}, not why.${bid ? (role === 'helper' ? ' The bid you sent stays until you withdraw it.' : ` ${name}’s bid stays on the task.`) : ''}`, yes: thread.state === 'agreed' ? 'Call it off' : 'Pass', no: 'Keep it' } });
+    title: thread.state === 'agreed' ? 'Call it off?' : 'Pass on this?', body: `This discussion ends for good. ${name} is told that you ${thread.state === 'agreed' ? 'called it off' : 'passed'}, not why.${stands ? (role === 'helper' ? ` Your ${stands} bid stays until you withdraw it.` : ` ${name}’s ${stands} bid stays on the task.`) : ''}`, yes: thread.state === 'agreed' ? 'Call it off' : 'Pass', no: 'Keep it' } });
   if (thread.state === 'agreed') {
     const price = words.dollars(steps.find((step) => step.revision === thread.agreed_revision).terms.total_cents);
     if (role === 'helper' && !bid) out.push(control('talk_send_bid', `Send ${price} bid`, { style: 'filled', enabled: current, why: current ? null : 'The task changed after this. Send a new bid instead.' }));
@@ -215,14 +217,14 @@ const askable = (gig, terms) => {
 };
 
 /** The helper's live bid for each settled negotiation: Map(thread id → { bid, settled }), `settled` when it says exactly what was agreed. */
-async function bidsFor(gigs, threads, steps) {
-  const settled = threads.filter((thread) => thread.state === 'agreed');
+async function bidsFor(gigs, threads, steps, { any = false } = {}) {
+  const asked = threads.filter((thread) => thread.state === 'agreed' || (any && thread.state === 'open'));
   const out = new Map();
-  if (!settled.length) return out;
-  const { data, error } = await supabaseAdmin.from('GigBid').select('id, gig_id, user_id, bid_amount, status, expires_at, starts_at, ends_at, scope').in('gig_id', [...new Set(settled.map((thread) => thread.subject_id))])
-    .in('user_id', [...new Set(settled.map((thread) => personOn(thread, 'helper')).filter(Boolean))]).in('status', LIVE).limit(500);
+  if (!asked.length) return out;
+  const { data, error } = await supabaseAdmin.from('GigBid').select('id, gig_id, user_id, bid_amount, status, expires_at, starts_at, ends_at, scope').in('gig_id', [...new Set(asked.map((thread) => thread.subject_id))])
+    .in('user_id', [...new Set(asked.map((thread) => personOn(thread, 'helper')).filter(Boolean))]).in('status', LIVE).limit(500);
   if (error) throw new Error(`Bids read failed: ${error.message}`);
-  for (const thread of settled) {
+  for (const thread of asked) {
     const bid = (data || []).find((one) => one.gig_id === thread.subject_id && one.user_id === personOn(thread, 'helper') && !(one.status === 'pending' && Date.parse(one.expires_at) <= Date.now()));
     const agreed = steps.get(thread.id).find((step) => step.revision === thread.agreed_revision);
     if (bid && gigs.get(thread.subject_id)) out.set(thread.id, { bid, settled: Boolean(agreed) && sameAsAgreed(gigs.get(thread.subject_id), bid, agreed.terms) });
@@ -246,7 +248,7 @@ async function page({ gig, thread, steps, role, userId, agent, why = [], on = tr
   const them = people.get(personOn(thread, other(role))) || NOBODY;
   const name = them.first;
   const live = isLive(thread, now);
-  const { bid: waiting = null, settled = false } = (await bidsFor(new Map([[gig.id, gig]]), [thread], new Map([[thread.id, steps]]))).get(thread.id) || {};
+  const { bid: waiting = null, settled = false } = (await bidsFor(new Map([[gig.id, gig]]), [thread], new Map([[thread.id, steps]]), { any: true })).get(thread.id) || {};
   const agreed = thread.agreed_revision ? steps.find((step) => step.revision === thread.agreed_revision) : null;
   const bid = settled ? waiting : null;
   const table = (agreed || lastOffer(steps));
@@ -261,7 +263,7 @@ async function page({ gig, thread, steps, role, userId, agent, why = [], on = tr
     answer_by: live ? new Date(thread.state === 'agreed' ? thread.expires_at : steps[steps.length - 1].expires_at).toISOString() : null,
     steps: stepViews(gig, thread, steps, { role, name, now }), on_table: table.revision,
     turns: { yours_left: left, line: thread.state !== 'open' || !live ? null : !on ? OFF : left === 0 ? 'You’ve made both your offers. You can still say yes or pass.' : left === 1 ? 'You can make one more offer.' : 'Each side can make two offers.' },
-    note: ['open', 'agreed'].includes(thread.state) && live ? `For discussion. Nothing is booked until ${role === 'helper' ? 'you send a bid and they' : `${name} sends a bid and you`} pick and pay.` : null,
+    note: ['open', 'agreed'].includes(thread.state) && live ? bid ? `Nothing is booked until ${role === 'helper' ? 'they pick and pay' : 'you pick and pay'}.` : `For discussion. Nothing is booked until ${role === 'helper' ? 'you send a bid and they' : `${name} sends a bid and you`} pick and pay.` : null,
     // From here on, the reader's own.
     money: live ? await moneyFor(gig, table.terms, { role, userId, deal: agent?.rule, at }).catch((err) => { if (err.status && err.status < 500) return null; throw err; }) : null,
     question: yours ? questionFor(gig, steps) : null, can_ask: yours && !steps.some((step) => step.side === role && step.intent === 'question') ? askable(gig, table.terms) : [],
@@ -269,7 +271,7 @@ async function page({ gig, thread, steps, role, userId, agent, why = [], on = tr
     send: sends ? { bid_id: waiting?.id || null, method: waiting ? 'PUT' : 'POST', path: `/api/gigs/${gig.id}/bids${waiting ? `/${waiting.id}` : ''}`,
       body: { ...packet.asBid(agreed.terms), scope: { version: agreed.facts_version, answers: packet.asBid(agreed.terms).scope.answers.map(({ key, answer }) => ({ key, answer })), extras: packet.asBid(agreed.terms).scope.extras }, talk: { id: thread.id, revision: thread.agreed_revision } } } : null,
     agent: agent ? { deal_id: agent.rule.id, on: agent.on && live && thread.state === 'open', line: !live ? null : thread.state === 'agreed' ? 'The rest is yours. Pantopus never sends a bid or books.' : agent.on ? 'Pantopus is handling this one inside your instructions.' : manualAt(thread, role) ? 'You’re doing this one by hand.' : 'Pantopus isn’t acting here now.', why } : null,
-    controls: controls(gig, thread, steps, { role, name, now, bid, agent, on }), link: link(thread), time_zone: zone,
+    controls: controls(gig, thread, steps, { role, name, now, bid, waiting, agent, on }), link: link(thread), time_zone: zone,
   };
 }
 

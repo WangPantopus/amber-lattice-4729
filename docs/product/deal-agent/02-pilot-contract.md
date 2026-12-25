@@ -9,6 +9,8 @@
 Anything that changes after December 25, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
 - **December 25, phase 3 on the server. New fields only, and nothing to do for the pilot's screens:** offers for discussion and "Negotiate for me" are in [05-negotiation-contract.md](./05-negotiation-contract.md), behind a switch of their own, `deal_negotiation`. While it is off, everything here answers as before, with these beside it, all empty or `null`: `talk` and `propose` on a bid and `talks` on the page in Compare bids; `levels`, `typical` and, for a helper, `covers_options` in a preview; `level`, `talks` and `would_offer` on a deal's page; `level` on a row. `terms` has a few more fields: send them back as you got them.
+- **December 25, after someone is hired,** or once the task is closed, Compare bids has no `recommendation`, `no_pick`, `review_line` or `review_by`. New: `deal.level` there.
+- **December 25, times are the task's.** Where a person's device is in another zone, say so once on the page: "Times are at the task: Pacific Time.", from `time_zone` (a discussion, an offer's `form`, the task itself) or `terms.zone` (a deal).
 - **December 25, what a fresh look at the iPhone's screens found. No field is new:**
   - **`review_line`, `review_by` and `expires_line`** never lie after the job: a bid lapses after 48 hours, but the task's own time or closing comes first when it is sooner. Once the task's time is over, the first two are `null`. "Check your bid" in Needs you ends then too.
   - **A drafted change** is never dearer than a waiting bid that includes everything. Then `amount_note` ends with "Jamie does all of it for $90.", for the poster only.
@@ -170,7 +172,7 @@ The poster's only (`gigs.manage` for a business). Not for `need_now` (`409 NOT_C
 | `count_line`, `subject_line` | "2 bids", "Saturday · Leaf cleanup" (the wide layout) |
 | `as_of` | |
 | `bids` | Bid[], in the server's order (today's: verified home first, and so on). Never sort them |
-| `deal` | `{ id, state, revision }` or `null`: the poster's own instruction, `on`, `paused` or `over`. `null`: show "Let Pantopus handle it". Else open its page or its sheet; after `over`, the sheet starts it again |
+| `deal` | `{ id, state, level, revision }` or `null`: the poster's own instruction, `on`, `paused` or `over`; `level` is `assist` or `negotiate`. `null`: show "Let Pantopus handle it". Else open its page or its sheet; after `over`, the sheet starts it again |
 | `recommendation` | `{ bid_id, title, line }` or `null`. "Why I'd pick Jamie" · "Jamie confirmed every requirement. You pay $85 including $0 in poster fees." |
 | `no_pick` | A line when there are bids and no recommendation, for a poster with instructions: "No bid covers everything yet. You can ask for what’s missing." · "The bids that cover everything are over your limit." · "The task changed after these bids. I’ll look again when they’ve been confirmed." · "You’ve asked for a change. I’ll look again when it’s answered." Else `null` |
 | `review_line`, `review_by` | "Review by Friday at 4 PM." or `null`: whichever comes first, a waiting bid's lapse (48 hours), "Compare until", or the task's closing or time; and that moment |
