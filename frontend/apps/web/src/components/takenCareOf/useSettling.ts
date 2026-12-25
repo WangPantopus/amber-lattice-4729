@@ -1,7 +1,7 @@
 'use client';
 
 import { confirmStore, type ConfirmOptions } from '@/components/ui/confirm-store';
-import { useLayoutEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
 
 /** After the person acts, the next thing takes the same place, under the same finger. For this long a press was meant for the one before. */
 const SETTLE_MS = 500;
@@ -28,15 +28,53 @@ export async function askBeforeLeaving(options: ConfirmOptions): Promise<boolean
   const yes = await askFirst(options);
   window.removeEventListener('popstate', back);
   // The entry it stood on goes again, before anything else follows.
-  if (!wentBack) {
-    await new Promise<void>((done) => {
-      const gone = () => { clearTimeout(timer); window.removeEventListener('popstate', gone); done(); };
-      const timer = setTimeout(gone, 1000);
-      window.addEventListener('popstate', gone);
-      window.history.back();
-    });
-  }
+  if (!wentBack) await dropEntry();
   return yes;
+}
+
+/** Takes the newest history entry away again, and waits until it is gone. */
+function dropEntry(): Promise<void> {
+  return new Promise((done) => {
+    const gone = () => { clearTimeout(timer); window.removeEventListener('popstate', gone); done(); };
+    const timer = setTimeout(gone, 1000);
+    window.addEventListener('popstate', gone);
+    window.history.back();
+  });
+}
+
+/**
+ * While something here isn't saved, the browser's Back asks first, as the screen's own Back does: `close` is that one. What it
+ * answers is called, and waited for, right before the screen goes for good (saved, removed or closed).
+ */
+export function useBackAsks(unsaved: boolean, close: () => void): () => Promise<void> {
+  // The entry that stands for this screen: Back lands behind it, and the page itself hasn't moved.
+  const entry = useRef<{ id: string; href: string } | null>(null);
+  const latest = useRef({ unsaved, close });
+  useLayoutEffect(() => { latest.current = { unsaved, close }; });
+  const push = (id: string) => window.history.pushState({ ...window.history.state, unsaved: id }, '');
+  const onEntry = () => (window.history.state as { unsaved?: string } | null)?.unsaved === entry.current?.id;
+  useEffect(() => {
+    if (!unsaved || entry.current) return;
+    entry.current = { id: crypto.randomUUID(), href: window.location.href };
+    push(entry.current.id);
+  }, [unsaved]);
+  useEffect(() => {
+    const back = () => {
+      const here = entry.current;
+      // Back on a question over this screen comes to this entry: that one is answered already.
+      if (!here || onEntry()) return;
+      if (window.location.href !== here.href) { entry.current = null; return; }
+      if (latest.current.unsaved) push(here.id); else entry.current = null;
+      latest.current.close();
+    };
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, []);
+  return useCallback(async () => {
+    const mine = !!entry.current && onEntry();
+    entry.current = null;
+    if (mine) await dropEntry();
+  }, []);
 }
 
 /** Spread on what holds the buttons. */

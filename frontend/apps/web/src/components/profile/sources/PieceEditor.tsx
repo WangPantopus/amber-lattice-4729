@@ -13,7 +13,7 @@ import { InkGlyph } from './ink';
 import CreditsField, { type QueuedCredit } from './CreditsField';
 import { toast } from '@/components/ui/toast-store';
 import { overline } from './blocks';
-import { askBeforeLeaving } from '@/components/takenCareOf/useSettling';
+import { askBeforeLeaving, useBackAsks } from '@/components/takenCareOf/useSettling';
 
 /** What the editor opens on: a new piece, one started from a job or plan Pantopus saw, or a piece to change. */
 export type PieceEditorStart = { kind: 'new' } | { kind: 'offer'; offer: ProfilePieceOffer } | { kind: 'edit'; piece: Piece };
@@ -445,11 +445,13 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
   const close = async () => {
     if (saving) return;
     if ((dirty || queued.length > 0) && !(await askBeforeLeaving({ title: 'Leave without saving?', description: 'What you added here won’t be kept.', confirmLabel: 'Leave without saving', cancelLabel: 'Keep changing', variant: 'destructive' }))) return;
+    await leave();
     dropUploads(items.map((i) => i.fileId));
     // Credits or a proof already changed on a saved piece: read it again on the way out.
     if (editing && pieceTouched.current) { onSaved({ id: editing.id }); return; }
     onClose();
   };
+  const leave = useBackAsks(dirty || queued.length > 0, () => { void close(); });
 
   const save = async (draft: boolean) => {
     if (!title.trim()) { setError('Give the piece a title.'); return; }
@@ -473,7 +475,7 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
           }
         }
       }
-      if (live.current) onSaved({ id: saved.id });
+      if (live.current) { await leave(); onSaved({ id: saved.id }); }
     } catch (err) {
       if (live.current) setError(extractApiError(err, 'Couldn’t save the piece. Try again.'));
     }
@@ -489,7 +491,7 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
     setError(null);
     try {
       await api.profilePage.deletePiece(editing.id);
-      if (live.current) onRemoved(editing.id);
+      if (live.current) { await leave(); onRemoved(editing.id); }
     } catch (err) {
       if (live.current) { setError(extractApiError(err, 'Couldn’t remove the piece. Try again.')); setSaving(null); }
     }
