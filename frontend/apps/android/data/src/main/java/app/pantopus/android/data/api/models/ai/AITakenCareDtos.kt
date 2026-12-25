@@ -24,6 +24,8 @@ data class AITakenCareResponse(
     val off: List<AICareRowDto> = emptyList(),
     /** "Going away?" (`home_while_away`): the last row, also on an empty page; missing while that is off. */
     @Json(name = "away_row") val awayRow: AwayRowLinkDto? = null,
+    /** The person can have deals (`deal_agent`): "Pause all" first asks the server what would stop. */
+    val deals: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -47,6 +49,10 @@ data class AICareRowDto(
     val detail: AICareDetailDto? = null,
     val lately: List<AICareRunDto> = emptyList(),
     val controls: List<AICareControlDto> = emptyList(),
+    /** A deal's (kinds `deal_work` and `deal_bids`): its own page is at [link]. */
+    @Json(name = "deal_id") val dealId: String? = null,
+    val revision: Int? = null,
+    val link: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

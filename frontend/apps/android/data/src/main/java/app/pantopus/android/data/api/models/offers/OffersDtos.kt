@@ -1,5 +1,7 @@
 package app.pantopus.android.data.api.models.offers
 
+import app.pantopus.android.data.api.models.deals.BidScopeDto
+import app.pantopus.android.data.api.models.deals.CounterIncludeDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -67,6 +69,15 @@ data class BidDto(
     @Json(name = "posted_price") val postedPrice: Double? = null,
     /** On a set price: another price than the posted one, instead of a yes to it (`GET /api/gigs/:id/my-bid`). */
     @Json(name = "is_suggested_price") val isSuggestedPrice: Boolean? = null,
+    // What the bid includes (`gig_scope`; docs/product/deal-agent/02-pilot-contract.md, section 4).
+    @Json(name = "starts_at") val startsAt: String? = null,
+    @Json(name = "ends_at") val endsAt: String? = null,
+    val scope: BidScopeDto? = null,
+    /** The task changed after this bid: it waits until its helper has checked it. */
+    @Json(name = "scope_outdated") val scopeOutdated: Boolean? = null,
+    /** What the poster's counter also asks for. */
+    @Json(name = "counter_include") val counterInclude: List<CounterIncludeDto>? = null,
+    @Json(name = "counter_message") val counterMessage: String? = null,
 )
 
 /** Inlined gig summary on each bid. */
@@ -104,6 +115,9 @@ data class UpdateBidBody(
     @Json(name = "bid_amount") val bidAmount: Double,
     val message: String? = null,
     @Json(name = "proposed_time") val proposedTime: String? = null,
+    @Json(name = "starts_at") val startsAt: String? = null,
+    @Json(name = "ends_at") val endsAt: String? = null,
+    val scope: BidScopeDto? = null,
 )
 
 /**

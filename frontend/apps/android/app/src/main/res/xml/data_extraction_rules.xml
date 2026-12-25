@@ -20,6 +20,9 @@
         <exclude domain="sharedpref" path="device_identity.xml" />
         <!-- Payments started on this phone (PendingCheckoutStore.kt). -->
         <exclude domain="sharedpref" path="pending_checkouts_v1.xml" />
+        <!-- Unsent tasks and bids stay on this phone (GigDraftQueue.kt, BidDraftStore.kt). -->
+        <exclude domain="sharedpref" path="gig_draft_queue.xml" />
+        <exclude domain="sharedpref" path="deal_bid_drafts.xml" />
         <exclude domain="sharedpref" path="app_lock_prefs_secure.xml" />
         <!-- A booking's manage token (ManageTokenStore.kt) and the plain store it moved out of. -->
         <exclude domain="sharedpref" path="secure_calendarly_manage_tokens.xml" />
@@ -43,6 +46,9 @@
         <exclude domain="sharedpref" path="device_identity.xml" />
         <!-- Payments started on this phone (PendingCheckoutStore.kt). -->
         <exclude domain="sharedpref" path="pending_checkouts_v1.xml" />
+        <!-- Unsent tasks and bids stay on this phone (GigDraftQueue.kt, BidDraftStore.kt). -->
+        <exclude domain="sharedpref" path="gig_draft_queue.xml" />
+        <exclude domain="sharedpref" path="deal_bid_drafts.xml" />
         <exclude domain="sharedpref" path="app_lock_prefs_secure.xml" />
         <exclude domain="sharedpref" path="secure_calendarly_manage_tokens.xml" />
         <exclude domain="file" path="datastore/calendarly_manage_tokens.preferences_pb" />

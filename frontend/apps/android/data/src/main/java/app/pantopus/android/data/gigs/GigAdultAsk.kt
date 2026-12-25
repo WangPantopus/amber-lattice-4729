@@ -56,7 +56,20 @@ class GigAdultAsk
             }
         }
 
-        private companion object {
+        /** The same question for an answer that names it instead of refusing: true once they said yes and it is saved. */
+        internal suspend fun confirmed(message: String): Boolean {
+            val question = Question(message)
+            if (!_question.compareAndSet(null, question)) return false
+            val adult =
+                try {
+                    question.answer.await()
+                } finally {
+                    _question.value = null
+                }
+            return adult && money.adultConfirm() is NetworkResult.Success
+        }
+
+        internal companion object {
             const val ADULT_CONFIRM_NEEDED = "ADULT_CONFIRM_NEEDED"
         }
     }
