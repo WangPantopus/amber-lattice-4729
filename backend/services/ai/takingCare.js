@@ -500,11 +500,13 @@ async function rowsNow(user, now, { weather = true } = {}) {
   const pickupOf = new Map(pickups);
   const state = found.paused ? 'paused' : 'on';
   const forecastOf = new Map(ofRows.map((one) => [one.plan.post_id, one]));
+  // A plan that is weekly and set to repeat has two rows until one of them ends: the forecast stands on the first.
+  const weekly = new Set(found.on.map((rule) => rule.config?.latest_plan_id));
   const ruleRow = (rule, as) => (rule.kind === 'plan_repeat'
     ? withForecast(weeklyRow(rule, { plan: planOf.get(rule.config?.latest_plan_id), runs: runs.get(rule.id), now, state: as }), forecastOf.get(rule.config?.latest_plan_id))
     : pickupRow(rule, { name: nameFor(rule), next: pickupOf.get(rule.id), runs: runs.get(rule.id), now, state: as }));
   const comingUp = [
-    ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map((item) => checkBackRow(item, { now, state })), ...found.series.map((one) => withForecast(seriesRow(one, { now, state }), forecastOf.get(one.plan.post_id))), ...found.asks.map((ask) => askRow(ask, { now })),
+    ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map((item) => checkBackRow(item, { now, state })), ...found.series.map((one) => withForecast(seriesRow(one, { now, state }), weekly.has(one.plan.post_id) ? null : forecastOf.get(one.plan.post_id))), ...found.asks.map((ask) => askRow(ask, { now })),
       ...found.refunds.map((one) => refundRow(one, { now })), ...forecasts.map((one) => forecastRow(one, { now, state })),
       ...found.tables.map((one) => tableRow(one, { now }))].sort(byNext),
     ...found.alerts.map((alert) => alertRow(alert, { now, state })),

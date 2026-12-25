@@ -353,8 +353,13 @@ async function checkWeather(plan, now) {
       note: null,
     }, expiresAt)
     : null;
-  // With the number that "Tell the group" would give it: sent from here or from there, the group hears it once, and both know of it.
-  if (message) message.actions[0].request.body.clientMessageId = planTell().firstIdFor(plan, found);
+  // With a number that "Tell the group" knows, so that what is sent from here counts as told there. Without one, the card's own does.
+  if (message) {
+    message.actions[0].request.body.clientMessageId = await planTell().idForCard(plan, found).catch((err) => {
+      logger.warn('plans.nudge.number_unread', { planId: plan.post_id, error: err.message });
+      return message.id;
+    });
+  }
   let move = null;
   if (better) {
     const startsLocal = DateTime.fromMillis(better.startMs, { zone: tz }).toFormat("yyyy-LL-dd'T'HH:mm");

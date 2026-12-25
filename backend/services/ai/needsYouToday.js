@@ -214,7 +214,7 @@ async function nudgeItems(read) {
   const told = new Set((await Promise.all(nudges.map(async ({ row, request }) => {
     const plan = request?.kind === 'plan_weather' ? planOf.get(request.subject?.id) : null;
     if (!plan) return null;
-    // Also when they had told the group of it before the notice came.
+    // Also when they had told the group of it at its worst before the notice came.
     const before = () => planTell.toldOfKinds({ post_id: request.subject.id, host_user_id: read.userId, chat_room_id: plan.room, post: { event_date: plan.at } }, kindsNamed(row.idempotency_key));
     return await tables.toldSince(read.userId, plan, row.created_at) || await before() ? row.id : null;
   }))).filter(Boolean));

@@ -21,7 +21,7 @@ const { localDisplayNames } = require('../../utils/identityProfiles');
 const { firstNameOf, clip } = require('../ai/assistantKit');
 const { listText, capitalized } = require('../ai/nudges/words');
 const { within } = require('../ideas/words');
-const { zoneFor, inZone, iso, daysFrom, dayAndTime, fullClock } = require('../ai/plainTimes');
+const { knownZoneFor, inZone, iso, daysFrom, dayAndTime, fullClock } = require('../ai/plainTimes');
 const planService = require('./planService');
 const planNotify = require('./planNotifications');
 const rules = require('./planRules');
@@ -126,13 +126,19 @@ async function outsideChat(plan) {
 
 // So many messages about the same thing can still be told apart; after that each one is new.
 const MOST_TOLD = 3;
+// The host's own messages in one plan's chat that are looked through, newest first.
+const LOOKED_THROUGH = 500;
 
-/** The number of the nth message about this: nobody else can work it out, so nobody can use it up. */
-function messageId(plan, about, n) {
+/**
+ * The number of the nth message about this: nobody else can work it out, so nobody can use it up. The sheet and the card that comes
+ * with the suggestion count apart: they may say different things, and what is sent from one must never be taken for the other's.
+ */
+function messageId(plan, about, n, from = 'sheet') {
   const h = crypto.createHmac('sha256', process.env.SUPABASE_SERVICE_ROLE_KEY || '')
-    .update(`pantopus:plan-tell:v1:${plan.host_user_id}:${plan.post_id}:${iso(plan.post.event_date)}:${about}:${n}`).digest('hex');
+    .update(`pantopus:plan-tell:v1:${plan.host_user_id}:${plan.post_id}:${iso(plan.post.event_date)}:${from}:${about}:${n}`).digest('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
+const numbersOf = (plan, about, from) => Array.from({ length: MOST_TOLD }, (_, n) => messageId(plan, about, n, from));
 
 /** "rain2.wind0.heat0.air0", and every weather that is at least as bad: who was told of that knows of this. */
 const aboutWeather = (strength) => Object.keys(STRONGEST).map((kind) => `${kind}${strength[kind] || 0}`).join('.');
@@ -140,23 +146,29 @@ const atLeast = (strength) => Object.keys(STRONGEST).reduce((all, kind) => all.f
   const from = strength[kind] || 0;
   return Array.from({ length: STRONGEST[kind] - from + 1 }, (_, i) => ({ ...so, [kind]: from + i }));
 }), [{}]).map(aboutWeather);
+// Without likely weather: good news, or the host's own words. Whatever they told of it before is told then.
+const DRY = 'dry';
+const OWN_WORDS = 'own words';
+const ANY_WEATHER = [...atLeast({}), DRY, OWN_WORDS];
 
 /**
- * When the host last told the group about any of `abouts` with a message of the sheet's: { at, used }. `at` is null when they
+ * When the host last told the group about any of `abouts`, from the sheet or from the card: { at, used }. `at` is null when they
  * haven't; `used`: the numbers that are taken, also by a message they deleted since.
  */
 async function toldOf(plan, abouts) {
   if (!plan.chat_room_id || !abouts.length) return { at: null, used: new Set() };
-  const ids = abouts.flatMap((about) => Array.from({ length: MOST_TOLD }, (_, n) => messageId(plan, about, n)));
   const { data, error } = await supabaseAdmin.from('ChatMessage').select('client_message_id, created_at, deleted').eq('room_id', plan.chat_room_id)
-    .eq('user_id', String(plan.host_user_id)).in('client_message_id', ids);
+    .eq('user_id', String(plan.host_user_id)).not('client_message_id', 'is', null).order('created_at', { ascending: false }).limit(LOOKED_THROUGH);
   if (error) throw new Error(`Whether the group was told could not be read: ${error.message}`);
-  const there = (data || []).filter((one) => !one.deleted).map((one) => Date.parse(one.created_at));
-  return { at: there.length ? Math.max(...there) : null, used: new Set((data || []).map((one) => one.client_message_id)) };
+  const used = new Set((data || []).map((one) => one.client_message_id));
+  if (!used.size) return { at: null, used };
+  const about = new Set(abouts.flatMap((one) => [...numbersOf(plan, one, 'sheet'), ...numbersOf(plan, one, 'card')]));
+  const there = (data || []).filter((one) => about.has(one.client_message_id) && !one.deleted).map((one) => Date.parse(one.created_at));
+  return { at: there.length ? Math.max(...there) : null, used };
 }
-/** The number for the message that Pantopus prepares with its suggestion (ai/nudges/plans.js): the sheet's first one about this weather. */
-const firstIdFor = (plan, found) => messageId(plan, aboutWeather(strengthOf(found)), 0);
-const nextId = (plan, about, used) => Array.from({ length: MOST_TOLD }, (_, n) => messageId(plan, about, n)).find((id) => !used.has(id)) || crypto.randomUUID();
+const nextId = (plan, about, used, from = 'sheet') => numbersOf(plan, about, from).find((id) => !used.has(id)) || crypto.randomUUID();
+/** A free number for the message on the card that comes with a suggestion (ai/nudges/plans.js), so that it counts as told as well. */
+const idForCard = async (plan, found) => nextId(plan, aboutWeather(strengthOf(found)), (await toldOf(plan, [DRY])).used, 'card');
 
 /** "You told them at 10:38 PM", "You told them yesterday at 10:38 PM", by the host's clock. */
 function toldLine(at, now) {
@@ -164,10 +176,13 @@ function toldLine(at, now) {
   return `You told them ${daysFrom(when, now) === 0 ? `at ${fullClock(when)}` : `${daysFrom(when, now) < -1 ? 'on ' : ''}${dayAndTime(when, now)}`}`;
 }
 
-/** Whether the host told the group of these kinds of weather, however strong, for the plan's time: for a notice that only names them. */
+/**
+ * Whether the host told the group of these kinds of weather at their strongest, for the plan's time: for a notice that names only its
+ * kinds, and so may be about more than they told.
+ */
 async function toldOfKinds(plan, kinds) {
   if (!kinds.length) return false;
-  return (await toldOf(plan, atLeast(Object.fromEntries(kinds.map((kind) => [kind, 1]))))).at !== null;
+  return (await toldOf(plan, atLeast(Object.fromEntries(kinds.map((kind) => [kind, STRONGEST[kind]]))))).at !== null;
 }
 
 const chatIsOver = (plan, now) => plan.status !== 'open' || Boolean(plan.chat_closed_at) || Date.parse(plan.post.event_end_date) <= now;
@@ -197,10 +212,13 @@ async function sheet(user, planId, about, { requestId = null, deviceZone = null,
   const [members, outside, said, kept] = await Promise.all([inChat(plan), outsideChat(plan), about === 'weather' ? weatherWords(plan, now) : lost,
     require('../tables').keptLine(user.id, plan, now).catch((err) => { logger.warn('plan_tell.table_unread', { planId: plan.post_id, error: err.message }); return null; })]);
   const count = members.length;
-  // What it is about, for its number: this table, or weather like this. Without either, each message is a new one.
-  const topic = about === 'table' ? `table:${lost.id}` : said.strength ? aboutWeather(said.strength) : said.text ? 'dry' : null;
+  // What it is about, for its number: this table, or weather like this. When nothing looks likely just now, or the forecast can't be
+  // read, whatever they told of this date's weather is told: nobody may read "no one is told" then.
+  const topic = about === 'table' ? `table:${lost.id}` : said.strength ? aboutWeather(said.strength) : said.text ? DRY : OWN_WORDS;
   const [names, told, zone] = await Promise.all([
-    count ? firstNames(members).then(some) : null, toldOf(plan, about === 'weather' && said.strength ? atLeast(said.strength) : topic ? [topic] : []), zoneFor(user.id, deviceZone),
+    count ? firstNames(members).then(some) : null, toldOf(plan, about === 'table' ? [topic] : said.strength ? atLeast(said.strength) : ANY_WEATHER),
+    // Their own clock, else the plan's.
+    knownZoneFor(user.id, deviceZone).then((known) => known || rules.timezoneForPlan(plan)),
   ]);
   const change = { kind: 'plan_change', label: about === 'table' ? 'Find another place first' : 'Change the plan', style: 'plain', plan_id: plan.post_id };
   return {
@@ -213,7 +231,7 @@ async function sheet(user, planId, about, { requestId = null, deviceZone = null,
     nothing_line: `${told.at ? 'If you do nothing, nothing more is sent.' : 'If you do nothing, no one is told and the plan stays as it is.'}${kept ? ` ${kept}` : ''}`,
     better_time: said.better || null,
     actions: [
-      ...(count ? [{ kind: 'plan_tell', label: `Send to ${people(count)}`, style: 'filled', plan_id: plan.post_id, room_id: plan.chat_room_id, client_message_id: topic ? nextId(plan, topic, told.used) : crypto.randomUUID() }] : []),
+      ...(count ? [{ kind: 'plan_tell', label: `Send to ${people(count)}`, style: 'filled', plan_id: plan.post_id, room_id: plan.chat_room_id, client_message_id: nextId(plan, topic, told.used) }] : []),
       about === 'table' ? { ...change, place: true } : { ...change, starts_at: said.better?.starts_at || null },
     ],
   };
@@ -313,4 +331,4 @@ function dayOf(plan, now = Date.now()) {
   return { day: at.toFormat(far ? 'cccc, LLLL d' : 'cccc'), far };
 }
 
-module.exports = { SWITCH, isOn, sheet, forecastFor, watched, watchedWords, toldOfKinds, namedWhen, headsUp, firstIdFor, pausedHosts, chatCount, hostedPlan, whenOf, onDay, dateOf, dayOf };
+module.exports = { SWITCH, isOn, sheet, forecastFor, watched, watchedWords, toldOfKinds, namedWhen, headsUp, idForCard, pausedHosts, chatCount, hostedPlan, whenOf, onDay, dateOf, dayOf };

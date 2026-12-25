@@ -11,7 +11,7 @@ Anything that changes after this page is agreed is listed here with its date and
 - **December 24, after the fresh check of the phones. One field is new, `told`:**
   - **The message names the day** (4.1): "for Saturday at 9:00 AM", never "today" or "tomorrow". Friends read it the next morning. The same holds for a table that fell through, and for the message Ask Pantopus prepares. What only the host reads may go on saying "tomorrow".
   - **Once the host has told them,** the sheet and the row say so: **`told`** (4.1, 4.3). A forecast that is new and worse starts afresh: another kind of weather, or rain from 70%, or wind from 35 mph.
-  - **`client_message_id` stays the same** until that message has arrived (4.1). Somebody who couldn't tell whether it was sent, and opens the sheet again, sends it once. The message on the card that comes with the suggestion has the same number, so what was sent from there counts too.
+  - **`client_message_id` stays the same** until that message has arrived (4.1). Somebody who couldn't tell whether it was sent, and opens the sheet again, sends it once. What is sent from the card that comes with the suggestion counts as told too; its number is its own.
   - **One row for one plan** on Taken care of ([contract 10](./10-first-part-contract.md), 4.2), and `weather` for its picture.
   - **For the café:** "Dana already answered: we can't." It said "you can't".
 - **December 24, before building it, with the session that builds the website:**
@@ -144,7 +144,7 @@ A friend's page also needs `plans_guest_answers`. The part belongs to the simple
 |---|---|
 | `title` | "Tell your walking group?" |
 | `line` | "70% chance of rain on Saturday at 9:00 AM" · two of them when two things are likely: "60% chance of rain on Saturday at 9:00 AM · Up to 98°F on Saturday" |
-| `told` | `{ "at", "line": "You told them at 10:38 PM" }`, or "You told them yesterday at 10:38 PM"; `null` when they haven't been told of this weather, or of this table. **Not `null`: show `line` first, above everything else.** `title` then says "Tell your walking group again?" |
+| `told` | `{ "at", "line": "You told them at 10:38 PM" }`, or "You told them yesterday at 10:38 PM"; `null` when they haven't been told of this weather, or of this table. When nothing looks likely just now, or the forecast can't be read, whatever they told of this date's weather counts. **Not `null`: show `line` first, above everything else.** `title` then says "Tell your walking group again?" |
 | `text` | "Heads up: the forecast shows a 70% chance of rain for Saturday at 9:00 AM. I'll post here if we move it." It always names the day. The host can change every word. |
 | `goes_to` | `{ "count": 6, "line": "Goes to 6 people in the plan's chat", "names": "Dana, Jordan, Lee, Marcus, Priya and Sam" }` |
 | `not_reached` | `{ "line": "Not to Chris, who answered without an account. Their page shows changes to the plan." }` or `null` |
@@ -160,8 +160,8 @@ A friend's page also needs `plans_guest_answers`. The part belongs to the simple
 
 - `goes_to` is counted from the chat, without the host. Today's card in Ask Pantopus counts the host and friends without an account too, so its number is too high. It gets the same count.
 - **No chat yet, or nobody in it:** `goes_to` is `{ "count": 0, "line": "Nobody is in yet, so there is no one to tell.", "names": null }`, and there is no `plan_tell`.
-- **`client_message_id`** is a UUID. It stays the same each time the sheet is read, until a message with it has arrived; then `told` is there, and the next sheet has a new one. So always take it from the newest answer, and never make one up. Trying again sends the same id.
-- **`device_time_zone`** may be sent, as everywhere: `told` is said by the host's own clock.
+- **`client_message_id`** is a UUID. It stays the same each time the sheet is read, as long as it is about the same weather or table, until a message with it has arrived; then `told` is there, and the next sheet has a new one. So always take it from the newest answer, and never make one up. Trying again sends the same id.
+- **Send `device_time_zone`,** as everywhere: `told` is said by the host's own clock. Without it, and when Pantopus knows no place of theirs, by the plan's.
 - **`409 CHAT_CLOSED`:** the plan is over or canceled.
 
 ### 4.2 From Needs you
