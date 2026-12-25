@@ -208,6 +208,8 @@ fun GigComposeWizardScreen(
         modifier = Modifier.testTag(GIG_COMPOSE_SCREEN_TAG),
         // The review starts at what everyone sees, not where the step before was left.
         scrollResetKey = state.form.currentStep.takeIf { state.includes != null },
+        // The phone's Back goes one step back, as in the other wizards, instead of dropping what was typed.
+        handleSystemBack = state.includes != null,
     ) {
         when (state.form.currentStep) {
             GigComposeStep.Describe ->

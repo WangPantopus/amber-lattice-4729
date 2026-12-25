@@ -160,6 +160,9 @@ private fun ComparedBids(
     }
 }
 
+/** A message stands over the page's two buttons, not on them. */
+private const val OVER_THE_BUTTONS = 124
+
 /** Who bids: a photo or initials, stars or "New here", whole miles, and what is known of them. */
 @Composable
 internal fun BidPerson(
@@ -338,6 +341,6 @@ internal fun CompareFrame(
     }
     Box(modifier = Modifier.fillMaxSize()) {
         content()
-        ToastHost(controller = controller, modifier = Modifier.align(Alignment.BottomCenter))
+        ToastHost(controller = controller, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = OVER_THE_BUTTONS.dp))
     }
 }
