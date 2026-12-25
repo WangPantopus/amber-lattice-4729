@@ -92,7 +92,7 @@ function judge(gig, { home, terms, booked, feePct, now }) {
   const closes = Number.isFinite(windowEnd) ? windowEnd : Number.isFinite(from) ? from + (minutes || 60) * 60000 : Math.min(until, Number.isFinite(deadline) ? deadline : Infinity);
   const start = firstRoom({ opens, closes, minutes: minutes || 60, windows: terms.windows, booked, bufferMs: terms.buffer_minutes * 60000, zone: terms.zone, now });
   if (start == null) return null;
-  const trip = { minutes: terms.trip_minutes, miles: Math.ceil(straight * 2 * 2) / 2, cents_per_mile: terms.cents_per_mile, other_minutes: 0 };
+  const trip = { minutes: terms.trip_minutes, miles: Math.ceil(straight * 2 * 2) / 2, cents_per_mile: terms.cents_per_mile, other_minutes: terms.other_minutes || 0 };
   const base = { gig, zone, miles: places.wholeMiles(straight), start };
   if (!minutes) return { ...base, fit: 'ask', why: 'They don’t say how long it takes.' };
   const style = gigPriceRules.priceStyle(gig);

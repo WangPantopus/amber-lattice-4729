@@ -27,6 +27,13 @@ BEGIN
   VALUES ('slot', p_helper, p_rule_id, 'gig', p_gig_id, tstzrange(lower(p_during), upper(p_during) + make_interval(mins => p_buffer), '[)'), p_bid_id, p_expires_at);
 END $$;
 
+-- How many yeses of an instruction stand: waiting on a task nobody was picked for, being paid for, or booked. As isLive in accept.js.
+CREATE FUNCTION public.deal_yeses_standing(p_rule_id uuid, p_except uuid DEFAULT NULL) RETURNS integer
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ SELECT count(*)::integer FROM public."GigBid" b JOIN public."Gig" g ON g.id = b.gig_id WHERE b.sent_by_rule = p_rule_id AND b.id IS DISTINCT FROM p_except
+  AND ((b.status IN ('pending', 'countered') AND g.status = 'open' AND coalesce(b.expires_at > clock_timestamp(), true)) OR (b.status IN ('pending_payment', 'accepted') AND g.status <> 'cancelled'))
+$$;
+
 -- A helper's yes, said by their instruction (config.auto: { most_jobs, rule_id }, which counts only in the instruction it was given to): to the poster's own price, or the bid two people settled
 -- (p_thread_id, p_thread_revision). It is an ordinary bid that waits: the poster still picks and pays, and nobody is charged. Everything is read
 -- again under the locks, the instruction first, so a pause, a change of it, an edit of the task, a block, a booking or a bid by hand in between
@@ -48,7 +55,7 @@ BEGIN
  IF NOT FOUND THEN RETURN jsonb_build_object('error', 'CHANGED'); END IF;
  SELECT * INTO b FROM public."GigBid" WHERE gig_id = g.id AND user_id = r.user_id AND sent_by_rule = r.id AND status IN ('pending', 'countered', 'pending_payment', 'accepted') LIMIT 1;
  IF FOUND THEN RETURN jsonb_build_object('bid', to_jsonb(b), 'reused', true); END IF;
- IF (SELECT count(*) FROM public."GigBid" WHERE sent_by_rule = r.id AND status IN ('pending', 'countered', 'pending_payment', 'accepted')) >= most THEN RETURN jsonb_build_object('error', 'FULL'); END IF;
+ IF public.deal_yeses_standing(r.id) >= most THEN RETURN jsonb_build_object('error', 'FULL'); END IF;
 
  -- The task as it was judged: open, unchanged, theirs to take.
  IF g.status IS DISTINCT FROM 'open' OR g.updated_at IS DISTINCT FROM p_gig_updated_at OR coalesce(g.deadline <= clock_timestamp(), false)
@@ -93,19 +100,49 @@ REVOKE ALL ON FUNCTION public.deal_hold_bid_hours(uuid, uuid, tstzrange, integer
 REVOKE ALL ON FUNCTION public.send_bid_by_rule(uuid, integer, uuid, timestamptz, jsonb, uuid, integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.send_bid_by_rule(uuid, integer, uuid, timestamptz, jsonb, uuid, integer) TO service_role;
 
--- The hours of an automatic yes follow its bid: gone with it, or when its helper moves it by hand; kept when a checkout was only left.
+-- A yes that stands and holds no hours any more (another booking took them, or it waits again after somebody else fell through) gets them back, if
+-- they are free and there is room for it. Answers { held }, or { error }: OVER (it doesn't stand), HOURS_TAKEN or FULL.
+CREATE FUNCTION public.hold_bid_by_rule(p_bid_id uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+DECLARE r public."AgentRule"; g public."Gig"; b public."GigBid"; buffer integer;
+BEGIN
+ SELECT * INTO b FROM public."GigBid" WHERE id = p_bid_id AND sent_by_rule IS NOT NULL;
+ IF NOT FOUND THEN RETURN jsonb_build_object('error', 'OVER'); END IF;
+ SELECT * INTO r FROM public."AgentRule" WHERE id = b.sent_by_rule FOR SHARE;
+ SELECT * INTO g FROM public."Gig" WHERE id = b.gig_id FOR UPDATE;
+ SELECT * INTO b FROM public."GigBid" WHERE id = p_bid_id FOR UPDATE;
+ IF b.id IS NULL OR g.status IS DISTINCT FROM 'open' OR b.status NOT IN ('pending', 'countered') OR b.starts_at IS NULL OR coalesce(b.expires_at <= clock_timestamp(), false) THEN RETURN jsonb_build_object('error', 'OVER'); END IF;
+ IF EXISTS (SELECT FROM public."DealClaim" WHERE kind = 'slot' AND state <> 'released' AND claimant_id = b.user_id AND subject_kind = 'gig' AND subject_id = g.id) THEN RETURN jsonb_build_object('held', true, 'reused', true); END IF;
+ IF r.config->'auto'->>'most_jobs' ~ '^[1-5]$' AND public.deal_yeses_standing(r.id, b.id) >= (r.config->'auto'->>'most_jobs')::integer THEN RETURN jsonb_build_object('error', 'FULL'); END IF;
+ buffer := coalesce((SELECT (r.config->>'buffer_minutes')::integer WHERE r.config->>'buffer_minutes' ~ '^[0-9]{1,3}$'), 0);
+ BEGIN
+  PERFORM public.deal_hold_bid_hours(b.user_id, g.id, tstzrange(b.starts_at, b.ends_at, '[)'), buffer, b.id, b.sent_by_rule, b.expires_at);
+ EXCEPTION WHEN exclusion_violation THEN RETURN jsonb_build_object('error', 'HOURS_TAKEN');
+ END;
+ RETURN jsonb_build_object('held', true, 'reused', false);
+END $$;
+REVOKE ALL ON FUNCTION public.deal_yeses_standing(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.hold_bid_by_rule(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.hold_bid_by_rule(uuid) TO service_role;
+
+-- The hours of an automatic yes follow its bid: gone with it, moved with it, and kept when a checkout was only left or the poster asked for a
+-- change. When the new hours aren't free nothing is held, and the job takes the yes back (hold_bid_by_rule).
 CREATE FUNCTION public.note_automatic_bid() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '3s' AS $$
 DECLARE hours tstzrange; buffer integer;
 BEGIN
  IF TG_OP = 'DELETE' OR NEW.status NOT IN ('pending', 'countered', 'pending_payment', 'accepted') THEN
   PERFORM public.deal_let_go(ARRAY(SELECT id FROM public."DealClaim" WHERE bid_id = OLD.id AND kind = 'slot' AND thread_id IS NULL AND NOT by_hand AND state = 'held'), 'bid_over');
- ELSIF ROW(NEW.starts_at, NEW.ends_at) IS DISTINCT FROM ROW(OLD.starts_at, OLD.ends_at) THEN
-  PERFORM public.deal_let_go(ARRAY(SELECT id FROM public."DealClaim" WHERE bid_id = OLD.id AND kind = 'slot' AND thread_id IS NULL AND NOT by_hand AND state = 'held'), 'by_hand');
- ELSIF OLD.status = 'pending_payment' AND NEW.status = 'pending' AND NEW.starts_at IS NOT NULL AND NOT EXISTS (SELECT FROM public."DealClaim" WHERE kind = 'slot' AND state <> 'released' AND claimant_id = NEW.user_id AND subject_kind = 'gig' AND subject_id = NEW.gig_id) THEN
-  -- What was held for the checkout went with it (note_gig_bid_for_deals): the yes still stands, so its hours do.
-  SELECT CASE WHEN config->>'buffer_minutes' ~ '^[0-9]{1,3}$' THEN (config->>'buffer_minutes')::integer ELSE 0 END INTO buffer FROM public."AgentRule" WHERE id = NEW.sent_by_rule;
-  PERFORM public.deal_hold_bid_hours(NEW.user_id, NEW.gig_id, tstzrange(NEW.starts_at, NEW.ends_at, '[)'), coalesce(buffer, 0), NEW.id, NEW.sent_by_rule, NEW.expires_at);
+ ELSIF NEW.status IN ('pending', 'countered') THEN
+  IF ROW(NEW.starts_at, NEW.ends_at) IS DISTINCT FROM ROW(OLD.starts_at, OLD.ends_at) THEN PERFORM public.deal_let_go(ARRAY(SELECT id FROM public."DealClaim" WHERE bid_id = OLD.id AND kind = 'slot' AND thread_id IS NULL AND NOT by_hand AND state = 'held'), 'by_hand'); END IF;
+  IF NEW.starts_at IS NOT NULL AND coalesce(NEW.expires_at > clock_timestamp(), true) AND NOT EXISTS (SELECT FROM public."DealClaim" WHERE kind = 'slot' AND state <> 'released' AND claimant_id = NEW.user_id AND subject_kind = 'gig' AND subject_id = NEW.gig_id) THEN
+   -- What was held for the checkout, or by the discussion, went with it (note_gig_bid_for_deals): the yes still stands, so its hours do.
+   SELECT CASE WHEN config->>'buffer_minutes' ~ '^[0-9]{1,3}$' THEN (config->>'buffer_minutes')::integer ELSE 0 END INTO buffer FROM public."AgentRule" WHERE id = NEW.sent_by_rule;
+   BEGIN
+    PERFORM public.deal_hold_bid_hours(NEW.user_id, NEW.gig_id, tstzrange(NEW.starts_at, NEW.ends_at, '[)'), coalesce(buffer, 0), NEW.id, NEW.sent_by_rule, NEW.expires_at);
+   EXCEPTION WHEN exclusion_violation THEN NULL;
+   END;
+  END IF;
  END IF;
  RETURN NULL;
 EXCEPTION WHEN OTHERS THEN

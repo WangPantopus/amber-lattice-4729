@@ -19,7 +19,7 @@ const { hasPermission } = require('../../utils/businessPermissions');
 // Buying and selling items has rows of its own (items/board.js), with the same controls.
 const board = require('./items/board');
 
-const RUN_KINDS = ['deal_found', 'deal_compared', 'deal_ended', 'deal_offered', 'deal_questioned', 'deal_settled', 'deal_passed', 'deal_left', 'deal_said_yes', ...board.RUN_KINDS];
+const RUN_KINDS = ['deal_found', 'deal_compared', 'deal_ended', 'deal_offered', 'deal_questioned', 'deal_settled', 'deal_passed', 'deal_left', 'deal_said_yes', 'deal_took_back', ...board.RUN_KINDS];
 const link = (row) => `pantopus://deals/${row.id}`;
 const control = (kind, label, more = {}) => ({ kind, label, style: 'plain', id: null, link: null, on_row: false, confirm: null, ...more });
 
@@ -153,6 +153,7 @@ function receiptOf(run, time) {
   if (run.kind === 'deal_compared') return { kind: 'deal', title: `Compared ${words.numberWord(run.outcome?.count || 2).toLowerCase()} ${words.plural(run.outcome?.count || 2, run.outcome?.word === 'offer' ? 'offer' : 'bid')}: ${about}`, line: time, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}/bids` : to };
   const talk = isUuid(run.outcome?.talk_id) && isUuid(run.outcome?.listing_id) ? `pantopus://listings/${run.outcome.listing_id}/talks/${run.outcome.talk_id}` : isUuid(run.outcome?.talk_id) && isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}/talks/${run.outcome.talk_id}` : to;
   const name = clip(run.outcome?.name, 40) || 'someone';
+  if (run.kind === 'deal_took_back') return { kind: 'deal', title: `Took back a yes: ${about}`, line: `That time was taken · ${time}`, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}` : to };
   if (run.kind === 'deal_said_yes') return { kind: 'deal', title: `${run.outcome?.settled ? 'Sent your settled bid' : 'Said yes for you'}: ${about}`, line: `${[run.outcome?.price, run.outcome?.when].filter(Boolean).join(', ')} · ${time}`, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}` : to };
   const said = { deal_offered: `Made ${name} an offer`, deal_questioned: `Asked ${name} a question`, deal_settled: `Settled terms with ${name}`, deal_passed: `Passed on ${name}`, deal_left: `Left ${name} to you` }[run.kind];
   if (said) return { kind: 'deal', title: `${said}: ${about}`, line: run.kind === 'deal_settled' ? `Nothing is ${run.outcome?.listing_id ? 'sold' : 'booked'} · ${time}` : time, link: talk };

@@ -11,6 +11,9 @@ ALTER TABLE public."DealClaim" ADD COLUMN IF NOT EXISTS reserved_cents integer;
 ALTER TABLE public."DealClaim" ADD COLUMN IF NOT EXISTS reserved_cap_cents integer;
 ALTER TABLE public."DealClaim" ADD COLUMN IF NOT EXISTS reserved_told boolean;
 GRANT UPDATE (reserved_told) ON public."DealClaim" TO service_role;
+-- Asked at every change of a bid and of a task, so they have to be free where there is no reservation.
+CREATE INDEX IF NOT EXISTS deal_claim_reserved_bid_idx ON public."DealClaim" (bid_id) WHERE reserved_until IS NOT NULL;
+CREATE INDEX IF NOT EXISTS deal_claim_reserved_subject_idx ON public."DealClaim" (subject_id) WHERE reserved_until IS NOT NULL;
 CREATE INDEX IF NOT EXISTS deal_claim_reserved_idx ON public."DealClaim" (updated_at) WHERE reserved_until IS NOT NULL AND state = 'released' AND reserved_told IS NOT TRUE;
 
 -- Reserves one waiting bid for its poster: one winner for a task, until p_until, which a second tap never moves. Nothing is paid and nobody is
@@ -40,10 +43,12 @@ BEGIN
  -- The most they pay: what they said now, and never over the limit of their own instruction for this task.
  IF r.id IS NOT NULL AND r.config->>'limit_cents' ~ '^[0-9]{1,9}$' THEN most := least(coalesce(most, (r.config->>'limit_cents')::integer), (r.config->>'limit_cents')::integer); END IF;
  most := coalesce(most, p_amount_cents);
- IF p_amount_cents > most THEN RETURN jsonb_build_object('error', 'OVER_CAP'); END IF;
+ IF p_amount_cents > most THEN RETURN jsonb_build_object('error', 'OVER_CAP', 'cap', most); END IF;
  IF EXISTS (SELECT FROM public."DealClaim" WHERE bid_id = b.id AND reserved_until IS NOT NULL) THEN RETURN jsonb_build_object('error', 'ONCE'); END IF;
  IF p_until <= clock_timestamp() + interval '14 minutes' OR p_until > clock_timestamp() + interval '125 minutes' OR p_until > coalesce(b.expires_at, 'infinity') OR p_until > coalesce(g.deadline, 'infinity')
    OR p_until > coalesce(b.starts_at, g.time_window_start, g.scheduled_start, 'infinity') THEN RETURN jsonb_build_object('error', 'TOO_LATE'); END IF;
+ -- One that ran out a moment ago ran out: whoever counted on it is told so.
+ PERFORM public.deal_let_go(ARRAY(SELECT id FROM public."DealClaim" WHERE state = 'held' AND expires_at <= clock_timestamp() AND subject_kind = 'gig' AND subject_id = g.id), 'expired');
  PERFORM public.deal_let_go(ARRAY(SELECT id FROM public."DealClaim" WHERE state <> 'released' AND kind IN ('item', 'goal') AND subject_kind = 'gig' AND subject_id = g.id), 'reserved');
  BEGIN
   INSERT INTO public."DealClaim" (kind, claimant_id, subject_kind, subject_id, by_hand, bid_id, operation_id, expires_at, reserved_until, reserved_cents, reserved_cap_cents)
@@ -128,18 +133,19 @@ CREATE TRIGGER note_reserved_gig AFTER UPDATE ON public."Gig"
 -- sale again. Answers { offer, title, back, reused }, or { error }: NOT_FOUND, NOT_HELD, CHARGED (a card that was charged, or may be right now).
 CREATE FUNCTION public.let_go_listing_offer(p_offer_id uuid, p_buyer_id uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
-DECLARE l public."Listing"; o public."ListingOffer"; item uuid; back boolean := false;
+DECLARE l public."Listing"; o public."ListingOffer"; item uuid; back boolean := false; charged boolean;
 BEGIN
  SELECT listing_id INTO item FROM public."ListingOffer" WHERE id = p_offer_id AND buyer_id = p_buyer_id;
  IF NOT FOUND THEN RETURN jsonb_build_object('error', 'NOT_FOUND'); END IF;
  SELECT * INTO l FROM public."Listing" WHERE id = item FOR UPDATE;
  SELECT * INTO o FROM public."ListingOffer" WHERE id = p_offer_id FOR UPDATE;
  IF o.status = 'withdrawn' AND o.accepted_until IS NOT NULL THEN RETURN jsonb_build_object('offer', to_jsonb(o), 'title', l.title, 'back', false, 'reused', true); END IF;
- IF o.status <> 'accepted' OR l.status IN ('sold', 'traded') THEN RETURN jsonb_build_object('error', CASE WHEN o.status = 'completed' OR l.status IN ('sold', 'traded') THEN 'CHARGED' ELSE 'NOT_HELD' END); END IF;
- IF EXISTS (SELECT FROM public."Payment" WHERE payment_type = 'gig_payment' AND gig_id IS NULL AND payer_id = o.buyer_id
-   AND metadata @> jsonb_build_object('type', 'listing_offer_checkout', 'offer_id', o.id) AND payment_status::text NOT IN ('canceled', 'failed', 'authorize_pending', 'authorization_failed', 'authorized')) THEN
-  RETURN jsonb_build_object('error', 'CHARGED');
- END IF;
+ charged := EXISTS (SELECT FROM public."Payment" WHERE payment_type = 'gig_payment' AND gig_id IS NULL AND payer_id = o.buyer_id
+   AND metadata @> jsonb_build_object('type', 'listing_offer_checkout', 'offer_id', o.id) AND payment_status::text NOT IN ('canceled', 'failed', 'authorize_pending', 'authorization_failed', 'authorized'));
+ -- Being claimed for its sale right now, with a card to charge: as good as charged.
+ IF charged OR (o.status = 'completed' AND EXISTS (SELECT FROM public."Payment" WHERE payment_type = 'gig_payment' AND gig_id IS NULL AND payer_id = o.buyer_id
+   AND metadata @> jsonb_build_object('type', 'listing_offer_checkout', 'offer_id', o.id) AND payment_status::text = 'authorized')) THEN RETURN jsonb_build_object('error', 'CHARGED'); END IF;
+ IF o.status <> 'accepted' OR l.status IN ('sold', 'traded') THEN RETURN jsonb_build_object('error', 'NOT_HELD'); END IF;
  UPDATE public."ListingOffer" SET status = 'withdrawn', updated_at = clock_timestamp() WHERE id = o.id RETURNING * INTO o;
  IF l.status = 'pending_pickup' AND NOT EXISTS (SELECT FROM public."ListingOffer" WHERE listing_id = item AND status = 'accepted') THEN
   UPDATE public."Listing" SET status = 'active', updated_at = clock_timestamp() WHERE id = item;

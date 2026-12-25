@@ -43,10 +43,14 @@ const WAIT_MS = 5 * MINUTE;
 const PASSED_MS = 7 * DAY_MS;
 const PASSED_KEPT = 200;
 const PAGE = 100;
-const RUN_MS = 60 * 1000;
+// The negotiations are answered after it, in the same run.
+const RUN_MS = 40 * 1000;
 const LIVE = ['pending', 'countered', 'pending_payment', 'accepted'];
 // Somebody looks after a child: that is read before it is promised.
 const NEVER = ['Child Care'];
+const CHILDREN = /\b(?:child(?:ren|care)?|kids?|toddlers?|bab(?:y|ies|ysit\w*)|infants?|newborns?)\b/i;
+// The same as a negotiation's own lead (talk/run.js): time to read of it, and to get there.
+const LEAD_MS = 3 * 60 * MINUTE;
 
 // ─── What may be said yes to ───────────────────────────────────────────────
 
@@ -56,8 +60,13 @@ const said = (value) => (Array.isArray(value) ? value.length > 0 : Boolean(value
 /** Why this job isn't known well enough to promise, or null: what it includes, its day and length, and nothing asked for in words alone. Pure. */
 function inDoubt(gig, more, covers) {
   const style = gigPriceRules.priceStyle(gig);
+  const text = `${gig.title || ''} ${gig.description || ''}`;
+  if (CHILDREN.test(text)) return 'kind';
   if (style === 'need_now' || NEVER.includes(scope.catalogue(gig.category).category) || gigEligibility.licencesNeeded(gig)) return 'kind';
   if (!Array.isArray(gig.requirements) || (!gig.requirements.length && scope.catalogue(gig.category).items.length)) return 'scope';
+  // Something its words ask for and its list doesn't: which of the two counts is the poster's to say.
+  const listed = new Set(gig.requirements.map((item) => item.key));
+  if (scope.catalogue(gig.category, text).items.some((item) => item.picked && !listed.has(item.key))) return 'scope';
   if (scope.asked(gig).some((item) => !covers.includes(item.key))) return 'covers';
   if (!(Number(gig.estimated_duration) > 0) || !(gig.time_window_start || gig.scheduled_start)) return 'time';
   return more.requires_insurance || more.deposit_required || said(more.required_tools) || said(more.special_instructions) || said(more.recurrence) || said(more.schedule_pattern) ? 'words' : null;
@@ -82,7 +91,7 @@ function yesTo(gig, facts, config) {
 
 /** Inside what the helper confirmed: their minimum after fee and travel, their hours and the search's own end. */
 function inside(gig, terms, facts, config) {
-  if (!terms.window || !config.min_net_cents_per_hour || !facts.pays(terms, config.min_net_cents_per_hour) || !facts.allows(terms) || Date.parse(terms.window.end) > Date.parse(config.until)) return false;
+  if (!terms.window || Date.parse(terms.window.start) < Date.now() + LEAD_MS || !config.min_net_cents_per_hour || !facts.pays(terms, config.min_net_cents_per_hour) || !facts.allows(terms) || Date.parse(terms.window.end) > Date.parse(config.until)) return false;
   try { scope.cleanTime(gig, terms.window.start, terms.window.end); return true; } catch (err) { if (err instanceof DealError) return false; throw err; }
 }
 
@@ -106,12 +115,16 @@ async function sentBy(ruleIds) {
   if (error) throw new Error(`Automatic bids read failed: ${error.message}`);
   return data || [];
 }
-const isLive = (bid) => LIVE.includes(bid.status) && !(bid.status === 'pending' && Date.parse(bid.expires_at) <= Date.now());
+/** One that stands: it waits on a task nobody was picked for, or it is being paid for or booked. As deal_yeses_standing counts them. */
+const isLive = (bid) => Boolean(bid.gig) && (['pending', 'countered'].includes(bid.status) ? bid.gig.status === 'open' && Date.parse(bid.expires_at) > Date.now() : LIVE.includes(bid.status) && bid.gig.status !== 'cancelled');
 
-/** One of these was booked and then called off by either side: something the helper has to look at before anything else is promised. */
-async function fellThrough(sent) {
+/**
+ * One of these was booked and then called off by either side since the permission was given: something the helper has to look at before anything
+ * else is promised. A payment that was only left, or let go for a new price they agreed on, isn't that.
+ */
+async function fellThrough(sent, since) {
   if (!sent.length) return null;
-  const { data, error } = await supabaseAdmin.from('GigStopRequest').select('gig_id, terms').eq('state', 'completed').in('gig_id', [...new Set(sent.map((bid) => bid.gig_id))]).limit(200);
+  const { data, error } = await supabaseAdmin.from('GigStopRequest').select('gig_id, terms').eq('state', 'completed').is('rollback_mode', null).gt('completed_at', since || new Date(0).toISOString()).in('gig_id', [...new Set(sent.map((bid) => bid.gig_id))]).limit(200);
   if (error) throw new Error(`Called-off tasks read failed: ${error.message}`);
   return sent.find((bid) => (data || []).some((stop) => stop.terms?.acceptedBidId === bid.id)) || null;
 }
@@ -235,7 +248,7 @@ async function consider(row, now = Date.now()) {
   if (!owner) throw new Error('Owner read failed');
   if (!(await autoOnOrThrow(owner))) { await withdraw(row, 'off'); return 0; }
   const sent = await sentBy([row.id]);
-  const fell = await fellThrough(sent);
+  const fell = await fellThrough(sent, config.auto.given_at);
   if (fell) { await withdraw(row, 'called_off', fell.gig?.title); return 0; }
   await tellLeft(row, sent, now);
   const left = config.auto.most_jobs - sent.filter(isLive).length;
@@ -294,6 +307,49 @@ async function withdraw(row, why, title = null) {
   await standing.notify(row.user_id, { title: 'I won’t say yes by myself', body: WHY[why](title), link: `pantopus://deals/${row.id}`, key: `deal:${row.id}:auto-off:${row.revision}`, ruleId: row.id, kind: 'deal_auto_off', expiresAt: Date.now() + DAY_MS });
 }
 
+const TOOK_BACK = { HOURS_TAKEN: 'That time is taken now, so I can’t keep it.', FULL: 'You already have as many jobs as you allowed.' };
+/**
+ * A yes that stands keeps its hours, whatever became of its instruction. One whose hours were booked by something else since is taken back before the
+ * poster counts on it, and both are told: nobody is promised the same hours twice.
+ */
+async function keepHours(now = Date.now()) {
+  const startedAt = Date.now();
+  for (let after = null; Date.now() - startedAt < RUN_MS / 2;) {
+    let query = supabaseAdmin.from('GigBid').select('id, gig_id, user_id, status, bid_amount, starts_at, sent_by_rule, gig:gig_id!inner(id, title, status, user_id)').not('sent_by_rule', 'is', null).in('status', ['pending', 'countered']).eq('gig.status', 'open')
+      .not('starts_at', 'is', null).gt('expires_at', new Date(now).toISOString()).order('id').limit(PAGE);
+    if (after) query = query.gt('id', after);
+    const { data, error } = await query;
+    if (error) throw new Error(`Standing yeses read failed: ${error.message}`);
+    if (!data.length) return;
+    const { data: held, error: heldError } = await supabaseAdmin.from('DealClaim').select('claimant_id, subject_id').eq('kind', 'slot').eq('subject_kind', 'gig').neq('state', 'released').in('subject_id', data.map((bid) => bid.gig_id));
+    if (heldError) throw new Error(`Held hours read failed: ${heldError.message}`);
+    const kept = new Set((held || []).map((claim) => `${claim.claimant_id}:${claim.subject_id}`));
+    for (const bid of data.filter((one) => !kept.has(`${one.user_id}:${one.gig_id}`))) {
+      try {
+        const { data: answer, error: holdError } = await supabaseAdmin.rpc('hold_bid_by_rule', { p_bid_id: bid.id });
+        if (holdError) throw new Error(holdError.message);
+        if (TOOK_BACK[answer.error]) await takeBack(bid, TOOK_BACK[answer.error]);
+      } catch (err) {
+        logger.warn('deals.auto_work_hours_not_kept', { bidId: bid.id, error: err.message });
+      }
+    }
+    if (data.length < PAGE) return;
+    after = data[data.length - 1].id;
+  }
+}
+async function takeBack(bid, why) {
+  const at = new Date().toISOString();
+  const { data, error } = await supabaseAdmin.from('GigBid').update({ status: 'withdrawn', withdrawal_reason: 'schedule_conflict', withdrawn_at: at, updated_at: at }).eq('id', bid.id).eq('status', bid.status).select('id');
+  if (error) throw new Error(`Yes not taken back: ${error.message}`);
+  // Picked, or taken back by hand, in the same moment: that stands.
+  if (!data?.length) return;
+  const title = bid.gig.title || 'a job';
+  const row = await dealStore.find(bid.user_id, bid.sent_by_rule);
+  if (row) await standing.recordRun({ ...row, kind: 'deal_took_back' }, { ok: true, name: 'deal_took_back', summary: `Took back my yes: ${title}`, outcome: { gig_id: bid.gig_id, bid_id: bid.id, about: title, price: priceOf(bid) } });
+  await standing.notify(bid.user_id, { title: `I took back my yes: ${title}`, body: why, link: `pantopus://gigs/${bid.gig_id}`, key: `deal:${bid.id}:took-back`, ruleId: bid.sent_by_rule, kind: 'deal_took_back', expiresAt: Date.now() + DAY_MS });
+  await notificationService.createNotification({ userId: bid.gig.user_id, type: 'bid_withdrawn', title: `Bid withdrawn on "${title}"`, body: `${await loadTaskPersonName(bid.user_id, 'A bidder')} withdrew their bid.`, icon: '↩️', link: `/gigs/${bid.gig_id}`, metadata: { gig_id: bid.gig_id }, idempotencyKey: `bid-taken-back:${bid.id}` });
+}
+
 /** What it has said yes to and still stands, for the deal's page: [{ gig_id, bid_id, title, line, state, state_line, link }]. */
 function viewOf(bid, now = Date.now()) {
   const zone = places.gigZone(bid.gig);
@@ -305,12 +361,13 @@ function viewOf(bid, now = Date.now()) {
     link: `pantopus://gigs/${bid.gig_id}`,
   };
 }
-const standingYes = async (ruleIds) => (await sentBy(ruleIds)).filter((bid) => bid.gig && isLive(bid) && (bid.status !== 'accepted' || ['assigned', 'in_progress', 'completed'].includes(bid.gig.status)));
+const standingYes = async (ruleIds) => (await sentBy(ruleIds)).filter(isLive);
 
 // ─── The job ───────────────────────────────────────────────────────────────
 
 /** Every 2 minutes, before the negotiations are answered (services/deals/talk/run.js). */
 async function runAll(now = Date.now()) {
+  await keepHours(now).catch((err) => logger.warn('deals.auto_work_hours_not_kept', { error: err.message }));
   const startedAt = Date.now();
   let count = 0;
   for (let after = null; Date.now() - startedAt < RUN_MS;) {
@@ -319,6 +376,7 @@ async function runAll(now = Date.now()) {
     const { data, error } = await query;
     if (error) throw new Error(`Permissions read failed: ${error.message}`);
     for (const row of data) {
+      if (Date.now() - startedAt > RUN_MS) break;
       try { count += await consider(row, now); } catch (err) { logger.warn('deals.auto_work_failed', { ruleId: row.id, error: err.message }); }
     }
     if (data.length < PAGE) break;

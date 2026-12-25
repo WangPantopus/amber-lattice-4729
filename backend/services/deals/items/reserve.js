@@ -15,7 +15,8 @@ const offers = require('./offers');
 
 /** `state`: where the payment stands, from the buyer's checkout. `name`: the buyer, for the seller. Null when nothing is held for them. */
 function view(listing, offer, { reader, state = null, name = null, now: ms = Date.now() }) {
-  if (offer.status !== 'accepted' || !offer.accepted_until) return null;
+  // Sold for cash, or put away: the offer still reads accepted, and nothing is held any more.
+  if (offer.status !== 'accepted' || !offer.accepted_until || listing.status !== 'pending_pickup') return null;
   const zone = handoff.zoneOf(listing);
   const now = words.at(ms, zone);
   const until = words.near(words.at(offer.accepted_until, zone), now);

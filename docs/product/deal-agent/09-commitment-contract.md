@@ -42,13 +42,14 @@ The sheet of "Find work for me" (contract 02, section 9, and with "Negotiate for
 - **Before the button, the whole of `allowed`, `never`, `others_see` and `ends_line`.** They are the permission. The summary has "Say yes for me · Up to two jobs".
 
 **What it says yes to.** A job at a posted price that leaves the minimum after fee and travel, in the helper's hours, with the time between jobs kept on both sides, asking only for what they said they do, with a day and a length, posted at least five minutes ago, by an adult with a verified home. With "Negotiate for me", also the bid two people settled, five minutes after they did.
-**What it never says yes to:** Need now, licensed work, work by the hour or open to offers, a job that repeats, looking after a child, anything asked for in words alone (tools, a deposit, insurance, special instructions), something that starts within three hours, a poster it has said yes to before, and for a week a poster who asked for less than the minimum.
+**What it never says yes to:** Need now, licensed work, work by the hour or open to offers, a job that repeats, looking after a child, anything asked for in words alone (in the description, as tools, a deposit, insurance or special instructions), something that starts within three hours, a poster it has said yes to before, and for a week a poster who asked for less than the minimum.
 
 **What the helper sees of it**
 
 - The deal's page has `yeses[]`, newest first: `{ gig_id, bid_id, title, line: "$60 · Saturday, January 2, 9–10 AM", state, state_line, link }`. `state` is `waiting` ("They pick by Sat at 11 AM. Nothing is booked yet."), `asked` ("They asked for a change. Answer them yourself.") or `booked`. It stands above the matches, under **"I said yes to"**, also while the search is paused or over. A row opens the task, where today's "Withdraw" takes the yes back, free, until the poster picks.
 - Its `line`: "I said yes to one job. The poster picks." Its `promise`: "I say yes only inside what you allowed. The poster picks and pays."
 - A notice for each: "I said yes to a $60 job" · "Rake leaves, Saturday, January 2, 9–10 AM. Maya still picks and pays. You can take it back until then."; for a settled bid "I sent your $75 bid". A receipt on Taken care of: "Said yes for you: Rake leaves".
+- When its hours are taken by another booking, a yes that still waits is taken back, and both hear it: "I took back my yes: Rake leaves" · "That time is taken now, so I can’t keep it." (`deal_took_back`). A yes on a task that went to somebody else is no longer in `yeses`.
 - When a booked one is called off by either side, or the switch goes off, it stops: "I won’t say yes by myself", with why. `terms.auto` is `null` again.
 
 **What the poster sees.** The same offer as from anyone, and who wrote it: `by_pantopus: true` on the bid in `GET /api/gigs/{id}/bids` and Compare bids, there also `by_line: "Pantopus, for Alex"`. Draw it under the name. Everything else about picking and paying is today's.

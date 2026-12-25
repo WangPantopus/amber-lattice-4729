@@ -290,6 +290,8 @@ const chargeable = (offer, payments) => payments.filter((p) => UNTAKEN.has(p.pay
 const isConfirmed = (payment, offer) => payment.payment_status === PAYMENT_STATES.CAPTURE_PENDING
   || (payment.metadata?.buyer_confirmed_cents === payment.amount_total && payment.metadata?.buyer_confirmed_key === termsKey(offer));
 
+const forgetYes = (paymentId) => noteOnPayment(paymentId, { buyer_confirmed_at: null, buyer_confirmed_cents: null, buyer_confirmed_key: null, buyer_confirmed_via: null });
+
 /** Whether the buyer's bank holds the money. One approved a moment ago, only Stripe may know. */
 async function isHeld(payment) {
   if (payment.payment_status !== PAYMENT_STATES.AUTHORIZE_PENDING) return [PAYMENT_STATES.AUTHORIZED, PAYMENT_STATES.CAPTURE_PENDING].includes(payment.payment_status);
@@ -347,7 +349,11 @@ async function sellTo(offer, { paidAnotherWay = false, bySeller = false, byBuyer
     if (toCharge.length) payment = await charge(toCharge);
     if (toCharge.length && !payment) throw PAYMENT_NOT_READY();
   } catch (err) {
-    if (err.code !== 'PAYMENT_PENDING') await claim.undo();
+    if (err.code !== 'PAYMENT_PENDING') {
+      // Nothing was charged: their yes was for now, and isn't kept for a day when they may think otherwise.
+      for (const one of toCharge) await forgetYes(one.id);
+      await claim.undo();
+    }
     throw err;
   }
   // One payment for one sale: any other hold of theirs goes, now or in the payout job's sweep (never charged).

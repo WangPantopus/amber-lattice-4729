@@ -88,14 +88,10 @@ async function reserve(user, gig, bidId, { amount_cents: amount, cap_cents: cap 
   }
   if (data.error) {
     const other = data.bid_id && bids.find((one) => one.id === data.bid_id);
-    throw (REFUSED[data.error] || REFUSED.CHANGED)({ cap: await capOf(user, gig, cap), name: other ? compare.firstName(other) : 'someone', until: data.until && clock(gig, data.until) });
+    throw (REFUSED[data.error] || REFUSED.CHANGED)({ cap: data.cap, name: other ? compare.firstName(other) : 'someone', until: data.until && clock(gig, data.until) });
   }
   if (!data.reused) await tellReserved(gig, bid, data.claim, user);
   return { status: data.reused ? 200 : 201, reservation: viewForPoster(gig, bid, data.claim) };
-}
-async function capOf(user, gig, cap) {
-  const row = await require('./store').forGig(user.id, gig.id).catch(() => null);
-  return Math.min(...[cap, row?.enabled ? row.config.limit_cents : null].filter(Boolean));
 }
 
 /** POST /api/gigs/:gigId/bids/:bidId/reserve/cancel */
@@ -177,7 +173,7 @@ async function forCompare(gig, bids, now = Date.now()) {
 async function receipt(gig, bidId) {
   const claim = (await ofGig(gig.id)).find((one) => one.bid_id === bidId);
   if (!claim) throw REFUSED.NOT_FOUND();
-  const { data: payments, error } = await supabaseAdmin.from('Payment').select('amount_total, payment_status, payment_succeeded_at, payment_attempted_at, captured_at, refunded_amount, authorization_expires_at, updated_at').eq('gig_id', gig.id).eq('payer_id', gig.user_id).eq('payment_type', 'gig_payment')
+  const { data: payments, error } = await supabaseAdmin.from('Payment').select('amount_total, payment_status, payment_succeeded_at, payment_attempted_at, captured_at, refunded_amount, authorization_expires_at, updated_at').eq('gig_id', gig.id).eq('payer_id', gig.user_id).eq('payee_id', claim.claimant_id).eq('payment_type', 'gig_payment')
     .gte('created_at', claim.created_at).order('created_at', { ascending: true }).limit(20);
   if (error) throw new Error(`Payments read failed: ${error.message}`);
   const zone = places.gigZone(gig);
