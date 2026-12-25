@@ -46,7 +46,7 @@ async function sharedToday(readerId, userIds, now = Date.now()) {
   const store = momentStore();
   const start = DateTime.fromMillis(now, { zone: ZONE }).startOf('day').toUTC().toISO();
   // eslint-disable-next-line global-require
-  const { canReadPost, POST_READ_SELECT } = require('./readAccess');
+  const { readablePosts, POST_READ_SELECT } = require('./readAccess');
   const [moments, posts] = await Promise.all([
     supabaseAdmin.from('Post').select(store.MOMENT_SELECT).eq('is_story', true).in('user_id', userIds)
       .gte('created_at', start).is('archived_at', null).eq('moderation_state', 'live').limit(1000),
@@ -66,8 +66,7 @@ async function sharedToday(readerId, userIds, now = Date.now()) {
     }
   }
   const unlit = (posts.data || []).filter((post) => !lit.has(String(post.user_id)));
-  const readable = await Promise.all(unlit.map((post) => canReadPost(post, readerId).catch(() => false)));
-  unlit.forEach((post, i) => { if (readable[i]) lit.add(String(post.user_id)); });
+  for (const post of await readablePosts(unlit, readerId)) lit.add(String(post.user_id));
   return lit;
 }
 

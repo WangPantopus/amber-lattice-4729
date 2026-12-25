@@ -754,6 +754,12 @@ router.get('/', verifyToken, async (req, res) => {
 // "Top local briefs around you" waits this long at most beside Today's own reads; past it, Today goes without them.
 const LOCAL_BRIEFS_BUDGET_MS = 400;
 
+// How long Today waits for each of weather, air quality and alerts (getHubToday's providerBudgetMs):
+// enough for WeatherKit to be given up on (1.2 s) and Open-Meteo to answer instead. Past it Today opens without that one,
+// and the request goes on to fill its cache for the next read. Without a budget, a service that never answered held Today
+// for its own limit, up to six seconds.
+const TODAY_PROVIDER_BUDGET_MS = 2500;
+
 // `promise`'s answer, or `fallback` once `ms` has passed.
 async function withinBudget(promise, ms, fallback) {
   let timer;
@@ -784,7 +790,7 @@ router.get('/today', verifyToken, async (req, res) => {
     const { todayAround } = require('../services/aroundYouService');
     const located = resolveLocation(req.user.id).catch(() => null);
     const weatherOut = {};
-    const hub = getHubToday(req.user.id, { weatherOut });
+    const hub = getHubToday(req.user.id, { weatherOut, locationRead: located, providerBudgetMs: TODAY_PROVIDER_BUDGET_MS });
     // Around you read once for both "Top local briefs around you" and Today's long brief (founder, 2026-12-04).
     const around = located.then((location) => (location && location.source !== 'none' && location.latitude != null
       ? todayAround({ latitude: location.latitude, longitude: location.longitude, town: location.town || null, userId: req.user.id })
@@ -792,7 +798,9 @@ router.get('/today', verifyToken, async (req, res) => {
     // The brief is read beside Today's own reads and waited for briefly after them; it takes the forecast Today fetched.
     const brief = located.then((location) => (location && location.source !== 'none'
       ? dayBriefWithin({
-        userId: req.user.id, location, hub, around: around.then((read) => read.dayItems), weather: hub.then(() => weatherOut.weather || null),
+        userId: req.user.id, location, hub, around: around.then((read) => read.dayItems),
+        // `false`: Today asked and has no forecast, so the brief doesn't ask, and wait, again.
+        weather: hub.then(() => ('weather' in weatherOut ? weatherOut.weather || false : null)),
       }) : null));
     const [today, localBriefs, morningBrief] = await Promise.all([hub, withinBudget(around.then((read) => read.localBriefs), LOCAL_BRIEFS_BUDGET_MS, []), brief]);
     const shownBrief = today && today.display_mode !== 'hidden' ? morningBrief : null;

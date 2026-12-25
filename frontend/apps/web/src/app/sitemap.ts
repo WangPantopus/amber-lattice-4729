@@ -15,6 +15,7 @@ import {
   newsStoryWhereOf,
 } from '@/lib/site/news';
 import { PILLAR_PAGES } from '@/lib/site/pillarPages';
+import { publicReadLimit } from '@/lib/publicReadLimit';
 
 // The pages search engines may read, at the address every page's canonical link uses. robots.ts points to this file
 // in production only; staging and local builds tell search engines to stay out, whatever is listed here.
@@ -51,6 +52,7 @@ async function countyPages(): Promise<string[]> {
       : { Accept: 'application/json' };
     const res = await fetch(`${API_BASE_URL.replace(/\/+$/, '')}/api/public/county-guide`, {
       next: { revalidate: 3600 },
+      signal: publicReadLimit(),
       headers,
     });
     if (!res.ok) return [];

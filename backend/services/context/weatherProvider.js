@@ -117,4 +117,9 @@ async function readWeather(latitude, longitude, { keep }) {
   };
 }
 
-module.exports = { fetchWeather };
+/** The forecast saved for a place in the last few hours, or null. It asks no provider and never rejects. */
+function savedWeather(latitude, longitude) {
+  return openMeteo.savedWeather(latitude, longitude).catch(() => null);
+}
+
+module.exports = { fetchWeather, savedWeather };
