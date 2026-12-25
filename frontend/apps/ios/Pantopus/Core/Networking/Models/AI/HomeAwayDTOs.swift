@@ -146,7 +146,7 @@ public struct HomeAwayDTO: Decodable, Sendable, Hashable {
     /// Something on the list couldn't be read by this app: without it the list would look whole.
     public let isMissingSome: Bool
 
-    private struct Anything: Decodable, Sendable {}
+    private struct Anything: Decodable {}
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
