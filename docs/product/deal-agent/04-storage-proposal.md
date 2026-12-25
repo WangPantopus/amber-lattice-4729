@@ -258,7 +258,7 @@ No new table and no new column: one more kind of rule (`AgentRule.kind = 'deal_h
 | Row | Whose | What is in it |
 |---|---|---|
 | `role: "shares"` | The owner's | The search and the home. As long as it is there, the search is shared |
-| `role: "joined"` | Each person's who joined | The same two, which sharing they joined, and a mark for the last thing they were told is reserved |
+| `role: "joined"` | Each person's who joined | The same two, which sharing they joined, a mark for the last thing they were told is reserved, and when it ended. It says "This search has ended" for a month and then goes |
 
 Nothing of the search is copied into either, so nothing old can stay behind. The goal itself has no field for it: taking the sharing back is one row that goes, and a running discussion isn't disturbed. Who was shown the question and who kept theirs separate is kept nowhere.
 
@@ -275,6 +275,7 @@ Run on December 25, 2026 against a real local database (Postgres 17) and the loc
 | Something private is reserved | The same notice as for a public thing | The same |
 | A notice waits for the morning, and its reader moves out, or the reservation falls through | It doesn't go out | Dropped both times |
 | Moved out and back, before and after the job | Not followed any more | `404` |
+| Taken back, deleted, over, the owner moved out or closed their account | "This search has ended", the same each time | The same answer, byte for byte |
 | Joined in the moment it is taken back, twelve times | Nothing is left | Nothing |
 | A frozen home, the switch off, the search paused, over and deleted | Hidden, hidden, said, said, gone | As expected |
 

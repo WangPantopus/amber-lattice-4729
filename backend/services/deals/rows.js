@@ -147,7 +147,9 @@ async function rowsOf(user, { now, paused }) {
   const read = rows.length ? await readFor(rows) : null;
   const shown = new Map([...rows.map((row) => view(row, read, { now, paused: Boolean(paused) })), ...(items ? await board.rowsOf(user, all, { now, paused: Boolean(paused) }) : [])].map((one) => [one.deal_id, one]));
   // What others at home can see of it, and the searches of the home this person joined.
-  const [shared, joined] = items ? await Promise.all([require('./household').sharedNow(user), require('./household').rowsOf(user)]) : [new Set(), []];
+  // Unread, the page is as it is without it.
+  const unread = (none) => (err) => { logger.warn('deals.home_unread', { userId: user.id, error: err.message }); return none; };
+  const [shared, joined] = items ? await Promise.all([require('./household').sharedNow(user).catch(unread(new Set())), require('./household').rowsOf(user).catch(unread([]))]) : [new Set(), []];
   for (const one of shown.values()) if (shared.has(one.deal_id)) one.home_line = 'Shared with your home';
   const views = [...(repeating || []), ...all.map((row) => shown.get(row.id)).filter(Boolean), ...joined];
   return { on: true, coming: views.filter((one) => one.state !== 'off'), off: views.filter((one) => one.state === 'off') };
@@ -176,7 +178,8 @@ function receiptOf(run, time) {
 
 /** GET /api/ai/taken-care-of/pause-preview: what stops, and what doesn't. `others`: how many other standing things there are. */
 async function pausePreview(user, { others = 0, now }) {
-  const { coming: all } = await rowsOf(user, { now, paused: false });
+  // A search of the home that they only joined isn't theirs to pause.
+  const all = (await rowsOf(user, { now, paused: false })).coming.filter((row) => row.kind !== 'deal_home');
   const again = all.filter((row) => row.kind === 'deal_repeat').length;
   const coming = all.filter((row) => row.kind !== 'deal_repeat');
   const isSearch = (row) => ['deal_work', 'deal_buy'].includes(row.kind);

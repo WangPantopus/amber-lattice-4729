@@ -118,12 +118,12 @@ Where the design left something open, or the app already does it another way.
 | 98 | Nothing private is negotiated, and nobody says yes for its owner | A private offer has no counter, on purpose, and stays as it is (storage page, section 1) |
 | 99 | On a private thing, prices under the asking one are judged one at a time, and after an offer was taken back a lower one waits twelve hours. A higher one doesn't | By going down step by step, or with several at once, anybody could find the lowest price |
 | 100 | An offer that crosses a change of the thing is refused with "The owner just changed something about it" | It was made on terms that don't stand, and nobody could have accepted it |
-| 101 | A shared search doesn't say whose it is, and its owner isn't told who joined | The rule lists what whoever joins sees, and a name isn't in it. Somebody can always ask at home |
+| 101 | A shared search says whose it is, and its owner sees who joined, by first name. Both read so before they choose | Whoever joins has to know whom to talk to (13, the drawing). Nobody else at home learns who joined |
 | 102 | The question at home reads only what was shared. No code looks at another person's goals to answer it | "Never a hint, a delay or another sentence about a private one": what isn't read can't show |
 | 103 | What was found stands in order of price, with the asking price alone | The owner's order and the total with delivery would say what they prefer and how far they go |
-| 104 | "Reserved" says neither what nor from whom, for a public thing as for a private one | A sentence that is different for a private thing would say that there is one |
+| 104 | "Reserved" says what is looked for and for when, in the same words for a public thing and a private one, and never the price | A sentence that is different for a private thing would say that there is one. The agreed price says how the owner negotiates |
 | 105 | A search that repeats can't be shared | Each week starts a new one, and a yes for one shouldn't open the next |
-| 106 | Moving out ends it for good, also for somebody who comes back; so does sharing again after taking it back | Whoever may look should have been let in for this one |
+| 106 | Whatever ends it, whoever joined reads "This search has ended", without why, and it is for good: also when the owner comes back or shares again | A reason would tell something about the owner. Whoever may look should have been let in for this one |
 
 ## Kept for later phases
 

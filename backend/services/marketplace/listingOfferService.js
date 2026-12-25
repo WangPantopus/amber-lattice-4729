@@ -738,7 +738,7 @@ async function afterYes(offer, done) {
     logger.warn('Accept notification failed (non-blocking)', { error: err.message });
   });
   // Whoever at the buyer's home joined the search it came from (services/deals/household.js); without that switch, nobody.
-  await require('../deals/household').heardYes(offer.buyer_id);
+  require('../deals/household').heardYes(offer.buyer_id);
 }
 
 /** The buyer's notice of a yes that was written just before the server stopped. Nothing when they have it, or when the offer isn't accepted any more. */

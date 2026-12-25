@@ -411,7 +411,7 @@ async function book(row, invite, access, patch = {}) {
     // What they were watching for is found.
     // eslint-disable-next-line global-require
     await require('./wants').found(invite.candidate_id, booked).catch((err) => logger.warn('dispatch.goods.watch_not_closed', { error: err.message }));
-    await atHomeOf(invite.candidate_id);
+    atHomeOf(invite.candidate_id);
   }
   return booked;
 }
@@ -460,7 +460,7 @@ async function approve({ user, dispatchId, offerId, termsDigest, accessKind = nu
   const { error } = await supabaseAdmin.from('DispatchInvite').update({ expires_at: noted.scope_packet.deal.pay_by }).eq('id', invite.id).eq('status', 'quoted');
   if (error) logger.warn('dispatch.goods.pay_window_not_set', { inviteId: invite.id, error: error.message });
   await notices.offerApproved(noted, invite, noted.scope_packet.deal.pay_by);
-  await atHomeOf(invite.candidate_id);
+  atHomeOf(invite.candidate_id);
   return noted;
 }
 

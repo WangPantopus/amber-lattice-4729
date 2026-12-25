@@ -170,24 +170,28 @@ async function preview(user, { role, subject = null, terms: raw = {}, repeat = n
   const expiresAt = new Date(now.getTime() + CARD_MS).toISOString();
   const cardId = read.problems.length ? null : await storeCard(user.id, {
     title: read.title, expiresAt,
-    deal: { ...(atHome && shared !== undefined ? { share_home: atHome.choice === 'home' } : {}), rule_id: row?.id || null, from_revision: row?.revision || null, revision: next, terms: read.terms, home_id: read.home?.id || null, summary: clip(read.sentence, 200), ends_at: read.ends.toUTC().toISO() },
+    deal: { ...(atHome && (shared !== undefined || atHome.over) ? { share_home: atHome.choice === 'home' } : {}), rule_id: row?.id || null, from_revision: row?.revision || null, revision: next, terms: read.terms, home_id: read.home?.id || null, summary: clip(read.sentence, 200), ends_at: read.ends.toUTC().toISO() },
   });
   return {
     card_id: cardId, expires_at: cardId ? expiresAt : null, rule_id: row?.id || null, revision: next, title: read.title,
     terms: read.terms, summary: read.summary, allowed: read.allowed, never: read.never, others_see: atHome?.choice === 'home' ? household().othersSee(read.others_see) : read.others_see, ends_line: read.ends_line, problems: read.problems,
-    levels: read.levels, ...(atHome ? { household: atHome } : {}), ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(read.gig ? { typical: await typicalFor(read.gig) } : {}),
+    levels: read.levels, ...(atHome ? { household: { choice: atHome.choice, options: atHome.options, existing: atHome.existing } } : {}), ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(read.gig ? { typical: await typicalFor(read.gig) } : {}),
     ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents } : {}), ...(read.automatic ? { automatic: read.automatic } : {}), ...(await beside(user, read, live, now, { kind: read.listing?.item_facts?.kind })),
     // Only for someone with private matches: that this looks there too, and what happens to a heads-up it was given.
     ...(read.private?.line ? { private_line: read.private.line } : {}), ...(read.private?.linked_line ? { linked_line: read.private.linked_line } : {}),
   };
 }
 
-/** What a buyer's sheet shows about their home. Unread, the sheet is as it is without it, and nothing is shared. */
+/**
+ * What a buyer's sheet shows about their home. Unread, a new search has a sheet without it and is theirs alone. Where something was chosen, or may be
+ * shared already, the sheet would say what isn't so: then it is read again.
+ */
 async function homeSheet(user, given) {
   try {
     return await household().forSheet(user, given);
   } catch (err) {
     logger.warn('household.sheet_unread', { userId: user.id, error: err.message });
+    if (given.row || given.shared !== undefined) throw new DealError(503, 'HOME_UNREAD', 'Your home couldn’t be checked right now. Please try again.');
     return null;
   }
 }
@@ -238,7 +242,7 @@ async function previewRepeat(user, { role, raw, repeat, ruleId, revision, live }
   const next = row ? row.revision + 1 : 1;
   const expiresAt = new Date(now.getTime() + CARD_MS).toISOString();
   // It is just theirs; but one that somebody at home shared is said here too.
-  const atHome = async () => { const shown = role === 'buyer' && !row ? await homeSheet(user, { home: read.home, terms: read.terms, repeats: true }) : null; return shown ? { household: shown } : {}; };
+  const atHome = async () => { const shown = role === 'buyer' && !row ? await homeSheet(user, { home: read.home, terms: read.terms, repeats: true }) : null; return shown ? { household: { choice: shown.choice, options: shown.options, existing: shown.existing } } : {}; };
   const cardId = sheet.problems.length ? null : await storeCard(user.id, {
     title: sheet.title, expiresAt, deal: { repeat: true, rule_id: row?.id || null, from_revision: row?.revision || null, revision: next, terms: { ...sheet.terms, ...(role === 'poster' ? { since: row?.config.since || now.toISOString() } : {}) }, summary: clip(sheet.sentence, 200), ends_at: sheet.ends.toUTC().toISO() },
   });
@@ -349,7 +353,7 @@ async function confirm(user, card, now = new Date()) {
   const targetId = card.result?.ref || deal.rule_id || cardId;
   const row = await store.find(user.id, targetId);
   // The same tap again: what it did the first time, as it stands now. It never switches anything back on.
-  if (row && row.config.card_id === cardId) return { status: 200, rule: { ...ruleView(row), ...(card.status === 'done' ? {} : await atHomeAs(user, row, deal)) } };
+  if (row && row.config.card_id === cardId) return { status: 200, rule: { ...ruleView(row), ...await atHomeAs(user, row, card.status === 'done' ? {} : deal) } };
   if (card.status === 'done') throw deal.rule_id || !row ? changed() : notFound();
   // Read by itself, one that a repeating one started becomes a deal of its own: it keeps nothing of that.
   if (Date.parse(card.payload.expires_at) <= now.getTime()) throw new DealError(410, 'CARD_EXPIRED', 'These instructions are a while old. Read them once more.');
@@ -382,7 +386,7 @@ async function confirm(user, card, now = new Date()) {
     const { data, error } = await supabaseAdmin.from('AgentRule').insert({ id: cardId, user_id: user.id, kind: store.KIND, revision: 1, created_at: now.toISOString(), ...fields }).select(store.FIELDS).single();
     if (error?.code === '23505') {
       const first = await store.find(user.id, cardId);
-      if (first) return { status: 200, rule: ruleView(first) };
+      if (first) return { status: 200, rule: { ...ruleView(first), ...await atHomeAs(user, first, deal) } };
       throw changed();
     }
     if (error) throw new Error(`Deal save failed: ${error.message}`);
@@ -396,8 +400,8 @@ async function confirm(user, card, now = new Date()) {
   return { status: deal.rule_id ? 200 : 201, rule: { ...ruleView(saved), ...shared } };
 }
 
-/** "Just mine" or "Our home's", as the sheet said it: { home_shared }, or nothing when it said nothing. */
-const atHomeAs = async (user, row, deal) => (deal.share_home === undefined ? {} : { home_shared: await household().settle(user, row, deal.share_home) });
+/** "Just mine" or "Our home's", as the sheet said it, and how it stands now: { home_shared }, or nothing without the switch. */
+const atHomeAs = async (user, row, deal) => { const shared = await household().settled(user, row, deal.share_home); return shared === null ? {} : { home_shared: shared }; };
 const ruleView = (row) => ({ id: row.id, kind: row.kind || store.KIND, role: row.config.role, revision: row.revision, state: store.stateOf(row), enabled: row.enabled, ends_at: row.ends_at });
 
 /** PATCH /api/ai/rules/:id for a deal: only off. Turning it on is reading it again and confirming. */

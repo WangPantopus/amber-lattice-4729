@@ -106,7 +106,7 @@ function judge({ item: row, miles, place }, terms, { mustsOf, heard, now }) {
  * Everything private about a goal: { fits, ask, outside, mine, line }, or null while it isn't on for this person. `mine`: their own offers on
  * such things since the goal began. Throws when anything can't be read, a block included: nothing is shown on a guess.
  */
-async function matchesFor(row, { now, home, mustsOf, strict = true }) {
+async function matchesFor(row, { now, home, mustsOf, strict = true, others = false }) {
   const account = await require('../../talk/talks').accountOf(row.user_id);
   if (!account || !(await (strict ? privateOnOrThrow : privateOn)(account))) return null;
   const terms = row.config;
@@ -121,8 +121,8 @@ async function matchesFor(row, { now, home, mustsOf, strict = true }) {
     fits: (item, miles) => answers(item, miles, asked, terms),
   });
   // Whatever they have an offer on stands with their offers, also one from before the goal.
-  const offered = new Set(invites.map((one) => one.item.id));
-  const judged = near.filter(({ item }) => !offered.has(item.id)).sort((a, b) => a.miles - b.miles || Date.parse(b.item.created_at) - Date.parse(a.item.created_at)).map((one) => judge(one, terms, { mustsOf, heard: asks().heardBy(one.item, row.user_id), now }));
+  const offered = new Set(others ? [] : invites.map((one) => one.item.id));
+  const judged = near.filter(({ item }) => !offered.has(item.id)).sort((a, b) => a.miles - b.miles || Date.parse(b.item.created_at) - Date.parse(a.item.created_at)).map((one) => judge(one, terms, { mustsOf, heard: others ? undefined : asks().heardBy(one.item, row.user_id), now }));
   const of = (fit) => judged.filter((one) => one.fit === fit);
   // The nearest first, and no more than a private search shows.
   const fits = of('yes').slice(0, SHOWN);
