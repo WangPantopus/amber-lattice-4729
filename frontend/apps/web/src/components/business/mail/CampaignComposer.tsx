@@ -326,14 +326,14 @@ export default function CampaignComposer({ businessId, business, verified, locat
   const area = neighborhood && !neighborhood.below_floor ? neighborhood.pantopus : null;
   const budgetChoices = area?.budget_choices_cents?.length ? area.budget_choices_cents : BUDGET_PRESETS;
   const budgetMin = area?.min_budget_cents ?? BUDGET_MIN;
-  // Until they choose one, a small area starts at the budget that covers every home in it.
+  // Until they choose one, the budget follows the area: what covers every home in a small one, the usual $100 in any other.
   const budgetTouched = useRef(Boolean(draft?.budget_total_cents));
-  const coversArea = area?.budget_choices_cents?.length && area.max_budget_cents < BUDGET_PRESETS[0]
-    ? Math.max(area.max_budget_cents, budgetMin) : null;
+  const areaBudget = !area?.budget_choices_cents?.length ? null
+    : area.max_budget_cents < BUDGET_PRESETS[0] ? Math.max(area.max_budget_cents, budgetMin) : 10000;
   useEffect(() => {
-    if (budgetTouched.current || locked || coversArea === null) return;
-    setForm((f) => (f.budgetCents === coversArea ? f : { ...f, budgetCents: coversArea, customBudget: '' }));
-  }, [coversArea, locked]);
+    if (budgetTouched.current || locked || areaBudget === null) return;
+    setForm((f) => (f.budgetCents === areaBudget ? f : { ...f, budgetCents: areaBudget, customBudget: '' }));
+  }, [areaBudget, locked]);
 
   // ---- saving the draft ----
   const savedRef = useRef(saved);
