@@ -311,6 +311,8 @@ struct DealAct {
     var isEnabled = true
     /// It is on its way; nothing else can be tapped.
     var isBusy = false
+    /// It ends something: its words are red.
+    var isDestructive = false
     let identifier: String
     /// More than one place it can lead: a menu on the button.
     var choices: [Choice] = []
@@ -350,7 +352,7 @@ struct DealQuietButton: View {
             if act.isBusy { ProgressView().controlSize(.small) }
             Text(act.title)
                 .scaledFont(16, weight: .semibold)
-                .foregroundStyle(rests ? Theme.Color.appTextMuted : Theme.Color.primaryInk)
+                .foregroundStyle(rests ? Theme.Color.appTextMuted : act.isDestructive ? Theme.Color.error : Theme.Color.primaryInk)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }

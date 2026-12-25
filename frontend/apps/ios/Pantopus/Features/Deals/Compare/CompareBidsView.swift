@@ -28,7 +28,7 @@ struct CompareBidsScreen: View {
             if GigScopeFlags.shared.isOn {
                 CompareBidsView(
                     gigId: gigId,
-                    opensBid: opensBid,
+                    opens: opensBid.map(CompareBidsView.Opened.bid),
                     onBack: onBack,
                     onOpenProfile: onOpenProfile,
                     onOpenTask: onOpenTask ?? openTask
@@ -67,19 +67,23 @@ struct CompareBidsScreen: View {
 }
 
 struct CompareBidsView: View {
-    /// A bid open over the list, on an iPhone.
-    private struct Pushed: Hashable {
-        let bidId: String
+    /// What stands beside the list, or over it on an iPhone.
+    enum Opened: Hashable {
+        case bid(String)
+        /// A discussion.
+        case talk(String)
     }
 
     @State private var model: CompareBidsModel
     /// Beside the list, or in its place on a narrow big screen.
-    @State private var opened: String?
-    @State private var pushed: Pushed?
+    @State private var opened: Opened?
+    @State private var pushed: Opened?
     @State private var asking: GigCompareBid?
+    /// An offer or a question that begins a discussion.
+    @State private var beginning: GigTalkBeginning?
     @State private var instructing: LetPantopusModel?
-    @State private var highlighted: String?
-    private let opensBid: String?
+    @State private var highlighted: Opened?
+    private let opens: Opened?
     private let onBack: @MainActor () -> Void
     private let onOpenProfile: @MainActor (String) -> Void
     private let onOpenTask: @MainActor () -> Void
@@ -87,13 +91,13 @@ struct CompareBidsView: View {
 
     init(
         gigId: String,
-        opensBid: String? = nil,
+        opens: Opened? = nil,
         onBack: @escaping @MainActor () -> Void,
         onOpenProfile: @escaping @MainActor (String) -> Void,
         onOpenTask: @escaping @MainActor () -> Void
     ) {
         _model = State(initialValue: CompareBidsModel(gigId: gigId))
-        self.opensBid = opensBid
+        self.opens = opens
         self.onBack = onBack
         self.onOpenProfile = onOpenProfile
         self.onOpenTask = onOpenTask
@@ -104,21 +108,22 @@ struct CompareBidsView: View {
         model.hired == nil ? model.page?.bids ?? [] : []
     }
 
+    /// People who suggested terms and have no bid yet.
+    private var talks: [GigTalkItem] {
+        model.hired == nil ? model.page?.talks ?? [] : []
+    }
+
+    private var isEmpty: Bool {
+        bids.isEmpty && talks.isEmpty
+    }
+
     var body: some View {
         ListBesideDetail(
-            opened: Binding(get: { opened.flatMap { model.bid($0) == nil ? nil : $0 } }, set: { opened = $0 }),
-            hasRows: !bids.isEmpty,
-            isNew: bids.isEmpty,
+            opened: Binding(get: { opened.flatMap { isHere($0) ? $0 : nil } }, set: { opened = $0 }),
+            hasRows: !isEmpty,
+            isNew: isEmpty,
             list: { isBeside in list(isBeside: isBeside) },
-            detail: { id in
-                CompareBidPage(
-                    model: model,
-                    bidId: id,
-                    onOpenProfile: onOpenProfile,
-                    onBack: { opened = nil },
-                    onAsk: { asking = $0 }
-                )
-            },
+            detail: { detail($0) { opened = nil } },
             placeholder: {
                 BesideListNote(
                     icon: .copy,
@@ -136,19 +141,21 @@ struct CompareBidsView: View {
         .onChange(of: bids.map(\.id), initial: true) { openAsked() }
         .modifier(CompareBidsFollower(model: model))
         .navigationDestination(item: $pushed) { page in
-            CompareBidPage(
-                model: model,
-                bidId: page.bidId,
-                onOpenProfile: onOpenProfile,
-                onBack: { pushed = nil },
-                onAsk: { asking = $0 }
-            )
-            .readableColumn()
-            .toolbar(.hidden, for: .navigationBar)
-            // It covers the list, which stops listening.
-            .modifier(CompareBidsFollower(model: model))
-            .pushedPage(page)
+            detail(page) { pushed = nil }
+                .readableColumn()
+                .toolbar(.hidden, for: .navigationBar)
+                // It covers the list, which stops listening.
+                .modifier(CompareBidsFollower(model: model))
+                .pushedPage(page)
         }
+        .modifier(BeginsGigTalk(beginning: $beginning, onBegan: { talkId, words in
+            model.toast = words
+            open(.talk(talkId))
+            Task { await model.read() }
+        }, onStale: { words in
+            model.toast = ToastMessage(text: words, kind: .error)
+            Task { await model.read() }
+        }))
         .sheet(item: $asking) { bid in
             AskForChangeSheet(gigId: model.gigId, bid: bid) { words in
                 asking = nil
@@ -171,6 +178,39 @@ struct CompareBidsView: View {
         .accessibilityIdentifier("compareBids")
     }
 
+    /// A bid that was withdrawn meanwhile isn't; what became of a discussion its own page says.
+    private func isHere(_ page: Opened) -> Bool {
+        if case let .bid(id) = page { return model.bid(id) != nil }
+        return true
+    }
+
+    @ViewBuilder
+    private func detail(_ page: Opened, onClose: @escaping @MainActor () -> Void) -> some View {
+        switch page {
+        case let .bid(id):
+            CompareBidPage(
+                model: model,
+                bidId: id,
+                onOpenProfile: onOpenProfile,
+                onBack: onClose,
+                onAsk: { asking = $0 },
+                onBegin: { beginning = $0 },
+                onOpenTalk: { open(.talk($0)) }
+            )
+        case let .talk(id):
+            GigTalkPageView(
+                model: GigTalkModel(gigId: model.gigId, talkId: id),
+                places: GigTalkPlaces(
+                    onBack: onClose,
+                    onOpenProfile: onOpenProfile,
+                    onOpenTask: onOpenTask,
+                    onOpenBids: { bidId in if let bidId { open(.bid(bidId)) } else { onClose() } },
+                    onChanged: { Task { await model.read() } }
+                )
+            )
+        }
+    }
+
     // MARK: The list
 
     private func list(isBeside: Bool) -> some View {
@@ -191,7 +231,9 @@ struct CompareBidsView: View {
                         .padding(.bottom, Spacing.s8)
                 }
                 .refreshable { await model.read() }
-                .arrowKeysMove(selection: $highlighted, through: bids.map(\.id), scrollingWith: proxy) { open($0) }
+                .arrowKeysMove(
+                    selection: $highlighted, through: bids.map { .bid($0.id) } + talks.map { .talk($0.id) }, scrollingWith: proxy
+                ) { open($0) }
             }
             .overlay(alignment: .bottom) { CompareBidsToast(model: model) }
             if !isBeside, let bid = model.paying ?? model.picked, model.hired == nil { button(bid) }
@@ -244,7 +286,7 @@ struct CompareBidsView: View {
     @ViewBuilder
     private func rows(_ page: GigCompareResponse, isBeside: Bool) -> some View {
         if bids.isEmpty {
-            if model.hired == nil, let empty = page.empty {
+            if model.hired == nil, talks.isEmpty, let empty = page.empty {
                 EmptyState(icon: .copy, headline: empty.title, subcopy: empty.line ?? "")
                     .padding(.top, Spacing.s10)
                     .frame(maxWidth: .infinity)
@@ -256,12 +298,15 @@ struct CompareBidsView: View {
                 CompareBidCard(
                     bid: bid,
                     isBeside: isBeside,
-                    isOpen: isBeside && opened == bid.id,
+                    isOpen: isBeside && (opened == .bid(bid.id) || opened == bid.talk.map { .talk($0.id) }),
                     isPicked: page.recommendation?.bidId == bid.id,
                     tellsWhy: !bids.contains(where: \.isBeingPaid)
-                ) { open(bid.id) }
-                    .id(bid.id)
-                    .arrowKeyHighlight(highlighted == bid.id)
+                ) { open(.bid(bid.id)) }
+                    .id(Opened.bid(bid.id))
+                    .arrowKeyHighlight(highlighted == .bid(bid.id))
+                if !isBeside, let talk = bid.talk {
+                    GigTalkCard(isLive: talk.isLive, line: talk.line, identifier: "compareBids.talk.\(bid.id)") { open(.talk(talk.id)) }
+                }
             }
             if let why = page.recommendation {
                 DealCard(title: why.title, line: why.line, tone: .info, identifier: "compareBids.why")
@@ -275,19 +320,32 @@ struct CompareBidsView: View {
                 DealQuietButton(act: profiles(label))
             }
         }
+        discussed(isBeside: isBeside)
         if model.hired == nil { handle(page) }
     }
 
-    private func open(_ id: String) {
-        highlighted = nil
-        if WideLayout.mayBeBigScreen { opened = id } else { pushed = Pushed(bidId: id) }
+    @ViewBuilder
+    private func discussed(isBeside: Bool) -> some View {
+        if !talks.isEmpty {
+            DealOverline(text: "For discussion")
+            ForEach(talks) { item in
+                GigTalkItemRow(item: item, isBeside: isBeside, isOpen: isBeside && opened == .talk(item.id)) { open(.talk(item.id)) }
+                    .id(Opened.talk(item.id))
+                    .arrowKeyHighlight(highlighted == .talk(item.id))
+            }
+        }
     }
 
-    /// The bid a link named, once, when it is still here.
+    private func open(_ page: Opened) {
+        highlighted = nil
+        if WideLayout.mayBeBigScreen { opened = page } else { pushed = page }
+    }
+
+    /// The bid a link named, once, when it is still here; a discussion says itself what became of it.
     private func openAsked() {
-        guard !hasOpenedAsked, let opensBid, model.bid(opensBid) != nil else { return }
+        guard !hasOpenedAsked, let opens, isHere(opens) else { return }
         hasOpenedAsked = true
-        open(opensBid)
+        open(opens)
     }
 
     /// "See both profiles": straight there for one, else a menu on the button itself, in the list's order.
@@ -465,6 +523,11 @@ private struct CompareBidCard: View {
             if let line = bid.counterLine {
                 Text(line).scaledFont(14).foregroundStyle(Theme.Color.appTextSecondary)
             }
+            if let talk = bid.talk {
+                Text(talk.isLive ? talk.line : "Discussion ended")
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(Theme.Color.primaryInkStrong)
+            }
             // That the task changed is in the short line already.
             if let why, bid.status != "pending" {
                 Text(why).scaledFont(14).foregroundStyle(Theme.Color.warning)
@@ -488,7 +551,7 @@ private struct CompareBidCard: View {
         [
             bid.person.name, bid.person.ratingLine?.replacingOccurrences(of: "\u{2605} ", with: "Rated "),
             bid.person.badges?.joined(separator: ", "), bid.totalLine, isBeside ? bid.scopeShort : bid.scopeLine, bid.counterLine,
-            why, isPicked ? "Pantopus would pick this one" : nil
+            why, isPicked ? "Pantopus would pick this one" : nil, isBeside ? bid.talk?.line : nil
         ]
         .compactMap { $0?.trimmingCharacters(in: CharacterSet(charactersIn: ". ")) }
         .filter { !$0.isEmpty }

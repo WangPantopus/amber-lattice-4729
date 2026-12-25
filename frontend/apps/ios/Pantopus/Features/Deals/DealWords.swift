@@ -15,6 +15,10 @@ enum DealWords {
     static let offline = "You\u{2019}re offline. Nothing was sent."
     /// A save that may have happened.
     static let unsure = "I couldn\u{2019}t confirm that. Check before you try again."
+    /// It surely didn't go.
+    static let notSent = "We couldn\u{2019}t send this. Try again."
+    /// The other person answered while something was being written.
+    static let newerAnswer = "There\u{2019}s a newer answer. Look at it first."
     static let promise = "I\u{2019}ll look for the best fit within your rules. You can see what I did and stop new actions at any time."
 
     /// On a deal of a kind this version has no screens for.
@@ -191,6 +195,16 @@ enum DealTimes {
         guard let zone = id.flatMap(TimeZone.init(identifier:)), zone.secondsFromGMT() != TimeZone.current.secondsFromGMT(),
               let name = zone.localizedName(for: .generic, locale: Locale(identifier: "en_US")) else { return nil }
         return "Times are at \(place): \(name)."
+    }
+
+    /// The first time to offer when nobody named one: the start of the task's own time, for as long as the work takes. One that
+    /// is open already starts with the next quarter hour that leaves time to send this.
+    static func proposed(opens: Date?, closes: Date?, length: TimeInterval) -> (starts: Date, ends: Date) {
+        let quarters = (Date().timeIntervalSinceReferenceDate / 900 + 1).rounded(.up)
+        let soon = Date(timeIntervalSinceReferenceDate: quarters * 900)
+        let nextHour = Calendar.current.nextDate(after: Date(), matching: DateComponents(minute: 0), matchingPolicy: .nextTime) ?? soon
+        let from = opens.map { $0 > Date() ? $0 : soon } ?? nextHour
+        return (from, min(from.addingTimeInterval(length), closes ?? .distantFuture))
     }
 
     static func calendar(_ zone: TimeZone) -> Calendar {

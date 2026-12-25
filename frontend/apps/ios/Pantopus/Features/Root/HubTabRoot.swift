@@ -586,6 +586,7 @@ public enum HubRoute: Hashable {
     /// The poster's bids side by side (`pantopus://gigs/:id/bids`), a deal's own page (`pantopus://deals/:id`) and "Find
     /// work for me".
     case compareBids(gigId: String, bidId: String?)
+    case gigTalk(gigId: String, talkId: String)
     case deal(id: String)
     case findWork
     /// A table asked for at a café (`pantopus://tables/:id`), and a café's requests, or one of them, for its team.
@@ -1497,7 +1498,7 @@ public struct HubTabRoot: View {
              .walletActivityList, .stamps, .mailTask, .mailTaskList, .mailTranslation,
              .packageGig, .earn, .businessOwner, .businessOwnerAt, .businessCatalog, .businessInbox, .businessMailOffers, .viewAs,
              .businessOrders, .order, .businessPunchCard, .dispatchDetail, .table, .businessTables,
-             .compareBids, .deal, .findWork,
+             .compareBids, .gigTalk, .deal, .findWork,
              .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
              .homeClaimReview, .christmasCards, .cardSheet, .cardPage, .mailSentCard, .businessMap, .businessMapAt:
@@ -2288,6 +2289,9 @@ public struct HubTabRoot: View {
             _ = router.consume()
         case let .gigBids(gigId, bidId):
             path.append(.compareBids(gigId: gigId, bidId: bidId))
+            _ = router.consume()
+        case let .gigTalk(gigId, talkId):
+            path.append(.gigTalk(gigId: gigId, talkId: talkId))
             _ = router.consume()
         case let .deal(id):
             path.append(.deal(id: id))
@@ -4839,6 +4843,10 @@ public struct HubTabRoot: View {
             CompareBidsScreen(gigId: gigId, opensBid: bidId, onBack: { pop() }, onOpenProfile: { push(.publicProfile(userId: $0)) })
                 .id("\(gigId)|\(bidId ?? "")")
                 .pushedPage("\(gigId)|\(bidId ?? "")")
+        case let .gigTalk(gigId, talkId):
+            GigTalkScreen(gigId: gigId, talkId: talkId, onBack: { pop() }, onOpenProfile: { push(.publicProfile(userId: $0)) })
+                .id(talkId)
+                .pushedPage(talkId)
         case let .deal(id):
             DealPageView(id: id) { pop() }.id(id).pushedPage(id)
         case .findWork:
@@ -5417,7 +5425,7 @@ extension HubRoute {
         // Launch cut #4 (Open gigs): browse, post, bids and gig offers. A
         // task's own detail (`.gigDetail`) and My tasks stay.
         case .gigsFeed, .gigSearch, .nearbyMapForGigs, .tasksMap, .composeGig, .quickPostGig, .editGig,
-             .myBids, .offers, .compareBids, .deal, .findWork:
+             .myBids, .offers, .compareBids, .gigTalk, .deal, .findWork:
             LaunchFeatures.openGigs
         // Launch cuts #4 + #10: a package's task, opened from its mail.
         case .packageGig:

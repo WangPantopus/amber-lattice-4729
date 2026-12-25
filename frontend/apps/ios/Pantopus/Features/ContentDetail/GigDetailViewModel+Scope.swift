@@ -9,6 +9,34 @@
 import Foundation
 
 extension GigDetailViewModel {
+    /// A helper's discussion of the terms (`docs/product/deal-agent/05-negotiation-contract.md`, section 6). It is asked for also
+    /// while its own switch is off: one that is under way has to be found, and can be ended.
+    func loadTalks(whileCurrent: () -> Bool) async {
+        guard usesScope, !viewerIsOwner, rawGig?.status?.lowercased() == "open" || talkList?.talks.isEmpty == false else {
+            talkList = nil
+            return
+        }
+        // Without an answer what was there stays.
+        guard let fresh = try? await api.request(GigTalkEndpoints.list(gigId: gigId), as: GigTalkList.self),
+              whileCurrent() else { return }
+        talkList = fresh
+    }
+
+    /// The discussion there is: before the bid while it goes on, and after it ended only where there is no bid.
+    var helperTalk: GigTalkItem? {
+        talkList?.talks.first.flatMap { $0.isLive || !viewerCanEditBid ? $0 : nil }
+    }
+
+    /// "Suggest terms first", under "Send a bid".
+    var talkStart: GigTalkList.Start? {
+        viewerIsOwner || viewerCanEditBid || rawGig?.status?.lowercased() != "open" ? nil : talkList?.start
+    }
+
+    /// A bid that is sent, changed or withdrawn by hand ends it.
+    var isDiscussing: Bool {
+        helperTalk?.isLive == true
+    }
+
     /// This task's bids answer what it includes. One from before the list works as it did.
     var usesScope: Bool {
         GigScopeFlags.shared.isOn && rawGig?.requirements != nil

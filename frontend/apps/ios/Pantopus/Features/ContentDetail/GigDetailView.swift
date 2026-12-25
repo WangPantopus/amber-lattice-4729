@@ -98,7 +98,9 @@ public struct GigDetailView: View {
                 },
                 onSecondaryAction: { openChat() },
                 onQuietAction: {
-                    if viewModel.usesScope {
+                    if let start = viewModel.talkStart {
+                        deals.beginning = .first(start, gigId: viewModel.gigId)
+                    } else if viewModel.usesScope {
                         deals.form = BidFormTarget(gigId: viewModel.gigId, kind: .suggest)
                     } else {
                         namedPrice = .suggestion
@@ -404,6 +406,9 @@ public struct GigDetailView: View {
                         }
                     }
                 }
+            }
+            if let talk = viewModel.helperTalk, LaunchFeatures.openGigs {
+                GigHelperTalk(talk: talk, hasBid: viewModel.viewerCanEditBid) { deals.talking = GigTalking(talkId: talk.id) }
             }
             // Bidder side — on a set price, where the viewer's offer stands;
             // elsewhere "Your bid" with Update / Withdraw and, while a
@@ -1073,6 +1078,7 @@ public struct GigDetailView: View {
 
     private func presentBidSheet() {
         guard let gig = viewModel.rawGig else { return }
+        if viewModel.isDiscussing { return deals.asksToBid = true }
         if viewModel.usesScope { return deals.form = BidFormTarget(gigId: gig.id) }
         bidSheetTarget = EditBidSheetTarget(
             id: "new-bid-\(gig.id)",
