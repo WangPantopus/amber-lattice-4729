@@ -22,7 +22,8 @@ const FAR = Number.MAX_SAFE_INTEGER;
 /** What an offer comes to for this seller: { total, net, end, inTime, loads }. Pure. */
 function measure(offer, terms, feePct) {
   const said = offers.termsOf(offer);
-  const net = stripeService.calculateFees(said.total_cents, feePct).amountToPayee;
+  // For the item itself: a delivery's price is for bringing it, and the seller's own prices are for the item.
+  const net = offers.netFor(said, feePct);
   const end = said.window ? Date.parse(said.window.end) : FAR;
   const by = terms?.by ? Date.parse(terms.by) : null;
   return {
@@ -50,7 +51,7 @@ function rank(measured, strategy) {
 
 /** "The $390 alternative is for Monday. You want the sofa gone by Friday." */
 function whyLine(best, others, terms, { noun, zone, now }) {
-  const more = others.filter((one) => one.said.total_cents > best.said.total_cents).sort((a, b) => b.said.total_cents - a.said.total_cents)[0];
+  const more = others.filter((one) => one.net > best.net).sort((a, b) => b.net - a.net)[0];
   const day = (one) => (one.end === FAR ? null : offers.dayIn(words.at(one.said.window.start, zone), now));
   const by = terms.by && words.at(terms.by, zone);
   if (more) {
@@ -61,7 +62,7 @@ function whyLine(best, others, terms, { noun, zone, now }) {
     if (!more.loads && best.loads) return `The ${words.dollars(more.said.total_cents)} alternative ${more.said.loading === null && more.said.handoff !== 'delivery' ? 'leaves the loading open' : more.said.handoff === 'delivery' ? 'wants it delivered' : 'needs your help loading'}. You asked for a buyer who loads.`;
     return null;
   }
-  const net = `It leaves you ${words.dollars(best.net)} after fees`;
+  const net = `It leaves you ${words.dollars(best.net)} after fees${best.said.delivery_cents ? ', the delivery aside' : ''}`;
   if (!others.length) return `${net}${terms.min_net_cents ? `, over your ${words.dollars(terms.min_net_cents)} minimum` : ''}.`;
   return `${net}, the most of your ${words.numberWord(others.length + 1).toLowerCase()} offers${best.inTime && by ? `, and it’s gone by ${offers.dayIn(by, now)}` : ''}.`;
 }
@@ -87,6 +88,20 @@ async function measured(listing, terms) {
   return list.map((offer) => ({ ...measure(offer, terms, feePct), current: offer.status === 'pending' && !facts.isOutdated(listing, offer) }));
 }
 
+/** Whoever has it: the accepted offer, or the one it was sold by, first in the list. With where the payment stands, for the seller alone. */
+async function winning(listing) {
+  if (!['pending_pickup', 'sold'].includes(listing.status)) return [];
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('*').eq('listing_id', listing.id).eq('status', listing.status === 'sold' ? 'completed' : 'accepted').order('updated_at', { ascending: false }).limit(20);
+  if (error) throw new Error(`Accepted offer read failed: ${error.message}`);
+  // Sold by hand to somebody else since: an earlier sale's offer isn't this one's.
+  const [won] = (data || []).filter((offer) => listing.status !== 'sold' || Date.parse(offer.completed_at) === Date.parse(listing.sold_at));
+  return Promise.all([won].filter(Boolean).map(async (offer) => ({ offer, said: offers.termsOf(offer), payment: await paymentOf(listing, offer) })));
+}
+async function paymentOf(listing, offer) {
+  if (offer.status === 'completed') return offer.payment_evidence === 'confirmed' ? offers.paymentView({ state: { refunded: 'refunded', part_refunded: 'partially_refunded', disputed: 'disputed' }[offer.reversal] || 'paid' }) : null;
+  return offers.paymentView(await require('../../marketplace/listingOfferService').buyerCheckoutSummary({ offer, listing, buyerId: offer.buyer_id }));
+}
+
 async function buyersOf(list) {
   const people = list.map((offer) => ({ user_id: offer.buyer_id }));
   await hydrateListingCreatorIdentities(people);
@@ -97,30 +112,36 @@ async function buyersOf(list) {
  * GET /api/listings/:id/inbox, for its seller. `deal`: their own instruction for this item, { id, state, revision, terms } or null; its order and its
  * reasons only count while it runs.
  */
-async function page(listing, { deal = null, at = new Date() } = {}) {
+async function page(listing, { deal = null, on = true, at = new Date() } = {}) {
   const zone = handoff.zoneOf(listing);
   const now = words.at(at, zone);
   const terms = deal?.state === 'on' ? deal.terms : null;
-  const all = await measured(listing, terms);
+  const [all, won] = await Promise.all([measured(listing, terms), winning(listing)]);
   const found = terms ? pick(all, terms, { noun: facts.nounOf(listing), zone, now }) : null;
   const waiting = all.filter((one) => one.offer.status === 'pending');
   const ranked = [...(terms ? rank(waiting, terms.strategy) : waiting.sort((a, b) => b.net - a.net || cameFirst(a, b))), ...all.filter((one) => one.offer.status !== 'pending')];
+  ranked.unshift(...won);
   const [buyers, money, prices] = await Promise.all([
     buyersOf(ranked.map((one) => one.offer)), Promise.all(ranked.map((one) => offers.sellerMoney(listing.user_id, one.said.total_cents))),
     evidence.about({ kind: facts.kindOf(listing), condition: listing.condition, point: handoff.shownPoint(listing), except: { listingId: listing.id, sellerId: listing.user_id } }, at.getTime()),
   ]);
   const count = waiting.length;
   const why = found?.why || null;
+  // Discussions on the item (section 9): beside the offer of the same buyer, or by themselves.
+  const talking = await require('./talk/talks').forInbox(listing, at, { on });
+  const offered = new Set(ranked.map((one) => one.offer.buyer_id));
   return {
     as_of: at.toISOString(), listing_id: listing.id, title: listing.title, status: listing.status, count_line: count ? `${words.numberWord(count)} ${words.plural(count, 'offer')}` : null, asking_line: listing.price ? `You ask ${words.dollars(Number(listing.price) * 100)}` : null,
     offers: ranked.map((one, i) => ({
       id: one.offer.id, status: one.offer.status, buyer: buyers.get(one.offer.id) || null, message: one.offer.message || null, counter_cents: one.offer.status === 'countered' ? Math.round(Number(one.offer.counter_amount) * 100) : null, updated_at: one.offer.updated_at,
-      ...offers.view(listing, one.offer, { reader: 'seller', at, money: money[i], why: found?.best?.offer.id === one.offer.id ? why : null }),
+      ...offers.view(listing, one.offer, { reader: 'seller', at, money: money[i], why: found?.best?.offer.id === one.offer.id ? why : null, payment: one.payment || null }),
+      talk: talking.get(one.offer.buyer_id) || null,
       note_line: !terms || one.offer.status !== 'pending' ? null : !one.reaches ? `Under your ${words.dollars(terms.min_net_cents)} minimum after fees.` : !one.inTime ? 'Later than you want it gone.' : null,
     })),
+    talks: [...talking].filter(([buyerId, one]) => !offered.has(buyerId) && ['open', 'agreed'].includes(one.state)).map(([, one]) => one),
     recommendation: found?.best ? { offer_id: found.best.offer.id, title: 'Why I’d accept', line: why } : null, no_pick: found && !found.best ? found.none : null, deal: deal && { id: deal.id, state: deal.state, revision: deal.revision }, evidence: prices,
-    empty: count ? null : { title: 'No offers yet', line: 'You’ll get a notification when someone makes one.' },
+    empty: ranked.length || talking.size ? null : { title: 'No offers yet', line: 'You’ll get a notification when someone makes one.' },
   };
 }
 
-module.exports = { STRATEGIES, page, measure, measured, rank, pick, openOffers };
+module.exports = { STRATEGIES, paymentOf, page, measure, measured, rank, pick, openOffers };

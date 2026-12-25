@@ -87,6 +87,8 @@ answers with "Negotiate for me" on both sides: nothing of the other person's ins
 | The round chat button isn't on these pages. Messages stay in the bar at the top | It covered the answers |
 | The helper's task page asks for a discussion also while the switch is off | One that is under way has to be found and ended |
 | Where the reader's clock is another one than the task's, a discussion, an offer's preview, Compare bids and a deal say "Times are at the task: Pacific Time." | "Open until 8:54 AM" was read three hours early in New York |
+| The composer reads the instructions back for "Assist me" as well | "Pantopus can handle 5 at a time. Stop one first." is said in the sheet, not after the task is posted |
+| Terms that can't be read back say so in place of the older lists | The lists of other terms stood there, gray, with a gray button and no reason |
 | Need now only looked at in the quick composer gives the chosen day back | It turned the task into "As soon as possible" without a word |
 | Deals, discussions and take-home pay are left whole out of the development log | A list of private fields is out of date with the next field |
 

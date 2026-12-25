@@ -10,7 +10,7 @@ const supabaseAdmin = require('../../../config/supabaseAdmin');
 const { isUuid } = require('../../ai/assistantKit');
 const { DealError } = require('../switches');
 
-const THREAD = 'id, subject_id, opener_id, responder_id, owner_side, state, ended_reason, revision, turns_used, agreed_revision, expires_at, manual_opener_at, manual_responder_at, looked_opener, looked_responder, told_revision, told_end, created_at, updated_at';
+const THREAD = 'id, subject_kind, subject_id, opener_id, responder_id, owner_side, state, ended_reason, revision, turns_used, agreed_revision, expires_at, manual_opener_at, manual_responder_at, looked_opener, looked_responder, told_revision, told_end, created_at, updated_at';
 // Which instruction sent a step is its owner's to know: read only by `runsOf`, for that owner.
 const STEP = 'id, thread_id, revision, intent, turn, side, origin, terms, terms_digest, facts_version, expires_at, created_at';
 

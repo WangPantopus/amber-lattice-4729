@@ -38,8 +38,8 @@ const apart = (noun) => yesNo('comes_apart', 'Taking apart', `Does the ${noun} c
   sees: { yes: 'it comes apart', no: 'it stays in one piece' }, confirmed: { yes: 'it comes apart', no: 'it stays in one piece' },
   want: { answer: 'yes', label: 'Comes apart' }, drawback: null, says: /\bcomes apart\b|\bdisassembl|\btaken apart\b/i,
 });
-const included = (key, thing, label, says) => yesNo(key, label, `Does ${thing} come with it?`, { yes: `${label} included`, no: `No ${label.toLowerCase()}` }, {
-  sees: { yes: `${thing} comes with it`, no: `${thing} doesn’t come with it` }, confirmed: { yes: `${thing} comes with it`, no: `${thing} doesn’t come with it` },
+const included = (key, thing, label, says, { many = false } = {}) => yesNo(key, label, `${many ? 'Do' : 'Does'} ${thing} come with it?`, { yes: `${label} included`, no: `No ${label.toLowerCase()}` }, {
+  sees: { yes: `${thing} ${many ? 'come' : 'comes'} with it`, no: `${thing} ${many ? 'don’t' : 'doesn’t'} come with it` }, confirmed: { yes: `${thing} ${many ? 'come' : 'comes'} with it`, no: `${thing} ${many ? 'don’t' : 'doesn’t'} come with it` },
   want: { answer: 'yes', label: `With ${label.toLowerCase()}` }, drawback: 'no', says,
 });
 
@@ -59,11 +59,11 @@ const KINDS = {
   desk: { category: 'furniture', noun: 'desk', label: 'Desk', big: true, is: /\bdesks?\b/i, facts: [ELECTRIC, WORKING, SIZE, apart('desk'), SMOKE, TWO_PEOPLE] },
   table: { category: 'furniture', noun: 'table', label: 'Table', big: true, is: /\btables?\b|\bnightstand/i, facts: [SEATS, SIZE, apart('table'), SMOKE, TWO_PEOPLE] },
   chair: { category: 'furniture', noun: 'chair', label: 'Chair', big: false, is: /\bchairs?\b|\bstools?\b|\brecliner|\barmchair/i, facts: [WORKING, SIZE, PETS, SMOKE] },
-  bed: { category: 'furniture', noun: 'bed', label: 'Bed', big: true, is: /\bbeds?\b|\bbed ?frame|\bmattress|\bheadboard|\bbunk/i, facts: [apart('bed'), SIZE, PETS, SMOKE, TWO_PEOPLE] },
+  bed: { category: 'furniture', noun: 'bed', label: 'Bed', big: true, is: /\bbed ?frames?\b|\bbeds?\b|\bmattress|\bheadboard|\bbunk/i, facts: [apart('bed'), SIZE, PETS, SMOKE, TWO_PEOPLE] },
   storage: { category: 'furniture', noun: 'piece', label: 'Dresser or shelves', big: true, is: /\bdressers?\b|\bshel(?:f|ves|ving)\b|\bbookcase|\bcabinet|\bwardrobe|\barmoire|\bchest of drawers/i, facts: [apart('piece'), SIZE, SMOKE, TWO_PEOPLE] },
   other_furniture: { category: 'furniture', noun: 'piece', label: 'Other furniture', big: true, facts: [SIZE, PETS, SMOKE, TWO_PEOPLE] },
   fridge: { category: 'appliances', noun: 'fridge', label: 'Fridge or freezer', big: true, is: /\bfridge|\brefrigerator|\bfreezer/i, facts: [WORKING, SIZE, SMOKE, TWO_PEOPLE] },
-  laundry: { category: 'appliances', noun: 'machine', label: 'Washer or dryer', big: true, is: /\bwasher|\bdryer|\bwashing machine/i, facts: [WORKING, SIZE, included('hoses', 'the hose and cord', 'Hose and cord', /\bhoses?\b/i), TWO_PEOPLE] },
+  laundry: { category: 'appliances', noun: 'machine', label: 'Washer or dryer', big: true, is: /\bwasher|\bdryer|\bwashing machine/i, facts: [WORKING, SIZE, included('hoses', 'the hose and cord', 'Hose and cord', /\bhoses?\b/i, { many: true }), TWO_PEOPLE] },
   other_appliance: { category: 'appliances', noun: 'appliance', label: 'Other appliance', big: false, facts: [WORKING, COMPLETE, SIZE] },
   tv: { category: 'electronics', noun: 'TV', label: 'TV', big: false, is: /\btvs?\b|\btelevision/i, facts: [WORKING, count('inches', 'Screen', 'How many inches is the screen?', { min: 10, max: 120, unit: 'inch', units: 'inches', want: 'Screen at least', says: /\b(\d{2,3})(?:[- ]?(?:in\b|inch|["”]))/i }), included('remote', 'the remote', 'Remote', /\bremote\b/i)] },
   computer: { category: 'electronics', noun: 'computer', label: 'Computer', big: false, is: /\blaptops?\b|\bmacbook|\bcomputers?\b|\bchromebook|\btablet|\bipad/i, facts: [WORKING, included('charger', 'the charger', 'Charger', /\bcharger\b/i)] },
@@ -78,7 +78,7 @@ const KINDS = {
   other_sports: { category: 'sports_outdoors', noun: 'item', label: 'Other sports gear', big: false, facts: [WORKING, COMPLETE, SIZE] },
   mower: { category: 'home_garden', noun: 'mower', label: 'Mower', big: true, is: /\bmowers?\b/i, facts: [WORKING, { ...ELECTRIC, question: 'Is it electric?', label: 'Power', yes: 'Electric', no: 'Not electric', sees: { yes: 'it is electric', no: 'it isn’t electric' }, confirmed: { yes: 'it is electric', no: 'it isn’t electric' }, drawback: null }, COMPLETE] },
   other_garden: { category: 'home_garden', noun: 'item', label: 'Other home and garden', big: false, facts: [WORKING, COMPLETE, SIZE] },
-  power_tool: { category: 'tools', noun: 'tool', label: 'Power tool', big: false, is: /\bdrill|\bsaws?\b|\bsander|\brouter\b|\bgrinder|\bnailer|\bcompressor/i, facts: [WORKING, included('battery', 'the battery and charger', 'Battery and charger', /\bbatter(?:y|ies)\b/i), COMPLETE] },
+  power_tool: { category: 'tools', noun: 'tool', label: 'Power tool', big: false, is: /\bdrill|\bsaws?\b|\bsander|\brouter\b|\bgrinder|\bnailer|\bcompressor/i, facts: [WORKING, included('battery', 'the battery and charger', 'Battery and charger', /\bbatter(?:y|ies)\b/i, { many: true }), COMPLETE] },
   other_tool: { category: 'tools', noun: 'tool', label: 'Other tool', big: false, facts: [WORKING, COMPLETE] },
 };
 
@@ -98,4 +98,17 @@ function kindFrom(text, category = null) {
   return lastSaid(whole.split(/\bwith\b|\bfor\b|\band\b|[,(\n]/i)[0], category) || lastSaid(whole, category);
 }
 
-module.exports = { KINDS, factsOf, factOf, kindsIn, kindFrom };
+/**
+ * The kind somebody means who isn't there to correct it, a search or a listing whose seller chose none: only when these words end with it.
+ * "Standing desk" is a desk; a "TV stand", a "phone case" and a "desk lamp" are none of these kinds.
+ */
+function kindMeant(text, category = null) {
+  const head = String(text || '').slice(0, 300).split(/\bwith\b|\bfor\b|\band\b|[,(\n·–—]|\s-\s/i)[0].replace(/[\s\d"”.!]+$/, '');
+  const kind = lastSaid(head, category);
+  if (!kind) return null;
+  const found = [...head.matchAll(new RegExp(KINDS[kind].is.source, 'gi'))].pop();
+  // What is left of the word itself: "desks", "bookcase".
+  return /^\w*$/.test(head.slice(found.index + found[0].length)) ? kind : null;
+}
+
+module.exports = { KINDS, factsOf, factOf, kindsIn, kindFrom, kindMeant };

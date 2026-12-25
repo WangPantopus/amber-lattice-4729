@@ -14,11 +14,14 @@ const words = require('../words');
 const facts = require('./facts');
 const { DealError, itemsOn } = require('../switches');
 
-const FIELDS = 'id, listing_id, fact_key, wanted_by, fact_state, fact_value, answer, created_at, answered_at';
+const FIELDS = 'id, listing_id, fact_key, wanted_by, fact_state, fact_value, created_at, answered_at';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ASKED_A_DAY = 20;
 const UNSURE = 'The seller isn’t sure.';
 const items = () => require('./listing');
+// What a person was told is worked out from the value, never kept as words: an older server would show an answer that stands in the table to all.
+const anyFact = (key) => Object.keys(facts.KINDS).map((kind) => facts.factOf(kind, key)).find(Boolean);
+const lineOf = (row) => { const fact = anyFact(row.fact_key); return row.fact_state === 'unsure' ? UNSURE : row.fact_state === 'answered' && fact && row.fact_value != null ? facts.textOf(fact, row.fact_value) : null; };
 const accountOf = async (userId) => (await supabaseAdmin.from('User').select('id, role').eq('id', userId).maybeSingle()).data;
 const link = (listingId, key = null) => `/listings/${listingId}/ask${key ? `/${key}` : ''}`;
 const nameIt = (fact) => fact.question;
@@ -38,7 +41,7 @@ async function mineFor(userId, listingIds) {
   for (const row of await rows(table().select(FIELDS).eq('wanted_by', userId).in('listing_id', listingIds).limit(1000))) {
     if (!out.has(row.listing_id)) out.set(row.listing_id, new Map());
     // A skip isn't told: for whoever asked, the seller just hasn't said.
-    out.get(row.listing_id).set(row.fact_key, { state: row.fact_state === 'skipped' ? 'asked' : row.fact_state, value: row.fact_state === 'answered' ? row.fact_value : null, line: row.fact_state === 'answered' || row.fact_state === 'unsure' ? row.answer : null });
+    out.get(row.listing_id).set(row.fact_key, { state: row.fact_state === 'skipped' ? 'asked' : row.fact_state, value: row.fact_state === 'answered' ? row.fact_value : null, line: lineOf(row) });
   }
   return out;
 }
@@ -141,29 +144,45 @@ async function list(user, listingId) {
   return { listing_id: listing.id, title: listing.title, questions: (await waiting([listing])).map((one) => card(one.listing, one.fact, one.count)) };
 }
 
-/** Closes what waits on one fact and tells each person who asked. Marked first, so nobody is told twice. */
-async function close(listing, fact, { state, value = null, answer = null }) {
+/** Closes what waits on one fact (`from`: those states) and tells each person who asked. Marked first, so nobody is told twice. */
+async function close(listing, fact, { state, value = null, from = ['asked'], corrects = false }) {
   const at = new Date().toISOString();
-  const { data, error } = await table().update({ fact_state: state, fact_value: value, answer, answered_by: listing.user_id, answered_at: at, status: 'answered', updated_at: at })
-    .eq('listing_id', listing.id).eq('fact_key', fact.key).eq('fact_state', 'asked').select('id, wanted_by');
+  let closing = table().update({ fact_state: state, fact_value: value, answered_by: listing.user_id, answered_at: at, status: 'answered', updated_at: at })
+    .eq('listing_id', listing.id).eq('fact_key', fact.key).in('fact_state', from);
+  // Those who were told something else before: the same answer again is no news.
+  if (corrects) closing = closing.neq('fact_value', JSON.stringify(value));
+  const { data, error } = await closing.select('id, wanted_by');
   if (error) throw new Error(`Item question not closed: ${error.message}`);
   if (state === 'skipped') return (data || []).length;
   const { createNotification } = require('../../notificationService');
+  const answer = value == null ? null : facts.textOf(fact, value);
   await Promise.all((data || []).map(async (row) => {
     // Whoever may not see the item any more hears nothing more of it.
     if (await blockService.isBlocked(listing.user_id, row.wanted_by).catch(() => true)) return;
     await createNotification({
-      userId: row.wanted_by, type: 'listing_question_answered', icon: '✅', title: state === 'unsure' ? UNSURE : fact.type === 'yes_no' ? `The seller says ${facts.seesOf(fact, value)}` : `The seller answered: ${answer}`, body: state === 'unsure' ? `${nameIt(fact)} ${listing.title}` : listing.title,
-      link: `/listing/${listing.id}`, metadata: { listing_id: listing.id, fact_key: fact.key }, idempotencyKey: `item-answer:${row.id}`,
+      userId: row.wanted_by, type: 'listing_question_answered', icon: '✅', title: state === 'unsure' ? UNSURE : corrects ? `The seller corrected an answer: ${words.lower(answer)}` : fact.type === 'yes_no' ? `The seller says ${facts.seesOf(fact, value)}` : `The seller answered: ${answer}`, body: state === 'unsure' ? `${nameIt(fact)} ${listing.title}` : listing.title,
+      link: `/listing/${listing.id}`, metadata: { listing_id: listing.id, fact_key: fact.key }, idempotencyKey: `item-answer:${row.id}${corrects ? `:${listing.facts_version}` : ''}`,
     });
   }));
   return (data || []).length;
 }
 
-/** What waits on facts that stand on the listing now is answered by them, however they came there. */
-async function settle(listing) {
-  const known = [...new Set((await waitingOf([listing.id])).map((row) => row.fact_key))].map((key) => facts.factOf(facts.kindOf(listing), key)).filter((fact) => fact && facts.valueOf(listing, fact.key) != null);
-  for (const fact of known) await close(listing, fact, { state: 'answered', value: facts.valueOf(listing, fact.key), answer: facts.textOf(fact, facts.valueOf(listing, fact.key)) });
+/**
+ * After a listing changed: what waits on facts that stand on it now is answered by them, however they came there, also what was skipped
+ * before. Someone who had been told another answer hears the new one, and an answer the seller took back isn't one any more.
+ */
+async function settle(listing, before = null) {
+  for (const key of new Set((await rows(table().select('fact_key').eq('listing_id', listing.id).not('fact_key', 'is', null).limit(1000))).map((row) => row.fact_key))) {
+    const fact = facts.factOf(facts.kindOf(listing), key);
+    const value = fact && facts.valueOf(listing, key);
+    if (value != null) {
+      await close(listing, fact, { state: 'answered', value, from: ['asked', 'skipped'] });
+      await close(listing, fact, { state: 'answered', value, from: ['answered'], corrects: true });
+    } else if (before && facts.valueOf(before, key) != null) {
+      const { error } = await table().update({ fact_state: 'unsure', fact_value: null, updated_at: new Date().toISOString() }).eq('listing_id', listing.id).eq('fact_key', key).eq('fact_state', 'answered');
+      if (error) throw new Error(`Item question not closed: ${error.message}`);
+    }
+  }
 }
 
 /**
@@ -178,7 +197,7 @@ async function answer(user, listingId, key, { answer: given, publish = false, fa
   if (!told && !(publish && given !== 'unsure')) throw new DealError(409, 'NOTHING_WAITING', 'Nobody is waiting for this any more.');
   const done = (line) => ({ listing_id: listing.id, key, told, line });
   if (given === 'unsure') {
-    await close(listing, fact, { state: 'unsure', answer: UNSURE });
+    await close(listing, fact, { state: 'unsure' });
     return done('They’ll read that you aren’t sure.');
   }
   const value = facts.cleanValue(fact, given);
@@ -186,7 +205,7 @@ async function answer(user, listingId, key, { answer: given, publish = false, fa
     await items().save(user, listing.id, { facts: { [key]: value }, facts_version: version ?? undefined }, { via: 'question' });
     return done(told ? 'Added to the listing, and everyone who asked was told.' : 'Added to the listing.');
   }
-  await close(listing, fact, { state: 'answered', value, answer: facts.textOf(fact, value) });
+  await close(listing, fact, { state: 'answered', value });
   return done('Only the people who asked were told.');
 }
 

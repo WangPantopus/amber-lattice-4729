@@ -123,10 +123,10 @@ const isGuestOrderRead = (req) => req.method === 'POST' && pathOf(req) === '/api
 // Pulse's searches are POSTs for the same reason: the words typed never go in an address. They only read, one request a
 // pause in typing, and are capped on their own routes (routes/reinvented.js), so typing never spends a person's writes.
 const SEARCHES = new Set(['/api/reinvented/suggest', '/api/reinvented/map/ask', '/api/reinvented/atlas/search']);
-// What a helper would take home for a bid, and what a kind of job can include, are asked the same way while someone types a price or a
+// What a helper would take home for a bid, what a kind of job can include, and what an offer on an item would say are asked the same way while someone types a price or a
 // task (docs/product/deal-agent). Nothing is stored, and they have a limit of their own (dealQuestionLimiter), so a helper who tries a few
 // prices can still send the bid.
-const DEAL_QUESTION = /^\/api\/gigs\/(?:requirements|[0-9a-f-]{36}\/bid-preview)$/i;
+const DEAL_QUESTION = /^\/api\/(?:gigs\/(?:requirements|[0-9a-f-]{36}\/bid-preview)|listings\/[0-9a-f-]{36}\/(?:offer-preview|talks\/preview))$/i;
 const isSearch = (req) => req.method === 'POST' && (SEARCHES.has(pathOf(req)) || DEAL_QUESTION.test(pathOf(req)));
 const ordinaryIpWriteLimiter = perIpWriteCap({ ...GLOBAL_WRITES, limit: 30, skip: (req) => isRead(req) || isGuestOrderRead(req) || isSearch(req) });
 const chatIpWriteLimiter = perIpWriteCap({ ...CHAT_WRITES, limit: 120 });
@@ -167,7 +167,7 @@ const couponCodeLimiter = rateLimit({
  * Limiter for content creation (posts, comments, listings, reviews): 20 a minute per person
  * (userWriteLimits) and per anonymous IP.
  */
-const contentCreationLimiter = perIpWriteCap(CONTENT_WRITES);
+const contentCreationLimiter = perIpWriteCap({ ...CONTENT_WRITES, skip: (req) => isRead(req) || isSearch(req) });
 
 // Count ONLY the actual home-creation request. This limiter is mounted on
 // ALL of /api/homes, and the old blocklist-style skip ('/check-address',

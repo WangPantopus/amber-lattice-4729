@@ -349,7 +349,7 @@ async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
 
   const { data: listing, error: listingError } = await supabaseAdmin
     .from('Listing')
-    .select('id, user_id, title, status, item_facts, facts_version, facts_changed, condition')
+    .select('id, user_id, title, status, item_facts, handoff, price, is_free, facts_version, facts_changed, condition')
     .eq('id', listingId)
     .single();
 
@@ -365,8 +365,8 @@ async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
     throw paymentRouteError(409, 'Listing is not payable');
   }
   // Nobody pays for something other than they agreed to: they look at what the seller corrected first (07-items-contract.md, section 5).
-  if (offer.facts_version != null && await itemsOn({ id: payerId }) && itemFacts.isOutdated(listing, offer)) {
-    throw paymentRouteError(409, 'The seller corrected something about this item. Look at it before you pay.');
+  if (offer.facts_version != null && await itemsOn(payerId) && itemFacts.isOutdated(listing, offer)) {
+    throw Object.assign(paymentRouteError(409, 'The seller corrected something about this item. Look at it before you pay.'), { offerCode: 'OFFER_OUTDATED' });
   }
 
   const amount = dollarsToCents(offer.amount);
@@ -713,7 +713,8 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
     const status = err.status || 500;
     res.status(status).json({
       error: status >= 500 ? 'Failed to create payment intent' : err.message,
-      message: err.message
+      message: err.message,
+      ...(err.offerCode ? { code: err.offerCode } : {}),
     });
   }
 });

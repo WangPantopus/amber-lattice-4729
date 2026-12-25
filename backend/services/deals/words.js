@@ -54,6 +54,9 @@ const shortWhen = (time, now) => `${shortDay(time, now)} at ${hour(time)}`;
 /** "Friday at 4 PM" */
 const longWhen = (time, now) => `${longDay(time, now)} at ${hour(time)}`;
 
+/** For something that is due: "Friday at 4 PM", and on the day itself "4 PM today". */
+const dueWhen = (time, now) => (time.hasSame(now, 'day') ? `${hour(time)} today` : longWhen(time, now));
+
 /** "30 min", "1 hour", "1 hour 30 min" */
 function minutesText(minutes) {
   const whole = Math.round(minutes);
@@ -84,4 +87,4 @@ function taskWhen(gig, zone, now) {
   return `${shortDay(from, now)} · ${to && to.diff(from).toMillis() < DAY_MS ? range(from, to) : hour(from)}`;
 }
 
-module.exports = { at, numberWord, plural, listed, capital, lower, dollars, hour, range, shortDay, longDay, nearDay, nearHours, near, fromTo, shortWhen, longWhen, minutesText, lengthText, taskTimes, taskWhen, DAY_MS };
+module.exports = { at, numberWord, plural, listed, capital, lower, dollars, hour, range, shortDay, longDay, nearDay, nearHours, near, fromTo, shortWhen, longWhen, dueWhen, minutesText, lengthText, taskTimes, taskWhen, DAY_MS };

@@ -65,7 +65,7 @@ async function warningsFor({ gig, userId, time, zone, now, given, prefs }) {
       if (mine[0] < booked.to && booked.from < mine[1]) out.push({ kind: 'overlap', line: `This overlaps “${booked.title}”, ${words.longDay(from, now)}, ${words.range(from, to)}.` });
       else if (buffer && mine[0] < booked.to + buffer && booked.from < mine[1] + buffer) {
         const gap = Math.round((mine[0] >= booked.to ? mine[0] - booked.to : booked.from - mine[1]) / 60000);
-        out.push({ kind: 'short_gap', line: `Only ${gap} minutes ${mine[0] >= booked.to ? 'after' : 'before'} “${booked.title}”. You asked for ${prefs.buffer_minutes}.` });
+        out.push({ kind: 'short_gap', line: `${gap < 1 ? 'No time left' : `Only ${gap} ${words.plural(gap, 'minute')}`} ${mine[0] >= booked.to ? 'after' : 'before'} “${booked.title}”. You asked for ${prefs.buffer_minutes}.` });
       }
     }
   }

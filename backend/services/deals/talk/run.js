@@ -15,7 +15,7 @@ const stripeService = require('../../../stripe/stripeService');
 const gigBidList = require('../../gigBidList');
 const pauses = require('../../ai/pauses');
 const standing = require('../../ai/rules');
-const { DealError, dealsOnOrThrow } = require('../switches');
+const { DealError, dealsOnOrThrow, itemDealsOnOrThrow } = require('../switches');
 const dealStore = require('../store');
 const compare = require('../compare');
 const scope = require('../scope');
@@ -30,6 +30,10 @@ const store = require('./store');
 const talks = require('./talks');
 const view = require('./view');
 const tell = require('./tell');
+// Negotiations about items (docs/product/deal-agent/07-items-contract.md, section 9) are answered in the same run, by their own rules.
+const items = () => ({ run: require('../items/talk/run'), talks: require('../items/talk/talks'), tell: require('../items/talk/tell'), store: require('../items/talk/store'), read: require('../items/listing').read });
+const aboutItem = (thread) => thread.subject_kind === 'listing';
+const ITEM_ROLES = ['buyer', 'seller'];
 
 const ANSWER_AFTER_MS = 5 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -290,12 +294,18 @@ async function wouldSend(rule, gig, now = Date.now()) {
   if (!target && Number(gig.estimated_duration) > 0) {
     const typical = await compare.typicalPrice(gig);
     target = typical ? typical.high_cents : null;
-    basis = typical?.local ? 'the top of what neighbors paid' : 'the top of our estimate';
+    basis = typical?.local ? 'the top of what neighbors paid for the work alone' : 'the top of our estimate for the work alone';
   }
   if (!target) return [];
   const allows = guard.forPoster({ ...rule.config, target_cents: target }, { feeCents: compare.POSTER_FEE_CENTS });
   const local = words.at(now, places.gigZone(gig));
-  return (await openings(rule, gig, now, { target })).filter(({ decision }) => decision.do === 'ask' || (decision.do === 'offer' && allows(decision.terms))).map(({ bid, terms, decision }) => {
+  // An estimate is for the work alone: it is no reason to ask for more at no more money, or for all of this bid at less. The owner's own aim can be.
+  const fair = ({ bid, terms, decision }) => {
+    if (rule.config.target_cents) return true;
+    const adds = decision.terms.answers.some((item) => item.answer === 'included' && terms.answers.find((one) => one.key === item.key)?.answer !== 'included');
+    return adds ? decision.terms.total_cents > terms.total_cents : !compare.coversMore(gig, bid);
+  };
+  return (await openings(rule, gig, now, { target })).filter((item) => item.decision.do === 'ask' || (item.decision.do === 'offer' && allows(item.decision.terms) && fair(item))).map(({ bid, terms, decision }) => {
     const name = compare.firstName(bid);
     return {
       bid_id: bid.id, name, kind: decision.do === 'ask' ? 'question' : 'offer',
@@ -371,12 +381,16 @@ async function spokenFor(threads, now) {
   const running = (where) => pauses.dueRows('user_id', (select) => where(supabaseAdmin.from('AgentRule').select(select(dealStore.FIELDS)).eq('kind', dealStore.KIND).eq('enabled', true)
     .eq('config->>level', 'negotiate').gt('ends_at', new Date(now).toISOString())));
   const began = [...new Set(first.data.map((row) => row.rule_id))];
-  const [posters, helpers] = await Promise.all([
-    running((query) => query.in('config->>gig_id', [...new Set(threads.map((thread) => thread.subject_id))])), began.length ? running((query) => query.in('id', began)) : { data: [] },
+  const about = (test) => [...new Set(threads.filter(test).map((thread) => thread.subject_id))];
+  const [gigIds, listingIds] = [about((thread) => !aboutItem(thread)), about(aboutItem)];
+  const [posters, helpers, sellers] = await Promise.all([
+    gigIds.length ? running((query) => query.in('config->>gig_id', gigIds)) : { data: [] }, began.length ? running((query) => query.in('id', began)) : { data: [] }, listingIds.length ? running((query) => query.eq('config->>role', 'seller').in('config->>listing_id', listingIds)) : { data: [] },
   ]);
-  if (posters.error || helpers.error) throw new Error(`Instructions read failed: ${(posters.error || helpers.error).message}`);
+  const failed = posters.error || helpers.error || sellers.error;
+  if (failed) throw new Error(`Instructions read failed: ${failed.message}`);
   const byId = new Map(threads.map((thread) => [thread.id, thread]));
   return [
+    ...sellers.data.flatMap((rule) => threads.filter((thread) => aboutItem(thread) && thread.subject_id === rule.config.listing_id).map((thread) => ({ rule, thread }))),
     ...posters.data.flatMap((rule) => threads.filter((thread) => thread.subject_id === rule.config.gig_id).map((thread) => ({ rule, thread }))),
     ...helpers.data.flatMap((rule) => first.data.filter((row) => row.rule_id === rule.id).map((row) => ({ rule, thread: byId.get(row.thread_id) }))),
   ];
@@ -387,6 +401,9 @@ async function runTalks({ now = Date.now() } = {}) {
   const done = { ended: 0, looked: 0, stepped: 0, left: 0 };
   const startedAt = Date.now();
   done.ended = (await store.expire()).length;
+  await items().store.settle().catch((err) => logger.warn('deals.item_talks_not_settled', { error: err.message }));
+  // Before anyone is answered: what a seller allowed to be accepted (items/auto.js).
+  await require('../items/auto').runAll(now).catch((err) => logger.warn('deals.auto_yes_failed', { error: err.message }));
   await sweep(now).catch((err) => logger.warn('deals.talk_sweep_failed', { error: err.message }));
   const owners = new Map();
   /** { owner, spent } while they may be spoken for, else null. Read once a run. */
@@ -394,7 +411,8 @@ async function runTalks({ now = Date.now() } = {}) {
     if (!owners.has(rule.id)) {
       owners.set(rule.id, (async () => {
         const owner = await talks.accountOf(rule.user_id);
-        return owner && (await dealsOnOrThrow(owner)) && (await talks.talkOnOrThrow(owner)) ? { owner, spent: (await store.sentBy(rule.id, now - DAY_MS)).length >= STEPS_A_DAY } : null;
+        const item = ITEM_ROLES.includes(rule.config.role);
+        return owner && (await (item ? itemDealsOnOrThrow : dealsOnOrThrow)(owner)) && (await (item ? items().talks : talks).talkOnOrThrow(owner)) ? { owner, spent: (await store.sentBy(rule.id, now - DAY_MS)).length >= STEPS_A_DAY } : null;
       })());
     }
     return owners.get(rule.id);
@@ -414,7 +432,7 @@ async function runTalks({ now = Date.now() } = {}) {
       const found = await ownerOf(rule);
       if (!found) continue;
       done.looked += 1;
-      const what = await turn(rule, found.owner, thread, now, { spent: found.spent });
+      const what = await (aboutItem(thread) ? items().run.turn : turn)(rule, found.owner, thread, now, { spent: found.spent });
       if (what === 'owner') done.left += 1;
       else if (what) done.stepped += 1;
     } catch (err) {
@@ -435,6 +453,14 @@ async function sweep(now) {
   for (const thread of untold) {
     if (Date.now() - startedAt > RUN_MS / 4) return;
     const last = steps.get(thread.id).at(-1);
+    if (aboutItem(thread)) {
+      const { read, tell: say, store: kept } = items();
+      const listing = last && await read(thread.subject_id).catch(() => null);
+      if (!listing) continue;
+      if (['closed', 'expired'].includes(thread.state)) await say.ended(listing, thread);
+      else await say.step({ listing, thread }, (await kept.stepsOf([thread])).get(thread.id).at(-1));
+      continue;
+    }
     const gig = last && await compare.readGig(thread.subject_id).catch(() => null);
     if (!gig) continue;
     if (['closed', 'expired'].includes(thread.state)) await tell.ended(gig, thread);

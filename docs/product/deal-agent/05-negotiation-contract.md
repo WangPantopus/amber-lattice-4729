@@ -47,7 +47,7 @@ All need a session; all answers are `private, no-store`. `{t}` is the talk's id.
 
 | Route | Body | What it does |
 |---|---|---|
-| `GET /api/gigs/{id}/talks` | | `{ gig_id, you, talks, start }`. The poster's list, or the helper's own one (section 6) |
+| `GET /api/gigs/{id}/talks` | | `{ gig_id, you, talks, start }`. The poster's list, or the helper's own one (section 6). With the switch off: what is still under way, else `talks: []` and `start: null` |
 | `POST /api/gigs/{id}/talks/preview` | `{ talk_id?, bid_id?, terms }` | What an offer says and comes to, before it is sent. Stores nothing, tells nobody |
 | `POST /api/gigs/{id}/talks` | `{ request_id, terms }`, a helper; `{ request_id, bid_id, terms }` or `{ request_id, bid_id, about }`, a poster | Begins: `201`, `200` for a repeat. A poster only on a waiting bid |
 | `GET /api/gigs/{id}/talks/{t}` | | The page (section 5). `404` for anyone but the two |
@@ -111,6 +111,7 @@ Every write answers with the whole page. **A `409` has the newest page in `talk`
 | `steps[].offer.changes` | What is different from the offer before, in plain words. Show it under the price; the first offer has none |
 | `on_table` | The revision that a yes is about. Draw this one large, the others above it as history |
 | `money` | For a poster the total and, with an instruction, "Within your $90 limit." or "That’s $5 over your $90 limit."; for a helper the rows, the hourly line and the warnings of contract 02, section 5. `null` once it is over |
+| `note` | "For discussion. Nothing is booked until Alex sends a bid and you pick and pay."; once the settled bid is in: "Nothing is booked until you pick and pay." |
 | `question` | `{ line, rows: [{ key, label, choices }], asks_time, asks_length }` when a question waits for this person |
 | `can_ask` | `[{ id, label }]`: what the offer leaves open |
 | `form` | What the sheet for an offer starts with: `terms`, `rows` with their `choices` (labels are the reader's: "I bring it", "They have it"), `extras`, the task's `window`, `time_zone`. `null` when no offer is left |
@@ -121,7 +122,7 @@ Read the page again when it opens, on return to the front, on `gig:bid-update`, 
 
 ### 5.1 Controls
 
-In the order to show them; the one with `style: "filled"` is the main button. `enabled: false` comes with `why`, shown under the gray button. `confirm` asks first.
+In the order to show them; the one with `style: "filled"` is the main button. **After every step the buttons take no tap for a second and a half** (README, decision 33): "Send $85 bid" stands where "I like these terms" was, and a second press on the yes would send the bid. A refusal stands above a sheet's buttons, in sight. `enabled: false` comes with `why`, shown under the gray button. `confirm` asks first.
 
 | `kind` | Label | What it does |
 |---|---|---|
@@ -204,7 +205,7 @@ By the hour means after the fee, travel and costs, as the minimum net rate does.
 
 As in contract 02: preview, then `POST /api/ai/rules` with the card. New refusals: `409 DEAL_SPOKEN_FOR` "Someone else on your team already lets Pantopus negotiate this one."; `409 TERMS_CHANGED` when the task changed since the preview. Going from "Assist me" to "Negotiate for me" is an edit: preview with `rule_id`, show the whole sheet, confirm.
 
-**A deal's own page** (contract 02, section 10) also has `level`, `status_line: "NEGOTIATING FOR YOU"`, `talks` (list items with `title`), and for a poster with "Assist me" **`would_offer`**: what Pantopus would have sent, which it didn't: `{ bid_id, name, kind: "offer" | "question", line, about, form }`. Under **"What I’d offer"**: "I’d offer Alex $80, what you aim for. Adds haul-away and disposal." with a button "Look at it" that opens the sheet of an offer with `form` and `bid_id`, for the person to send themself.
+**A deal's own page** (contract 02, section 10) also has `level`, `status_line: "NEGOTIATING FOR YOU"` (for both sides), for a helper the rows "Last offer", "What you do and bring" and "New discussions a day", `talks` (list items with `title`), and for a poster with "Assist me" **`would_offer`**: what Pantopus would have sent, which it didn't: `{ bid_id, name, kind: "offer" | "question", line, about, form }`. Under **"What I’d offer"**: "I’d offer Alex $80, what you aim for. Adds haul-away and disposal." with a button "Look at it" that opens the sheet of an offer with `form` and `bid_id`, for the person to send themself.
 
 ## 8. Taken care of, Needs you, notifications
 
