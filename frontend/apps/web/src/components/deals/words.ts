@@ -16,6 +16,7 @@ export const codeOf = (error: unknown): string | undefined => (error as { code?:
 export const isRefusal = (error: unknown): boolean => { const status = statusOf(error); return !!status && status >= 400 && status < 500 && status !== 408; };
 /** Why it didn't happen: the server's own sentence, or that nobody knows. */
 export function reasonOf(error: unknown): string {
+  if (codeOf(error) === 'NEGOTIATION_OFF') return TALKS_OFF;
   const message = (error as { message?: string } | null)?.message;
   return isRefusal(error) && message ? message : NOT_CONFIRMED;
 }

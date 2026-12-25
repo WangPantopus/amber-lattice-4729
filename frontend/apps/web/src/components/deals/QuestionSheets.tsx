@@ -8,8 +8,8 @@ import type { deals } from '@pantopus/api';
 import DecisionSheet from '@/components/decision/DecisionSheet';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { FILLED_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
-import { oneDay, timesOf, type TypedTime } from './bid';
-import { lengthChoices, timeProblem, timesGig } from './offer';
+import { timesOf, type TypedTime } from './bid';
+import { dayAlone, lengthChoices, timeProblem, timesGig } from './offer';
 import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OneOf, SheetButtons } from './parts';
 import TimeFields from './TimeFields';
 import { toField } from './times';
@@ -48,9 +48,9 @@ export function AskSheet({ name, line, items, open, onClose, onSend, onStale }: 
             {items.map((item) => <Choice key={item.id} on={!left.includes(item.id)} title={item.label} onChange={(on) => setLeft(on ? left.filter((one) => one !== item.id) : [...left, item.id])} testId={`ask.${item.id}`} />)}
           </div>
           <InfoCard title={`${name} gets one short question`} line="It has only what you tick here. You can ask once." />
-          {words ? <InfoCard tone="warn" title={words} status testId="ask.problem" /> : null}
-          {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
           <SheetButtons>
+            {words ? <InfoCard tone="warn" title={words} status testId="ask.problem" /> : null}
+            {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
             <button type="button" onClick={() => { void run(() => onSend(about)); }} disabled={!about.length || working || offline} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="ask.send">{working ? 'Sending…' : 'Send question'}</button>
             <button type="button" onClick={onClose} disabled={working} className={`w-full justify-center ${TEXT_BUTTON}`}>Not now</button>
           </SheetButtons>
@@ -79,7 +79,7 @@ export function AnswerSheet({ question, price, window, zone, poster, open, onClo
   const answered = question.rows.every((row) => answers[row.key]);
   const said = question.rows.length ? answered : !!times || !!length;
   const send = () => {
-    const wrong = !answered ? 'Answer each one. “Not sure” is an answer, too.' : timeProblem(gig, time) ?? (!oneDay(gig) && time.day && !times ? 'Say from when until when on that day, too.' : null);
+    const wrong = !answered ? 'Answer each one. “Not sure” is an answer, too.' : timeProblem(gig, time) ?? dayAlone(gig, time) ?? (said ? null : question.asks_time ? 'Say when, or pass on the offer.' : 'Say how long it takes, or pass on the offer.');
     if (wrong) { setWords(wrong); return; }
     void run(() => onSend({
       answers: question.rows.map((row) => ({ key: row.key, answer: answers[row.key] })),
@@ -109,11 +109,11 @@ export function AnswerSheet({ question, price, window, zone, poster, open, onClo
               </div>
             </>
           ) : null}
-          <InfoCard title={`${price} stays as it is`} line="An answer isn’t a new offer." />
-          {words ? <InfoCard tone="warn" title={words} status testId="answerQuestion.problem" /> : null}
-          {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
+          <InfoCard title={`Your ${price} stays as it is`} line="An answer isn’t a new offer." />
           <SheetButtons>
-            <button type="submit" disabled={working || offline || !said} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="answerQuestion.send">{working ? 'Sending…' : 'Send answer'}</button>
+            {words ? <InfoCard tone="warn" title={words} status testId="answerQuestion.problem" /> : null}
+            {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
+            <button type="submit" disabled={working || offline} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="answerQuestion.send">{working ? 'Sending…' : 'Send answer'}</button>
             <button type="button" onClick={onClose} disabled={working} className={`w-full justify-center ${TEXT_BUTTON}`}>Not now</button>
           </SheetButtons>
         </form>

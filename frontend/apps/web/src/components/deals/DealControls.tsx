@@ -86,9 +86,9 @@ function ResumeBody({ id, dealId, helper, onStarted, onClose, onEdit }: { id: st
             {preview.problems.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status testId="resume.problem" />)}
           </>
         )}
-      {failure ? <InfoCard tone="warn" title={failure} status testId="resume.failure" /> : null}
-      {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
       <SheetButtons after={preview?.terms.level === 'negotiate'}>
+        {failure ? <InfoCard tone="warn" title={failure} status testId="resume.failure" /> : null}
+        {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
         {preview ? <button type="button" onClick={() => { void start(); }} disabled={!preview.card_id || working || offline} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="resume.start">{working ? 'Saving…' : 'Start again'}</button> : null}
         <div className="flex flex-wrap justify-center gap-x-3">
           <button type="button" onClick={() => { onClose(); onEdit(); }} disabled={working} className={TEXT_BUTTON} data-testid="resume.edit">Change it first</button>

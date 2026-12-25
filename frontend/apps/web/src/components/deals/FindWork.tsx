@@ -237,7 +237,7 @@ function SearchForm({ start, saved, othersSee, home, levels, onDone, onReload }:
             {hourly('Aim for, by the hour', 'aim', 'My first offer. After the fee, travel and costs.', wrong.aim ?? live('target_cents_per_hour', !!search.aim.trim()))}
             {hourly('Last offer, by the hour', 'least', 'My second and last one. It can stay empty.', wrong.least ?? live('last_cents_per_hour', !!search.least.trim()))}
             <OpenRow label="What I do and bring" value={covered ? `${numberWord(covered)} ${covered === 1 ? 'thing' : 'things'}` : 'Choose'} hint={live('covers', false)} testId="findWork.covers">
-              {options.length ? <Note>I never promise anything you don’t tick.</Note> : <Note>{search.categories.length ? back.settled ? 'These kinds of jobs have no list. I only say what the task says.' : 'Loading…' : 'Choose what kinds of jobs first.'}</Note>}
+              {options.length ? <Note>I never promise anything you don’t tick.</Note> : <Note>{search.categories.length ? back.error ? 'It can’t be loaded right now.' : back.settled ? 'These kinds of jobs have no list. I only say what the task says.' : 'Loading…' : 'Choose what kinds of jobs first.'}</Note>}
               {options.map((group) => (
                 <div key={group.category} role="group" aria-label={group.category} className="space-y-2">
                   <Caption>{group.category}</Caption>
@@ -246,7 +246,7 @@ function SearchForm({ start, saved, othersSee, home, levels, onDone, onReload }:
               ))}
             </OpenRow>
             {small('Setup and disposal time', 'setup', 'min', wrong.setup)}
-            <div className="p-3"><Choice on={search.starts} title="Start discussions for me" line="Off: I only answer in the ones there are." onChange={(starts) => change({ starts })} testId="findWork.starts" /></div>
+            <div className="p-3"><Choice on={search.starts} title="Start discussions for me" line={search.starts ? undefined : 'Off: I only find jobs.'} onChange={(starts) => change({ starts })} testId="findWork.starts" /></div>
             {search.starts ? (
               <FieldRow label="At most a day">
                 {(field) => <select id={field} value={search.perDay} onChange={(event) => change({ perDay: event.target.value })} className={FIELD} data-testid="findWork.perDay">{PER_DAY.map((n) => <option key={n} value={n}>{n}</option>)}</select>}
@@ -254,7 +254,7 @@ function SearchForm({ start, saved, othersSee, home, levels, onDone, onReload }:
             ) : null}
           </div>
           {back.read ? <div aria-busy={!back.settled} className={back.settled ? '' : 'opacity-60'}><Permission words={back.read} others="What the poster sees" /></div>
-            : back.error ? <InfoCard tone="warn" title={isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED} status testId="findWork.unread"><button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button></InfoCard>
+            : back.error ? <InfoCard tone="warn" title={isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED} status testId="findWork.unread">{codeOf(back.error) === 'DEAL_EXISTS' ? <Link href={dealPath(String((back.error as { data?: { rule_id?: string } }).data?.rule_id))} className={TEXT_BUTTON}>Open it</Link> : <button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button>}</InfoCard>
               : <p role="status" className="px-1 text-[15px] text-app-text-secondary">{readable ? 'Reading them back…' : 'Check the amounts above first.'}</p>}
         </>
       ) : null}

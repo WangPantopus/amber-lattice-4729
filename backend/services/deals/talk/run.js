@@ -303,7 +303,7 @@ async function wouldSend(rule, gig, now = Date.now()) {
     const name = compare.firstName(bid);
     return {
       bid_id: bid.id, name, kind: decision.do === 'ask' ? 'question' : 'offer',
-      line: decision.do === 'ask' ? `I’d ask ${name}: ${packet.questionLine(gig, decision.about, terms)}` : `I’d offer ${name} ${words.dollars(decision.terms.total_cents)}, ${basis}. ${packet.differences(gig, terms, decision.terms, { reader: 'poster', now: local }).slice(1).map((text) => `${text}.`).join(' ')}`.trim(),
+      line: decision.do === 'ask' ? `I’d ask ${name}: ${packet.questionLine(gig, decision.about, terms)}` : `I’d offer ${name} ${words.dollars(decision.terms.total_cents)}, ${basis}. ${packet.differences(gig, { ...terms, total_cents: decision.terms.total_cents }, decision.terms, { reader: 'poster', now: local }).map((text) => `${text}.`).join(' ')}`.trim(),
       about: decision.do === 'ask' ? decision.about.map((item) => item.key || item.kind) : null,
       form: decision.do === 'offer' ? view.formFor(gig, decision.terms, 'poster') : null,
     };

@@ -51,13 +51,16 @@ export function timeProblem(gig: BidGig, value: TypedTime): string | null {
   return times && times.from <= new Date() ? 'That time has passed. Choose another one.' : null;
 }
 
+/** A day they chose goes out only with its hours: it is never left out without a word. */
+export const dayAlone = (gig: BidGig, value: TypedTime): string | null => (!gig.opens && value.day && !timesOf(gig, value) ? 'Say from when until when on that day, too.' : null);
+
 /** What has to be right before it can be looked at, or null. */
 export function offerProblem(form: deals.TalkForm, draft: OfferDraft): string | null {
   const cents = centsOf(draft.total);
   if (!cents || cents < 100) return 'Name a total of $1 or more.';
   const extras = extrasOf(draft);
   if (extras.length && extras.reduce((sum, item) => sum + item.amount_cents, 0) >= cents) return 'The extras are part of the total, so they have to be less than it.';
-  return timeProblem(offerGig(form), draft);
+  return timeProblem(offerGig(form), draft) ?? dayAlone(offerGig(form), draft);
 }
 
 /** How long, where there is no time: half an hour to a day's work, and what the task says. */

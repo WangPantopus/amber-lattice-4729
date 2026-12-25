@@ -80,6 +80,10 @@ Built from [the contract](./05-negotiation-contract.md) and [the drawings](./06-
 | The terms are read back 0.7 seconds after the last change, and only the reading on the screen can be turned on | The permission has to be the one that was read, and the route has a limit |
 | A sheet that is open while the other person answers closes, and the page says so | What was being written was about an older offer |
 | When a step's answer got lost, the page is read before anything is said: it is there, or "We couldn't send this. Try again.", or nobody knows yet | An offer uses a turn. A second try carries the same number, so it can't count twice |
+| After a step the buttons wait a second and a half, and the keyboard goes to where it stands now | "Send $85 bid" takes the place of the yes, and a second press sent it |
+| Why something wasn't sent stands over a sheet's buttons, not under its form | Under the form it was out of sight on a phone, and the button seemed to do nothing |
+| The round chat button isn't on these pages. Messages stay in the bar at the top | It covered the answers |
+| The helper's task page asks for a discussion also while the switch is off | One that is under way has to be found and ended |
 | Deals, discussions and take-home pay are left whole out of the development log | A list of private fields is out of date with the next field |
 
 ## Not checked, and still weak

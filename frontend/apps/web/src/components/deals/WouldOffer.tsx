@@ -64,7 +64,7 @@ export default function WouldOffer({ gigId, items }: { gigId: string; items: Ite
       </ul>
       <Note>I sent nothing. You can change it before you send it yourself.</Note>
       <OfferSheet gigId={gigId} start={open?.offer ?? null} onClose={() => setOpen(null)} onStale={stale} onSend={(terms) => begin({ terms })} />
-      <AskSheet name={open?.item.name ?? ''} line="Their bid doesn’t say this yet." items={open?.ask ?? []} open={!!open?.ask} onClose={() => setOpen(null)} onStale={stale} onSend={(about) => begin({ about })} />
+      <AskSheet name={open?.item.name ?? ''} line={`${open?.item.name ?? ''}’s bid doesn’t say ${open?.ask?.length === 1 ? 'this' : 'these'} yet.`} items={open?.ask ?? []} open={!!open?.ask} onClose={() => setOpen(null)} onStale={stale} onSend={(about) => begin({ about })} />
     </section>
   );
 }

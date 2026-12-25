@@ -195,7 +195,7 @@ function differences(gig, before, after, { reader, poster = 'The poster', now })
   } else if (before.duration_minutes !== after.duration_minutes && after.duration_minutes) out.push(words.capital(words.minutesText(after.duration_minutes)));
   if (extrasKey(before) !== extrasKey(after)) {
     const listed = extraRows(gig, after);
-    out.push(listed.length ? `Extras: ${words.listed(listed.map((item) => `${words.lower(item.label)} ${item.value}`))}` : 'No extras');
+    out.push(listed.length ? `Extras: ${words.listed(listed.map((item) => `${words.lower(item.label)} for ${item.value}`))}` : 'No extras');
   }
   return out;
 }

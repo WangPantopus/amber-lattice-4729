@@ -7,6 +7,8 @@ import { useEffect, useState } from 'react';
 import { deals } from '@pantopus/api';
 import DecisionSheet from '@/components/decision/DecisionSheet';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
+import { isPayoutError } from '@/components/gigs/priceWords';
+import Link from '@/components/takenCareOf/OnlineLink';
 import { FILLED_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import ExtrasBody from './ExtrasBody';
 import { extrasOf } from './bid';
@@ -40,11 +42,14 @@ export default function OfferSheet({ gigId, start, onClose, onSend, onStale }: {
   const [view, setView] = useState<'form' | 'extras' | 'preview'>('form');
   const [seen, setSeen] = useState<{ terms: deals.TalkTerms; preview: deals.TalkPreview } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  /** What stands in the way is how they get paid. */
+  const [payout, setPayout] = useState(false);
   const [working, setWorking] = useState(false);
   const form = start?.form ?? null;
   useEffect(() => { if (form) { setDraft(offerDraft(form)); setView('form'); setSeen(null); setProblem(null); setWorking(false); } }, [form]);
 
-  const change = (part: Partial<OfferDraft>) => { setProblem(null); setDraft((now) => (now ? { ...now, ...part } : now)); };
+  const change = (part: Partial<OfferDraft>) => { setProblem(null); setPayout(false); setDraft((now) => (now ? { ...now, ...part } : now)); };
+  const said = problem ? <InfoCard tone="warn" title={problem} status testId="offer.problem">{payout ? <Link href="/app/settings/payments" className={TEXT_BUTTON}>Open payments</Link> : null}</InfoCard> : null;
   const look = async () => {
     if (!start || !draft || working) return;
     const wrong = offerProblem(start.form, draft);
@@ -67,7 +72,7 @@ export default function OfferSheet({ gigId, start, onClose, onSend, onStale }: {
     setWorking(false);
     if (!went.words) return;
     if (went.stale) { onStale(went.words); return; }
-    setProblem(went.words);
+    setProblem(went.words); setPayout(isPayoutError(went.error));
     // What was refused is changed in the form; what may only have got lost is sent again from here.
     if (isRefusal(went.error)) setView('form');
   };
@@ -107,9 +112,9 @@ export default function OfferSheet({ gigId, start, onClose, onSend, onStale }: {
           </>
         ) : null}
         {start.form.extras.length ? <Lines rows={[{ label: 'Extras', value: extras.length ? extras.map((item) => dollarsOf(item.amount_cents)).join(' + ') : 'None', onPress: () => setView('extras'), testId: 'offer.extras' }]} /> : null}
-        {problem ? <InfoCard tone="warn" title={problem} status testId="offer.problem" /> : null}
-        {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
         <SheetButtons>
+          {said}
+          {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
           <button type="submit" disabled={working || offline || !total} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="offer.look">{working ? 'Checking…' : 'See what changes'}</button>
           <button type="button" onClick={onClose} disabled={working} className={`w-full justify-center ${TEXT_BUTTON}`}>Not now</button>
         </SheetButtons>
@@ -123,9 +128,9 @@ export default function OfferSheet({ gigId, start, onClose, onSend, onStale }: {
       <TalkMoney money={seen.preview.money} />
       <Note testId="offer.turns">{seen.preview.turns_line}</Note>
       <Note>{seen.preview.note}</Note>
-      {problem ? <InfoCard tone="warn" title={problem} status testId="offer.problem" /> : null}
-      {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
       <SheetButtons>
+        {said}
+        {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
         <button type="button" onClick={() => { void send(); }} disabled={working || offline} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="offer.send">{working ? 'Sending…' : seen.preview.button}</button>
         <button type="button" onClick={() => { setProblem(null); setView('form'); }} disabled={working} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="offer.edit">Edit offer</button>
       </SheetButtons>

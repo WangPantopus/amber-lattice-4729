@@ -277,7 +277,7 @@ async function page(gig, { terms = null, deal = null, discussing = false, now: a
   // Once they have begun to book someone, the choice is made.
   const found = terms && !paying ? pick(gig, bids, terms, { now: at.getTime(), out }) : null;
   const talks = require('./talk/talks');
-  const [talking, reach] = await Promise.all([talks.forCompare(gig, bids, at), discussing ? talks.reachable(gig, [...new Set(bids.map((bid) => bid.user_id))]) : new Set()]);
+  const [talking, reach] = await Promise.all([talks.forCompare(gig, bids, at, { on: discussing }), discussing ? talks.reachable(gig, [...new Set(bids.map((bid) => bid.user_id))]) : new Set()]);
   const { from } = words.taskTimes(gig, zone);
   // Whichever closes first: the oldest waiting bid, or the time the poster chose.
   const closes = [...bids.filter((bid) => LIVE.includes(bid.status)).map((bid) => Date.parse(bid.expires_at)), Date.parse(terms?.until)].filter((ms) => ms > at.getTime());

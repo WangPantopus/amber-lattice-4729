@@ -18,7 +18,6 @@ import { askFirst } from '@/components/takenCareOf/useSettling';
 import { toast } from '@/components/ui/toast-store';
 import { askingAdult } from '@/lib/askingAdult';
 import { useMe } from '@/lib/me';
-import { useNegotiation } from '@/lib/takenCareOf';
 import { bidProblem, draftOf, emptyBid, extrasOf, outgoing, timeState, type BidDraft, type BidGig } from './bid';
 import { dropDraft, readDraft, saveDraft } from './drafts';
 import ExtrasBody from './ExtrasBody';
@@ -254,8 +253,8 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   const gigId = gig.id;
-  // Offers for discussion, while their switch is on: the one there is, or the way to begin.
-  const talks = useMyTalks(gigId, useNegotiation(!!currentUserId).on);
+  // Offers for discussion: the one there is, or the way to begin. Also while their switch is off, for one that is under way.
+  const talks = useMyTalks(gigId, !!currentUserId && gig.status === 'open');
   const talk = talks.data?.talks[0] ?? null;
   const discussing = isLiveTalk(talk);
   const [aside, setAside] = useState(false);
@@ -316,7 +315,7 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
   };
 
   const takeBack = async () => {
-    if (!waiting || !(await askFirst({ title: quotes ? 'Take your bid back?' : 'Take your offer back?', description: 'The poster won’t see it any more. You can send another while the task is open.', confirmLabel: 'Take it back', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
+    if (!waiting || !(await askFirst({ title: quotes ? 'Take your bid back?' : 'Take your offer back?', description: `The poster won’t see it any more. You can send another while the task is open.${discussing ? ' It also ends the discussion you have about it.' : ''}`, confirmLabel: 'Take it back', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
     await run('back', () => gigs.withdrawBid(gigId, waiting.id), setPrice ? 'You took your offer back.' : 'You took your bid back.', (now) => !now || !WAITING.includes(now.status));
   };
   const include = waiting?.counter_include ?? [];
@@ -367,6 +366,7 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
               <button type="button" onClick={() => { void takeBack(); }} disabled={busy !== null || offline} className={`flex-1 basis-32 ${DANGER_BUTTON}`} data-testid="bid.takeBack">{busy === 'back' ? 'Saving…' : 'Take it back'}</button>
             </div>
           ) : null}
+          {discussing && isOpen ? <Note testId="bid.endsTalk">Changing your bid or taking it back ends the discussion.</Note> : null}
         </div>
       ) : bid?.status === 'accepted' ? (
         <>

@@ -11,7 +11,7 @@ import { needsYouChanged } from '@/components/takenCareOf/keys';
 import { useBadges } from '@/contexts/BadgeContext';
 import { askingAdult } from '@/lib/askingAdult';
 import { COMPARE_KEY, DEAL_KEY, TALKS_KEY, TALK_KEY } from './keys';
-import { NOT_CONFIRMED, NOT_SENT, TALKS_OFF, codeOf, isRefusal, reasonOf, statusOf } from './words';
+import { NOT_CONFIRMED, NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } from './words';
 
 const EVENTS = ['gig:bid-update', 'gig:bid-accepted', 'gig:status-change'];
 const again = (count: number, error: unknown) => count < 1 && (statusOf(error) ?? 500) >= 500;
@@ -97,7 +97,7 @@ export function useTalkStep(gigId: string) {
         kept.current = null;
         const data = (error as { data?: { talk?: deals.Talk | null; talk_id?: string } }).data;
         await changed(data?.talk ?? null);
-        return { talk: data?.talk ?? null, words: codeOf(error) === 'NEGOTIATION_OFF' ? TALKS_OFF : reasonOf(error), stale: statusOf(error) === 409, other: data?.talk_id, error };
+        return { talk: data?.talk ?? null, words: reasonOf(error), stale: statusOf(error) === 409, other: data?.talk_id, error };
       }
       if (codeOf(error) === 'TALK_UNAVAILABLE') return { talk: null, words: (error as Error).message, stale: false, error };
       // Only the answer was lost, or all of it: what the page says now decides. The same tap keeps its id either way.
@@ -105,7 +105,8 @@ export function useTalkStep(gigId: string) {
       try { now = await lookUp(); } catch { return { talk: null, words: NOT_CONFIRMED, stale: false, error }; }
       if (!now) return { talk: null, words: NOT_SENT, stale: false, error };
       await changed(now);
-      if (now.steps.some((step) => step.mine && step.revision > revision)) { kept.current = null; return { talk: now, words: null, stale: false }; }
+      // A step of their own Pantopus in between isn't the one they sent.
+      if (now.steps.some((step) => step.mine && !step.automatic && step.revision > revision)) { kept.current = null; return { talk: now, words: null, stale: false }; }
       return { talk: now, words: NOT_SENT, stale: now.revision !== revision, error };
     }
   }, [changed]);

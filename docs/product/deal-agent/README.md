@@ -58,18 +58,19 @@ Where the design left something open, or the app already does it another way.
 | 30 | An offer has a second look before it is sent; a question, an answer and a settled bid don't | A changed price or time is easy to get wrong, and an offer uses a turn. The others only say what was tapped |
 | 31 | A poster's discussion opens beside the bids on a wide window. A helper's is a page of its own | The helper has no list to put beside it (30) |
 | 32 | The typical price is a line to read under "Aim for". It fills nothing | It is for the work alone, and an aim has to be the person's own (11.5) |
-| 33 | "I'm interested" stays on something free: an offer without a price. A price on it is refused | It is how people take a free thing in every app today (phase 4A's first repair) |
-| 34 | An accepted offer holds an item for a week, and both are asked a day before | Most sales are paid in cash and end only when someone says so; a card can't be held longer |
-| 35 | The delivery's price is the seller's. An offer changes the price of the item | One number to discuss, and the total stays what the checkout charges (14.4) |
-| 36 | A new fact puts offers up for review only when it is a drawback. A corrected one always does | "Legs come off" is good news to everybody; asking each buyer again would only cost sales (06.5) |
-| 37 | Who wants to know is stored in a column of its own, which no older code reads | Nobody learns who asked, also after going back to an older server (06.3) |
-| 38 | After "Answer once", somebody who asks later is a new question | The seller agreed to tell only the people who had asked |
-| 39 | A buyer's goal for something over their total still says a first word when it negotiates, up to half as much again | Page 31's seller asks $450 of a buyer with $400. Nothing is ever settled over the total |
-| 40 | Items have no questions inside a discussion | One place to ask, once for everyone (06.3) |
-| 41 | A seller's instruction doesn't answer an offer that only names a price | There is no day or hour to answer. The seller counters it by hand, as today |
-| 42 | An automatic yes is used up by the first one, also when the sale falls through | "Exclusive claims, explicit terms": another sale is another decision (20.4) |
-| 43 | When its switch goes off, an automatic yes is taken back and has to be given again | "Re-enabling never replays work that came due while disabled" (23.1) |
-| 44 | A seller's minimum is counted with the card fee, also when the buyer pays cash | The strictest reading of "after fees". In cash they are left with more |
+| 33 | After a step in a discussion its buttons wait for a second and a half | "Send $85 bid" takes the place of "I like these terms". A second press on the yes sent the bid, seen on the web. "Commitment and payment each require separate consent" (2) |
+| 34 | "I'm interested" stays on something free: an offer without a price. A price on it is refused | It is how people take a free thing in every app today (phase 4A's first repair) |
+| 35 | An accepted offer holds an item for a week, and both are asked a day before | Most sales are paid in cash and end only when someone says so; a card can't be held longer |
+| 36 | The delivery's price is the seller's. An offer changes the price of the item | One number to discuss, and the total stays what the checkout charges (14.4) |
+| 37 | A new fact puts offers up for review only when it is a drawback. A corrected one always does | "Legs come off" is good news to everybody; asking each buyer again would only cost sales (06.5) |
+| 38 | Who wants to know is stored in a column of its own, which no older code reads | Nobody learns who asked, also after going back to an older server (06.3) |
+| 39 | After "Answer once", somebody who asks later is a new question | The seller agreed to tell only the people who had asked |
+| 40 | A buyer's goal for something over their total still says a first word when it negotiates, up to half as much again | Page 31's seller asks $450 of a buyer with $400. Nothing is ever settled over the total |
+| 41 | Items have no questions inside a discussion | One place to ask, once for everyone (06.3) |
+| 42 | A seller's instruction doesn't answer an offer that only names a price | There is no day or hour to answer. The seller counters it by hand, as today |
+| 43 | An automatic yes is used up by the first one, also when the sale falls through | "Exclusive claims, explicit terms": another sale is another decision (20.4) |
+| 44 | When its switch goes off, an automatic yes is taken back and has to be given again | "Re-enabling never replays work that came due while disabled" (23.1) |
+| 45 | A seller's minimum is counted with the card fee, also when the buyer pays cash | The strictest reading of "after fees". In cash they are left with more |
 
 ## Kept for later phases
 
