@@ -48,6 +48,20 @@ data class ListingOfferDto(
     val buyer: ListingOfferUserDto? = null,
     val seller: ListingOfferUserDto? = null,
     val checkout: ListingCheckoutSummaryDto? = null,
+    /** How the offer reads and what a yes to it is about, from a server that knows (`deal_items`). */
+    val view: ListingOfferViewDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class ListingOfferViewDto(
+    /** Goes back with a yes: it counts for the offer that was read, and no other. */
+    @Json(name = "terms_key") val termsKey: String? = null,
+)
+
+/** Body for `POST /api/listings/:listingId/offers/:offerId/accept`. */
+@JsonClass(generateAdapter = true)
+data class AcceptListingOfferBody(
+    @Json(name = "terms_key") val termsKey: String? = null,
 )
 
 /**
@@ -85,4 +99,28 @@ data class ListingCheckoutSummaryDto(
     val state: String = "unavailable",
     @Json(name = "can_continue") val canContinue: Boolean = false,
     @Json(name = "payment_status") val paymentStatus: String? = null,
+    /** While the buyer's card is held: what they are asked, and what their yes counts for. */
+    val confirm: ListingConfirmDto? = null,
+)
+
+/**
+ * "Do you have it?" (docs/product/deal-agent/07-items-contract.md, section 5.1). Only the buyer's own yes charges the card that
+ * is held for them, for this offer, this total and these terms.
+ */
+@JsonClass(generateAdapter = true)
+data class ListingConfirmDto(
+    @Json(name = "total_cents") val totalCents: Int,
+    @Json(name = "terms_key") val termsKey: String? = null,
+    val title: String = "",
+    val body: String? = null,
+    /** "I have it. Pay $230" */
+    val yes: String = "",
+    val no: String = "",
+)
+
+/** Body for `POST /api/listings/:listingId/offers/:offerId/complete` from the buyer: exactly what was read. */
+@JsonClass(generateAdapter = true)
+data class CompleteListingOfferBody(
+    @Json(name = "total_cents") val totalCents: Int,
+    @Json(name = "terms_key") val termsKey: String? = null,
 )

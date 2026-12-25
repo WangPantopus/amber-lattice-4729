@@ -15,15 +15,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,11 +42,13 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.api.models.listing_offers.ListingConfirmDto
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.components.toastDurationMillis
+import app.pantopus.android.ui.screens.deals.bid.typedDollars
 import app.pantopus.android.ui.screens.inbox.items.SendInChat
 import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
@@ -76,6 +81,7 @@ fun ListingDetailScreen(
     var offerError by remember { mutableStateOf<String?>(null) }
     // The buyer's open offer ("Your offer $X"): shown with Withdraw, as on web.
     var myOfferSheetVisible by remember { mutableStateOf(false) }
+    var confirmVisible by rememberSaveable { mutableStateOf(false) }
     var toastText by remember { mutableStateOf<String?>(null) }
     var toastKind by remember { mutableStateOf(ToastKind.Success) }
 
@@ -149,6 +155,7 @@ fun ListingDetailScreen(
             onListingPrimaryAction(
                 viewModel = viewModel,
                 continueCheckout = continueCheckout,
+                askHaveIt = { confirmVisible = true },
                 onFindSimilar = onFindSimilar,
                 onViewOffers = onViewOffers,
                 showMyOffer = { myOfferSheetVisible = true },
@@ -201,6 +208,25 @@ fun ListingDetailScreen(
         }
     }
 
+    val confirm = viewModel.confirmSnapshot()
+    if (confirmVisible && confirm != null && state is ContentDetailUiState.Loaded) {
+        HaveItDialog(
+            confirm = confirm,
+            onYes = {
+                confirmVisible = false
+                viewModel.confirmReceived(
+                    confirm,
+                    onPaid = {
+                        toastKind = ToastKind.Success
+                        toastText = "Paid $${typedDollars(confirm.totalCents / 100.0)}. It’s yours."
+                    },
+                    onError = showCheckoutError,
+                )
+            },
+            onNo = { confirmVisible = false },
+        )
+    }
+
     if (myOfferSheetVisible) {
         MyOfferSheet(
             viewModel = viewModel,
@@ -237,6 +263,20 @@ fun ListingDetailScreen(
     }
 }
 
+/** The server's own question before the buyer's held card is charged. */
+@Composable
+private fun HaveItDialog(
+    confirm: ListingConfirmDto,
+    onYes: () -> Unit,
+    onNo: () -> Unit,
+) = AlertDialog(
+    onDismissRequest = onNo,
+    title = { Text(confirm.title) },
+    text = confirm.body?.let { body -> { Text(body) } },
+    confirmButton = { TextButton(onClick = onYes, modifier = Modifier.testTag("listingDetail.haveIt.yes")) { Text(confirm.yes) } },
+    dismissButton = { TextButton(onClick = onNo) { Text(confirm.no.ifBlank { "Not yet" }) } },
+)
+
 /**
  * The dock's primary button: checkout once an offer is accepted, "Find similar" on a sold listing, the seller's
  * offers, the buyer's open offer, or a new offer.
@@ -244,13 +284,16 @@ fun ListingDetailScreen(
 private fun onListingPrimaryAction(
     viewModel: ListingDetailViewModel,
     continueCheckout: () -> Unit,
+    askHaveIt: () -> Unit,
     onFindSimilar: (() -> Unit)?,
     onViewOffers: ((app.pantopus.android.data.api.models.listings.ListingDto) -> Unit)?,
     showMyOffer: () -> Unit,
     showOfferSheet: () -> Unit,
 ) {
     val listing = viewModel.listingSnapshot()
-    if (viewModel.hasCheckoutAction()) {
+    if (viewModel.hasCheckoutAction() && viewModel.confirmSnapshot() != null) {
+        askHaveIt()
+    } else if (viewModel.hasCheckoutAction()) {
         continueCheckout()
     } else if (viewModel.isSold()) {
         // A sold listing's "Find similar" browses the marketplace; a sold listing takes no offers.

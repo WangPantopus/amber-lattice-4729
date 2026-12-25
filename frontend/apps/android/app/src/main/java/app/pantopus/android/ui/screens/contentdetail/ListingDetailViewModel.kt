@@ -5,17 +5,20 @@ package app.pantopus.android.ui.screens.contentdetail
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.listing_offers.ListingConfirmDto
 import app.pantopus.android.data.api.models.listing_offers.ListingOfferDto
 import app.pantopus.android.data.api.models.listings.ListingBestByDay
 import app.pantopus.android.data.api.models.listings.ListingDto
 import app.pantopus.android.data.api.models.payments.CreatePaymentIntentRequest
 import app.pantopus.android.data.api.models.payments.PaymentIntentSheetParamsDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.listing_offers.ListingOffersRepository
 import app.pantopus.android.data.listings.ListingsRepository
 import app.pantopus.android.data.payments.PaymentsRepository
+import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.marketplace.ListingGradient
 import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
@@ -56,6 +59,7 @@ class ListingDetailViewModel
         private var myOffer: ListingOfferDto? = null
         private var checkoutReadFailed = false
         private var isCheckingOut = false
+        private var isConfirming = false
         private var checkoutUserId: String? = null
         private var checkoutOfferId: String? = null
         private var readInFlight = false
@@ -110,7 +114,7 @@ class ListingDetailViewModel
         }
 
         fun load() {
-            if (readInFlight || isCheckingOut) return
+            if (readInFlight || isCheckingOut || isConfirming) return
             viewModelScope.launch { refreshContent() }
         }
 
@@ -166,14 +170,23 @@ class ListingDetailViewModel
         fun hasCheckoutAction(): Boolean =
             !isSold() && !isOwnedByMe() && (acceptedOffer != null || checkoutReadFailed || isAwaitingConfirmation)
 
+        /**
+         * "Do you have it?", while the buyer's card is held and the server asks. It stands also without the deal agent's other
+         * screens: only this yes charges the card, and a card sale can't end without it.
+         */
+        fun confirmSnapshot(): ListingConfirmDto? =
+            acceptedOffer?.checkout?.confirm?.takeIf { !isAwaitingConfirmation && !checkoutReadFailed && it.yes.isNotBlank() }
+
         private fun checkoutButton(): ContentDetailDockButton? {
             val summary = acceptedOffer?.checkout
             return when {
+                isConfirming -> ContentDetailDockButton("Saving…", PantopusIcon.Clock, enabled = false)
                 isCheckingOut -> ContentDetailDockButton("Checking payment…", PantopusIcon.Clock, enabled = false)
                 isAwaitingConfirmation -> ContentDetailDockButton("Check payment status", PantopusIcon.Clock)
                 checkoutReadFailed -> ContentDetailDockButton("Check payment", PantopusIcon.Clock)
                 acceptedOffer == null -> null
                 summary == null -> ContentDetailDockButton("Check payment", PantopusIcon.Clock)
+                confirmSnapshot() != null -> ContentDetailDockButton(confirmSnapshot()?.yes.orEmpty())
                 summary.canContinue && summary.state in setOf("ready", "retry", "pending") ->
                     ContentDetailDockButton(if (summary.state == "retry") "Retry checkout" else "Continue checkout")
                 else -> checkoutStatusButton(summary.state)
@@ -208,8 +221,46 @@ class ListingDetailViewModel
 
         private fun rebuild() {
             val listing = rawListing ?: return
-            _state.value = ContentDetailUiState.Loaded(Projection.project(listing, isOwnedByMe(), checkoutButton(), myOffer))
+            val confirm = confirmSnapshot()
+            val shown = Projection.project(listing, isOwnedByMe(), checkoutButton(), myOffer)
+            _state.value =
+                ContentDetailUiState.Loaded(
+                    if (confirm == null || isSold()) shown else shown.copy(dock = shown.dock.copy(note = confirm.body)),
+                )
         }
+
+        /**
+         * The buyer has it: charges their held card for exactly the [confirm] they read. "Paid" is said only once the server
+         * says so; after an answer that didn't arrive, the offer itself is read again.
+         */
+        fun confirmReceived(
+            confirm: ListingConfirmDto,
+            onPaid: () -> Unit,
+            onError: (String) -> Unit,
+        ) {
+            val offer = acceptedOffer
+            if (offer == null || isConfirming || readInFlight) return
+            isConfirming = true
+            rebuild()
+            viewModelScope.launch {
+                val error = (offersRepo.confirmReceived(listingId, offer.id, confirm) as? NetworkResult.Failure)?.error
+                val refused = error is NetworkError.ClientError || error is NetworkError.Forbidden
+                val paid = error == null || (!refused && isCompleted(offer.id))
+                isConfirming = false
+                refreshContent()
+                when {
+                    paid -> onPaid()
+                    refused -> onError(error?.message.orEmpty())
+                    else -> onError(DealWords.UNHEARD)
+                }
+            }
+        }
+
+        private suspend fun isCompleted(offerId: String): Boolean =
+            (offersRepo.listOffers(listingId) as? NetworkResult.Success)
+                ?.data
+                ?.offers
+                ?.any { it.id == offerId && it.status == "completed" } == true
 
         fun continueCheckout(
             onReady: (PaymentIntentSheetParamsDto) -> Unit,
@@ -343,7 +394,7 @@ class ListingDetailViewModel
         ) {
             val offer = myOffer?.takeIf { it.status == "countered" } ?: return onResult(false)
             viewModelScope.launch {
-                when (val result = offersRepo.accept(listingId, offer.id)) {
+                when (val result = offersRepo.accept(listingId, offer)) {
                     is NetworkResult.Success -> {
                         onResult(true)
                         refreshContent()
