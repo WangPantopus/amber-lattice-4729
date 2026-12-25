@@ -83,6 +83,10 @@ fun GigsFeedScreen(
     onOpenSupportTrain: (String) -> Unit = {},
     onOpenMyTasks: (() -> Unit)? = null,
     onOpenMySupportTrains: (() -> Unit)? = null,
+    /** "Find work for me": null while the deal agent is off. */
+    onFindWork: (() -> Unit)? = null,
+    /** Goes on with a saved draft, up to its review; null while `gig_scope` is off, and it can only be posted as it is. */
+    onOpenDraft: ((draftId: String) -> Unit)? = null,
     viewModel: GigsFeedViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -141,6 +145,7 @@ fun GigsFeedScreen(
                 onOpenMyTasks = onOpenMyTasks,
                 onOpenMySupportTrains = onOpenMySupportTrains,
             )
+            onFindWork?.let { FindWorkRow(it) }
             GigsCategoryChipRow(
                 active = activeCategory,
                 onSelect = viewModel::selectCategory,
@@ -157,6 +162,7 @@ fun GigsFeedScreen(
                     banner = banner,
                     onPost = viewModel::postPendingDraft,
                     onDiscard = viewModel::discardPendingDraft,
+                    onOpen = onOpenDraft?.let { open -> { open(banner.id) } },
                 )
             }
             // P1.B — slim radius-suggestion banner above the list.
@@ -655,6 +661,17 @@ private fun GigsFeedQuickLinksRow(
     }
 }
 
+/** The way to a search of their own, over the tasks it would look through (docs/product/deal-agent, 09A). */
+@Composable
+private fun FindWorkRow(onOpen: () -> Unit) =
+    app.pantopus.android.ui.screens.deals.DealCard(
+        title = "Find work for me",
+        line = "Say when, where and for how much. You choose which bids to send.",
+        modifier = Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s2).testTag("gigsFeed.findWork"),
+        tone = app.pantopus.android.ui.screens.deals.DealTone.Info,
+        onClick = onOpen,
+    )
+
 /**
  * One nearby Support Train row interleaved into the Tasks feed. Mirrors
  * RN `components/gig-browse/SupportTrainRow.tsx`.
@@ -1082,7 +1099,7 @@ internal fun GigRow(
                 color = PantopusColors.primary600,
             )
             if (content.bidCount > 0) {
-                BidPill(count = content.bidCount, priceStyle = content.priceStyle)
+                BidPill(count = content.bidCount, priceStyle = content.priceStyle, category = content.category.key)
             } else {
                 BeTheFirstPill()
             }
@@ -1156,6 +1173,7 @@ private fun UrgentPill() {
 private fun BidPill(
     count: Int,
     priceStyle: String?,
+    category: String?,
 ) {
     Row(
         modifier =
@@ -1174,7 +1192,7 @@ private fun BidPill(
             tint = PantopusColors.warning,
         )
         Text(
-            text = offerCount(priceStyle, count),
+            text = offerCount(priceStyle, count, category),
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.warning,
@@ -1286,6 +1304,8 @@ internal fun GigsDraftBannerRow(
     banner: GigsDraftBanner,
     onPost: () -> Unit,
     onDiscard: () -> Unit,
+    /** In place of [onPost]: what everyone sees is read through before it is posted. */
+    onOpen: (() -> Unit)? = null,
 ) {
     val draftWord = if (banner.count == 1) "draft" else "drafts"
     Row(
@@ -1317,14 +1337,14 @@ internal fun GigsDraftBannerRow(
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = "Post now",
+            text = if (onOpen != null) "Open" else "Post now",
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.warning,
             modifier =
                 Modifier
                     .clip(RoundedCornerShape(Radii.pill))
-                    .clickable(onClick = onPost)
+                    .clickable(onClick = onOpen ?: onPost)
                     .padding(horizontal = Spacing.s2, vertical = Spacing.s2)
                     .testTag("gigsFeed.draftBanner.post"),
         )

@@ -2,7 +2,7 @@
 
 Read on December 25, 2026, by somebody who hadn't written most of it: every line of [the checklist](./01-checklist.md) that names the server, against [the design's](./design-revision-2.html) own page, then against the code, then played. Phases 1 to 4, 5A and 5B, and 6. What belongs to an automatic card hold is being built by phase 5 and is left out.
 
-**156 lines name the server: 118 are done, 23 partly, 15 are phase 5's.** None is missing altogether. The reading found about 45 points that no line, contract or story had shown. Nearly all were played before anything was changed, on the code as it was, and again after the repair.
+**156 lines name the server: 119 are done, 22 partly, 15 are phase 5's.** None is missing altogether. The reading found about 45 points that no line, contract or story had shown. Nearly all were played before anything was changed, on the code as it was, and again after the repair.
 
 ## What was found, the weightiest first
 
@@ -19,11 +19,11 @@ Repaired:
 9. **A search ended before the thing was collected,** so its alert started again after the purchase; the next match was proposed while an offer waited.
 10. **A seller's $440 read "Matches your requirements"** to a buyer with a $340 limit, and an offer after the seller's day was "Why I'd accept".
 11. **Private numbers stayed for good:** an instruction's limit, minimum and travel numbers were kept long after it had left its owner's list. They now go after 30 days.
-12. Smaller ones, each in its line below.
+12. **A helper's automatic yes stood** after the task had moved 37 miles, asked for a gutter to be cleaned or a truck to be brought. Phase 5's session repaired this one, and three more in its files.
+13. Smaller ones, each in its line below.
 
 ## What is still weak
 
-- **A helper's automatic yes** stands when the task's words or tools change afterwards, and doesn't read workers, vehicle, stairs or two addresses (02.4). Phase 5's session has it.
 - **Nothing looks for a breach afterwards** (23.6): each write is guarded, but nobody would be told if a guard failed.
 - **Notices:** one that is lost in a restart is looked for only for ten minutes (12.4), and an instruction that Pantopus stopped isn't in Needs you (08.4).
 - **An unreadable check** mostly answers 500 instead of 503 (14.8).
@@ -66,7 +66,7 @@ The stories are kept with the build's notes, outside Git. `c-…` were written f
 | 01.1 | Done | `compare.js` pick | story |  |
 | 02.2 | Partly | `items/board.js` askFor | c-items, t-goals | Poster, helper and seller: nobody is contacted. A buyer on "Assist me" has sellers asked what a listing doesn’t say, on by default. The sheet and the privacy page say so. The design stops before "contacting anyone": question 1 below |
 | 02.3 | Done | `talk/run.js`, `propose_deal` | t-agent, t-race |  |
-| 02.4 | Partly | `accept.js`, `items/auto.js` | t-work, t-every | A helper’s yes stands after the task’s words or tools change, and doesn’t read the task’s other fields (workers, vehicle, stairs). With phase 5’s session |
+| 02.4 | Done | `accept.js`, `items/auto.js` | t-work, t-every, c-hiring | **Repaired** by phase 5’s session while this was read: a helper’s yes stood after the task had become another one, could outlast its own hours, and didn’t read workers, vehicle or stairs |
 | 02.5 | Done | `learn/repeats.js` | t-rep-buy, t-rep-work, t-rep-more |  |
 | 02.6 | Partly | `items/find.js` judge | t-goals | One item, the whole delivered total. "If the buyer says so": there is no field for what sooner or delivery is worth. Question 3 |
 | 02.7 | Done | `items/inbox.js` pick | c-items, t-goals | **Repaired:** an offer after the day was still "Why I’d accept" |
@@ -188,7 +188,7 @@ The stories are kept with the build's notes, outside Git. `c-…` were written f
 | 20.5 | Done |  | t-exit |  |
 | 20.6 | Partly | `private/` | p-inbox, p-find | A paid runner waits for the founder (the README) |
 | 20.7 | Done |  | p-exit, p-off |  |
-| 21.1 | Partly | `accept.js`, `reserve.js` | t-work, t-reserve | 5A and 5B, but for 02.4 above. 5C and 5D: phase 5 |
+| 21.1 | Partly | `accept.js`, `reserve.js` | t-work, t-reserve | 5A and 5B are there. 5C and 5D: phase 5, being built |
 | 21.2 | Left |  |  | Phase 5 |
 | 21.3 | Done | `reserve.js` receipt | t-reserve | Of a reservation |
 | 21.4 | Done |  | t-reserve, t-work | What needs no card hold |
