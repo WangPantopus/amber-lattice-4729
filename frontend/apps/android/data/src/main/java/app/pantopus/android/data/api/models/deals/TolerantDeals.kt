@@ -28,7 +28,30 @@ internal val TolerantDeals =
                 DealMatchDto::class.java,
                 PausePreviewResponse::class.java,
                 PauseCardDto::class.java,
+                DealLevelDto::class.java,
+                DealCoversDto::class.java,
+                DealCoverDto::class.java,
+                WouldOfferDto::class.java,
+                TalkDto::class.java,
+                TalkStepDto::class.java,
+                TalkOfferDto::class.java,
+                TalkControlDto::class.java,
+                TalkAskDto::class.java,
+                TalkRowDto::class.java,
+                TalkChoiceDto::class.java,
+                TalkReasonDto::class.java,
+                TalkItemDto::class.java,
+                TalkListResponse::class.java,
+                TalkPreviewResponse::class.java,
             ),
-        // Without them the page still stands: no pick, and no instruction known yet.
-        optionalTypes = setOf(RecommendationDto::class.java, DealRefDto::class.java),
+        // Without them the page still stands: no pick, no instruction known yet, no discussion.
+        optionalTypes =
+            setOf(
+                RecommendationDto::class.java,
+                DealRefDto::class.java,
+                DealTypicalDto::class.java,
+                TalkProposeDto::class.java,
+                BidTalkDto::class.java,
+                TalkStartDto::class.java,
+            ),
     )

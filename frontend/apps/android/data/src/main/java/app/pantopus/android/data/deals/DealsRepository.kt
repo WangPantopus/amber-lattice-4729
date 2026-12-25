@@ -92,8 +92,9 @@ class DealsRepository
         suspend fun preview(
             role: DealRole,
             terms: DealTermsDto,
-            /** A poster's task. */
+            /** A poster's task, or (without a [gigId]) the task as it is being written. */
             gigId: String? = null,
+            draft: DealSubjectDto? = null,
             ruleId: String? = null,
             revision: Int? = null,
             /** Opening the page only reads the server's first terms: whether they are 18 is asked once they look for work. */
@@ -102,7 +103,7 @@ class DealsRepository
             val body =
                 DealPreviewBody(
                     role = role.wire,
-                    subject = gigId?.takeIf { role == DealRole.Poster }?.let { DealSubjectDto("gig", it) },
+                    subject = (gigId?.let { DealSubjectDto(DealSubjectDto.GIG, it) } ?: draft).takeIf { role == DealRole.Poster },
                     terms = terms,
                     deviceTimeZone = zone,
                     ruleId = ruleId,
