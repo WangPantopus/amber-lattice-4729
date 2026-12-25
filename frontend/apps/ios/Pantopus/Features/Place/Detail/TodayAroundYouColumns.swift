@@ -146,6 +146,8 @@ struct TodayScreenSpaceReader: View {
                 set: { hinge in if space.hinge != hinge { space.hinge = hinge } }
             ))
             .background { ScreenMoveWatcher(space: space) }
+            // The keyboard of a sheet over the page takes nothing from the page: the sky under it keeps its size.
+            .ignoresSafeArea(.keyboard)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }

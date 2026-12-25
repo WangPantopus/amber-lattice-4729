@@ -87,6 +87,8 @@ data class CommerceProblem(
     val mayPassLater: Boolean = false,
     /** With [CommerceCode.ASK_GONE]. */
     val confirm: RefundQuestion? = null,
+    /** "Ben refunded $2.00 a moment ago.": who was faster, with a refund that came on top of one they hadn't seen. */
+    val refundedSince: String? = null,
 )
 
 /** [this] read as a Wave D refusal; [fallback] when the server sent no words a person can read. */
@@ -119,6 +121,7 @@ fun NetworkError.commerceProblem(fallback: String): CommerceProblem {
         retryAfterSeconds = details?.optInt("retry_after_seconds")?.takeIf { it > 0 },
         mayPassLater = this is NetworkError.Transport || this is NetworkError.Server || this == NetworkError.RetriesExhausted,
         confirm = json?.optJSONObject("confirm")?.let(::refundQuestion),
+        refundedSince = json?.optJSONObject("refunded_since")?.text("line"),
     )
 }
 

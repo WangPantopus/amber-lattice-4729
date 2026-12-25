@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -44,6 +45,7 @@ import app.pantopus.android.ui.screens.autopilot.OneAnswerUi
 import app.pantopus.android.ui.screens.autopilot.OpenSky
 import app.pantopus.android.ui.screens.place.today.UpdatingLine
 import app.pantopus.android.ui.screens.place.today.clockWords
+import app.pantopus.android.ui.screens.root.HoldsNotices
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -129,7 +131,14 @@ fun ideaAnswerOver(
     val state by ideas.state.collectAsStateWithLifecycle()
     val online by ideas.online.collectAsStateWithLifecycle()
     ClosesItsOrder(state)
+    LaunchedEffect(state.asksPantopus) {
+        if (state.asksPantopus) {
+            ideas.askOpened()
+            routes.onAsk()
+        }
+    }
     if (state.want == null) return false
+    HoldsNotices()
     val shown = state.answer != null || state.over || (state.trouble != null && state.question == null)
     val locate = rememberLocate(ideas)
     CheckTheClock(ideas)
@@ -139,7 +148,7 @@ fun ideaAnswerOver(
         OrderInsteadSheet(ideas, routes)
     }
     if (state.question != null) {
-        PlaceQuestionSheet(ideas, state, locate, onClose = if (shown) ideas::closeQuestion else ideas::close)
+        PlaceQuestionSheet(ideas, state, locate, routes.onStartPlan, onClose = if (shown) ideas::closeQuestion else ideas::close)
     } else if (!shown && state.slow) {
         LookingSheet(rememberChoices().firstOrNull { it.key == state.want }?.label.orEmpty(), ideas::close)
     }
@@ -168,10 +177,8 @@ private fun AnswerPage(
         )
     val answer = state.answer
     val label = rememberChoices().firstOrNull { it.key == state.want }?.label.orEmpty()
-    // "Use another place", once this answer used one.
-    val elsewhere =
-        DecisionButton(IdeaWords.ELSEWHERE, "elsewhere", enabled = online).takeIf { answer?.near != null && state.want != DONE }
-    CarePage(answer?.heading ?: label, onBack = ideas::close, subtitle = answer?.near?.label, modifier = Modifier.testTag("ideas.answer")) {
+    CarePage(answer?.heading ?: label, onBack = ideas::close, modifier = Modifier.testTag("ideas.answer")) {
+        if (state.want != DONE) NearLine(answer?.near?.label, enabled = online, onChange = ideas::askWhere)
         val idea = answer?.idea
         val saysOffline = idea == null && !state.over && state.trouble == IdeaTrouble.Offline && answer == null
         if (!online && !saysOffline) {
@@ -182,12 +189,12 @@ private fun AnswerPage(
         }
         when {
             idea != null -> {
-                OneIdea(ideas, state, idea, ways, online, elsewhere)
+                OneIdea(ideas, state, idea, ways, online)
             }
             state.over -> PassedCard(state, online, ideas)
             state.trouble != null && state.question == null ->
                 TroubleCard(state.trouble, state.busy, ideas::again)
-            else -> MessageCard(state, ways, elsewhere, ideas)
+            else -> MessageCard(state, ways, ideas)
         }
         if (!state.over) OrderInstead(ideas, answer, online)
     }
@@ -200,7 +207,6 @@ private fun OneIdea(
     idea: IdeaDto,
     ways: IdeaWays,
     online: Boolean,
-    elsewhere: DecisionButton?,
 ) {
     val buttons = ways.buttons(idea.actions)
     val go = buttons.firstOrNull()
@@ -212,24 +218,16 @@ private fun OneIdea(
                 words = idea.line.orEmpty(),
                 go = go?.button?.label,
                 another = DecisionButton(IdeaWords.ANOTHER, "another", enabled = online && !state.busy).takeIf { state.canAnother },
-                elsewhere = elsewhere,
+                more = buttons.drop(1).map { it.button },
                 known = ways.known(idea),
                 onOpen = ways.opens(idea),
             ),
             onGo = { go?.onClick?.invoke() },
             onAnother = ideas::another,
-            onElsewhere = ideas::askWhere,
+            onMore = { pressed -> buttons.firstOrNull { it.button.key == pressed.key }?.onClick?.invoke() },
             map = if (large) null else ({ KindPicture(idea.look) }),
             status = state.status(ideas::stop),
         )
-        buttons.drop(1).forEach { more ->
-            CareButton(
-                more.button.label,
-                more.onClick,
-                Modifier.fillMaxWidth().testTag("ideas.${more.button.key}"),
-                kind = CareButtonKind.Outlined,
-            )
-        }
     }
 }
 
@@ -247,7 +245,6 @@ private fun KindPicture(look: String?) {
 private fun MessageCard(
     state: IdeasState,
     ways: IdeaWays,
-    elsewhere: DecisionButton?,
     ideas: IdeasViewModel,
 ) {
     val answer = state.answer
@@ -262,8 +259,7 @@ private fun MessageCard(
         status = state.status(ideas::stop),
         buttons =
             ways.buttons(answer?.nearest?.actions.orEmpty()) +
-                (if (said == null) listOf(again) else ways.buttons(answer.actions)) +
-                listOfNotNull(elsewhere?.let { IdeaButton(it, filled = false, onClick = ideas::askWhere) }),
+                (if (said == null) listOf(again) else ways.buttons(answer.actions)),
     )
 }
 

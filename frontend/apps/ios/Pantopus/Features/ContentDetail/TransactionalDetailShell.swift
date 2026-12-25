@@ -1516,6 +1516,7 @@ public struct TransactionalDetailShell: View {
                             .foregroundStyle(Theme.Color.appText)
                     }
                     .padding(.horizontal, 18)
+                    .frame(maxWidth: dock.showsPrimary ? nil : .infinity)
                     .frame(height: 48)
                     .background(Theme.Color.appSurface)
                     .overlay(
@@ -1529,40 +1530,44 @@ public struct TransactionalDetailShell: View {
                 .accessibilityIdentifier("contentDetailDockSecondary")
                 .background { secondaryDialogs?() }
             }
-            Button(action: { if dock.primary.enabled { onPrimaryAction() } }) {
-                HStack(spacing: 6) {
-                    if let icon = dock.primary.icon {
-                        Icon(
-                            icon,
-                            size: 16,
-                            strokeWidth: 2.2,
-                            color: dock.primary.enabled ? Theme.Color.appTextInverse : Theme.Color.appTextSecondary
-                        )
-                    }
-                    Text(dock.primary.label)
-                        .font(.system(size: 14.5, weight: .bold))
-                        .foregroundStyle(dock.primary.enabled ? Theme.Color.appTextInverse : Theme.Color.appTextSecondary)
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: 48)
-                .background(dock.primary.enabled ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken)
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                        .stroke(dock.primary.enabled ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                .shadow(
-                    color: dock.primary.enabled ? Theme.Color.primary600.opacity(0.30) : Color.clear,
-                    radius: 8,
-                    x: 0,
-                    y: 6
-                )
-                .pointerLift(cornerRadius: Radii.lg)
-            }
-            .buttonStyle(.plain)
-            .disabled(!dock.primary.enabled)
-            .accessibilityIdentifier("contentDetailDockPrimary")
+            if dock.showsPrimary { primaryButton(dock.primary) }
         }
+    }
+
+    private func primaryButton(_ button: ContentDetailDockButton) -> some View {
+        Button(action: { if button.enabled { onPrimaryAction() } }) {
+            HStack(spacing: 6) {
+                if let icon = button.icon {
+                    Icon(
+                        icon,
+                        size: 16,
+                        strokeWidth: 2.2,
+                        color: button.enabled ? Theme.Color.appTextInverse : Theme.Color.appTextSecondary
+                    )
+                }
+                Text(button.label)
+                    .font(.system(size: 14.5, weight: .bold))
+                    .foregroundStyle(button.enabled ? Theme.Color.appTextInverse : Theme.Color.appTextSecondary)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 48)
+            .background(button.enabled ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken)
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                    .stroke(button.enabled ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .shadow(
+                color: button.enabled ? Theme.Color.primary600.opacity(0.30) : Color.clear,
+                radius: 8,
+                x: 0,
+                y: 6
+            )
+            .pointerLift(cornerRadius: Radii.lg)
+        }
+        .buttonStyle(.plain)
+        .disabled(!button.enabled)
+        .accessibilityIdentifier("contentDetailDockPrimary")
     }
 }
 

@@ -74,9 +74,11 @@ Five signed-in events, sent once and forgotten, with no words, ids, places or na
 The founder asked for it to be built on December 25. It changes their November 29 choice, where Post opened the full form.
 
 - `+`, Post, and the keyboard is up: the words, a photo, two pills (who sees it, and its kind, Update to begin with) and the place. Before, nine kinds came first and then a form with everything on it.
-- **"More options"** opens the whole form in its place, with everything kept. A kind that asks for more than words (Event, Heads-up, Deal, Lost and found) opens it too.
-- **The place** is the device's, only where the person already allowed it. It never asks by itself. Post without a place offers "Use my location" or "Only my connections".
+- **"More options"** opens the whole form in its place, with everything kept. A kind that asks for more than words (Event, Heads-up, Deal, Lost and found) opens it too; if it was only a look, another kind puts the form away again.
+- **The place** is the device's, only where the person already allowed it. It never asks by itself. Post without a place asks "Where is this?" and offers "Use my location" or "Only my connections"; the answer sends the post. A choice made on the pill alone never sends it.
 - Posting under a made-up name, writing with Pantopus AI, a title and tags are in the whole form.
+- **On the phones** the who-sees-it choice also offers people near your home, as the older first step did, and "Where is this?" offers it too. A Spot opens the whole form there, which asks for the business. A post to connections has no kind. A headline is optional in the whole form of a post that opened this way, except for the kinds with fields of their own.
+- On the iPhone, what was being made in the Studio comes along when the person switches to Post: its words, pictures and place, and whether it was for connections. One under the made-up name opens on the older steps, whose form says who it is posted as.
 - The older Pulse's composer, editing, reposting with your words and the Sports lane are as they were.
 
 ## Not approved

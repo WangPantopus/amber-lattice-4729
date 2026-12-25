@@ -10,7 +10,7 @@
 
 import SwiftUI
 
-/// What the Messages tab is asked for by a key.
+/// What the Messages tab is asked for by a key, or by a search (`HubTabRoot.open(_:tabs:push:)`).
 enum MessagesTabRequest: Equatable {
     case search
     case newMessage
@@ -66,7 +66,7 @@ extension RootTabView {
         /// A tap on the bar, a second one on the tab you're in too (back to its root). While a screen hides the bar (a
         /// chat, a composer) that second tap can't happen, so the key doesn't do it either.
         private func choose(_ tab: RootTab) {
-            if tab == model.selected, !model.barHiders.isEmpty { return }
+            if tab == model.selected, model.hidesBar { return }
             model.showsNavigationMenu = false
             select(tab)
         }
@@ -174,7 +174,8 @@ private struct TakesMessagesKeys: ViewModifier {
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     func body(content: Content) -> some View {
-        content.onChange(of: rootTabs?.messagesRequest) { _, request in
+        // Also as Messages first shows: a search for "new message" asks before it was ever opened.
+        content.onChange(of: rootTabs?.messagesRequest, initial: true) { _, request in
             guard let request else { return }
             rootTabs?.messagesRequest = nil
             switch request {

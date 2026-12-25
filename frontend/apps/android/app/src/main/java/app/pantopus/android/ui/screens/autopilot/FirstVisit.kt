@@ -25,10 +25,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
+import app.pantopus.android.ui.components.CareButtons
 import app.pantopus.android.ui.components.CareCard
 import app.pantopus.android.ui.components.CareRow
 import app.pantopus.android.ui.components.CareRows
 import app.pantopus.android.ui.components.CareTone
+import app.pantopus.android.ui.components.wordyLabels
 import app.pantopus.android.ui.screens.place.today.TODAY_ASK_WORDS
 import app.pantopus.android.ui.screens.place.today.TodayAskBar
 import app.pantopus.android.ui.theme.PantopusColors
@@ -160,8 +162,8 @@ data class OneAnswerUi(
     val go: String? = "Take me there",
     /** Null when there isn't another one. */
     val another: DecisionButton? = DecisionButton("Another idea", "another"),
-    /** "Use another place". */
-    val elsewhere: DecisionButton? = null,
+    /** Quiet, under the two: "See their page", "Order from them". */
+    val more: List<DecisionButton> = emptyList(),
     val known: KnownFacts = KnownFacts(),
     /** What a tap on its words opens. */
     val onOpen: (() -> Unit)? = null,
@@ -175,7 +177,7 @@ fun OneAnswerCard(
     modifier: Modifier = Modifier,
     /** The way there, drawn over a map, or a picture of its kind; null at the largest text, where words come first. */
     map: (@Composable () -> Unit)? = null,
-    onElsewhere: () -> Unit = {},
+    onMore: (DecisionButton) -> Unit = {},
     /** Between the words and the buttons: looking for the next one, or why that didn't work. */
     status: (@Composable () -> Unit)? = null,
 ) {
@@ -194,16 +196,27 @@ fun OneAnswerCard(
             Text(ui.words, fontSize = 16.sp, lineHeight = 22.sp, color = PantopusColors.appTextSecondary)
             KnownFactsLines(ui.known)
             status?.invoke()
-            ui.go?.let {
-                CareButton(
-                    it,
-                    onGo,
-                    Modifier.padding(top = 12.dp).fillMaxWidth().testTag("oneAnswer.go"),
-                    kind = CareButtonKind.Filled,
-                )
-            }
-            ui.another?.let { QuietChoice(it, { onAnother() }, Modifier.fillMaxWidth()) }
-            ui.elsewhere?.let { QuietChoice(it, { onElsewhere() }, Modifier.fillMaxWidth()) }
+            CareButtons(
+                listOfNotNull(
+                    ui.go?.let { label ->
+                        { place -> CareButton(label, onGo, place.testTag("oneAnswer.go"), kind = CareButtonKind.Filled) }
+                    },
+                    ui.another?.let { button ->
+                        { place ->
+                            CareButton(
+                                button.label,
+                                onAnother,
+                                place.testTag("oneAnswer.another"),
+                                enabled = button.enabled,
+                                busy = button.busy,
+                            )
+                        }
+                    },
+                ),
+                Modifier.padding(top = 12.dp),
+                wordy = wordyLabels(listOfNotNull(ui.go, ui.another?.label)),
+            )
+            ui.more.forEach { QuietChoice(it, onMore, Modifier.fillMaxWidth()) }
         }
     }
 }

@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.chats.ChatItemActionDto
 import app.pantopus.android.data.api.models.chats.ChatItemCardDto
 import app.pantopus.android.data.api.models.chats.ChatItemHomeDto
 import app.pantopus.android.data.api.models.chats.ChatItemMenuDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.chats.ChatItemRepository
 import app.pantopus.android.ui.screens.inbox.conversation.ChatItemBubble
@@ -96,12 +97,30 @@ class ChatItemsViewModel
                         onDone()
                     }
                     is NetworkResult.Failure -> {
-                        // Answered, taken back or closed meanwhile: the card says how it stands now.
-                        if (result.error.code == CONFLICT) repo.read(mapOf(item.messageId to item.card))
+                        val problem = problemAfter(item, action, result.error)
                         answeredAt[item.messageId] = SystemClock.uptimeMillis()
-                        refuse(item.messageId, result.error.message)
+                        refuse(item.messageId, problem)
+                        if (problem == null) onDone()
                     }
                 }
+            }
+        }
+
+        /** What is left to say after an answer that didn't come back well; null once the card itself shows that it went through. */
+        private suspend fun problemAfter(
+            item: ChatItemBubble,
+            action: ChatItemActionDto,
+            error: NetworkError,
+        ): String? {
+            val refused = (error.code ?: 0) in REFUSALS && error.code != TIMED_OUT
+            // Answered, taken back or closed meanwhile, or only the answer was lost: the card says how it stands now.
+            val read = (!refused || error.code == CONFLICT) && repo.read(mapOf(item.messageId to item.card))
+            val offered = entries.value[item.messageId]?.card?.actions.orEmpty().any { it.id == action.id }
+            return when {
+                refused -> error.message
+                !read -> "We couldn't tell if that went through."
+                offered -> "That didn't send. Try again."
+                else -> null
             }
         }
 
@@ -143,5 +162,7 @@ class ChatItemsViewModel
             const val REFRESH_MS = 60_000L
             const val REST_MS = 500L
             const val CONFLICT = 409
+            const val TIMED_OUT = 408
+            val REFUSALS = 400..499
         }
     }

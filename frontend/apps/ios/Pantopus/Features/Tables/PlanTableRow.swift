@@ -12,6 +12,8 @@ struct PlanTableRow: View {
     let row: PlanTableRowDTO
     /// Opens the sheet, which belongs to the plan's screen: this row comes and goes with every read of the plan.
     let onAsk: (PlanTableRowDTO.Ask) -> Void
+    @Environment(PagesOver.self) private var pages: PagesOver?
+    @Environment(RootTabModel.self) private var tabs: RootTabModel?
 
     var body: some View {
         Button(action: open) {
@@ -49,7 +51,7 @@ struct PlanTableRow: View {
         if let ask = row.ask {
             onAsk(ask)
         } else if let link = row.link {
-            DeepLinkRouter.shared.handle(path: link)
+            PagesOver.open(link, over: pages, tabs: tabs)
         }
     }
 }
@@ -59,7 +61,8 @@ struct AsksTableForPlan: ViewModifier {
     @Binding var ask: PlanTableRowDTO.Ask?
     /// The plan is read again once a table was asked for.
     let onAsked: () async -> Void
-    @State private var asked: String?
+    @State private var asked: TableRequestDTO?
+    @Environment(PagesOver.self) private var pages: PagesOver?
 
     func body(content: Content) -> some View {
         content.sheet(item: $ask, onDismiss: { openAsked() }, content: { sheet($0) })
@@ -71,7 +74,7 @@ struct AsksTableForPlan: ViewModifier {
             WantedTable.Wanted(at: $0, people: ask.people, planId: ask.planId, until: .distantFuture)
         }
         let target = TableAskTarget(businessId: ask.businessId, businessName: ask.businessName, places: [place])
-        return AskForTableSheet(target: target, given: given) { asked = $0.id }
+        return AskForTableSheet(target: target, given: given) { asked = $0 }
     }
 
     /// The request's own page, once the sheet has gone.
@@ -79,6 +82,6 @@ struct AsksTableForPlan: ViewModifier {
         guard let asked else { return }
         self.asked = nil
         Task { await onAsked() }
-        DeepLinkRouter.shared.handle(path: "/tables/\(asked)")
+        PagesOver.openTable(asked, over: pages)
     }
 }

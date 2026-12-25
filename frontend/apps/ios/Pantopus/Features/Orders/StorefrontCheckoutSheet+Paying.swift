@@ -220,7 +220,7 @@ extension StorefrontCheckoutSheet {
             StorefrontNotice(icon: .checkCircle, text: good, tone: .success)
                 .accessibilityIdentifier("checkout.goodNews")
         }
-        if let notice = model.notice {
+        if let notice = model.notice ?? model.unknownOrder {
             StorefrontNotice(icon: .info, text: notice, tone: .warning)
                 .accessibilityIdentifier("checkout.notice")
         }
@@ -319,7 +319,7 @@ extension StorefrontCheckoutSheet {
                 HStack {
                     Text("Total").scaledFont(17, weight: .bold)
                     Spacer()
-                    Text(preview.totalText).scaledFont(17, weight: .bold).monospacedDigit()
+                    Text(preview.totalText).scaledFont(17, weight: .bold).monospacedDigit().wholePrice()
                 }
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityElement(children: .combine)
@@ -339,7 +339,7 @@ extension StorefrontCheckoutSheet {
         HStack(alignment: .firstTextBaseline) {
             Text(label).foregroundStyle(ink == Theme.Color.appText ? Theme.Color.appTextSecondary : ink)
             Spacer(minLength: Spacing.s2)
-            Text(text).monospacedDigit().foregroundStyle(ink)
+            Text(text).monospacedDigit().foregroundStyle(ink).wholePrice()
         }
         .scaledFont(14)
         .accessibilityElement(children: .combine)

@@ -63,6 +63,11 @@ public final class DeviceLocationProvider: NSObject, LocationProviding, CLLocati
         manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse
     }
 
+    /// The person said no, or the phone doesn't allow it: iOS doesn't ask a second time.
+    @MainActor public var isRefused: Bool {
+        manager.authorizationStatus == .denied || manager.authorizationStatus == .restricted
+    }
+
     @MainActor public var canLocateWithoutAsking: Bool {
         isAuthorized
     }

@@ -18,18 +18,21 @@ public struct AIAskTopic: Identifiable, Hashable, Sendable {
     public let starters: [String]
     /// Words to put in the box, not sent ("What needs doing?").
     var words: String?
+    /// What the empty thread says in place of its own headline ("What needs doing?").
+    var intro: IdeaAnswerDTO.Message?
 
     var starterChips: [ChatPromptChip] {
         starters.enumerated().map { ChatPromptChip(id: "starter_\($0.offset)", label: $0.element, icon: .sparkles) }
     }
 
     /// The box at the top of Today, about the home Today shows (none for a saved place).
-    static func today(homeId: String?, words: String? = nil) -> AIAskTopic {
+    static func today(homeId: String?, words: String? = nil, intro: IdeaAnswerDTO.Message? = nil) -> AIAskTopic {
         AIAskTopic(
             context: AIChatContext(surface: "today", homeId: homeId),
             about: "Today",
             starters: ["What do I need to know today?", "Is it a good day to\u{2026}", "Set my pickup days"],
-            words: words
+            words: words,
+            intro: intro
         )
     }
 

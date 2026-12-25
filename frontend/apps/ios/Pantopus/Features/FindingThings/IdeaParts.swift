@@ -14,7 +14,7 @@ import SwiftUI
 enum IdeaSentences {
     static let ownWords = "Or say it in your own words"
     static let another = "Another idea"
-    static let anotherPlace = "Use another place"
+    static let change = "Change"
     static let rightNow = "Right now"
     static let notToday = "Not today"
     static let looking = "Looking nearby\u{2026}"
@@ -25,6 +25,8 @@ enum IdeaSentences {
     static let noLocation = "We can\u{2019}t see where you are. Type a town or ZIP code instead."
     static let noLocationForFriends = "We can\u{2019}t see where you are, so we can\u{2019}t look for plans near you."
     static let tryAgain = "Try again"
+    static let openSettings = "Open Settings"
+    static let startPlan = "Start a plan"
     static let anotherOrder = "Show me something else"
     static let offlineOrder = "You\u{2019}re offline, so you can\u{2019}t order right now."
     static let lookAgain = "Look again"
@@ -143,8 +145,8 @@ struct IdeaSource: View {
             }
             if let credit = source.credit {
                 if let url = source.url.flatMap(URL.init(string:)), url.scheme == "https" {
-                    Link(credit, destination: url)
-                        .multilineTextAlignment(.leading)
+                    // Aligned inside the link: one with a title centers its second line.
+                    Link(destination: url) { Text(credit).multilineTextAlignment(.leading) }
                         .foregroundStyle(Theme.Color.primaryInk)
                 } else {
                     Text(credit)
@@ -158,13 +160,100 @@ struct IdeaSource: View {
     }
 }
 
-/// The idea on its own page: the map on top on a phone, its words, its buttons, then the quiet ones.
-struct IdeaCard<Quiet: View>: View {
+/// "Near Camas, WA · Change": where the answer is for, and the way to another place.
+struct NearLine: View {
+    let label: String
+    var isEnabled = true
+    /// Nil for an answer that isn't about a place.
+    let onChange: (() -> Void)?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s0))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: Spacing.s1))
+        layout {
+            Text(label)
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let onChange {
+                if !typeSize.isAccessibilitySize {
+                    Text("\u{00B7}")
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .accessibilityHidden(true)
+                }
+                Button(action: onChange) {
+                    Text(IdeaSentences.change)
+                        .scaledFont(14, weight: .semibold)
+                        .foregroundStyle(Theme.Color.primaryInk)
+                        .frame(minHeight: 44)
+                        .padding(.trailing, Spacing.s3)
+                        .contentShape(Rectangle())
+                        .pointerHighlightsWords()
+                }
+                .buttonStyle(.plain)
+                .disabled(!isEnabled)
+                .opacity(isEnabled ? 1 : 0.45)
+                // A whole finger's height in a line of small words.
+                .padding(.vertical, typeSize.isAccessibilitySize ? 0 : -Spacing.s3)
+                .accessibilityLabel("Change the place")
+                .accessibilityIdentifier("idea.changePlace")
+            }
+        }
+    }
+}
+
+/// An idea's buttons: where it leads, beside "Another idea". Every other one is quiet, under those two.
+struct IdeaButtons: View {
+    let idea: IdeaDTO
+    var isOnline = true
+    let onRun: (IdeaActionDTO) -> Void
+    let onAnother: (() -> Void)?
+
+    var body: some View {
+        let actions = IdeaActs.shown(idea.actions)
+        VStack(spacing: Spacing.s1) {
+            if onAnother == nil, let first = actions.first {
+                // As the server says: "See where it is" is plain on a place we aren't sure of.
+                DecisionButton(act: IdeaActs.act(first)) { onRun(first) }
+            } else {
+                NeedsYouActs(acts: main(actions.first))
+            }
+            ForEach(actions.dropFirst(), id: \.self) { action in
+                DecisionButton(act: IdeaActs.act(action, isQuiet: true)) { onRun(action) }
+            }
+        }
+    }
+
+    private func main(_ first: IdeaActionDTO?) -> [NeedsYouActLabel] {
+        [
+            first.map { action in
+                NeedsYouActLabel(title: action.label, isMain: true, identifier: "decision.act.\(action.kind)") { onRun(action) }
+            },
+            onAnother.map {
+                NeedsYouActLabel(
+                    title: IdeaSentences.another,
+                    isMain: first == nil,
+                    rests: !isOnline,
+                    identifier: "decision.act.another",
+                    action: $0
+                )
+            }
+        ].compactMap(\.self)
+    }
+}
+
+/// The idea on its own page: the map on top on a phone, its words and its buttons.
+struct IdeaCard: View {
     let idea: IdeaDTO
     var showsMap = true
     var showsButtons = true
+    var isOnline = true
     let onRun: (IdeaActionDTO) -> Void
-    @ViewBuilder let quiet: () -> Quiet
+    /// "Another idea", where there may be one.
+    var onAnother: (() -> Void)?
 
     var body: some View {
         PlaceGroupSurface(horizontalPadding: Spacing.s0) {
@@ -172,12 +261,7 @@ struct IdeaCard<Quiet: View>: View {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 IdeaWords(idea: idea)
                     .padding(.bottom, Spacing.s2)
-                if showsButtons {
-                    ForEach(IdeaActs.shown(idea.actions), id: \.self) { action in
-                        DecisionButton(act: IdeaActs.act(action)) { onRun(action) }
-                    }
-                }
-                quiet()
+                if showsButtons { IdeaButtons(idea: idea, isOnline: isOnline, onRun: onRun, onAnother: onAnother) }
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, 18)

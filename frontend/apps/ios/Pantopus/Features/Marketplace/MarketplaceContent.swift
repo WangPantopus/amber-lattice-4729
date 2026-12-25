@@ -136,8 +136,11 @@ public enum MarketplaceState: Sendable {
 /// ("Showing within 2 mi · widen in filter").
 public struct MarketplaceEmpty: Sendable, Hashable {
     public let radiusMiles: Double
+    /// What was searched for, when that is why there is nothing.
+    public let words: String?
 
-    public init(radiusMiles: Double = 2) {
+    public init(radiusMiles: Double = 2, words: String? = nil) {
         self.radiusMiles = radiusMiles
+        self.words = words
     }
 }

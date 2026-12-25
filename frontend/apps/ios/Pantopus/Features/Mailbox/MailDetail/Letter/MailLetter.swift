@@ -70,7 +70,7 @@ struct MailLetter: Hashable {
     var refundLine: String? {
         guard let invoice, let refund = invoice.refund else { return nil }
         let total = MailDates.money(cents: invoice.totalCents ?? 0, currency: invoice.currency)
-        if invoice.refundNote != nil, (invoice.refundedCents ?? 0) == 0 { return RefundNote.sent }
+        if invoice.refundNote != nil, (invoice.refundedCents ?? 0) == 0 { return RefundNote.cameBack }
         guard refund == .partial || invoice.refundNote != nil else { return "\(refund.label) · \(total)" }
         let back = MailDates.money(cents: invoice.refundedCents ?? 0, currency: invoice.currency)
         return "\(InvoiceRefund.partial.label) · \(back) of \(total)"

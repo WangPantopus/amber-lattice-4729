@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.autopilot
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -108,7 +109,10 @@ class TellGroupViewModel
             _ui.update { it.copy(failed = false) }
             viewModelScope.launch {
                 when (val result = repo.read(planId, about, requestId)) {
-                    is NetworkResult.Success -> _ui.update { it.copy(page = result.data) }
+                    is NetworkResult.Success -> {
+                        _ui.update { it.withPage(result.data) }
+                        keep()
+                    }
                     is NetworkResult.Failure ->
                         _ui.update {
                             val over = result.error.code in OVER
@@ -118,7 +122,17 @@ class TellGroupViewModel
             }
         }
 
+        /** The one that may have been sent has arrived: they were told, and the next message has a number of its own. */
+        private fun TellUi.withPage(page: PlanTellDto): TellUi {
+            val arrived = unsure != null && page.told != null && page.send?.clientMessageId != unsure.id
+            return if (arrived) copy(page = page, unsure = null, words = null, editing = false, problem = null) else copy(page = page)
+        }
+
+        /** The buttons may still be moving under the finger that asked to edit. */
+        private var editedAt = -REST_MS
+
         fun edit() {
+            editedAt = SystemClock.uptimeMillis()
             _ui.update { it.copy(words = it.text, editing = true, problem = null) }
             keep()
         }
@@ -134,7 +148,10 @@ class TellGroupViewModel
             val ui = _ui.value
             val page = ui.page ?: return
             val action = page.send ?: return
-            if (ui.sending || !online.value || ui.text.isBlank()) return
+            // The buttons may still be moving after "Edit the message": a tap then was meant for it.
+            val settled = SystemClock.uptimeMillis() - editedAt >= REST_MS
+            val ready = online.value && ui.text.isNotBlank() && settled
+            if (ui.sending || !ready) return
             val message = ui.unsure ?: SentTell(ui.text.trim(), action.roomId.orEmpty(), action.clientMessageId.orEmpty())
             _ui.update { it.copy(sending = true, problem = null) }
             // From here on it may have arrived, also for a sheet that is closed and opened again meanwhile.
@@ -167,6 +184,7 @@ class TellGroupViewModel
             const val NOT_SENT = "That didn't send. Try again."
             const val MAYBE_SENT = "We don't know yet if that was sent. Try again: it can't arrive twice."
             private const val TABLE = "table"
+            private const val REST_MS = 500L
 
             /** Canceled or over, not theirs, or gone. */
             private val OVER = setOf(403, 404, 409)
@@ -197,6 +215,7 @@ fun TellGroupSheet(
                     enabled = !ui.sending,
                     most = TellGroupViewModel.MOST_LETTERS,
                     tag = "tell.words",
+                    takesKeyboard = ui.editing,
                 )
             }
         } else {
@@ -285,11 +304,13 @@ private fun pageUi(
     // Nobody is in yet: there is nothing to send, and the server says so.
     val reach = page.goesTo?.let { DecisionFact(if (send == null) PantopusIcon.Users else PantopusIcon.MessageCircle, it.line, it.names) }
     // Not once they have written something: leaving would look like losing their words.
-    val mayChange = change?.takeIf { !ui.writes || ui.words.isNullOrBlank() }
+    val mayChange = !ui.writes || ui.words.isNullOrBlank()
+    // While the words are written every button keeps its place: what sends is never where "Edit the message" just was.
     val others =
         listOfNotNull(
-            DecisionButton("Edit the message", EDIT, enabled = !ui.sending).takeIf { send != null && !ui.writes && ui.unsure == null },
-            mayChange?.let { DecisionButton(it.label, CHANGE, enabled = !ui.sending) },
+            DecisionButton("Edit the message", EDIT, enabled = !ui.sending && !ui.writes)
+                .takeIf { send != null && ui.unsure == null && page.text.isNotEmpty() },
+            change?.let { DecisionButton(it.label, CHANGE, enabled = !ui.sending && mayChange) },
         )
     return DecisionUi(
         PantopusIcon.Users,
@@ -303,6 +324,7 @@ private fun pageUi(
                 page.notReached?.let { DecisionFact(PantopusIcon.UserX, it.line) },
                 page.betterTime?.let { DecisionFact(PantopusIcon.Sun, it.line) },
             ),
+        alreadyDone = page.told?.line?.takeIf { it.isNotBlank() },
         warning = if (send == null) null else warningOf(ui, online),
         primary = send?.let { sendButton(ui, it.label, online) },
         quiet = others.ifEmpty { listOf(DecisionButton("Close", CLOSE, enabled = !ui.sending)) },

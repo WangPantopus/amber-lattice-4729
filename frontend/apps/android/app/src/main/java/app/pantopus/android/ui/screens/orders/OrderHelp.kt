@@ -204,14 +204,23 @@ private fun HelpSheet(
     }
 }
 
+/** "Oat cortado", or "Oat cortado and 2 more". */
+private val BuyerOrderDto.thing: String
+    get() {
+        val first = items.orEmpty().firstOrNull() ?: return "Order $orderNumber"
+        val name = if (first.quantity > 1) "${first.quantity}× ${first.name}" else first.name
+        val more = items.orEmpty().size - 1
+        return if (more > 0) "$name and $more more" else name
+    }
+
 private fun whyUi(
     order: BuyerOrderDto,
     help: OrderHelpDto,
 ) = DecisionUi(
     MONEY_ICON,
     CareTone.Amber,
-    "Something was wrong",
-    "${order.businessName}, order ${order.orderNumber}",
+    order.thing,
+    order.receiptLine ?: listOf(order.businessName, order.total).joinToString(" · "),
     question = "Was something wrong?",
     choices = help.reasons.map { DecisionButton(it.label, it.key) },
     quiet =

@@ -139,8 +139,9 @@ final class MessageTemplateLibraryViewModel {
         }
     }
 
-    func confirmDelete() async {
-        guard let target = deleteTarget else { return }
+    /// The alert passes the template it presented: its dismissal clears `deleteTarget` before this runs.
+    func confirmDelete(_ presented: MessageTemplateDTO? = nil) async {
+        guard let target = presented ?? deleteTarget else { return }
         deleteTarget = nil
         do {
             try await client.send(SchedulingEndpoints.deleteMessageTemplate(owner: owner, id: target.id))

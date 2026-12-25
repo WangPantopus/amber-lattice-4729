@@ -193,7 +193,7 @@ struct ChatMoneyCardView: View {
                     .foregroundStyle(Theme.Color.appText)
                     .accessibilityIdentifier("chatMoneyCard.amount")
                 Spacer(minLength: Spacing.s2)
-                StatusChip(card.label, variant: chipVariant, icon: chipIcon)
+                StatusChip(card.refundNote == nil ? card.label : RefundNote.chip(card.label), variant: chipVariant, icon: chipIcon)
                     .accessibilityIdentifier("chatMoneyCard.status")
             }
         }
@@ -218,7 +218,7 @@ struct ChatMoneyCardView: View {
         switch card.state {
         case "to_pay": .warning
         case "paid": .success
-        case "refunded", "partly_refunded": .info
+        case "refunded", "partly_refunded": card.refundNote == nil ? .info : .neutral
         default: .neutral
         }
     }

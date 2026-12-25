@@ -1,6 +1,7 @@
 package app.pantopus.android.ui.screens.away
 
 import android.os.SystemClock
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.ai.AITakenCareRepository
@@ -65,6 +66,9 @@ data class AwayUi(
         get() = action?.people?.let { all -> all.firstOrNull { asking?.personId == null || it.userId == asking.personId } }
 }
 
+/** Its name doesn't say that anybody is away: addresses end up in logs. */
+const val AWAY_TRIP_KEY = "which"
+
 /**
  * Home while you're away (`home_while_away`; docs/product/autopilot-v2/16-home-while-away-contract.md): what falls in
  * those days at home, who has it, and what nobody has yet. Nobody who is asked learns that the person is away.
@@ -82,12 +86,16 @@ class AwayViewModel
         private val care: AITakenCareRepository,
         network: NetworkMonitor,
         auth: AuthRepository,
+        saved: SavedStateHandle,
     ) : ViewModel() {
         val online: StateFlow<Boolean> = network.isOnline
         private val _ui = MutableStateFlow(AwayUi())
         val ui: StateFlow<AwayUi> = _ui.asStateFlow()
         private var reading: Job? = null
         private var changedAt = 0L
+
+        /** The trip a link named; null: the one they are on, else the next. */
+        private val tripId: String? = saved.get<String>(AWAY_TRIP_KEY)?.takeIf { it.isNotBlank() }
 
         init {
             viewModelScope.launch {
@@ -109,7 +117,7 @@ class AwayViewModel
 
         /** The page as it is now; null when it couldn't be read. */
         private suspend fun read(): AwayPageDto? {
-            val result = repo.page()
+            val result = repo.page(tripId)
             val page = (result as? NetworkResult.Success)?.data
             if (page != null) show(page)
             _ui.update {
