@@ -53,4 +53,4 @@ function namesHold(names, typed) {
   return bare(typed).split(/[\s-]+/).filter(Boolean).every((part) => said.includes(part));
 }
 
-module.exports = { typedWords, holdingWords, holdsWord, namesHold };
+module.exports = { plain, typedWords, holdingWords, holdsWord, namesHold };

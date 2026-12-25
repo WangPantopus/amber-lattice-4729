@@ -282,6 +282,13 @@ export default function ChatListPage() {
     setNewChatSearchFailed(null);
     setStartingChatUserId(null);
   };
+  // `?new=message` or `?new=group` (a search for "new message", "group chat"): it opens with the page, once.
+  useEffect(() => {
+    const asked = new URLSearchParams(window.location.search).get('new');
+    if (asked !== 'message' && (asked !== 'group' || !groupChats.on)) return;
+    window.history.replaceState(window.history.state, '', window.location.pathname);
+    if (asked === 'group') setNewGroupOpen(true); else openNewChat();
+  }, [groupChats.on]);
 
   const startDirectChat = async (userId: string) => {
     if (!userId) return;
