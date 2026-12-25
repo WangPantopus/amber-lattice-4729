@@ -23,15 +23,9 @@ private struct TellsGroup: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .decision(
-                Binding(
-                    get: { ask == nil ? nil : model.map(PlanTellDecision.of) },
-                    // Not while it sends: nobody would see that it failed.
-                    set: { if $0 == nil, model?.isSending != true { ask = nil } }
-                ),
-                text: Binding(get: { model?.words ?? "" }, set: { model?.words = $0 }),
-                onTap: { _, tap in tapped(tap) }
-            )
+            .decision(decision, text: Binding(get: { model?.words ?? "" }, set: { model?.words = $0 })) { _, tap in
+                tapped(tap)
+            }
             .onChange(of: ask, initial: true) { _, ask in
                 guard let ask else {
                     model?.closed()
@@ -42,6 +36,14 @@ private struct TellsGroup: ViewModifier {
                 Task { await model.open() }
             }
             .onChange(of: model?.sent?.title) { _, title in if title != nil { onSent() } }
+    }
+
+    /// Not closed while it sends: nobody would see that it failed.
+    private var decision: Binding<Decision?> {
+        Binding(
+            get: { ask == nil ? nil : model.map(PlanTellDecision.of) },
+            set: { if $0 == nil, model?.isSending != true { ask = nil } }
+        )
     }
 
     private func tapped(_ tap: DecisionTap) {
@@ -103,12 +105,13 @@ enum PlanTellDecision {
     private static func message(_ page: PlanTellDTO, _ model: PlanTellModel) -> Decision {
         let isOnline = NetworkMonitor.shared.isOnline
         let isWritten = !model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        var acts = [Decision.Act(
+        let send = Decision.Act(
             id: "send",
             title: model.isSending ? "Sending\u{2026}" : page.send?.label ?? "",
             isBusy: model.isSending,
             isEnabled: isOnline && isWritten
-        )]
+        )
+        var acts = [send]
         if !model.isEditing, !model.isUnsure {
             acts.append(Decision.Act(id: "edit", title: PlanTellWords.edit, style: .outlined, isEnabled: !model.isSending))
         }

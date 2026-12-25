@@ -79,12 +79,7 @@ struct TodayNowExtras {
         case let .markDone(task):
             model.markDone(thing, task)
         case let .stillComing(planId, coming):
-            if coming {
-                Task { await model.answerStillComing(thing, act, planId: planId, coming: true) }
-            } else {
-                // It takes the person out of the plan, so it is asked first, as on the plan's own page.
-                model.leaving = NeedsYouNowModel.Leaving(thing: thing, act: act, planId: planId)
-            }
+            answerStillComing(thing, act, planId: planId, coming: coming)
         case .showPickupDays:
             // "Coming up at home" scrolls into view with the next pickup lit, as after setting the days.
             page = nil
@@ -93,12 +88,7 @@ struct TodayNowExtras {
         case let .tell(ask):
             model.telling = ask
         case let .table(move, requestId):
-            if move == .letGo {
-                // It can't be taken back, so it is asked once.
-                model.lettingGo = NeedsYouNowModel.LettingGo(thing: thing, act: act, requestId: requestId)
-            } else {
-                Task { await model.answerTable(thing, act, move, requestId: requestId) }
-            }
+            answerTable(thing, act, move, requestId: requestId)
         case let .tableElsewhere(at, people, planId):
             WantedTable.remember(at: at, people: people, planId: planId)
             tabs.openOrderBookShop()
@@ -107,6 +97,24 @@ struct TodayNowExtras {
         case let .newTime(bookingId, startAt, accept):
             let answer = BookingNewTimeAnswer(bookingId: bookingId, startAt: startAt, accept: accept)
             Task { await model.answerNewTime(thing, act, answer) }
+        }
+    }
+
+    private func answerStillComing(_ thing: NeedsYouThing, _ act: NeedsYouAct, planId: String, coming: Bool) {
+        if coming {
+            Task { await model.answerStillComing(thing, act, planId: planId, coming: true) }
+        } else {
+            // It takes the person out of the plan, so it is asked first, as on the plan's own page.
+            model.leaving = NeedsYouNowModel.Leaving(thing: thing, act: act, planId: planId)
+        }
+    }
+
+    private func answerTable(_ thing: NeedsYouThing, _ act: NeedsYouAct, _ move: TableMove, requestId: String) {
+        if move == .letGo {
+            // It can't be taken back, so it is asked once.
+            model.lettingGo = NeedsYouNowModel.LettingGo(thing: thing, act: act, requestId: requestId)
+        } else {
+            Task { await model.answerTable(thing, act, move, requestId: requestId) }
         }
     }
 
