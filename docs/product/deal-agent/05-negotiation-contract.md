@@ -103,6 +103,7 @@ Every write answers with the whole page. **A `409` has the newest page in `talk`
 | Field | What it is |
 |---|---|
 | `state` | `open`, `agreed` (both like the terms, nothing is booked), `committed` (it led to a booking; `status` says whether that still stands), `passed`, `expired`, `closed` |
+| *Switch off, discussion open* | The page can still be read, and passed on. `controls` has only `talk_pass`; `form` and `question` are `null`, `can_ask` is empty, `waiting_on` isn't `you`, and `turns.line` says so: "New offers and answers are off right now. You can still read this, or pass." Needs you doesn't ask for the answer. What was settled can still be sent and booked |
 | `status` | The label at the top and the line under it. All the words for every end are in `line` |
 | `waiting_on` | `you`, `them` or `null` |
 | `steps[].kind` | `offer`, `question`, `answer`, `agree`, `pass`. `offer` is `null` but for an offer and an answer |
@@ -153,7 +154,7 @@ It shows nothing of a discussion, and none of its buttons can answer one: a yes 
 
 | Field | What it is |
 |---|---|
-| `bids[].propose` | `{ label: "Suggest a change" }` or `null`. **When it is there, show it in place of `counter`**: it opens the sheet of 7.2 with `bid_id`. Without it, `counter` works as today |
+| `bids[].propose` | `{ label: "Suggest a change", form, can_ask }` or `null`. `form` is that of section 5, filled from the bid (what the bid leaves open stands as "included"); `can_ask` as in section 5, what a question could ask of this bid (`[]`: nothing is open). To ask, `POST …/talks` with `bid_id` and `about`. `propose` is `null` while a booking is being paid for. **When it is there, show it in place of `counter`**: it opens the sheet of 7.2 with `bid_id`. Without it, `counter` works as today |
 | `bids[].talk` | `{ id, state, waiting_on, line, link }` or `null`: "Waiting for Alex. Open until Sat at 4 PM." A row under the bid that opens the discussion |
 | `talks` | People who suggested terms and have no bid yet, under **"For discussion"** below the bids: `{ id, with, state, waiting_on, line, status_line, link }`, "$85 on the table" · "Your answer. Open until Sat at 4 PM." |
 
@@ -166,6 +167,7 @@ It shows nothing of a discussion, and none of its buttons can answer one: a yes 
 The one sheet of contract 02, sections 8 and 9, with a second level. No new sheet. `POST /api/ai/deals/preview` answers with:
 
 - `levels`: `[{ id, title, line, offered, why }]`. Show each that is `offered`; for one that isn't, show `why` in gray only when the task is why ("This task has a set price, so there’s nothing to negotiate."). In the composer, before there is a task, show "Negotiate for me" while the switch is on and the price step is **Get bids**.
+- **Before the task is posted** (the composer), send the draft in place of the task: `"subject": { "type": "draft", "category", "requirements", "estimated_duration", "schedule_type", "scheduled_start", "time_window_start", "time_window_end", "deadline", "engagement_mode", "pay_type", "price", "title", "location": { "latitude", "longitude" } }`, only `category` is needed. The answer has the same fields, `draft: true`, and never a `card_id`: nothing is stored, and nothing can be turned on. After the post, preview again with the task and confirm that. Ask after a pause, when something the sheet shows changed. `409 DEAL_LIMIT` already here means that no more can be started.
 - `typical`: `{ low_cents, high_cents, line }` or `null`, for a poster: "Typical: $40 to $70 for about 1 hour. Our estimate, for the work alone." Show it under "Aim for". Tapping it may fill the field; nothing fills itself.
 - `problems`, `summary`, `allowed`, `never`, `others_see` as before. **Show `allowed` and `never` in full** before "Use these instructions": this is the permission.
 

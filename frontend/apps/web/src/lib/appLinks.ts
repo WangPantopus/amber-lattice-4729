@@ -1,6 +1,6 @@
 import { activityHref, isActivityTab } from '@/lib/activityHub';
 import { isLaunchCutPath } from '@/lib/featureFlags';
-import { bidPath, bidsPath, dealPath, FIND_WORK_PATH } from '@/components/deals/paths';
+import { bidPath, bidsPath, dealPath, FIND_WORK_PATH, talkPath } from '@/components/deals/paths';
 import { AWAY_PATH, MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, WEEK_PATH, cafeTablesPath, dealAgentOn, gigScopeOn, takenCareOfOn } from '@/lib/takenCareOf';
 
 // The assistant's link buttons carry the apps' own addresses (pantopus://…), written by the server from one fixed
@@ -106,6 +106,9 @@ function pageFor(path: string, query: URLSearchParams): string | null {
   // The deal agent's pages, while their switches are on: a task's bids side by side, one bid, a deal, and setting up a search.
   m = path.match(one(`gigs/(${UUID})/bids(?:/(${UUID}))?`));
   if (m) return !gigScopeOn() ? `/app/gigs/${m[1]}` : m[2] ? bidPath(m[1], m[2]) : bidsPath(m[1]);
+  // An offer for discussion: it opens whatever the switch says, so that one under way can be read and ended. The server decides.
+  m = path.match(one(`gigs/(${UUID})/talks/(${UUID})`));
+  if (m) return talkPath(m[1], m[2]);
   m = path.match(one(`gigs/(${UUID})`));
   if (m) return `/app/gigs/${m[1]}`;
   if (path === 'deals/new') return dealAgentOn() ? FIND_WORK_PATH : null;

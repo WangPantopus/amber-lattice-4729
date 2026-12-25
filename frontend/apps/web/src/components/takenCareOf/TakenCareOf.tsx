@@ -265,6 +265,8 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
         <Section title="Coming up" testId="takenCareOf.comingUp">
           <RowList>
             {page.coming_up.map((row) => <Row key={row.id} look={row.state === 'paused' ? restingLook(row) : rowLook(row)} title={row.title} line={row.line} href={tablePage(row) ?? hrefOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
+              // The one thing to do about it now, such as reading the terms that are settled.
+              under={row.deal_id && row.controls.some((control) => control.on_row && isDealControl(control.kind)) ? <DealControls controls={row.controls} dealId={row.deal_id} revision={row.revision ?? 1} about={row.title} helper={row.kind === 'deal_work'} onRow busy={controls.busy !== null} /> : undefined}
               tag={repeats[row.id] ? <><Repeat aria-hidden className="h-3.5 w-3.5" />{repeats[row.id]}</> : null} />)}
           </RowList>
         </Section>
@@ -298,8 +300,10 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
 /** Beside the list, before anything is chosen: how much there is, and nothing of what it is about. */
 function Overview({ page }: { page: ai.TakenCareOf }) {
   const count = (kind: string) => page.coming_up.filter((row) => row.kind === kind).length;
+  // "Negotiate for me" says so; the rest of a poster's only compare.
+  const negotiating = page.coming_up.filter((row) => row.kind === 'deal_bids' && row.level === 'negotiate').length;
   const lines = [
-    [count('deal_work'), 'search for work', 'searches for work'], [count('deal_bids'), 'comparison', 'comparisons'],
+    [count('deal_work'), 'search for work', 'searches for work'], [count('deal_bids') - negotiating, 'comparison', 'comparisons'], [negotiating, 'negotiation', 'negotiations'],
     [page.coming_up.length - count('deal_work') - count('deal_bids'), 'other thing coming up', 'other things coming up'], [page.done_today.length, 'thing done today', 'things done today'], [page.off.length, 'thing off', 'things off'],
   ] as const;
   return (

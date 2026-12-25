@@ -18,6 +18,8 @@ const logger = require('../utils/logger');
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
 const { getRequestSessionScope, requireExpectedSessionScope } = require('../utils/requestSessionScope');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
+const { itemsOn } = require('../services/deals/switches');
+const itemFacts = require('../services/deals/items/facts');
 
 // The other person on a payment goes by their Local Profile, as on the task or in the chat; a business, or anyone
 // without one, by the account (services/chatPeople.js). The caller's own side keeps the account row.
@@ -328,7 +330,7 @@ async function resolveGigCheckout({ payerId, gigId }) {
 async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
   const { data: offer, error: offerError } = await supabaseAdmin
     .from('ListingOffer')
-    .select('id, listing_id, buyer_id, seller_id, amount, status')
+    .select('id, listing_id, buyer_id, seller_id, amount, status, terms, facts_version')
     .eq('id', offerId)
     .single();
 
@@ -347,7 +349,7 @@ async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
 
   const { data: listing, error: listingError } = await supabaseAdmin
     .from('Listing')
-    .select('id, user_id, title, status')
+    .select('id, user_id, title, status, item_facts, facts_version, facts_changed, condition')
     .eq('id', listingId)
     .single();
 
@@ -361,6 +363,10 @@ async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
   // accepted before that fix are still active.
   if (!['active', 'pending_pickup'].includes(listing.status)) {
     throw paymentRouteError(409, 'Listing is not payable');
+  }
+  // Nobody pays for something other than they agreed to: they look at what the seller corrected first (07-items-contract.md, section 5).
+  if (offer.facts_version != null && await itemsOn({ id: payerId }) && itemFacts.isOutdated(listing, offer)) {
+    throw paymentRouteError(409, 'The seller corrected something about this item. Look at it before you pay.');
   }
 
   const amount = dollarsToCents(offer.amount);
@@ -382,6 +388,8 @@ async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
     description: `Pantopus listing: ${listing.title || listingId}`,
     orderMetadata,
     metadata: { ...orderMetadata },
+    // The parts of the price, for the page that charges it. They always add up to `amount` (keep_listing_offer_terms).
+    breakdown: offer.terms ? { item_cents: offer.terms.item_cents, delivery_cents: offer.terms.delivery_cents, total_cents: amount } : null,
   };
 }
 
@@ -510,6 +518,15 @@ async function linkGigCheckoutPayment({ checkout, result }) {
     // payment and links it again.
     throw paymentRouteError(503, 'Payment could not be saved. Please try again.');
   }
+}
+
+/** The seller may have taken the item back while Stripe was asked: a payment for an offer that ended is let go, not handed over. */
+async function assertStillAccepted({ checkout, result }) {
+  if (!checkout.offerId || !result?.paymentId) return;
+  const { data: offer, error } = await supabaseAdmin.from('ListingOffer').select('status').eq('id', checkout.offerId).maybeSingle();
+  if (error || offer?.status === 'accepted') return;
+  await stripeService.cancelAuthorization(result.paymentId).catch((err) => logger.error('A payment for an ended offer was not let go', { paymentId: result.paymentId, error: err.message }));
+  throw paymentRouteError(409, 'This offer has ended. Nothing was charged.');
 }
 
 // ============ CONNECT ACCOUNT ROUTES ============
@@ -661,6 +678,7 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
     });
 
     await linkGigCheckoutPayment({ checkout, result });
+    await assertStillAccepted({ checkout, result });
 
     // The mobile PaymentSheet needs the buyer's Stripe customer + a
     // short-lived ephemeral key to render saved cards (and save new ones).
@@ -686,6 +704,7 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
       ephemeralKey,
       publishableKey: process.env.STRIPE_PUBLISHABLE_KEY || null,
       amount: checkout.amount,
+      ...(checkout.breakdown ? { breakdown: checkout.breakdown } : {}),
       reused: !!existingIntent?.reused,
     });
 

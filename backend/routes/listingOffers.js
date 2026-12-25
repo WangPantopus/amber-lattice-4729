@@ -12,13 +12,19 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const listingOfferService = require('../services/marketplace/listingOfferService');
 const { hydrateListingCreatorIdentities, serializeTaskPerson } = require('../utils/listingCreatorIdentity');
+const { itemsOn, itemsRoute } = require('../services/deals/switches');
+const dealItems = require('../services/deals/items/listing');
 
 // ============ VALIDATION ============
 
 const createOfferSchema = Joi.object({
   amount: Joi.number().min(0).allow(null),
   message: Joi.string().max(500).allow('', null),
+  // How it changes hands, with the item's price in it (docs/product/deal-agent/07-items-contract.md, section 5); `amount` is then not read.
+  terms: Joi.object().unknown(true),
 });
+/** A refusal as the offer routes answer it, with what a DealError adds. */
+const refused = (err, otherwise) => ({ error: err.status ? err.message : otherwise, ...(err.status && err.code ? { code: err.code } : {}), ...(err.status && err.more ? err.more : {}) });
 
 const counterOfferSchema = Joi.object({
   counterAmount: Joi.number().min(0.01).required(),
@@ -61,18 +67,19 @@ async function verifyOfferBelongsToListing(req, res, next) {
  * POST /api/listings/:listingId/offers
  * Create an offer on a listing.
  */
-router.post('/:listingId/offers', verifyToken, validate(createOfferSchema), async (req, res) => {
+router.post('/:listingId/offers', verifyToken, validate(createOfferSchema, { hide: ['terms'] }), async (req, res) => {
   try {
     const { offer } = await listingOfferService.createOffer({
       listingId: req.params.listingId,
       buyerId: req.user.id,
       amount: req.body.amount,
       message: req.body.message,
+      ...(req.body.terms ? { terms: req.body.terms, buyer: req.user } : {}),
     });
     return res.status(201).json({ offer });
   } catch (err) {
     logger.error('Create listing offer failed', { error: err.message, listingId: req.params.listingId });
-    return res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to create offer' });
+    return res.status(err.status || 500).json(refused(err, 'Failed to create offer'));
   }
 });
 
@@ -89,7 +96,7 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
     // Determine if caller is the seller
     const { data: listing, error: listingErr } = await supabaseAdmin
       .from('Listing')
-      .select('user_id, status, is_free, listing_type')
+      .select('*')
       .eq('id', listingId)
       .single();
 
@@ -124,9 +131,12 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
     }));
     await hydrateListingCreatorIdentities(people.flatMap(({ buyer, seller }) => [buyer, seller]));
 
+    // What each one says, in words for its reader (07-items-contract.md, section 5).
+    const views = offers?.length && await itemsOn(req.user) ? await dealItems.viewsOf(listing, offers, { reader: isSeller ? 'seller' : 'buyer' }) : null;
     const enriched = await Promise.all(
       (offers || []).map(async (offer, i) => ({
         ...offer,
+        ...(views ? { view: views.get(offer.id) } : {}),
         ...(!isSeller ? { checkout: await listingOfferService.buyerCheckoutSummary({ offer, listing, buyerId: userId }) } : {}),
         buyer: serializeTaskPerson(people[i].buyer.creator),
         seller: serializeTaskPerson(people[i].seller.creator),
@@ -155,7 +165,7 @@ router.post('/:listingId/offers/:offerId/counter', verifyToken, verifyOfferBelon
     return res.json({ offer });
   } catch (err) {
     logger.error('Counter offer failed', { error: err.message, offerId: req.params.offerId });
-    return res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to counter offer' });
+    return res.status(err.status || 500).json(refused(err, 'Failed to counter offer'));
   }
 });
 
@@ -172,9 +182,23 @@ router.post('/:listingId/offers/:offerId/accept', verifyToken, verifyOfferBelong
     return res.json({ offer });
   } catch (err) {
     logger.error('Accept offer failed', { error: err.message, offerId: req.params.offerId });
-    return res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to accept offer' });
+    return res.status(err.status || 500).json(refused(err, 'Failed to accept offer'));
   }
 });
+
+/**
+ * POST /api/listings/:listingId/offers/:offerId/review
+ * The seller corrected something: the buyer keeps their offer, or leaves one that was accepted. Behind `deal_items`.
+ */
+router.post('/:listingId/offers/:offerId/review', verifyToken, verifyOfferBelongsToListing, validate(Joi.object({ facts_version: Joi.number().integer().min(1).required(), keep: Joi.boolean().required() })), itemsRoute(async (req, res) => {
+  try {
+    const { offer } = await listingOfferService.reviewOffer({ offerId: req.params.offerId, buyerId: req.user.id, factsVersion: req.body.facts_version, keep: req.body.keep });
+    return res.json({ offer });
+  } catch (err) {
+    if (!err.status) logger.error('Review offer failed', { error: err.message, offerId: req.params.offerId });
+    return res.status(err.status || 500).json(refused(err, 'Failed to save this'));
+  }
+}));
 
 /**
  * POST /api/listings/:listingId/offers/:offerId/decline

@@ -247,6 +247,7 @@ const LAUNCH_NOTIFICATION_TYPE_FEATURES = {
   listing_offer_accepted: ['marketplace'],
   listing_offer_declined: ['marketplace'],
   listing_offer_expired: ['marketplace'],
+  listing_offer_review: ['marketplace'],
   listing_trade_proposed: ['marketplace'],
   listing_trade_accepted: ['marketplace'],
   listing_trade_declined: ['marketplace'],

@@ -1,11 +1,11 @@
 // ============================================================
-// THE DEAL AGENT, FIRST PILOT (docs/product/deal-agent/02-pilot-contract.md)
+// THE DEAL AGENT (docs/product/deal-agent/02-pilot-contract.md and 05-negotiation-contract.md)
 // What a job includes, a bid's answers, take-home pay, Compare bids (`gig_scope`); "Let Pantopus handle it" and "Find work
-// for me" (`deal_agent`). Every sentence is the server's. A limit, a minimum and travel numbers are only ever in the
+// for me" (`deal_agent`); offers for discussion and "Negotiate for me" (`deal_negotiation`). Every sentence is the server's. A limit, a minimum and travel numbers are only ever in the
 // answer to their owner: they never go into a log, an address or analytics.
 // ============================================================
 
-import { get, post } from '../client';
+import { get, post, put } from '../client';
 import type { GigBid } from '@pantopus/types';
 
 const QUIET = { suppressDevErrorOverlay: true };
@@ -127,6 +127,10 @@ export interface ComparedBid {
   take_back?: { label: string } | null;
   /** "Alex said no to $80." once a change was answered. */
   counter_line?: string | null;
+  /** With `deal_negotiation`: a first offer for discussion, in place of `counter`. `can_ask`: what this bid leaves open. */
+  propose?: { label: string; form?: TalkForm | null; can_ask?: AskItem[] } | null;
+  /** The discussion there is about this bid. */
+  talk?: { id: string; state: string; waiting_on: string | null; line: string; link: string } | null;
 }
 export interface Compare {
   gig_id: string;
@@ -139,7 +143,9 @@ export interface Compare {
   recommendation: { bid_id: string; title: string; line: string } | null;
   no_pick: string | null;
   /** The poster's own instruction for this task: "on", "paused" or "over". null: there is none. */
-  deal?: { id: string; state: string; revision: number } | null;
+  deal?: { id: string; state: string; revision: number; level?: Level } | null;
+  /** People who suggested terms and have no bid yet. */
+  talks?: TalkItem[];
   review_line: string | null;
   review_by: string | null;
   profiles_label: string | null;
@@ -166,11 +172,163 @@ export async function draftChange(gigId: string, bidId: string): Promise<ChangeD
   return get<ChangeDraft>(`/api/gigs/${encodeURIComponent(gigId)}/bids/${encodeURIComponent(bidId)}/counter-draft`, undefined, QUIET);
 }
 
+// ─── Offers for discussion (05-negotiation-contract.md) ─────────────────────
+// Nothing here books anything. In the code it is a "talk"; people read "For discussion", "offer" and "terms".
+
+/** For a supply, "poster" is who posted the task: they have it. */
+export type TalkAnswer = 'included' | 'excluded' | 'poster';
+/** Everything an offer can say. The server refuses any other field. */
+export interface TalkTerms {
+  scope_version: number;
+  /** The full total, extras included. null only in a form that starts empty. */
+  total_cents: number | null;
+  starts_at: string | null;
+  ends_at: string | null;
+  /** Without a time: how long. */
+  duration_minutes: number | null;
+  answers: { key: string; answer: TalkAnswer }[];
+  extras: BidExtra[];
+}
+/** What the sheet for an offer starts with, and what can be chosen in it. */
+export interface TalkForm {
+  terms: TalkTerms;
+  rows: { key: string; label: string; kind: string; choices: { answer: TalkAnswer; label: string }[] }[];
+  extras: JobExtra[];
+  window: { opens_at: string | null; closes_at: string | null };
+  time_zone: string;
+}
+export interface AskItem { id: string; label: string }
+export interface TalkOffer {
+  total_cents: number;
+  price_line: string;
+  time_line: string | null;
+  line: string | null;
+  rows: { key: string; mark: string; text: string }[];
+  extras: { label: string; value: string }[];
+  /** What is different from the offer before, in plain words. */
+  changes: string[];
+}
+export interface TalkStep {
+  revision: number;
+  /** "offer", "question", "answer", "agree" or "pass". */
+  kind: string;
+  mine: boolean;
+  /** Who made it: always shown. */
+  by: string;
+  /** Pantopus wrote it for someone. */
+  automatic: boolean;
+  at: string;
+  when_line: string;
+  title: string;
+  offer: TalkOffer | null;
+}
+/** What an offer comes to for its reader, who alone gets this. */
+export interface TalkMoney { rows: MoneyRow[]; line: string | null; tone: string; warnings: { kind: string; line: string }[] }
+export interface TalkQuestion {
+  line: string;
+  rows: { key: string; label: string; choices: { answer: string; label: string }[] }[];
+  asks_time: boolean;
+  asks_length: boolean;
+}
+export interface TalkControl { kind: string; label: string; style: string; enabled: boolean; why: string | null; link?: string | null; confirm: { title: string; body: string; yes: string; no: string } | null }
+/** Settled terms as today's bid. Sent exactly as it is. */
+export interface TalkSend { bid_id: string | null; method: 'POST' | 'PUT'; path: string; body: Record<string, unknown> }
+export interface TalkPerson { name: string; handle: string | null; photo_url: string | null; initials: string; rating_line?: string; rating_short?: string; badges?: string[] }
+export interface Talk {
+  id: string;
+  gig_id: string;
+  title: string;
+  you: 'poster' | 'helper';
+  with: TalkPerson;
+  /** "open", "agreed", "committed", "passed", "expired" or "closed". */
+  state: string;
+  revision: number;
+  status: { label: string; line: string };
+  waiting_on: 'you' | 'them' | null;
+  answer_by: string | null;
+  steps: TalkStep[];
+  /** The revision a yes is about. */
+  on_table: number;
+  turns: { yours_left: number; line: string | null };
+  note: string | null;
+  money: TalkMoney | null;
+  question: TalkQuestion | null;
+  can_ask: AskItem[];
+  form: TalkForm | null;
+  send: TalkSend | null;
+  /** This person's own instruction here; `why` stands under its step, for them alone. */
+  agent: { deal_id: string; on: boolean; line: string | null; why: { revision: number | null; at: string; line: string }[] } | null;
+  controls: TalkControl[];
+  link: string;
+  time_zone: string;
+}
+export interface TalkItem { id: string; gig_id: string; with: TalkPerson; state: string; revision: number; waiting_on: string | null; line: string; status_line: string; link: string; /** On a deal's page: the task. */ title?: string }
+export interface TalkList { gig_id: string; you: string; talks: TalkItem[]; start: { label: string; line: string; form: TalkForm } | null }
+export interface TalkPreview { title: string; offer: TalkOffer; money: TalkMoney | null; note: string; turns_line: string; button: string }
+/** What an answer says: only what was asked, and "unsure" is one. */
+export interface TalkReply { answers: { key: string; answer: string }[]; starts_at?: string; ends_at?: string; duration_minutes?: number }
+
+const talksOf = (gigId: string) => `/api/gigs/${encodeURIComponent(gigId)}/talks`;
+const talkOf = (gigId: string, talkId: string) => `${talksOf(gigId)}/${encodeURIComponent(talkId)}`;
+
+export async function getTalks(gigId: string): Promise<TalkList> {
+  return get<TalkList>(talksOf(gigId), undefined, QUIET);
+}
+/** For its two people. Anyone else gets a 404. */
+export async function getTalk(gigId: string, talkId: string): Promise<Talk> {
+  return get<Talk>(talkOf(gigId, talkId), undefined, QUIET);
+}
+/** What an offer says and comes to, before it is sent. Nothing is stored and nobody is told. */
+export async function previewOffer(gigId: string, about: { talk_id?: string; bid_id?: string }, terms: TalkTerms): Promise<TalkPreview> {
+  return post<TalkPreview>(`${talksOf(gigId)}/preview`, { ...about, terms }, QUIET);
+}
+/**
+ * One step. `request_id` is the tap's: the same one again answers with what the first did. Without a talk it begins one: an
+ * offer of a helper, or a poster's answer to a waiting bid. Every step answers with the whole page.
+ */
+export async function beginTalk(gigId: string, body: { request_id: string; bid_id?: string } & ({ terms: TalkTerms } | { about: string[] })): Promise<Talk> {
+  return post<Talk>(talksOf(gigId), body, QUIET);
+}
+export async function sendOffer(gigId: string, talkId: string, body: { request_id: string; revision: number; terms: TalkTerms }): Promise<Talk> {
+  return post<Talk>(`${talkOf(gigId, talkId)}/offer`, body, QUIET);
+}
+export async function askAbout(gigId: string, talkId: string, body: { request_id: string; revision: number; about: string[] }): Promise<Talk> {
+  return post<Talk>(`${talkOf(gigId, talkId)}/ask`, body, QUIET);
+}
+export async function answerQuestion(gigId: string, talkId: string, body: { request_id: string; revision: number; answer: TalkReply }): Promise<Talk> {
+  return post<Talk>(`${talkOf(gigId, talkId)}/answer`, body, QUIET);
+}
+/** "I like these terms": the terms of `revision`, whole. Books nothing. */
+export async function agreeToTerms(gigId: string, talkId: string, body: { request_id: string; revision: number }): Promise<Talk> {
+  return post<Talk>(`${talkOf(gigId, talkId)}/agree`, body, QUIET);
+}
+export async function passOnTalk(gigId: string, talkId: string, body: { request_id: string; revision: number }): Promise<Talk> {
+  return post<Talk>(`${talkOf(gigId, talkId)}/pass`, body, QUIET);
+}
+/** This person writes from now on; Pantopus doesn't. */
+export async function takeOverTalk(gigId: string, talkId: string): Promise<Talk> {
+  return post<Talk>(`${talkOf(gigId, talkId)}/take-over`, {}, QUIET);
+}
+/** The settled terms, sent as the helper's own bid. */
+export async function sendSettledBid(send: TalkSend): Promise<{ bid: ScopedBid }> {
+  return send.method === 'PUT' ? put(send.path, send.body, QUIET) : post(send.path, send.body, QUIET);
+}
+
 // ─── Instructions: a poster's task, or a helper's search ────────────────────
 
 export type Priority = 'best_value' | 'lowest_cost' | 'soonest';
+/** "negotiate": Pantopus also makes offers for discussion, inside these terms. */
+export type Level = 'assist' | 'negotiate';
+/** What some more is worth to a poster, or something they can bring themself. */
+export type Trade = { kind: 'include'; key: string; up_to_cents: number } | { kind: 'supply'; key: string };
+export type QuestionKind = 'scope' | 'supplies' | 'time' | 'duration';
 export interface PosterTerms {
-  level?: 'assist';
+  level?: Level;
+  /** The first offer Pantopus makes, and the last one. */
+  target_cents?: number | null;
+  last_cents?: number | null;
+  trades?: Trade[];
+  questions?: QuestionKind[];
   limit_cents: number | null;
   /** null: everything the task asks for. */
   must: string[] | null;
@@ -181,7 +339,14 @@ export interface PosterTerms {
 }
 export interface WorkWindow { days: number[]; from: string; to: string }
 export interface HelperTerms {
-  level?: 'assist';
+  level?: Level;
+  target_cents_per_hour?: number | null;
+  last_cents_per_hour?: number | null;
+  /** What they do and bring: Pantopus never promises anything else. */
+  covers?: string[];
+  other_minutes?: number;
+  start_talks?: boolean;
+  per_day?: number;
   categories: string[];
   radius_miles: number;
   windows: WorkWindow[];
@@ -210,6 +375,12 @@ interface PreviewOf<T> {
   others_see: string;
   ends_line: string;
   problems: DealProblem[];
+  /** The ways to be helped. One that isn't `offered` is shown only with its `why`. */
+  levels?: { id: string; title: string; line: string; offered: boolean; why: string | null }[];
+  /** For a poster: a labeled price to aim from. */
+  typical?: { low_cents: number; high_cents: number; line: string } | null;
+  /** For a helper: what they can say they do, by category. */
+  covers_options?: { category: string; items: { key: string; label: string; kind: string }[] }[];
 }
 export type PosterPreview = PreviewOf<PosterTerms>;
 export type HelperPreview = PreviewOf<HelperTerms>;
@@ -221,6 +392,25 @@ const changing = (rule?: Changing | null) => (rule ? { rule_id: rule.id, revisio
 /** Reads the terms back. It gives no permission. */
 export async function previewForTask(gigId: string, terms: Partial<PosterTerms>, rule?: Changing | null): Promise<PosterPreview> {
   return post<PosterPreview>('/api/ai/deals/preview', { role: 'poster', subject: { type: 'gig', id: gigId }, terms, ...changing(rule), ...deviceZone() }, QUIET);
+}
+/** A task as it is being written: enough to say what an instruction would mean. */
+export interface DraftSubject {
+  category: string;
+  requirements: Requirement[] | null;
+  estimated_duration: number | null;
+  schedule_type: string;
+  scheduled_start: string | null;
+  time_window_start: string | null;
+  time_window_end: string | null;
+  deadline: string | null;
+  engagement_mode: 'quotes';
+  pay_type: 'offers';
+  /** Only for the clock there and a typical price. */
+  location: { latitude: number; longitude: number } | null;
+}
+/** The same reading before there is a task. It never has a `card_id`: nothing is stored, and nothing can be turned on. */
+export async function previewDraft(task: DraftSubject, terms: Partial<PosterTerms>): Promise<PosterPreview> {
+  return post<PosterPreview>('/api/ai/deals/preview', { role: 'poster', subject: { type: 'draft', ...task }, terms, ...deviceZone() }, QUIET);
 }
 export async function previewSearch(terms: Partial<HelperTerms>, rule?: Changing | null): Promise<HelperPreview> {
   return post<HelperPreview>('/api/ai/deals/preview', { role: 'helper', subject: null, terms, ...changing(rule), ...deviceZone() }, QUIET);
@@ -250,6 +440,11 @@ export interface Deal {
   /** "on", "paused" or "over". */
   state: string;
   revision: number;
+  level?: Level;
+  /** The discussions it speaks in, newest first. */
+  talks?: TalkItem[];
+  /** For a poster who only compares: what Pantopus would have sent, and didn't. */
+  would_offer?: { bid_id: string; name: string; kind: string; line: string; about: string[] | null; form: TalkForm | null }[];
   title: string;
   status_line: string;
   sentence: string;

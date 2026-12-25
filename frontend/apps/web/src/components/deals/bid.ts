@@ -2,7 +2,7 @@
 
 import type { deals } from '@pantopus/api';
 import { centsOf } from './parts';
-import { endOf, fromField, timeField, toField } from './times';
+import { endOf, fromField, timeField, toField, whenText } from './times';
 
 /** What the bid form needs of a task. */
 export interface BidGig {
@@ -55,16 +55,25 @@ export function draftOf(gig: BidGig, bid: deals.ScopedBid): BidDraft {
   };
 }
 
-export function timesOf(gig: BidGig, draft: BidDraft): { from: Date; to: Date } | null {
+/** The hours, as typed. */
+export type TypedTime = Pick<BidDraft, 'day' | 'from' | 'to' | 'ownEnd'>;
+export function timesOf(gig: BidGig, draft: TypedTime): { from: Date; to: Date } | null {
   let from = draft.day && draft.from ? fromField(`${draft.day}T${draft.from}`, gig.zone) : null;
   if (from && gig.opens && pastMidnight(gig) && from < new Date(gig.opens)) from = fromField(`${dateOf(new Date(from.getTime() + DAY_MS), gig.zone)}T${draft.from}`, gig.zone);
   const to = endOf(from, draft.to, gig.zone);
   return from && to ? { from, to } : null;
 }
 /** On a task of one day an end before the start isn't the next morning. */
-export const endsFirst = (gig: BidGig, draft: BidDraft): boolean => oneDay(gig) && !pastMidnight(gig) && !!draft.from && !!draft.to && draft.to <= draft.from;
+export const endsFirst = (gig: BidGig, draft: TypedTime): boolean => oneDay(gig) && !pastMidnight(gig) && !!draft.from && !!draft.to && draft.to <= draft.from;
 export const ENDS_FIRST = 'The end has to come after the start.';
-export const extrasOf = (draft: BidDraft): deals.BidExtra[] => Object.entries(draft.extras).flatMap(([key, item]) => {
+/** The hours as moments, and what is wrong with them. `chosen`: the time the poster chose, in words. */
+export function timeState(gig: BidGig, draft: TypedTime): { times: { from: Date; to: Date } | null; backwards: boolean; outside: boolean; chosen: string | null } {
+  const times = timesOf(gig, draft);
+  const backwards = endsFirst(gig, draft);
+  const outside = !!times && !backwards && ((!!gig.opens && times.from < new Date(gig.opens)) || (!!gig.closes && times.to > new Date(gig.closes)));
+  return { times, backwards, outside, chosen: whenText(gig.opens ? new Date(gig.opens) : null, gig.closes ? new Date(gig.closes) : null, gig.zone) };
+}
+export const extrasOf = (draft: Pick<BidDraft, 'extras'>): deals.BidExtra[] => Object.entries(draft.extras).flatMap(([key, item]) => {
   const cents = centsOf(item.amount);
   const quantity = Number(item.quantity || '1');
   return cents && Number.isInteger(quantity) && quantity > 0 ? [{ key, quantity, amount_cents: cents }] : [];

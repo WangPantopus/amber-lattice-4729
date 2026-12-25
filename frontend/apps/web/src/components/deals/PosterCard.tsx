@@ -10,15 +10,16 @@ import Link from '@/components/takenCareOf/OnlineLink';
 import { FILLED_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { useDealAgent } from '@/lib/takenCareOf';
 import { HandleItCard, TaskInstructions } from './Instructions';
-import { InfoCard, Note } from './parts';
+import { InfoCard, Note, numberWord } from './parts';
 import { bidsPath, dealPath } from './paths';
 import { useCompare } from './useCompare';
 import { NOT_LOADED, codeOf } from './words';
 
 /** What the instruction for this task does now, as a card. */
-export function DealStatusCard({ deal, bids, askAgain }: { deal: { id: string; state: string }; bids: number; askAgain: () => void }) {
+export function DealStatusCard({ deal, bids, askAgain }: { deal: { id: string; state: string; level?: string }; bids: number; askAgain: () => void }) {
   if (deal.state === 'over') return <HandleItCard onPress={askAgain} line="It ended. Set a limit and start it again." />;
-  return <InfoCard title={deal.state === 'on' ? (bids ? 'Pantopus is comparing them for you' : 'Pantopus will compare them as they come in') : 'Comparing is paused'} line={deal.state === 'on' ? 'See or change your instructions. You pick and pay.' : 'Review it to start again.'} href={dealPath(deal.id)} testId="dealStatus" />;
+  const both = deal.level === 'negotiate';
+  return <InfoCard title={deal.state === 'on' ? (bids ? `Pantopus is comparing ${both ? 'and negotiating' : 'them'} for you` : `Pantopus will compare${both ? ' and negotiate' : ' them'} as they come in`) : both ? 'Negotiating is paused' : 'Comparing is paused'} line={deal.state === 'on' ? 'See or change your instructions. You pick and pay.' : 'Review it to start again.'} href={dealPath(deal.id)} testId="dealStatus" />;
 }
 
 export default function PosterCard({ gigId, setPrice = false, category, rows, open }: { gigId: string; /** People make offers here, not bids. */ setPrice?: boolean; category?: string | null; rows: unknown; /** The task still takes bids. */ open: boolean }) {
@@ -30,6 +31,10 @@ export default function PosterCard({ gigId, setPrice = false, category, rows, op
   const off = codeOf(compare.error) === 'GIG_SCOPE_OFF';
   useEffect(() => { if (off) void client.invalidateQueries({ queryKey: ['featureFlag', 'gig_scope'] }); }, [off, client]);
   if (!open || off) return null;
+  // Discussions that wait for this person: the way to them is Compare bids.
+  const discussed = [...(page?.bids ?? []).flatMap((bid) => (bid.talk && ['open', 'agreed'].includes(bid.talk.state) ? [bid.talk] : [])), ...(page?.talks ?? [])];
+  const yours = discussed.filter((talk) => talk.waiting_on === 'you').length;
+  const talks = !discussed.length ? null : `${numberWord(discussed.length)} for discussion${yours ? `, ${yours === discussed.length ? '' : `${numberWord(yours).toLowerCase()} `}waiting for your answer` : ''}.`;
   const asked = (Array.isArray(rows) ? rows as deals.RequirementRow[] : []).filter((row) => row.by !== 'poster');
   return (
     <section className="space-y-3 rounded-xl border border-app-border bg-app-surface p-5" aria-label={setPrice ? 'Compare helpers' : 'Compare bids'} data-testid="posterCard">
@@ -37,7 +42,8 @@ export default function PosterCard({ gigId, setPrice = false, category, rows, op
       {page ? (
         <>
           {page.no_pick ? <Note>{page.no_pick}</Note> : page.recommendation ? <Note>{page.recommendation.title}. {page.recommendation.line}</Note> : page.empty ? <Note>{page.empty.line}</Note> : page.review_line ? <Note>{page.review_line}</Note> : null}
-          {page.bids.length ? <Link href={bidsPath(gigId)} className={`w-full ${FILLED_BUTTON}`} data-testid="posterCard.compare">{setPrice ? 'Compare helpers' : 'Compare bids'}</Link> : null}
+          {talks ? <Note testId="posterCard.talks">{talks}</Note> : null}
+          {page.bids.length || page.talks?.length ? <Link href={bidsPath(gigId)} className={`w-full ${FILLED_BUTTON}`} data-testid="posterCard.compare">{setPrice ? 'Compare helpers' : 'Compare bids'}</Link> : null}
           {!dealsOn ? null : page.deal ? <DealStatusCard deal={page.deal} bids={page.bids.length} askAgain={() => setSheet(true)} /> : <HandleItCard onPress={() => setSheet(true)} />}
         </>
       ) : compare.isError ? <Note>{NOT_LOADED} <button type="button" onClick={() => { void compare.refetch(); }} className={TEXT_BUTTON}>Try again</button></Note>

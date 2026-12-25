@@ -58,6 +58,18 @@ async function searchesAround({ latitude, longitude }) {
   return around.filter((search) => haversineMiles(latitude, longitude, search.latitude, search.longitude) <= Number(search.radius_miles));
 }
 
+/**
+ * The searches Pantopus is already looking after for their owner ("Find it for me", docs/product/deal-agent/07-items-contract.md, section 7): what
+ * fits is told from there, once. Unread, the alert goes out as ever.
+ */
+async function lookedAfter(searches) {
+  if (!searches.length) return new Set();
+  const { data, error } = await supabaseAdmin.from('AgentRule').select('config').eq('kind', 'deal').eq('enabled', true).eq('config->>role', 'buyer')
+    .not('config->>saved_search_id', 'is', null).in('user_id', [...new Set(searches.map((search) => search.user_id))].slice(0, 200)).gt('ends_at', new Date().toISOString());
+  if (error) logger.warn('savedSearch.match.goals_unread', { error: error.message });
+  return new Set((data || []).map((row) => row.config.saved_search_id));
+}
+
 // ─── Public API ──────────────────────────────────────────────
 
 /**
@@ -73,7 +85,9 @@ async function matchNewListing(listing) {
     if (!point) return { matchedCount: 0 };
 
     const quietSince = Date.now() - QUIET_MINUTES * 60 * 1000;
-    const hits = (await searchesAround(point)).filter((search) => String(search.user_id) !== String(listing.user_id)
+    const near = await searchesAround(point);
+    const looked = await lookedAfter(near);
+    const hits = near.filter((search) => !looked.has(search.id) && String(search.user_id) !== String(listing.user_id)
       && !(Date.parse(search.last_matched_at) > quietSince)
       && isMatch(listing, search));
     // One notice for each person, whichever of their searches it answers.

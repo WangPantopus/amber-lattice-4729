@@ -3,7 +3,7 @@
 // What the deal agent's screens are made of (docs/product/deal-agent): a choice, rows with a label and a value, a card that
 // says something, a small caption. The buttons, the frame and the sheet are the ones Taken care of and every decision use.
 
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Check, ChevronRight } from 'lucide-react';
 import Link from '@/components/takenCareOf/OnlineLink';
 import { FOCUS } from '@/components/takenCareOf/parts';
@@ -61,15 +61,32 @@ export function Lines({ rows, testId }: { rows: Line[]; testId?: string }) {
   );
 }
 
-/** A row that is filled in here: the name, then its field. */
-export function FieldRow({ label, hint, children }: { label: string; hint?: ReactNode; children: (id: string) => ReactNode }) {
-  const id = useId();
+/** A row that opens in place, among others that are filled in. */
+export function OpenRow({ label, value, hint, children, startOpen = false, testId }: { label: string; value: ReactNode; hint?: ReactNode; children: ReactNode; startOpen?: boolean; testId?: string }) {
+  const [open, setOpen] = useState(startOpen);
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex min-h-[60px] w-full flex-wrap items-center justify-between gap-x-4 gap-y-0.5 px-3.5 py-2 text-left transition hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500" data-testid={testId}>
+        <span className="text-[15px] text-app-text">{label}</span>
+        <span className="flex min-w-0 items-center gap-1 text-right text-[15px] font-semibold text-app-text"><span className="min-w-0 break-words">{value}</span><ChevronRight aria-hidden className={`h-4 w-4 shrink-0 text-app-text-muted ${open ? 'rotate-90' : ''}`} strokeWidth={2.25} /></span>
+      </button>
+      {hint ? <p className="px-3.5 pb-2 text-[14px] leading-5 text-app-warning">{hint}</p> : null}
+      {open ? <div className="space-y-2 px-3 pb-3">{children}</div> : null}
+    </div>
+  );
+}
+
+/** A row that is filled in here: the name, then its field. `note` says what it is for, `hint` what is wrong with it. */
+export function FieldRow({ label, hint, note, children, id: own }: { label: string; hint?: ReactNode; note?: ReactNode; children: (id: string) => ReactNode; /** To put the keyboard in it from elsewhere. */ id?: string }) {
+  const made = useId();
+  const id = own ?? made;
   return (
     <div className="px-3.5 py-2">
       <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <label htmlFor={id} className="text-[15px] text-app-text">{label}</label>
         {children(id)}
       </div>
+      {note ? <p className="pb-1 text-[14px] leading-5 text-app-text-secondary">{note}</p> : null}
       {hint ? <p className="pb-1 text-[14px] leading-5 text-app-warning">{hint}</p> : null}
     </div>
   );
@@ -78,9 +95,10 @@ export const FIELD = `min-h-[44px] rounded-lg border border-app-border-strong bg
 /** Holds rows that are filled in. */
 export const FIELDS = 'divide-y divide-app-border-subtle rounded-xl border border-app-border bg-app-surface';
 
-/** A sheet's buttons: in sight at its end while what is above them scrolls. In a window with little height they come after it. */
-export function SheetButtons({ children }: { children: ReactNode }) {
-  return <div className="-mx-4 -mb-4 space-y-1 border-t border-app-border-subtle bg-app-surface px-4 pb-3 pt-3 [@media(min-height:561px)]:sticky [@media(min-height:561px)]:-bottom-4 [@media(min-height:561px)]:z-10">{children}</div>;
+/** A sheet's buttons, and over them why one didn't work: in sight at its end while what is above them scrolls. In a window with little height they come after it. */
+export function SheetButtons({ children, after = false }: { children: ReactNode; /** They come after what has to be read first, and aren't held in sight over it. */ after?: boolean }) {
+  if (after) return <div className="-mx-4 -mb-4 space-y-1 border-t border-app-border-subtle bg-app-surface px-4 pb-3 pt-3 [&>[role=status]]:!mb-2.5">{children}</div>;
+  return <div className="-mx-4 -mb-4 space-y-1 border-t border-app-border-subtle bg-app-surface px-4 pb-3 pt-3 [@media(min-height:561px)]:sticky [@media(min-height:561px)]:-bottom-4 [@media(min-height:561px)]:z-10 [&>[role=status]]:!mb-2.5">{children}</div>;
 }
 
 const TONES = {
@@ -123,6 +141,23 @@ export function Segments<T extends string>({ label, options, value, onChange, te
         {options.map((option) => (
           <label key={option.value} className={`flex min-h-[44px] flex-1 basis-24 cursor-pointer items-center justify-center rounded-lg px-2 text-center text-[14px] font-semibold has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary-500 ${option.value === value ? 'bg-app-surface text-primary-700 shadow-sm' : 'text-app-text'}`}>
             <input type="radio" name={name} checked={option.value === value} onChange={() => onChange(option.value)} className="sr-only" />{option.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/** One thing and what it can be, side by side: "Haul away all bags: Included | Not included". Nothing may be chosen yet. */
+export function OneOf<T extends string>({ label, options, value, onChange, testId }: { label: string; options: { value: T; label: string }[]; value: T | null; onChange: (value: T) => void; testId?: string }) {
+  const name = useId();
+  return (
+    <fieldset className="min-w-0 px-3.5 py-2.5" data-testid={testId}>
+      <legend className="float-left mb-1.5 w-full break-words text-[15px] leading-5 text-app-text">{label}</legend>
+      <div className="clear-both flex flex-wrap gap-1 rounded-xl bg-app-surface-sunken p-1 dark:bg-app-surface-raised">
+        {options.map((option) => (
+          <label key={option.value} className={`flex min-h-[44px] flex-1 basis-20 cursor-pointer items-center justify-center rounded-lg px-1.5 text-center text-[14px] font-semibold leading-5 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary-500 ${option.value === value ? 'bg-app-surface text-primary-700 shadow-sm' : 'text-app-text'}`}>
+            <input type="radio" name={name} checked={option.value === value} onChange={() => onChange(option.value)} className="sr-only" data-testid={testId ? `${testId}.${option.value}` : undefined} />{option.label}
           </label>
         ))}
       </div>

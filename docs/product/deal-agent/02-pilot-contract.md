@@ -9,6 +9,11 @@
 Anything that changes after December 25, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
 - **December 25, phase 3 on the server. New fields only, and nothing to do for the pilot's screens:** offers for discussion and "Negotiate for me" are in [05-negotiation-contract.md](./05-negotiation-contract.md), behind a switch of their own, `deal_negotiation`. While it is off, everything here answers as before, with these beside it, all empty or `null`: `talk` and `propose` on a bid and `talks` on the page in Compare bids; `levels`, `typical` and, for a helper, `covers_options` in a preview; `level`, `talks` and `would_offer` on a deal's page; `level` on a row. `terms` has a few more fields: send them back as you got them.
+- **December 25: a draft can be previewed.** `POST /api/ai/deals/preview` takes the task in the composer as `subject: { type: "draft", … }` (contract 05, section 7) and answers like for a posted one, without a card. Use it for the sheet's words, `levels`, the default "Compare until" and the typical price.
+- **December 25, a second look at Compare bids. No field is new:**
+  - **While one bid is being paid for,** the others can't be reviewed: "Finish or cancel Jamie’s $85 booking first." There is no recommendation then.
+  - **A bid that expired** stays at the end of `bids` for a day, with "This bid expired." under its gray button. It isn't counted in `title`, `count_line` or `profiles_label`. With nothing else there, `title` is "Bids that expired" and `empty` is `null`.
+  - **A bid on a task that changed** has `scope_state: "unknown"` and `scope_short` "10 AM · Has to confirm the change" until it is sent again, never the green check.
 - **December 25, after the website was looked at beside the design. One field is new, the rest are words:**
   - **`counter_line`** on a bid in Compare bids: "Alex said no to $80." once a change was answered, else `null`. Show it under the total.
   - **`no_pick`** always says why there is no pick while there are bids: all of them outdated, or a change that waits for an answer, too.
@@ -120,7 +125,7 @@ Every answer about a bid has `starts_at`, `ends_at`, `scope: { version, answers,
 
 ## 5. What you'd take home: `POST /api/gigs/{id}/bid-preview`
 
-For the helper, before sending. Nothing is stored and nobody is told.
+For the helper, before sending. Nothing is stored and nobody is told. Ask again after a pause in typing, not with every key: it answers up to 120 times a minute for one person (`429 RATE_LIMITED`: keep the last answer on the screen and ask again later), and doesn't use up what they need to send the bid.
 
 Request: `{ bid_amount, starts_at?, ends_at?, scope?, trip?: { minutes, miles, cents_per_mile, other_minutes } }`. Leave `trip` out the first time: the server starts from the helper's own preferences (section 9), else 0 minutes and no cost, with twice the straight-line distance from their home, rounded up to half a mile.
 

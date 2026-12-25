@@ -46,7 +46,10 @@ const { needsYou } = require('../services/ai/needsYou');
 const { needsYouToday } = require('../services/ai/needsYouToday');
 const deals = require('../services/deals/instructions');
 const dealStore = require('../services/deals/store');
-const { DealError, dealsRoute } = require('../services/deals/switches');
+const { DealError, dealsOn, itemDealsOn, dealRoute, itemsOn, OFF } = require('../services/deals/switches');
+// Either side's switches open these; each asks for its own inside (services/deals/instructions.js).
+const dealsRoute = (handler) => dealRoute(async (user) => await dealsOn(user) || itemDealsOn(user), OFF.deals, handler);
+const itemFacts = require('../services/deals/items/facts');
 const takingCare = require('../services/ai/takingCare');
 const pauses = require('../services/ai/pauses');
 const { isFeatureEnabled } = require('../services/featureFlagService');
@@ -269,6 +272,16 @@ router.post('/draft/gig', verifyToken, aiDraftLimiter, draftBudget, validate(dra
 
 // ─── Single-turn Draft: Listing ─────────────────────────────────────────────
 
+/**
+ * Behind `deal_items`: the list of facts for what the draft describes, with the answers its words suggest (docs/product/deal-agent/
+ * 07-items-contract.md, section 3). They are for the seller to check: nothing is a fact until they confirm it.
+ */
+async function withItem(user, result, from) {
+  if (!result.draft?.category || !(await itemsOn(user))) return result;
+  const text = [result.draft.title, result.draft.description].filter(Boolean).join('\n');
+  return { ...result, item: itemFacts.catalogue({ category: result.draft.category, text, from }) };
+}
+
 router.post('/draft/listing', verifyToken, aiDraftLimiter, draftBudget, validate(draftListingSchema), asyncHandler(async (req, res) => {
   const { text, coarseLocation } = req.body;
   const result = await agentService.draftListing({
@@ -281,7 +294,7 @@ router.post('/draft/listing', verifyToken, aiDraftLimiter, draftBudget, validate
     return res.status(aiErrorStatus(result.error)).json(result);
   }
 
-  res.json(result);
+  res.json(await withItem(req.user, result, 'words'));
 }));
 
 // ─── Single-turn Draft: Listing Vision (Snap & Sell) ────────────────────────
@@ -300,7 +313,7 @@ router.post('/draft/listing-vision', verifyToken, aiDraftLimiter, draftBudget, v
     return res.status(aiErrorStatus(result.error)).json(result);
   }
 
-  res.json(result);
+  res.json(await withItem(req.user, result, 'photos'));
 }));
 
 // ─── Single-turn Draft: Post ────────────────────────────────────────────────
@@ -871,8 +884,23 @@ router.delete('/rules/:id', verifyToken, ruleRoute(async (req, res) => {
 // permission; the person turns it on through POST /rules with the card it stored. Stopping works with the switch off, too.
 
 const dealPreviewSchema = Joi.object({
-  role: Joi.string().valid('poster', 'helper').required(),
-  subject: Joi.object({ type: Joi.string().valid('gig').required(), id: Joi.string().uuid().required() }).allow(null).when('role', { is: 'poster', then: Joi.required().invalid(null) }),
+  role: Joi.string().valid('poster', 'helper', 'buyer', 'seller').required(),
+  // A posted task, or the one in the composer: then nothing is stored and nothing can be turned on.
+  subject: Joi.alternatives().try(
+    Joi.object({ type: Joi.string().valid('gig').required(), id: Joi.string().uuid().required() }),
+    Joi.object({
+      type: Joi.string().valid('draft').required(), title: Joi.string().max(255).allow('', null), category: Joi.string().max(100).required(),
+      requirements: Joi.array().max(6).items(Joi.object({ key: Joi.string().max(40).required(), by: Joi.string().valid('helper', 'poster').default('helper') })).allow(null),
+      estimated_duration: Joi.number().positive().max(240).allow(null), schedule_type: Joi.string().valid('asap', 'today', 'scheduled', 'flexible').allow(null),
+      scheduled_start: Joi.date().iso().allow(null), time_window_start: Joi.date().iso().allow(null), time_window_end: Joi.date().iso().allow(null), deadline: Joi.date().iso().allow(null),
+      engagement_mode: Joi.string().valid('instant_accept', 'curated_offers', 'quotes').allow(null), pay_type: Joi.string().valid('fixed', 'hourly', 'offers').allow(null), price: Joi.number().min(0).max(999999.99).allow(null),
+      location: Joi.object({ latitude: Joi.number().min(-90).max(90).required(), longitude: Joi.number().min(-180).max(180).required() }).allow(null),
+    }),
+    // Something for sale, for its seller (07-items-contract.md, section 8).
+    Joi.object({ type: Joi.string().valid('listing').required(), id: Joi.string().uuid().required() }),
+  ).allow(null).when('role', { is: Joi.valid('poster', 'seller'), then: Joi.required().invalid(null), otherwise: Joi.valid(null) })
+    // A task for its poster, an item for its seller: never the one for the other.
+    .custom((value, helpers) => { const { role } = helpers.state.ancestors[0]; return !value || (value.type === 'listing') === (role === 'seller') ? value : helpers.error('any.invalid'); }),
   terms: Joi.object().unknown(true).default({}),
   device_time_zone: Joi.string().max(60).allow(null),
   rule_id: Joi.string().uuid().allow(null),
