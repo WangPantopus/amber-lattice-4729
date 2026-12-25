@@ -168,7 +168,7 @@ struct OrderTrackerView: View {
     /// The receipt, and Cancel while the order can be cancelled.
     @ViewBuilder
     private func receipt(_ order: StorefrontOrderDTO) -> some View {
-        OrderReceiptCard(order: order.core)
+        OrderReceiptCard(order: order.core, refund: order.refund)
         if let paid = order.paidWith {
             Text(paid)
                 .scaledFont(14)
