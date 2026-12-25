@@ -8,14 +8,16 @@ import { useQueryClient } from '@tanstack/react-query';
 import { deals } from '@pantopus/api';
 import DecisionSheet from '@/components/decision/DecisionSheet';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
+import Link from '@/components/takenCareOf/OnlineLink';
 import { askFirst } from '@/components/takenCareOf/useSettling';
 import { FILLED_BUTTON, QUIET_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
+import { TAKEN_CARE_OF_PATH } from '@/lib/takenCareOf';
 import { previewAsking } from './adult';
 import { TaskInstructions } from './Instructions';
 import type { Asked } from './JobIncludes';
 import { levelOf } from './negotiate';
 import { Caption, InfoCard, Lines, Note, SheetButtons } from './parts';
-import { isRefusal, reasonOf } from './words';
+import { codeOf, isRefusal, reasonOf } from './words';
 
 export interface PublicTask {
   title: string;
@@ -95,7 +97,7 @@ export default function ReviewTask({ open, onClose, task, mine, level = 'assist'
   );
 }
 
-type Starting = { gigId: string; terms: deals.PosterTerms; state: 'working' | 'on' | 'failed'; why: string | null };
+type Starting = { gigId: string; terms: deals.PosterTerms; state: 'working' | 'on' | 'failed'; why: string | null; /** Everything is paused: nothing can start before it is resumed. */ paused?: boolean };
 
 /** Turns on what the poster chose, once the task is up. The task stands whatever comes of it. */
 export function useStartAfterPosting() {
@@ -111,7 +113,7 @@ export function useStartAfterPosting() {
       needsYouChanged(client);
       return true;
     } catch (error) {
-      setNow({ gigId, terms, state: 'failed', why: isRefusal(error) ? reasonOf(error) : null });
+      setNow({ gigId, terms, state: 'failed', why: isRefusal(error) ? reasonOf(error) : null, paused: codeOf(error) === 'PAUSED_ALL' });
       return false;
     }
   }, [client]);
@@ -128,7 +130,8 @@ export function StartingCard({ starting, category, asked, onRetry, onOpenTask }:
   return (
     <><InfoCard tone="warn" title="Your task is posted. I couldn’t save your instructions." line={starting.why} status testId="starting">
       <span className="mt-3 flex flex-wrap gap-2.5">
-        <button type="button" onClick={starting.why ? () => setChanging(true) : onRetry} className={`flex-1 basis-32 ${FILLED_BUTTON}`} data-testid="starting.again">{starting.why ? 'Change them' : 'Try again'}</button>
+        {starting.paused ? <Link href={TAKEN_CARE_OF_PATH} className={`flex-1 basis-32 text-center ${FILLED_BUTTON}`} data-testid="starting.resume">Open Taken care of</Link>
+          : <button type="button" onClick={starting.why ? () => setChanging(true) : onRetry} className={`flex-1 basis-32 ${FILLED_BUTTON}`} data-testid="starting.again">{starting.why ? 'Change them' : 'Try again'}</button>}
         <button type="button" onClick={onOpenTask} className={`flex-1 basis-32 ${QUIET_BUTTON}`}>See your task</button>
       </span>
     </InfoCard>
