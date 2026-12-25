@@ -19,7 +19,7 @@ export function savedChanged(client: QueryClient) {
   void client.invalidateQueries({ queryKey: SAVED_COUNTS_KEY });
 }
 
-const CATEGORY_KEYS: readonly SavedCategoryKey[] = ['posts', 'plans', 'tasks', 'items', 'businesses', 'offers', 'places', 'guide', 'searches'];
+const CATEGORY_KEYS: readonly SavedCategoryKey[] = ['posts', 'plans', 'tasks', 'items', 'products', 'businesses', 'offers', 'places', 'guide', 'searches'];
 
 export const isSavedCategory = (value: string | null | undefined): value is SavedCategoryKey =>
   CATEGORY_KEYS.includes(value as SavedCategoryKey);

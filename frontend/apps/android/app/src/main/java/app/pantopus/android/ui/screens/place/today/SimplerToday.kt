@@ -58,6 +58,8 @@ import app.pantopus.android.ui.components.ToastMessage
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.autopilot.ideas.IdeaRoutes
 import app.pantopus.android.ui.screens.autopilot.ideas.isOver
+import app.pantopus.android.ui.screens.away.AtHomeLine
+import app.pantopus.android.ui.screens.away.HomeClock
 import app.pantopus.android.ui.screens.mailbox.cards.activity
 import app.pantopus.android.ui.screens.place.detail.LeadNote
 import app.pantopus.android.ui.screens.scheduling.invitee.customer.NEW_TIME_NO
@@ -320,9 +322,13 @@ class SimplerToday internal constructor(
     ) {
         val ui = nowUi()?.takeUnless { onlyWaiting && (it is NeedsYouNowUi.Quiet || it is NeedsYouNowUi.Loading) }
         val line = state.takingCare?.line
-        if (ui == null && line == null) return
+        val clock = state.homeClock.takeUnless { onlyWaiting }
+        val away = state.away.takeUnless { onlyWaiting }
+        if (listOfNotNull(ui, line, away, clock).isEmpty()) return
         Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            clock?.let { HomeClock(it) }
             ui?.let { NeedsYouNow(it) }
+            away?.let { AtHomeLine(it, routes.onOpenLink) }
             line?.let { TakingCareLine(it, routes.onOpenTakenCare) }
         }
     }
@@ -398,6 +404,7 @@ internal fun needsNowIcon(type: String): PantopusIcon =
         "your_week" -> PantopusIcon.CalendarDays
         "table_answer", "table_no", "table_lost" -> PantopusIcon.Utensils
         "table_request" -> PantopusIcon.Store
+        "away_ready", "away_back" -> PantopusIcon.Home
         "suggestion", "check_back", "plan_weather" -> PantopusIcon.Sparkles
         else -> needsYouIcon(type)
     }
@@ -406,7 +413,7 @@ internal fun needsNowTone(type: String): CareTone =
     when (type) {
         "business_orders", "refund_asked", "table_request" -> CareTone.Business
         "order_ready", "order_help", "table_lost" -> CareTone.Amber
-        "pickup_tomorrow", "home_ask_back" -> CareTone.Home
+        "pickup_tomorrow", "home_ask_back", "away_ready", "away_back" -> CareTone.Home
         else -> CareTone.Sky
     }
 

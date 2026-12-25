@@ -449,7 +449,7 @@ private fun AICareRowDto.toThing(
 )
 
 /** A kind this build doesn't know gets the assistant's own sign and works like any other. */
-private fun careIcon(kind: String): PantopusIcon =
+internal fun careIcon(kind: String): PantopusIcon =
     when (kind) {
         "weekly_plan" -> PantopusIcon.Users
         "repeating_plan" -> PantopusIcon.ArrowsRepeat
@@ -463,7 +463,7 @@ private fun careIcon(kind: String): PantopusIcon =
         else -> PantopusIcon.Sparkles
     }
 
-private fun careTone(kind: String): CareTone =
+internal fun careTone(kind: String): CareTone =
     when (kind) {
         "pickup_reminder", "home_ask", "plan_alert" -> CareTone.Home
         else -> CareTone.Sky

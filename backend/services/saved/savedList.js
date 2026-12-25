@@ -2,8 +2,8 @@
 
 /**
  * Saved: everything a person saved, in one list, newest save first, in categories (GET /api/saved). It keeps nothing of
- * its own: each thing's own save is read where it always was (PostSave, GigSave, ListingSave, BusinessFollow,
- * SavedPlace, OfferRedemption, PostAnswer, GigSavedSearch, SavedSearch).
+ * its own: each thing's own save is read where it always was (PostSave, GigSave, ListingSave, BusinessCatalogItemSave,
+ * BusinessFollow, SavedPlace, OfferRedemption, PostAnswer, GigSavedSearch, SavedSearch).
  *
  * A thing that is gone, or that this person may no longer open, keeps its row with nothing of it but "This post isn't
  * available any more", so a save never disappears without a word and can still be taken off.
@@ -21,6 +21,7 @@ const CATEGORIES = [
   { key: 'plans', label: 'Plans' },
   { key: 'tasks', label: 'Tasks' },
   { key: 'items', label: 'Items' },
+  { key: 'products', label: 'Products & services' },
   { key: 'businesses', label: 'Businesses' },
   { key: 'offers', label: 'Offers' },
   { key: 'places', label: 'Places' },
@@ -35,13 +36,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const GONE = {
   post: "This post isn't available any more", plan: "This plan isn't available any more", task: "This task isn't available any more",
-  item: "This item isn't available any more", business: "This business isn't available any more", offer: "This offer isn't available any more",
+  item: "This item isn't available any more", product: "This product or service isn't available any more",
+  business: "This business isn't available any more", offer: "This offer isn't available any more",
   steps: "These steps aren't available any more", card: "This card isn't available any more",
 };
 
 // What each row says it is, before when it was saved.
 const WORD = {
-  post: 'Post', plan: 'Plan', task: 'Task', item: 'Item', business: 'Business', offer: 'Offer', place: 'Place',
+  post: 'Post', plan: 'Plan', task: 'Task', item: 'Item', product: 'Product or service', business: 'Business', offer: 'Offer', place: 'Place',
   steps: 'Saved steps', card: 'Field card', task_search: 'Task search', item_search: 'Item search',
 };
 
@@ -113,6 +115,12 @@ async function itemKeys(userId) {
   const rows = await readAll(() => supabaseAdmin.from('ListingSave').select('listing_id, created_at').eq('user_id', userId)
     .order('created_at', { ascending: false }).order('id'), 'items');
   return rows.map((row) => ({ kind: 'item', category: 'items', id: row.listing_id, saved_at: row.created_at }));
+}
+
+async function productKeys(userId) {
+  const rows = await readAll(() => supabaseAdmin.from('BusinessCatalogItemSave').select('item_id, created_at').eq('user_id', userId)
+    .order('created_at', { ascending: false }).order('item_id'), 'products');
+  return rows.map((row) => ({ kind: 'product', category: 'products', id: row.item_id, saved_at: row.created_at }));
 }
 
 /** Places, and businesses: one followed, saved as a place on a phone, or both is one row, at the later of the two. */
@@ -246,6 +254,8 @@ async function taskRows(keys, user, blocked) {
 }
 
 const ITEM_STATUS = { sold: 'Sold', pending_pickup: 'Sale pending' };
+// Something a business sells that it will have again.
+const SOLD_OUT = 'Sold out';
 
 async function itemRows(keys, user, blocked) {
   const items = (await readIn(keys.map((key) => key.id), (some) => supabaseAdmin.from('Listing')
@@ -262,6 +272,42 @@ async function itemRows(keys, user, blocked) {
       status: ITEM_STATUS[item.status] || null,
       image_url: at >= 0 ? item.media_urls[at] : null,
       link: `/app/marketplace/${item.id}`,
+    };
+  };
+}
+
+const PRODUCT_WORD = {
+  product: 'Product', service: 'Service', menu_item: 'Menu item', class: 'Class', rental: 'Rental', membership: 'Membership',
+  donation: 'Donation', event: 'Event',
+};
+
+/** What its business's page shows of it, and the way back to it there. */
+async function productRows(keys, user, blocked) {
+  const { priceText } = require('../storefrontItems');
+  const { inStock } = require('../businessCommerce/storefront');
+  const items = (await readIn(keys.map((key) => key.id), (some) => supabaseAdmin.from('BusinessCatalogItem')
+    .select('id, business_user_id, name, kind, price_cents, price_max_cents, price_unit, image_url, in_stock, track_inventory, stock_quantity')
+    .eq('status', 'active').in('id', some), 'products')).filter((item) => !blocked.has(String(item.business_user_id)));
+  const businesses = items.map((item) => item.business_user_id);
+  const [pages, users] = await Promise.all([
+    publishedUsernames(businesses),
+    readIn(businesses, (some) => supabaseAdmin.from('User').select('id, name').in('id', some), 'businesses'),
+  ]);
+  const nameOf = new Map(users.map((row) => [row.id, row.name]));
+  const byId = new Map(items.map((item) => [item.id, item]));
+  return (key) => {
+    const item = byId.get(key.id);
+    const username = item && pages.get(item.business_user_id);
+    if (!username) return null;
+    return {
+      title: clip(item.name, 140) || 'Something they sell',
+      subtitle: joined(priceText(item), nameOf.get(item.business_user_id) || username),
+      status: inStock(item) ? null : SOLD_OUT,
+      image_url: item.image_url || null,
+      label: PRODUCT_WORD[item.kind],
+      username,
+      business_id: item.business_user_id,
+      link: `/b/${encodeURIComponent(username)}?item=${item.id}`,
     };
   };
 }
@@ -391,7 +437,7 @@ const searchRows = async () => (key) => {
   };
 };
 
-const DRAW = { posts: postRows, plans: planRows, tasks: taskRows, items: itemRows, businesses: businessRows, offers: offerRows, places: placeRows, guide: guideRows, searches: searchRows };
+const DRAW = { posts: postRows, plans: planRows, tasks: taskRows, items: itemRows, products: productRows, businesses: businessRows, offers: offerRows, places: placeRows, guide: guideRows, searches: searchRows };
 
 // A coupon is the household's, and money: it is used or it ends, and nobody takes it off for the others.
 const removable = (key) => !(key.kind === 'offer' && (key.row.campaign_id || key.row.status !== 'pending'));
@@ -409,10 +455,10 @@ async function draw(keys, user) {
       id: key.id,
       category: key.category,
       saved_at: key.saved_at,
-      label: WORD[key.kind],
+      label: row?.label || WORD[key.kind],
       available: Boolean(row),
-      // Over: sold, cancelled, ended or used. What is only on its way there ("Sale pending") isn't.
-      over: Boolean(row?.status) && row.status !== ITEM_STATUS.pending_pickup,
+      // Over: sold, cancelled, ended or used. What is only on its way there ("Sale pending"), or comes back, isn't.
+      over: Boolean(row?.status) && ![ITEM_STATUS.pending_pickup, SOLD_OUT].includes(row.status),
       title: row ? row.title : GONE[key.kind],
       subtitle: row?.subtitle || null,
       status: row?.status || null,
@@ -441,7 +487,7 @@ const newestFirst = (a, b) => micros(b.saved_at) - micros(a.saved_at) || (a.key 
 async function list(user, { category = null, cursor = null, limit = PAGE, q = null } = {}) {
   if (category && !CATEGORIES.some((known) => known.key === category)) throw fail(400, 'UNKNOWN_CATEGORY', "That isn't a category of Saved.");
   const all = (await Promise.all([
-    postKeys(user.id), taskKeys(user.id), itemKeys(user.id), placeAndBusinessKeys(user.id), offerKeys(user), guideKeys(user.id), searchKeys(user.id),
+    postKeys(user.id), taskKeys(user.id), itemKeys(user.id), productKeys(user.id), placeAndBusinessKeys(user.id), offerKeys(user), guideKeys(user.id), searchKeys(user.id),
   ])).flat().map((key) => ({ ...key, key: `${key.kind}:${key.id}` })).sort(newestFirst);
   const counts = new Map();
   for (const key of all) counts.set(key.category, (counts.get(key.category) || 0) + 1);
@@ -484,6 +530,7 @@ async function list(user, { category = null, cursor = null, limit = PAGE, q = nu
 
 const OWN = {
   post: ['PostSave', 'post_id'], plan: ['PostSave', 'post_id'], task: ['GigSave', 'gig_id'], place: ['SavedPlace', 'id'],
+  product: ['BusinessCatalogItemSave', 'item_id'],
   steps: ['PostAnswer', 'id'], card: ['PostAnswer', 'id'], offer: ['OfferRedemption', 'id'],
   task_search: ['GigSavedSearch', 'id'], item_search: ['SavedSearch', 'id'],
 };

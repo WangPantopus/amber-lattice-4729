@@ -9,6 +9,7 @@
 const logger = require('../../utils/logger');
 const { geoCache } = require('../../utils/geoCache');
 const { GEO_SERVER_TOKEN } = require('../../config/geo');
+const { TERRITORIES } = require('../../utils/usState');
 const crypto = require('crypto');
 
 // ── Helpers ──────────────────────────────────────────────────
@@ -167,9 +168,11 @@ function secondaryText(f) {
   const ctx = f.context || [];
   const place = findCtx(ctx, 'place')?.text || '';
   const regionShort = findCtx(ctx, 'region')?.short_code || '';
-  const stateCode = regionShort?.includes('-')
+  // A territory is a country of its own here: "San Juan, PR".
+  const country = String(findCtx(ctx, 'country')?.short_code || '').toUpperCase();
+  const stateCode = TERRITORIES.includes(country) ? country : (regionShort?.includes('-')
     ? regionShort.split('-').pop().toUpperCase()
-    : findCtx(ctx, 'region')?.text || '';
+    : findCtx(ctx, 'region')?.text || '');
   const postcode = findCtx(ctx, 'postcode')?.text || '';
 
   return [place, stateCode, postcode].filter(Boolean).join(', ');
