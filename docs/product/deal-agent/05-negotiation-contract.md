@@ -266,7 +266,16 @@ Draw them in the style of 02A, 02B and 05A (page 7), inside the existing pages; 
 
 `pantopus://gigs/{id}/talks/{t}` · web `/app/gigs/{id}/talks/{t}`. Private: `noindex`, never in a sitemap, `404` for anyone else.
 
-## 13. Checks before a pull request is called done
+## 13. What can be built now
+
+Everything on this page is on the server, behind the switch, and answers as written. Nothing an app shows waits for more server work. What an app can't see yet by itself:
+
+- **Bookings.** "Review $85 booking" opens today's payment step, which needs Stripe's test keys. Without them, look at everything up to that button.
+- **The words of `line`, `label` and `why`** are the server's: draw them for any length.
+- **Later, not here:** items (phase 4), an automatic booking or a card hold (phase 5), repeating instructions (phase 6). Leave no room or gray button for them.
+- **A business's task:** the managers find its discussions in Compare bids. They aren't in the managers' own Needs you yet.
+
+## 14. Checks before a pull request is called done
 
 1. The design's example on two accounts: a bid of $70 for bagging, $80 with disposal back, $85 at 10 AM, a yes, the bid, the booking. Relaunch at each step.
 2. The same with "Negotiate for me" for the poster; then for both.
