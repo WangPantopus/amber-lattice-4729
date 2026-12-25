@@ -114,10 +114,13 @@ struct NewGroupView: View {
     var body: some View {
         VStack(spacing: Spacing.s0) {
             GroupTopBar(title: "New group", action: "Cancel", onAction: onCancel)
-            PantopusTextField("Group name", text: $viewModel.name, placeholder: "Block party, Book club…", identifier: "groupName")
-                .disabled(viewModel.isStarting)
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s4)
+            // With nobody to add there is nothing to name or start.
+            if !viewModel.people.isNobody {
+                PantopusTextField("Group name", text: $viewModel.name, placeholder: "Block party, Book club…", identifier: "groupName")
+                    .disabled(viewModel.isStarting)
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.top, Spacing.s4)
+            }
             GroupPeoplePicker(
                 people: viewModel.people,
                 chosen: $viewModel.chosen,
@@ -130,7 +133,7 @@ struct NewGroupView: View {
             )
             .frame(maxHeight: .infinity, alignment: .top)
             .systemShareSheet(isPresented: $isInviting) { inviteItems?() ?? [] }
-            // While searching, the names have the room; with nobody to add there is nothing to start.
+            // While searching, the names have the room.
             if !isSearching, !viewModel.people.isNobody {
                 GroupFooter(
                     title: viewModel.startTitle,
