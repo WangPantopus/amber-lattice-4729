@@ -13,13 +13,14 @@ import EmptyState from '@/components/ui/EmptyState';
 import { ProBadge } from '@/components/ProBadge';
 import ErrorState from '@/components/ui/ErrorState';
 import { ShimmerLine, ShimmerBlock } from '@/components/ui/Shimmer';
-import { TaskRow, FilterChipBar, BrowseFeed, CategoryRail, SupportTrainRow } from '@/components/gig-browse';
+import { TaskRow, FilterChipBar, BrowseFeed, CategoryRail, SaveTaskSearch, SupportTrainRow } from '@/components/gig-browse';
 import MapTaskDrawer from '@/components/gig-browse/MapTaskDrawer';
 import SmartSearch from '@/components/gig-browse/SmartSearch';
 import NewTasksBanner from '@/components/gig-browse/NewTasksBanner';
 import { useSocketEvent } from '@/hooks/useSocket';
 import { useRadiusSuggestion } from '@/hooks/useRadiusSuggestion';
 import type { FilterState } from '@/components/gig-browse';
+import type { SearchPlace } from '@/components/saved/SaveSearchDialog';
 import type { GigListItem, GigCluster, BrowseResponse } from '@pantopus/types';
 import type { GigMapPin } from './GigsMap';
 
@@ -128,25 +129,39 @@ export default function GigsBrowsePage() {
     if (!token) router.push('/login');
   }, [router]);
 
-  // ── User location (for browse sections API) ──
-  const [userLat, setUserLat] = useState<number | null>(null);
-  const [userLng, setUserLng] = useState<number | null>(null);
+  // ── Where the tasks are measured from: the browser's place, else the area the person chose in Pantopus ──
+  const [place, setPlace] = useState<SearchPlace | null>(null);
+  const userLat = place?.latitude ?? null;
+  const userLng = place?.longitude ?? null;
   const [radiusMiles, setRadiusMiles] = useState(100);
 
+  // Answers whether they have one. With neither, the browse feed won't render and the flat list shows.
+  const findChosenArea = useCallback(async () => {
+    try {
+      const area = (await api.location.resolveLocation())?.viewingLocation;
+      if (area?.latitude == null || area.longitude == null) return false;
+      setPlace({
+        latitude: area.latitude,
+        longitude: area.longitude,
+        label: [area.city, area.state].filter(Boolean).join(', ') || area.label || null,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
   useEffect(() => {
-    if (!navigator.geolocation) return;
+    if (!navigator.geolocation) {
+      void findChosenArea();
+      return;
+    }
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setUserLat(pos.coords.latitude);
-        setUserLng(pos.coords.longitude);
-      },
-      () => {
-        // Geolocation denied/unavailable — browse feed will not render,
-        // fall back to flat list automatically
-      },
+      (pos) => setPlace({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, label: null }),
+      () => void findChosenArea(),
       { timeout: 5000, maximumAge: 300000 }
     );
-  }, []);
+  }, [findChosenArea]);
 
   // ── Filter & Sort State (server-side) ──
   // A saved search opens here as it was saved (services/saved/savedList.js builds the address).
@@ -205,16 +220,19 @@ export default function GigsBrowsePage() {
   const activeMapGigId = mapHoveredGigId ?? mapSelectedGigId;
 
   // ── View mode ──
-  const [viewMode, setViewMode] = useState<'list' | 'map'>('map');
+  // A search opened from Saved shows in the list, where its words and filters are; the map has neither.
+  const [opensSearch] = useState(() => ['search', 'category', 'min_price', 'max_price', 'within'].some((key) => searchParams.get(key)));
+  const [viewMode, setViewMode] = useState<'list' | 'map'>(opensSearch ? 'list' : 'map');
   const isMapView = viewMode === 'map';
   const isListView = viewMode === 'list';
 
   useEffect(() => {
+    if (opensSearch) return;
     try {
       const saved = localStorage.getItem('pantopus_gigs_view_mode');
       if (saved === 'list' || saved === 'map') setViewMode(saved);
     } catch {}
-  }, []);
+  }, [opensSearch]);
 
   const handleSetViewMode = useCallback((mode: 'list' | 'map') => {
     setViewMode(mode);
@@ -634,13 +652,22 @@ export default function GigsBrowsePage() {
 
                 {/* ── Filter Chip Bar (hidden in Support Trains mode) ── */}
                 {feedKind === 'tasks' && (
-                  <div className="mb-4">
-                    <FilterChipBar
-                      activeFilters={filters}
-                      onFilterChange={handleFilterChange}
-                      activeSort={sortOption}
-                      onSortChange={setSortOption}
-                      categories={[...GIG_BROWSE_CATEGORIES]}
+                  <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0">
+                      <FilterChipBar
+                        activeFilters={filters}
+                        onFilterChange={handleFilterChange}
+                        activeSort={sortOption}
+                        onSortChange={setSortOption}
+                        categories={[...GIG_BROWSE_CATEGORIES]}
+                      />
+                    </div>
+                    <SaveTaskSearch
+                      words={debouncedSearch}
+                      filters={filters}
+                      place={place}
+                      radiusMiles={radiusMiles}
+                      findPlace={findChosenArea}
                     />
                   </div>
                 )}
