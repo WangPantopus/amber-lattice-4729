@@ -32,6 +32,7 @@ import { PlanChecks, TipLater } from '@/components/plans/PlanChecks';
 import { PlanPaymentReturn } from '@/components/plans/PlanPayment';
 import { buildPlanShareUrl } from '@pantopus/utils';
 import ShareButton from '@/components/chat/send/ShareButton';
+import { askFirst } from '@/components/takenCareOf/useSettling';
 import RefundNote from '@/components/money/RefundNote';
 
 const reasons: Record<string, string> = {
@@ -113,10 +114,16 @@ export default function PlanPage() {
       </div>
     );
 
-  const cancel = () => {
+  const cancel = async () => {
     if (
       role === 'guest' &&
-      !window.confirm(['Leave this plan and its chat?', plan.paid?.leave_text].filter(Boolean).join(' '))
+      !(await askFirst({
+        title: 'Leave this plan and its chat?',
+        description: plan.paid?.leave_text || undefined,
+        confirmLabel: 'Leave plan',
+        cancelLabel: 'Not now',
+        variant: 'destructive',
+      }))
     )
       return;
     action.mutate(() =>
@@ -344,19 +351,20 @@ export default function PlanPage() {
                   </button>
                 )}
                 {person.deal?.state === 'used' && ' · Deal used'}
-                {isHost && person.reconfirm_needed && (person.guest_id ? ' · Hasn’t answered since the change' : ' · Reconfirmation requested')}
+                {isHost && person.reconfirm_needed && ' · Hasn’t answered since the change'}
                 {isHost && active && person.request_id && (
                   <button
                     className="ml-3 text-sm text-primary-700"
                     disabled={busy}
-                    onClick={() => {
+                    onClick={async () => {
                       if (
-                        window.confirm(
-                          'Remove ' +
-                            person.display_name +
-                            ' from this plan and its chat?' +
-                            (person.paid ? ' Their paid spot will be refunded.' : ''),
-                        )
+                        await askFirst({
+                          title: 'Remove ' + person.display_name + ' from this plan and its chat?',
+                          description: person.paid ? 'Their paid spot will be refunded.' : undefined,
+                          confirmLabel: 'Remove',
+                          cancelLabel: 'Not now',
+                          variant: 'destructive',
+                        })
                       )
                         action.mutate(() => plans.decide(id, person.request_id!, 'remove'));
                     }}
@@ -434,8 +442,9 @@ export default function PlanPage() {
             <button
               className={secondaryClass}
               disabled={busy}
-              onClick={() => {
-                if (window.confirm(plan.group_pay!.give_back!.text))
+              onClick={async () => {
+                const { text, label } = plan.group_pay!.give_back!;
+                if (await askFirst({ title: `${label}?`, description: text, confirmLabel: 'Give back', cancelLabel: 'Not now', variant: 'destructive' }))
                   action.mutate(() => plans.giveBackSpots(id));
               }}
             >
@@ -468,15 +477,22 @@ export default function PlanPage() {
             <button
               className={secondaryClass}
               disabled={busy}
-              onClick={() => {
-                if (window.confirm('Change your answer to Maybe and release your spots?'))
+              onClick={async () => {
+                if (
+                  await askFirst({
+                    title: 'Change your answer to Maybe and release your spots?',
+                    confirmLabel: 'Change to Maybe',
+                    cancelLabel: 'Not now',
+                    givesUp: true,
+                  })
+                )
                   action.mutate(() => plans.answerInvitation(id, 'maybe'));
               }}
             >
               Maybe
             </button>
           )}
-          <button className={secondaryClass} disabled={busy} onClick={cancel}>
+          <button className={secondaryClass} disabled={busy} onClick={() => void cancel()}>
             {plan.my_invite ? 'Can’t make it' : 'Leave plan'}
           </button>
           {plan.paid?.leave_text && <p className="text-sm text-app-muted">{plan.paid.leave_text}</p>}
@@ -494,7 +510,7 @@ export default function PlanPage() {
               : 'Meeting details and chat will appear when you’re in.'}
           </p>
           {active && (
-            <button className={secondaryClass} disabled={busy} onClick={cancel}>
+            <button className={secondaryClass} disabled={busy} onClick={() => void cancel()}>
               Withdraw request
             </button>
           )}
@@ -653,16 +669,17 @@ function HostTools({ plan, busy, run }: ParticipationProps) {
       {cancelling && (
         <form
           className="space-y-2 rounded-xl bg-surface-muted p-3"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             const data = new FormData(e.currentTarget);
             const repeat = data.get('repeat') as 'keep' | 'stop' | null;
             if (
-              window.confirm(
-                repeat === 'stop'
-                  ? 'Cancel this plan and stop future dates?'
-                  : 'Cancel this plan and tell the guests?',
-              )
+              await askFirst({
+                title: repeat === 'stop' ? 'Cancel this plan and stop future dates?' : 'Cancel this plan and tell the guests?',
+                confirmLabel: 'Cancel plan',
+                cancelLabel: 'Keep it',
+                variant: 'destructive',
+              })
             )
               run(async () => {
                 const { table_question: question } = await plans.cancel(plan.id, String(data.get('note') || ''), repeat || undefined);

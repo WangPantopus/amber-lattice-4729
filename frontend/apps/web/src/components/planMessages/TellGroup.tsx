@@ -124,7 +124,7 @@ function OneTell({ tell, opening, drafts, name, onClose, onSent }: { tell: Tell;
     const facts: Fact[] = [];
     if (page.goes_to && send) facts.push({ icon: MessageCircle, title: page.goes_to.line, line: page.goes_to.names ?? undefined });
     if (page.not_reached) facts.push({ icon: UserX, title: page.not_reached.line, quiet: true });
-    if (page.better_time) facts.push({ icon: Sun, title: page.better_time.line, line: change && !editing ? `“${change.label}” fills it in.` : undefined });
+    if (page.better_time) facts.push({ icon: Sun, title: page.better_time.line });
     const others: DecisionButton[] = [];
     if (send && !editing && !unsure) others.push({ label: 'Edit the message', disabled: sending, onPress: () => { setWords(text); setEditing(true); keep({ words: text, unsure: null }); } });
     // Not while they are writing: leaving would lose their words.

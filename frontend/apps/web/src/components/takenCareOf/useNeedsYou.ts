@@ -284,7 +284,8 @@ export function useNeedsYou({ enabled, homeId, onPickupDays, account = null }: {
       case 'week_not_now': return action.week_id ? [{ ...button, onPress: () => { void notNow(item, action, i); } }] : [];
       case 'plan_change': return action.plan_id ? [{ ...button, moves: false, href: planChangePath(action) }] : [];
       case 'table_take':
-      case 'table_let_go': return action.request_id ? [{ ...button, waits: button.waits || !online, onPress: () => { void table(item, action, i); } }] : [];
+      // "Take it" never without the line that says which table, and when.
+      case 'table_let_go': return action.request_id && (action.kind !== 'table_take' || item.subtitle) ? [{ ...button, waits: button.waits || !online, onPress: () => { void table(item, action, i); } }] : [];
       case 'table_elsewhere': return [{ ...button, moves: false, href: ELSEWHERE, onPress: () => remember(action) }];
       case 'plan_tell_open': { const planId = action.plan_id; return planId ? [{ ...button, onPress: () => setTelling({ planId, about: tellAbout(action.about), requestId: action.request_id }) }] : []; }
       case 'booking_new_time_yes':

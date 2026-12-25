@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { confirmStore } from './confirm-store';
 
+/** The Enter that opened a question about giving something up, pressed twice, is no answer to it. */
+const READ_MS = 500;
+
 export default function ConfirmDialog() {
   const state = useSyncExternalStore(
     confirmStore.subscribe,
@@ -12,11 +15,15 @@ export default function ConfirmDialog() {
 
   const [visible, setVisible] = useState(false);
   const confirmBtnRef = useRef<HTMLButtonElement>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement>(null);
+  const openedAt = useRef(0);
+  const givesUp = state?.options.variant === 'destructive' || state?.options.givesUp === true;
   const dialogRef = useRef<HTMLDivElement>(null);
 
   // Animate in when state appears
   useEffect(() => {
     if (state) {
+      openedAt.current = performance.now();
       const raf = requestAnimationFrame(() => setVisible(true));
       return () => cancelAnimationFrame(raf);
     }
@@ -36,12 +43,12 @@ export default function ConfirmDialog() {
     };
   }, [state]);
 
-  // Focus the confirm button when dialog opens
+  // Focus the confirm button when dialog opens; the safe one where something is given up
   useEffect(() => {
     if (state && visible) {
-      confirmBtnRef.current?.focus();
+      (givesUp ? cancelBtnRef : confirmBtnRef).current?.focus();
     }
-  }, [state, visible]);
+  }, [state, visible, givesUp]);
 
   // Escape key to dismiss
   useEffect(() => {
@@ -93,6 +100,7 @@ export default function ConfirmDialog() {
   // Confirm or the backdrop. Only a fresh click (detail 1) or a keyboard press (detail 0) answers the dialog.
   const answer = (value: boolean) => (event: MouseEvent) => {
     if (event.detail > 1) return;
+    if (givesUp && event.detail === 0 && performance.now() - openedAt.current < READ_MS) return;
     confirmStore.close(value);
   };
 
@@ -119,6 +127,8 @@ export default function ConfirmDialog() {
       {/* Dialog card */}
       <div
         ref={dialogRef}
+        // An Enter still held from the button before answers nothing.
+        onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
@@ -145,6 +155,7 @@ export default function ConfirmDialog() {
 
         <div className="mt-6 flex justify-end gap-3">
           <button
+            ref={cancelBtnRef}
             type="button"
             onClick={answer(false)}
             className="px-4 py-2 text-sm font-medium rounded-lg

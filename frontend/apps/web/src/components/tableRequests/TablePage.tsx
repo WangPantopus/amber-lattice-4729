@@ -123,14 +123,14 @@ export function Stands({ request, onMove }: { request: tableRequests.TableReques
   const buttons = (ended ? [] : request.actions).map(buttonOf).filter((button) => button !== null);
   const yes = buttons.find((button) => button.filled) ?? buttons[0];
   const waits = WAITS.has(request.state);
-  const view: DecisionView = ended ? { look: OVER, title: 'The time for this has passed', line: request.line ?? undefined, facts: [{ icon: Clock, title: 'We’re checking what came of it' }], warning: !isOnline ? 'You’re offline. You can look, but not answer.' : undefined } : {
+  const view: DecisionView = ended ? { look: OVER, title: 'The time for this has passed', line: request.line ?? undefined, facts: [{ icon: Clock, title: 'We’re checking what came of it' }], warning: !isOnline ? 'You can look, but not answer.' : undefined } : {
     look: LOOK[request.state] ?? OVER,
     title: request.title,
     line: request.line ?? undefined,
     facts: [
       ...request.facts.map((title, i) => ({ icon: waits && i === 0 ? Clock : Info, title })),
     ],
-    warning: !isOnline ? 'You’re offline. You can look, but not answer.' : problem ?? undefined,
+    warning: !isOnline ? 'You can look, but not answer.' : problem ?? undefined,
     yes: yes ? { ...yes, plain: !yes.filled } : undefined,
     others: buttons.filter((button) => button !== yes),
   };

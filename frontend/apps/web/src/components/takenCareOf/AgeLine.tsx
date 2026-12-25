@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Loader2, WifiOff } from 'lucide-react';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
+import { useSaysOffline } from './offlineSaid';
 
 const SLOW_MS = 2000;
 
@@ -19,6 +20,7 @@ export default function AgeLine({ readAt, updating, always = false, offline = fa
     const timer = setTimeout(() => setSlow(true), SLOW_MS);
     return () => clearTimeout(timer);
   }, [updating]);
+  useSaysOffline(!!readAt && !isOnline);
   if (!readAt || (isOnline && !((slow || always) && updating))) return null;
   const at = new Date(readAt);
   // With the day when it isn't today's: "Tuesday, 8:02 AM".

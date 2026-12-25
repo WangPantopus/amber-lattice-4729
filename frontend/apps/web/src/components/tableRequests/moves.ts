@@ -44,7 +44,7 @@ export interface Moved { request: tableRequests.TableRequest | null; problem: st
 
 /** Letting a table go can't be taken back, so it asks once. `offered`: the café has only offered another time. */
 export async function mayMove(kind: string, offered = false): Promise<boolean> {
-  if (kind === 'table_let_go' && offered) return askFirst({ title: 'Say no to this time?', confirmLabel: 'Say no', cancelLabel: 'Not yet' });
+  if (kind === 'table_let_go' && offered) return askFirst({ title: 'Say no to this time?', confirmLabel: 'Say no', cancelLabel: 'Not yet', givesUp: true });
   return kind !== 'table_let_go' || askFirst({ title: 'Let the table go?', confirmLabel: 'Let it go', cancelLabel: 'Keep it', variant: 'destructive' });
 }
 
@@ -90,7 +90,7 @@ async function askAboutOne(client: QueryClient, question: plans.TableQuestion): 
   const go = question.actions.find((action) => isTableMove(action.kind));
   if (!go) return null;
   const keep = question.actions.find((action) => action.kind === 'keep');
-  if (!(await askFirst({ title: question.title, description: question.line, confirmLabel: go.label, cancelLabel: keep?.label ?? 'Keep it' }))) return null;
+  if (!(await askFirst({ title: question.title, description: question.line, confirmLabel: go.label, cancelLabel: keep?.label ?? 'Keep it', givesUp: true }))) return null;
   const { request, problem } = await moveTable(client, go.kind, go.request_id);
   if (!problem && request) toast.success(request.title);
   return problem;
