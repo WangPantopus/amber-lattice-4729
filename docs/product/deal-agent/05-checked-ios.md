@@ -32,7 +32,7 @@ file of its own, so that the sessions for the web, iOS and Android don't edit th
 | Decision | Why |
 |---|---|
 | "What must the job include?" is a step of its own, after the details. A kind of work without a list has no such step | The composer is a wizard, and screen 11 is drawn as a step with "Next" |
-| The list of bids on a task's page stays, with its Reject and Counter. Its Accept opens that bid on Compare bids, and it calls none "Best match" | Nothing existing is removed, what a bid leaves out is read before a yes, and there is one recommendation, not two |
+| The list of bids on a task's page stays, with its Reject and Counter, in the order of Compare bids. "Accept" became "Review" and opens that bid there, a bid that waits for something says so, and none is called "Best match" | Nothing existing is removed, what a bid leaves out is read before a yes, and there is one recommendation, not two |
 | While `gig_scope` is on, the Tasks list says "Go on" for a waiting draft, not "Post now" | "Review task" comes before the first publication (03.6) |
 | "Use my estimates" is a choice that starts on. Turned off, the trip's time and the cost per mile rest and count as 0; the time between jobs still counts | It is worded as a choice, and the contract says so |
 | A task that is open to bids says "Open to bids" in the feed and on its page while `gig_scope` is on | "Offer" is the word for a price the poster set |
@@ -41,8 +41,9 @@ file of its own, so that the sessions for the web, iOS and Android don't edit th
 | "Review bid" is gray with "Enter your total first." under it, and a bid that skipped a row says "Two things aren't answered yet" before it is sent | A gray button without a reason is a dead end, and skipping isn't the same as "Unsure" |
 | A bid's trip isn't kept with a saved draft | Travel numbers are private and belong to the moment |
 | The buttons and titles that stay on the screen stop growing two steps before the largest text | They would cover half of the page they belong to |
-| A refusal scrolls into sight and is read out | On a small screen it stood below the numbers, and "Send $120 bid" seemed to do nothing |
+| A refusal begins with "Your bid wasn't sent.", scrolls into sight and is read out. Work that needs a license can't be sent a second time | On a small screen it stood below the numbers, and "Send $120 bid" seemed to do nothing |
 | "I'll do it for $60" on a task with a list opens the form with the price fixed, so the rows are answered. A task from before the list keeps its one tap | Both sides use the same answers (04.11) |
+| A deal's page and Compare bids say "Times are at the task: Pacific Time." where the device has another clock; for a search it is "at your home". The task's page and the bid form name the zone beside the time | A search's hours are those at the helper's home, not at a task |
 | A page a stack opens ends with `.pushedPage(key)` | Pages that hold closures stood still for a minute on a busy device when they were first opened |
 
 ## Not checked
@@ -57,6 +58,9 @@ file of its own, so that the sessions for the web, iOS and Android don't edit th
 ## Still weak
 
 - On a helper's task page the counter-offer stands below the map. The button at the bottom, "Answer $90", goes there.
-- The sheets on the open Duo lie across its fold, as all of the app's sheets do.
+- The sheets on the open Duo lie across its fold, and so do the buttons under a page in two halves, as everywhere in the app. Half
+  folded, the buttons keep to one side.
+- Licensed work is asked for with "Get quotes" and "Send a quote", but the rest of the words say bid, as the server's do.
+- Every extra a kind of work knows stands on the page of each answer, so "Second dump run" is offered under "Bring a rake and bags".
 - What changed in a task isn't named, only that it changed.
 - A date in the composer counts only once it was touched, as before, although one is shown. A line under it now says so.

@@ -10,6 +10,7 @@ Pantopus AI as each person's own agent for hiring, finding work, buying and sell
 | [02-pilot-contract.md](./02-pilot-contract.md) | Phases 1 and 2: the server's fields and the apps' words |
 | [03-seven-screens.html](./03-seven-screens.html) | The pilot's screens the design describes but doesn't draw |
 | [04-storage-proposal.md](./04-storage-proposal.md) | What phase 3 has to store, the smallest way, and what was seen when it ran |
+| [05-checked-ios.md](./05-checked-ios.md) | What was seen on iPhone, iPad and the open Duo for phases 1 and 2, what was decided there and what is still weak |
 | [05-negotiation-contract.md](./05-negotiation-contract.md) | Phase 3: offers for discussion and "Negotiate for me", the server's fields and the apps' words |
 | [06-six-screens.html](./06-six-screens.html) | Phase 3's screens the design describes but doesn't draw |
 | [07-items-contract.md](./07-items-contract.md) | Phase 4A: buying and selling items, the server's fields and the apps' words |
