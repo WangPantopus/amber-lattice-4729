@@ -167,8 +167,7 @@ fun CareTextAction(
 }
 
 /** On a button's words: a screen reader says [words] in their place, not after them; null leaves them as they are. */
-private fun Modifier.saidAs(words: String?): Modifier =
-    if (words == null) this else clearAndSetSemantics { contentDescription = words }
+private fun Modifier.saidAs(words: String?) = if (words == null) this else clearAndSetSemantics { contentDescription = words }
 
 /** One thing in a list: what it is, one line about it, and the way to it (or a quiet action of its own). */
 @Composable
