@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import javax.inject.Inject
 import kotlin.math.abs
 
@@ -74,8 +75,6 @@ data class BidFormUi(
 
     fun excludedLine(row: GigRequirementDto): String =
         offers.firstOrNull { it.key == row.key }?.excludedLine ?: "The poster sees that it’s not included."
-
-    /** On a posted price a yes has that price. */
 
     /** What the task's page says once it is out, as after the older sheet. */
     val doneLine: String
@@ -160,7 +159,7 @@ class BidFormViewModel
             val list = gig.category?.let { (deals.requirements(it) as? NetworkResult.Success)?.data }
             val known = gig.requirements.orEmpty().map { it.key }.toSet()
             _ui.update { now ->
-                val kept = if (keep) now.form else BidForm.fromJson(saved[FORM]) ?: BidForm.fromJson(drafts.read(gigId))
+                val kept = if (keep) now.form else BidForm.fromJson(saved[FORM]) ?: draftFor(mine)
                 val typed = kept ?: opening(mine, purpose)
                 now.copy(
                     gig = gig,
@@ -190,6 +189,15 @@ class BidFormViewModel
             }
             keepForm()
             if (_ui.value.reviewing) preview()
+        }
+
+        /** What was put aside, while their bid is still the one it was written over: a newer one is never hidden by it. */
+        private fun draftFor(mine: BidDto?): BidForm? {
+            val text = drafts.read(gigId) ?: return null
+            val over = runCatching { JSONObject(text).optString(OVER) }.getOrDefault("")
+            if (over == mine?.updatedAt.orEmpty()) return BidForm.fromJson(text)
+            drafts.remove(gigId)
+            return null
         }
 
         private fun opening(
@@ -248,11 +256,9 @@ class BidFormViewModel
             extra: TypedExtra?,
         ) = change { it.copy(extras = if (extra == null) it.extras - key else it.extras + (key to extra)) }
 
-        /** Kept on this phone; it sends and starts nothing. */
-
         /** Put aside on this phone: the page closes and says so, and nothing was sent. */
         fun saveDraft() {
-            drafts.save(gigId, _ui.value.form.toJson())
+            drafts.save(gigId, JSONObject(_ui.value.form.toJson()).put(OVER, _ui.value.mine?.updatedAt.orEmpty()).toString())
             _ui.update { it.copy(sent = "Draft saved on this phone.") }
         }
 
@@ -418,6 +424,9 @@ class BidFormViewModel
             const val GIG_KEY = "gigId"
             const val PURPOSE_KEY = "purpose"
             private const val FORM = "bid.form"
+
+            /** In a draft: the bid it was written over, by when that was last changed; empty before there was one. */
+            private const val OVER = "over"
             private const val REVIEWING = "bid.reviewing"
             private const val TRIP = "bid.trip"
             private const val SCOPE_CHANGED = "SCOPE_CHANGED"

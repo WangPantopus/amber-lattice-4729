@@ -23,10 +23,11 @@ sealed interface DealSaved {
     /** They have this search already. */
     data class Exists(val dealId: String, val words: String) : DealSaved
 
-    /** Refused, or not heard: the words to show. [changed]: read it again first. */
+    /** Refused, or not heard: the words to show. [changed]: read it again first; [elsewhere]: it was changed on another device. */
     data class Refused(
         val words: String,
         val changed: Boolean = false,
+        val elsewhere: Boolean = false,
         val off: Boolean = false,
     ) : DealSaved
 }
@@ -76,12 +77,19 @@ class DealSaver(
         return when {
             existing != null -> DealSaved.Exists(existing, error.message)
             error.isUnheard -> DealSaved.Refused(DealWords.UNHEARD)
-            else -> DealSaved.Refused(error.message, changed = error.dealCode in CHANGED, off = error == NetworkError.NotFound)
+            else ->
+                DealSaved.Refused(
+                    error.message,
+                    changed = error.dealCode in CHANGED,
+                    elsewhere = error.dealCode == ELSEWHERE,
+                    off = error == NetworkError.NotFound,
+                )
         }
     }
 
     private companion object {
-        val CHANGED = setOf("DEAL_CHANGED", "CARD_EXPIRED", "TERMS_CHANGED")
+        const val ELSEWHERE = "DEAL_CHANGED"
+        val CHANGED = setOf(ELSEWHERE, "CARD_EXPIRED", "TERMS_CHANGED")
     }
 }
 

@@ -82,8 +82,12 @@ data class HandleItTerms(
 ) {
     val limitCents: Int? get() = limit.toIntOrNull()?.takeIf { it > 0 }?.times(100)
 
-    fun toDto(asked: List<MustRow>): DealTermsDto =
-        DealTermsDto(
+    /** Laid over the terms as they were read ([over]): what this sheet has no row for goes back as it came. */
+    fun toDto(
+        asked: List<MustRow>,
+        over: DealTermsDto = DealTermsDto(),
+    ): DealTermsDto =
+        over.copy(
             limitCents = limitCents,
             must = must?.let { chosen -> asked.map { it.key }.filter { it in chosen } },
             // Everything stays a must, also what the task asks for later, until one is taken away.
