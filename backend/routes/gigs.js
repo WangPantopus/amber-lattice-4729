@@ -46,6 +46,7 @@ const jobScope = require('../services/deals/scope');
 const takeHome = require('../services/deals/takeHome');
 const compareBids = require('../services/deals/compare');
 const dealReserve = require('../services/deals/reserve');
+const badges = require('../services/deals/badge');
 const dealStore = require('../services/deals/store');
 const dealInstructions = require('../services/deals/instructions');
 const { DealError, scopeOn, scopeRoute, dealRoute, dealsOn } = require('../services/deals/switches');
@@ -1843,7 +1844,7 @@ router.get('/my-bids', verifyToken, async (req, res) => {
     if (gigIds.length > 0) {
       const { data: gigs, error: gigsErr } = await supabaseAdmin
         .from('Gig')
-        .select('id, title, description, price, category, status, user_id, accepted_by, accepted_at, payment_id, requirements, scope_version')
+        .select('id, title, description, price, category, status, user_id, accepted_by, accepted_at, payment_id, payment_status, owner_confirmed_at, requirements, scope_version')
         .in('id', gigIds);
 
       if (gigsErr) {
@@ -1868,7 +1869,8 @@ router.get('/my-bids', verifyToken, async (req, res) => {
     const merged = safeBids.map((b) => {
       const gig = gigsById[b.gig_id] || null;
       const viewerIsWorker = Boolean(gig?.accepted_by) && String(gig.accepted_by) === String(userId);
-      const { requirements: _asked, scope_version: _version, ...shown } = gig || {};
+      // How the payment stands is only read for the badge of a bid.
+      const { requirements: _asked, scope_version: _version, payment_status: _payment, owner_confirmed_at: _confirmed, ...shown } = gig || {};
       return {
         ...ownBid(gig, b),
         status: b.status === 'assigned' ? 'accepted' : b.status,
@@ -4220,8 +4222,11 @@ function bidScopeFields(gig, body, totalCents) {
   return { ...time, ...jobScope.cleanAnswers(gig, body.scope, totalCents), ...(time.starts_at ? { proposed_time: jobScope.timeText(gig, time) } : {}) };
 }
 
-/** A bid as its helper's or the poster's app reads it, the same from every route: on a task that asks for nothing, as before. */
-function ownBid(gig, { starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include, sent_by_rule: _rule, by_hand_at: _byHand, ...bid }) {
+/** A bid as its helper's or the poster's app (`reader`) reads it, the same from every route: on a task that asks for nothing, as before. */
+function ownBid(gig, whole, reader = 'helper') {
+  return { ...shownBid(gig, whole), ...badges.onBid(gig, whole, reader) };
+}
+function shownBid(gig, { starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include, sent_by_rule: _rule, by_hand_at: _byHand, ...bid }) {
   return { ...bid, ...(_rule && !_byHand ? { by_pantopus: true, by_line: 'Pantopus, for you' } : {}), ...jobScope.bidScope(gig, { ...bid, starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include }) };
 }
 
@@ -4969,7 +4974,7 @@ router.post('/:gigId/bids/:bidId/counter', verifyToken, validate(counterBidSchem
     });
 
     emitGigUpdate(req, gigId, 'bid-update');
-    res.json({ bid: ownBid(gig, updatedBid) });
+    res.json({ bid: ownBid(gig, updatedBid, 'poster') });
   } catch (err) {
     logger.error('Counter-offer error', { error: err.message });
     res.status(500).json({ error: 'Failed to send counter-offer' });
@@ -5219,7 +5224,7 @@ router.post('/:gigId/bids/:bidId/counter/withdraw', verifyToken, async (req, res
     });
 
     emitGigUpdate(req, gigId, 'bid-update');
-    res.json({ bid: ownBid(gig, updatedBid) });
+    res.json({ bid: ownBid(gig, updatedBid, 'poster') });
   } catch (err) {
     logger.error('Withdraw counter error', { error: err.message });
     res.status(500).json({ error: 'Failed to withdraw counter-offer' });
@@ -7620,7 +7625,7 @@ router.get('/:id/my-bid', verifyToken, async (req, res) => {
 
     // Normalize 'assigned' → 'accepted' for backwards compat
     const [latest] = data || [];
-    const { data: gig } = latest ? await supabaseAdmin.from('Gig').select(SCOPE_COLUMNS).eq('id', gigId).maybeSingle() : { data: null };
+    const { data: gig } = latest ? await supabaseAdmin.from('Gig').select(`status, payment_status, owner_confirmed_at, ${SCOPE_COLUMNS}`).eq('id', gigId).maybeSingle() : { data: null };
     const bid = latest
       ? { ...ownBid(gig, latest), status: latest.status === 'assigned' ? 'accepted' : latest.status, is_suggested_price: gigPriceRules.isSuggested(latest) }
       : null;

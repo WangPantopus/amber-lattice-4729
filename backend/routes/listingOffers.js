@@ -15,6 +15,7 @@ const { hydrateListingCreatorIdentities, serializeTaskPerson } = require('../uti
 const { itemsOn, itemsRoute } = require('../services/deals/switches');
 const dealItems = require('../services/deals/items/listing');
 const itemReserve = require('../services/deals/items/reserve');
+const badges = require('../services/deals/badge');
 const { itemReserveOn } = require('../services/deals/reserve');
 const handover = require('../services/marketplace/handover');
 
@@ -164,7 +165,7 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
         const kept = reserving ? itemReserve.view(listing, offer, { reader, state: isSeller ? views.get(offer.id).payment?.state : checkout?.state, name: isSeller ? name : String(serializeTaskPerson(people[i].buyer.creator)?.displayName || '').split(/\s+/)[0] || null }) : null;
         return {
         ...shownOffer(offer, userId),
-        ...(views ? { view: views.get(offer.id) } : {}),
+        ...(views ? { view: views.get(offer.id), badge: await badges.ofOffer(listing, offer, { reader, payment: isSeller ? views.get(offer.id).payment?.state : checkout?.state, held }) } : {}),
         ...(!isSeller ? { checkout } : {}),
         // The item is held for them: until when, and what happens then, for each side in its own words.
         ...(reserving ? { reservation: kept && !offer.ending ? { ...kept, ...(now && 'cancel' in kept ? { cancel: now.cancel && { label: now.cancel.label } } : {}), now } : now ? { now } : null } : {}),

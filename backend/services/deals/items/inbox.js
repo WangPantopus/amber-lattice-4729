@@ -16,6 +16,7 @@ const facts = require('./facts');
 const handoff = require('./handoff');
 const offers = require('./offers');
 const evidence = require('./evidence');
+const badges = require('../badge');
 
 const STRATEGIES = ['fast', 'balanced', 'top'];
 const FAR = Number.MAX_SAFE_INTEGER;
@@ -104,7 +105,7 @@ async function winning(listing) {
   if (error) throw new Error(`Accepted offer read failed: ${error.message}`);
   // Sold by hand to somebody else since: an earlier sale's offer isn't this one's.
   const [won] = (data || []).filter((offer) => listing.status !== 'sold' || Date.parse(offer.completed_at) === Date.parse(listing.sold_at));
-  return Promise.all([won].filter(Boolean).map(async (offer) => ({ offer, said: offers.termsOf(offer), payment: await paymentOf(listing, offer) })));
+  return Promise.all([won].filter(Boolean).map(async (offer) => { const payment = await paymentOf(listing, offer); return { offer, said: offers.termsOf(offer), payment, badge: await badges.ofOffer(listing, offer, { reader: 'seller', payment: payment?.state }) }; }));
 }
 async function paymentOf(listing, offer) {
   if (offer.status === 'completed') return offer.payment_evidence === 'confirmed' ? offers.paymentView({ state: { refunded: 'refunded', part_refunded: 'partially_refunded', disputed: 'disputed' }[offer.reversal] || 'paid' }) : null;
@@ -153,7 +154,7 @@ async function page(listing, { deal = null, on = true, at = new Date(), prices: 
   return {
     as_of: at.toISOString(), listing_id: listing.id, title: listing.title, status: listing.status, count_line: count || answered ? [count ? `${words.numberWord(count)} ${words.plural(count, 'offer')}` : null, answered ? `${count ? words.numberWord(answered).toLowerCase() : words.numberWord(answered)} you answered` : null].filter(Boolean).join(', ') : null, asking_line: listing.price ? `You ask ${words.dollars(Number(listing.price) * 100)}` : null,
     offers: ranked.map((one, i) => ({
-      id: one.offer.id, status: one.offer.status, buyer: buyers.get(one.offer.id) || null, message: one.offer.message || null, counter_cents: one.offer.status === 'countered' ? Math.round(Number(one.offer.counter_amount) * 100) : null, updated_at: one.offer.updated_at, expires_at: one.offer.expires_at,
+      id: one.offer.id, status: one.offer.status, badge: one.badge || badges.forOffer(one.offer, { reader: 'seller', outdated: facts.isOutdated(listing, one.offer), now: at.getTime() }), buyer: buyers.get(one.offer.id) || null, message: one.offer.message || null, counter_cents: one.offer.status === 'countered' ? Math.round(Number(one.offer.counter_amount) * 100) : null, updated_at: one.offer.updated_at, expires_at: one.offer.expires_at,
       // Who said yes to it: the seller, or the one automatic yes they had allowed.
       accepted_by: ['accepted', 'completed'].includes(one.offer.status) ? (byRule.has(one.offer.id) ? 'pantopus' : 'you') : null,
       // Until when the item is held for them, once it was accepted.

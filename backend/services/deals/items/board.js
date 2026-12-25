@@ -12,6 +12,7 @@ const standing = require('../../ai/rules');
 const { clip } = require('../../ai/assistantKit');
 const store = require('../store');
 const words = require('../words');
+const badges = require('../badge');
 const { itemsOn, itemDealsOn, privateOn, privateOnOrThrow } = require('../switches');
 const facts = require('./facts');
 const offers = require('./offers');
@@ -256,6 +257,7 @@ async function buyerPart(row, { now, at, live, all }) {
   const ask = found ? [...found.ask, ...(draws ? found.private.ask : [])] : [];
   const photos = draws ? await privately().picturesOf([...shown, ...ask].filter((item) => item.private)) : null;
   // Which of the two a match is: only for an app that asked.
+  const stands = new Map(await Promise.all((found?.mine || []).map(async (offer) => [offer.id, await badges.ofOffer(offer.listing, offer, { reader: 'buyer', now: at.getTime() })])));
   const drawn = (item) => (item.private ? privately().matchView(item, config, now, { photos: photos.get(item.row.id) }) : { ...(draws ? { ref: { type: 'listing', id: item.listing.id }, audience: 'public', audience_line: null } : {}), ...find.matchView(item, config, now) });
   const outside = found ? [...found.outside, ...(draws ? found.private.outside : [])] : [];
   const prefer = found ? find.decidedIn(found, config, { all: Boolean(draws) }) : null;
@@ -264,7 +266,7 @@ async function buyerPart(row, { now, at, live, all }) {
     proposal: talked || (best && !waits ? proposed() : null), matches: shown.map(drawn), ask: ask.map(drawn),
     matches_line: shown.length ? `${words.numberWord(shown.length)} ${words.plural(shown.length, 'fits', 'fit')}` : null, matches_note: waits ? 'You’ve made an offer. I’ll suggest the next one if it isn’t accepted.' : best ? keep : null,
     none: found && !best && !agreed && !talked ? { title: found.noHome ? 'Add your home to search near it.' : unseen ? 'Nothing public fits yet.' : 'Nothing fits yet.', line: keep, actions: ['Change search', 'Stop'] } : null,
-    offers: [...(found?.mine || []).map((offer) => ({ ...(draws ? { ref: { type: 'listing', id: offer.listing_id }, audience: 'public', audience_line: null } : {}), id: offer.id, listing_id: offer.listing_id, title: offer.listing.title, status: offer.status, line: offers.buyerTitle(offers.termsOf(offer), now), link: `pantopus://listings/${offer.listing_id}` })),
+    offers: [...(found?.mine || []).map((offer) => ({ ...(draws ? { ref: { type: 'listing', id: offer.listing_id }, audience: 'public', audience_line: null } : {}), id: offer.id, listing_id: offer.listing_id, title: offer.listing.title, status: offer.status, badge: stands.get(offer.id), line: offers.buyerTitle(offers.termsOf(offer), now), link: `pantopus://listings/${offer.listing_id}` })),
       ...(draws ? found.private.mine.map((offer) => privately().offerView(offer, now)) : [])],
     evidence: prices, link: null, settled: { agreed, bought: Boolean(found && find.agreedIn(found, ['completed'])) }, ...(all && found?.private ? { private_line: found.private.line } : {}),
   };
