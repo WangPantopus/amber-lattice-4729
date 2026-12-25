@@ -26,6 +26,7 @@ struct FindWorkScreen: View {
 struct FindWorkView: View {
     @State private var model: FindWorkModel
     @State private var editsTimes = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let isSheet: Bool
     private let onBack: @MainActor () -> Void
     /// The search is on, with its id.
@@ -156,7 +157,7 @@ struct FindWorkView: View {
                 identifier: "findWork.categories"
             ) { toggle(.categories) }
             if model.open == .categories {
-                FittingColumns(minimum: 150, spacing: Spacing.s2) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 260 : 140), alignment: .leading)]) {
                     ForEach(GigComposeCategory.allCases.filter { $0 != .other }, id: \.self) { category in
                         DealTickRow(
                             title: category.backendLabel,
@@ -319,7 +320,7 @@ struct AvailabilitySheet: View {
             })
         }
         .background(Theme.Color.appBg)
-        .interactiveDismissDisabled(isTouched)
+        .keepsTypedWords(isTouched)
         .closesOnEscape(enabled: !isTouched) { dismiss() }
         .cardIdealHeight(560)
         .presentationDetentsFittingContentOnIPad([.large])

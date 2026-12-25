@@ -60,6 +60,7 @@ struct GigDealSheets: ViewModifier {
                 )
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
+                .pushedPage(viewModel.gigId)
             }
             .onChange(of: pages.comparing) { before, after in
                 // Someone may have been hired there, or asked for a change.

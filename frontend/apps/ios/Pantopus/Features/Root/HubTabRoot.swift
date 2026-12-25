@@ -4838,10 +4838,11 @@ public struct HubTabRoot: View {
         case let .compareBids(gigId, bidId):
             CompareBidsScreen(gigId: gigId, opensBid: bidId, onBack: { pop() }, onOpenProfile: { push(.publicProfile(userId: $0)) })
                 .id("\(gigId)|\(bidId ?? "")")
+                .pushedPage("\(gigId)|\(bidId ?? "")")
         case let .deal(id):
-            DealPageView(id: id) { pop() }.id(id)
+            DealPageView(id: id) { pop() }.id(id).pushedPage(id)
         case .findWork:
-            FindWorkScreen { pop() }
+            FindWorkScreen { pop() }.pushedPage("work")
         case let .table(id):
             // Another table's notice in the place of this one is another page.
             TablePage(id: id) { pop() }

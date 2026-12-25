@@ -66,7 +66,6 @@ struct CompareBidsView: View {
     @State private var asking: GigCompareBid?
     @State private var instructing: LetPantopusModel?
     @State private var highlighted: String?
-    @State private var choosesProfile = false
     private let opensBid: String?
     private let onBack: @MainActor () -> Void
     private let onOpenProfile: @MainActor (String) -> Void
@@ -132,11 +131,7 @@ struct CompareBidsView: View {
             .toolbar(.hidden, for: .navigationBar)
             // It covers the list, which stops listening.
             .modifier(CompareBidsFollower(model: model))
-        }
-        .confirmationDialog("Whose profile?", isPresented: $choosesProfile, titleVisibility: .visible) {
-            ForEach(people, id: \.id) { person in
-                Button(person.name) { onOpenProfile(person.id) }
-            }
+            .pushedPage(page)
         }
         .sheet(item: $asking) { bid in
             AskForChangeSheet(gigId: model.gigId, bid: bid) { words in
@@ -188,9 +183,7 @@ struct CompareBidsView: View {
                     isEnabled: bid.review.enabled && NetworkMonitor.shared.isOnline && model.busy == nil,
                     isBusy: model.busy == bid.id,
                     identifier: "compareBids.review"
-                ) { Task { await model.book(bid) } }, quiet: model.page?.profilesLabel.map { label in
-                    DealAct(title: label, identifier: "compareBids.profiles") { showProfiles() }
-                })
+                ) { Task { await model.book(bid) } }, quiet: model.page?.profilesLabel.map(profiles))
             }
         }
     }
@@ -245,7 +238,10 @@ struct CompareBidsView: View {
                 DealCard(title: words, tone: .info, identifier: "compareBids.noPick")
             }
             if let line = page.reviewLine { DealNote(text: line).accessibilityIdentifier("compareBids.reviewBy") }
-            if !isBeside, model.picked == nil || model.hired != nil, let label = page.profilesLabel { profiles(label) }
+            if !isBeside, model.picked == nil || model.hired != nil, let label = page.profilesLabel {
+                // Where no button for a booking stands at the bottom, it ends the list.
+                DealQuietButton(act: profiles(label))
+            }
         }
         if DealAgentFlags.shared.isOn, model.hired == nil { handle(page) }
     }
@@ -262,28 +258,14 @@ struct CompareBidsView: View {
         open(opensBid)
     }
 
-    /// Whom the poster can look up: each bidder once, in the list's order.
-    private var people: [(id: String, name: String)] {
-        bids.compactMap { bid in bid.userId.map { (id: $0, name: bid.person.name) } }
-    }
-
-    /// "See both profiles": straight there for one, else whose.
-    private func showProfiles() {
-        if people.count == 1 { onOpenProfile(people[0].id) } else { choosesProfile = true }
-    }
-
-    /// Where no button for a booking stands at the bottom, it ends the list.
-    private func profiles(_ label: String) -> some View {
-        Button { showProfiles() } label: {
-            Text(label)
-                .scaledFont(16, weight: .semibold)
-                .foregroundStyle(Theme.Color.primaryInk)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .contentShape(Rectangle())
-                .pointerHighlight(cornerRadius: Radii.md)
+    /// "See both profiles": straight there for one, else a menu on the button itself, in the list's order.
+    private func profiles(_ label: String) -> DealAct {
+        let choices = bids.compactMap { bid in
+            bid.userId.map { id in DealAct.Choice(id: id, title: bid.person.name) { onOpenProfile(id) } }
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("compareBids.profiles")
+        return DealAct(title: label, identifier: "compareBids.profiles", choices: choices.count > 1 ? choices : []) {
+            choices.first?.run()
+        }
     }
 
     /// What Pantopus does for this task: the instructions it has, or the way to give some.
@@ -456,13 +438,16 @@ private struct CompareBidCard: View {
         }
     }
 
+    /// One sentence for each part. A star is said as a rating.
     private var spoken: String {
         [
-            bid.person.name, bid.person.ratingLine, bid.person.badges?.joined(separator: ", "), bid.totalLine,
-            isBeside ? bid.scopeShort : bid.scopeLine, bid.counterLine,
+            bid.person.name, bid.person.ratingLine?.replacingOccurrences(of: "\u{2605} ", with: "Rated "),
+            bid.person.badges?.joined(separator: ", "), bid.totalLine, isBeside ? bid.scopeShort : bid.scopeLine, bid.counterLine,
             isPicked ? "Pantopus would pick this one" : nil
         ]
-        .compactMap(\.self).joined(separator: ". ")
+        .compactMap { $0?.trimmingCharacters(in: CharacterSet(charactersIn: ". ")) }
+        .filter { !$0.isEmpty }
+        .joined(separator: ". ")
     }
 }
 

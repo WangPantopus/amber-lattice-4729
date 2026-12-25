@@ -132,13 +132,16 @@ final class LetPantopusModel: Identifiable {
 
     var terms: PosterTerms {
         let keys = requirements.map(\.id).filter(must.contains)
-        return PosterTerms(
-            limitCents: DealMoney.cents(typed: limit),
-            // Without the list on screen, what was chosen before stays.
-            must: requirements.isEmpty ? opened.must : hasTouchedMust ? keys : nil,
-            until: pickedUntil.map(DealTimes.iso),
-            priority: priority
-        )
+        // What this sheet has no row for goes back as it came.
+        var terms = opened
+        terms.limitCents = DealMoney.cents(typed: limit)
+        // Without the list on screen, what was chosen before stays.
+        if !requirements.isEmpty {
+            terms.must = hasTouchedMust ? keys : subject == .draft ? nil : terms.must
+        }
+        terms.until = pickedUntil.map(DealTimes.iso) ?? (subject == .draft ? nil : terms.until)
+        terms.priority = priority
+        return terms
     }
 
     /// Something here isn't as it opened: a tap beside the sheet keeps it.
@@ -167,6 +170,7 @@ final class LetPantopusModel: Identifiable {
             }
             isChange = ruleId != nil
             requirements = try await asked(of: detail.gig)
+            opened = seen.terms
             limit = DealMoney.typed(cents: seen.terms.limitCents)
             must = Set(seen.terms.must ?? requirements.map(\.id))
             hasTouchedMust = false

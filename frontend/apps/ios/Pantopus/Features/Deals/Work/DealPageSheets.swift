@@ -23,7 +23,7 @@ struct DealPageSheets: ViewModifier {
                     changing = nil
                     onDone()
                 })
-                .interactiveDismissDisabled(model.isTouched || model.isSaving)
+                .keepsTypedWords(model.isTouched, isBusy: model.isSaving)
                 .presentationSizingPageOnIPad()
                 .sheetLeavesScreenColumn()
             }

@@ -23,6 +23,42 @@ public enum DealPriority: String, Codable, Sendable, CaseIterable, Hashable {
     }
 }
 
+/// The terms this app has no row for, as the server gave them: they go back with an edit, so what was set up on another
+/// device isn't lost here.
+public struct DealTermsRest: Sendable, Hashable {
+    private struct Key: CodingKey {
+        let stringValue: String
+        let intValue: Int? = nil
+
+        init(_ name: String) {
+            stringValue = name
+        }
+
+        init?(stringValue: String) {
+            self.stringValue = stringValue
+        }
+
+        init?(intValue _: Int) {
+            nil
+        }
+    }
+
+    private var fields: [String: JSONValue] = [:]
+
+    init() {}
+
+    init(from decoder: any Decoder, without known: [String]) throws {
+        fields = try [String: JSONValue](from: decoder).filter { !known.contains($0.key) }
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: Key.self)
+        for (name, value) in fields {
+            try container.encode(value, forKey: Key(name))
+        }
+    }
+}
+
 /// "Let Pantopus handle it" for a poster. Kept with a draft on this phone; a draft starts nothing.
 public struct PosterTerms: Codable, Sendable, Hashable {
     public var level: String
@@ -34,6 +70,7 @@ public struct PosterTerms: Codable, Sendable, Hashable {
     /// Nil until someone picks a time: the server's own then applies.
     public var until: String?
     public var priority: DealPriority
+    var rest = DealTermsRest()
 
     public init(limitCents: Int? = nil, must: [String]? = nil, until: String? = nil, priority: DealPriority = .bestValue) {
         level = "assist"
@@ -43,7 +80,7 @@ public struct PosterTerms: Codable, Sendable, Hashable {
         self.priority = priority
     }
 
-    private enum CodingKeys: String, CodingKey {
+    private enum CodingKeys: String, CodingKey, CaseIterable {
         case level, must, until, priority
         case limitCents = "limit_cents"
         case mustAll = "must_all"
@@ -57,6 +94,18 @@ public struct PosterTerms: Codable, Sendable, Hashable {
         mustAll = try container.decodeIfPresent(Bool.self, forKey: .mustAll)
         until = try container.decodeIfPresent(String.self, forKey: .until)
         priority = (try? container.decodeIfPresent(DealPriority.self, forKey: .priority)) ?? .bestValue
+        rest = try DealTermsRest(from: decoder, without: CodingKeys.allCases.map(\.rawValue))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        try rest.encode(to: encoder)
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(level, forKey: .level)
+        try container.encodeIfPresent(limitCents, forKey: .limitCents)
+        try container.encodeIfPresent(must, forKey: .must)
+        try container.encodeIfPresent(mustAll, forKey: .mustAll)
+        try container.encodeIfPresent(until, forKey: .until)
+        try container.encode(priority, forKey: .priority)
     }
 }
 
@@ -79,12 +128,9 @@ public struct HelperTerms: Codable, Sendable, Hashable {
     public var centsPerMile: Int
     public var bufferMinutes: Int
     public var until: String?
-    /// The clock at their home. The server's to say: it isn't sent back.
+    /// The clock at their home, as the server says it.
     public private(set) var zone: String?
-
-    private enum ServerKeys: String, CodingKey {
-        case zone
-    }
+    var rest = DealTermsRest()
 
     public init() {
         categories = []
@@ -97,8 +143,8 @@ public struct HelperTerms: Codable, Sendable, Hashable {
         until = nil
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case categories, windows, until
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case categories, windows, until, zone
         case radiusMiles = "radius_miles"
         case minNetCentsPerHour = "min_net_cents_per_hour"
         case tripMinutes = "trip_minutes"
@@ -117,7 +163,21 @@ public struct HelperTerms: Codable, Sendable, Hashable {
         centsPerMile = try container.decodeIfPresent(Int.self, forKey: .centsPerMile) ?? first.centsPerMile
         bufferMinutes = try container.decodeIfPresent(Int.self, forKey: .bufferMinutes) ?? first.bufferMinutes
         until = try container.decodeIfPresent(String.self, forKey: .until)
-        zone = try decoder.container(keyedBy: ServerKeys.self).decodeIfPresent(String.self, forKey: .zone)
+        zone = try container.decodeIfPresent(String.self, forKey: .zone)
+        rest = try DealTermsRest(from: decoder, without: CodingKeys.allCases.map(\.rawValue))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        try rest.encode(to: encoder)
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(categories, forKey: .categories)
+        try container.encode(radiusMiles, forKey: .radiusMiles)
+        try container.encode(windows, forKey: .windows)
+        try container.encodeIfPresent(minNetCentsPerHour, forKey: .minNetCentsPerHour)
+        try container.encode(tripMinutes, forKey: .tripMinutes)
+        try container.encode(centsPerMile, forKey: .centsPerMile)
+        try container.encode(bufferMinutes, forKey: .bufferMinutes)
+        try container.encodeIfPresent(until, forKey: .until)
     }
 }
 

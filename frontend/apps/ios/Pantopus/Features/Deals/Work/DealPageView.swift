@@ -77,6 +77,7 @@ struct DealPageView: View {
             opened(page)
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
+                .pushedPage(page)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("deal.page")

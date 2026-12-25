@@ -36,7 +36,7 @@ struct LetPantopusSheet: View {
         }
         .background(Theme.Color.appBg)
         .task { await model.read() }
-        .interactiveDismissDisabled(model.isTouched || model.isSaving)
+        .keepsTypedWords(model.isTouched, isBusy: model.isSaving)
         .closesOnEscape(enabled: !model.isTouched && !model.isSaving, perform: onClose)
         .cardIdealHeight(660)
         .presentationDetentsFittingContentOnIPad([.large])

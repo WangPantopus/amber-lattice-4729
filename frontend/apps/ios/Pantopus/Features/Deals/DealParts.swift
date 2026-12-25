@@ -280,7 +280,53 @@ struct DealAct {
     /// It is on its way; nothing else can be tapped.
     var isBusy = false
     let identifier: String
+    /// More than one place it can lead: a menu on the button.
+    var choices: [Choice] = []
     let run: @MainActor () -> Void
+
+    struct Choice: Identifiable {
+        let id: String
+        let title: String
+        let run: @MainActor () -> Void
+    }
+}
+
+/// The quiet button under the filled one, or at the end of a list: a link in blue, or a menu of a few places.
+struct DealQuietButton: View {
+    let act: DealAct
+    var rests = false
+
+    var body: some View {
+        Group {
+            if act.choices.isEmpty {
+                Button { act.run() } label: { label }
+            } else {
+                Menu {
+                    ForEach(act.choices) { choice in
+                        Button(choice.title) { choice.run() }
+                    }
+                } label: { label }
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(rests)
+        .accessibilityIdentifier(act.identifier)
+    }
+
+    private var label: some View {
+        HStack(spacing: Spacing.s2) {
+            if act.isBusy { ProgressView().controlSize(.small) }
+            Text(act.title)
+                .scaledFont(16, weight: .semibold)
+                .foregroundStyle(rests ? Theme.Color.appTextMuted : Theme.Color.primaryInk)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, Spacing.s3)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .contentShape(Rectangle())
+        .pointerHighlight(cornerRadius: Radii.md)
+    }
 }
 
 /// The filled button and the quiet one under it, on the bar a screen keeps at its bottom.
@@ -289,7 +335,6 @@ struct DealBottomBar: View {
     var quiet: DealAct?
     /// Why the filled one is gray.
     var why: String?
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(spacing: Spacing.s1) {
@@ -303,8 +348,8 @@ struct DealBottomBar: View {
                     .padding(.bottom, Spacing.s1)
                     .accessibilityIdentifier("deal.why")
             }
-            if let primary { button(primary, isMain: true) }
-            if let quiet { button(quiet, isMain: false) }
+            if let primary { button(primary, rests: isOff(primary, beside: quiet)) }
+            if let quiet { DealQuietButton(act: quiet, rests: isOff(quiet, beside: primary)) }
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
@@ -318,21 +363,25 @@ struct DealBottomBar: View {
         }
     }
 
-    private func button(_ act: DealAct, isMain: Bool) -> some View {
-        let rests = !act.isEnabled || (isMain ? quiet : primary)?.isBusy == true
-        return DecisionButton(
+    /// Off by itself, on its way, or while the other one is.
+    private func isOff(_ act: DealAct, beside other: DealAct?) -> Bool {
+        !act.isEnabled || act.isBusy || other?.isBusy == true
+    }
+
+    private func button(_ act: DealAct, rests: Bool) -> some View {
+        DecisionButton(
             act: Decision.Act(
                 id: act.identifier,
                 title: act.title,
-                style: isMain ? .filled : typeSize.isAccessibilitySize ? .outlined : .quiet,
+                style: .filled,
                 isBusy: act.isBusy,
                 isEnabled: !rests || act.isBusy
             )
         ) {
-            guard !rests, !act.isBusy else { return }
+            guard !rests else { return }
             act.run()
         }
-        .disabled(rests || act.isBusy)
+        .disabled(rests)
         .accessibilityIdentifier(act.identifier)
     }
 }

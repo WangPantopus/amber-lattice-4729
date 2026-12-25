@@ -62,6 +62,7 @@ struct TakenCareDealPages: ViewModifier {
                 FindWorkScreen { work = nil }
                     .readableColumn()
                     .toolbar(.hidden, for: .navigationBar)
+                    .pushedPage("work")
             }
             .onChange(of: work) { before, after in if before != nil, after == nil { Task { await viewModel.load() } } }
             .sheet(item: $reviewing) { model in

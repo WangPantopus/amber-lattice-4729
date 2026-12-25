@@ -145,6 +145,7 @@ public struct GigsFeedView: View {
             FindWorkScreen { work = nil }
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
+                .pushedPage("work")
         }
         .task {
             await viewModel.load()

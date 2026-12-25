@@ -99,6 +99,7 @@ struct TakenCareOfView: View {
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
                 .opensPagesOver { Task { await viewModel.load() } }
+                .pushedPage(page)
         }
         .modifier(TakenCareDealPages(viewModel: viewModel, work: $work, reviewing: $reviewing) { row in
             // Its own page changes it.
