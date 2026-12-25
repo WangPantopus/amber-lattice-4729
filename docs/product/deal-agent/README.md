@@ -140,19 +140,28 @@ Where the design left something open, or the app already does it another way.
 | 105 | A search that repeats can't be shared | Each week starts a new one, and a yes for one shouldn't open the next |
 | 106 | Whatever ends it, whoever joined reads "This search has ended", without why, and it is for good: also when the owner comes back or shares again | A reason would tell something about the owner. Whoever may look should have been let in for this one |
 | 107 | A task that moves by more than half a mile is a changed task: bids, discussions and a reservation ask again, as for a new day | Who agreed to a job three miles away didn't agree to one thirty-seven miles away. A corrected pin isn't another task |
-| 108 | A yes to an item’s offer names the offer that was read (`terms_key`). Another one now is refused, and shown | "Each approval covers that exact revision" (10). A discussion can change a waiting offer while a page stands open |
-| 109 | A bid can’t be taken once its own hours have passed, nor on another day than a task that says only when it starts | A bid can stay open for longer than the job is ahead. "On time" (2) is the poster’s day |
-| 110 | Settled terms end by themselves when the task or the item changes, and both can be told | "Any material change invalidates both approvals" (10) |
-| 111 | Pantopus never begins with somebody its owner has dealt with by hand on the same thing, also when that was countered, declined or taken back | Decision 18, carried to its end |
-| 112 | At a worse price, another hour is a step back and is refused | "A better price for the recipient or a concrete benefit they requested" (31) |
-| 113 | The owner of an instruction is told when the other one passes, and when Pantopus gives up, with the way to the last terms | "Show the owner the latest terms and alternatives" (31) |
-| 114 | A switch that goes off pauses every instruction that rests on it, at the next run of either job, and each waits to be read again | "Re-enabling never replays work that came due while disabled" (23). Decision 44 says the same of an automatic yes |
-| 115 | Thirty days after an instruction is over its private numbers, words and place go; its history stays a year | Decision 13, and "expire them with the goal" (15) |
-| 116 | A search that rests on something agreed doesn’t end by its clock: it ends when the thing is theirs, or when that falls through | The day it is collected is usually after the day to stop looking, and its alert would start again (16) |
-| 117 | While an offer of the buyer’s waits, the next match isn’t proposed and Pantopus begins no discussion. A second offer by hand is still possible, and the buyer is told of it when one is accepted | "A binding pending offer blocks alternatives until resolved" (12), and by hand wins |
-| 118 | An offer after the seller’s day is shown and never recommended | "Subject to a collection deadline" (2) |
-| 119 | "Best value" for a task counts what the poster said more work is worth, then the fewest things left unsaid | "Allow only explicit trade-offs" (11) |
-| 120 | An offer that only names a price, from an app that knows no facts, is told of a correction and stands | That app has no way to look at it again and keep it |
+| 108 | The accepted offer is the one row that decides how a sale ends. A card held without a tap, once that is built, points to it | A card held by hand has no attempt of the AI. Two rows that decide would sooner or later decide differently |
+| 109 | The six digits are stored nowhere: the server works them out from its own key, the hold and the terms | An offer's row goes to both people. What isn't there can't leak, and a correction makes the old code void by itself |
+| 110 | Without an agreed time "They have it" and the code are there with the hold, not thirty minutes later | Two people who meet and pay at the door are in the middle of it. Else the buyer could take the thing and cancel free before the seller may say a word |
+| 111 | The seller's "Done" in an app that doesn't know the new button counts as "They have it" once the handover time has begun | It says the same, and those apps would else have no protection |
+| 112 | A buyer who doesn't answer "They have it" for a day: a person looks at it | The hold would else end quietly and the seller would have neither |
+| 113 | A sale that the backend before this one had marked done and not charged is reserved again and its buyer asked | Nobody knows who said that it was done, and only the buyer's own yes charges |
+| 114 | "Back on sale" within a minute of a buyer's confirmation is refused | The tap was about an item that hadn't been sold yet |
+| 115 | A buyer whose card is held can confirm although one blocked the other | A block would else keep both the thing and the money |
+| 116 | A yes whose charge didn't go through is used up, and so is its code: the next one has other digits. Wrong tries stay counted | The seller knows the digits by then |
+| 117 | A yes to an item’s offer names the offer that was read (`terms_key`). Another one now is refused, and shown | "Each approval covers that exact revision" (10). A discussion can change a waiting offer while a page stands open |
+| 118 | A bid can’t be taken once its own hours have passed, nor on another day than a task that says only when it starts | A bid can stay open for longer than the job is ahead. "On time" (2) is the poster’s day |
+| 119 | Settled terms end by themselves when the task or the item changes, and both can be told | "Any material change invalidates both approvals" (10) |
+| 120 | Pantopus never begins with somebody its owner has dealt with by hand on the same thing, also when that was countered, declined or taken back | Decision 18, carried to its end |
+| 121 | At a worse price, another hour is a step back and is refused | "A better price for the recipient or a concrete benefit they requested" (31) |
+| 122 | The owner of an instruction is told when the other one passes, and when Pantopus gives up, with the way to the last terms | "Show the owner the latest terms and alternatives" (31) |
+| 123 | A switch that goes off pauses every instruction that rests on it, at the next run of either job, and each waits to be read again | "Re-enabling never replays work that came due while disabled" (23). Decision 44 says the same of an automatic yes |
+| 124 | Thirty days after an instruction is over its private numbers, words and place go; its history stays a year | Decision 13, and "expire them with the goal" (15) |
+| 125 | A search that rests on something agreed doesn’t end by its clock: it ends when the thing is theirs, or when that falls through | The day it is collected is usually after the day to stop looking, and its alert would start again (16) |
+| 126 | While an offer of the buyer’s waits, the next match isn’t proposed and Pantopus begins no discussion. A second offer by hand is still possible, and the buyer is told of it when one is accepted | "A binding pending offer blocks alternatives until resolved" (12), and by hand wins |
+| 127 | An offer after the seller’s day is shown and never recommended | "Subject to a collection deadline" (2) |
+| 128 | "Best value" for a task counts what the poster said more work is worth, then the fewest things left unsaid | "Allow only explicit trade-offs" (11) |
+| 129 | An offer that only names a price, from an app that knows no facts, is told of a correction and stands | That app has no way to look at it again and keep it |
 
 ## Kept for later phases
 

@@ -252,7 +252,32 @@ Run on December 25, 2026 against a real local database (Postgres 17) and the loc
 
 **Not part of it:** real Stripe, a hosted database, phone notifications, many people at once, and the apps.
 
-## 10. A search of the whole home
+## 10. What the end of a sale stores (5C, first piece)
+
+No new table. `ListingOffer` has four columns, all empty until something ends: `ending` (`charging`, `charged`, `letting_go`, `let_go`, `closed`), `ending_at`, `ending_note` (who, why, late or not, what the listing was before) and `handover` (the seller's word, a cancellation that waits for it, the code's tries, a problem). No route gives them out: a page reads sentences. `Payment.held_at` says when the bank said yes, once. `status` moves as it always did, so older apps read what they read before.
+
+`end_item_offer` is the one step: it locks the listing, then the offer, and writes who won. `settle_item_ending` writes what Stripe said, for that ending alone. `take_listing_back`, `review_listing_offer` and `end_accepted_offer` go through it. The code is worked out from the server's own key each time and is stored nowhere.
+
+Played on December 25, 2026 against a local database and server, with a stand-in for Stripe that can be slow, silent, or lose its answer. Each pair four to six times, with a head start that grows, until each side had won:
+
+| What | Should | Seen |
+|---|---|---|
+| The buyer cancels while the seller types the code; the seller cancels while the buyer confirms; both cancel; the tap and the code | One end, and Stripe is only asked for that one | Always |
+| The time ends, a block, back on sale, sold to someone else, paid another way, or deleted, while the buyer confirms | The same | Always. Found on the way: an item that had just been paid for could be put back on sale by a tap that came a blink later. It is refused now |
+| "They have it" and "Cancel" at once | Somebody looks, and the hold stays | Always |
+| Eight wrong codes, seven of them at once | Five count, then it is locked, also for the right one | As it should |
+| Stripe charges and its answer is lost | "Checking payment" for both, no button starts anything, then paid, once, under one key | As it should |
+| The same, and the seller still has it | All of it goes back, and it is on sale again | As it should |
+| The same, and only the buyer says that they don't have it | A person looks, the seller's money waits | As it should |
+| Stripe never hears the charge | Asked again under the same key; after a day of silence held again, and the buyer is asked again | As it should |
+| The server stops before or after Stripe was asked | It ends as it began | As it should |
+| The backend before this one stops after each of its five writes | As it was, reserved again and asked, or sold when it had charged | As it should |
+| Looking at everything between two people after a block | All of it | At first only fifty offers, in no order. Repaired |
+| An item sold for cash, put back on sale | On sale | At first it failed, because the offer beside it was still open. Found by a fresh review, repaired |
+
+**Not part of it:** real Stripe, a hosted database, phone notifications, many people at once, and the apps.
+
+## 11. A search of the whole home
 
 No new table and no new column: one more kind of rule (`AgentRule.kind = 'deal_home'`), two small indexes, the switch, and a trigger on `HomeOccupancy` that ends it when somebody moves out, whichever way they leave. It looks for such rows and finds none while the switch is off, and a failure of it never stops anybody from leaving.
 
@@ -284,37 +309,3 @@ Run on December 25, 2026 against a real local database (Postgres 17) and the loc
 | A frozen home, the switch off, the search paused, over and deleted | Hidden, hidden, said, said, gone | As expected |
 
 **Not part of it:** a hosted database, phone notifications, many people at once, and the apps.
-
-## 11. Phase 6: what learning, repeating and the weekend plan store
-
-No new table and no new column. One step (`20261226230000_deal_learning.sql`) widens two lists of allowed values and adds the switch `deal_learning`, off.
-
-| Where | What | Until when |
-|---|---|---|
-| `AgentMemoryItem`, kind `preference` | One remembered preference: which one, in our own words after what ("two furniture purchases"), which sources, whether it is put aside. No item, person, price or place | Until its owner forgets it, or the account goes |
-| `AgentRequest`, kind `deal_learning`, one for each person | Which sources are on and since when; "No thanks", "Just this time" and "forgotten" for a preference | With the account |
-| `AgentRequest`, kind `deal_again` | An answer to "Would you choose this again?": yes or no, and reasons from a list | A year |
-| `AgentRule`, kind `deal_repeat` | The clock, the end, the caps and the terms of something that repeats. What it starts are rows of kind `deal` | Until it is deleted; a month in Off after its end |
-| `AgentRule`, kind `deal`, `config` | `learned` (which fields came from which preference), `prefer`, `prefer_time`, `plan`, `repeat_id`, `period`, `quiet` | With the deal |
-
-Suggestions, schedules, counts and the week behind are worked out when somebody looks and stored nowhere.
-
-| Case | Expected | Seen |
-|---|---|---|
-| Page 22: two purchases with delivery | A suggestion; nothing used before Remember | As expected |
-| Pickup only is asked for next | Pickup; the preference stays | As expected |
-| A lower price that misses the day | Out, and said why | "The $90 table can’t be there in time." |
-| Forgotten on another device, a search running and a preview open | The search goes on without it, the preview is over, and the same search gives the list it gave at first | The same list, item for item |
-| Turned on and forgotten in the same moment, twelve times | Never an instruction that rests on it | None |
-| Two taps on Remember | One preference | One `201`, one `200` |
-| $230 of $400 spent, then the terms are changed | $170 left | $170 |
-| Paused while the job starts the next one, ten times | Nothing runs on | Nothing |
-| The end is reached | It stops, and stays stopped | Stopped, also weeks later |
-| The switch goes off in the middle, and on again | Nothing starts, nothing is made up for | As expected |
-| Page 28, to the dollar | $315 possible, $205 booked, $110 to approve, $95 to go | The same |
-| 2,000 made-up weekends | No overlap, no job outside the hours | None among 3,011 jobs |
-| The switch off | Today's answers | 19 pages compared before and after: the same |
-
-A fresh review read the whole of it afterwards and found fifteen faults, one more came from odd data and one from repairing them; all are repaired and each was played: a forgotten tie-breaker that an open sheet sent back counted as the person's own word; reading a repeating search again started its caps over; tasks posted while it was paused were picked up later; one that was stopped and deleted started again; a poster's cap didn't hold across tasks; a job booked without an hour was missing from the weekend; an older payment that was let go made a good job look disputed; a repeating search for things forgot its must-haves.
-
-**Not part of it:** a hosted database, real payments, phone notifications, many people at once, and the apps.
