@@ -105,7 +105,7 @@ internal fun WindowEndRow(
         )
         if (end != null) CareTextAction("Any time is fine", { vm.setWindowEnd(null) }, Modifier.testTag("composeGig_windowEnd.clear"))
         if (tooEarly) DealProblem("It has to be after the start, ${hourWords(start)}.")
-        DealNote("Helpers choose their own time in between.")
+        DealNote(if (end != null) "Helpers choose their own time in between." else "Give an end too, and helpers choose their own time in between.")
     }
     if (picking) {
         TimeOnlyPickerDialog(
@@ -198,7 +198,7 @@ internal fun ReviewTaskStep(
         val place = if (form.locationMode == GigComposeLocationMode.Virtual) "online" else "your area"
         DealCard(
             form.title.trim(),
-            listOfNotNull(whenWords(form), form.length?.words?.ifEmpty { null }, place).joinToString(" · "),
+            listOfNotNull(whenWords(form), form.length?.shortWords, place).joinToString(" · "),
             Modifier.testTag("gigReview.task"),
         )
         form.description.trim().takeIf { it.isNotEmpty() }?.let { DealNote(it) }

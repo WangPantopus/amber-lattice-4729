@@ -1779,7 +1779,8 @@ private object ChildRoutes {
         "gigs/compose?$COMPOSE_GIG_CATEGORY_KEY={$COMPOSE_GIG_CATEGORY_KEY}" +
             "&$COMPOSE_GIG_CHECKLIST_HOME_KEY={$COMPOSE_GIG_CHECKLIST_HOME_KEY}" +
             "&$COMPOSE_GIG_CHECKLIST_ITEM_KEY={$COMPOSE_GIG_CHECKLIST_ITEM_KEY}" +
-            "&$COMPOSE_GIG_WORDS_KEY={$COMPOSE_GIG_WORDS_KEY}"
+            "&$COMPOSE_GIG_WORDS_KEY={$COMPOSE_GIG_WORDS_KEY}" +
+            "&${GigComposeViewModel.DRAFT_KEY}={${GigComposeViewModel.DRAFT_KEY}}"
 
     /** Quick-post V1 single-screen gig form. Hub action chip entry point.
      *  A13.8 P4 — an optional `editGigId` arg turns the same screen into
@@ -2186,6 +2187,9 @@ private object ChildRoutes {
 
     /** Build the compose-gig path with the active category pre-fill. */
     fun composeGig(category: String): String = "gigs/compose?$COMPOSE_GIG_CATEGORY_KEY=${java.net.URLEncoder.encode(category, "UTF-8")}"
+
+    /** The composer with a saved draft, where it was left. */
+    fun composeGigDraft(draftId: String): String = composeGig(GigsCategory.All.key) + "&${GigComposeViewModel.DRAFT_KEY}=$draftId"
 
     /** The composer with [words] to start from ("Post a task" on a request that found nobody). */
     fun composeGigFrom(words: String): String =
@@ -5406,6 +5410,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenMyTasks = { navController.navigate(ChildRoutes.MY_TASKS) },
                         onOpenMySupportTrains = { navController.navigate(ChildRoutes.SUPPORT_TRAINS) },
                         onFindWork = rememberFindWorkOpener(navController),
+                        onOpenDraft = rememberDraftOpener(navController),
                     )
                 }
                 composable(PantopusRoute.Marketplace.path) {
@@ -8519,6 +8524,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenMyTasks = { navController.navigate(ChildRoutes.MY_TASKS) },
                         onOpenMySupportTrains = { navController.navigate(ChildRoutes.SUPPORT_TRAINS) },
                         onFindWork = rememberFindWorkOpener(navController),
+                        onOpenDraft = rememberDraftOpener(navController),
                     )
                 }
                 composable(ChildRoutes.GIG_SEARCH_ROUTE, arguments = searchWordsArgument) { entry ->
@@ -8666,6 +8672,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 defaultValue = null
                             },
                             optionalStringNavArg(ChildRoutes.COMPOSE_GIG_WORDS_KEY),
+                            optionalStringNavArg(GigComposeViewModel.DRAFT_KEY),
                         ),
                 ) { entry ->
                     // Launch cut #4 (Open Gigs): hidden for the first launch.

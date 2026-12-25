@@ -85,6 +85,8 @@ fun GigsFeedScreen(
     onOpenMySupportTrains: (() -> Unit)? = null,
     /** "Find work for me": null while the deal agent is off. */
     onFindWork: (() -> Unit)? = null,
+    /** Goes on with a saved draft, up to its review; null while `gig_scope` is off, and it can only be posted as it is. */
+    onOpenDraft: ((draftId: String) -> Unit)? = null,
     viewModel: GigsFeedViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -160,6 +162,7 @@ fun GigsFeedScreen(
                     banner = banner,
                     onPost = viewModel::postPendingDraft,
                     onDiscard = viewModel::discardPendingDraft,
+                    onOpen = onOpenDraft?.let { open -> { open(banner.id) } },
                 )
             }
             // P1.B — slim radius-suggestion banner above the list.
@@ -1301,6 +1304,8 @@ internal fun GigsDraftBannerRow(
     banner: GigsDraftBanner,
     onPost: () -> Unit,
     onDiscard: () -> Unit,
+    /** In place of [onPost]: what everyone sees is read through before it is posted. */
+    onOpen: (() -> Unit)? = null,
 ) {
     val draftWord = if (banner.count == 1) "draft" else "drafts"
     Row(
@@ -1332,14 +1337,14 @@ internal fun GigsDraftBannerRow(
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = "Post now",
+            text = if (onOpen != null) "Open" else "Post now",
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.warning,
             modifier =
                 Modifier
                     .clip(RoundedCornerShape(Radii.pill))
-                    .clickable(onClick = onPost)
+                    .clickable(onClick = onOpen ?: onPost)
                     .padding(horizontal = Spacing.s2, vertical = Spacing.s2)
                     .testTag("gigsFeed.draftBanner.post"),
         )

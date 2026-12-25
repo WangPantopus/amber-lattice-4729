@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.compose.gig
 
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -134,10 +135,12 @@ private fun SupplierLine(
     val it = if (SEVERAL.containsMatchIn(offer.label.lowercase().substringAfter(' '))) "them" else "it"
     val now = if (owned) "You have $it." else "The helper brings $it."
     val other = if (owned) "The helper brings $it" else "I have $it"
-    CareTextAction(
-        "$now $other ›",
-        onChange,
-        Modifier.fillMaxWidth().padding(horizontal = 10.dp).testTag("gigIncludes.${offer.key}.by"),
-        saidAs = "$now Change to: $other",
-    )
+    Row(modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 2.dp)) {
+        CareTextAction(
+            "$now $other ›",
+            onChange,
+            Modifier.testTag("gigIncludes.${offer.key}.by"),
+            saidAs = "$now Change to: $other",
+        )
+    }
 }

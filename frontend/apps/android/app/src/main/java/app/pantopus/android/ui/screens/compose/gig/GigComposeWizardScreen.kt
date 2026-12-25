@@ -6,6 +6,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -175,6 +176,11 @@ fun GigComposeWizardScreen(
         when (val event = pendingEvent) {
             GigComposeOutboundEvent.Dismiss -> {
                 viewModel.acknowledgeEvent()
+                onDismiss()
+            }
+            GigComposeOutboundEvent.DraftSaved -> {
+                viewModel.acknowledgeEvent()
+                Toast.makeText(context, "Draft saved. It’s at the top of the tasks.", Toast.LENGTH_LONG).show()
                 onDismiss()
             }
             is GigComposeOutboundEvent.OpenGigDetail -> {

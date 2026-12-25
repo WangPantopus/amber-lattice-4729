@@ -85,6 +85,9 @@ data class ComparedBidDto(
 ) {
     val isComplete: Boolean get() = scopeState == "complete"
 
+    /** Its payment was begun and not finished: "Finish $85 booking". */
+    val isBegun: Boolean get() = review.label.startsWith("Finish")
+
     val expected: ExpectedBidDto get() = ExpectedBidDto(amountCents, updatedAt)
 }
 

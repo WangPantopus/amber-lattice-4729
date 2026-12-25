@@ -324,6 +324,8 @@ internal fun ComparePageLife(
         onDispose { viewModel.unfollow() }
     }
     GigBidCheckoutHost(viewModel.checkout)
+    val online by viewModel.online.collectAsStateWithLifecycle()
+    ui.reviewing?.let { ReviewBookingSheet(it, online, onPay = viewModel::pay, onClose = viewModel::closeReview) }
     LaunchedEffect(checkout.phase) { if (checkout.phase == GigBidCheckoutPhase.Idle) viewModel.checkoutClosed() }
     LaunchedEffect(ui.leave, ui.hired) { if (ui.leave || ui.hired) routes.onTask() }
 }

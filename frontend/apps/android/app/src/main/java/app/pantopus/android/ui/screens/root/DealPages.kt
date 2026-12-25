@@ -173,6 +173,16 @@ internal fun rememberFindWorkOpener(
     return if (deals) ({ nav.openOnce(DealPages.findWork()) }) else null
 }
 
+/** The way back into a saved draft from the tasks' list, or null. */
+@Composable
+internal fun rememberDraftOpener(
+    nav: NavHostController,
+    gate: DealGateViewModel = hiltViewModel(),
+): ((draftId: String) -> Unit)? {
+    val scope by gate.scopeOn.collectAsStateWithLifecycle()
+    return if (scope) ({ draftId -> nav.openOnce(ChildRoutes.composeGigDraft(draftId)) }) else null
+}
+
 /** The page of a link of the deal agent's, or null for any other link. Its own gate leaves it when a switch is off. */
 internal fun DeepLinkRouter.Destination.dealRoute(): String? =
     when (this) {

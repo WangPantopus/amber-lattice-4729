@@ -144,8 +144,9 @@ class GigsFeedViewModel
             viewModelScope.launch {
                 combine(draftQueue.drafts, networkMonitor.isOnline) { drafts, online ->
                     drafts
+                        .filter(::isTheirs)
                         .takeIf { online && it.isNotEmpty() }
-                        ?.let { GigsDraftBanner(count = it.size, title = it.first().title) }
+                        ?.let { GigsDraftBanner(count = it.size, title = it.first().title, id = it.first().id) }
                 }.collect { _draftBanner.value = it }
             }
         }
@@ -502,7 +503,7 @@ class GigsFeedViewModel
          */
         fun postPendingDraft() {
             if (draftPosting) return
-            val draft = draftQueue.drafts.value.firstOrNull() ?: return
+            val draft = oldestDraft() ?: return
             val body = GigComposeViewModel.bodyFromQueuedDraft(draft)
             if (body == null) {
                 // Stale snapshot (e.g. scheduled start passed) — keep it
@@ -532,6 +533,10 @@ class GigsFeedViewModel
             }
         }
 
+        private fun isTheirs(draft: GigQueuedDraft): Boolean = GigComposeViewModel.isTheirs(draft, switches?.account)
+
+        private fun oldestDraft(): GigQueuedDraft? = draftQueue.drafts.value.firstOrNull(::isTheirs)
+
         /** What the draft asked Pantopus to do starts only now, with the task. True when there was nothing to save, too. */
         private suspend fun saveInstructions(
             draft: GigQueuedDraft,
@@ -544,7 +549,7 @@ class GigsFeedViewModel
 
         /** Banner "Discard": drop the oldest queued draft. */
         fun discardPendingDraft() {
-            val draft = draftQueue.drafts.value.firstOrNull() ?: return
+            val draft = oldestDraft() ?: return
             draftQueue.remove(draft.id)
         }
 

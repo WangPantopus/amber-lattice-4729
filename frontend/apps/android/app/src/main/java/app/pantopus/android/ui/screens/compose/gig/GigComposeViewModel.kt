@@ -149,6 +149,10 @@ open class GigComposeViewModel
         private val switches: DealSwitches? = null,
     ) : ViewModel(),
         WizardModel {
+        /** The draft this form was opened from; saving it again replaces it, and posting takes it off the list. */
+        private val opened: GigQueuedDraft? =
+            savedStateHandle.get<String>(DRAFT_KEY)?.let { id -> draftQueue.drafts.value.firstOrNull { it.id == id } }
+
         private val _state =
             MutableStateFlow(GigComposeUiState(form = restoreFormState()))
 
@@ -206,7 +210,7 @@ open class GigComposeViewModel
          * offline queue, so repeated failed submits replace instead of
          * stacking duplicates.
          */
-        private var queuedDraftId: String? = null
+        private var queuedDraftId: String? = opened?.id
 
         /** The typical price being read; a newer length or place supersedes it. */
         private var typicalPriceJob: Job? = null
@@ -393,7 +397,7 @@ open class GigComposeViewModel
          */
         override fun onSaveDraft() {
             enqueueDraft()
-            pendingEvent.value = GigComposeOutboundEvent.Dismiss
+            pendingEvent.value = if (_state.value.includes != null) GigComposeOutboundEvent.DraftSaved else GigComposeOutboundEvent.Dismiss
         }
 
         override fun onPrimary() {
@@ -1326,7 +1330,9 @@ open class GigComposeViewModel
          * within one session replaces the earlier copy.
          */
         private fun enqueueDraft() {
-            val draft = queuedDraftOf(_state.value.form, id = queuedDraftId)
+            // With a limit in it, it is this account's alone.
+            val whose = switches?.takeIf { it.scopeOn.value }?.account
+            val draft = queuedDraftOf(_state.value.form, id = queuedDraftId).let { if (whose == null) it else it.copy(form = it.form + (KEY_ACCOUNT to whose)) }
             queuedDraftId = draft.id
             draftQueue.enqueue(draft)
         }
@@ -1513,7 +1519,11 @@ open class GigComposeViewModel
             formSnapshot(_state.value.form).forEach { (key, value) -> savedStateHandle[key] = value }
         }
 
-        private fun restoreFormState(): GigComposeFormState = formFromSnapshot { key -> savedStateHandle.get<Any>(key) }
+        /** What was typed here before the app was put away, else the draft that was opened. */
+        private fun restoreFormState(): GigComposeFormState {
+            val draft = opened?.form?.takeUnless { savedStateHandle.contains(KEY_STEP) }
+            return formFromSnapshot { key -> if (draft != null) draft[key] else savedStateHandle.get<Any>(key) }
+        }
 
         companion object {
             // A12.8 — `composeGig2.*` prefix so stale 6-step snapshots
@@ -1566,6 +1576,7 @@ open class GigComposeViewModel
             private const val KEY_HANDLE_UNTIL = "composeGig2.handleItUntil"
             private const val KEY_HANDLE_PRIORITY = "composeGig2.handleItPriority"
             private const val FIELD_INCLUDES = "includes"
+            private const val KEY_ACCOUNT = "composeGig2.account"
             private val SAVES_A_DRAFT = setOf(GigComposeStep.BudgetMode, GigComposeStep.Review)
 
             /** What a parked draft asks Pantopus to do once it is posted, or null. */
@@ -1594,6 +1605,15 @@ open class GigComposeViewModel
             /** Nav args set by a Home seasonal-checklist "Hire". */
             const val CHECKLIST_HOME_KEY = "checklistHome"
             const val CHECKLIST_ITEM_KEY = "checklistItem"
+
+            /** Nav arg: a saved draft to go on with. */
+            const val DRAFT_KEY = "draft"
+
+            /** A draft that another account on this phone put aside isn't shown to this one. */
+            internal fun isTheirs(
+                draft: GigQueuedDraft,
+                account: String?,
+            ): Boolean = draft.form[KEY_ACCOUNT]?.let { it == account } ?: true
 
             /** Nav arg: words to start the task from. */
             const val WORDS_KEY = "words"

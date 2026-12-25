@@ -224,6 +224,9 @@ enum class GigTaskLength(
     NotSure(null, "Not sure", ""),
     ;
 
+    /** On the review, beside the day: "about 1 hour". */
+    val shortWords: String? get() = if (this == OneHour) "about 1 hour" else words.ifEmpty { null }
+
     companion object {
         /** Longer jobs than this have no length on the list (`gigStartingPrices.js`). */
         private const val LONGEST_HOURS = 6.0
@@ -591,6 +594,9 @@ data class GigComposeFormState(
 sealed interface GigComposeOutboundEvent {
     /** Pop the wizard with no further navigation. */
     data object Dismiss : GigComposeOutboundEvent
+
+    /** Pop the wizard and say where the draft is. */
+    data object DraftSaved : GigComposeOutboundEvent
 
     /** Pop the wizard and route to the newly-created gig's detail. */
     data class OpenGigDetail(

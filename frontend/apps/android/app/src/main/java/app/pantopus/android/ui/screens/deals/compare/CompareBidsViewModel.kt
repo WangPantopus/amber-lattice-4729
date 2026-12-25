@@ -40,6 +40,8 @@ data class CompareUi(
     val failed: Boolean = false,
     /** The bid whose change is being taken back. */
     val takingBack: String? = null,
+    /** The bid that is read once more before the payment step, as it was when it was chosen. */
+    val reviewing: ComparedBidDto? = null,
     /** The switch is off, or this task isn't theirs to compare: the task's own page instead. */
     val leave: Boolean = false,
     /** Somebody was hired: the task's own page has the rest. */
@@ -67,7 +69,7 @@ class CompareBidsViewModel
         private val rooms: GigRooms,
         identities: GigPaymentIdentitySource,
         network: NetworkMonitor,
-        savedState: SavedStateHandle,
+        private val savedState: SavedStateHandle,
     ) : ViewModel() {
         val gigId: String = checkNotNull(savedState[GIG_KEY])
 
@@ -117,6 +119,7 @@ class CompareBidsViewModel
                 is NetworkResult.Success -> {
                     val page = result.data
                     _ui.update { it.copy(page = page, loading = false, failed = false) }
+                    keepReview(page)
                     followTimes(page)
                     resumePayment(page)
                 }
@@ -131,7 +134,7 @@ class CompareBidsViewModel
 
         /** A payment that was begun and not finished ("Finish $85 booking") comes up again by itself, once. */
         private suspend fun resumePayment(page: CompareBidsResponse) {
-            if (resumed || page.bids.none { it.review.label.startsWith("Finish") }) return
+            if (resumed || page.bids.none { it.isBegun }) return
             resumed = true
             val bids = (gigs.bids(gigId) as? NetworkResult.Success)?.data?.bids ?: return
             checkout.restore(gigId, bids)
@@ -177,10 +180,39 @@ class CompareBidsViewModel
             rooms.leave(gigId)
         }
 
-        /** The accept and payment step, for the bid as it stands on this page. */
+        /** Who, when, what and how much, once more; a booking that was begun goes on where it was. */
         fun review(bid: ComparedBidDto) {
             if (!bid.review.enabled) return
+            if (bid.isBegun) {
+                checkout.start(gigId, bid.id, bid.expected)
+            } else {
+                savedState[REVIEW_KEY] = arrayListOf(bid.id, "${bid.amountCents}", bid.updatedAt.orEmpty())
+                _ui.update { it.copy(reviewing = bid) }
+            }
+        }
+
+        fun closeReview() {
+            savedState.remove<ArrayList<String>>(REVIEW_KEY)
+            _ui.update { it.copy(reviewing = null) }
+        }
+
+        /** The accept and payment step the app has, for the bid as it was read. */
+        fun pay() {
+            val bid = _ui.value.reviewing ?: return
+            closeReview()
             checkout.start(gigId, bid.id, bid.expected)
+        }
+
+        /** A choice is for one bid as it was read: when that has moved, the sheet closes and says so. */
+        private fun keepReview(page: CompareBidsResponse) {
+            val (id, cents, at) = savedState.get<ArrayList<String>>(REVIEW_KEY)?.takeIf { it.size == REVIEW_PARTS } ?: return
+            val bid = page.bids.firstOrNull { it.id == id }
+            if (bid != null && bid.review.enabled && "${bid.amountCents}" == cents && bid.updatedAt.orEmpty() == at) {
+                _ui.update { it.copy(reviewing = bid) }
+            } else {
+                closeReview()
+                say("That ${if (page.isOffers) "offer" else "bid"} just changed. Look at it again.", ToastKind.Error)
+            }
         }
 
         /** The payment step was closed: when it went through, the task's own page takes over. */
@@ -222,6 +254,8 @@ class CompareBidsViewModel
         companion object {
             const val GIG_KEY = "gigId"
             const val BID_KEY = "bidId"
+            private const val REVIEW_KEY = "reviewingBid"
+            private const val REVIEW_PARTS = 3
             private const val CONFLICT = 409
             private const val A_MOMENT = 1_500L
             private const val LONGEST_WAIT = 24L * 60 * 60 * 1000
