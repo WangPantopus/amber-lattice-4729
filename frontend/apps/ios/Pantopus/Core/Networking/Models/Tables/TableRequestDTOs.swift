@@ -235,9 +235,21 @@ extension CafeTableDTO {
     /// After "We can't" it is gone from the café's list; its page still says what was said.
     var saidNo: CafeTableDTO {
         CafeTableDTO(
-            id: id, state: TableRequestDTO.State.saidNo.rawValue, title: title.replacingOccurrences(of: "?", with: ""), line: line, from: from,
-            place: place, note: "\(firstName) knows you can\u{2019}t", answerLine: nil, nothingLine: nil, at: at, timeZone: timeZone,
-            holdUntil: nil, holdUntilLine: nil, stopLine: nil, actions: []
+            id: id,
+            state: TableRequestDTO.State.saidNo.rawValue,
+            title: title.replacingOccurrences(of: "?", with: ""),
+            line: line,
+            from: from,
+            place: place,
+            note: "\(firstName) knows you can\u{2019}t",
+            answerLine: nil,
+            nothingLine: nil,
+            at: at,
+            timeZone: timeZone,
+            holdUntil: nil,
+            holdUntilLine: nil,
+            stopLine: nil,
+            actions: []
         )
     }
 }
