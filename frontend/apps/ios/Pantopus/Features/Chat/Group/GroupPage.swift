@@ -54,7 +54,6 @@ private struct GroupPageSizing: ViewModifier {
             content
         } else {
             content
-                .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
                 .presentationSizingPageOnIPad()
         }
