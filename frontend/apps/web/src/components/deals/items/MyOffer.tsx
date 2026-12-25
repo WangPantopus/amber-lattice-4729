@@ -70,7 +70,7 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
   const confirm = offer.checkout?.confirm ?? null;
   const finish = async () => {
     if (!(await askFirst(confirm ? { title: confirm.title, description: confirm.body, confirmLabel: confirm.yes, cancelLabel: confirm.no } : { title: 'Do you have it?', description: 'This ends the sale.', confirmLabel: 'I have it', cancelLabel: 'Not yet' }))) return;
-    await act('finish', () => listings.completeTransaction(listingId, offer.id, confirm ? { totalCents: confirm.total_cents } : {}), confirm ? `Paid ${dollarsOf(confirm.total_cents)}. It’s yours.` : 'Done. It’s yours.', { went: (now) => now?.status === 'completed' });
+    await act('finish', () => listings.completeTransaction(listingId, offer.id, { confirm }), confirm ? `Paid ${dollarsOf(confirm.total_cents)}. It’s yours.` : 'Done. It’s yours.', { went: (now) => now?.status === 'completed' });
   };
   const heading = outdated ? 'Look at your offer again' : accepted ? (price ? `You agreed on ${price}` : 'It’s yours if you want it') : countered ? `They ask for ${counter}` : 'Waiting for the seller';
   const off = busy !== null || offline || held;

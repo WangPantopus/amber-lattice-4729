@@ -203,6 +203,7 @@ function OfferDetail({ listingId, offer, onChanged, onPropose }: { listingId: st
               <button type="button" onClick={() => { void (cardHeld ? ask() : finish(unpaid)); }} disabled={off || !!wait} aria-describedby={wait ? 'inbox-wait' : undefined} className={`w-full ${QUIET_BUTTON}`} data-testid="inbox.done">{busy === 'finish' ? 'Saving…' : cardHeld ? `Ask ${name} to confirm` : 'Mark it done'}</button>
               {cardHeld && !wait ? <button type="button" onClick={() => { void finish(true); }} disabled={off} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="inbox.paidAnotherWay">They paid me another way</button> : null}
               {wait ? <p id="inbox-wait" className="px-1 text-[15px] font-semibold leading-6 text-app-warning">{wait}</p> : null}
+              {offer.held_line ? <Note testId="inbox.held">{offer.held_line}</Note> : null}
               <Note>You share your exact address in Messages, when you’re ready.</Note>
             </>
           ) : null}

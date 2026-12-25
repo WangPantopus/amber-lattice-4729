@@ -27,11 +27,11 @@ const UNSURE = 'unsure';
 export function useQuestions(listingId: string, enabled: boolean) {
   return useQuery({
     queryKey: [...QUESTIONS_KEY, listingId], enabled, staleTime: 0, refetchOnWindowFocus: true, retry: (count, error) => count < 1 && (statusOf(error) ?? 500) >= 500,
-    queryFn: async () => { const [list, item] = await Promise.all([dealItems.getQuestions(listingId), dealItems.getItem(listingId)]); return { ...list, version: item.facts_version }; },
+    queryFn: () => dealItems.getQuestions(listingId),
   });
 }
 
-function Question({ listingId, question, version, onDone }: { listingId: string; question: dealItems.ItemQuestion; version: number; onDone: () => Promise<unknown> }) {
+function Question({ listingId, question, version, onDone }: { listingId: string; question: dealItems.ItemQuestion; version?: number; onDone: () => Promise<unknown> }) {
   const offline = !useOnlineStatus().isOnline;
   const [typed, setTyped] = useState<string | SizeText | undefined>(undefined);
   const [unsure, setUnsure] = useState(false);
@@ -65,7 +65,7 @@ function Question({ listingId, question, version, onDone }: { listingId: string;
       setBusy(null);
     }
   };
-  const answer = (toAll: boolean) => run(toAll ? 'publish' : 'once', () => dealItems.answerItemQuestion(listingId, question.key, { answer: value as dealItems.FactValue, publish: toAll, facts_version: version }));
+  const answer = (toAll: boolean) => run(toAll ? 'publish' : 'once', () => dealItems.answerItemQuestion(listingId, question.key, { answer: value as dealItems.FactValue, publish: toAll, ...(version ? { facts_version: version } : {}) }));
   const off = busy !== null || offline || held;
   return (
     <article className="space-y-4" data-testid="question" data-key={question.key}>
@@ -134,7 +134,7 @@ export default function QuestionsPage({ listingId, first = null }: { listingId: 
       {read.data ? (now ? (
         <>
           {first && first !== now.key && !done ? <div className="mb-4"><InfoCard tone="plain" title="That question is answered already." line="This one still waits." status /></div> : null}
-          <Question key={now.key} listingId={listingId} question={now} version={read.data.version} onDone={next} />
+          <Question key={now.key} listingId={listingId} question={now} version={read.data.facts_version} onDone={next} />
         </>
       ) : (
         <InfoCard tone={done ? 'good' : 'plain'} title={done ? 'That’s all. Nothing waits here any more.' : 'Nobody is waiting for an answer.'} status testId="questions.none"><button type="button" onClick={() => router.push(listing)} className={TEXT_BUTTON}>See your listing</button></InfoCard>
