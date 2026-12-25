@@ -157,6 +157,7 @@ export * as broadcast from './endpoints/broadcast';                // Identity F
 export * as identityCenter from './endpoints/identityCenter';      // Identity Firewall — Identity Center
 export * as featureFlags from './endpoints/featureFlags';          // P0.8 — Feature flag visibility
 export * as deals from './endpoints/deals';                        // The deal agent: what a job includes, Compare bids, instructions (off unless the server says)
+export * as dealItems from './endpoints/dealItems';                // The deal agent for buying and selling: facts, offers with a day and an hour, one question for everyone (off unless the server says)
 export * as magicTask from './endpoints/magicTask';                // Magic Task — AI-powered task posting
 export * as ai from './endpoints/ai';                              // AI Agent — chat, drafts, place brief
 export * as mailCompose from './endpoints/mailCompose';            // Mail Compose — four-moment flow

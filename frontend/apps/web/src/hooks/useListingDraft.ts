@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import type { ItemDraft } from '@/components/deals/items/draft';
 
 const DRAFT_KEY = 'pantopus_listing_draft';
 const DEBOUNCE_MS = 500;
@@ -25,6 +26,8 @@ export interface ListingDraftData {
   openToTrades?: boolean;
   ingredients?: string;
   bestByDate?: string;
+  /** What the seller confirmed and how it changes hands. */
+  item?: ItemDraft;
   // AI-suggested values
   aiSuggestedTitle?: string;
   aiSuggestedPrice?: number;

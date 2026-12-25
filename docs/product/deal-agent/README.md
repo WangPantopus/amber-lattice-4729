@@ -14,6 +14,7 @@ Pantopus AI as each person's own agent for hiring, finding work, buying and sell
 | [05-negotiation-contract.md](./05-negotiation-contract.md) | Phase 3: offers for discussion and "Negotiate for me", the server's fields and the apps' words |
 | [06-six-screens.html](./06-six-screens.html) | Phase 3's screens the design describes but doesn't draw |
 | [07-items-contract.md](./07-items-contract.md) | Phase 4A: buying and selling items, the server's fields and the apps' words |
+| [12-eight-screens.html](./12-eight-screens.html) | Phase 4A's screens the design describes but doesn't draw (drawings 28 to 36) |
 
 ## How it is built
 
@@ -76,6 +77,14 @@ Where the design left something open, or the app already does it another way.
 | 47 | An automatic yes waits five minutes, and never takes somebody who let an earlier offer go | At once it would tell whoever tries one price after another where it begins (9) |
 | 48 | A seller who suggests a delivery isn't told whether it reaches the buyer | By moving the distance they could find the buyer's home (07.5) |
 | 49 | A buyer's other sellers read "This can’t be settled right now." while the buyer has settled on something else | What else somebody looks at is theirs |
+| 50 | On the listing form a suggestion stands under its question. Yes and No are never chosen for the seller, and "Take it back" undoes an answer | "Only confirmed details become reusable facts" (6) |
+| 51 | A buyer ticks what they want to know, then presses "Ask the seller" once | A question can't be taken back, and several reach the seller as one notice (6) |
+| 52 | An offer's day starts with the seller's first free hour, and both ends can be moved, also outside their hours | An hour is what two people agree on inside a longer window (7); the review says when it is outside theirs |
+| 53 | No list has a yes in it. An offer is accepted on its own page (05B), with everything it says | "Never present a price-only acceptance for a richer agreement" (19) |
+| 54 | A seller's "Suggest a change" to an offer with a day opens a discussion. An offer that only names a price keeps today's counter | One place for terms, and nothing taken away |
+| 55 | "Review offer" on a buyer's goal opens the review (05A), not the form | The terms are the seller's own, so there is nothing to fill in; "Change terms" is there |
+| 56 | "Say yes for me" is off each time the sheet opens for a new permission | "Start unchecked" (6), and one yes is one decision (43) |
+| 57 | All eight drawings play on Wednesday, December 30, 2026 | The first ones had days that didn't agree with each other |
 
 ## Kept for later phases
 
@@ -83,4 +92,4 @@ Where the design left something open, or the app already does it another way.
 - **A card hold lasts about a week**, and the app cancels an unstarted task when its hold is about to end. A bid taken for a day further away needs its hold placed later, as Need now does. To settle before Gigs is switched on.
 - **The seller alone can start the charge** of a Marketplace sale today. An automatic purchase (phase 5) needs the buyer's own confirmation.
 - **An item with a limited place on a home's list** that goes from on hold to sold or put away never gives that place back. An older fault, seen in phase 4A and left alone.
-- **Search, for the day the Marketplace goes on** ([the guide](../../seo/README.md), nothing done yet): a public page that says what the Marketplace is, with its title, description, share picture and questions; `/listing/<id>` readable with product data (name, price, condition, picture, whether it is still for sale) from the listing alone; a sold or removed listing answers "gone"; `GET /api/public/listings/{id}` repaired first, since it asks for columns the table doesn't have and answers 404 for every listing; one cached list of listings for the sitemap; links from the homepage, `/help` and the footer; the store texts. Confirmed facts may go into the product data after a look at each of them. Never: a goal, an offer, a discussion, a question or who asked it, a match, a price from private matching, a seller's hours together with a place, an address.
+- **Search, for the day the Marketplace goes on** ([the guide](../../seo/README.md), nothing done yet): a public page that says what the Marketplace is, with its title, description, share picture and questions; `/listing/<id>` readable with product data (name, price, condition, picture, whether it is still for sale) from the listing alone; a sold or removed listing answers "gone"; `GET /api/public/listings/{id}` answers since December 25, 2026, only while the Marketplace is on; its sibling `GET /api/public/gigs/{id}` still asks for columns the table doesn't have and answers 404 for every task; one cached list of listings for the sitemap; links from the homepage, `/help` and the footer; the store texts. Confirmed facts may go into the product data after a look at each of them. Never: a goal, an offer, a discussion, a question or who asked it, a match, a price from private matching, a seller's hours together with a place, an address.
