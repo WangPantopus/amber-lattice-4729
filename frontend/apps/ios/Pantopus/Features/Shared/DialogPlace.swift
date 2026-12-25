@@ -49,3 +49,21 @@ extension View {
         background { dialogs(Color.clear) }
     }
 }
+
+/// A swipe's Remove or Delete that asks first, at the row. Without the destructive role: with it the list takes the row
+/// away at the tap, and the question goes with it. Colored as that role is: the app's tint from iOS 26, red before.
+struct AskingSwipeButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: "trash")
+        }
+        .tint(tint)
+    }
+
+    private var tint: Color {
+        if #available(iOS 26.0, *) { Theme.Color.primaryTint } else { Theme.Color.error }
+    }
+}

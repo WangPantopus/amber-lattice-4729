@@ -1863,10 +1863,8 @@ private extension View {
     func rowDestructiveSwipe(_ action: RowDestructiveAction?) -> some View {
         if let action {
             swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                Button(role: .destructive, action: action.handler) {
-                    Label(action.label, systemImage: "trash")
-                }
-                .accessibilityIdentifier(action.identifier ?? "rowDestructiveAction")
+                AskingSwipeButton(title: action.label, action: action.handler)
+                    .accessibilityIdentifier(action.identifier ?? "rowDestructiveAction")
             }
         } else {
             self

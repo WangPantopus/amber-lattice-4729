@@ -275,12 +275,8 @@ public struct DevicesView: View {
                         .dialogsOpenHere { removeDialog($0, at: .button(device.id)) }
                         .accessibilityIdentifier("settings.devices.device.\(device.id)")
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button(role: .destructive) {
-                                viewModel.requestRemove(device)
-                            } label: {
-                                Label("Remove", systemImage: "trash")
-                            }
-                            .accessibilityIdentifier("settings.devices.device.\(device.id).swipeRemove")
+                            AskingSwipeButton(title: "Remove") { viewModel.requestRemove(device) }
+                                .accessibilityIdentifier("settings.devices.device.\(device.id).swipeRemove")
                         }
                     }
                 } header: {
