@@ -1,6 +1,7 @@
 import { activityHref, isActivityTab } from '@/lib/activityHub';
 import { isLaunchCutPath } from '@/lib/featureFlags';
-import { AWAY_PATH, MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, WEEK_PATH, cafeTablesPath, takenCareOfOn } from '@/lib/takenCareOf';
+import { bidPath, bidsPath, dealPath, FIND_WORK_PATH } from '@/components/deals/paths';
+import { AWAY_PATH, MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, WEEK_PATH, cafeTablesPath, dealAgentOn, gigScopeOn, takenCareOfOn } from '@/lib/takenCareOf';
 
 // The assistant's link buttons carry the apps' own addresses (pantopus://…), written by the server from one fixed
 // catalog (backend/services/ai/appGuide.js, SCREENS). The phones open them with their deep-link routers; this is the
@@ -102,6 +103,14 @@ function pageFor(path: string, query: URLSearchParams): string | null {
   if (m) return `${TABLES_PATH}/${m[1]}`;
   m = path.match(one(`business/(${UUID})/tables(?:/(${UUID}))?`));
   if (m) return `${cafeTablesPath(m[1])}${m[2] ? `/${m[2]}` : ''}`;
+  // The deal agent's pages, while their switches are on: a task's bids side by side, one bid, a deal, and setting up a search.
+  m = path.match(one(`gigs/(${UUID})/bids(?:/(${UUID}))?`));
+  if (m) return !gigScopeOn() ? `/app/gigs/${m[1]}` : m[2] ? bidPath(m[1], m[2]) : bidsPath(m[1]);
+  m = path.match(one(`gigs/(${UUID})`));
+  if (m) return `/app/gigs/${m[1]}`;
+  if (path === 'deals/new') return dealAgentOn() ? FIND_WORK_PATH : null;
+  m = path.match(one(`deals/(${UUID})`));
+  if (m) return dealAgentOn() ? dealPath(m[1]) : null;
   // One order in a business's own queue.
   m = path.match(one(`business/(${UUID})/orders/(${UUID})`));
   if (m) return `/app/businesses/${m[1]}/dashboard?tab=orders&order=${m[2]}`;

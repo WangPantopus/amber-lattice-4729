@@ -7,6 +7,7 @@ import { Star, Medal, AlertTriangle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
+import { bidPath } from '@/components/deals/paths';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 
@@ -31,6 +32,8 @@ interface OffersPanelProps {
   onOpenChat: () => void;
   /** Increment to force a re-fetch of offers (e.g. on socket events). */
   refreshKey?: number;
+  /** Compare bids is there: a bid opens on it, with what it includes, before it can be booked. */
+  compare?: boolean;
 }
 
 export default function OffersPanel(props: OffersPanelProps) {
@@ -43,6 +46,7 @@ function ScopedOffersPanel({
   gigStatus,
   isOwner,
   refreshKey,
+  compare = false,
 }: OffersPanelProps) {
   const router = useRouter();
   const mounted = useRef(true);
@@ -88,7 +92,7 @@ function ScopedOffersPanel({
     }
   };
 
-  const handleAcceptBid = (bidId: string) => router.push(gigBidCheckoutUrl(gigId, bidId));
+  const handleAcceptBid = (bidId: string) => router.push(compare && offers.find((offer) => offer.id === bidId)?.status !== 'pending_payment' ? bidPath(gigId, bidId) : gigBidCheckoutUrl(gigId, bidId));
 
   const handleRejectBid = async (bidId: string) => {
     const confirmed = await confirmStore.open({

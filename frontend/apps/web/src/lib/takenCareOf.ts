@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { featureFlags, getAuthToken } from '@pantopus/api';
 import { useMe } from '@/lib/me';
 import { useHydrated } from '@/hooks/useHydrated';
+import { launchFeatures } from '@/lib/featureFlags';
 
 export const TAKEN_CARE_OF_PATH = '/app/taken-care-of';
 export const NEEDS_YOU_PATH = '/app/today/needs-you';
@@ -36,6 +37,9 @@ const HOME_AWAY_KEPT = 'pantopus.homeWhileAway';
 const TABLE_REQUESTS_KEPT = 'pantopus.tableRequests';
 /** And for `group_chats`. */
 const GROUP_CHATS_KEPT = 'pantopus.groupChats';
+/** And for `gig_scope` and `deal_agent`: only that the screens are there, never what is in them. */
+const GIG_SCOPE_KEPT = 'pantopus.gigScope';
+const DEAL_AGENT_KEPT = 'pantopus.dealAgent';
 
 function keptFor(key: string): string | null {
   try {
@@ -100,3 +104,18 @@ export const useTableRequests = (enabled = true): { on: boolean; known: boolean 
 export const usePlanMessages = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('plan_messages', PLAN_MESSAGES_KEPT, enabled);
 /** Home while you're away (`home_while_away`). */
 export const useHomeWhileAway = (enabled = true): { on: boolean; known: boolean } => useInnerSwitch('home_while_away', HOME_AWAY_KEPT, enabled);
+
+/** What a job includes, the answers in a bid and Compare bids (`gig_scope`; docs/product/deal-agent/02-pilot-contract.md). Inside open Gigs. */
+export const useGigScope = (enabled = true): { on: boolean; known: boolean } => {
+  const flag = useKeptSwitch('gig_scope', GIG_SCOPE_KEPT, enabled && launchFeatures.openGigs);
+  return launchFeatures.openGigs ? flag : { on: false, known: true };
+};
+/** "Let Pantopus handle it" and "Find work for me" (`deal_agent`): only beside `gig_scope` and the page that shows and stops them. */
+export const useDealAgent = (enabled = true): { on: boolean; known: boolean } => {
+  const scope = useGigScope(enabled);
+  const deals = useInnerSwitch('deal_agent', DEAL_AGENT_KEPT, enabled && scope.on);
+  return scope.on ? deals : { on: false, known: scope.known };
+};
+/** For code outside rendering (which links to open): the last answers on this device. */
+export const gigScopeOn = (): boolean => launchFeatures.openGigs && typeof window !== 'undefined' && !!keptFor(GIG_SCOPE_KEPT);
+export const dealAgentOn = (): boolean => gigScopeOn() && takenCareOfOn() && !!keptFor(DEAL_AGENT_KEPT);

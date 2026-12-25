@@ -603,6 +603,10 @@ export interface TakenCareRow {
   detail: { sentence: string; next: string | null; note: string | null };
   lately: { at: string; day: string; line: string; link: string | null }[];
   controls: TakenCareControl[];
+  /** On a deal's row ("deal_work", "deal_bids"): its id, which change of it this is, and its own page. */
+  deal_id?: string;
+  revision?: number;
+  link?: string | null;
 }
 
 export interface TakenCareReceipt {
@@ -628,6 +632,8 @@ export interface TakenCareOf {
   off: TakenCareRow[];
   /** With `home_while_away` on: the way to that page, always in the same words. */
   away_row?: { title: string; line: string | null; link: string } | null;
+  /** The deal agent is on for this person: "Pause all" says first what it stops. */
+  deals?: boolean;
 }
 
 export async function getTakenCareOf(): Promise<TakenCareOf> {

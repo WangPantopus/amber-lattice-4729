@@ -8,6 +8,7 @@
 
 Anything that changes after December 25, 2026 is listed here with its date and reason. Fields are added, not renamed.
 
+- **December 25, phase 3 on the server. New fields only, and nothing to do for the pilot's screens:** offers for discussion and "Negotiate for me" are in [05-negotiation-contract.md](./05-negotiation-contract.md), behind a switch of their own, `deal_negotiation`. While it is off, everything here answers as before, with these beside it, all empty or `null`: `talk` and `propose` on a bid and `talks` on the page in Compare bids; `levels`, `typical` and, for a helper, `covers_options` in a preview; `level`, `talks` and `would_offer` on a deal's page; `level` on a row. `terms` has a few more fields: send them back as you got them.
 - **December 25, after the website was looked at beside the design. One field is new, the rest are words:**
   - **`counter_line`** on a bid in Compare bids: "Alex said no to $80." once a change was answered, else `null`. Show it under the total.
   - **`no_pick`** always says why there is no pick while there are bids: all of them outdated, or a change that waits for an answer, too.

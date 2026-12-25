@@ -35,7 +35,7 @@ const PAUSED_LINE = 'Paused. Weekly and repeating plans, pickup reminders, check
 const PAUSED_WITH_CHECKS = PAUSED_LINE.replace('check-backs and plan alerts', 'check-backs, plan alerts and forecast checks for your plans');
 // With a search or a comparison that waits, those too, and that they don't come back by themselves.
 const withDeals = (line, deals) => (deals.coming.some((one) => one.state === 'paused')
-  ? `${line.replace('Weekly and repeating plans', 'Searches, comparisons, weekly and repeating plans')} Review each search or comparison before it starts again.` : line);
+  ? `${line.replace('Weekly and repeating plans', `Searches, comparisons,${deals.coming.some((one) => one.level === 'negotiate') ? ' negotiations,' : ''} weekly and repeating plans`)} Review each ${deals.coming.some((one) => one.level === 'negotiate') ? 'search, comparison or negotiation' : 'search or comparison'} before it starts again.` : line);
 const PAUSED_ROW = 'Paused with everything else';
 const PAUSED_NOTE = 'Everything is paused. Resume to start it again.';
 const DONE_UNREAD = "We couldn't load what was done.";

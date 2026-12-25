@@ -49,6 +49,7 @@ const dealStore = require('../services/deals/store');
 const dealInstructions = require('../services/deals/instructions');
 const { DealError, scopeOn, scopeRoute, dealsOn } = require('../services/deals/switches');
 const { tellOutdated } = require('../services/deals/outdated');
+const dealTalks = require('../services/deals/talk/talks');
 const { gigZone } = require('../services/deals/places');
 const { dollars } = require('../services/deals/words');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
@@ -651,7 +652,9 @@ const bidFields = {
   }).allow(null),
 };
 // at_posted_price: a yes to the price on the screen, refused if the price has moved since instead of read as another one.
-const createBidSchema = Joi.object({ ...bidFields, at_posted_price: Joi.boolean() }).xor('bid_amount', 'amount');
+// `talk`: the bid is the terms both settled on (services/deals/talk); what the poster relies on then comes from the record.
+const settledTalk = Joi.object({ id: Joi.string().uuid().required(), revision: Joi.number().integer().min(1).required() });
+const createBidSchema = Joi.object({ ...bidFields, at_posted_price: Joi.boolean(), talk: settledTalk }).xor('bid_amount', 'amount');
 const editBidSchema = Joi.object(bidFields).oxor('bid_amount', 'amount').min(1);
 const includeKeys = Joi.array().max(6).items(Joi.string().max(40)).unique();
 const counterBidSchema = Joi.object({ amount: bidAmountSchema.required(), message: bidFields.message, include: includeKeys });
@@ -3978,6 +3981,7 @@ router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, 
   try {
     const { gigId } = req.params;
     const userId = req.user.id;
+    req.body = await dealTalks.bidBody(req.user, gigId, req.body);
 
     const bidAmountRaw = req.body.bid_amount ?? req.body.amount;
     const bidAmount = bidAmountRaw;
@@ -4260,6 +4264,7 @@ router.put('/:gigId/bids/:bidId', verifyToken, validate(createBidSchema), async 
   try {
     const { gigId, bidId } = req.params;
     const userId = req.user.id;
+    req.body = await dealTalks.bidBody(req.user, gigId, req.body);
     const bidAmountRaw = req.body.bid_amount ?? req.body.amount;
     const bidAmount = bidAmountRaw;
     const { message, proposed_time } = req.body;
