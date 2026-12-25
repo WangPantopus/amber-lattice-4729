@@ -22,6 +22,8 @@ final class CompareBidsModel {
     private(set) var page: GigCompareResponse?
     /// "Times are at the task: Pacific Time.", where this device has another clock.
     private(set) var clock: String?
+    /// Someone was hired, or the task was closed: there is nothing left to compare. Nil until the task was asked.
+    private(set) var isTaskOver: Bool?
     /// The bid whose booking is on its way.
     private(set) var busy: String?
     /// Whom the poster just hired, from here.
@@ -31,7 +33,6 @@ final class CompareBidsModel {
     @ObservationIgnored private let api: APIClient
     @ObservationIgnored private let acceptance: GigBidAcceptanceCoordinator
     @ObservationIgnored private var number = 0
-    @ObservationIgnored private var hasReadClock = false
     @ObservationIgnored private var listeners: [Task<Void, Never>] = []
 
     init(gigId: String, api: APIClient = .shared) {
@@ -75,7 +76,7 @@ final class CompareBidsModel {
             guard read == number else { return }
             page = fresh
             stage = .ready
-            if !hasReadClock { await readClock() }
+            await readTask()
         } catch {
             guard read == number, !Task.isCancelled else { return }
             if case APIError.notFound = error { await GigScopeFlags.shared.recheck() }
@@ -84,10 +85,14 @@ final class CompareBidsModel {
         }
     }
 
-    private func readClock() async {
-        guard let detail: GigDetailResponse = try? await api.request(GigsEndpoints.detail(id: gigId)) else { return }
-        hasReadClock = true
+    /// What only the task itself says. Without an answer the page stays as it is.
+    private func readTask() async {
+        guard let detail: GigDetailResponse = try? await api.request(GigsEndpoints.detail(id: gigId)) else {
+            isTaskOver = isTaskOver ?? false
+            return
+        }
         clock = DealTimes.note(zone: detail.gig.timeZone)
+        isTaskOver = detail.gig.status.map { $0.lowercased() != "open" } == true
     }
 
     /// Reads again whenever a bid comes, changes or lapses, for as long as the page is shown.
@@ -178,5 +183,12 @@ final class CompareBidsModel {
             toast = ToastMessage(text: DealWords.words(for: error), kind: .error)
         }
         await read()
+    }
+}
+
+extension GigCompareResponse {
+    /// The instructions this task has; ones that are over are given anew.
+    var liveDeal: Deal? {
+        deal.flatMap { $0.state == "over" ? nil : $0 }
     }
 }

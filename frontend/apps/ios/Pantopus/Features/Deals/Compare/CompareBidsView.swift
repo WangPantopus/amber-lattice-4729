@@ -275,7 +275,7 @@ struct CompareBidsView: View {
                 DealQuietButton(act: profiles(label))
             }
         }
-        if DealAgentFlags.shared.isOn, model.hired == nil { handle(page) }
+        if model.hired == nil { handle(page) }
     }
 
     private func open(_ id: String) {
@@ -302,8 +302,20 @@ struct CompareBidsView: View {
 
     /// What Pantopus does for this task: the instructions it has, or the way to give some.
     private func handle(_ page: GigCompareResponse) -> some View {
-        LetPantopusCard(page: page, identifier: "compareBids.letPantopus") {
-            instructing = LetPantopusModel(gigId: model.gigId, ruleId: page.liveDeal?.id)
+        Group {
+            if model.isTaskOver == true {
+                DealCard(
+                    title: "This task isn\u{2019}t open any more.",
+                    line: "The rest is on the task\u{2019}s page.",
+                    opens: true,
+                    identifier: "compareBids.over",
+                    action: onOpenTask
+                )
+            } else if model.isTaskOver == false, DealAgentFlags.shared.isOn {
+                LetPantopusCard(page: page, identifier: "compareBids.letPantopus") {
+                    instructing = LetPantopusModel(gigId: model.gigId, ruleId: page.liveDeal?.id)
+                }
+            }
         }
         .padding(.top, Spacing.s2)
     }
@@ -320,13 +332,6 @@ struct CompareBidsFollower: ViewModifier {
             .task { await model.follow() }
             .task(id: model.page?.reviewBy) { await model.readWhenDue() }
             .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.read() } } }
-    }
-}
-
-extension GigCompareResponse {
-    /// The instructions this task has; ones that are over are given anew.
-    var liveDeal: Deal? {
-        deal.flatMap { $0.state == "over" ? nil : $0 }
     }
 }
 
