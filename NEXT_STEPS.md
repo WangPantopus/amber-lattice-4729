@@ -635,6 +635,16 @@ Decided November 1 (section 0). Four sessions built it in parallel on November 1
   - At Android's font scale 2.0, the two-letter initials on Pulse cards overflow their circle in every feed.
 - [ ] Not checked: physical phones, production with real accounts, store builds, and screen readers speaking aloud (their reading order and labels were checked instead).
 
+## Saved (added December 24)
+
+You asked on December 24 that everything a person saves has a place to find it again, in the right category and newest first, and that it opens from Record on their own profile.
+
+- [x] One list on the web, iPhone and Android ([#6995](https://github.com/WangPantopus/amber-lattice-4729/pull/6995), [#7003](https://github.com/WangPantopus/amber-lattice-4729/pull/7003), [#7019](https://github.com/WangPantopus/amber-lattice-4729/pull/7019), [#7017](https://github.com/WangPantopus/amber-lattice-4729/pull/7017)): posts, plans, tasks, items, businesses, offers, places, the field guide and searches. It has a count for each kind, "Find in Saved", and Undo when something is taken off. Only the person sees it.
+- [x] Save was missing on a plan's page and is there now. Saving a task or an item says "Saved." with View. "Offer saved" in Earn, which kept nothing before, now keeps the offer.
+- [ ] **Yours to decide: saving one product or service of a business.** People can follow the business, but can't save a single thing it sells. That needs a new database table, so it needs your yes.
+- [ ] "Save this search" for items has no button. The server can keep such a search and send alerts, but it ignores distance, so alerts would come from the whole country. Distance comes first, then the button.
+- [ ] Not checked: physical phones, the hosted staging app, and a household coupon from a real mail campaign.
+
 ## Home Money Check (added November 9)
 
 *9 finished: [see them](docs/next-steps/done.md#home-money-check-added-november-9).*
