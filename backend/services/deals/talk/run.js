@@ -294,12 +294,18 @@ async function wouldSend(rule, gig, now = Date.now()) {
   if (!target && Number(gig.estimated_duration) > 0) {
     const typical = await compare.typicalPrice(gig);
     target = typical ? typical.high_cents : null;
-    basis = typical?.local ? 'the top of what neighbors paid' : 'the top of our estimate';
+    basis = typical?.local ? 'the top of what neighbors paid for the work alone' : 'the top of our estimate for the work alone';
   }
   if (!target) return [];
   const allows = guard.forPoster({ ...rule.config, target_cents: target }, { feeCents: compare.POSTER_FEE_CENTS });
   const local = words.at(now, places.gigZone(gig));
-  return (await openings(rule, gig, now, { target })).filter(({ decision }) => decision.do === 'ask' || (decision.do === 'offer' && allows(decision.terms))).map(({ bid, terms, decision }) => {
+  // An estimate is for the work alone: it is no reason to ask for more at no more money, or for all of this bid at less. The owner's own aim can be.
+  const fair = ({ bid, terms, decision }) => {
+    if (rule.config.target_cents) return true;
+    const adds = decision.terms.answers.some((item) => item.answer === 'included' && terms.answers.find((one) => one.key === item.key)?.answer !== 'included');
+    return adds ? decision.terms.total_cents > terms.total_cents : !compare.coversMore(gig, bid);
+  };
+  return (await openings(rule, gig, now, { target })).filter((item) => item.decision.do === 'ask' || (item.decision.do === 'offer' && allows(item.decision.terms) && fair(item))).map(({ bid, terms, decision }) => {
     const name = compare.firstName(bid);
     return {
       bid_id: bid.id, name, kind: decision.do === 'ask' ? 'question' : 'offer',

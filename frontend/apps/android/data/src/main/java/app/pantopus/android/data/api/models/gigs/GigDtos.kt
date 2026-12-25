@@ -3,6 +3,9 @@
 package app.pantopus.android.data.api.models.gigs
 
 import app.pantopus.android.core.identity.MadeUpUsername
+import app.pantopus.android.data.api.models.deals.BidScopeDto
+import app.pantopus.android.data.api.models.deals.GigRequirementDto
+import app.pantopus.android.data.api.models.deals.RequirementPickDto
 import app.pantopus.android.data.api.models.payments.PaymentIntentSheetParamsDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -152,6 +155,15 @@ data class GigDto(
     @Json(name = "User") val legacyCreator: GigCreator? = null,
     /** List rows carry the poster's photo on its own, beside no `creator`. */
     @Json(name = "poster_profile_picture_url") val posterPhotoUrl: String? = null,
+    /** What the job must include (`gig_scope`): empty when the poster chose none, null on a task from before. */
+    val requirements: List<GigRequirementDto>? = null,
+    /** Goes up when what a bid answers changes; a bid names the one it was written for. */
+    @Json(name = "scope_version") val scopeVersion: Int? = null,
+    /** The poster's window. */
+    @Json(name = "time_window_start") val timeWindowStart: String? = null,
+    @Json(name = "time_window_end") val timeWindowEnd: String? = null,
+    /** The clock at the task (`gig_scope`): a helper's "10 to 11 AM" is meant there. */
+    @Json(name = "time_zone") val timeZone: String? = null,
 ) {
     fun posterIdentity(): GigCreator? = creator ?: legacyCreator
 
@@ -359,6 +371,10 @@ data class PlaceBidBody(
     @Json(name = "proposed_time") val proposedTime: String? = null,
     /** A yes to the price on the screen: refused (409 `PRICE_CHANGED`) when the price has moved since. */
     @Json(name = "at_posted_price") val atPostedPrice: Boolean? = null,
+    /** The helper's own time and what they include (`gig_scope`). */
+    @Json(name = "starts_at") val startsAt: String? = null,
+    @Json(name = "ends_at") val endsAt: String? = null,
+    val scope: BidScopeDto? = null,
 )
 
 /** `POST /api/gigs/:gigId/bids` envelope. */
@@ -476,6 +492,8 @@ data class CreateGigBody(
     @Json(name = "starts_asap") val startsAsap: Boolean? = null,
     /** The saved card a paid Need now task is held on when someone accepts. */
     @Json(name = "hold_payment_method_id") val holdPaymentMethodId: String? = null,
+    /** What the job must include (`gig_scope`); left out while the switch is off. */
+    val requirements: List<RequirementPickDto>? = null,
     /** Required on create; an edit omits it to keep the stored point. */
     val location: CreateGigLocation?,
 )

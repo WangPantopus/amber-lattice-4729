@@ -1,0 +1,140 @@
+@file:Suppress("PackageNaming")
+
+package app.pantopus.android.data.api.models.deals
+
+import com.squareup.moshi.Json
+import com.squareup.moshi.JsonClass
+
+/*
+ * Compare bids (docs/product/deal-agent/02-pilot-contract.md, sections 6 and 7), for the person who posted the task. The
+ * bids stay in the server's order, and the reason for a recommendation is the poster's alone.
+ */
+
+/** `GET /api/gigs/{id}/compare` */
+@JsonClass(generateAdapter = true)
+data class CompareBidsResponse(
+    @Json(name = "gig_id") val gigId: String,
+    val title: String = "",
+    @Json(name = "count_line") val countLine: String? = null,
+    @Json(name = "subject_line") val subjectLine: String? = null,
+    @Json(name = "as_of") val asOf: String? = null,
+    val bids: List<ComparedBidDto> = emptyList(),
+    val recommendation: RecommendationDto? = null,
+    /** Bids, but none to recommend: why. */
+    @Json(name = "no_pick") val noPick: String? = null,
+    @Json(name = "review_line") val reviewLine: String? = null,
+    /** The moment [reviewLine] names: the page is read again when it has passed. */
+    @Json(name = "review_by") val reviewBy: String? = null,
+    @Json(name = "profiles_label") val profilesLabel: String? = null,
+    /** Nobody has bid yet. */
+    val empty: CompareEmptyDto? = null,
+    /** The poster's own instructions for this task, or null: none yet. */
+    val deal: DealRefDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class DealRefDto(
+    val id: String,
+    /** `on`, `paused` or `over`. */
+    val state: String? = null,
+    val revision: Int? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CompareEmptyDto(
+    val title: String = "",
+    val line: String? = null,
+)
+
+/** "Why I'd pick Jamie" */
+@JsonClass(generateAdapter = true)
+data class RecommendationDto(
+    @Json(name = "bid_id") val bidId: String,
+    val title: String = "",
+    val line: String? = null,
+) {
+    override fun toString(): String = "Recommendation"
+}
+
+@JsonClass(generateAdapter = true)
+data class ComparedBidDto(
+    val id: String,
+    @Json(name = "user_id") val userId: String? = null,
+    @Json(name = "updated_at") val updatedAt: String? = null,
+    @Json(name = "amount_cents") val amountCents: Int = 0,
+    val person: ComparedPersonDto = ComparedPersonDto(),
+    @Json(name = "total_line") val totalLine: String = "",
+    @Json(name = "total_short") val totalShort: String = "",
+    @Json(name = "scope_line") val scopeLine: String? = null,
+    @Json(name = "scope_short") val scopeShort: String? = null,
+    /** `complete`, `partial`, `unknown` or `none`. */
+    @Json(name = "scope_state") val scopeState: String? = null,
+    val rows: List<ComparedRowDto> = emptyList(),
+    @Json(name = "time_line") val timeLine: String? = null,
+    val extras: List<LabeledValueDto> = emptyList(),
+    @Json(name = "fee_line") val feeLine: LabeledValueDto? = null,
+    /** The helper's own words, never a fact. */
+    val message: String? = null,
+    val review: ReviewButtonDto = ReviewButtonDto(),
+    /** "Ask for a change"; null on a set price, or while one waits. */
+    val counter: CounterButtonDto? = null,
+    /** "Take back $80", while a change that was asked for has no answer. */
+    @Json(name = "take_back") val takeBack: CounterButtonDto? = null,
+    /** "Alex said no to $80.", once a change was answered. */
+    @Json(name = "counter_line") val counterLine: String? = null,
+) {
+    val isComplete: Boolean get() = scopeState == "complete"
+
+    /** Its payment was begun and not finished: "Finish $85 booking". */
+    val isBegun: Boolean get() = review.label.startsWith("Finish")
+
+    val expected: ExpectedBidDto get() = ExpectedBidDto(amountCents, updatedAt)
+}
+
+@JsonClass(generateAdapter = true)
+data class ComparedPersonDto(
+    val name: String = "",
+    val handle: String? = null,
+    @Json(name = "photo_url") val photoUrl: String? = null,
+    val initials: String = "",
+    @Json(name = "rating_line") val ratingLine: String? = null,
+    @Json(name = "rating_short") val ratingShort: String? = null,
+    val badges: List<String> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class ComparedRowDto(
+    val key: String = "",
+    /** `yes`, `no` or `unknown`. */
+    val mark: String = "unknown",
+    val text: String = "",
+)
+
+/** "Review $85 booking"; gray with [why] under it while it can't be taken. */
+@JsonClass(generateAdapter = true)
+data class ReviewButtonDto(
+    val label: String = "",
+    val enabled: Boolean = false,
+    val why: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CounterButtonDto(
+    val label: String = "",
+)
+
+/** `GET /api/gigs/{id}/bids/{bidId}/counter-draft`: a change to read, edit and send. */
+@JsonClass(generateAdapter = true)
+data class CounterDraftResponse(
+    val title: String = "",
+    @Json(name = "bid_line") val bidLine: String? = null,
+    /** Only from a labeled typical price; never from the poster's own limit. */
+    @Json(name = "amount_cents") val amountCents: Int? = null,
+    @Json(name = "amount_note") val amountNote: String? = null,
+    val include: List<CounterIncludeDto> = emptyList(),
+    val message: String? = null,
+    /** "Send to Alex" */
+    val button: String = "",
+    val after: String? = null,
+    @Json(name = "expires_line") val expiresLine: String? = null,
+)

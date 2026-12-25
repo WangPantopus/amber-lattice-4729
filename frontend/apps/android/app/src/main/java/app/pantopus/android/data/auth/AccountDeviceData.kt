@@ -9,6 +9,7 @@ import app.pantopus.android.data.chats.ChatBadgeCoordinator
 import app.pantopus.android.data.chats.ChatConversationPreferences
 import app.pantopus.android.data.chats.ChatItemRepository
 import app.pantopus.android.data.chats.ChatOutbox
+import app.pantopus.android.data.deals.BidDraftStore
 import app.pantopus.android.data.gigs.GigCameraPhotos
 import app.pantopus.android.data.gigs.GigDraftQueue
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
@@ -126,6 +127,9 @@ class AccountDeviceData
                     .onFailure { Timber.w(it, "Sign-out could not remove the bags") }
                 runCatching { SentRefunds.forgetAccounts(context) }
                     .onFailure { Timber.w(it, "Sign-out could not remove the refunds being sent") }
+                // And the bids it put aside.
+                runCatching { BidDraftStore.forgetAccounts(context) }
+                    .onFailure { Timber.w(it, "Sign-out could not remove the unsent bids") }
                 // And what it searched for lately, in Pulse and on the business map.
                 runCatching {
                     ReinventedPulseSuggestViewModel.forgetAccounts(context)
