@@ -163,7 +163,13 @@ export interface Card {
 }
 
 /** "Let the table go too?" The first action is "table_let_go" or "table_withdraw", the second "keep". Every word is the server's. */
-export interface TableQuestion { title: string; line: string; actions: { kind: string; label: string; style: string; request_id: string }[] }
+export interface TableQuestion {
+  title: string;
+  line: string;
+  actions: { kind: string; label: string; style: string; request_id: string }[];
+  /** Another café has a table for it too: asked once this one is answered. */
+  next?: TableQuestion | null;
+}
 export interface Detail extends Card {
   place?: {
     name: string;
