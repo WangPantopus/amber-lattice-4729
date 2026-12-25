@@ -56,7 +56,9 @@ export function TransactionRow({ item, onReview }: { item: Item; onReview: ((ite
     }
   };
   // What became of a refund the bank sent back stands below the row, over the card's full width.
-  const detailText = item.refund_note ? null : item.detail_text;
+  // Of what was paid: a deposit that is back whole isn't a part of the price. Said once, also where the server's detail has it.
+  const partly = isPartly(item.refunded_cents, item.paid_cents) ? `${refundedOf(item.refunded_cents, item.paid_cents)} refunded` : null;
+  const detailText = item.refund_note || (partly && /\brefunded\b/i.test(item.detail_text ?? '')) ? null : item.detail_text;
   const detail = [item.title, item.when_text || detailText].filter(Boolean).join(' · ');
   const body = (
     <>
@@ -70,7 +72,7 @@ export function TransactionRow({ item, onReview }: { item: Item; onReview: ((ite
         <span className="block truncate text-sm font-semibold text-app-text">{item.business.name}</span>
         <span className="mt-0.5 block break-words text-xs text-app-text-secondary">{detail}</span>
         <span className="mt-0.5 block text-[11px] text-app-text-muted">
-          {[item.kind_text, item.when_text ? detailText : item.date_text, isPartly(item.refunded_cents, item.amount_cents) ? `${refundedOf(item.refunded_cents, item.amount_cents)} refunded` : null].filter(Boolean).join(' · ')}
+          {[item.kind_text, item.when_text ? detailText : item.date_text, partly].filter(Boolean).join(' · ')}
         </span>
       </span>
       <span className="shrink-0 text-right">

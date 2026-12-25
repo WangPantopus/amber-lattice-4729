@@ -27,6 +27,8 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
   const [gone, setGone] = useState<{ title: string; line: string | null; yes: string; no: string } | null>(null);
   /** Something else was refunded meanwhile: said before anything can be sent again. */
   const [changed, setChanged] = useState<string | null>(null);
+  /** Nothing more is done from this sheet. */
+  const [over, setOver] = useState(false);
   const cents = part ? parseDollars(amount) : null;
   const ok = !part || (cents !== null && cents >= 50 && cents <= order.total_cents);
   const before = (order.refunded_cents ?? 0) > 0;
@@ -74,7 +76,10 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
         forgetRefund(order.id);
         setUnsettled(null);
         const { confirm, order: now, refunded_since: since } = ((error as { data?: { confirm?: typeof gone; order?: QueueOrder; refunded_since?: storefrontOrders.RefundedSince | null } } | null)?.data ?? {});
-        if (refused.code === 'REFUND_STATE_CHANGED' && now) { setOrder(now); setChanged(since?.line || refused.text); }
+        // A colleague was faster, with a refund or with an answer to the request. That answer may be a refund on its way right now, so
+        // from there nothing starts again: the order is opened anew once it is known.
+        const answered = refused.code === 'ALREADY_ANSWERED';
+        if ((answered || refused.code === 'REFUND_STATE_CHANGED') && now) { setOrder(now); setChanged(since?.line || refused.text); setOver(answered); }
         const asks = refused.code === 'ASK_GONE' && confirm ? confirm : null;
         setGone(asks);
         if (asks) setAnswers(null); else setProblem(refused.text);
@@ -106,26 +111,26 @@ export default function RefundSheet({ businessId, order: opened, askId, onClose,
       </BottomSheet>
     );
   }
-  /** A tip stays with the business, so with one what is left isn't simply the difference. */
-  const left = order.tip_cents ? null : order.total_cents - (order.refunded_cents ?? 0);
+  /** A tip stays with the business, and a gift card can have ended: with either, what is left isn't simply the difference. */
+  const left = order.tip_cents || order.gift_card ? null : order.total_cents - (order.refunded_cents ?? 0);
   if (changed && !nothingLeft) {
     return (
       <BottomSheet open overTable onClose={onClose} title={`Refund ${order.order_number}`}
         footer={(
           <div {...settling} className="flex flex-wrap gap-2">
             <button type="button" onClick={onClose} className={plain}>Close</button>
-            <button type="button" onClick={() => { acted.current = true; setChanged(null); setProblem(''); setPart(false); setAmount(''); }} data-testid="refund-start-again" className={plain}>Start again</button>
+            {over ? null : <button type="button" onClick={() => { acted.current = true; setChanged(null); setProblem(''); setPart(false); setAmount(''); }} data-testid="refund-start-again" className={plain}>Start again</button>}
           </div>
         )}>
         <p ref={question} tabIndex={-1} role="alert" className="text-[15px] font-semibold leading-6 text-app-text outline-none" data-testid="refund-changed">{changed}
-          <span className="mt-1 block font-normal">{[left !== null && left > 0 ? `${formatCents(left)} is left.` : null, onGiftCard ? null : 'Nothing went back this time.'].filter(Boolean).join(' ')}</span></p>
+          <span className="mt-1 block font-normal">{[!over && left !== null && left > 0 ? `${formatCents(left)} is left.` : null, 'Nothing went back this time.'].filter(Boolean).join(' ')}</span></p>
       </BottomSheet>
     );
   }
   if (nothingLeft) {
     return (
       <BottomSheet open overTable onClose={onClose} title={`Refund ${order.order_number}`} footer={<button {...settling} type="button" onClick={onClose} className={`${plain} w-full`}>Close</button>}>
-        <p role="alert" className="text-[15px] font-semibold leading-6 text-app-text" data-testid="refund-all-back">{allBack ? 'All of it is refunded now.' : 'Nothing more can be refunded here now.'}<span className="mt-1 block font-normal">{onGiftCard ? problem : `${changed ?? 'Somebody refunded it meanwhile.'} Nothing went back this time.`}</span></p>
+        <p role="alert" className="text-[15px] font-semibold leading-6 text-app-text" data-testid="refund-all-back">{allBack ? 'All of it is refunded now.' : 'Nothing more can be refunded here now.'}<span className="mt-1 block font-normal">{onGiftCard && !changed ? problem : `${changed ?? 'Somebody refunded it meanwhile.'} Nothing went back this time.`}</span></p>
       </BottomSheet>
     );
   }
