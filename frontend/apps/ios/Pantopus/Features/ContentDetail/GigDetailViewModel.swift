@@ -268,6 +268,9 @@ public final class GigDetailViewModel {
                 primary: ContentDetailDockButton(label: "Start task", icon: .lock, enabled: false)
             )))
         }
+        if let waitingButton {
+            return .loaded(content.replacing(dock: ContentDetailDock(secondary: content.dock.secondary, primary: waitingButton)))
+        }
         guard hasTipOriginal, content.dock.primary == Self.tipDock.primary else { return state }
         return .loaded(content.replacing(dock: ContentDetailDock(
             secondary: content.dock.secondary,
@@ -365,9 +368,7 @@ public final class GigDetailViewModel {
         roomEvents: @escaping @MainActor (String) -> AsyncStream<GigRoomEvent> = { name in
             SocketClient.shared.events(named: name, as: GigRoomEvent.self)
         },
-        emitRoom: @escaping @MainActor (String, String) -> Void = { event, gigId in
-            SocketClient.shared.emit(event, payload: ["gigId": gigId])
-        },
+        emitRoom: @escaping @MainActor (String, String) -> Void = GigRoomPlace().say,
         roomConnection: @escaping @MainActor () -> AsyncStream<SocketClient.ConnectionState> = {
             SocketClient.shared.connectionStates()
         }
@@ -627,7 +628,8 @@ public final class GigDetailViewModel {
         if !resolved || needsCounterFields {
             if let mine: MyBidsResponse = try? await api.request(OffersEndpoints.myBids(limit: Self.myBidsLookupLimit)),
                let match = mine.bids.first(where: { $0.gigId == gigId }) {
-                bid = match
+                // The list doesn't say what the bid covers or what a counter also asks for: the first answer does.
+                bid = match.withScope(of: bid)
                 suggested = suggested || match.isSuggestedPrice
             }
         }
@@ -1605,10 +1607,13 @@ public final class GigDetailViewModel {
     /// Accept the poster's counter-offer —
     /// `POST .../bids/:bidId/counter/accept` (gigs.js:5191). The bid amount
     /// becomes the counter amount and the bid reverts to `pending`.
+    /// A counter that also asks for more work is answered with that work named, as it was on the screen.
     @discardableResult
     public func acceptViewerCounter() async -> String? {
-        await respondToViewerCounter(
-            endpointFor: { GigsEndpoints.acceptCounter(gigId: self.gigId, bidId: $0) },
+        let asked = viewerBid?.counterInclude ?? []
+        let include = asked.isEmpty ? nil : asked.map(\.key)
+        return await respondToViewerCounter(
+            endpointFor: { GigsEndpoints.acceptCounter(gigId: self.gigId, bidId: $0, include: include) },
             failure: "Couldn't accept the counter-offer."
         )
     }
@@ -1838,7 +1843,7 @@ public extension GigDetailViewModel {
         guard bidActionInFlight == nil else { return .failed(message: "A payment action is already in progress.") }
         bidActionInFlight = bidId
         defer { bidActionInFlight = nil }
-        let result = await bidAcceptance.accept(gigId: gigId, bidId: bidId)
+        let result = await bidAcceptance.accept(gigId: gigId, bidId: bidId, expected: expectedBid(bidId))
         if bidAcceptance.isCurrentAccount { await refreshSilently() }
         guard bidAcceptance.isCurrentAccount else { return .failed(message: "Sign in to check this payment.") }
         switch result {
@@ -2538,7 +2543,8 @@ extension GigDetailViewModel {
             )
         case .quotes:
             guard offer == nil else { return nil }
-            return ContentDetailDock(secondary: message, primary: ContentDetailDockButton(label: "Send a quote"))
+            let label = getsBids(gig) ? "Send a bid" : "Send a quote"
+            return ContentDetailDock(secondary: message, primary: ContentDetailDockButton(label: label))
         case .openBids:
             return nil
         }
@@ -2749,11 +2755,14 @@ extension GigDetailViewModel {
         if let body = gig.description, !body.isEmpty {
             modules.append(.description(ContentDetailDescription(title: "What needs doing", icon: .clipboardList, body: body)))
         }
+        if let included = includedModule(gig) { modules.append(included) }
         modules.append(contentsOf: locationModules(gig))
         if let mapModule = locationMapModule(for: gig) {
             modules.append(mapModule)
         }
-        if let scheduledStart = gig.scheduledStart, !scheduledStart.isEmpty {
+        if let window = windowModule(gig) {
+            modules.append(window)
+        } else if let scheduledStart = gig.scheduledStart, !scheduledStart.isEmpty {
             modules.append(.captionedText(ContentDetailCaptionedText(
                 title: "When", icon: .calendar, label: formatScheduledStart(scheduledStart)
             )))
@@ -2958,6 +2967,7 @@ extension GigDetailViewModel {
         if let body = gig.description, !body.isEmpty {
             modules.append(.description(ContentDetailDescription(title: "Description", icon: nil, body: body)))
         }
+        if let included = includedModule(gig) { modules.append(included) }
         if let mapModule = locationMapModule(for: gig) {
             modules.append(mapModule)
         }
@@ -3031,6 +3041,7 @@ extension GigDetailViewModel {
             let mode = switch gig.priceStyle {
             case .setPrice: "Set price"
             case .needNow: "Need now"
+            case .quotes where getsBids(gig): "Bids"
             default: engagement.replacingOccurrences(of: "_", with: " ").capitalized
             }
             out.append(ContentDetailStat(top: mode, bottom: "mode"))
