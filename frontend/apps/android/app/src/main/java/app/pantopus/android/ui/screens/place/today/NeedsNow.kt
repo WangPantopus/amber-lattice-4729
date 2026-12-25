@@ -397,7 +397,7 @@ class NeedsNow
 
         /** The newest list no longer has it, so what was sent has arrived; also false when it couldn't be read. */
         private suspend fun leftTheList(item: String): Boolean {
-            val stored = repo.needsToday(homeId, OPENS, force = true, item)
+            val stored = repo.needsToday(homeId, opens(deals), force = true, item)
             val now = stored.data?.takeIf { stored.failure == null && it.view != null } ?: return false
             return (listOfNotNull(now.lead) + now.more).none { it.id == item }
         }
