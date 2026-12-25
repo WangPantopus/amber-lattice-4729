@@ -11,6 +11,8 @@ sealed interface ConversationRowVariant {
     data class Group(
         val extraAvatars: List<String> = emptyList(),
         val extraCount: Int = 0,
+        /** A group chat people started: it goes by one mark, not by its members' initials. */
+        val startedByPeople: Boolean = false,
     ) : ConversationRowVariant
 
     data object AiAssistant : ConversationRowVariant

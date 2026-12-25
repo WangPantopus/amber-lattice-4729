@@ -210,6 +210,7 @@ import app.pantopus.android.ui.screens.businessmap.BusinessMapCustomerRoutes
 import app.pantopus.android.ui.screens.businessmap.BusinessMapGateViewModel
 import app.pantopus.android.ui.screens.businessmap.BusinessMapOpening
 import app.pantopus.android.ui.screens.businessmap.BusinessMapScreen
+import app.pantopus.android.ui.screens.calls.initialsOf
 import app.pantopus.android.ui.screens.ceremonial_mail.CeremonialMailViewModel
 import app.pantopus.android.ui.screens.ceremonial_mail.CeremonialMailWizardScreen
 import app.pantopus.android.ui.screens.ceremonial_mail_open.CeremonialMailOpenScreen
@@ -418,6 +419,7 @@ import app.pantopus.android.ui.screens.inbox.conversation.ChatCreatorThreadConte
 import app.pantopus.android.ui.screens.inbox.conversation.ChatInitialTopic
 import app.pantopus.android.ui.screens.inbox.conversation.ChatThreadMode
 import app.pantopus.android.ui.screens.inbox.conversation.DeepLinkChatResolverViewModel
+import app.pantopus.android.ui.screens.inbox.group.NewGroupScreen
 import app.pantopus.android.ui.screens.inbox.newmessage.NewMessageScreen
 import app.pantopus.android.ui.screens.inbox.search.ChatSearchResult
 import app.pantopus.android.ui.screens.inbox.search.ChatSearchResultKind
@@ -1885,6 +1887,9 @@ private object ChildRoutes {
     /** New message contact picker (T6.6b P25). Reached from Chat list
      *  compose button + empty-state CTA. */
     const val NEW_MESSAGE = "chat/new"
+
+    /** Starting a group chat, from New message (`group_chats`). */
+    const val NEW_GROUP = "chat/group/new"
 
     /**
      * The same picker for Pay & Wallet's Pay or Request (nav simplification spec 2.3): the person picked opens in their
@@ -8023,6 +8028,25 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         },
                         onInvite = { inviteShare.share(appContext, InviteLinks.INVITE_MESSAGE, "Invite to Pantopus") },
                         invitesBusinesses = true,
+                        onNewGroup = { navController.navigate(ChildRoutes.NEW_GROUP) },
+                    )
+                }
+                composable(ChildRoutes.NEW_GROUP) {
+                    NewGroupScreen(
+                        onCancel = { navController.popBackStack() },
+                        onInvite = { inviteShare.share(appContext, InviteLinks.INVITE_MESSAGE, "Invite to Pantopus") },
+                        onStarted = { roomId, name ->
+                            // The group takes both pages' place: Back from it returns to Messages.
+                            navController.popBackStack(ChildRoutes.NEW_MESSAGE, inclusive = true)
+                            navController.navigate(
+                                ChildRoutes.chatConversationRoom(
+                                    roomId = roomId,
+                                    displayName = name,
+                                    initials = initialsOf(name),
+                                    verified = false,
+                                ),
+                            )
+                        },
                     )
                 }
                 // Pay & Wallet's Pay or Request (nav simplification spec 2.3): pick the person, then their chat with the
