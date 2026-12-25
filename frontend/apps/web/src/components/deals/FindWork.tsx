@@ -254,7 +254,7 @@ function SearchForm({ start, saved, othersSee, home, levels, onDone, onReload }:
             ) : null}
           </div>
           {back.read ? <div aria-busy={!back.settled} className={back.settled ? '' : 'opacity-60'}><Permission words={back.read} others="What the poster sees" /></div>
-            : back.error ? <InfoCard tone="warn" title={isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED} status testId="findWork.unread">{codeOf(back.error) === 'DEAL_EXISTS' ? <Link href={dealPath(String((back.error as { data?: { rule_id?: string } }).data?.rule_id))} className={TEXT_BUTTON}>Open it</Link> : <button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button>}</InfoCard>
+            : back.error ? <InfoCard tone="warn" title={isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED} status testId="findWork.unread">{codeOf(back.error) === 'DEAL_EXISTS' ? <Link href={dealPath(String((back.error as { data?: { rule_id?: string } }).data?.rule_id))} className={TEXT_BUTTON}>Open it</Link> : codeOf(back.error) === 'DEAL_LIMIT' ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : <button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button>}</InfoCard>
               : <p role="status" className="px-1 text-[15px] text-app-text-secondary">{readable ? 'Reading them back…' : 'Check the amounts above first.'}</p>}
         </>
       ) : null}
@@ -281,11 +281,13 @@ export default function FindWork({ id = null }: { id?: string | null }) {
   const allowed = useDealPage(useDealAgent(), pathname, '/app/gigs');
   const [read, setRead] = useState<{ start: Search; saved: { id: string; revision: number; until: string | null } | null; othersSee: string | null; home: boolean; levels: deals.HelperPreview['levels'] | null } | null>(null);
   const [failed, setFailed] = useState(false);
+  /** As many as there can be: one has to end before a search can be written. */
+  const [full, setFull] = useState<string | null>(null);
   const [round, setRound] = useState(0);
   useEffect(() => {
     if (!allowed) return undefined;
     let current = true;
-    setFailed(false);
+    setFailed(false); setFull(null);
     (async () => {
       const now = id ? await deals.getDeal(id) : null;
       if (now && now.role !== 'helper') { router.replace(dealPath(now.id)); return; }
@@ -295,13 +297,14 @@ export default function FindWork({ id = null }: { id?: string | null }) {
     })().catch((error) => {
       if (!current) return;
       if (codeOf(error) === 'DEALS_OFF') void client.invalidateQueries({ queryKey: ['featureFlag', 'deal_agent'] });
-      setFailed(true);
+      if (codeOf(error) === 'DEAL_LIMIT') setFull(reasonOf(error)); else setFailed(true);
     });
     return () => { current = false; };
   }, [allowed, id, round, router, client]);
   return (
     <PageFrame title={id ? 'Change search' : 'Find work for me'} back={id ? dealPath(id) : TAKEN_CARE_OF_PATH} testId="findWork.screen">
       {read ? <SearchForm key={read.saved?.revision ?? 0} {...read} onDone={(rule) => router.replace(dealPath(rule))} onReload={() => { setRead(null); setRound((n) => n + 1); }} />
+        : full ? <InfoCard tone="plain" title={full} status testId="findWork.full"><Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link></InfoCard>
         : failed ? <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us." trying={false} onRetry={() => setRound((n) => n + 1)} testId="findWork.error" />
           : <RowsWaiting rows={4} label="Loading" />}
     </PageFrame>
