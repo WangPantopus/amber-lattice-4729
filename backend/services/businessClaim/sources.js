@@ -8,11 +8,13 @@
 const logger = require('../../utils/logger');
 
 const loaded = new Map();
-const warned = new Set();
+const warned = new Map();
+// Again after a while: a fault next week isn't the one that was said today.
+const WARN_AGAIN_MS = 10 * 60 * 1000;
 
 function warnOnce(key, message, meta) {
-  if (warned.has(key)) return;
-  warned.add(key);
+  if (Date.now() - (warned.get(key) ?? -Infinity) < WARN_AGAIN_MS) return;
+  warned.set(key, Date.now());
   logger.warn(message, meta);
 }
 
@@ -34,8 +36,8 @@ const catalog = () => load('catalog', '../businessCatalog');
 const enrichment = () => load('enrichment', '../businessEnrichment');
 
 /**
- * Call fn(module) when the module and its function exist; any failure answers `fallback` (logged once per source and
- * function, never with the arguments, which can hold a phone or a name).
+ * Call fn(module) when the module and its function exist; any failure answers `fallback` (logged every ten minutes at most per
+ * source and function, never with the arguments, which can hold a phone or a name).
  */
 async function call(source, fnName, args, fallback) {
   const mod = { records, catalog, enrichment }[source]();
