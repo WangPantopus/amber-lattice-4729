@@ -130,12 +130,15 @@ async function page(listing, { deal = null, on = true, at = new Date() } = {}) {
   // Discussions on the item (section 9): beside the offer of the same buyer, or by themselves.
   const talking = await require('./talk/talks').forInbox(listing, at, { on });
   const offered = new Set(ranked.map((one) => one.offer.buyer_id));
+  const proposals = on ? await require('./talk/talks').proposalsFor(listing, ranked.map((one) => one.offer), talking, at) : new Map();
   return {
     as_of: at.toISOString(), listing_id: listing.id, title: listing.title, status: listing.status, count_line: count ? `${words.numberWord(count)} ${words.plural(count, 'offer')}` : null, asking_line: listing.price ? `You ask ${words.dollars(Number(listing.price) * 100)}` : null,
     offers: ranked.map((one, i) => ({
       id: one.offer.id, status: one.offer.status, buyer: buyers.get(one.offer.id) || null, message: one.offer.message || null, counter_cents: one.offer.status === 'countered' ? Math.round(Number(one.offer.counter_amount) * 100) : null, updated_at: one.offer.updated_at,
+      // Until when the item is held for them, once it was accepted.
+      accepted_until: one.offer.status === 'accepted' ? one.offer.accepted_until : null, held_line: one.offer.status === 'accepted' && one.offer.accepted_until ? `It’s held for them until ${words.near(words.at(one.offer.accepted_until, zone), now)}.` : null,
       ...offers.view(listing, one.offer, { reader: 'seller', at, money: money[i], why: found?.best?.offer.id === one.offer.id ? why : null, payment: one.payment || null }),
-      talk: talking.get(one.offer.buyer_id) || null,
+      talk: talking.get(one.offer.buyer_id) || null, propose: proposals.get(one.offer.id) || null,
       note_line: !terms || one.offer.status !== 'pending' ? null : !one.reaches ? `Under your ${words.dollars(terms.min_net_cents)} minimum after fees.` : !one.inTime ? 'Later than you want it gone.' : null,
     })),
     talks: [...talking].filter(([buyerId, one]) => !offered.has(buyerId) && ['open', 'agreed'].includes(one.state)).map(([, one]) => one),

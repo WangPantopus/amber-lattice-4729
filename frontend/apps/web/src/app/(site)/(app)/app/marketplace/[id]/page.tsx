@@ -18,6 +18,17 @@ import MessageSellerModal from './_components/MessageSellerModal';
 import OfferModal from './_components/OfferModal';
 import TradeModal from './_components/TradeModal';
 import ReviewModal from './_components/ReviewModal';
+import AskCard from '@/components/deals/items/AskCard';
+import { FactsCard, HandoffCard } from '@/components/deals/items/ItemParts';
+import { SellCard } from '@/components/deals/items/SellSheet';
+import { WaitingQuestions } from '@/components/deals/items/WaitingQuestions';
+import { itemOf } from '@/components/deals/items/draft';
+import ItemOffer from '@/components/deals/items/ItemOffer';
+import HaveIt from '@/components/deals/items/HaveIt';
+import MyOffer, { LookAgainCard } from '@/components/deals/items/MyOffer';
+import ItemTalkWay from '@/components/deals/items/ItemTalkWay';
+import { offersPath } from '@/components/deals/items/paths';
+import { toast } from '@/components/ui/toast-store';
 
 export default function ListingDetailPage() {
   const {
@@ -50,6 +61,7 @@ export default function ListingDetailPage() {
     existingOffer,
     openOfferCount,
     handleOfferSent,
+    refreshOffer,
 
     handleSave,
     handleSendMessage,
@@ -108,6 +120,8 @@ export default function ListingDetailPage() {
   }
 
   const images: string[] = listing.media_urls || [];
+  // What its seller confirmed, and its hours: null while the server has none of it.
+  const item = itemOf(listing);
 
   return (
     <div className="min-h-[calc(100vh-64px)]">
@@ -123,9 +137,17 @@ export default function ListingDetailPage() {
           Back to Marketplace
         </button>
 
+        {existingOffer && !isOwner ? <HaveIt listingId={listingId} offer={existingOffer} onChanged={refreshOffer} /> : null}
+        {item && existingOffer ? <LookAgainCard offer={existingOffer} onPress={() => setShowOfferModal(true)} /> : null}
+
         <ListingGallery images={images} title={listing.title} />
 
         <ListingInfo listing={listing} />
+
+        {item && isOwner && !listing.is_wanted && !listing.is_free ? <SellCard listingId={listingId} className="mb-6" /> : null}
+        {item && isOwner && listing.status === 'active' ? <WaitingQuestions listingId={listingId} /> : null}
+        {item ? <FactsCard item={item} listingId={listingId} own={isOwner} /> : null}
+        {item && !isOwner ? <AskCard listingId={listingId} item={item} onChanged={refreshOffer} /> : null}
 
         <PriceContext
           category={listing.category}
@@ -152,17 +174,24 @@ export default function ListingDetailPage() {
           onReport={() => setShowReportModal(true)}
           onMakeOffer={() => setShowOfferModal(true)}
           activeOfferCount={isOwner ? openOfferCount : 0}
+          offersHref={item ? offersPath(listingId) : undefined}
+          canOffer={item?.can_offer}
           listingIsFree={listing.is_free}
           hasExistingOffer={!!existingOffer}
         />
 
+        {item && user && !isOwner ? <ItemTalkWay listingId={listingId} className="mb-6" /> : null}
+
         <SellerSection listing={listing} />
 
-        <MeetupDeliveryCard
-          meetupPreference={listing.meetup_preference}
-          deliveryAvailable={listing.delivery_available}
-          isAddressAttached={listing.is_address_attached}
-        />
+        {item?.handoff || (item && isOwner && !listing.is_wanted) ? <HandoffCard item={item} listingId={listingId} own={isOwner} meetup={listing.meetup_preference} /> : null}
+        {item?.handoff ? null : (
+          <MeetupDeliveryCard
+            meetupPreference={listing.meetup_preference}
+            deliveryAvailable={listing.delivery_available}
+            isAddressAttached={listing.is_address_attached}
+          />
+        )}
 
         {listing.open_to_trades && !isOwner && (
           <div className="mb-6">
@@ -213,7 +242,28 @@ export default function ListingDetailPage() {
       )}
 
       {/* Offer Modal */}
-      {showOfferModal && (
+      {item && existingOffer ? (
+        <MyOffer
+          key={existingOffer.id}
+          listingId={listingId}
+          title={listing.title}
+          offer={existingOffer}
+          zone={item.handoff?.zone ?? existingOffer.view?.terms?.window?.zone ?? null}
+          sellerId={listing.user_id || listing.creator?.id || null}
+          open={showOfferModal}
+          onClose={() => setShowOfferModal(false)}
+          onChanged={refreshOffer}
+        />
+      ) : item ? (
+        <ItemOffer
+          listingId={listingId}
+          item={item}
+          open={showOfferModal}
+          onClose={() => setShowOfferModal(false)}
+          onSent={() => { void refreshOffer(); }}
+          onGone={(words) => { toast.error(words); void refreshOffer(); }}
+        />
+      ) : showOfferModal && (
         <OfferModal
           listing={listing}
           existingOffer={existingOffer}

@@ -1,0 +1,194 @@
+//
+//  CompareBidsModel.swift
+//  Pantopus
+//
+//  The poster's bids side by side (`docs/product/deal-agent/02-pilot-contract.md`, section 6), in the server's order and
+//  words. One answer holds the list and every bid's own page, so the two always say the same. A yes goes out with the bid
+//  as it was on the screen: one that moved since is refused, and the page is read again.
+//
+
+import Observation
+import SwiftUI
+
+@Observable
+@MainActor
+final class CompareBidsModel {
+    enum Stage: Equatable {
+        case reading, ready, unread(String)
+    }
+
+    let gigId: String
+    private(set) var stage = Stage.reading
+    private(set) var page: GigCompareResponse?
+    /// "Times are at the task: Pacific Time.", where this device has another clock.
+    private(set) var clock: String?
+    /// Someone was hired, or the task was closed: there is nothing left to compare. Nil until the task was asked.
+    private(set) var isTaskOver: Bool?
+    /// The bid whose booking is on its way.
+    private(set) var busy: String?
+    /// Whom the poster just hired, from here.
+    private(set) var hired: String?
+    var toast: ToastMessage?
+
+    @ObservationIgnored private let api: APIClient
+    @ObservationIgnored private let acceptance: GigBidAcceptanceCoordinator
+    @ObservationIgnored private var number = 0
+    @ObservationIgnored private var listeners: [Task<Void, Never>] = []
+
+    init(gigId: String, api: APIClient = .shared) {
+        self.gigId = gigId
+        self.api = api
+        acceptance = GigBidAcceptanceCoordinator(api: api, checkout: CheckoutCoordinator())
+    }
+
+    func bid(_ id: String) -> GigCompareBid? {
+        page?.bids.first { $0.id == id }
+    }
+
+    var title: String {
+        page?.speaksOfOffers == true ? "Compare helpers" : "Compare bids"
+    }
+
+    /// The one whose payment was begun and not finished.
+    var paying: GigCompareBid? {
+        page?.bids.first(where: \.isBeingPaid)
+    }
+
+    /// Such a payment books nobody.
+    func unfinished(_ bid: GigCompareBid) -> String? {
+        guard bid.isBeingPaid, busy == nil else { return nil }
+        let name = bid.person.name.split(separator: " ").first.map(String.init) ?? bid.person.name
+        return "The payment isn\u{2019}t finished, so \(name) isn\u{2019}t booked yet."
+    }
+
+    var picked: GigCompareBid? {
+        page?.recommendation.flatMap { bid($0.bidId) }
+    }
+
+    // MARK: Reading
+
+    func read() async {
+        number += 1
+        let read = number
+        if page == nil { stage = .reading }
+        do {
+            let fresh: GigCompareResponse = try await api.request(GigScopeEndpoints.compare(gigId: gigId))
+            guard read == number else { return }
+            page = fresh
+            stage = .ready
+            await readTask()
+        } catch {
+            guard read == number, !Task.isCancelled else { return }
+            if case APIError.notFound = error { await GigScopeFlags.shared.recheck() }
+            // What was there stays; its buttons ask the server anyway.
+            if page == nil { stage = .unread(DealWords.reading(error)) }
+        }
+    }
+
+    /// What only the task itself says. Without an answer the page stays as it is.
+    private func readTask() async {
+        guard let detail: GigDetailResponse = try? await api.request(GigsEndpoints.detail(id: gigId)) else {
+            isTaskOver = isTaskOver ?? false
+            return
+        }
+        clock = DealTimes.note(zone: detail.gig.timeZone)
+        isTaskOver = detail.gig.status.map { $0.lowercased() != "open" } == true
+    }
+
+    /// Reads again whenever a bid comes, changes or lapses, for as long as the page is shown.
+    func follow() async {
+        let socket = SocketClient.shared
+        GigRoom.hold(gigId)
+        defer { GigRoom.letGo(gigId) }
+        await withTaskGroup(of: Void.self) { group in
+            for name in ["gig:bid-update", "gig:status-change"] {
+                let events = socket.events(named: name, as: GigRoomEvent.self)
+                group.addTask { [weak self] in
+                    for await event in events {
+                        guard let self, event.gigId == nil || event.gigId == gigId else { continue }
+                        await read()
+                    }
+                }
+            }
+            let states = socket.connectionStates()
+            group.addTask { [weak self] in
+                var was: Bool?
+                for await state in states {
+                    guard let self else { return }
+                    let now = state == .connected
+                    if now, was == false {
+                        await GigRoom.joinAgain(gigId)
+                        await read()
+                    }
+                    was = now
+                }
+            }
+        }
+    }
+
+    /// Reads again right after the moment a bid lapses or "Compare until" passes.
+    func readWhenDue() async {
+        guard let due = DealTimes.date(page?.reviewBy) else { return }
+        let wait = due.timeIntervalSinceNow + 1
+        guard wait > 0, wait < 24 * 3600 else { return }
+        try? await Task.sleep(for: .seconds(wait))
+        if !Task.isCancelled { await read() }
+    }
+
+    // MARK: Hiring
+
+    /// "Review $85 booking": the app's own accept and payment step, for this bid as it is on the screen and no other.
+    func book(_ bid: GigCompareBid) async {
+        guard busy == nil, bid.review.enabled else { return }
+        guard NetworkMonitor.shared.isOnline else {
+            toast = ToastMessage(text: DealWords.offline, kind: .error)
+            return
+        }
+        busy = bid.id
+        defer { busy = nil }
+        let expected = GigExpectedBid(amountCents: bid.amountCents, updatedAt: bid.updatedAt)
+        switch await acceptance.accept(gigId: gigId, bidId: bid.id, expected: expected) {
+        case .accepted:
+            hired = bid.person.name
+        case .canceled:
+            toast = ToastMessage(text: "Payment canceled.", kind: .neutral)
+        case let .failed(words):
+            toast = ToastMessage(text: words, kind: .error)
+        }
+        await read()
+    }
+
+    /// The payment that was begun is let go; the bid waits as before.
+    func letGo(_ bid: GigCompareBid) async {
+        guard busy == nil else { return }
+        busy = bid.id
+        defer { busy = nil }
+        switch await acceptance.cancel(gigId: gigId, bidId: bid.id) {
+        case .accepted: hired = bid.person.name
+        case .canceled: toast = ToastMessage(text: "Payment setup canceled.", kind: .success)
+        case let .failed(words): toast = ToastMessage(text: words, kind: .error)
+        }
+        await read()
+    }
+
+    /// The change that was asked for is taken back: the bid stands as the helper sent it.
+    func takeBack(_ bid: GigCompareBid) async {
+        guard busy == nil else { return }
+        busy = bid.id
+        defer { busy = nil }
+        do {
+            _ = try await api.request(GigOwnerActionsEndpoints.withdrawCounter(gigId: gigId, bidId: bid.id), as: PlaceBidResponse.self)
+            toast = ToastMessage(text: "You took it back.", kind: .success)
+        } catch {
+            toast = ToastMessage(text: DealWords.words(for: error), kind: .error)
+        }
+        await read()
+    }
+}
+
+extension GigCompareResponse {
+    /// The instructions this task has; ones that are over are given anew.
+    var liveDeal: Deal? {
+        deal.flatMap { $0.state == "over" ? nil : $0 }
+    }
+}

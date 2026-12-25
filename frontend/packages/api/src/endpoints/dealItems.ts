@@ -1,0 +1,463 @@
+// ============================================================
+// BUYING AND SELLING ITEMS WITH THE DEAL AGENT (docs/product/deal-agent/07-items-contract.md)
+// Facts a seller confirms, how an item changes hands, offers with a day and an hour, one question for everyone, a seller's
+// ranked offers (`deal_items`); "Find it for me" and "Sell with Pantopus" (`deal_agent`); offers for discussion
+// (`deal_negotiation`); one automatic yes (`deal_auto_accept`). Every sentence is the server's. A least price, a limit, the
+// order of offers and why one is good are only ever in the answer to their owner: they never go into a log or an address.
+// ============================================================
+
+import { get, post, put } from '../client';
+import type { ListingOffer } from './listings';
+import type { DealControl, DealProblem, MoneyRow, TalkControl, TalkMoney, TalkPerson } from './deals';
+
+const QUIET = { suppressDevErrorOverlay: true };
+const at = (listingId: string) => `/api/listings/${encodeURIComponent(listingId)}`;
+function deviceZone(): { device_time_zone?: string } {
+  try {
+    return { device_time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  } catch {
+    return {};
+  }
+}
+
+// ─── Facts, pickup and delivery ─────────────────────────────────────────────
+
+export interface Size { w: number; d: number; h: number }
+/** "yes" or "no", a whole number, or a size in inches. */
+export type FactValue = string | number | Size;
+export interface FactRow {
+  key: string;
+  /** "yes_no", "count" or "size". */
+  type: string;
+  label: string;
+  question: string;
+  choices?: { value: string; label: string }[];
+  /** By answer: "Anyone who can see this listing will see that the legs come off." */
+  will_see?: Record<string, string>;
+  min?: number;
+  max?: number;
+  unit?: string;
+  /** From the words or photos. Never a fact, and never shown as chosen. */
+  suggested: FactValue | null;
+}
+/** What a seller of this category can confirm. `kinds` can be empty: the part is left out. */
+export interface FactList {
+  category: string;
+  kinds: { kind: string; label: string }[];
+  kind: string | null;
+  /** The kind comes from the words, not from a choice. */
+  kind_suggested: boolean;
+  facts: FactRow[];
+  needs_loading: boolean;
+  note: string | null;
+}
+export interface HandoffWindow { days: number[]; from: string; to: string }
+export interface Handoff {
+  pickup: { windows: HandoffWindow[] } | null;
+  delivery: { miles: number; price_cents: number; windows: HandoffWindow[] } | null;
+  loading: 'buyer' | 'seller' | null;
+}
+/** What a seller confirms. null takes one back, a key that isn't there stays as it was. */
+export interface ItemFacts { kind?: string; facts?: Record<string, FactValue | null> }
+
+export async function getFactList(category: string, { kind, text }: { kind?: string | null; text?: string } = {}): Promise<FactList> {
+  return get<FactList>('/api/listings/item-facts', { category, ...(kind ? { kind } : {}), ...(text?.trim() ? { text: text.trim().slice(0, 1500) } : {}) }, QUIET);
+}
+
+export interface ItemBlock {
+  facts_version: number;
+  kind: string | null;
+  kind_label: string | null;
+  facts: { key: string; label: string; text: string; value: FactValue; confirmed_by: string; confirmed_at: string }[];
+  facts_note: string | null;
+  /** What nobody has said. `asked` and `heard` are only this reader's own. */
+  missing: { key: string; label: string; question: string; asked: string | null; heard: string | null }[];
+  can_ask: boolean;
+  can_offer: boolean;
+  /** null: the seller hasn't said. */
+  handoff: {
+    pickup: { line: string; windows: HandoffWindow[] } | null;
+    delivery: { line: string; when: string; miles: number; price_cents: number; windows: HandoffWindow[]; reaches_you: boolean | null; reach_line: string | null } | null;
+    loading: Handoff['loading'];
+    loading_line: string | null;
+    zone: string;
+  } | null;
+}
+export async function getItem(listingId: string): Promise<ItemBlock> {
+  return get<ItemBlock>(`${at(listingId)}/item`, undefined, QUIET);
+}
+/** `facts_version`: as it was read. Another one now is refused with 409 LISTING_CHANGED. */
+export async function saveItem(listingId: string, body: ItemFacts & { handoff?: Handoff | null; facts_version?: number }): Promise<ItemBlock> {
+  return put<ItemBlock>(`${at(listingId)}/item`, body, QUIET);
+}
+
+// ─── An offer ───────────────────────────────────────────────────────────────
+
+/** Everything an offer can say. The server refuses any other field. */
+export interface ItemTerms {
+  facts_version: number;
+  /** The item alone: the server adds the seller's price for delivery. */
+  item_cents: number;
+  handoff: 'pickup' | 'delivery';
+  starts_at: string | null;
+  ends_at: string | null;
+  /** Only for a pickup. */
+  loading: 'buyer' | 'seller' | null;
+  expires_at?: string | null;
+}
+export interface ItemHours { starts_at: string; ends_at: string; label: string }
+export interface ItemChoices {
+  /** One that isn't `enabled` is shown with its `why`. `hours`: the seller's next ones. */
+  ways: { handoff: 'pickup' | 'delivery'; label: string; price_cents: number; hours: ItemHours[]; enabled: boolean; why: string | null }[];
+  loading: { choices: { value: 'buyer' | 'seller' | null; label: string }[]; suggested: 'buyer' | 'seller' | null } | null;
+  time_zone: string;
+}
+export interface OfferForm extends ItemChoices {
+  listing_id: string;
+  title: string;
+  facts_version: number;
+  free: boolean;
+  asking_cents: number | null;
+  asking_line: string;
+  expires: { most_hours: number; line: string };
+  terms: ItemTerms;
+}
+export async function getOfferForm(listingId: string): Promise<OfferForm> {
+  return get<OfferForm>(`${at(listingId)}/offer-form`, undefined, QUIET);
+}
+export interface OfferWarning { kind: string; title?: string; line: string }
+export interface OfferReview { title: string; total_cents: number; rows: MoneyRow[]; warnings: OfferWarning[]; note: string; button: string; expires_at: string }
+/** 05A, before it is sent. Nothing is stored and nobody is told. */
+export async function previewItemOffer(listingId: string, terms: ItemTerms): Promise<OfferReview> {
+  return post<OfferReview>(`${at(listingId)}/offer-preview`, { terms }, QUIET);
+}
+export async function sendItemOffer(listingId: string, body: { terms: ItemTerms; message?: string }): Promise<{ offer: SeenOffer }> {
+  return post<{ offer: SeenOffer }>(`${at(listingId)}/offers`, body, QUIET);
+}
+
+/** What changed about the item: "The legs stay on", "Now: Pickup · Sat · 10–11 AM". */
+export interface ItemChange { key: string; line: string }
+export interface OfferControl { kind: string; label: string; style: string; enabled: boolean; why: string | null }
+/** One offer as one of its two people reads it. What a seller is left with, and why, only ever reaches the seller. */
+export interface OfferView {
+  title: string;
+  total_cents: number;
+  /** null: it only names a price. */
+  terms: { total_cents: number; item_cents: number; delivery_cents: number; handoff: string | null; window: { start: string; end: string; zone: string } | null; loading: string | null } | null;
+  facts_version: number | null;
+  rows: MoneyRow[];
+  outdated: { line: string; changes: ItemChange[]; facts_version: number } | null;
+  controls: OfferControl[];
+  lead?: string | null;
+  line?: string;
+  money?: { rows: MoneyRow[]; net_cents: number } | null;
+  why?: string | null;
+  note?: string | null;
+  /** Once it is accepted. null: it isn't paid in Pantopus. */
+  payment?: { state: string; confirmed: boolean; line: string } | null;
+}
+export interface SeenOffer extends ListingOffer {
+  view?: OfferView;
+  /** An accepted one holds the item until then. */
+  accepted_until?: string | null;
+  facts_version?: number | null;
+}
+/** Today's list of offers, each with its `view` while the switch is on. A buyer gets only their own. */
+export async function getSeenOffers(listingId: string): Promise<{ offers: SeenOffer[] }> {
+  return get<{ offers: SeenOffer[] }>(`${at(listingId)}/offers`, undefined, QUIET);
+}
+/** After a correction: keeps the offer as it is, or leaves one that was accepted. A waiting one is taken back with `withdrawOffer`. */
+export async function reviewItemOffer(listingId: string, offerId: string, body: { facts_version: number; keep: boolean }): Promise<{ offer: SeenOffer }> {
+  return post<{ offer: SeenOffer }>(`${at(listingId)}/offers/${encodeURIComponent(offerId)}/review`, body, QUIET);
+}
+
+/** A buyer as a listing names people. */
+export interface Buyer { id?: string; userId?: string; displayName?: string; handle?: string | null; avatarUrl?: string | null }
+export interface Evidence { basis: string; count: number; days: number | null; median_cents: number | null; low_cents: number | null; high_cents: number | null; line: string }
+export interface InboxOffer extends OfferView {
+  id: string;
+  status: string;
+  buyer: Buyer | null;
+  message: string | null;
+  counter_cents: number | null;
+  updated_at: string;
+  talk: ItemTalkItem | null;
+  note_line: string | null;
+  /** The seller's first offer for discussion about it, with what its sheet starts from. null: it can't be discussed. */
+  propose?: { label: string; form: ItemTalkForm } | null;
+  /** An accepted one holds the item until then. */
+  accepted_until?: string | null;
+}
+/** One listing's offers, in its seller's own order. Theirs alone, and never sorted here. */
+export interface Inbox {
+  as_of: string;
+  listing_id: string;
+  title: string;
+  status: string;
+  count_line: string | null;
+  asking_line: string | null;
+  offers: InboxOffer[];
+  /** Discussions with people who have no offer. */
+  talks: ItemTalkItem[];
+  recommendation: { offer_id: string; title: string; line: string | null } | null;
+  no_pick: string | null;
+  deal: { id: string; state: string; revision: number } | null;
+  evidence: Evidence | null;
+  empty: { title: string; line: string } | null;
+}
+export async function getInbox(listingId: string): Promise<Inbox> {
+  return get<Inbox>(`${at(listingId)}/inbox`, undefined, QUIET);
+}
+
+// ─── Questions, asked once ──────────────────────────────────────────────────
+
+/** `state`: "known", "asked", "answered" or "unsure". */
+export interface Asked { key: string; state: string; line: string }
+export async function askSeller(listingId: string, keys: string[]): Promise<{ answers: Asked[] }> {
+  return post<{ answers: Asked[] }>(`${at(listingId)}/ask`, { keys }, QUIET);
+}
+/** One question as its seller answers it. How many want to know, never who. */
+export interface ItemQuestion extends Omit<FactRow, 'suggested' | 'will_see'> {
+  listing_id: string;
+  title: string;
+  count: number;
+  count_line: string;
+  note: string;
+  unsure: { label: string; line: string };
+  publish: { label: string; checked: boolean; sees: Record<string, string> | null; what_they_see: Record<string, string> | null; line: string | null; button: string };
+  once: { label: string; line: string };
+  skip: { label: string; line: string };
+}
+export async function getQuestions(listingId: string): Promise<{ listing_id: string; title: string; questions: ItemQuestion[] }> {
+  return get(`${at(listingId)}/ask`, undefined, QUIET);
+}
+export interface QuestionDone { listing_id: string; key: string; told: number; line: string }
+export async function answerItemQuestion(listingId: string, key: string, body: { answer: FactValue; publish: boolean; facts_version?: number }): Promise<QuestionDone> {
+  return post<QuestionDone>(`${at(listingId)}/ask/${encodeURIComponent(key)}/answer`, body, QUIET);
+}
+export async function skipItemQuestion(listingId: string, key: string): Promise<QuestionDone> {
+  return post<QuestionDone>(`${at(listingId)}/ask/${encodeURIComponent(key)}/skip`, {}, QUIET);
+}
+
+// ─── Discussing an item ─────────────────────────────────────────────────────
+
+export interface ItemTalkForm extends ItemChoices { terms: Omit<ItemTerms, 'expires_at'> }
+export interface ItemTalkOffer { total_cents: number; price_line: string; time_line: string | null; rows: MoneyRow[]; changes: string[] }
+export interface ItemTalkStep { revision: number; kind: string; mine: boolean; by: string; automatic: boolean; at: string; when_line: string; title: string; offer: ItemTalkOffer | null }
+/** Settled terms as the buyer's offer. `review` is shown first, `body` is sent exactly as it is. */
+export interface ItemTalkSend { method: string; path: string; body: Record<string, unknown>; review: { title: string; rows: MoneyRow[]; note: string } }
+export interface ItemTalk {
+  id: string;
+  listing_id: string;
+  title: string;
+  you: 'buyer' | 'seller';
+  with: TalkPerson;
+  state: string;
+  revision: number;
+  status: { label: string; line: string };
+  waiting_on: 'you' | 'them' | null;
+  answer_by: string | null;
+  steps: ItemTalkStep[];
+  on_table: number;
+  turns: { yours_left: number; line: string | null };
+  note: string | null;
+  money: (Omit<TalkMoney, 'warnings'> & { warnings: OfferWarning[] }) | null;
+  form: ItemTalkForm | null;
+  send: ItemTalkSend | null;
+  agent: { deal_id: string; on: boolean; line: string | null; why: { revision: number | null; at: string; line: string }[] } | null;
+  controls: (TalkControl & { offer_id?: string })[];
+  link: string;
+  time_zone: string;
+}
+export interface ItemTalkItem { id: string; listing_id: string; title: string; with: TalkPerson; state: string; revision: number; waiting_on: string | null; line: string; status_line: string; link: string }
+export interface ItemTalkList { listing_id: string; you: string; talks: ItemTalkItem[]; start: { label: string; line: string; form: ItemTalkForm } | null }
+export interface ItemTalkPreview { title: string; offer: ItemTalkOffer; money: ItemTalk['money']; note: string; turns_line: string; button: string }
+
+const talksOf = (listingId: string) => `${at(listingId)}/talks`;
+const talkOf = (listingId: string, talkId: string) => `${talksOf(listingId)}/${encodeURIComponent(talkId)}`;
+export async function getItemTalks(listingId: string): Promise<ItemTalkList> {
+  return get<ItemTalkList>(talksOf(listingId), undefined, QUIET);
+}
+export async function getItemTalk(listingId: string, talkId: string): Promise<ItemTalk> {
+  return get<ItemTalk>(talkOf(listingId, talkId), undefined, QUIET);
+}
+export async function previewItemTalk(listingId: string, about: { talk_id?: string; offer_id?: string }, terms: ItemTalkForm['terms']): Promise<ItemTalkPreview> {
+  return post<ItemTalkPreview>(`${talksOf(listingId)}/preview`, { ...about, terms }, QUIET);
+}
+/** A buyer's first offer for discussion, or a seller's answer to a waiting offer (`offer_id`). */
+export async function beginItemTalk(listingId: string, body: { request_id: string; offer_id?: string; terms: ItemTalkForm['terms'] }): Promise<ItemTalk> {
+  return post<ItemTalk>(talksOf(listingId), body, QUIET);
+}
+export async function sendItemTalkOffer(listingId: string, talkId: string, body: { request_id: string; revision: number; terms: ItemTalkForm['terms'] }): Promise<ItemTalk> {
+  return post<ItemTalk>(`${talkOf(listingId, talkId)}/offer`, body, QUIET);
+}
+/** Books nothing. */
+export async function agreeToItemTerms(listingId: string, talkId: string, body: { request_id: string; revision: number }): Promise<ItemTalk> {
+  return post<ItemTalk>(`${talkOf(listingId, talkId)}/agree`, body, QUIET);
+}
+export async function passOnItemTalk(listingId: string, talkId: string, body: { request_id: string; revision: number }): Promise<ItemTalk> {
+  return post<ItemTalk>(`${talkOf(listingId, talkId)}/pass`, body, QUIET);
+}
+export async function takeOverItemTalk(listingId: string, talkId: string): Promise<ItemTalk> {
+  return post<ItemTalk>(`${talkOf(listingId, talkId)}/take-over`, {}, QUIET);
+}
+/** What was settled, sent as the buyer's own offer. */
+export async function sendSettledOffer(send: ItemTalkSend): Promise<{ offer: SeenOffer }> {
+  return post<{ offer: SeenOffer }>(send.path, send.body, QUIET);
+}
+
+// ─── "Find it for me" and "Sell with Pantopus" ──────────────────────────────
+
+export type ItemLevel = 'assist' | 'negotiate';
+/** What a buyer needs: an answer, at least a number, or at most a size. */
+export interface Must { key: string; value?: string; min?: number; max?: Partial<Size> }
+export interface BuyerTerms {
+  level?: ItemLevel;
+  saved_search_id?: string | null;
+  query?: string | null;
+  category?: string | null;
+  kind?: string | null;
+  must?: Must[];
+  condition?: string | null;
+  handoff?: 'delivery' | 'pickup' | 'either';
+  by?: string | null;
+  radius_miles?: number | null;
+  /** null: no limit. Left out: the saved search's own. */
+  limit_cents?: number | null;
+  priority?: 'best_value' | 'soonest' | 'lowest_cost';
+  until?: string | null;
+  ask?: boolean;
+  target_cents?: number | null;
+  last_cents?: number | null;
+  same_day_cents?: number | null;
+  can_load?: boolean;
+  per_day?: number;
+}
+export interface SellerTerms {
+  level?: ItemLevel;
+  min_net_cents?: number | null;
+  by?: string | null;
+  loading?: 'buyer' | 'seller' | null;
+  strategy?: 'fast' | 'balanced' | 'top';
+  until?: string | null;
+  target_cents?: number | null;
+  last_cents?: number | null;
+  /** One automatic yes, from this price for the item. */
+  auto?: { from_cents: number } | null;
+}
+interface ItemPreview<T> {
+  /** null while something isn't right, and always for a listing that isn't posted. */
+  card_id: string | null;
+  expires_at: string | null;
+  rule_id: string | null;
+  revision: number | null;
+  draft?: boolean;
+  title: string;
+  terms: T & { zone?: string; listing_id?: string };
+  summary: { label: string; value: string }[];
+  allowed: string[];
+  never: string[];
+  others_see: string;
+  ends_line: string;
+  problems: DealProblem[];
+  levels: { id: string; title: string; line: string; offered: boolean; why: string | null }[];
+}
+export type BuyerPreview = ItemPreview<BuyerTerms>;
+export type SellerPreview = ItemPreview<SellerTerms> & {
+  strategies: { id: string; title: string; line: string }[];
+  gross_cents: number | null;
+  automatic: { title: string; line: string; offered: boolean; why: string | null };
+};
+interface Changing { id: string; revision: number }
+const changing = (rule?: Changing | null) => (rule ? { rule_id: rule.id, revision: rule.revision } : {});
+/** Reads the terms back. It gives no permission. */
+export async function previewFind(terms: BuyerTerms, rule?: Changing | null): Promise<BuyerPreview> {
+  return post<BuyerPreview>('/api/ai/deals/preview', { role: 'buyer', subject: null, terms, ...changing(rule), ...deviceZone() }, QUIET);
+}
+export async function previewSell(listingId: string, terms: SellerTerms, rule?: Changing | null): Promise<SellerPreview> {
+  return post<SellerPreview>('/api/ai/deals/preview', { role: 'seller', subject: { type: 'listing', id: listingId }, terms, ...changing(rule), ...deviceZone() }, QUIET);
+}
+/** A listing as its form has it. */
+export interface ListingDraft { title: string; category: string; kind?: string | null; price: number | null; handoff?: Handoff | null; location?: { latitude: number; longitude: number } | null }
+export async function previewSellDraft(listing: ListingDraft, terms: SellerTerms): Promise<SellerPreview> {
+  return post<SellerPreview>('/api/ai/deals/preview', { role: 'seller', subject: { type: 'listing_draft', ...listing }, terms, ...deviceZone() }, QUIET);
+}
+
+/** Something that fits, or would if its listing said more (`fit`: "ask"). */
+export interface ItemMatch {
+  listing_id: string;
+  title: string;
+  fit: string;
+  headline: string | null;
+  total_cents: number | null;
+  rows: MoneyRow[];
+  condition: string | null;
+  when_line: string | null;
+  place_line: string;
+  has: { key: string; line: string }[];
+  missing: { key: string; question: string }[];
+  asked: boolean;
+  why: string | null;
+  terms: ItemTerms | null;
+  link: string;
+}
+export interface Proposal {
+  /** "match", "suggested" or "settled". */
+  kind: string;
+  listing_id: string;
+  title: string;
+  name: string;
+  needs_title: string;
+  needs_line: string;
+  rows: MoneyRow[];
+  why_title: string;
+  why: string;
+  note: string;
+  button: string;
+  terms: ItemTerms | null;
+  talk: { id: string; revision: number } | null;
+  link: string;
+}
+interface ItemDealBase {
+  id: string;
+  state: string;
+  revision: number;
+  level: ItemLevel;
+  title: string;
+  status_line: string;
+  line: string;
+  sentence: string;
+  rows: { label: string; value: string }[];
+  promise: string | null;
+  summary: { label: string; value: string }[];
+  controls: DealControl[];
+  history: { at: string; day: string; line: string }[];
+  talks: ItemTalkItem[];
+  none: { title: string; line: string; actions?: string[] } | null;
+  evidence: Evidence | null;
+  link: string | null;
+}
+export interface BuyerDeal extends ItemDealBase {
+  role: 'buyer';
+  terms: BuyerTerms & { zone?: string };
+  proposal: Proposal | null;
+  matches: ItemMatch[];
+  ask: ItemMatch[];
+  matches_line: string | null;
+  matches_note: string | null;
+  offers: { id: string; listing_id: string; title: string; status: string; line: string; link: string }[];
+}
+export interface SellerDeal extends ItemDealBase {
+  role: 'seller';
+  terms: SellerTerms & { zone?: string; listing_id: string };
+  listing_id: string;
+  count_line: string | null;
+  recommendation: Inbox['recommendation'];
+  no_pick: string | null;
+  best: InboxOffer | null;
+}
+export type ItemDeal = BuyerDeal | SellerDeal;
+/** The same address as a task's or a search's: `role` says which of them it is. */
+export async function getItemDeal(id: string): Promise<ItemDeal> {
+  return get<ItemDeal>(`/api/ai/deals/${encodeURIComponent(id)}`, undefined, QUIET);
+}

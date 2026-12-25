@@ -15,6 +15,8 @@ const words = require('./words');
 const scope = require('./scope');
 const places = require('./places');
 const compare = require('./compare');
+const use = () => require('./learn/use');
+const weekend = () => require('./learn/weekend');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -61,6 +63,8 @@ const helperSchema = Joi.object({
   cents_per_mile: Joi.number().integer().min(0).max(1000).default(0),
   buffer_minutes: Joi.number().integer().min(0).max(480).default(30),
   until: Joi.date().iso().allow(null).default(null),
+  // "Handle everything": how many jobs it may say yes to by itself, on a switch of its own (accept.js).
+  auto: Joi.object({ most_jobs: Joi.number().integer().min(1).max(5).required() }).allow(null).default(null),
 });
 
 /** 4 PM the day before the job; an hour before it when that is less than three hours away; two days from now without a day. */
@@ -80,6 +84,7 @@ const allDays = (windows) => [...new Set(windows.flatMap((window) => window.days
 const dayName = (day, short) => DateTime.fromObject({ weekYear: 2026, weekNumber: 1, weekday: day }).toFormat(short ? 'ccc' : 'cccc');
 /** "Weekend work", "Weekday work", "Saturday work", "Work near you" */
 function helperTitle(terms) {
+  if (terms.plan) return 'Weekend plan';
   const days = allDays(terms.windows);
   if (days.length === 1) return `${dayName(days[0])} work`;
   if (days.every((day) => WEEKEND.includes(day))) return 'Weekend work';
@@ -124,7 +129,7 @@ function clockProblem(windows, zone, now, until) {
 /**
  * The poster's terms for one task: { terms, problems, summary, … }. The task's own times win over the goal's.
  */
-function forPoster(gig, given, now, { negotiation = false } = {}) {
+function forPoster(gig, given, now, { negotiation = false, live = null } = {}) {
   const zone = places.gigZone(gig);
   const local = words.at(now, zone);
   const problems = [];
@@ -148,6 +153,8 @@ function forPoster(gig, given, now, { negotiation = false } = {}) {
     target_cents: given.target_cents ?? null, last_cents: given.last_cents ?? null, trades, questions: QUESTIONS.filter((kind) => (given.questions || QUESTIONS).includes(kind)),
     // What it was reviewed for: a task that asks for something else needs a new look.
     ...(given.level === 'negotiate' ? { scope_version: gig.scope_version ?? 1, task_key: compare.taskKey(gig) } : {}),
+    // What they let Pantopus remember (services/deals/learn), where the task's own hours leave a choice.
+    ...(live ? use().time(words.taskTimes(gig, zone), given, live) : {}),
   };
   problems.push(...(given.level === 'negotiate' && !levels[1].offered && levels[1].why ? [{ field: 'level', line: levels[1].why }] : []), ...posterPriceProblems(terms));
   return { terms, problems, levels, title: gig.title, ends: until, local, ...posterWords(gig, terms, local) };
@@ -206,6 +213,7 @@ function posterWords(gig, terms, now) {
       ...(scope.asked(gig).length ? [{ label: 'Must include', value: mustText(asked) }] : []),
       { label: 'Compare until', value: `${words.shortDay(until, now)} · ${words.hour(until)}` },
       { label: 'What matters most', value: PRIORITY_WORDS[terms.priority] },
+      ...(terms.prefer_time ? [{ label: 'At the same price', value: `${words.capital(terms.prefer_time)} first` }] : []),
       ...(terms.level === 'negotiate' ? negotiationRows(gig, terms) : []),
     ],
     ...(terms.level === 'negotiate' ? {
@@ -235,22 +243,31 @@ function negotiationRows(gig, terms) {
   ];
 }
 
+// A weekend plan is put together with its helper, job by job (learn/weekend.js).
+const ASKS_FIRST = 'A weekend plan asks before each job.';
 /** The helper's search: from their home, in its zone. */
-function forHelper(home, given, now, { adult = null, negotiation = false } = {}) {
+function forHelper(home, given, now, { adult = null, negotiation = false, automatic = false, paid = true, live = null, raw = null } = {}) {
+  const filled = live ? use().kinds(raw, given, live) : { categories: given.categories };
   const problems = [];
   // Asked once, the way a first bid asks; a search for someone who can't take a task would only ever find nothing.
   if (adult) problems.push({ field: null, code: adult.body.code, line: adult.body.error });
   const zone = home?.zone || 'America/Los_Angeles';
   const local = words.at(now, zone);
-  const categories = [...new Set(given.categories.map((name) => canonicalGigCategory(name)).filter((name) => GIG_CATEGORIES.includes(name)))];
+  const categories = [...new Set(filled.categories.map((name) => canonicalGigCategory(name)).filter((name) => GIG_CATEGORIES.includes(name)))];
   const latest = local.plus({ days: HELPER_DAYS_MOST });
-  const until = given.until ? words.at(given.until, zone) : local.plus({ days: HELPER_DAYS }).set({ hour: 21, minute: 0, second: 0, millisecond: 0 });
+  // "Plan my weekend": its own hours and its own end.
+  const planned = given.plan ? weekend().prepare(given, raw, local) : null;
+  if (planned) problems.push(...planned.problems);
+  const until = planned ? planned.until : given.until ? words.at(given.until, zone) : local.plus({ days: HELPER_DAYS }).set({ hour: 21, minute: 0, second: 0, millisecond: 0 });
   if (!home) problems.push({ field: 'radius_miles', line: 'Add your home to search near it.' });
   if (!categories.length) problems.push({ field: 'categories', line: 'Choose at least one kind of job.' });
-  const windows = given.windows.map((window) => ({ days: [...window.days].sort((a, b) => a - b), from: window.from, to: window.to }));
+  const windows = (planned ? planned.windows : given.windows).map((window) => ({ days: [...window.days].sort((a, b) => a - b), from: window.from, to: window.to }));
   if (!windows.length) problems.push({ field: 'windows', line: 'Say when you’re available.' });
   if (windows.some((window) => window.from >= window.to)) problems.push({ field: 'windows', line: 'A day has to end after it starts. For a night, add two times.' });
-  if (until <= local) problems.push({ field: 'until', line: 'That day has passed. Choose a later one.' });
+  if (planned) {
+    const line = clockProblem(windows, zone, words.at(planned.from.toMillis(), zone), until);
+    if (line) problems.push({ field: 'windows', line });
+  } else if (until <= local) problems.push({ field: 'until', line: 'That day has passed. Choose a later one.' });
   else if (until > latest) problems.push({ field: 'until', line: `Choose a day before ${latest.toFormat('LLL d')}.` });
   else {
     const line = clockProblem(windows, zone, local, until);
@@ -269,15 +286,40 @@ function forHelper(home, given, now, { adult = null, negotiation = false } = {})
   if (target && rate && target < rate) problems.push({ field: 'target_cents_per_hour', line: `That’s under your ${words.dollars(rate)} minimum.` });
   else if (last && target && last > target) problems.push({ field: 'last_cents_per_hour', line: 'Your last offer can’t be more than what you aim for.' });
   else if (last && rate && last < rate) problems.push({ field: 'last_cents_per_hour', line: `That’s under your ${words.dollars(rate)} minimum.` });
+  if (given.auto) {
+    if (planned) problems.push({ field: 'auto', line: ASKS_FIRST });
+    else if (!automatic) problems.push({ field: 'auto', line: 'This isn’t available right now.' });
+    if (!rate) problems.push({ field: 'min_net_cents_per_hour', line: 'Say the least you work for by the hour. I never go under it.' });
+    if (level !== 'negotiate' && known.size && !covers.length) problems.push({ field: 'covers', line: 'Say what you can do and bring. I never promise anything else.' });
+    if (!trip && !perMile) problems.push({ field: 'trip_minutes', line: 'Say how long you’d travel, or what a mile costs you, so that I count it.' });
+    if (!paid) problems.push({ field: 'auto', code: 'payout_onboarding_required', line: 'Set up how you get paid first. Open your Wallet to do it.' });
+  }
   const more = { target_cents_per_hour: target ?? null, last_cents_per_hour: last ?? null, covers, other_minutes: given.other_minutes ?? 0, start_talks: given.start_talks ?? true, per_day: given.per_day ?? 3 };
-  const terms = { role: 'helper', level, ...more, categories, radius_miles: radius, windows, min_net_cents_per_hour: rate, trip_minutes: trip, cents_per_mile: perMile, buffer_minutes: buffer, until: until.toUTC().toISO(), zone };
-  return { terms, problems, levels: helperLevels(negotiation), covers_options: options, title: helperTitle(terms), ends: until, local, ...helperWords(terms, local) };
+  const terms = { role: 'helper', level, ...more, categories, radius_miles: radius, windows, min_net_cents_per_hour: rate, trip_minutes: trip, cents_per_mile: perMile, buffer_minutes: buffer, until: until.toUTC().toISO(), zone, auto: given.auto ? { most_jobs: given.auto.most_jobs } : null, ...(live ? { learned: filled.learned } : {}), ...(planned ? { plan: planned.plan } : {}) };
+  return { terms, problems, levels: helperLevels(negotiation), automatic: { title: 'Handle everything', line: 'Say yes to jobs that fit, as many as you choose. The poster still picks and pays.', offered: automatic && !planned, why: planned ? ASKS_FIRST : automatic ? null : 'This isn’t available right now.', most: 5 }, covers_options: options, title: helperTitle(terms), ends: until, local, ...helperWords(terms, local) };
 }
 
 /** What a helper can say they do and bring, for the kinds of work they chose: [{ category, items: [{ key, label }] }]. */
 const coversOptions = (categories) => categories.map((category) => ({ category, items: scope.catalogue(category).items.map(({ key, label, kind }) => ({ key, label, kind })) })).filter((group) => group.items.length);
 
+const jobsText = (count) => `${words.numberWord(count).toLowerCase()} ${words.plural(count, 'job')}`;
+/** What the helper reads before they allow it to say yes. */
+function automaticWords(terms, until) {
+  const talks = terms.level === 'negotiate';
+  const rate = terms.min_net_cents_per_hour ? `${words.dollars(terms.min_net_cents_per_hour)} an hour` : 'your minimum';
+  return {
+    allowed: [
+      'Look for open tasks that fit', `Say yes to a posted price that leaves you ${rate} or more after the fee and your travel`,
+      ...(talks ? ['Discuss terms, and send the bid once they are settled'] : []), `Keep your hours free for up to ${jobsText(terms.auto.most_jobs)}, with ${terms.buffer_minutes ? words.minutesText(terms.buffer_minutes) : 'no time'} between them`,
+    ],
+    never: ['Take a Need now, licensed or open-ended job, or look after a child', 'Promise work you haven’t said you do', 'Charge or pay anyone', 'Share your minimum, your address or your travel numbers'],
+    others_see: 'The poster sees your yes, marked as from Pantopus for you, and picks. Nobody sees your minimum or your travel numbers.',
+    ends_line: `I’ll look until ${until.toFormat('LLL d')} and say yes to up to ${jobsText(terms.auto.most_jobs)}. You hear of each at once, and can take it back until they pick.`,
+  };
+}
+
 function helperWords(terms, now) {
+  if (terms.plan) return weekend().sheetWords(terms, now);
   const until = words.at(terms.until, terms.zone);
   const miles = `${terms.radius_miles} ${words.plural(terms.radius_miles, 'mile')}`;
   const said = terms.windows.map(windowText);
@@ -291,6 +333,7 @@ function helperWords(terms, now) {
       { label: 'Cost per mile', value: words.dollars(terms.cents_per_mile, { always: true }) },
       { label: 'Time between jobs', value: words.minutesText(terms.buffer_minutes) },
       { label: 'Search ends', value: words.shortDay(until, now) },
+      ...(terms.auto ? [{ label: 'Say yes for me', value: `Up to ${jobsText(terms.auto.most_jobs)}` }, ...(terms.level === 'negotiate' ? [] : [{ label: 'What you do and bring', value: `${words.numberWord((terms.covers || []).length)} ${words.plural((terms.covers || []).length, 'thing')}` }])] : []),
       ...(terms.level === 'negotiate' ? [
         { label: 'Aim for', value: terms.target_cents_per_hour ? `${words.dollars(terms.target_cents_per_hour)} / hour` : 'Not said' },
         { label: 'Last offer', value: terms.last_cents_per_hour ? `${words.dollars(terms.last_cents_per_hour)} / hour` : 'None' },
@@ -298,7 +341,7 @@ function helperWords(terms, now) {
         { label: 'New discussions a day', value: terms.start_talks ? `Up to ${terms.per_day}` : 'None. I only find jobs.' },
       ] : []),
     ],
-    ...(terms.level === 'negotiate' ? {
+    ...(terms.auto ? automaticWords(terms, until) : terms.level === 'negotiate' ? {
       allowed: ['Look for open tasks that fit', ...(terms.start_talks ? [`Suggest terms on up to ${terms.per_day} of them a day, for discussion`] : []), 'Answer offers there with one more of your own, a yes or a pass'],
       never: ['Send a bid or take a job', 'Promise work you haven’t said you do', 'Share your minimum, your address or your travel numbers'],
       others_see: 'The poster sees each offer I send, marked as from Pantopus for you. Nobody sees your minimum, your aim or your travel numbers.',

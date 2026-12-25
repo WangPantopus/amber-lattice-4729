@@ -1,32 +1,35 @@
 'use client';
 
 import Link from 'next/link';
-import { Bookmark, ChevronRight, Sparkles, Wrench } from 'lucide-react';
-import { FIND_WORK_PATH } from '@/components/deals/paths';
-import { MEMORY_PATH, TAKEN_CARE_OF_PATH, useDealAgent, useNegotiation, useTakenCareOf } from '@/lib/takenCareOf';
+import { Bookmark, ChevronRight, Search, Sparkles, Wrench } from 'lucide-react';
+import { FIND_ITEM_PATH, FIND_WORK_PATH } from '@/components/deals/paths';
+import { MEMORY_PATH, TAKEN_CARE_OF_PATH, useDealAgent, useItemDeals, useNegotiation, useTakenCareOf } from '@/lib/takenCareOf';
 
 const ROWS = [
   { href: TAKEN_CARE_OF_PATH, icon: Sparkles, title: 'What Pantopus does for you', line: 'What’s coming up, what’s done and what’s off', testId: 'settings-taken-care-of' },
   { href: MEMORY_PATH, icon: Bookmark, title: 'What Pantopus remembers', line: 'Only you see it. Change or forget anything', testId: 'settings-memory' },
 ];
 /** With `deal_agent` on: what it may do for them now, and where to stop it. */
-const DEAL_ROWS = [
-  { ...ROWS[0], line: 'Searches, comparisons, plans and reminders: see, change, pause or stop them' },
+const DEAL_ROW = { ...ROWS[0], line: 'Searches, comparisons, plans and reminders: see, change, pause or stop them' };
+const WORK_ROWS = [
   { href: FIND_WORK_PATH, icon: Wrench, title: 'Find work for me', line: 'Pantopus looks for jobs that fit. It never sends a bid. Only you see your minimum', testId: 'settings-find-work' },
-  ROWS[1],
+];
+const ITEM_ROWS = [
+  { href: FIND_ITEM_PATH, icon: Search, title: 'Find it for me', line: 'Pantopus looks for one item that fits. It never buys. Only you see your limit', testId: 'settings-find-item' },
 ];
 
 /** Settings' way to the assistant's two pages, by the names the phone apps' Settings use. */
 export default function AssistantSettings() {
   const { on } = useTakenCareOf();
-  const deals = useDealAgent().on;
+  const [gigDeals, itemDeals] = [useDealAgent().on, useItemDeals().on];
+  const deals = gigDeals || itemDeals;
   const negotiation = useNegotiation().on;
   if (!on) return null;
   return (
     <div className="bg-surface rounded-xl border border-app p-6">
       <h2 className="text-lg font-semibold text-app mb-4">Help from Pantopus</h2>
       <div className="space-y-2">
-        {(deals ? DEAL_ROWS : ROWS).map(({ href, icon: Icon, title, line, testId }) => (
+        {(deals ? [DEAL_ROW, ...(gigDeals ? WORK_ROWS : []), ...(itemDeals ? ITEM_ROWS : []), ROWS[1]] : ROWS).map(({ href, icon: Icon, title, line, testId }) => (
           <Link key={href} href={href} data-testid={testId} className="flex w-full items-center gap-3 rounded-lg border border-app px-4 py-3 transition hover-bg-app group">
             <Icon aria-hidden className="h-5 w-5 shrink-0 text-violet-700 dark:text-violet-300" />
             <span className="min-w-0 flex-1">

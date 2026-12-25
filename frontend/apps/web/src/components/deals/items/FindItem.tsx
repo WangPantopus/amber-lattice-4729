@@ -1,0 +1,238 @@
+'use client';
+
+// "Find it for me" (03A; contract 07, section 7): one item, what it must have, how and by when, how far, the most it may cost,
+// until when to look. What Pantopus may do stands whole above the button, as the server reads the terms on the screen; only
+// that reading can be turned on. A saved search is an alert until its owner says more here, and "Save search only" keeps it one.
+
+import { useEffect, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
+import { dealItems, deals, listings, location } from '@pantopus/api';
+import { LISTING_CATEGORIES } from '@pantopus/ui-utils';
+import { useOnlineStatus } from '@/components/map/OfflineIndicator';
+import { savedChanged, savedHref } from '@/components/saved/saved';
+import { needsYouChanged } from '@/components/takenCareOf/keys';
+import Link from '@/components/takenCareOf/OnlineLink';
+import { CouldNotLoad, FILLED_BUTTON, PageFrame, QUIET_BUTTON, RowsWaiting, TEXT_BUTTON } from '@/components/takenCareOf/parts';
+import { toast } from '@/components/ui/toast-store';
+import { TAKEN_CARE_OF_PATH, useItemDeals } from '@/lib/takenCareOf';
+import { useDealPage } from '../guard';
+import { DEAL_KEY } from '../keys';
+import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OneOf, OpenRow, Segments, centsOf } from '../parts';
+import { dealPath } from '../paths';
+import Permission, { Levels, samePermission, useReadBack } from '../Permission';
+import { toField } from '../times';
+import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, PROMISE, codeOf, isRefusal, reasonOf } from '../words';
+import { CONDITION_CHOICES, WAY_LABELS, findDraft, findTerms, findWrong, mustsOf, takeHanded, type FindDraft } from './find';
+import MustFields from './MustFields';
+import { useFactList } from './useItems';
+
+const PRIORITIES = [{ value: 'best_value', label: 'Best value' }, { value: 'soonest', label: 'Soonest' }, { value: 'lowest_cost', label: 'Lowest cost' }] as const;
+const PER_DAY = ['1', '2', '3', '4', '5'];
+interface Saved { id: string; revision: number }
+
+function Dollars({ id, value, onChange, placeholder = 'None', testId }: { id: string; value: string; onChange: (value: string) => void; placeholder?: string; testId: string }) {
+  return <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={id} inputMode="decimal" autoComplete="off" placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value.replace(/[^\d.]/g, '').slice(0, 8))} className={`w-24 text-right ${FIELD}`} data-testid={testId} /></span>;
+}
+
+function FindForm({ start, saved, onDone, onReload }: { start: FindDraft; saved: Saved | null; onDone: (id: string) => void; onReload: () => void }) {
+  const client = useQueryClient();
+  const router = useRouter();
+  const offline = !useOnlineStatus().isOnline;
+  const [draft, setDraft] = useState(start);
+  const [tried, setTried] = useState(false);
+  const [working, setWorking] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ words: string; id?: string; paused?: boolean; stale?: boolean } | null>(null);
+  /** The kind and the category the server understood last: the musts are that kind's. */
+  const [understood, setUnderstood] = useState<{ kind: string | null; category: string | null }>({ kind: start.kind, category: start.category });
+  const change = (part: Partial<FindDraft>) => { setFailure(null); setDraft((now) => ({ ...now, ...part })); };
+
+  const list = useFactList({ category: understood.category ?? 'other', kind: understood.kind, text: '', enabled: !!understood.category }).data ?? null;
+  const facts = list && list.kind === understood.kind ? list.facts : null;
+  const wanted = Object.values(draft.must).some((value) => (typeof value === 'object' ? value.w || value.d || value.h : value));
+  const must = facts ? mustsOf(draft, facts) : wanted && understood.kind ? null : [];
+  const wrong = findWrong(draft);
+  const readable = !Object.keys(wrong).length && !!must;
+  const terms = findTerms(draft, must ?? []);
+  const back = useReadBack(readable ? JSON.stringify([terms, saved]) : null, () => dealItems.previewFind(terms, saved));
+  const [kind, category] = [back.read?.terms.kind ?? null, back.read?.terms.category ?? null];
+  const wordsKnown = !!back.read;
+  useEffect(() => { if (wordsKnown) setUnderstood((now) => (now.kind === kind && now.category === category ? now : { kind, category })); }, [wordsKnown, kind, category]);
+
+  const problems = back.read?.problems ?? [];
+  const nothingYet = !draft.query.trim() && !draft.kind && !draft.category && !draft.searchId;
+  /** What is missing is said once they tried to go on; what doesn't fit, at once. */
+  const said = (field: string) => { const line = problems.find((problem) => problem.field === field)?.line; return line && (tried || !['query', 'target_cents'].includes(field)) ? line : undefined; };
+  const noHome = problems.some((problem) => problem.field === 'radius_miles');
+  const shownFields = ['query', 'radius_miles', 'by', 'until', 'must', 'target_cents', 'last_cents', 'same_day_cents'];
+  const others = problems.filter((problem) => !shownFields.includes(problem.field ?? ''));
+  const negotiating = draft.level === 'negotiate';
+  const offered = back.read?.levels.some((level) => level.id === 'negotiate' && level.offered) ?? false;
+  const kinds = list?.kinds ?? [];
+  const kindLabel = kinds.find((one) => one.kind === understood.kind)?.label ?? null;
+  const count = must?.length ?? 0;
+  const mustLine = back.read?.summary.find((row) => row.label === 'Must have')?.value;
+
+  const begin = async () => {
+    setTried(true);
+    if (working || !readable || !back.settled || !back.read) return;
+    if (!back.read.card_id) { document.querySelector('[data-problem]')?.scrollIntoView({ block: 'center' }); return; }
+    setWorking('start'); setFailure(null);
+    try {
+      const fresh = Date.parse(back.read.expires_at ?? '') > Date.now() + 60_000 ? back.read : await dealItems.previewFind(terms, saved);
+      if (!fresh.card_id || !samePermission(back.read, fresh)) { back.again(); setFailure({ words: 'What I may do has changed. Read it once more.' }); return; }
+      const rule = await deals.startDeal(fresh.card_id);
+      void client.invalidateQueries({ queryKey: DEAL_KEY });
+      needsYouChanged(client);
+      savedChanged(client);
+      toast.success(saved ? 'Saved. I’m looking with these from now on.' : negotiating ? 'I’m looking. You approve before anything is bought.' : 'I’m looking. You make every offer.');
+      onDone(rule.id);
+    } catch (error) {
+      const code = codeOf(error);
+      setFailure({ words: isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED, id: code === 'DEAL_EXISTS' ? (error as { data?: { rule_id?: string } }).data?.rule_id : undefined, paused: code === 'PAUSED_ALL' || code === 'DEAL_LIMIT', stale: code === 'DEAL_CHANGED' });
+    } finally {
+      setWorking(null);
+    }
+  };
+  /** Only an alert, as it is today: around where they look, with the words, the kind of thing and the price. */
+  const saveOnly = async () => {
+    if (working) return;
+    if (draft.searchId) { toast.info('It stays an alert. I do nothing else with it.'); router.push(savedHref('searches')); return; }
+    if (nothingYet) { setTried(true); setFailure({ words: 'Say what you’re looking for.' }); return; }
+    setWorking('save'); setFailure(null);
+    try {
+      const place = (await location.resolveLocation())?.viewingLocation;
+      if (place?.latitude == null || place.longitude == null) { setFailure({ words: 'Choose where you look first, in the Marketplace.' }); return; }
+      const most = centsOf(draft.limit);
+      const cat = draft.category ?? understood.category;
+      await listings.createSavedSearch({ query: draft.query.trim(), filters: { ...(cat ? { category: cat as (typeof LISTING_CATEGORIES)[number]['key'] } : {}), ...(most ? { max_price: most / 100 } : {}) }, latitude: place.latitude, longitude: place.longitude, radius_miles: Number(draft.radius) || 10, notify: true });
+      savedChanged(client);
+      toast.success('Search saved. We’ll tell you when a match is posted.');
+      router.push(savedHref('searches'));
+    } catch (error) {
+      setFailure({ words: isRefusal(error) ? reasonOf(error) : 'Couldn’t save this search. Try again.' });
+    } finally {
+      setWorking(null);
+    }
+  };
+  const hint = (text: string | undefined) => (text ? <span data-problem>{text}</span> : undefined);
+  const heading = back.read && !nothingYet ? back.read.title : 'What are you looking for?';
+  return (
+    <form className="space-y-4" data-testid="findItem" onSubmit={(event) => { event.preventDefault(); void begin(); }}>
+      {noHome ? <InfoCard tone="warn" title="Add your home to search near it." line="The distance is counted from your home. Nobody sees it." testId="findItem.noHome"><Link href="/app/homes/new" className={TEXT_BUTTON}>Add your home</Link></InfoCard> : null}
+      <h2 className="break-words px-1 text-[21px] font-bold leading-7 text-app-text" data-testid="findItem.title">{heading}</h2>
+      <div className={FIELDS}>
+        <FieldRow label="One of these" note={draft.searchId ? 'From your saved search.' : undefined} hint={hint(said('query'))}>
+          {(id) => <input id={id} type="text" autoComplete="off" maxLength={100} placeholder="Standing desk" value={draft.query} onChange={(event) => change({ query: event.target.value })} className={`min-w-0 flex-1 basis-48 ${FIELD}`} data-testid="findItem.query" />}
+        </FieldRow>
+        <OpenRow label="Kind" value={kindLabel ?? (understood.category ? LISTING_CATEGORIES.find((one) => one.key === understood.category)?.label ?? 'Any' : 'Any')} testId="findItem.kind">
+          <div className={FIELDS}>
+            <FieldRow label="Category">
+              {(id) => <select id={id} value={draft.category ?? understood.category ?? ''} onChange={(event) => { const next = event.target.value || null; change({ category: next, kind: null }); setUnderstood({ kind: null, category: next }); }} className={`max-w-full ${FIELD}`} data-testid="findItem.category"><option value="">Any</option>{LISTING_CATEGORIES.map((one) => <option key={one.key} value={one.key}>{one.label}</option>)}</select>}
+            </FieldRow>
+            {kinds.length ? (
+              <FieldRow label="Kind">
+                {(id) => <select id={id} value={understood.kind ?? ''} onChange={(event) => { const next = event.target.value || null; change({ kind: next, category: understood.category }); setUnderstood({ ...understood, kind: next }); }} className={`max-w-full ${FIELD}`} data-testid="findItem.kindOf">{understood.kind ? null : <option value="">Any</option>}{kinds.map((one) => <option key={one.kind} value={one.kind}>{one.label}</option>)}</select>}
+              </FieldRow>
+            ) : null}
+          </div>
+          <Note>I look only among things of this kind.</Note>
+        </OpenRow>
+        <OpenRow label="Must have" value={count ? mustLine ?? `${count} ${count === 1 ? 'thing' : 'things'}` : 'Nothing in particular'} hint={hint(must === null && facts ? 'Check the numbers here.' : said('must'))} testId="findItem.must">
+          {facts?.length ? <><Note>Only what a seller confirmed counts. {draft.ask ? 'What a listing doesn’t say, I ask.' : ''}</Note><div className={FIELDS}><MustFields facts={facts} must={draft.must} onChange={(next) => change({ must: next })} /></div></> : <Note>{understood.kind ? 'Loading…' : 'Choose what kind of thing it is first.'}</Note>}
+        </OpenRow>
+        <FieldRow label="Condition">
+          {(id) => <select id={id} value={draft.condition} onChange={(event) => change({ condition: event.target.value })} className={`max-w-full ${FIELD}`} data-testid="findItem.condition">{CONDITION_CHOICES.map((one) => <option key={one.value} value={one.value}>{one.label}</option>)}</select>}
+        </FieldRow>
+        <OneOf label="How do you want it?" options={(['delivery', 'pickup', 'either'] as const).map((value) => ({ value, label: WAY_LABELS[value] }))} value={draft.way} onChange={(way) => change({ way })} testId="findItem.way" />
+        <FieldRow label={`${draft.way === 'either' ? 'Pickup or delivery' : WAY_LABELS[draft.way]} by`} note={draft.by ? undefined : 'Empty: no day in particular.'} hint={hint(said('by'))}>
+          {(id) => <input id={id} type="datetime-local" value={draft.by} onChange={(event) => change({ by: event.target.value })} className={`max-w-full ${FIELD}`} data-testid="findItem.by" />}
+        </FieldRow>
+        <FieldRow label="Search within" hint={hint(wrong.radius)}>
+          {(id) => <span className="flex items-center gap-1.5 text-[15px] text-app-text-secondary"><input id={id} inputMode="numeric" autoComplete="off" value={draft.radius} onChange={(event) => change({ radius: event.target.value.replace(/\D/g, '').slice(0, 2) })} className={`w-20 text-right ${FIELD}`} data-testid="findItem.radius" />miles</span>}
+        </FieldRow>
+        <FieldRow label="Max total" note="With delivery. Only you see it." hint={hint(wrong.limit)}>
+          {(id) => <Dollars id={id} value={draft.limit} onChange={(limit) => change({ limit })} testId="findItem.limit" />}
+        </FieldRow>
+        <FieldRow label="Stop looking" hint={hint(said('until'))}>
+          {(id) => <input id={id} type="datetime-local" value={draft.until || toField(back.read?.terms.until)} onChange={(event) => change({ until: event.target.value })} className={`max-w-full ${FIELD}`} data-testid="findItem.until" />}
+        </FieldRow>
+      </div>
+      <Segments label="Priority" options={[...PRIORITIES]} value={draft.priority} onChange={(priority) => change({ priority })} testId="findItem.priority" />
+      {offered || negotiating ? (
+        <>
+          <h2 id="find-item-level" className="px-1 text-[19px] font-bold leading-7 text-app-text">What can I do for you?</h2>
+          <Levels id="find-item-level" levels={back.read?.levels ?? []} value={draft.level} onChange={(level) => change({ level })} />
+        </>
+      ) : null}
+      {negotiating ? (
+        <>
+          <Caption>How I negotiate</Caption>
+          <div className={FIELDS}>
+            <FieldRow label="Aim for" note="My first offer, with delivery." hint={hint(wrong.aim ?? said('target_cents'))}>{(id) => <Dollars id={id} value={draft.aim} placeholder="" onChange={(aim) => change({ aim })} testId="findItem.aim" />}</FieldRow>
+            <FieldRow label="Last offer" note="My second and last one. It can stay empty." hint={hint(wrong.last ?? said('last_cents'))}>{(id) => <Dollars id={id} value={draft.last} onChange={(last) => change({ last })} testId="findItem.last" />}</FieldRow>
+            <FieldRow label="More for the same day" note="Up to this much more to have it today. It can stay empty." hint={hint(wrong.sameDay ?? said('same_day_cents'))}>{(id) => <Dollars id={id} value={draft.sameDay} onChange={(sameDay) => change({ sameDay })} testId="findItem.sameDay" />}</FieldRow>
+            <div className="p-3"><Choice on={draft.canLoad} title="I can load it" line="Then I may offer that, too." onChange={(canLoad) => change({ canLoad })} testId="findItem.canLoad" /></div>
+            <FieldRow label="Sellers a day, at most">{(id) => <select id={id} value={draft.perDay} onChange={(event) => change({ perDay: event.target.value })} className={FIELD} data-testid="findItem.perDay">{PER_DAY.map((n) => <option key={n} value={n}>{n}</option>)}</select>}</FieldRow>
+          </div>
+        </>
+      ) : null}
+      <Choice on={draft.ask} title="Ask sellers what their listing doesn’t say" line="A seller reads the question, never who asked it." onChange={(ask) => change({ ask })} testId="findItem.ask" />
+      {back.read ? <div aria-busy={!back.settled} className={back.settled ? '' : 'opacity-60'}><Permission words={back.read} others="What sellers see" /></div>
+        : back.error ? (
+          <InfoCard tone="warn" title={isRefusal(back.error) ? reasonOf(back.error) : NOT_LOADED} status testId="findItem.unread">
+            {codeOf(back.error) === 'DEAL_EXISTS' ? <Link href={dealPath(String((back.error as { data?: { rule_id?: string } }).data?.rule_id))} className={TEXT_BUTTON}>Open it</Link> : codeOf(back.error) === 'DEAL_LIMIT' ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : <button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button>}
+          </InfoCard>
+        ) : <p role="status" className="px-1 text-[15px] text-app-text-secondary">{readable ? 'Reading it back…' : must === null ? 'Loading what it can have…' : 'Check the amounts above first.'}</p>}
+      {back.read ? <Note testId="findItem.ends">{back.read.ends_line} {negotiating ? 'You approve before I buy.' : 'You make every offer.'}</Note> : null}
+      <Note>{PROMISE}</Note>
+      {others.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />)}
+      {tried && back.read && !back.read.card_id && !others.length ? <InfoCard tone="warn" title={problems[0]?.line ?? 'Something above isn’t right yet.'} status testId="findItem.problem" /> : null}
+      {failure ? <InfoCard tone="warn" title={failure.words} status testId="findItem.failure">{failure.id ? <Link href={dealPath(failure.id)} className={TEXT_BUTTON}>Open it</Link> : failure.paused ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : failure.stale ? <button type="button" onClick={onReload} className={TEXT_BUTTON}>Show what’s saved</button> : null}</InfoCard> : null}
+      {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
+      <div className="space-y-1.5">
+        <button type="submit" disabled={working !== null || offline || noHome || !readable || !back.settled} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="findItem.start">{working === 'start' ? 'Saving…' : saved ? 'Use these instructions' : 'Start looking'}</button>
+        {saved ? null : <button type="button" onClick={() => { void saveOnly(); }} disabled={working !== null || offline} className={`w-full ${QUIET_BUTTON}`} data-testid="findItem.saveOnly">{working === 'save' ? 'Saving…' : 'Save search only'}</button>}
+      </div>
+    </form>
+  );
+}
+
+/** `id`: the search being changed. */
+export default function FindItem({ id = null }: { id?: string | null }) {
+  const router = useRouter();
+  const client = useQueryClient();
+  const pathname = usePathname();
+  const search = useSearchParams().get('search');
+  const allowed = useDealPage(useItemDeals(), pathname, '/app/marketplace');
+  const [read, setRead] = useState<{ start: FindDraft; saved: Saved | null } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [refused, setRefused] = useState<{ words: string; full: boolean } | null>(null);
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    if (!allowed) return undefined;
+    let current = true;
+    setFailed(false); setRefused(null); setRead(null);
+    (async () => {
+      const now = id ? await dealItems.getItemDeal(id) : null;
+      if (now && now.role !== 'buyer') { router.replace(dealPath(now.id)); return; }
+      const handed = now || search ? null : takeHanded();
+      // What the server would fill in: its defaults, a saved search's own words, or what runs now. It gives no permission.
+      const first = await dealItems.previewFind(now ? now.terms : search ? { saved_search_id: search } : handed ?? {}, now ? { id: now.id, revision: now.revision } : null);
+      if (current) setRead({ start: findDraft(first.terms, !!now), saved: now ? { id: now.id, revision: now.revision } : null });
+    })().catch((error) => {
+      if (!current) return;
+      if (codeOf(error) === 'DEALS_OFF') void client.invalidateQueries({ queryKey: ['featureFlag', 'deal_agent'] });
+      if (['DEAL_LIMIT', 'SEARCH_NOT_FOUND'].includes(codeOf(error) ?? '')) setRefused({ words: reasonOf(error), full: codeOf(error) === 'DEAL_LIMIT' }); else setFailed(true);
+    });
+    return () => { current = false; };
+  }, [allowed, id, search, round, router, client]);
+  return (
+    <PageFrame title={id ? 'Change search' : 'Find it for me'} back={id ? dealPath(id) : TAKEN_CARE_OF_PATH} testId="findItem.screen">
+      {read ? <FindForm key={read.saved?.revision ?? 0} {...read} onDone={(rule) => router.replace(dealPath(rule))} onReload={() => setRound((n) => n + 1)} />
+        : refused ? <InfoCard tone="plain" title={refused.words} status testId="findItem.refused"><Link href={refused.full ? TAKEN_CARE_OF_PATH : savedHref('searches')} className={TEXT_BUTTON}>{refused.full ? 'Open Taken care of' : 'Your saved searches'}</Link></InfoCard>
+          : failed ? <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us." trying={false} onRetry={() => setRound((n) => n + 1)} testId="findItem.error" />
+            : <RowsWaiting rows={4} label="Loading" />}
+    </PageFrame>
+  );
+}
