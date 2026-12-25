@@ -18,6 +18,7 @@ const { resolveHomeTimezone } = require('../../utils/timezone');
 const { getUserAccess } = require('../../utils/homePermissions');
 const { localDisplayNames } = require('../../utils/identityProfiles');
 const homeRecordService = require('../homeRecordService');
+const { weekAt } = require('./when');
 const homeAsks = require('../homeAsks');
 const planService = require('../plans/planService');
 const { loadViewer } = require('../plans/planViewer');
@@ -32,7 +33,6 @@ const { questionsFor } = require('./questions');
 const store = require('./store');
 
 const SWITCH = 'your_week';
-const READY_HOUR = 17;
 // Saved as 9 AM that day, as every app saves a day without a time.
 const DAY_ONLY_HOUR = 9;
 // A week that couldn't be finished is tried again, but not at every read.
@@ -56,15 +56,6 @@ const TRY_LATER = words("We couldn't check everything", 'Try again in a while.')
 const weekOn = (user) => isFeatureEnabled(SWITCH, { id: user.id, role: user.role || null });
 
 // ─── When ──────────────────────────────────────────────────────────────────
-
-/** The week to show now, or the next one: { open, monday, sunday, closes }, by the home's clock. */
-function weekAt(now) {
-  const today = now.startOf('day');
-  const issued = now.weekday === 7 && now.hour >= READY_HOUR;
-  const open = issued || now.weekday <= 3;
-  const monday = now.weekday === 7 ? today.plus({ days: issued ? 1 : -6 }) : today.minus({ days: now.weekday - 1 });
-  return { open, monday, sunday: monday.minus({ days: 1 }).toISODate(), closes: monday.plus({ days: 3 }) };
-}
 
 const datesOf = (monday) => Array.from({ length: 7 }, (_, i) => monday.plus({ days: i }));
 function spanWords(monday) {

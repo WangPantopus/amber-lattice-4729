@@ -76,9 +76,11 @@ function spanWords({ first, back }) {
 }
 
 /** Their own plans that start in those days, also when they are away already. */
-async function plansIn(user, trip) {
-  if (!(await isFeatureEnabled('plans', user))) return [];
-  const { hosting, going } = await planService.listMine(await loadViewer(user));
+const cardsOf = ({ hosting, going }) => [...hosting, ...going];
+/** This person's own plans, as cards: { hosting, going }. None with Plans off. */
+const plansOf = async (user) => (await isFeatureEnabled('plans', user) ? planService.listMine(await loadViewer(user)) : { hosting: [], going: [] });
+
+async function plansIn({ hosting, going }, trip) {
   const from = Math.max(trip.first.toMillis(), trip.now.toMillis());
   const rows = (cards, say) => cards.filter((card) => ['upcoming', 'live'].includes(card.state) && !card.dates && card.starts_at
     && Date.parse(card.starts_at) >= from && Date.parse(card.starts_at) < trip.back.toMillis())
@@ -127,8 +129,11 @@ async function page(person, { now: at = new Date() } = {}) {
   const back = part('turn_on', () => turnOn({ records, care }), null);
   if (!trip) return { ...blank(at, null), turn_on: turnOnView(await back), problem: late.length ? words("We couldn't check everything", 'Try again in a while.') : null };
   const record = records.find((one) => one.id === trip.id) || null;
+  const own = plansOf(user);
+  own.catch(() => null);
   const [found, plans, going, again] = await Promise.all([
-    part('rows', async () => rowsFor({ userId: user.id, trip, record, canAsk: await canAsk(user) }), null), part('plans', () => plansIn(user, trip), []),
+    // Without the plans nobody can be asked: whoever is out with them that evening would be, and Your week never asks them.
+    part('rows', async () => { const cards = await own.then(cardsOf, () => null); return rowsFor({ userId: user.id, trip, record, canAsk: Boolean(cards) && await canAsk(user), plans: cards || [] }); }, null), part('plans', async () => plansIn(await own, trip), []),
     part('goes_on', async () => goesOn({ userId: user.id, trip, record, care: await care() }), []), back,
   ]);
   return {
@@ -159,12 +164,15 @@ async function ask(user, { id, row_id: rowId, user_id: to }, { io, now: at = new
   const trip = await tripFor(user, id, at);
   const [kind, date] = rowId.split(':');
   const me = String(user.id);
-  const there = kind === 'bins' && (await pickupsIn(trip, me) || []).some((pickup) => pickup.date === date);
+  const there = kind === 'bins' && (await pickupsIn(trip, me) || []).find((pickup) => pickup.date === date);
   if (!there || !(await canAsk(user))) throw changed();
   const [before, people] = await Promise.all([homeAsks.asksFor(trip.home.id, date), homeAsks.peopleAtHome(trip.home.id, me)]);
   // The same tap again finds its request sent.
   if (before.some((one) => one.user_id === me && one.asked === to && ['asked', 'accepted', 'done'].includes(one.state))) return page(user, { now: at });
-  const question = await homeAsks.questionFor({ userId: me, now: trip.now, date, before, people: people.filter((one) => one.may_ask).map(homeAsks.faceOf) });
+  const question = await homeAsks.questionFor({
+    homeId: trip.home.id, userId: me, now: trip.now, date, kinds: there.kinds, before,
+    people: people.filter((one) => one.may_ask).map(homeAsks.faceOf), plans: cardsOf(await plansOf(user)),
+  });
   // Its words change from day to day, and the row's id with them: only what was on the screen is ever sent.
   if (question?.id !== rowId || !question.people.some((one) => one.user_id === to)) throw changed();
   await homeAsks.send({ userId: me, homeId: trip.home.id, question, to, io }).catch((err) => { throw err.code === 'CANT_ASK_NOW' ? changed() : err; });
@@ -245,7 +253,7 @@ async function today({ user, opens, now: at = new Date() }) {
   const item = (id, type, title, subtitle, hideAfter) => items.push({ id: `${type}:${id}`, type, title, subtitle, hide_after: hideAfter, link: LINK });
   const near = trip && (trip.state === 'away' || trip.first.diff(trip.now.startOf('day'), 'days').days <= READY_DAYS);
   const [found, back] = await Promise.all([
-    near ? canAsk(user).then((may) => rowsFor({ userId: String(user.id), trip, record: records.find((one) => one.id === trip.id) || null, canAsk: may })) : null,
+    near ? rowsFor({ userId: String(user.id), trip, record: records.find((one) => one.id === trip.id) || null, canAsk: false, plans: [] }) : null,
     turnOn({ records, care }),
   ]);
   if (back && back.until > at.getTime()) {

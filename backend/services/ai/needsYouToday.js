@@ -60,7 +60,7 @@ const LINKS = [
   ['task', /^pantopus:\/\/homes\/[^/]+\/tasks\//], ['home_members', /^pantopus:\/\/homes\/[^/]+\/members/],
   ['notifications', /^pantopus:\/\/notifications/], ['connections', /^pantopus:\/\/connections/],
   ['assistant', /^pantopus:\/\/assistant/], ['post', /^pantopus:\/\/posts\//], ['dispatch', /^pantopus:\/\/dispatch\//],
-  ['business_dispatch', /^pantopus:\/\/business\/[^/]+\/dispatch\//], ['business_orders', /^pantopus:\/\/business(?:es\/[^/]+\/orders|\/[^/]+\/orders\/[^/]+)$/],
+  ['business_dispatch', /^pantopus:\/\/business\/[^/]+\/dispatch\//], ['business_orders', /^pantopus:\/\/business(?:es\/[^/?]+\/orders(?:\?status=refund_asks)?|\/[^/]+\/orders\/[^/?]+)$/],
   ['order', /^pantopus:\/\/order\//], ['invoice', /^pantopus:\/\/invoice\//], ['activity', /^pantopus:\/\/activity/],
   ['chat', /^pantopus:\/\/chat\/[^/?]+$/], ['mailbox', /^pantopus:\/\/mailbox/], ['week', /^pantopus:\/\/week$/],
   ['table', /^pantopus:\/\/tables\/[^/]+$/], ['business_tables', /^pantopus:\/\/business\/[^/]+\/tables(?:\/[^/]+)?$/],
