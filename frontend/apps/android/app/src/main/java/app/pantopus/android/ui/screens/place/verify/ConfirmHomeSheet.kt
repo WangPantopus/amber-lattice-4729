@@ -281,16 +281,41 @@ internal fun NotConfirmedPage(
     }
 }
 
-/** "I need to keep my address private": words only. Nothing is recorded and nothing is asked of the server. */
+/**
+ * "I need to keep my address private". Opening it records nothing and asks nothing of the server. "Add a lease or bill"
+ * opens the usual residency upload, told on the phone alone that only a person may read this one.
+ */
 @Composable
-fun PrivateAddressScreen(onBack: () -> Unit) {
-    FastCheckPage(title = "", onBack = onBack, footer = null, modifier = Modifier.testTag("privateAddress")) {
+fun PrivateAddressScreen(
+    homeId: String,
+    onBack: () -> Unit,
+    onAddDocument: () -> Unit,
+) {
+    val repository = rememberFastVerifyRepository()
+    FastCheckPage(
+        title = "",
+        onBack = onBack,
+        modifier = Modifier.testTag("privateAddress"),
+        footer = {
+            PrimaryButton(
+                title = "Add a lease or bill",
+                onClick = {
+                    repository?.askForPersonToRead(homeId)
+                    onAddDocument()
+                },
+                modifier = Modifier.fillMaxWidth().testTag("privateAddress.addDocument"),
+            )
+        },
+    ) {
         FastCheckHeadline("Keeping your address private")
         FastCheckBody(
             "Some people need their address kept out of records checks, for example in an address confidentiality program. " +
                 "Don't use the phone, ID or location checks.",
         )
-        FastCheckBody("A lease or bill reviewed by a person works, with account numbers covered.")
+        FastCheckBody(
+            "A lease or bill works. When you add it from here, only a person at Pantopus reads it. You can cover the account " +
+                "numbers.",
+        )
         FastCheckBody("You can also write to help@pantopus.com. You don't have to tell us why.")
     }
 }

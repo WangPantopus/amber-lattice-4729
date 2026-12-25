@@ -5652,7 +5652,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     navController.navigate(ChildRoutes.postcardVerification(verifyHomeId))
                                 },
                             )
-                        PlaceVerifyMethod.PRIVATE_ADDRESS -> PrivateAddressScreen(onBack = { navController.popBackStack() })
+                        PlaceVerifyMethod.PRIVATE_ADDRESS ->
+                            PrivateAddressScreen(
+                                homeId = verifyHomeId,
+                                onBack = { navController.popBackStack() },
+                                onAddDocument = { navController.navigate(ChildRoutes.verifyResidency(verifyHomeId)) },
+                            )
                         else ->
                             PlaceVerifyStatusScreen(
                                 address = verifyAddress,

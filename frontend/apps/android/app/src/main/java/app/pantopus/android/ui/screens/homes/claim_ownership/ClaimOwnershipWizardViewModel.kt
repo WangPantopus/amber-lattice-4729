@@ -245,6 +245,15 @@ open class ClaimOwnershipWizardViewModel
          */
         private var pendingClaimId: String? = null
 
+        /**
+         * Opened from "Keeping your address private" (VERIFY2): only a person may read what is added here, so the Bill check
+         * never starts. Kept with this page's saved state, so it holds when the system ends the app meanwhile.
+         */
+        private val personReads: Boolean =
+            verificationType == ClaimVerificationType.Residency &&
+                (savedStateHandle.get<Boolean>(KEY_PERSON_READS) ?: (fastVerify?.takePersonReads(homeId) == true))
+                    .also { savedStateHandle[KEY_PERSON_READS] = it }
+
         /** "Confirm with your ID" for an owner (VERIFY2), while the server offers it. */
         private val ownerCheck = ClaimOwnerCheck(homeId, repository, fastVerify)
 
@@ -358,7 +367,7 @@ open class ClaimOwnershipWizardViewModel
             viewModelScope.launch { session.invalidated.collect { if (it) sessionExpired() } }
             viewModelScope.launch { openStart() }
             // The Bill check: a residency upload while the server offers the bill read. Off: today's upload.
-            if (verificationType == ClaimVerificationType.Residency && fastVerify != null) {
+            if (verificationType == ClaimVerificationType.Residency && fastVerify != null && !personReads) {
                 viewModelScope.launch {
                     val offered = fastVerify.refresh(homeId)?.available("document")?.fast == true
                     if (offered && !_state.value.anySlotHasFile && _state.value.currentStep == ClaimOwnershipStep.Upload) {
@@ -711,7 +720,7 @@ open class ClaimOwnershipWizardViewModel
                 markSlot(slot, ClaimSlotState.Uploading(file, 0.5f))
                 var uploaded = false
                 try {
-                    evidenceAccess.upload(uploadId, current.evidenceTypeFor(slot), file.filename, file.mimeType, file.bytes)
+                    evidenceAccess.upload(uploadId, current.evidenceTypeFor(slot), file.filename, file.mimeType, file.bytes, personReads)
                     requireOpening()
                     markSlot(slot, ClaimSlotState.Uploaded(file, uploadId))
                     uploaded = true
@@ -977,6 +986,7 @@ open class ClaimOwnershipWizardViewModel
 
         companion object {
             private const val HTTP_CONFLICT = 409
+            private const val KEY_PERSON_READS = "personReads"
 
             /** How long the start waits for the ways to confirm, beside the wizard's own context. */
             private const val WAYS_WAIT_MS = 4_000L

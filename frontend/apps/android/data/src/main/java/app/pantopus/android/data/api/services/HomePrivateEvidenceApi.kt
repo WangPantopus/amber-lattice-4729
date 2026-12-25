@@ -38,6 +38,8 @@ interface HomePrivateEvidenceApi {
         @Part("upload_id") uploadId: RequestBody,
         @Part("evidence_type") evidenceType: RequestBody,
         @Part file: MultipartBody.Part,
+        /** `person`: never read automatically (VERIFY2, "Keeping your address private"). Left out of the form when null. */
+        @Part("read_by") readBy: RequestBody? = null,
     ): HomePrivateEvidenceResponse
 
     @Streaming

@@ -167,6 +167,17 @@ class HomeFastVerifyRepository
         suspend fun idCheck(homeId: String): NetworkResult<IdCheckResponse> =
             safeApiCall(surfaceForbiddenBody = true) { api.idCheck(homeId) }
 
+        /** The Home whose next residency upload only a person may read; in memory alone, never in a link or a log. */
+        private var personReadsAt: Key? = null
+
+        /** "Add a lease or bill" from "Keeping your address private" at [homeId]: the upload that opens next takes it. */
+        fun askForPersonToRead(homeId: String) {
+            personReadsAt = key(homeId)
+        }
+
+        /** Whether that upload was asked for at [homeId]; asking takes it, so a later upload is the usual one. */
+        fun takePersonReads(homeId: String): Boolean = (personReadsAt != null && personReadsAt == key(homeId)).also { personReadsAt = null }
+
         /**
          * The person went to Stripe for [homeId] and hasn't seen the answer yet: kept on the phone for a day, so leaving
          * while Stripe checks doesn't lose what it said.
