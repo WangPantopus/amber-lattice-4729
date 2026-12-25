@@ -133,7 +133,7 @@ function view(row, read, { now: at, paused }) {
     ...(settled ? [control('deal_talk', 'See the settled terms', { link: `pantopus://listings/${settled.subject_id}/talks/${settled.id}`, on_row: true })] : open ? [control('deal_talk', 'See the discussions', { link: buyer ? dealLink(row) : thingLink(config) })] : []),
     ...(row.enabled ? [control('deal_pause', `Pause this ${noun}`, { style: 'filled', id: row.id })] : withAll ? [] : [control('deal_resume', 'Review and start again', { style: 'filled', id: row.id, on_row: true })]),
     control('deal_edit', buyer ? 'Change search' : 'Change instructions', { id: row.id }),
-    control('deal_end', buyer ? 'Stop looking' : 'Stop comparing', { style: 'destructive', id: row.id, confirm: { title: buyer ? 'Stop looking?' : 'Stop comparing?', body: buyer ? 'Pantopus stops this search. Offers you made stay.' : 'The offers stay on your listing. You can still compare them yourself.', yes: 'Stop', no: 'Keep it' } }),
+    control('deal_end', buyer ? 'Stop looking' : 'Stop comparing', { style: 'destructive', id: row.id, confirm: { title: buyer ? 'Stop looking?' : 'Stop comparing?', body: buyer ? 'Pantopus stops this search. Offers you made stay.' : config.private_id ? 'The offers stay. You can still compare them yourself.' : 'The offers stay on your listing. You can still compare them yourself.', yes: 'Stop', no: 'Keep it' } }),
   ];
   return {
     id: `deal:${row.id}`, kind: buyer ? 'deal_buy' : 'deal_sell', title, line, state, next_at: state === 'on' ? until.toUTC().toISO() : null, why: state === 'off' ? over || (row.paused_reason === 'review' ? 'review' : 'you') : null, level: config.level, deal_id: row.id, revision: row.revision, link: dealLink(row),
@@ -213,18 +213,18 @@ async function talksOf(user, row, listing, at) {
 }
 
 /** Something private they agreed on goes on when its switch goes off, or can't be read: until it is theirs or falls through, nothing else is looked for. */
-const keptBeside = (row, found) => ((!found.private || found.private.unread) && row.config.agreed_in ? privately().agreement(row.user_id, row.config.agreed_in) : null);
+const keptBeside = (row, found) => ((!found.private || found.private.unread) && row.config.agreed_in ? privately().agreement(row) : null);
 
 async function buyerPart(row, { now, at, live, all }) {
   const { config } = row;
   const until = words.at(config.until, config.zone);
   const found = live ? await find.matchesFor(row, { now: at.getTime(), strict: false }) : null;
-  // An app that doesn't draw private matches is told nothing of them here, and what it saw is left as it is.
+  // An app that doesn't draw private matches gets the public ones, and is told that there is more.
   const draws = all && found?.private;
   const fits = found ? (draws ? find.together(found, config) : found.fits) : [];
   const counts = found && { found: find.together(found, config).length, found_private: found.private?.fits.length || null };
   // Seen: Needs you stops saying so, and its row has the same count. Not a change of the terms, so the revision stays.
-  if (found && !found.private?.unread && (draws || !counts.found_private) && (config.fresh || (config.found || 0) !== counts.found || (config.found_private || null) !== counts.found_private)) {
+  if (found && !found.private?.unread && (config.fresh || (config.found || 0) !== counts.found || (config.found_private || null) !== counts.found_private)) {
     const { error } = await supabaseAdmin.from('AgentRule').update({ config: { ...config, ...counts, fresh: null }, updated_at: new Date().toISOString() }).eq('id', row.id).eq('updated_at', row.updated_at);
     if (error) logger.warn('deals.seen_not_saved', { ruleId: row.id, error: error.message });
   }
@@ -233,7 +233,8 @@ async function buyerPart(row, { now, at, live, all }) {
   const shown = agreed ? [] : fits;
   const best = shown[0] || null;
   const prices = found && config.kind ? await evidence.about({ kind: config.kind, condition: config.condition || fits[0]?.listing.condition || null, point: found.home, except: { sellerId: row.user_id } }, at.getTime()) : null;
-  const keep = `I’ll keep looking until ${words.longWhen(until, now)}.`;
+  const unseen = !all && !agreed ? found?.private?.fits.length || 0 : 0;
+  const keep = `${unseen ? `${words.numberWord(unseen)} more ${words.plural(unseen, 'fits as a private match', 'fit as private matches')}. Update the app to see ${unseen === 1 ? 'it' : 'them'}. ` : ''}I’ll keep looking until ${words.longWhen(until, now)}.`;
   // Said beside a price only when there is something to say.
   const evidenceLine = prices && prices.basis !== 'none' ? prices.line : null;
   const talked = found && !agreed ? await talkedAbout(row, now, evidenceLine) : null;
@@ -246,7 +247,7 @@ async function buyerPart(row, { now, at, live, all }) {
   return {
     proposal: talked || (best ? proposed() : null), matches: shown.map(drawn), ask: ask.map(drawn),
     matches_line: shown.length ? `${words.numberWord(shown.length)} ${words.plural(shown.length, 'fits', 'fit')}` : null, matches_note: best ? keep : null,
-    none: found && !best && !agreed && !talked ? { title: found.noHome ? 'Add your home to search near it.' : 'Nothing fits yet.', line: keep, actions: ['Change search', 'Stop'] } : null,
+    none: found && !best && !agreed && !talked ? { title: found.noHome ? 'Add your home to search near it.' : unseen ? 'Nothing public fits yet.' : 'Nothing fits yet.', line: keep, actions: ['Change search', 'Stop'] } : null,
     offers: [...(found?.mine || []).map((offer) => ({ ...(draws ? { ref: { type: 'listing', id: offer.listing_id }, audience: 'public', audience_line: null } : {}), id: offer.id, listing_id: offer.listing_id, title: offer.listing.title, status: offer.status, line: offers.buyerTitle(offers.termsOf(offer), now), link: `pantopus://listings/${offer.listing_id}` })),
       ...(draws ? found.private.mine.map((offer) => privately().offerView(offer, now)) : [])],
     evidence: prices, link: null, ...(all && found?.private ? { private_line: found.private.line } : {}),
@@ -373,12 +374,14 @@ async function told(row) {
 async function askFor(row, found, { runRecord, stillOn }) {
   if (!row.config.ask) return;
   let left = ASKS_A_RUN;
+  // With their role: a switch may be on for the team alone.
+  const asker = await accountOf(row.user_id);
   // Only a listing whose seller chose this kind has these questions, and so with a private thing.
   for (const item of [...found.ask, ...(found.private?.ask || [])].filter((one) => one.why === 'facts' && !one.asked && facts.kindOf(one.listing) === row.config.kind)) {
     if (left <= 0 || !(await stillOn(row))) return;
     try {
       if (!item.private && !(await questions.reachable(item.listing, row.user_id))) continue;
-      await (item.private ? asks() : questions).ask({ id: row.user_id }, item.listing.id, item.open);
+      await (item.private ? asks() : questions).ask(item.private ? asker : { id: row.user_id }, item.listing.id, item.open);
       await runRecord(row, 'deal_item_asked', 'Asked a seller', { about: item.listing.title, ...(item.private ? { private_id: item.listing.id } : { listing_id: item.listing.id }), keys: item.open });
       left -= 1;
     } catch (err) {

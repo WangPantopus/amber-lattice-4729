@@ -15,7 +15,7 @@ const logger = require('../../utils/logger');
 const { isUuid, clip } = require('../ai/assistantKit');
 const pauses = require('../ai/pauses');
 const { hasPermission } = require('../../utils/businessPermissions');
-const { DealError, dealsOn, itemDealsOn, OFF } = require('./switches');
+const { DealError, dealsOn, itemDealsOn, privateOn, OFF } = require('./switches');
 const store = require('./store');
 const terms = require('./terms');
 const words = require('./words');
@@ -234,11 +234,14 @@ async function foundNow(user, config, now) {
   }
 }
 
-/** What a new goal shouldn't take for its own: private things this person had agreed on before (items/private/find.js). An edit keeps the first answer. */
+/**
+ * What a new goal shouldn't take for its own: private things this person had agreed on before (items/private/find.js). An edit keeps the first answer,
+ * and the private agreement the goal rests on.
+ */
 async function beforeOf(user, config, row) {
   if (config.role !== 'buyer') return {};
-  const before = row ? row.config.before : await require('./items/private/find').agreedBefore(user, config);
-  return before ? { before } : {};
+  const before = row ? row.config.before : await require('./items/private/find').agreedBefore(user);
+  return { ...(before ? { before } : {}), ...(row?.config.agreed_in ? { agreed: row.config.agreed, agreed_in: row.config.agreed_in } : {}) };
 }
 
 async function confirm(user, card, now = new Date()) {
@@ -341,6 +344,8 @@ async function page(user, id, at = new Date(), { all = false } = {}) {
   const row = await store.find(user.id, id);
   if (!row) throw notFound();
   if (!(await roleOn(user, row.config.role))) throw OFF.deals();
+  // One about a private match goes with that switch, and is there again with it.
+  if (row.config.private_id && !(await privateOn(user))) throw OFF.deals();
   if (isItem(row.config.role)) return board().page(user, row, { at, all, history: await historyOf(row, words.at(at, row.config.zone)) });
   const rows = require('./rows');
   const config = row.config;

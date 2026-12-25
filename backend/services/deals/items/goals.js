@@ -158,7 +158,7 @@ function forSeller(listing, given, now, { negotiation = false, automatic = false
   const gross = least ? offers.grossFor(least, feePct) : null;
   const filled = live ? use().loading(listing, raw, given, live) : { loading: given.loading };
   if (listing.status !== 'active') problems.push({ field: null, line: 'This isn’t for sale right now.' });
-  if (offers.isFree(listing) || listing.is_wanted || !ask) problems.push({ field: null, line: 'Name a price on the listing first.' });
+  if (offers.isFree(listing) || listing.is_wanted || !ask) problems.push({ field: null, line: !hidden ? 'Name a price on the listing first.' : offers.isFree(listing) ? 'This is free, so there are no prices to compare.' : 'Name a price first.' });
   if (by && by <= local) problems.push({ field: 'by', line: 'That time has passed. Choose a later one.' });
   if (until <= local) problems.push({ field: 'until', line: 'That time has passed. Choose a later one.' });
   else if (until > local.plus({ days: 60 })) problems.push({ field: 'until', line: `Choose a day before ${local.plus({ days: 60 }).toFormat('LLL d')}.` });
@@ -247,19 +247,21 @@ async function understood(user, { role, subject, given, raw = null }, now, { neg
     const [listing, feePct] = await Promise.all([listingFor(user.id, subject?.id), stripeService.getEffectiveFeeRate(user.id)]);
     return { ...forSeller(listing, given, now, { negotiation, feePct, automatic: await require('./auto').autoOn(user), live, raw }), listing };
   }
-  const [home, saved, linked] = await Promise.all([places.homeOf(user.id), given.saved_search_id ? fromSavedSearch(user.id, given.saved_search_id) : null, given.watch_id && await privateOn(user) ? watches().termsOf(user.id, given.watch_id) : null]);
+  // While the switch is off the heads-up is only kept with the goal, not looked at.
+  const linking = Boolean(given.watch_id) && await privateOn(user);
+  const [home, saved, linked] = await Promise.all([places.homeOf(user.id), given.saved_search_id ? fromSavedSearch(user.id, given.saved_search_id) : null, linking ? watches().termsOf(user.id, given.watch_id) : null]);
   // Taken off Saved since: a goal that says by itself what it looks for goes on without it.
   if (given.saved_search_id && !saved) {
     if (!given.query && !given.kind && !given.category) throw new DealError(404, 'SEARCH_NOT_FOUND', 'This saved search isn’t here any more.');
     given = { ...given, saved_search_id: null };
   }
-  if (given.watch_id && !linked) {
+  if (linking && !linked) {
     if (!saved && !given.query && !given.kind && !given.category) throw new DealError(404, 'WATCH_NOT_FOUND', 'This heads-up isn’t here any more.');
     given = { ...given, watch_id: null };
   }
   const read = forBuyer(home, given, now, { negotiation, saved: saved || linked, live });
   const line = await privately().lineOf(user, home?.id || null, read.terms.radius_miles);
-  return { ...read, home, private: { line, linked_line: linked ? `Your quiet heads-up for “${linked.query}” leaves this to me while I look, and ends when you’ve found one.` : null } };
+  return { ...read, home, private: { line, linked_line: linked ? `Your quiet heads-up for “${linked.query}” doesn’t repeat what I tell you, and ends when you’ve found one.` : null } };
 }
 
 const searchKey = (one) => JSON.stringify([one.kind, one.category, (one.query || '').toLowerCase()]);

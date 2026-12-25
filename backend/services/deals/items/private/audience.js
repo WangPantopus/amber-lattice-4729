@@ -84,7 +84,8 @@ async function floorOf(user, { price_cents: price, floor_cents: floor = null, mi
   const { fee_cents: fee } = await goodsMoney.payeeGets('item_sale', 10000, user.id) || {};
   const feePct = fee != null ? fee / 100 : await stripeService.getEffectiveFeeRate(user.id);
   const gross = least ? Math.max(offers.grossFor(least, feePct), LIMITS.min_price_cents) : null;
-  return { floor: gross ?? floor, gross, feePct };
+  // Both said: the higher one is what they'd really take.
+  return { floor: gross && floor ? Math.max(gross, floor) : gross ?? floor, gross, feePct };
 }
 
 /**
@@ -107,7 +108,7 @@ async function preview(user, form, at = new Date()) {
   let kept = null;
   try { kept = item ? facts.clean(item, { category }) : null; } catch (err) { if (!(err instanceof DealError)) throw err; say('item', err.message); }
   const { floor, gross } = await floorOf(user, { ...form, price_cents: price });
-  if (floor && floor > price) say(gross ? 'min_net_cents' : 'floor_cents', gross ? `At ${words.dollars(price)} you’d be left with less than that after fees.` : `That’s more than the ${words.dollars(price)} you ask.`);
+  if (floor && floor > price) say(gross === floor ? 'min_net_cents' : 'floor_cents', gross === floor ? `At ${words.dollars(price)} you’d be left with less than that after fees.` : `That’s more than the ${words.dollars(price)} you ask.`);
   else if (floor && floor < LIMITS.min_price_cents) say('floor_cents', `The lowest is ${words.dollars(LIMITS.min_price_cents)}.`);
   const leaving = replaces ? await reviewPublic(user, replaces.listing_id, at) : null;
   if (leaving?.problems.length) problems.unshift(...leaving.problems);
@@ -142,19 +143,21 @@ const keyOf = (parts) => crypto.createHash('sha256').update(JSON.stringify(parts
 async function publicState(listing) {
   const [{ data: open, error }, threads, { data: posts, error: unread }, { data: trades, error: untraded }] = await Promise.all([
     supabaseAdmin.from('ListingOffer').select('id, status, expires_at').eq('listing_id', listing.id).in('status', [...offers.OPEN, 'accepted']).order('id').limit(500),
-    require('../talk/store').ofListing(listing.id), supabaseAdmin.from('Post').select('id').eq('user_id', listing.user_id).eq('ref_listing_id', listing.id).eq('post_type', 'deal').is('archived_at', null).limit(5),
+    require('../talk/store').ofListing(listing.id), supabaseAdmin.from('Post').select('id, media_urls, files:File(id)').eq('user_id', listing.user_id).eq('ref_listing_id', listing.id).eq('post_type', 'deal').is('archived_at', null).limit(5),
     supabaseAdmin.from('ListingTrade').select('id, target_listing_id').eq('status', 'proposed').or(`target_listing_id.eq.${listing.id},offered_listing_ids.cs.{${listing.id}}`).order('id').limit(100),
   ]);
   if (error || unread || untraded) throw new Error(`What is open on a listing couldn't be read: ${(error || unread || untraded).message}`);
   const waiting = (open || []).filter((offer) => offer.status !== 'accepted');
-  return { waiting, accepted: (open || []).some((offer) => offer.status === 'accepted'), talks: threads.filter((thread) => ['open', 'agreed'].includes(thread.state)), posts: (posts || []).map((post) => post.id), trades: trades || [], rule: await dealStore.forListing(listing.user_id, listing.id) };
+  return { waiting, accepted: (open || []).some((offer) => offer.status === 'accepted'), talks: threads.filter((thread) => ['open', 'agreed'].includes(thread.state)), posts: (posts || []).map((post) => ({ id: post.id, plain: !post.media_urls?.length && !post.files?.length })), trades: trades || [], rule: await dealStore.forListing(listing.user_id, listing.id) };
 }
 const publicKey = (listing, state) => keyOf(['listing', listing.id, listing.status, listing.facts_version, listing.title, listing.price, state.waiting.map((offer) => offer.id), state.trades.map((trade) => trade.id)]);
 const isGood = (listing) => (!listing.layer || listing.layer === 'goods') && !listing.is_wanted && listing.listing_type !== 'wanted_request';
 
+/** This person's listing. Somebody else's isn't told apart from one that never was. */
+const ownListing = (user, listingId) => require('../listing').mine(user.id, listingId).catch((err) => { throw err.code === 'NOT_YOURS' ? new DealError(404, 'LISTING_NOT_FOUND', 'Listing not found') : err; });
 /** From public to private: { ends, changes, problems, form, review_key }. Nothing is changed by looking. */
 async function reviewPublic(user, listingId, at = new Date()) {
-  const listing = await require('../listing').mine(user.id, listingId);
+  const listing = await ownListing(user, listingId);
   const state = await publicState(listing);
   const problems = [];
   if (state.accepted || listing.status === 'pending_pickup') problems.push({ field: null, line: 'You said yes to an offer on it. Finish that sale or take it back first.', needs: 'sale' });
@@ -173,7 +176,7 @@ async function reviewPublic(user, listingId, at = new Date()) {
       title: listing.title, description: listing.description || '', category: CATEGORIES.includes(listing.category) ? listing.category : null, condition: listing.condition, free: offers.isFree(listing), price_cents: offers.isFree(listing) ? null : Math.round(Number(listing.price || 0) * 100) || null,
       photos: (listing.media_urls || []).slice(0, LIMITS.photos).map((url) => ({ url })), item: facts.kindOf(listing) ? { kind: facts.kindOf(listing), facts: Object.fromEntries(facts.rows(listing).map((fact) => [fact.key, fact.value])) } : null, pickup_windows: listing.handoff?.pickup?.windows || [],
     },
-    photos_note: 'Your photos are added again, so nobody finds the old listing by them.', button: 'Review it as a private match', review_key: publicKey(listing, state), posts: state.posts,
+    photos_note: 'Your photos are added again, so nobody finds the old listing by them.', button: 'Review it as a private match', review_key: publicKey(listing, state), posts: state.posts.filter((post) => !post.plain).map((post) => post.id),
   };
 }
 
@@ -218,10 +221,9 @@ const again = () => refused('AUDIENCE_CHANGED', 'Something changed since you loo
 async function endRule(rule) {
   if (rule && !dealStore.isOver(rule)) await dealStore.finish(rule, 'closed').catch((err) => logger.warn('private.rule_not_ended', { ruleId: rule.id, error: err.message }));
 }
-/** A public listing leaves: off sale and out of sight for everybody else, its offers let go and told, its place at its home given back. */
+/** A public listing leaves: off sale and out of sight for everybody else, its place at its home given back, and what was open on it ended. */
 async function closePublic(user, listing) {
   const listingOfferService = require('../../../marketplace/listingOfferService');
-  const { waiting, trades, rule } = await publicState(listing);
   // Off sale first: nobody can offer, or be said yes to, from here on. Discussions end with it (note_listing_for_deals).
   const taken = await listingOfferService.takeListingBack({ listingId: listing.id, sellerId: user.id, from: 'active', to: 'draft' });
   if (!taken) throw again();
@@ -229,18 +231,32 @@ async function closePublic(user, listing) {
     const { error } = await supabaseAdmin.rpc('release_inventory_slot', { p_home_id: listing.home_id, p_layer: listing.layer });
     if (error) logger.warn('private.slot_not_released', { listingId: listing.id, error: error.message });
   }
-  for (const offer of waiting) await listingOfferService.declineOffer({ offerId: offer.id, sellerId: user.id }).catch((err) => { if (err.status !== 409) logger.warn('private.offer_not_ended', { offerId: offer.id, error: err.message }); });
+  await endOpen(user, listing);
+}
+/**
+ * Ends what is still open on a listing that left: its offers and trade offers, each person told, the seller's instruction, and the post that shared
+ * it. Read after it left, so an offer that came in the same moment is among them. Safe to repeat: a move that stopped here is finished by it.
+ */
+async function endOpen(user, listing) {
+  const listingOfferService = require('../../../marketplace/listingOfferService');
+  const { waiting, trades, posts, rule } = await publicState(listing);
+  for (const offer of waiting) await listingOfferService.declineOffer({ offerId: offer.id, sellerId: user.id, gone: true }).catch((err) => { if (err.status !== 409) logger.warn('private.offer_not_ended', { offerId: offer.id, error: err.message }); });
   const tradeService = require('../../../marketplace/tradeService');
   for (const trade of trades) {
     await (trade.target_listing_id === listing.id ? tradeService.respondToTrade({ tradeId: trade.id, targetUserId: user.id, action: 'decline' }) : tradeService.cancelTrade({ tradeId: trade.id, userId: user.id }))
       .catch((err) => { if (!err.status) logger.warn('private.trade_not_ended', { tradeId: trade.id, error: err.message }); });
+  }
+  // One with pictures or attachments is deleted at its own address, which takes those along (`steps`).
+  for (const post of posts.filter((one) => one.plain)) {
+    const { error } = await supabaseAdmin.from('Post').delete().eq('id', post.id).eq('user_id', user.id);
+    if (error) logger.warn('private.post_not_deleted', { postId: post.id, error: error.message });
   }
   await endRule(rule);
 }
 
 /**
  * Right before a private thing goes up (POST /api/dispatch/goods/:id/publish), once nothing else can refuse it: the public listing it takes the place
- * of is closed, if it is still what its seller reviewed. Safe to repeat: a listing this thing closed already isn't asked about again. Answers
+ * of is closed, if it is still what its seller reviewed. Safe to repeat: for a listing this thing closed already, only what is left is ended. Answers
  * the thing's row as it is then.
  */
 async function beforeUp(user, row, replaces) {
@@ -251,8 +267,11 @@ async function beforeUp(user, row, replaces) {
     return row;
   }
   if (!(await privateOn(user))) throw OFF.private();
-  const listing = await require('../listing').mine(user.id, replaces.listing_id).catch((err) => { throw err instanceof DealError ? fail(err.status, err.code, err.message) : err; });
-  if (from === listing.id && listing.status === 'draft') return row;
+  const listing = await ownListing(user, replaces.listing_id).catch((err) => { throw err instanceof DealError ? fail(err.status, err.code, err.message) : err; });
+  if (from === listing.id && listing.status === 'draft') {
+    await endOpen(user, listing);
+    return row;
+  }
   const { problems, review_key: key } = await reviewPublic(user, listing.id);
   if (problems.length) throw refused('AUDIENCE_BLOCKED', problems[0].line);
   if (key !== replaces.review_key) throw again();

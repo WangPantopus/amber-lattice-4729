@@ -1800,7 +1800,8 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     if (alreadySold) await listingOfferService.settleListingSale(id, { paidAnotherWay: status === 'sold' && paidAnotherWay });
 
     // It is a private match now: making it public again is a review of its own, with every switch on or off.
-    if (status === 'active' && existing.status !== 'active' && await audience().twinOf(existing)) {
+    // Whatever it is set to but a draft, its old page would open again.
+    if (existing.status === 'draft' && status !== 'draft' && await audience().twinOf(existing)) {
       return res.status(409).json({ error: 'This is a private match now. Change who can see it there.', code: 'PRIVATE_NOW' });
     }
 

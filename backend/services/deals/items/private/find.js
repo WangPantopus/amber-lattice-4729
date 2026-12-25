@@ -135,7 +135,7 @@ async function matchesFor(row, { now, home, mustsOf, strict = true }) {
  */
 function fitOf(rule, item, { miles, place, now = Date.now() }) {
   const asked = askedBy(rule.config);
-  if (!asked || !answers(item, miles, asked, rule.config)) return 'no';
+  if (!asked || !MODES.includes(item.route_mode) || !answers(item, miles, asked, rule.config)) return 'no';
   return judge({ item, miles, place }, rule.config, { mustsOf: require('../find').mustsOf, heard: asks().heardBy(item, rule.user_id), now }).fit;
 }
 
@@ -165,18 +165,19 @@ function mineAmong(invites, row) {
     && (Date.parse(invite.responded_at || invite.sent_at) >= began || (row.config.before && status !== 'pending')))
     .map(({ item, invite, status }) => ({ id: invite.id, ref: ref(item.id), status, item, invite }));
 }
-/** What stood before a goal begins: the ids of private things this person had agreed on already. Null when there is nothing to note. */
-async function agreedBefore(user, config) {
+/** What stood before a goal begins: the ids of every private thing this person had agreed on, whatever it is: a goal may be changed later. */
+async function agreedBefore(user) {
   if (!(await privateOn(user))) return null;
-  return (await invitesOf(user.id)).filter((one) => one.status !== 'pending' && answersGoal(one.item, config)).map((one) => one.item.id);
+  return (await invitesOf(user.id)).filter((one) => one.status !== 'pending').map((one) => one.item.id);
 }
 /**
  * Where a private agreement a goal rests on stands: 'accepted', 'completed' or null. Also read while the switch is off: what somebody agreed on
- * goes on, and a second one shouldn't be looked for beside it.
+ * goes on, and a second one shouldn't be looked for beside it. A goal that was changed to something else since doesn't rest on it.
  */
-async function agreement(userId, dispatchId) {
-  const [item, invite] = await Promise.all([store.readDispatch(dispatchId), store.inviteFor(dispatchId, userId)]);
-  const status = item && invite ? stateOf(item, invite) : null;
+async function agreement(row) {
+  const id = row.config.agreed_in;
+  const [item, invite] = await Promise.all([store.readDispatch(id), store.inviteFor(id, row.user_id)]);
+  const status = item && invite && answersGoal(item, row.config) ? stateOf(item, invite) : null;
   return status === 'pending' ? null : status;
 }
 
@@ -238,4 +239,4 @@ async function toldByWatch(userId, ids) {
   return new Set((data || []).map((row) => row.metadata.dispatch_id));
 }
 
-module.exports = { MOST_MILES, asItem, standing, lineOf, matchesFor, agreedBefore, agreement, fitOf, picturesOf, matchView, proposalView, offerView, toldByWatch, link, ref };
+module.exports = { MODES, MOST_MILES, asItem, standing, lineOf, matchesFor, agreedBefore, agreement, fitOf, picturesOf, matchView, proposalView, offerView, toldByWatch, link, ref };
