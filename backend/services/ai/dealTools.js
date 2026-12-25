@@ -3,8 +3,8 @@
 /**
  * From "Ask Pantopus" to one filled card (docs/product/deal-agent/17-founder-review.md, 3.2; what the apps draw is in 19-short-sheet-contract.md,
  * section 3). "Find me a standing desk under $300 delivered Saturday" becomes the preview the sheet has (services/deals/instructions.js preview), with
- * what was understood, what they get and the whole permission. The model only passes on what they said, field by field; what it leaves out is
- * "Not said", and what is needed is asked. Nothing starts from the chat's words: the card's own button turns it on, and only what it shows. The level is
+ * what was understood and the whole permission. The model only passes on what they said, field by field; what nobody said is marked as Pantopus's
+ * suggestion, and what is needed is asked. Nothing starts from the chat's words: the card's own button turns it on, and only what it shows. The level is
  * always "Assist me", whatever was said: more is chosen on the sheet.
  */
 
@@ -16,6 +16,7 @@ const { KINDS, kindMeant } = require('../../config/itemFacts');
 const { LISTING_CONDITIONS } = require('../../constants/marketplace');
 const { GIG_CATEGORIES } = require('../deals/categories');
 const places = require('../deals/places');
+const scope = require('../deals/scope');
 const words = require('../deals/words');
 
 const NOTE = 'One short sentence shown under the card, or null. Nothing starts until they tap: write about the card, never as if it were running.';
@@ -39,8 +40,21 @@ const dealToolDefinitions = [
     },
   },
   {
+    name: 'draft_help_wanted',
+    description: 'Someone needs paid help and has not posted a task for it ("I need someone for my leaves this Saturday morning, under $90"). Makes one card with the task and what Pantopus will do once it is posted; they review and post the task themselves. Pass only what they said. If it answers with a question, ask them just that.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'The job in a few words: "Leaf cleanup" (up to 60 characters).' }, description: { type: 'string', description: 'One or two plain sentences of what they said has to be done.' }, category: { type: 'string', enum: GIG_CATEGORIES },
+        date: nullable('string', 'The day, as YYYY-MM-DD.'), from_time: nullable('string', 'From, as HH:MM: "morning" is 09:00.'), to_time: nullable('string', 'Until, as HH:MM: "morning" ends at 12:00.'), hours: nullable('number', 'How long it takes, in hours.'),
+        max_total_dollars: nullable('number', 'The most they pay in all, with fees.'), no_limit_yet: { type: 'boolean', description: 'True only when they were asked for the most they would pay and said there is no limit yet.' }, note: { type: ['string', 'null'], description: NOTE },
+      },
+      required: ['title', 'description', 'category', 'date', 'from_time', 'to_time', 'hours', 'max_total_dollars', 'no_limit_yet', 'note'], additionalProperties: false,
+    },
+  },
+  {
     name: 'draft_bid_help',
-    description: 'Someone wants help choosing among the bids on a task they already posted ("compare the bids on my leaf cleanup, under $90"). gig_id comes from needs_you or the screen context. For a task that isn\'t posted yet, draft the task first (create_gig_draft) and say that Pantopus can compare its bids once it is up.',
+    description: 'Someone wants help choosing among the bids on a task they already posted ("compare the bids on my leaf cleanup, under $90"). gig_id comes from needs_you or the screen context. For a task that isn\'t posted yet, use draft_help_wanted.',
     input_schema: {
       type: 'object',
       properties: { gig_id: { type: 'string', description: 'Their own posted task.' }, max_total_dollars: nullable('number', 'The most they pay in all, with fees.'), ...TIMES, priority: nullable('string', 'Only when they said what counts most.', { enum: ['best_value', 'soonest', 'lowest_cost', null] }), note: { type: ['string', 'null'], description: NOTE } },
@@ -107,6 +121,18 @@ const READ = {
     };
     return { role: 'buyer', subject: null, terms, rest };
   },
+  draft_help_wanted(args, zone, home) {
+    const text = [args.title, args.description].join('. ');
+    const at = (hour) => (/^\d{4}-\d{2}-\d{2}$/.test(args.date || '') && HHMM.test(hour || '') ? when(args.date, hour, zone) : null);
+    const [from, to] = [at(args.from_time), at(args.to_time)];
+    const day = from || when(args.date, '09:00', zone);
+    const task = {
+      title: clip(args.title, 60), category: args.category, requirements: scope.catalogue(args.category, text).items.filter((item) => item.picked).map(({ key }) => ({ key })), estimated_duration: Number.isFinite(args.hours) && args.hours > 0 ? Math.min(240, args.hours) : null,
+      schedule_type: day ? 'scheduled' : 'flexible', scheduled_start: day, time_window_start: from, time_window_end: to && from && to > from ? to : null, engagement_mode: 'quotes', pay_type: 'offers',
+    };
+    // Its place only picks the clock and the typical price here. Where it really is, they say on Review task.
+    return { role: 'poster', subject: { type: 'draft', ...task, ...(home ? { location: { latitude: home.latitude, longitude: home.longitude } } : {}) }, terms: cents(args.max_total_dollars) ? { limit_cents: cents(args.max_total_dollars) } : {}, task: { ...task, description: clip(args.description, 500) } };
+  },
   draft_bid_help: (args, zone) => ({ role: 'poster', subject: { type: 'gig', id: args.gig_id }, terms: { ...(cents(args.max_total_dollars) ? { limit_cents: cents(args.max_total_dollars) } : {}), ...(when(args.by_date, args.by_time, zone) ? { until: when(args.by_date, args.by_time, zone) } : {}), ...(args.priority ? { priority: args.priority } : {}) } }),
   draft_work_search(args) {
     const hours = args.days?.length || (HHMM.test(args.from_time || '') && HHMM.test(args.to_time || ''));
@@ -128,7 +154,7 @@ function understood(role, preview, given) {
   return preview.summary.map(({ label, value }) => {
     const row = ROWS[role].find(([name]) => (typeof name === 'string' ? name === label : name.test(label)));
     if (!row || row.slice(1).some((field) => field in given)) return line(label, value);
-    return line(label, row.slice(1).some((field) => USUAL[field]) ? `${value} · usual` : 'Not said');
+    return line(label, row.slice(1).some((field) => USUAL[field]) ? `${value}, my suggestion` : 'Not said');
   });
 }
 
@@ -142,7 +168,10 @@ async function runDealTool(name, args, ctx) {
   for (const key of ['gig_id', 'listing_id']) if (key in args && !isUuid(args[key])) return { error: `${key} must come from needs_you or the screen context.` };
   const user = { id: ctx.userId, role: ctx.user?.role || null };
   const home = await places.homeOf(user.id);
-  const read = READ[name](args, home?.zone || ctx.timeZone || 'America/Los_Angeles');
+  const zone = home?.zone || ctx.timeZone || 'America/Los_Angeles';
+  const read = READ[name](args, zone, home);
+  // What a helper charges can't be weighed without it, and it is asked once: "no limit yet" is an answer.
+  if (read.task && !read.terms.limit_cents && !args.no_limit_yet) return { message: 'One thing is missing before there can be a card. Ask only this, in one sentence: "What’s the most you’d pay in total? No helper sees this." They can also say that there is no limit yet. Then draft it again with everything they said.' };
   if (read.role === 'buyer' && (!read.terms.query || read.terms.query.length < 2)) return { error: 'Say what they are looking for in a few words.' };
   const said = Object.keys(read.terms);
   let preview;
@@ -154,15 +183,18 @@ async function runDealTool(name, args, ctx) {
     return { error: "That couldn't be prepared just now. Say so and offer to try again in a moment." };
   }
   // One thing at a time, in the server's own words.
-  if (!preview.card_id) return { message: `One thing is missing before there can be a card. Ask only this, in one sentence: "${clip(preview.problems[0]?.line, 200)}" Then draft it again with everything they said.` };
-  const draft = card('deal_start', { title: TITLE[read.role](preview), lines: [...understood(read.role, preview, read.terms), read.rest ? line('Not checked', `${read.rest}. No seller confirms that on a list, so look for it yourself.`) : null], actions: [], expiresAt: preview.expires_at });
-  draft.actions.push(action('confirm', BUTTON[read.role], { method: 'POST', path: '/api/ai/rules', body: { card_id: preview.card_id } }, { label: read.role === 'poster' || read.role === 'seller' ? 'Comparing' : 'Looking', link: 'pantopus://deals/{{response.rule.id}}' }));
+  if (!preview.card_id && !(read.task && !preview.problems.length)) return { message: `One thing is missing before there can be a card. Ask only this, in one sentence: "${clip(preview.problems[0]?.line, 200)}" Then draft it again with everything they said.` };
+  const times = read.task && read.task.scheduled_start ? line('When', words.taskWhen(read.task, zone, words.at(Date.now(), zone))) : null;
+  const draft = card('deal_start', { title: read.task ? preview.title : TITLE[read.role](preview), lines: [times, ...understood(read.role, preview, read.terms), read.rest ? line('Not checked', `${read.rest}. No seller confirms that on a list, so look for it yourself.`) : null], actions: [], expiresAt: preview.expires_at });
+  if (!read.task) draft.actions.push(action('confirm', BUTTON[read.role], { method: 'POST', path: '/api/ai/rules', body: { card_id: preview.card_id } }, { label: read.role === 'poster' || read.role === 'seller' ? 'Comparing' : 'Looking', link: 'pantopus://deals/{{response.rule.id}}' }));
   draft.deal = {
-    role: read.role, get: preview.get, allowed: preview.allowed, never: preview.never, others_see: preview.others_see, ends_line: preview.ends_line,
-    adjust: { label: 'Adjust preferences', link: `pantopus://deals/new?role=${read.role}&card=${preview.card_id}` },
+    role: read.role, lead: read.task ? 'Here’s what I’ll do once your task is posted.' : 'Here’s what I’ll do.', allowed: preview.allowed, never: preview.never, others_see: preview.others_see, private_line: preview.private_line || null, ends_line: preview.ends_line,
+    adjust: { label: 'Adjust preferences', link: read.task ? null : `pantopus://deals/new?role=${read.role}&card=${preview.card_id}` },
+    // Not posted yet: nothing is kept on the server, so the card has what the composer and the sheet start from.
+    ...(read.task ? { review: { label: 'Review task', link: 'pantopus://gigs/new' }, task: read.task, terms: preview.terms, said } : {}),
   };
   const note = typeof args.note === 'string' && args.note.trim() ? clip(args.note, 300) : null;
-  return { draftType: 'action', draft: { ...draft, note }, valid: true, note, closing: `Tap ${BUTTON[read.role]} to begin.` };
+  return { draftType: 'action', draft: { ...draft, note }, valid: true, note, closing: read.task ? 'Look it over and post the task yourself. I begin once it is up.' : `Tap ${BUTTON[read.role]} to begin.` };
 }
 
 module.exports = { dealToolDefinitions, DEAL_TOOL_NAMES, ITEM_DEAL_TOOLS, runDealTool, mustsFrom, when };

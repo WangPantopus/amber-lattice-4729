@@ -251,6 +251,7 @@ const TOOL_STATUS = {
   draft_item_search: 'Reading what you’re looking for…',
   draft_work_search: 'Reading what you’re looking for…',
   draft_bid_help: 'Reading your task…',
+  draft_help_wanted: 'Reading what you need…',
   draft_offer_help: 'Reading your listing…',
   show_item_offers: 'Looking at the offers…',
   get_item: 'Looking at the item…',

@@ -49,23 +49,24 @@ Every answer of `POST /api/ai/deals/preview` has three more fields, for each rol
 
 ## 3. From "Ask Pantopus" to one filled card
 
-"Find me a standing desk under $300 delivered Saturday" is answered with one card in the chat. **An app that draws it lists `deal_card` in `cards`**, beside `action`, and `item_deals` (buying, selling) or `deals` (work, hiring) as before. Without it the assistant opens the sheet, as today.
+"Find me a standing desk under $300 delivered Saturday" is answered with one card in the chat (drawing 85). **An app that draws it lists `deal_card` in `cards`**, beside `action`, and `item_deals` (buying, selling) or `deals` (work, hiring) as before. Without it the assistant opens the sheet, as today.
 
 It is an action card (`card: "deal_start"`) like the others, with one field more:
 
 ```json
 { "id": "…", "card": "deal_start", "title": "Find a standing desk", "expires_at": "…", "note": null,
-  "lines": [ { "label": "Must have", "value": "Electric" }, { "label": "Delivery by", "value": "Sat · 5 PM" }, { "label": "Max total", "value": "$300" }, { "label": "Search within", "value": "10 miles · usual" } ],
-  "deal": { "role": "buyer", "get": [ "…", "…", "…" ], "allowed": [ … ], "never": [ … ], "others_see": "…", "ends_line": "…",
+  "lines": [ { "label": "Must have", "value": "Electric" }, { "label": "Delivery by", "value": "Sat · 5 PM" }, { "label": "Max total", "value": "$300" }, { "label": "Search within", "value": "10 miles, my suggestion" } ],
+  "deal": { "role": "buyer", "lead": "Here’s what I’ll do.", "allowed": [ … ], "never": [ … ], "others_see": "…", "private_line": "…", "ends_line": "…",
     "adjust": { "label": "Adjust preferences", "link": "pantopus://deals/new?role=buyer&card=…" } },
   "actions": [ { "id": "confirm", "label": "Start looking", "request": { "method": "POST", "path": "/api/ai/rules", "body": { "card_id": "…" } }, "done": { "label": "Looking", "link": "pantopus://deals/{{response.rule.id}}" } } ] }
 ```
 
-- Draw, in this order: `title`, `lines` under "What I understood", `deal.get` as three check marks, the whole permission (`allowed` under "What you allow", `never`, `others_see`, `ends_line`), the button, and `deal.adjust` as a quiet row with "›".
-- `value` says "Not said" where nothing was, and ends in "· usual" where Pantopus put in what is usual. A line "Not checked" names what no seller confirms on a list. Show them as they come.
-- **Nothing starts from the words, only from the button**, and only what the card shows. It always begins with "Assist me", whatever was said: more is chosen on the sheet.
-- **`410 CARD_EXPIRED`** on the button: "These instructions are a while old. Read them once more." Show it in the card's place and offer "Adjust preferences".
+- Draw, in this order: `lead`, `title`, `lines`, the whole permission ("What you allow", "Never", "What others see" with `private_line` under it when there is one, `ends_line`), the button, and `deal.adjust` as a quiet row with "›". Never leave out a part of the permission or shorten it.
+- `value` ends in ", my suggestion" where nobody said it, and says "Not said" where there is nothing to suggest. Beside a suggestion stands "Change", which opens the same as `adjust`. A line "Not checked" names what no seller confirms on a list.
+- **Nothing starts from the words, only from the button**, and only what the card shows. It always begins with the first level, whatever was said: more is chosen on the sheet.
+- **A card that is old, was used, or whose terms changed** (`expires_at`, or `410 CARD_EXPIRED`, `409 TERMS_CHANGED` and `404` on the button) says **"Look at it again"** in place of the button, which opens the same as `adjust`, or the sheet with nothing in it when that answers `410`.
 - **"Adjust preferences"** opens the short sheet. `GET /api/ai/deals/cards/{card_id}` answers `{ card_id, role, subject, terms, said, expires_at }`: send `role`, `subject`, `terms` and `said` in the sheet's first preview. `410 CARD_EXPIRED` once it was used or is over.
 - What is needed and missing is asked in the chat, one thing at a time. There is no card then.
-- For a task that isn't posted yet the assistant drafts the task first; its bids are compared once it is up.
+- Put no amount of it into a title, a notice or a list of chats.
 
+**Help for something that isn't posted yet** ("I need someone for my leaves this Saturday morning"): `deal.lead` is "Here’s what I’ll do once your task is posted.", `actions` is empty and `expires_at` is `null`. The button is `deal.review` ("Review task"): it opens the composer with `deal.task` filled in, and its step "Let Pantopus handle it" with `deal.terms` and `deal.said`. **The task is posted by its own button there**, and the instructions are read and turned on after it, as from the composer today. `deal.adjust.link` is `null`: open the short sheet with `task` as its draft, `terms` and `said`.
