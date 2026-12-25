@@ -157,6 +157,7 @@ struct TakenCareOfView: View {
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 if let page = viewModel.page {
                     if page.empty { empty } else { sections(page, isBeside: isBeside) }
+                    if let row = page.awayRow { away(row) }
                 } else if viewModel.couldNotRead {
                     EmptyState(
                         icon: .cloudOff,
@@ -226,6 +227,16 @@ struct TakenCareOfView: View {
                 title: TakenCareSentences.remembers,
                 identifier: "takenCare.memory"
             ) { if !viewModel.hasJustClosed { memory = OpenedPage() } }
+        }
+        .padding(.top, Spacing.s5)
+    }
+
+    /// "Going away?", last on the page. The words are always the same, so they tell nobody anything.
+    private func away(_ row: AITakenCareOfResponse.AwayRow) -> some View {
+        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+            TakenCareRow(look: .of("away_ready"), title: row.title, line: row.line, identifier: "takenCare.away") {
+                if !viewModel.hasJustClosed { DeepLinkRouter.shared.handle(path: row.link) }
+            }
         }
         .padding(.top, Spacing.s5)
     }
@@ -323,7 +334,7 @@ struct TakenCareQuestions: ViewModifier {
             ) { asking in
                 Button(asking.words.yes, role: asking.control.style == "destructive" ? .destructive : nil) {
                     guard !TableMoves.isTooSoon(after: asking.askedAt) else { return }
-                    Task { await viewModel.run(asking.control) }
+                    Task { await viewModel.run(asking.control, as: asking.move) }
                 }
                 Button(asking.words.no, role: .cancel) {}
             } message: { asking in

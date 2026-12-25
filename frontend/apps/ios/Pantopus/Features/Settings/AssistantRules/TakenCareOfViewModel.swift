@@ -18,6 +18,8 @@ final class TakenCareOfViewModel {
     struct Asking: Equatable {
         let control: AITakenCareRowDTO.Control
         let words: AITakenCareRowDTO.Confirm
+        /// The café was faster than "Take it back": the table is let go instead.
+        var move: TableMove?
         let askedAt = Date()
     }
 
@@ -217,13 +219,18 @@ final class TakenCareOfViewModel {
         }
     }
 
-    func run(_ control: AITakenCareRowDTO.Control) async {
+    func run(_ control: AITakenCareRowDTO.Control, as other: TableMove? = nil) async {
         guard busy == nil, let kind = control.known, kind != .open, let id = control.targetId else { return }
         busy = Self.key(control)
         defer { busy = nil }
-        if let move = kind.tableMove {
+        if let move = other ?? kind.tableMove {
             let outcome = await TableMoves.run(move, id: id, api: api)
-            if let problem = outcome.problem { toast = ToastMessage(text: problem, kind: .error) }
+            if let confirm = outcome.confirm {
+                // A question of its own may still be closing.
+                try? await Task.sleep(for: .milliseconds(650))
+                let words = AITakenCareRowDTO.Confirm(title: confirm.title, body: confirm.line ?? "", yes: confirm.yes, no: confirm.no)
+                asking = Asking(control: control, words: words, move: .letGo)
+            } else if let problem = outcome.problem { toast = ToastMessage(text: problem, kind: .error) }
             await load()
             return
         }

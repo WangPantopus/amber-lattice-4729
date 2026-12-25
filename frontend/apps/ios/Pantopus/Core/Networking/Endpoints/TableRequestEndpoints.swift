@@ -39,6 +39,11 @@ public enum TableRequestEndpoints {
         Endpoint(method: .post, path: "\(base)/\(id)/\(move.rawValue)")
     }
 
+    /// `POST /api/table-requests/:id/ask-again`: the same café at the plan's new time, and the old table goes back.
+    public static func askAgain(id: String, _ body: TableAgainBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/\(id)/ask-again", body: body)
+    }
+
     /// `GET /api/businesses/:id/table-requests`, for the café's team.
     public static func cafe(businessId: String) -> Endpoint {
         Endpoint(method: .get, path: "/api/businesses/\(businessId)/table-requests", cachePolicy: .reloadIgnoringLocalCacheData)

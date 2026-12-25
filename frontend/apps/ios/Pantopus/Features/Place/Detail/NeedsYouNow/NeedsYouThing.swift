@@ -195,6 +195,9 @@ extension NeedsYouAct {
         case "plan_change":
             guard let planId = action.planId else { return nil }
             return .open(link: PlanChangeAsk(startsAt: action.startsAt, atPlaces: action.place == true).link(planId: planId))
+        case "table_ask_again":
+            // The table's own page: nobody gives the old table back without having read what becomes of it.
+            return action.requestId.map { .open(link: "pantopus://tables/\($0)") }
         case "table_elsewhere":
             return .tableElsewhere(at: action.at, people: action.people, planId: action.planId)
         default:

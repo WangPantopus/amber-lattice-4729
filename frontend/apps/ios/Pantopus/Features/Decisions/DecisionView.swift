@@ -278,25 +278,29 @@ struct DecisionView: View {
     private func button(_ act: Decision.Act) -> some View {
         // At the largest sizes the second choice has an edge too, so it reads as a button among large words; and below the
         // Duo's fold, where the buttons stand alone.
-        DecisionButton(act: (isLargest || part == .acting) && act.style == .quiet ? act.outlined : act, side: decision.side) {
-            // Its colors say that it rests, so it isn't dimmed as a disabled button is.
-            guard !decision.isBusy, act.isEnabled else { return }
-            onTap(.act(act.id, choice: choice))
+        VStack(spacing: Spacing.s1) {
+            DecisionButton(act: (isLargest || part == .acting) && act.style == .quiet ? act.outlined : act, side: decision.side) {
+                // Its colors say that it rests, so it isn't dimmed as a disabled button is.
+                guard !decision.isBusy, act.isEnabled else { return }
+                onTap(.act(act.id, choice: choice))
+            }
+            .accessibilityRespondsToUserInteraction(!decision.isBusy && act.isEnabled)
+            .allowsHitTesting(!(decision.isBusy || !act.isEnabled))
+            if let note = act.note { small(note).accessibilityIdentifier("decision.actNote") }
         }
-        .accessibilityRespondsToUserInteraction(!decision.isBusy && act.isEnabled)
-        .allowsHitTesting(!(decision.isBusy || !act.isEnabled))
     }
 
     @ViewBuilder private var ifNothing: some View {
-        if let words = decision.ifNothing {
-            Text(words)
-                .scaledFont(14)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(isLargest ? .leading : .center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: isLargest ? .leading : .center)
-                .accessibilityIdentifier("decision.ifNothing")
-        }
+        if let words = decision.ifNothing { small(words).accessibilityIdentifier("decision.ifNothing") }
+    }
+
+    private func small(_ words: String) -> some View {
+        Text(words)
+            .scaledFont(14)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .multilineTextAlignment(isLargest ? .leading : .center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: isLargest ? .leading : .center)
     }
 
     private var box: RoundedRectangle {

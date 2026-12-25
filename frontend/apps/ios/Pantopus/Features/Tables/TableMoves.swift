@@ -15,6 +15,8 @@ enum TableMoves {
         let request: TableRequestDTO?
         /// Why it didn't go through; nil when it did.
         let problem: String?
+        /// The café was faster: asked before the table is let go all the same.
+        var confirm: StorefrontFailure.Confirm?
     }
 
     static func run(_ move: TableMove, id: String, api: APIClient = .shared) async -> Outcome {
@@ -29,7 +31,7 @@ enum TableMoves {
             let failure = error as? StorefrontFailure
             let refusal = failure?.isPlainNo == true ? failure?.refusal : nil
             if let now, now.known == move.leadsTo, refusal == nil || refusal?.status == 409 { return Outcome(request: now, problem: nil) }
-            if let refusal { return Outcome(request: now, problem: refusal.message ?? TableWords.didNotSend) }
+            if let refusal { return Outcome(request: now, problem: refusal.message ?? TableWords.didNotSend, confirm: refusal.confirm) }
             return Outcome(request: now, problem: now == nil ? TableWords.unsure : TableWords.didNotSend)
         }
     }
@@ -58,8 +60,9 @@ enum TableMoves {
         Date().timeIntervalSince(asked) < 0.5
     }
 
-    struct Question {
+    struct Question: Equatable {
         let title: String
+        var line: String?
         let yes: String
         let no: String
     }
@@ -121,7 +124,11 @@ struct AsksAboutTable: ViewModifier {
                     guard !TableMoves.isTooSoon(after: askedAt) else { return answered(asked, nil) }
                     Task {
                         let outcome = await TableMoves.run(move, id: id)
-                        answered(asked, outcome.problem ?? outcome.request?.title ?? "You let the table go")
+                        if let confirm = outcome.confirm {
+                            ask(TableQuestionDTO(confirm, requestId: id, next: asked.next))
+                        } else {
+                            answered(asked, outcome.problem ?? outcome.request?.title ?? "You let the table go")
+                        }
                     }
                 }
             }
@@ -139,6 +146,10 @@ struct AsksAboutTable: ViewModifier {
             said = []
             return onDone(words)
         }
+        ask(next)
+    }
+
+    private func ask(_ next: TableQuestionDTO) {
         Task {
             // One question can't take the place of another while that one still closes.
             try? await Task.sleep(for: .milliseconds(650))

@@ -14,8 +14,8 @@ struct AskForTableSheet: View {
     @State private var height: CGFloat = 520
     @Environment(\.dismiss) private var dismiss
 
-    init(target: TableAskTarget, onAsked: @escaping (TableRequestDTO) -> Void) {
-        _model = State(initialValue: TableAsks.model(for: target))
+    init(target: TableAskTarget, given: WantedTable.Wanted? = nil, onAsked: @escaping (TableRequestDTO) -> Void) {
+        _model = State(initialValue: TableAsks.model(for: target, given: given))
         self.onAsked = onAsked
     }
 

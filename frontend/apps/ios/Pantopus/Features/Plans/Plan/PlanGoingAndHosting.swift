@@ -256,6 +256,7 @@ struct PlanHostingSection: View {
                 )
             }
             requests
+            if let row = viewModel.plan?.tableRow { PlanTableRow(row: row) { await viewModel.load() } }
             invite
             if card.payHere != nil { PlanChecksEntryCard(card: card) }
             if let answers = card.answerCounts {

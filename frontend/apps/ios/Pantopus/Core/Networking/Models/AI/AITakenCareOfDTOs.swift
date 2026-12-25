@@ -13,6 +13,13 @@ public struct AITakenCareOfResponse: Decodable, Sendable, Hashable {
         public let line: String
     }
 
+    /// "Going away?", for whoever has `home_while_away`.
+    public struct AwayRow: Decodable, Sendable, Hashable {
+        public let title: String
+        public let line: String?
+        public let link: String
+    }
+
     /// Everything is paused: what has stopped, and what goes on.
     public let paused: Paused?
     /// The length of `comingUp`.
@@ -25,6 +32,7 @@ public struct AITakenCareOfResponse: Decodable, Sendable, Hashable {
     public let doneProblem: String?
     public let hasEarlier: Bool
     public let off: [AITakenCareRowDTO]
+    public let awayRow: AwayRow?
 
     fileprivate enum CodingKeys: String, CodingKey {
         case paused, count, empty, off
@@ -32,6 +40,7 @@ public struct AITakenCareOfResponse: Decodable, Sendable, Hashable {
         case doneToday = "done_today"
         case doneProblem = "done_problem"
         case hasEarlier = "has_earlier"
+        case awayRow = "away_row"
     }
 }
 
@@ -46,6 +55,7 @@ public extension AITakenCareOfResponse {
         doneProblem = try container.decodeIfPresent(String.self, forKey: .doneProblem)
         hasEarlier = try container.decodeIfPresent(Bool.self, forKey: .hasEarlier) ?? false
         off = try container.decodeIfPresent([AITakenCareRowDTO].self, forKey: .off) ?? []
+        awayRow = container.lenient(AwayRow.self, forKey: .awayRow)
     }
 }
 

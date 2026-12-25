@@ -84,8 +84,13 @@ final class AskForTableModel {
     @ObservationIgnored private var movedAt = Date.distantPast
     @ObservationIgnored private let api: APIClient
 
-    init(target: TableAskTarget, api: APIClient = .shared) {
+    /// What it is opened with from a plan's own page: that plan, its time and its people.
+    @ObservationIgnored private let given: WantedTable.Wanted?
+    @ObservationIgnored private var isOpen = false
+
+    init(target: TableAskTarget, given: WantedTable.Wanted? = nil, api: APIClient = .shared) {
         self.target = target
+        self.given = given
         self.api = api
         placeId = target.places.first?.id ?? ""
         at = Self.nextEvening(in: target.places.first?.timeZone)
@@ -138,7 +143,8 @@ final class AskForTableModel {
 
     /// Their plans, and what another café couldn't do. What they chose meanwhile stays.
     func open() async {
-        let wanted = WantedTable.now
+        let wanted = given ?? WantedTable.now
+        defer { isOpen = true }
         if let wanted, !hasChosenTime {
             at = wanted.at
             people = wanted.people
@@ -165,7 +171,7 @@ final class AskForTableModel {
     func look() async {
         guard !isBusy, let place else { return }
         let when = plan?.startsAt ?? ISO8601DateFormatter().string(from: at)
-        var ask = TableAskBody(businessId: target.businessId, locationId: place.id, at: when, people: people, planId: plan?.id)
+        var ask = TableAskBody(businessId: target.businessId, locationId: place.id, at: when, people: people, planId: plan?.id ?? (isOpen ? nil : given?.planId))
         isBusy = true
         problem = nil
         defer { isBusy = false }
@@ -253,9 +259,9 @@ final class AskForTableModel {
 enum TableAsks {
     private static var unsure: [String: AskForTableModel] = [:]
 
-    static func model(for target: TableAskTarget) -> AskForTableModel {
+    static func model(for target: TableAskTarget, given: WantedTable.Wanted? = nil) -> AskForTableModel {
         if let kept = unsure[target.id], kept.isUnsure { return kept }
-        return AskForTableModel(target: target)
+        return AskForTableModel(target: target, given: given)
     }
 
     static func keep(_ model: AskForTableModel) {

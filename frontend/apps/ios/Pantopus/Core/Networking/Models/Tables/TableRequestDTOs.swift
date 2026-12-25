@@ -13,6 +13,8 @@ public struct TableActionDTO: Decodable, Sendable, Hashable, Identifiable {
         case take = "table_take"
         case letGo = "table_let_go"
         case withdraw = "table_withdraw"
+        /// "Ask for noon instead": the plan has moved. The old table goes back in the same step.
+        case askAgain = "table_ask_again"
         case elsewhere = "table_elsewhere"
         case tell = "plan_tell_open"
         case change = "plan_change"
@@ -37,7 +39,7 @@ public struct TableActionDTO: Decodable, Sendable, Hashable, Identifiable {
     public let startsAt: String?
     public let place: Bool?
     public let about: String?
-    /// With `table_elsewhere`: what to ask another café for.
+    /// With `table_elsewhere`: what to ask another café for. With `table_ask_again`: the plan's new time.
     public let at: String?
     public let people: Int?
 
@@ -48,6 +50,13 @@ public struct TableActionDTO: Decodable, Sendable, Hashable, Identifiable {
     /// Nil for one this app doesn't know: it is left out.
     public var known: Kind? {
         Kind(rawValue: kind)
+    }
+
+    init(_ kind: Kind, _ label: String, requestId: String? = nil) {
+        self.kind = kind.rawValue
+        self.label = label
+        self.requestId = requestId
+        (style, link, planId, startsAt, place, about, at, people) = (nil, nil, nil, nil, nil, nil, nil, nil)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -63,6 +72,14 @@ public struct TableRequestDTO: Decodable, Sendable, Hashable, Identifiable {
     public struct Named: Decodable, Sendable, Hashable {
         public let id: String
         public let name: String
+    }
+
+    /// The plan goes on at another time than the table's.
+    public struct Moved: Decodable, Sendable, Hashable {
+        /// "Your plan on Saturday is at noon now. This table is for 10:00 AM."
+        public let line: String
+        /// What asking again does to the old table, or why the café can't be asked.
+        public let note: String?
     }
 
     public enum State: String, Sendable {
@@ -91,6 +108,7 @@ public struct TableRequestDTO: Decodable, Sendable, Hashable, Identifiable {
     public let planId: String?
     /// When what is waited for, or held, ends.
     public let endsAt: String?
+    public let moved: Moved?
     public let actions: [TableActionDTO]
 
     public var known: State? {
@@ -98,7 +116,7 @@ public struct TableRequestDTO: Decodable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, state, business, location, title, line, facts, at, people, actions
+        case id, state, business, location, title, line, facts, at, people, moved, actions
         case planId = "plan_id"
         case endsAt = "ends_at"
     }
@@ -160,6 +178,47 @@ public struct TableAskBody: Encodable, Sendable, Hashable {
     }
 }
 
+/// `POST /api/table-requests/:id/ask-again`.
+public struct TableAgainBody: Encodable, Sendable, Hashable {
+    public let at: String
+    /// The same one twice asks once.
+    public let clientRequestId: String
+
+    private enum CodingKeys: String, CodingKey {
+        case at
+        case clientRequestId = "client_request_id"
+    }
+}
+
+/// `table_row` on a plan, for its host alone: how the table at its café stands, or that one can be asked for.
+public struct PlanTableRowDTO: Decodable, Sendable, Hashable {
+    /// With `can_ask`: what the sheet is opened with.
+    public struct Ask: Decodable, Sendable, Hashable {
+        public let businessId: String
+        public let businessName: String
+        public let locationId: String
+        public let timeZone: String
+        public let planId: String?
+        public let at: String
+        public let people: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case at, people
+            case businessId = "business_id"
+            case businessName = "business_name"
+            case locationId = "location_id"
+            case timeZone = "time_zone"
+            case planId = "plan_id"
+        }
+    }
+
+    public let state: String
+    public let title: String
+    public let line: String?
+    public let link: String?
+    public let ask: Ask?
+}
+
 /// "Let the table go too?", after the host moved or canceled a plan that a café has a table for.
 public struct TableQuestionDTO: Decodable, Sendable, Hashable {
     public let title: String
@@ -180,6 +239,14 @@ public struct TableQuestionDTO: Decodable, Sendable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case title, line, actions, next
+    }
+
+    /// "Alder Cup just said yes. It is holding the table. Let it go?", with what was still to be asked after it.
+    init(_ confirm: StorefrontFailure.Confirm, requestId: String, next: TableQuestionDTO?) {
+        title = confirm.title
+        line = confirm.line ?? ""
+        actions = [TableActionDTO(.letGo, confirm.yes, requestId: requestId), TableActionDTO(.keep, confirm.no)]
+        following = [next].compactMap(\.self)
     }
 
     public init(from decoder: any Decoder) throws {

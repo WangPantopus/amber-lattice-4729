@@ -78,6 +78,8 @@ struct Decision: Identifiable, Equatable {
         /// It is on its way: the button says what it is doing, and nothing else can be tapped.
         var isBusy = false
         var isEnabled = true
+        /// What else it does, right below it.
+        var note: String?
     }
 
     /// Making it regular, right after a yes: the question with all its terms, and two answers.

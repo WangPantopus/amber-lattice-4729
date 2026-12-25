@@ -12,7 +12,8 @@ import SwiftUI
 @Observable
 @MainActor
 final class TablePageModel {
-    let id: String
+    /// Another one once the café was asked again: the page goes on with the new request.
+    private(set) var id: String
     private(set) var request: TableRequestDTO?
     private(set) var isGone = false
     private(set) var couldNotRead = false
@@ -24,7 +25,11 @@ final class TablePageModel {
         didSet { if asking != nil { askedAt = Date() } }
     }
 
+    /// The café was faster than "I don't need it any more": its words, in place of the usual question.
+    private(set) var faster: TableMoves.Question?
     @ObservationIgnored private var askedAt = Date.distantPast
+    /// "Ask for noon instead", until it is known what came of it: sent again, it is the same request.
+    @ObservationIgnored private var again: (from: String, body: TableAgainBody)?
     var telling: PlanTellAsk?
     private var clock = Date()
     @ObservationIgnored private var settledAt = Date.distantPast
@@ -62,6 +67,8 @@ final class TablePageModel {
             let answer: TableRequestResponse = try await StorefrontAPI.send(TableRequestEndpoints.one(id: id), api: api)
             guard mine == reads, busy == nil else { return }
             show(answer.request)
+            // The old table is given back already: asking again went through, or stopped halfway. Either way, once more.
+            if let again, again.from == id, answer.request.known?.waits != true, answer.request.known != .taken { await askAgain(again.body) }
         } catch {
             guard mine == reads, !Task.isCancelled, !(error is CancellationError) else { return }
             if (error as? StorefrontFailure)?.refusal?.status == 404 { isGone = true } else { couldNotRead = true }
@@ -77,9 +84,21 @@ final class TablePageModel {
         couldNotRead = false
     }
 
+    /// What is asked before the table is let go.
+    var question: TableMoves.Question? {
+        faster ?? TableMoves.question(for: .letGo, isOffer: request?.known == .otherTime)
+    }
+
     /// Nil when the button is for the page itself to open.
     func press(_ action: TableActionDTO) {
-        guard busy == nil, Date().timeIntervalSince(settledAt) > 0.5, let move = TableMove(action.known) else { return }
+        guard busy == nil, Date().timeIntervalSince(settledAt) > 0.5 else { return }
+        if action.known == .askAgain, let at = action.at {
+            let same = again.flatMap { $0.from == id && $0.body.at == at ? $0.body : nil }
+            Task { await askAgain(same ?? TableAgainBody(at: at, clientRequestId: UUID().uuidString.lowercased())) }
+            return
+        }
+        guard let move = TableMove(action.known) else { return }
+        faster = nil
         if TableMoves.question(for: move, isOffer: request?.known == .otherTime) != nil {
             asking = action
         } else {
@@ -88,7 +107,7 @@ final class TablePageModel {
     }
 
     func confirmed(_ action: TableActionDTO) {
-        guard busy == nil, !TableMoves.isTooSoon(after: askedAt), let move = TableMove(action.known) else { return }
+        guard busy == nil, !TableMoves.isTooSoon(after: askedAt), let move = faster == nil ? TableMove(action.known) : .letGo else { return }
         Task { await run(move, action) }
     }
 
@@ -99,8 +118,40 @@ final class TablePageModel {
         let outcome = await TableMoves.run(move, id: id, api: api)
         busy = nil
         if let now = outcome.request { show(now) }
-        problem = outcome.problem
         settledAt = Date()
+        if let confirm = outcome.confirm {
+            faster = TableMoves.Question(title: confirm.title, line: confirm.line, yes: confirm.yes, no: confirm.no)
+            asking = action
+            return
+        }
+        problem = outcome.problem
+        if let problem { UIAccessibility.post(notification: .announcement, argument: problem) }
+    }
+
+    /// The same café at the plan's new time. The old table goes back in the same step, or stays when that can't be.
+    private func askAgain(_ body: TableAgainBody) async {
+        guard busy == nil else { return }
+        busy = TableActionDTO.Kind.askAgain.rawValue
+        problem = nil
+        reads += 1
+        again = (id, body)
+        defer {
+            busy = nil
+            settledAt = Date()
+        }
+        do {
+            let answer: TableRequestResponse = try await StorefrontAPI.send(TableRequestEndpoints.askAgain(id: id, body), api: api)
+            again = nil
+            // The new request has a page of its own: this one becomes it.
+            id = answer.request.id
+            show(answer.request)
+            PlansStoreReads.changed(planId: answer.request.planId)
+        } catch {
+            let failure = error as? StorefrontFailure
+            if failure?.isPlainNo == true { again = nil }
+            problem = failure?.isPlainNo == true ? failure?.message(or: TableWords.didNotSend) : TableWords.unsure
+            if let now = await TableMoves.read(id, api: api) { show(now) }
+        }
         if let problem { UIAccessibility.post(notification: .announcement, argument: problem) }
     }
 }
@@ -139,7 +190,9 @@ struct TablePage: View {
         .refreshesOnStoreChange { await model.load() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.load() } } }
         .tellsGroup($model.telling) { Task { await model.load() } }
-        .modifier(AsksToLetGo(asking: $model.asking, isOffer: model.request?.known == .otherTime) { model.confirmed($0) })
+        .modifier(AsksToLetGo(asking: $model.asking, words: model.question, isOffer: model.request?.known == .otherTime) {
+            model.confirmed($0)
+        })
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityIdentifier("table.screen")
     }
@@ -165,6 +218,7 @@ struct TablePage: View {
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityIdentifier("table.gone")
         } else if let request = model.request {
+            if let moved = request.moved { movedLine(moved.line) }
             PlaceGroupSurface(horizontalPadding: Spacing.s5) {
                 DecisionView(decision: decision(request), choice: .constant(nil)) { tap in
                     if case let .act(id, _) = tap, let action = request.actions.first(where: { $0.kind == id }) { run(action) }
@@ -184,6 +238,23 @@ struct TablePage: View {
             Shimmer(height: 220, cornerRadius: Radii.xl)
                 .accessibilityLabel("Loading your table")
         }
+    }
+
+    /// "Your plan on Saturday is at noon now. This table is for 10:00 AM.", above everything else.
+    private func movedLine(_ words: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+            Icon(.calendarClock, size: 16, strokeWidth: 2.2, color: Theme.Color.warning)
+                .accessibilityHidden(true)
+            Text(words)
+                .scaledFont(16, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(Spacing.s4)
+        .background(Theme.Color.warningBg, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("table.moved")
     }
 
     private func run(_ action: TableActionDTO) {
@@ -228,20 +299,22 @@ struct TablePage: View {
             subtitle: request.line,
             facts: request.facts.enumerated().map { Decision.Fact(icon: isWaiting && $0.offset == 0 ? .clock : .info, title: $0.element) },
             note: words.map { Decision.Note(words: $0, tone: .warning, icon: isOnline ? .alertCircle : .wifiOff) },
-            acts: request.actions.compactMap { act($0, isOnline: isOnline) }
+            acts: request.actions.compactMap { act($0, isOnline: isOnline, note: request.moved?.note) },
+            ifNothing: request.actions.contains { $0.known == .askAgain } ? nil : request.moved?.note
         )
     }
 
-    private func act(_ action: TableActionDTO, isOnline: Bool) -> Decision.Act? {
+    private func act(_ action: TableActionDTO, isOnline: Bool, note: String?) -> Decision.Act? {
         guard let kind = action.known, kind != .keep else { return nil }
         let isBusy = model.busy == action.kind
-        let sends = TableMove(kind) != nil
+        let sends = TableMove(kind) != nil || kind == .askAgain
         return Decision.Act(
             id: action.kind,
             title: isBusy ? "Saving\u{2026}" : action.label,
             style: action.style == "filled" ? .filled : .outlined,
             isBusy: isBusy,
-            isEnabled: model.busy == nil && (isOnline || !sends)
+            isEnabled: model.busy == nil && (isOnline || !sends),
+            note: kind == .askAgain ? note : nil
         )
     }
 
@@ -260,11 +333,11 @@ struct TablePage: View {
 /// "Let the table go?" · "Let it go" · "Keep it".
 struct AsksToLetGo: ViewModifier {
     @Binding var asking: TableActionDTO?
+    let words: TableMoves.Question?
     let isOffer: Bool
     let onYes: (TableActionDTO) -> Void
 
     func body(content: Content) -> some View {
-        let words = TableMoves.question(for: .letGo, isOffer: isOffer)
         content.alert(
             words?.title ?? "",
             isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
@@ -272,6 +345,8 @@ struct AsksToLetGo: ViewModifier {
         ) { action in
             Button(words?.yes ?? "", role: isOffer ? nil : .destructive) { onYes(action) }
             Button(words?.no ?? "", role: .cancel) {}
+        } message: { _ in
+            if let line = words?.line { Text(line) }
         }
     }
 }
