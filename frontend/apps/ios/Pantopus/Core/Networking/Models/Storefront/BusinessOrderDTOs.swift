@@ -29,6 +29,8 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     public let isHeldForLater: Bool
     /// The customer asked for the money back, or left a note; for a member who may refund.
     public let refundAsk: OrderRefundAskDTO?
+    /// "The bank sent back $3.00 of Maya's refund. Pantopus is repaying it, so don't refund it again."
+    public let returnedNote: String?
 
     public enum Action: String, Sendable, Hashable {
         case accept, decline, preparing, ready, completed, cancel, refund
@@ -92,6 +94,7 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         case pickupPlace = "pickup_place"
         case isHeldForLater = "scheduled_hold"
         case refundAsk = "refund_ask"
+        case returnedNote = "returned_note"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -106,6 +109,7 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         pickupPlace = c.lenient(String.self, forKey: .pickupPlace)
         isHeldForLater = c.lenient(Bool.self, forKey: .isHeldForLater) ?? false
         refundAsk = c.lenient(OrderRefundAskDTO.self, forKey: .refundAsk)
+        returnedNote = c.lenient(String.self, forKey: .returnedNote)
     }
 }
 
@@ -266,9 +270,12 @@ public struct BusinessOrderRefundBody: Encodable, Sendable, Hashable {
     public let amountCents: Int?
     public let note: String?
     public let clientRequestId: String
+    /// The request it answers; nil for the shop's own refund.
+    public let askId: String?
 
     private enum CodingKeys: String, CodingKey {
         case note
+        case askId = "ask_id"
         case amountCents = "amount_cents"
         case clientRequestId = "client_request_id"
     }

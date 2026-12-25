@@ -246,6 +246,8 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     public let paidWith: String?
     /// "Picked up at 7:42 AM · $6.25", or that nobody marked it.
     public let receiptLine: String?
+    /// The bank sent a refund back: shown in place of the one "Refunded" line.
+    public let refund: ReturnedRefundDTO?
 
     public var id: String {
         core.id
@@ -286,7 +288,7 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case business, review, card, help
+        case business, review, card, help, refund
         case paidWith = "paid_with"
         case receiptLine = "receipt_line"
         case canCancel = "can_cancel"
@@ -303,6 +305,7 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         help = c.lenient(OrderHelpDTO.self, forKey: .help)
         paidWith = c.lenient(String.self, forKey: .paidWith)
         receiptLine = c.lenient(String.self, forKey: .receiptLine)
+        refund = c.lenient(ReturnedRefundDTO.self, forKey: .refund)
     }
 }
 
