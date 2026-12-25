@@ -6,7 +6,7 @@
  * person and their request number, so pressing twice asks once.
  *
  *   outcome: { state, location_id, zone, at, people, plan_id, answer_by, hold_until, offered, was_at, answered_at, answered_by, reminded_at,
- *     ran_out, instead: { at, held }, replaced_by }
+ *     ran_out, instead: { id, at, held }, replaced_by }
  *
  * `ran_out`: the hold ended without an answer. `instead`: the table this one was asked for in place of, whose own row says `replaced_by`.
  *
@@ -80,4 +80,7 @@ const mine = async (userId, now = Date.now()) => read(rows().eq('user_id', userI
 const at = async (businessIds, now = Date.now()) => (await readByIds(businessIds, (ids) => rows().in('subject->>id', ids)
   .or(`status.eq.waiting,closed_at.gte.${new Date(now - DAY_MS).toISOString()}`).order('due_at', { ascending: true }).limit(500)));
 
-module.exports = { KIND, SWITCH, HELD, ACTIVE, ENDED, DAY_MS, FIELDS, isOn, read, rows, dayOver, stateAt, ranOut, dueAt, requestId, move, byId, mine, at };
+/** What this person asked for in place of the table `id` and that still goes on: both are open only when asking again stopped halfway. */
+const insteadOf = async (userId, id) => (await read(rows().eq('user_id', userId).eq('status', 'waiting').eq('outcome->instead->>id', id).order('created_at', { ascending: true }).limit(1)))[0] || null;
+
+module.exports = { KIND, SWITCH, HELD, ACTIVE, ENDED, DAY_MS, FIELDS, isOn, read, rows, dayOver, stateAt, ranOut, dueAt, requestId, move, byId, insteadOf, mine, at };

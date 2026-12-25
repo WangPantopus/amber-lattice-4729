@@ -27,7 +27,7 @@ function clockOf(zone, now, reader = null) {
   const time = (at) => clock(inZone(at, zone));
   const when = (at) => `${day(at)} at ${time(at)}${theirs(at) ? ' their time' : ''}`;
   return {
-    day, time, when, When: (at) => capital(when(at)),
+    day, time, when, When: (at) => capital(when(at)), theirs,
     // Beside a weekday the date is said too once it is a week or more away.
     onDay: (at) => (!theirs(at) && daysFrom(inZone(at, zone), local) <= 1 ? day(at) : `on ${day(at)}`), date: (at) => monthDay(inZone(at, zone), local),
     // Two different Saturdays beside each other both have their dates.
@@ -43,9 +43,10 @@ function clockOf(zone, now, reader = null) {
 function movedOf({ state, table, plan, say, may, cant }) {
   const sameDay = say.day(plan) === say.day(table);
   const full = (at) => (sameDay ? say.time(at) : `${say.day(at)} at ${say.time(at)}`);
-  const back = `${state === 'asked' ? 'Your request' : 'The table'} ${sameDay ? `${state === 'asked' ? 'for' : 'at'} ${say.time(table)}` : say.onDay(table)}`;
+  const back = state === 'asked' ? `Your request for ${full(table)}` : `The table ${sameDay ? '' : `${say.onDay(table)} `}at ${say.time(table)}`;
   return {
-    line: `Your plan is ${sameDay ? '' : `${say.onDay(plan)} `}at ${say.time(plan)} now. ${state === 'asked' ? 'You asked' : 'This table is'} for ${full(table)}.`,
+    // The day is always there: it stands beside "Take it" on other screens too.
+    line: `Your plan ${sameDay ? `${say.onDay(plan)} is` : `is ${say.onDay(plan)}`} at ${say.time(plan)} now${say.theirs(plan) ? ', their time' : ''}. ${state === 'asked' ? 'You asked' : 'This table is'} for ${full(table)}.`,
     note: may ? `${back} goes back when you ask.` : cant,
     at: iso(plan), ask: may ? `Ask for ${full(plan)} instead` : null, take: `Take it for ${full(table)}`,
   };
@@ -163,15 +164,16 @@ function personMovedOn(row, { state, what, name, ranOut, now, reader }) {
 }
 
 /** The same for the café: `who` answered first ("Robin", "Somebody on your team", "You"), or null when it wasn't the café. */
-function cafeMovedOn(row, { state, firstName, who, now }) {
+function cafeMovedOn(row, { state, firstName, who, ranOut = false, now }) {
   const say = clockOf(row.outcome.zone, now);
+  if (state === 'taken' && Date.parse(row.outcome.at) <= now) return 'The time of this table has come.';
   if (who && ['held', 'taken'].includes(state)) return `${who} already answered: you're holding it.`;
   if (who && state === 'other_time') return `${who} already answered: you offered ${say.time(row.outcome.offered)}.`;
   if (who && state === 'said_no') return `${who} already answered: you can't.`;
   if (who && state === 'fell_through') return `${who} already let ${firstName} know that you can't hold it.`;
   if (state === 'withdrawn') return `${firstName} took the request back.`;
   if (state === 'no_answer') return 'The time to answer is over, so the request has ended.';
-  if (state === 'let_go') return `${firstName} ${row.outcome.replaced_by ? 'asks for another time instead' : "doesn't need the table any more"}.`;
+  if (state === 'let_go') return `${firstName} ${row.outcome.replaced_by ? 'asks for another time instead' : ranOut ? "didn't answer in time" : "doesn't need the table any more"}.`;
   return state === 'over' ? 'The day of this table has passed.' : 'This has moved on. It has been brought up to date.';
 }
 

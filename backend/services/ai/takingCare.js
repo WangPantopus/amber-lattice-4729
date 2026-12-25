@@ -70,7 +70,7 @@ async function alertsOf(userId) {
 async function facts(userId, now, reader = null) {
   const [paused, ruleRows, waiting, plans, alerts, asks, refunds, forecasts, checks, tableRows] = await Promise.all([
     pauses.pausedAt(userId), rules.readRules(userId), followUps.listWaiting(userId), planSeries.waitingOf(userId), alertsOf(userId),
-    homeAsks.mine(userId, new Date(now)), orderHelp.waitingOf(userId, now), planTell.watched(userId, now), planTell.isOn(userId), tables.mine({ id: userId, role: null }, { now, reader }),
+    homeAsks.mine(userId, new Date(now)), orderHelp.waitingOf(userId, now), planTell.watched(userId, now), planTell.isOn(userId), tables.mine({ id: userId, role: null }, { now, reader, asking: false }),
   ]);
   return {
     paused,
