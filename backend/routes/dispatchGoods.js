@@ -55,7 +55,7 @@ const logger = require('../utils/logger');
 const { isStripeFault } = require('../services/businessMoney/shared');
 const goods = require('../services/dispatch/goods');
 const { member, privateAnswer, NOT_FOUND } = require('../services/dispatch/gate');
-const itemFacts = require('../services/deals/items/private/facts');
+const itemFacts = () => require('../services/deals/items/private/facts');
 
 const router = express.Router();
 const { v1 } = goods;
@@ -173,7 +173,7 @@ router.post('/items', member, contentCreationLimiter, route("Couldn't save this"
     photoFileIds: uuidList(body.item_specs?.photo_file_ids ?? body.photo_file_ids, 'item_specs.photo_file_ids', { max: 6 }),
     clientRequestId: uuid(body.client_request_id, 'client_request_id', { required: true }),
     // What the owner confirmed about it, from the list for its kind (docs/product/deal-agent/08-private-matches-contract.md); left out without that switch.
-    itemFacts: await itemFacts.given(req.user, object(body.item, 'item'), body.item_specs?.category),
+    itemFacts: await itemFacts().given(req.user, object(body.item, 'item'), body.item_specs?.category),
   });
   res.status(made ? 201 : 200).json(answer);
 }));
