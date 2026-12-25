@@ -22,6 +22,7 @@ Pantopus AI as each person's own agent for hiring, finding work, buying and sell
 | [14-checked-server.md](./14-checked-server.md) | Every line the server has a part in, read against the design and played: what is done, what was repaired, what is weak |
 | [14-private-and-home-screens.html](./14-private-and-home-screens.html) | The screens of private matches and of the home's search (drawings 37 to 51) |
 | [15-promise-screens.html](./15-promise-screens.html) | Phase 5's screens the design and [the spending drawings](./13-spending-design.html) don't draw: a helper's "Handle everything", reserving, and what lies around the handover (drawings 52 to 64) |
+| [16-learning-screens.html](./16-learning-screens.html) | Phase 6's screens the design describes but doesn't draw: what Pantopus may learn from, a suggestion, "Repeat this" and "Plan my weekend" (drawings 65 to 76) |
 
 ## How it is built
 

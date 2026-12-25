@@ -7,6 +7,7 @@
 ## Changes
 
 - **December 25, 2026: section 10, one automatic hold.** New: `permission` on a buyer's search, the two sheets, the proof, and a receipt. The handover's `late_line` is filled for it. Nothing changes for anybody without the switch.
+- **December 25, 2026, four more from building it on the website.** "Accept" in a discussion has `terms_key` beside `offer_id`: send it with the yes. A buyer reads refusals in their own words: "We couldn’t check your card. Nothing was charged. Try again in a moment." (`503 PAYMENT_CHECK_FAILED`, the middle sentence only when it is certain), "Your payment is still going through. We’ll let you know how it ends." (`409 PAYMENT_PENDING`) and "Your card payment hasn’t gone through, so this isn’t paid yet." (`409 PAYMENT_NOT_READY`). The seller reads "The buyer says something is wrong" only when the buyer said so, else "We’re looking at it".
 - **December 25, 2026, four sentences from drawing it.** With "Handle everything" on, the two levels' own lines no longer say that the helper sends every bid: read them again from each preview. "What you do and bring" reads "Nothing yet" when it is empty. The helper's own bid has `by_line`, "Pantopus, for you", beside `by_pantopus`; both go once they rewrite it. The buyer's "What the seller sees" has their name, as the seller reads it.
 Anything that changes after December 25, 2026 is listed here with its date and reason. Fields are added, not renamed.
 

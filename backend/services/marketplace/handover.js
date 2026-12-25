@@ -34,6 +34,8 @@ const REASONS = {
 };
 const PROBLEMS = [['not_as_described', 'It’s not as described'], ['missing', 'Something is missing'], ['doesnt_work', 'It doesn’t work'], ['no_show', 'They didn’t come']];
 const NOT_RECEIVED = ['not_received', 'I don’t have it'];
+/** Whether it was the buyer who said that something is wrong. A block, or a buyer who canceled while the seller says they have it, is neither one's word. */
+const buyerSaysSo = (problem) => problem?.by === 'buyer' && !problem.disputed && [...PROBLEMS, NOT_RECEIVED].some(([key]) => key === problem.what);
 const listed = (pairs) => pairs.map(([key, label]) => ({ key, label }));
 /** A reason as the other side reads it, or null: why a block, a clock or Pantopus ended it is never quoted. */
 const reasonLine = (why) => { const found = [...REASONS.buyer, ...REASONS.seller, ...PROBLEMS].find(([key]) => key === why); return found ? `${found[1]}.` : null; };
@@ -112,7 +114,7 @@ function view(listing, offer, { reader, held = null, name = null, now: ms = Date
   if (seller) {
     const state = problem ? 'problem' : asked ? 'asked' : 'held';
     return {
-      state, title: { problem: problem?.what === 'pantopus' ? 'We’re looking at it' : problem?.what === 'no_answer' ? `${who} hasn’t answered` : problem?.by === 'block' ? 'We’re looking at it' : 'The buyer says something is wrong', asked: 'Do you still have it?', held: given ? `Waiting for ${who} to confirm` : `${price} is held on ${name ? `${name}’s` : 'the buyer’s'} card` }[state],
+      state, title: { problem: problem?.what === 'no_answer' ? `${who} hasn’t answered` : buyerSaysSo(problem) ? 'The buyer says something is wrong' : 'We’re looking at it', asked: 'Do you still have it?', held: given ? `Waiting for ${who} to confirm` : `${price} is held on ${name ? `${name}’s` : 'the buyer’s'} card` }[state],
       line: { problem: 'You haven’t been paid. We’re looking at it. If you still have it, don’t hand it over.', asked: `${asked?.by === 'buyer' ? `${who} canceled.${reason ? ` “${reason}”` : ''}` : 'This was canceled.'} If you do, the hold on their card is let go now.`, held: 'You’re paid when they confirm that they have it.' }[state],
       warning: SELLER_WARNING, cancel: asked ? null : cancel, still_have: asked ? { label: 'Yes, I still have it' } : null, handed_over: theyHaveIt,
       code: problem || asked ? null : { label: 'Enter the buyer’s code', enabled: open && Boolean(code?.opened_at) && left > 0, why: left <= 0 ? 'Too many wrong codes. They can still confirm on their own phone.' : !open ? early : code?.opened_at ? null : 'It’s on the buyer’s phone, for a door without a connection.', tries_left: Math.max(left, 0) },
@@ -264,4 +266,4 @@ async function reportProblem({ offerId, buyerId, listing, what, hasIt }) {
 const PROBLEM_KEYS = [...PROBLEMS, NOT_RECEIVED].map(([key]) => key);
 const REASON_KEYS = Object.fromEntries(Object.entries(REASONS).map(([side, pairs]) => [side, pairs.map(([key]) => key)]));
 
-module.exports = { REASON_KEYS, PROBLEM_KEYS, reasonLine, saidOf, heldFor, handoverFrom, checksFor, view, handedOver, stillHave, dontHave, openCode, confirmByCode, reportProblem };
+module.exports = { buyerSaysSo, REASON_KEYS, PROBLEM_KEYS, reasonLine, saidOf, heldFor, handoverFrom, checksFor, view, handedOver, stillHave, dontHave, openCode, confirmByCode, reportProblem };
