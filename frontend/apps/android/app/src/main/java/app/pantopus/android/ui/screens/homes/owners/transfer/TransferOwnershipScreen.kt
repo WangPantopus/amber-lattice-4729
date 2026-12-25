@@ -683,7 +683,7 @@ private fun ConfirmOverlay(
                 parties = state.confirmSheetParties,
                 recipientName = state.recipientEmail,
                 homeAddress = state.homeAddress,
-                coOwnerNames = state.coOwnerNames,
+                coOwnerNames = state.approver,
                 biometryLabel = state.biometryLabel,
                 isAuthenticating = state.sheetPhase == ConfirmSheetPhase.Authenticating || state.sheetPhase == ConfirmSheetPhase.Dismissing,
                 onCancel = onCancel,

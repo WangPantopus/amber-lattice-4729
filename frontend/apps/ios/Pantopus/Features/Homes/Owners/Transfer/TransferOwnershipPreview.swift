@@ -83,7 +83,7 @@ struct TransferOwnershipPreview: View {
     private var steps: [String] {
         var steps = ["You confirm with \(viewModel.biometryLabel)."]
         if viewModel.otherOwnerCount > 0 {
-            steps.append("\(coOwners) must approve before it takes effect.")
+            steps.append("\(viewModel.approver) must approve before it takes effect.")
         }
         steps.append("When it takes effect, your own owner record ends.")
         steps.append("The buyer verifies ownership and becomes an owner.")

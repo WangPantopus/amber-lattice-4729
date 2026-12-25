@@ -444,6 +444,8 @@ struct PublicProfilePostsFeed: View {
     /// Your own profile: the empty state offers no "Say hi" (nobody
     /// messages themselves).
     var isOwnProfile = false
+    /// A Beacon the viewer follows, or asked to: its empty list doesn't offer Follow again.
+    var followsAlready = false
     /// Joined in the last 14 days: an empty list says "<name> just joined".
     var joinedRecently = false
     /// The first read of the posts is still out: skeleton cards, not "No posts yet".
@@ -686,7 +688,7 @@ struct PublicProfilePostsFeed: View {
                 .frame(maxWidth: 260)
                 .padding(.top, Spacing.s2)
 
-            if !showsHiddenByBlock {
+            if !showsHiddenByBlock, loadFailed || !followsAlready {
                 emptyCTAButton
             }
         }
@@ -761,7 +763,8 @@ struct PublicProfilePostsFeed: View {
             return "Check your connection and try again."
         }
         if kind == .persona {
-            return "Be the first to follow — you'll get a ping the moment they go live."
+            return followsAlready ? "You'll get a ping the moment they go live."
+                : "Be the first to follow — you'll get a ping the moment they go live."
         }
         if showsHiddenByBlock {
             return "You blocked \(Self.firstName(localName) ?? "this person"). "

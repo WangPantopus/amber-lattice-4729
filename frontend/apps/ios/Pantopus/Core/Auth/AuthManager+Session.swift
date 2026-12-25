@@ -716,6 +716,8 @@ extension AuthManager {
     /// the replies open over a Moment, and the replies half typed. A session the server ends can go while any of these
     /// is up. And two things kept on the phone: where the business map was left, and what was searched for lately.
     private func closeWhatWasLeftOpen() {
+        // And a broadcast's saved draft.
+        BroadcastDraftStore.clearAll()
         BusinessMapModel.signedOut()
         UniversalSearchRecents.signedOut()
         ReinventedViewerPresenter.shared.close()

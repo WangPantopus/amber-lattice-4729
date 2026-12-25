@@ -495,7 +495,15 @@ router.get('/availability', asyncHandler(async (req, res) => {
       supabaseAdmin.from('AvailabilityOverride').select('*').in('schedule_id', ids),
     ]);
   }
-  res.json({ schedules: schedules || [], rules: rules || [], overrides: overrides || [] });
+  // `never_set`: the hours everyone is given at first, which a business is never booked by. The apps say so.
+  const of = (rows, id) => (rows || []).filter((row) => row.schedule_id === id);
+  res.json({
+    schedules: (schedules || []).map((s) => ({
+      ...s, never_set: availabilityService.isUntouchedSchedule({ ...s, rules: of(rules, s.id), overrides: of(overrides, s.id) }),
+    })),
+    rules: rules || [],
+    overrides: overrides || [],
+  });
 }));
 
 const scheduleSchema = Joi.object({

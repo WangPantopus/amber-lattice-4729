@@ -4,6 +4,7 @@
 package app.pantopus.android.ui.screens.audience_profile.compose_broadcast
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,11 +29,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -156,9 +159,39 @@ fun ComposeBroadcastScreen(
     // launcher + Hilt view-model, which Paparazzi can't provide.
     var showPlacePicker by remember { mutableStateOf(false) }
 
+    // What isn't saved is asked about first; while it is being sent only this page says when that failed.
+    var asksToKeep by remember { mutableStateOf(false) }
+    val close: () -> Unit = {
+        when {
+            uiState.isSending -> Unit
+            uiState.losesOnClose -> asksToKeep = true
+            else -> {
+                // Emptied words take the saved ones with them.
+                viewModel.saveDraft()
+                onClose()
+            }
+        }
+    }
+    BackHandler(onBack = close)
+    if (asksToKeep) {
+        KeepDraftDialog(
+            draft = uiState.draft,
+            onKeepEditing = { asksToKeep = false },
+            onDiscard = {
+                asksToKeep = false
+                onClose()
+            },
+            onSave = {
+                asksToKeep = false
+                viewModel.saveDraft()
+                onClose()
+            },
+        )
+    }
+
     ComposeBroadcastScaffold(
         uiState = uiState,
-        onClose = onClose,
+        onClose = close,
         onBodyChange = viewModel::updateBody,
         onAudienceSelected = viewModel::setAudience,
         onAddLocation = { showPlacePicker = true },
@@ -199,6 +232,35 @@ fun ComposeBroadcastScreen(
             onDismiss = { showPlacePicker = false },
         )
     }
+}
+
+/** "Save your draft?" on the way out: Save draft (with words to keep), Discard, or stay. */
+@Composable
+private fun KeepDraftDialog(
+    draft: ComposeBroadcastDraft,
+    onKeepEditing: () -> Unit,
+    onDiscard: () -> Unit,
+    onSave: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onKeepEditing,
+        title = { Text("Save your draft?") },
+        text =
+            if (draft.media.isEmpty()) {
+                null
+            } else {
+                { Text("A draft keeps your words, not the photos and videos.") }
+            },
+        confirmButton = {
+            if (draft.body.isNotBlank()) {
+                TextButton(onClick = onSave) { Text("Save draft") }
+            } else {
+                TextButton(onClick = onKeepEditing) { Text("Keep editing") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDiscard) { Text("Discard", color = PantopusColors.error) } },
+        modifier = Modifier.testTag("composeBroadcastKeepDraft"),
+    )
 }
 
 @Suppress("LongParameterList")
@@ -1364,7 +1426,7 @@ private fun AudienceSheet(
                 color = PantopusColors.appText,
                 modifier = Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s2).semantics { heading() },
             )
-            BroadcastAudience.values().forEach { audience ->
+            BroadcastAudience.offered.forEach { audience ->
                 AudienceOption(
                     audience = audience,
                     reach = uiState.reach(audience),

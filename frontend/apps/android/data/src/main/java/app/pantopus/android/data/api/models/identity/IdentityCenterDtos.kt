@@ -101,6 +101,8 @@ data class BridgesEchoResponse(
 data class ViewAsResponse(
     val viewer: String? = null,
     val viewerLabel: String? = null,
+    /** False when this viewer can't open the profile at all: nothing is [visible] then. */
+    val canOpen: Boolean = true,
     val visible: ViewAsVisibleProfile? = null,
     val hidden: List<String>? = null,
     val context: ViewAsContextDto? = null,

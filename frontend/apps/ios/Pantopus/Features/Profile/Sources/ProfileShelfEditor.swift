@@ -239,6 +239,7 @@ struct ProfileShelfEditor: View {
                 Button(action: close) {
                     Icon(.x, size: 20, strokeWidth: 2.25, color: Theme.Color.appText).frame(width: 44, height: 44)
                 }
+                .disabled(model.saving)
                 .accessibilityLabel("Close")
             }
         }
@@ -477,6 +478,8 @@ struct ProfileShelfEditor: View {
     }
 
     private func close() {
+        // Only this page says when it couldn't be saved.
+        guard !model.saving else { return }
         if model.isDirty {
             confirmingDiscard = true
         } else {

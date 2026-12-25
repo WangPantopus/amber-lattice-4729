@@ -254,25 +254,26 @@ data class UploadFile(
 private fun photoMimeInfo(
     bytes: ByteArray,
     index: Int,
+): Pair<String, String> = photoFile(bytes, "photo-$index")
+
+/**
+ * A picked photo as the kind its first bytes say it is ([name] with that ending, and its MIME type): a screenshot is a
+ * PNG, and the server refuses a file whose bytes aren't of the kind its upload names. A JPEG when they don't say.
+ */
+fun photoFile(
+    bytes: ByteArray,
+    name: String,
 ): Pair<String, String> {
-    if (bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()) {
-        return "photo-$index.jpg" to "image/jpeg"
+    fun has(
+        text: String,
+        at: Int = 0,
+    ) = bytes.size >= at + text.length && text.indices.all { bytes[at + it] == text[it].code.toByte() }
+    return when {
+        has("PNG", 1) -> "$name.png" to "image/png"
+        has("GIF8") -> "$name.gif" to "image/gif"
+        has("RIFF") && has("WEBP", 8) -> "$name.webp" to "image/webp"
+        has("ftypavi", 4) -> "$name.avif" to "image/avif"
+        has("ftyp", 4) -> "$name.heic" to "image/heic"
+        else -> "$name.jpg" to "image/jpeg"
     }
-    if (bytes.size >= 8 &&
-        bytes[0] == 0x89.toByte() &&
-        bytes[1] == 0x50.toByte() &&
-        bytes[2] == 0x4E.toByte() &&
-        bytes[3] == 0x47.toByte()
-    ) {
-        return "photo-$index.png" to "image/png"
-    }
-    if (bytes.size >= 12 &&
-        bytes[4] == 0x66.toByte() &&
-        bytes[5] == 0x74.toByte() &&
-        bytes[6] == 0x79.toByte() &&
-        bytes[7] == 0x70.toByte()
-    ) {
-        return "photo-$index.heic" to "image/heic"
-    }
-    return "photo-$index.jpg" to "image/jpeg"
 }

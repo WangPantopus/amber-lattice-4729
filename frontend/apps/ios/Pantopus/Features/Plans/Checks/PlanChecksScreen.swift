@@ -387,6 +387,16 @@ private struct PlanChecksRowHover: ViewModifier {
     }
 }
 
+extension PlanChecksRowDTO {
+    /// Sending to a guest who hasn't paid the last one: a check is a bill of its own, so they would have two to pay.
+    var openCheckLine: String? {
+        guard state == "sent" else { return nil }
+        let first = PlanCardLines.firstName(name)
+        let last = check?.text.map { Self.money(in: $0).check }.map { " for \($0)" } ?? ""
+        return "\(first) hasn't paid the check\(last) yet. This one comes on top of it."
+    }
+}
+
 private extension PlanChecksRowDTO {
     /// The server's line in the table's two columns: "$38.40 · tip $8.64" is a check and its tip, "Check sent · $52.00" a
     /// check (the state beside it says the rest). Any other words stay whole.

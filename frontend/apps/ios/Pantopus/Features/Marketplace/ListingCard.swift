@@ -69,17 +69,10 @@ private struct ListingImage: View {
                 CachedAsyncImage(url: url) { phase in
                     switch phase {
                     case let .success(image):
-                        if WideLayout.isBigScreen {
-                            // Cut to the photo's area, as the draft's photo above: a tall one would run under the title. The
-                            // closed Duo keeps the iPhone's card.
-                            Color.clear
-                                .overlay { image.resizable().aspectRatio(contentMode: .fill) }
-                                .clipped()
-                        } else {
-                            image
-                                .resizable()
-                                .aspectRatio(contentMode: .fill)
-                        }
+                        // Cut to the photo's area, as the draft's photo above: a tall one would run under the title.
+                        Color.clear
+                            .overlay { image.resizable().aspectRatio(contentMode: .fill) }
+                            .clipped()
                     default:
                         Icon(content.placeholderIcon, size: 34, strokeWidth: 1.6, color: .white.opacity(0.85))
                     }

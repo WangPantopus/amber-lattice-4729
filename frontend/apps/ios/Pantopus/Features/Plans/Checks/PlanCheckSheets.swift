@@ -42,6 +42,9 @@ struct PlanSendCheckSheet: View {
                         .planFont(.h3)
                         .foregroundStyle(Theme.Color.appText)
                         .accessibilityIdentifier("planSendCheckGuest")
+                    if let line = row.openCheckLine {
+                        PlanScopeLine(text: line, icon: .info).accessibilityIdentifier("planSendCheckOpen")
+                    }
                     PlanFormField(label: "Amount on the bill") {
                         PlanDollarsField(
                             text: $amount,

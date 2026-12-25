@@ -504,8 +504,9 @@ public final class BeaconProfileViewModel {
     private func visibility(_ raw: String?, rank: Int?) -> PublicProfilePost.Visibility {
         if let rank, rank > 0 {
             switch rank {
-            case 1: return .bronze
-            case 2: return .silver
+            case 1: return .free
+            case 2: return .bronze
+            case 3: return .silver
             default: return .gold
             }
         }

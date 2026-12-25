@@ -147,10 +147,16 @@ data class TransferOwnershipUiState(
             buildString {
                 append("The new owner must verify ownership before the transfer completes. ")
                 append("Your owner record is revoked as soon as this is initiated.")
-                if (otherOwnerCount > 0) {
-                    val names = coOwnerNames.ifEmpty { "The other owners" }
-                    append(" $names must approve before it takes effect.")
-                }
+                if (approver.isNotEmpty()) append(" $approver must approve before it takes effect.")
+            }
+
+    /** Whose yes it takes besides yours: with several other owners, one of them is enough (`calculateQuorumRequirement`, two in all). */
+    val approver: String
+        get() =
+            when (otherOwnerCount) {
+                0 -> ""
+                1 -> coOwnerNames.ifEmpty { "The other owner" }
+                else -> "One of the other owners"
             }
 
     val ownerSummary: String

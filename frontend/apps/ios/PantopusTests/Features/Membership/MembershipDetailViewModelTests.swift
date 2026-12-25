@@ -37,7 +37,7 @@ final class MembershipDetailViewModelTests: XCTestCase {
         XCTAssertEqual(content.persona.name, "Lara Chen")
         XCTAssertEqual(content.persona.initials, "LC")
         XCTAssertTrue(content.persona.verified)
-        XCTAssertEqual(content.tier, .silver)
+        XCTAssertEqual(content.tier, .bronze)
         XCTAssertEqual(content.priceLabel, "$8")
         XCTAssertEqual(content.periodLabel, "month")
         // Benefits are derived from the tier perk fields.
@@ -96,7 +96,7 @@ private extension MembershipDetailViewModelTests {
           "followerCount": 1240, "credential": {"status": "verified"}
         },
         "tier": {
-          "id": "t2", "rank": 2, "name": "Silver", "priceCents": 800,
+          "id": "t2", "rank": 2, "name": "Member", "priceCents": 800,
           "currency": "usd", "billingInterval": "month",
           "msgThreadsPerPeriod": 4, "creatorCanInitiateDm": true,
           "replyPolicy": "within_48h"

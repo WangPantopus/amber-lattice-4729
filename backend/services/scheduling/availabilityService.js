@@ -788,6 +788,7 @@ module.exports = {
   isSlotAvailable,
   businessHosts,
   schedulesSetBy,
+  isUntouchedSchedule,
   // exported for unit tests:
   _internal: {
     mergeIntervals,

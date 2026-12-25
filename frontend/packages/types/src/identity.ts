@@ -338,7 +338,9 @@ export interface ViewAsPreview {
   surface: 'local' | 'persona' | string;
   viewer: string;
   viewerLabel?: string;
-  profile: LocalProfile | AudienceProfile;
+  /** False when this viewer can't open the profile at all: there is no `profile` then, and nothing is visible. */
+  canOpen?: boolean;
+  profile: LocalProfile | AudienceProfile | null;
   /**
    * P2.7 / unified-IA §8.2 — the actual serializer output for this
    * viewer mode. Identical to `profile` but typed loosely so the

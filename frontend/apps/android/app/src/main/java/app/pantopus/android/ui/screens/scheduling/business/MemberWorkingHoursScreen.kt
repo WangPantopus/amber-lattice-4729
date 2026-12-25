@@ -35,8 +35,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -116,22 +116,29 @@ private fun MemberHoursBody(
                     .padding(horizontal = Spacing.s4, vertical = Spacing.s3),
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
-            TzChip(timezone = friendlyTimezone(form.timezoneId), enabled = !form.isReadOnly, onClick = { showTz = true })
-
-            form.upcomingException?.let { DatedExceptionCard(it) }
-
             if (form.isReadOnly) {
-                InheritsNote(
-                    memberName = form.memberName,
-                    onViewPersonal = { onNavigate(SchedulingRoutes.AVAILABILITY_LIST) },
+                // The server tells a person's hours only to them, so the page says that and draws no week.
+                BizNote(
+                    text = "Only ${form.memberName} can see and change these hours. Bookings go by them once they're set.",
+                    tone = BizNoteTone.Info,
+                    icon = PantopusIcon.Info,
+                    modifier = Modifier.testTag("memberHoursPrivate"),
                 )
-                Box(modifier = Modifier.alpha(0.6f)) {
-                    WeekGrid(days = form.days, readOnly = true, onAdd = {}, onRemoveRange = { _, _ -> }, onEditRange = {})
-                }
             } else {
+                if (form.neverSet) {
+                    BizNote(
+                        text =
+                            "You haven't set hours of your own yet, so you're booked whenever the business is open. " +
+                                "These are a start: they count once you save them.",
+                        tone = BizNoteTone.Info,
+                        icon = PantopusIcon.Info,
+                        modifier = Modifier.testTag("memberHoursNeverSet"),
+                    )
+                }
+                TzChip(timezone = friendlyTimezone(form.timezoneId), onClick = { showTz = true })
+                form.upcomingException?.let { DatedExceptionCard(it) }
                 WeekGrid(
                     days = form.days,
-                    readOnly = false,
                     onAdd = viewModel::addRange,
                     onRemoveRange = viewModel::removeRange,
                     onEditRange = { editTarget = it },
@@ -229,7 +236,6 @@ private fun MemberHoursSkeleton(modifier: Modifier = Modifier) {
 @Composable
 private fun TzChip(
     timezone: String,
-    enabled: Boolean,
     onClick: () -> Unit,
 ) {
     Row(
@@ -237,23 +243,20 @@ private fun TzChip(
             Modifier
                 .clip(RoundedCornerShape(Radii.pill))
                 .background(bizAccentBg)
-                .clickable(enabled = enabled, onClick = onClick)
+                .clickable(onClick = onClick)
                 .padding(horizontal = Spacing.s3, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
     ) {
         PantopusIconImage(icon = PantopusIcon.Globe, contentDescription = null, size = 13.dp, tint = bizAccent)
         Text(text = timezone, style = PantopusTextStyle.caption, fontWeight = FontWeight.Bold, color = bizAccent)
-        if (enabled) {
-            PantopusIconImage(icon = PantopusIcon.ChevronDown, contentDescription = null, size = 13.dp, tint = bizAccent)
-        }
+        PantopusIconImage(icon = PantopusIcon.ChevronDown, contentDescription = null, size = 13.dp, tint = bizAccent)
     }
 }
 
 @Composable
 private fun WeekGrid(
     days: List<MemberWorkingHoursViewModel.DayHoursUi>,
-    readOnly: Boolean,
     onAdd: (Int) -> Unit,
     onRemoveRange: (Int, Int) -> Unit,
     onEditRange: (EditTarget) -> Unit,
@@ -262,7 +265,6 @@ private fun WeekGrid(
         days.forEachIndexed { index, day ->
             DayRow(
                 day = day,
-                readOnly = readOnly,
                 showDivider = index != days.lastIndex,
                 onAdd = { onAdd(day.weekday) },
                 onRemoveRange = { rangeIndex -> onRemoveRange(day.weekday, rangeIndex) },
@@ -275,7 +277,6 @@ private fun WeekGrid(
 @Composable
 private fun DayRow(
     day: MemberWorkingHoursViewModel.DayHoursUi,
-    readOnly: Boolean,
     showDivider: Boolean,
     onAdd: () -> Unit,
     onRemoveRange: (Int) -> Unit,
@@ -311,31 +312,28 @@ private fun DayRow(
                     day.ranges.forEachIndexed { rangeIndex, range ->
                         RangeChip(
                             range = range,
-                            readOnly = readOnly,
                             onClick = { onEditRange(rangeIndex, range) },
                             onRemove = { onRemoveRange(rangeIndex) },
                         )
                     }
                 }
             }
-            if (!readOnly) {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(ADD_BTN)
-                            .clip(RoundedCornerShape(Radii.pill))
-                            .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.pill))
-                            .background(PantopusColors.appSurface)
-                            .clickable(onClick = onAdd),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    PantopusIconImage(
-                        icon = PantopusIcon.Plus,
-                        contentDescription = "Add a range to ${weekdayFull(day.weekday)}",
-                        size = 13.dp,
-                        tint = bizAccent,
-                    )
-                }
+            Box(
+                modifier =
+                    Modifier
+                        .size(ADD_BTN)
+                        .clip(RoundedCornerShape(Radii.pill))
+                        .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.pill))
+                        .background(PantopusColors.appSurface)
+                        .clickable(onClick = onAdd),
+                contentAlignment = Alignment.Center,
+            ) {
+                PantopusIconImage(
+                    icon = PantopusIcon.Plus,
+                    contentDescription = "Add a range to ${weekdayFull(day.weekday)}",
+                    size = 13.dp,
+                    tint = bizAccent,
+                )
             }
         }
         if (showDivider) BizRowDivider()
@@ -345,7 +343,6 @@ private fun DayRow(
 @Composable
 private fun RangeChip(
     range: HoursRange,
-    readOnly: Boolean,
     onClick: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -353,8 +350,8 @@ private fun RangeChip(
         modifier =
             Modifier
                 .clip(RoundedCornerShape(Radii.pill))
-                .background(if (readOnly) PantopusColors.appSurfaceSunken else bizAccentBg)
-                .clickable(enabled = !readOnly, onClick = onClick)
+                .background(bizAccentBg)
+                .clickable(onClick = onClick)
                 .padding(horizontal = Spacing.s2, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
@@ -363,18 +360,16 @@ private fun RangeChip(
             text = range.label(),
             style = PantopusTextStyle.caption,
             fontWeight = FontWeight.Bold,
-            color = if (readOnly) PantopusColors.appTextStrong else bizAccent,
+            color = bizAccent,
         )
-        if (!readOnly) {
-            PantopusIconImage(
-                icon = PantopusIcon.X,
-                contentDescription = "Remove",
-                size = 11.dp,
-                tint = bizAccent,
-                strokeWidth = 2.6f,
-                modifier = Modifier.clickable(onClick = onRemove),
-            )
-        }
+        PantopusIconImage(
+            icon = PantopusIcon.X,
+            contentDescription = "Remove",
+            size = 11.dp,
+            tint = bizAccent,
+            strokeWidth = 2.6f,
+            modifier = Modifier.clickable(onClick = onRemove),
+        )
     }
 }
 
@@ -435,37 +430,6 @@ private fun OverrideRow(
             BizChevron()
         }
         if (showDivider) BizRowDivider()
-    }
-}
-
-@Composable
-private fun InheritsNote(
-    memberName: String,
-    onViewPersonal: () -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier.fillMaxWidth().clip(
-                RoundedCornerShape(Radii.lg),
-            ).background(bizAccentBg).padding(horizontal = Spacing.s3, vertical = Spacing.s3),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-    ) {
-        PantopusIconImage(icon = PantopusIcon.Link, contentDescription = null, size = 16.dp, tint = bizAccent)
-        Text(
-            text = "These hours come from $memberName's personal availability.",
-            style = PantopusTextStyle.caption,
-            fontWeight = FontWeight.Medium,
-            color = PantopusColors.appTextStrong,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = "View personal",
-            style = PantopusTextStyle.caption,
-            fontWeight = FontWeight.Bold,
-            color = PantopusColors.primary600,
-            modifier = Modifier.clickable(onClick = onViewPersonal),
-        )
     }
 }
 
