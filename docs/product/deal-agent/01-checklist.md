@@ -248,3 +248,11 @@ Built and tried against a real local database on December 25, 2026; the results 
   - 12.1: the goal's claim is there and tried; only a purchase (phase 4A) needs it for more than one task.
   - 19.4: rules alone, and "Assist me" as the read-only step. No model selector: nothing yet shows that it would help.
 
+## Phase 4A, the server: what is done
+
+Built and tried against a real local database on December 25, 2026; the results are in section 7 of [the storage page](./04-storage-proposal.md), the fields in [the contract](./07-items-contract.md). The apps' halves of these lines are open.
+
+- **Done:** 02.6, 02.7, 05.1 to 05.9, 06.1 to 06.5, 07.1 to 07.5, 12.1, 12.4, 14.4, 16.1 to 16.4 for public listings, 20.1 to 20.5, and 23.1 for negotiation and the automatic yes.
+- **Partly:**
+  - 07.4: both see the state of the payment on the offer, as today. One shared commit comes with phase 5.
+  - 06.2: every listing is public; choosing an audience comes with private matching (4B).

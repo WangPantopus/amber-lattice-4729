@@ -211,3 +211,5 @@ The design draws 03A, 03B, 04A, 04B, 05A and 05B. Not drawn yet, in the order th
 ## 13. What can be built now
 
 Everything in sections 3 to 9 and 11 is on the server, off. Section 10 is too, on its own switch. Not on the server: private matching (4B), a card hold or an automatic purchase for a buyer (phase 5), and learning from what people choose (phase 6). A seller alone can still start the charge of a card sale, as today; that is phase 5's to change.
+
+Nothing about a goal, an offer, a discussion or a question may reach a public page, structured data or a sitemap. What the Marketplace needs for search when it goes on is in [the README](./README.md), "Kept for later phases".
