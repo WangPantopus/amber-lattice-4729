@@ -20,6 +20,7 @@ Pantopus AI as each person's own agent for hiring, finding work, buying and sell
 | [11-household-search-contract.md](./11-household-search-contract.md) | A search shared with the people one lives with: "Just mine" or "Our home's" |
 | [12-eight-screens.html](./12-eight-screens.html) | Phase 4A's screens the design describes but doesn't draw (drawings 28 to 36) |
 | [14-checked-server.md](./14-checked-server.md) | Every line the server has a part in, read against the design and played: what is done, what was repaired, what is weak |
+| [14-private-and-home-screens.html](./14-private-and-home-screens.html) | The screens of private matches and of the home's search (drawings 37 to 51) |
 | [15-promise-screens.html](./15-promise-screens.html) | Phase 5's screens the design and [the spending drawings](./13-spending-design.html) don't draw: a helper's "Handle everything", reserving, and what lies around the handover (drawings 52 to 64) |
 
 ## How it is built
