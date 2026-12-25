@@ -959,7 +959,7 @@ export default function MarketplacePage() {
             <h1 className="text-2xl font-bold text-app-text">Marketplace</h1>
             <p className="text-sm text-app-text-secondary mt-0.5">Buy, sell, give, hire, deliver</p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             {SavedLink}
             {SortSelector}
             {ViewToggle}
