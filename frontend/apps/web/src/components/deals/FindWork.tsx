@@ -281,11 +281,13 @@ export default function FindWork({ id = null }: { id?: string | null }) {
   const allowed = useDealPage(useDealAgent(), pathname, '/app/gigs');
   const [read, setRead] = useState<{ start: Search; saved: { id: string; revision: number; until: string | null } | null; othersSee: string | null; home: boolean; levels: deals.HelperPreview['levels'] | null } | null>(null);
   const [failed, setFailed] = useState(false);
+  /** As many as there can be: one has to end before a search can be written. */
+  const [full, setFull] = useState<string | null>(null);
   const [round, setRound] = useState(0);
   useEffect(() => {
     if (!allowed) return undefined;
     let current = true;
-    setFailed(false);
+    setFailed(false); setFull(null);
     (async () => {
       const now = id ? await deals.getDeal(id) : null;
       if (now && now.role !== 'helper') { router.replace(dealPath(now.id)); return; }
@@ -295,13 +297,14 @@ export default function FindWork({ id = null }: { id?: string | null }) {
     })().catch((error) => {
       if (!current) return;
       if (codeOf(error) === 'DEALS_OFF') void client.invalidateQueries({ queryKey: ['featureFlag', 'deal_agent'] });
-      setFailed(true);
+      if (codeOf(error) === 'DEAL_LIMIT') setFull(reasonOf(error)); else setFailed(true);
     });
     return () => { current = false; };
   }, [allowed, id, round, router, client]);
   return (
     <PageFrame title={id ? 'Change search' : 'Find work for me'} back={id ? dealPath(id) : TAKEN_CARE_OF_PATH} testId="findWork.screen">
       {read ? <SearchForm key={read.saved?.revision ?? 0} {...read} onDone={(rule) => router.replace(dealPath(rule))} onReload={() => { setRead(null); setRound((n) => n + 1); }} />
+        : full ? <InfoCard tone="plain" title={full} status testId="findWork.full"><Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link></InfoCard>
         : failed ? <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us." trying={false} onRetry={() => setRound((n) => n + 1)} testId="findWork.error" />
           : <RowsWaiting rows={4} label="Loading" />}
     </PageFrame>
