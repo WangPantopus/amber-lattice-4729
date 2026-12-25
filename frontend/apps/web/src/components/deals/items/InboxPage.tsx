@@ -127,7 +127,7 @@ function OfferDetail({ listingId, offer, kept, others, onChanged, onPropose }: {
   };
   const yes = async () => {
     if (!(await askFirst({ title: offer.total_cents ? `Accept ${name}’s ${price} offer?` : `Give it to ${name}?`, description: [others ? 'Everyone else is told.' : null, offer.total_cents ? `${name} still has to pay.` : `${name} is told that it’s theirs.`].filter(Boolean).join(' '), confirmLabel: offer.total_cents ? `Accept ${price}` : 'Give it to them', cancelLabel: 'Not yet' }))) return;
-    await act('accept', () => listings.acceptOffer(listingId, offer.id), others ? 'Accepted. Everyone else is told.' : `Accepted. ${name} is told.`, (now) => ['accepted', 'completed'].includes(now?.status ?? ''));
+    await act('accept', () => listings.acceptOffer(listingId, offer.id, { termsKey: offer.terms_key }), others ? 'Accepted. Everyone else is told.' : `Accepted. ${name} is told.`, (now) => ['accepted', 'completed'].includes(now?.status ?? ''));
   };
   const no = async () => {
     if (!(await askFirst({ title: `Pass on ${name}’s offer?`, description: `${name} is told that you passed, not why.`, confirmLabel: 'Pass', cancelLabel: 'Keep it', variant: 'destructive' }))) return;

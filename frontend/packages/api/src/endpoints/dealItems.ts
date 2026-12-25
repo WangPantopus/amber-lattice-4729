@@ -147,6 +147,8 @@ export interface OfferView {
   /** null: it only names a price. */
   terms: { total_cents: number; item_cents: number; delivery_cents: number; handoff: string | null; window: { start: string; end: string; zone: string } | null; loading: string | null } | null;
   facts_version: number | null;
+  /** Which offer this is: goes back with a yes, so that it counts for this one alone. null: it isn't open, or it is private. */
+  terms_key?: string | null;
   rows: MoneyRow[];
   outdated: { line: string; changes: ItemChange[]; facts_version: number } | null;
   controls: OfferControl[];
@@ -334,7 +336,7 @@ export interface ItemTalk {
   form: ItemTalkForm | null;
   send: ItemTalkSend | null;
   agent: { deal_id: string; on: boolean; line: string | null; why: { revision: number | null; at: string; line: string }[] } | null;
-  controls: (TalkControl & { offer_id?: string })[];
+  controls: (TalkControl & { offer_id?: string; /** Which offer it is, to send back with the yes. */ terms_key?: string | null })[];
   link: string;
   time_zone: string;
 }
@@ -475,6 +477,8 @@ export interface ItemMatch {
   missing: { key: string; question: string }[];
   asked: boolean;
   why: string | null;
+  /** What they typed that the listing doesn't say: "standing". It left nothing out. */
+  words_missing?: string[];
   terms: ItemTerms | null;
   link: string;
 }
