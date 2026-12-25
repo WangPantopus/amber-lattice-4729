@@ -171,7 +171,14 @@ class HandleItViewModel
                     val terms = dto(sheet)
                     // What was read is what is turned on, and nothing else.
                     val result =
-                        if (sheet.negotiates && card != null) saver.turnOn(card, terms) else saver.save(DealRole.Poster, terms, gigId, ruleId, revision)
+                        if (sheet.negotiates && card != null) {
+                            saver.turnOn(
+                                card,
+                                terms,
+                            )
+                        } else {
+                            saver.save(DealRole.Poster, terms, gigId, ruleId, revision)
+                        }
                     when (result) {
                         is DealSaved.Done -> _ui.update { it.copy(done = true) }
                         is DealSaved.Problems -> still { it.copy(problems = result.list) }

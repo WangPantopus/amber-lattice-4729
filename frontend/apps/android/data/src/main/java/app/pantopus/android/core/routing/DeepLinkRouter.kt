@@ -1541,7 +1541,7 @@ object DeepLinkRouter {
             "gig", "gigs" -> {
                 val id = segments.getOrNull(1)
                 val bidId = segments.getOrNull(3)
-                val isTalk = segments.size == 4 && segments[2] == "talks" && LaunchFeatures.openGigs
+                val isTalk = segments.getOrNull(2) == "talks" && segments.last() == bidId && LaunchFeatures.openGigs
                 when {
                     id.isNullOrBlank() -> Destination.Unknown(raw)
                     isTalk && !bidId.isNullOrBlank() -> Destination.GigTalk(id, bidId)
