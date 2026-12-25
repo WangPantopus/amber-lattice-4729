@@ -19,6 +19,7 @@ Pantopus AI as each person's own agent for hiring, finding work, buying and sell
 | [10-learning-contract.md](./10-learning-contract.md) | Phase 6: preferences, "Repeat this" and the weekend plan, the server's fields and the apps' words |
 | [11-household-search-contract.md](./11-household-search-contract.md) | A search shared with the people one lives with: "Just mine" or "Our home's" |
 | [12-eight-screens.html](./12-eight-screens.html) | Phase 4A's screens the design describes but doesn't draw (drawings 28 to 36) |
+| [15-promise-screens.html](./15-promise-screens.html) | Phase 5's screens the design and [the spending drawings](./13-spending-design.html) don't draw: a helper's "Handle everything", reserving, and what lies around the handover (drawings 52 to 64) |
 
 ## How it is built
 
@@ -148,9 +149,12 @@ Where the design left something open, or the app already does it another way.
 | 114 | "Back on sale" within a minute of a buyer's confirmation is refused | The tap was about an item that hadn't been sold yet |
 | 115 | A buyer whose card is held can confirm although one blocked the other | A block would else keep both the thing and the money |
 | 116 | A yes whose charge didn't go through is used up, and so is its code: the next one has other digits. Wrong tries stay counted | The seller knows the digits by then |
+| 117 | The person who looks at a problem can let go, set a new time, ask again, give back or say that the sale stands, each with a line in a log: who, when, and why for whatever decides something, written before it is tried. There is no word for charging | Nobody confirms for the buyer (13, section 8), and whoever asks later has to see who decided what |
+| 118 | The list has names, what was said by a button and the deadlines, and not what the two wrote to each other | It is enough to begin, and their messages are theirs. Who needs more asks them |
 
 ## Kept for later phases
 
+- **Before this goes into `dev`: Autopilot's step.** `dev` has `20261225191842_autopilot_v2_foundation_restore.sql` since December 25, and this branch doesn't: the safeguard refuses a step that is dated before ours. When ours get their numbers after it, `deal_agent_pilot` must keep the three reasons that step added to `AgentRule.paused_reason` (`missing_key`, `user_paused`, `mandate_paused`), because it replaces the same list; or it would take them out without a word. Tried on December 25 with both applied: all ten reasons stand, and hiring and a search with its pauses work.
 - **Before this goes into `dev`: renumber the migrations.** All of them are dated in the future (`20261226020000` and those after it). Give them the real time to the second, in the same order, after the newest one on `dev`, or a release would refuse a later one from another session.
 - **Automatic card holds** ([13](./13-spending-rules.md)): what only the founder can do before a real card is in its section 16. Its step in the database needs Autopilot's tables, so it goes in when ours are renumbered.
 - **A card hold lasts about a week**, and the app cancels an unstarted task when its hold is about to end. A bid taken for a day further away needs its hold placed later, as Need now does. To settle before Gigs is switched on.

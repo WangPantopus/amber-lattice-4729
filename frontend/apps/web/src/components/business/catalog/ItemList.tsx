@@ -8,6 +8,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { matchesTyped } from '@/lib/searchText';
 import { priceLine } from '@/components/businessMap/format';
 import { kindLabel } from '../shared/catalogItemForm';
+import { setCatalogItemStatus } from '../shared/useBusinessCatalog';
 import { useSellingLocations } from '../shared/SoldAt';
 import { onlyAt } from '../shared/placeNames';
 import StockSwitch, { SyncedPill } from '../shared/StockSwitch';
@@ -98,7 +99,7 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
     }))) return;
     setBusy(item.id);
     try {
-      await api.businesses.changeCatalogItems(businessId, [item.id], { status });
+      await setCatalogItemStatus(businessId, item.id, status);
       toast.success(status === 'archived' ? `${item.name} is archived.` : status === 'draft' ? `${item.name} is a draft now, off your page.` : `${item.name} is on your page.`);
       onChanged();
     } catch (e: unknown) {

@@ -275,6 +275,8 @@ Played on December 25, 2026 against a local database and server, with a stand-in
 | Looking at everything between two people after a block | All of it | At first only fifty offers, in no order. Repaired |
 | An item sold for cash, put back on sale | On sale | At first it failed, because the offer beside it was still open. Found by a fresh review, repaired |
 
+**The person who looks (fourth piece)** stores nothing new: what they do is in `handover.problem`, with a `log` that only grows. `look_at_item_problem` writes it under the same lock as `end_item_offer`. Played: begun, asked again, a new time, let go, given back in full, the sale stands and the money goes on, half of the time and all of it over, and close to the bank's end.
+
 **Not part of it:** real Stripe, a hosted database, phone notifications, many people at once, and the apps.
 =======
 ## 10. A search of the whole home

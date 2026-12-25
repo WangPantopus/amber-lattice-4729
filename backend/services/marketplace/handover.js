@@ -38,6 +38,10 @@ const listed = (pairs) => pairs.map(([key, label]) => ({ key, label }));
 /** A reason as the other side reads it, or null: why a block, a clock or Pantopus ended it is never quoted. */
 const reasonLine = (why) => { const found = [...REASONS.buyer, ...REASONS.seller, ...PROBLEMS].find(([key]) => key === why); return found ? `${found[1]}.` : null; };
 
+/** What was said, for the person who looks at it. */
+const saidOf = (problem) => ({ no_answer: 'The seller says the buyer has it, and the buyer hasn’t answered for a day', blocked: 'One of them blocked the other after the seller said it was handed over', canceled: 'The buyer canceled after the seller said it was handed over' }[problem.what]
+  || [...PROBLEMS, NOT_RECEIVED, ...REASONS.buyer].find(([key]) => key === problem.what)?.[1] || problem.what);
+
 const CODE_WARNING = (price, noun) => `Giving this code to the seller pays them ${price}. Give it only when the ${noun} is in front of you and you’ve looked it over.`;
 const SELLER_WARNING = 'Don’t hand it over until you see Confirmed.';
 
@@ -59,7 +63,7 @@ async function neededOf(user, listing) {
   const goal = (await dealStore.mine(user.id)).find((row) => row.config.role === 'buyer' && row.config.kind === kind && row.config.must?.length);
   if (!goal) return [];
   const confirmed = new Map(facts.rows(listing).map((row) => [row.key, row]));
-  return goal.config.must.filter((must) => confirmed.has(must.key) && facts.meets(listing, must)).slice(0, 2).map((must) => ({ key: must.key, label: `As the seller confirmed: ${words.lower(confirmed.get(must.key).text)}` }));
+  return goal.config.must.filter((must) => confirmed.has(must.key) && facts.meets(listing, must) === 'yes').slice(0, 2).map((must) => ({ key: must.key, label: `As the seller confirmed: ${words.lower(confirmed.get(must.key).text)}` }));
 }
 
 /** What the buyer looks at before "Confirm receipt and pay": the button works once each is ticked. */
@@ -260,4 +264,4 @@ async function reportProblem({ offerId, buyerId, listing, what, hasIt }) {
 const PROBLEM_KEYS = [...PROBLEMS, NOT_RECEIVED].map(([key]) => key);
 const REASON_KEYS = Object.fromEntries(Object.entries(REASONS).map(([side, pairs]) => [side, pairs.map(([key]) => key)]));
 
-module.exports = { REASON_KEYS, PROBLEM_KEYS, reasonLine, heldFor, handoverFrom, checksFor, view, handedOver, stillHave, dontHave, openCode, confirmByCode, reportProblem };
+module.exports = { REASON_KEYS, PROBLEM_KEYS, reasonLine, saidOf, heldFor, handoverFrom, checksFor, view, handedOver, stillHave, dontHave, openCode, confirmByCode, reportProblem };

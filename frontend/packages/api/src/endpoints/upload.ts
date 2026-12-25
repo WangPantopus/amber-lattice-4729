@@ -360,13 +360,23 @@ export async function uploadChatMedia(
 
   // Must explicitly set multipart/form-data so axios doesn't use the default
   // application/json content-type which causes multer to skip file parsing.
-  const response = await apiClient.post(`/api/upload/chat-media/${roomId}`, formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-    adapter: uploadAdapter,
-    signal,
-    onUploadProgress: onProgress,
-  });
-  return response.data;
+  try {
+    const response = await apiClient.post(`/api/upload/chat-media/${roomId}`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      adapter: uploadAdapter,
+      signal,
+      onUploadProgress: onProgress,
+    });
+    return response.data;
+  } catch (error) {
+    // A server not updated yet doesn't know a video's still and refuses before it keeps anything: once more without it.
+    // Kept that way and the answer lost, an updated server knows the same send only without its still.
+    const refused = error as { statusCode?: number; data?: { error?: string; code?: string } } | null;
+    const unknown = refused?.statusCode === 400 && refused.data?.error === 'Every file must belong to an attachment';
+    const keptWithout = refused?.statusCode === 409 && refused.data?.code === 'CHAT_UPLOAD_REQUEST_REUSED';
+    if (!stills.some(Boolean) || !(unknown || keptWithout)) throw error;
+    return uploadChatMedia(roomId, files, clientRequestId, { signal, onProgress });
+  }
 }
 
 /**

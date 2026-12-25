@@ -10,6 +10,7 @@ import { chosenUsername } from '@pantopus/utils';
 import { toast } from '@/components/ui/toast-store';
 import { ItemThumb } from '../items/ItemCard';
 import { ChatDialog } from '../items/ItemPickers';
+import { isServerBehind } from '@/lib/optionalRead';
 import { shareStore, type SharedThing } from './share-store';
 
 interface Recipient { id: string; name: string; avatar?: string | null; group?: boolean }
@@ -32,11 +33,19 @@ function useRecipients(enabled: boolean) {
   return { list, loading: connections.isPending || chats.isPending, failed: connections.isError, retry: () => { void connections.refetch(); } };
 }
 
-function Row({ thing, to, shut }: { thing: SharedThing; to: Recipient; shut: boolean }) {
+const NOT_YET = 'This can’t be sent in a chat just now. Please try again in a little while.';
+
+function Row({ thing, to, shut, linkOnly }: { thing: SharedThing; to: Recipient; shut: boolean; linkOnly: () => Promise<boolean> }) {
   // A group takes what some of its people can't open; its sender hears who before it goes.
   const [missing, setMissing] = useState<string | null>(null);
   const send = useMutation({
     mutationFn: async () => {
+      if (await linkOnly()) {
+        if (!thing.url || (thing.mayLink && !await thing.mayLink())) throw new Error(NOT_YET);
+        const { roomId } = to.group ? { roomId: to.id } : await api.chat.createDirectChat(to.id);
+        await api.chat.sendMessage({ roomId, messageText: [thing.title, thing.url].filter(Boolean).join(': '), clientMessageId: crypto.randomUUID() });
+        return true;
+      }
       if (to.group && !missing) {
         const [first, ...more] = (await api.chatItems.checkItem({ kind: thing.kind, id: thing.id }, { roomId: to.id })).cannot_see;
         if (first) { setMissing(more.length ? `${first.name} and ${more.length} more` : first.name); return false; }
@@ -83,8 +92,18 @@ function ShareDialog({ thing }: { thing: SharedThing }) {
     queryFn: () => api.chatItems.checkItem({ kind: thing.kind, id: thing.id }, { userIds: asked }), staleTime: 60_000, retry: false,
     placeholderData: (before) => before,
   });
-  const shut = new Set((check.data?.cannot_see ?? []).map((one) => one.id));
+  // A server not updated yet can't put a card in a chat: only the title would arrive, with nothing to open. Its link goes
+  // instead, and what has no link waits.
+  const behind = isServerBehind(check.error);
   const gone = check.isError && (check.error as { code?: string }).code === 'NOT_AVAILABLE';
+  // Not known yet, or the asking itself failed: asked again, and nothing goes before there is an answer.
+  const linkOnly = async () => {
+    const { error } = check.isPending || (check.isError && !behind && !gone) ? await check.refetch({ cancelRefetch: false }) : check;
+    const status = (error as { statusCode?: number } | null)?.statusCode;
+    if (error && (!status || status === 429 || status >= 500)) throw error;
+    return isServerBehind(error);
+  };
+  const shut = new Set((check.data?.cannot_see ?? []).map((one) => one.id));
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   const allowed = async () => !thing.mayLink || await thing.mayLink().catch(() => false);
@@ -105,7 +124,7 @@ function ShareDialog({ thing }: { thing: SharedThing }) {
             <span className="block truncate text-xs text-app-text-secondary">{check.data.card.detail || check.data.card.label}</span></span>
         </div>
       )}
-      {signedIn && (gone ? <p className="px-5 py-10 text-center text-sm text-app-text-secondary">This isn&rsquo;t available any more.</p> : (
+      {signedIn && (gone || (behind && !thing.url) ? <p className="px-5 py-10 text-center text-sm text-app-text-secondary">{gone ? 'This isn’t available any more.' : NOT_YET}</p> : (
         <>
           <div className="px-5 pb-1 pt-4">
             <label className="relative block">
@@ -118,7 +137,7 @@ function ShareDialog({ thing }: { thing: SharedThing }) {
             {people.loading ? <div className="space-y-3 px-5 py-3" role="status" aria-label="Loading">{[0, 1, 2].map((i) => <div key={i} className="h-10 animate-pulse rounded-xl bg-app-surface-sunken" />)}</div>
               : people.failed ? <p className="px-5 py-8 text-center text-sm text-app-text-secondary">We couldn&rsquo;t load your people. <button type="button" className="font-semibold text-primary-700 underline" onClick={people.retry}>Try again</button></p>
                 : shown.length === 0 ? <p className="px-5 py-8 text-center text-sm text-app-text-secondary">{wanted ? `Nobody called “${typed.trim()}”.` : 'People you’re connected to show here.'}</p>
-                  : <ul>{shown.map((to) => <Row key={to.id} thing={thing} to={to} shut={shut.has(to.id)} />)}</ul>}
+                  : <ul>{shown.map((to) => <Row key={to.id} thing={thing} to={to} shut={shut.has(to.id)} linkOnly={linkOnly} />)}</ul>}
           </div>
         </>
       ))}

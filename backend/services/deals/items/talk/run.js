@@ -82,10 +82,14 @@ function ownLine(role, decision, { name, offer, config }) {
   const price = offer && words.dollars(offer.total_cents);
   const next = decision.terms && words.dollars(decision.terms.total_cents);
   const { do: what, why } = decision;
+  // More for the same day is said, so that the sum is the one they allowed.
+  const said = (role === 'buyer' && decision.terms && (why === 'last_offer' ? config.last_cents : config.target_cents)) || null;
+  const over = said && config.same_day_cents && decision.terms.total_cents - said > 0 && decision.terms.total_cents - said <= config.same_day_cents ? decision.terms.total_cents - said : 0;
+  const today = over ? ` and ${words.dollars(over)} more for the same day` : '';
   if (what === 'offer') {
-    if (why === 'open') return `I suggested ${next} to ${name}, what you aim for.`;
+    if (why === 'open') return `I suggested ${next} to ${name}, what you aim for${today}.`;
     if (why === 'time') return `I suggested another time to ${name}, at ${next}.`;
-    return why === 'last_offer' ? `I offered ${name} ${next}, your last offer${decision.terms.loading === role && offer?.loading !== role ? ', and that you load it' : ''}.` : role === 'buyer' ? `I offered ${name} ${next}, what you aim for.` : `I offered ${name} ${next}, what you’d come down to first.`;
+    return why === 'last_offer' ? `I offered ${name} ${next}, your last offer${today}${decision.terms.loading === role && offer?.loading !== role ? ', and that you load it' : ''}.` : role === 'buyer' ? `I offered ${name} ${next}, what you aim for${today}.` : `I offered ${name} ${next}, what you’d come down to first.`;
   }
   if (what === 'agree') return `I settled terms with ${name} at ${price}. Nothing is ${role === 'buyer' ? 'bought' : 'sold'}.`;
   if (what === 'pass') {
@@ -246,6 +250,8 @@ async function beginBuyer(rule, owner, now, room) {
   let begun = 0;
   for (const item of [...found.fits, ...near].sort(order)) {
     if (left <= 0) break;
+    // It is the right kind, and not all of their words are in it: shown to them, and left to them.
+    if (item.unsaid?.length) continue;
     const { listing } = item;
     if (!item.slot || (await store.ofPair(listing.id, rule.user_id)) || !(await talks.reachable(listing, rule.user_id))) continue;
     const window = roomIn(listing, { by: config.by, now })({ handoff: item.way, window: null });
