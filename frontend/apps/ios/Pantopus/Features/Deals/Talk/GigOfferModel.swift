@@ -192,14 +192,15 @@ struct DealTimeDraft: Equatable {
     private let length: TimeInterval
 
     init(_ terms: GigTalkTerms? = nil, window: GigTalkForm.Window?, zone: String?) {
-        starts = DealTimes.date(terms?.startsAt)
-        ends = DealTimes.date(terms?.endsAt)
+        let (from, to) = (DealTimes.date(terms?.startsAt), DealTimes.date(terms?.endsAt))
+        starts = from
+        ends = to
         minutes = terms?.durationMinutes
         opens = DealTimes.date(window?.opensAt)
         closes = DealTimes.date(window?.closesAt)
         self.zone = zone.flatMap(TimeZone.init(identifier:)) ?? .current
-        let said = starts.flatMap { from in ends.map { $0.timeIntervalSince(from) } }
-        length = said ?? TimeInterval((minutes ?? 60) * 60)
+        let said = from.flatMap { from in to.map { $0.timeIntervalSince(from) } }
+        length = said ?? TimeInterval((terms?.durationMinutes ?? 60) * 60)
     }
 
     /// The days and hours to choose from; what stands there is always among them.
