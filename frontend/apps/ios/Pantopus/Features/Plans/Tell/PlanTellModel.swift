@@ -189,13 +189,6 @@ enum PlanTellWords {
     static let over = "There is no one to tell now"
 }
 
-private extension StorefrontFailure {
-    /// The server read it and said no; after anything else it may have arrived all the same.
-    var isPlainNo: Bool {
-        refusal.map { (400..<500).contains($0.status) && $0.status != 408 } ?? false
-    }
-}
-
 private extension String {
     var nilIfEmpty: String? {
         isEmpty ? nil : self

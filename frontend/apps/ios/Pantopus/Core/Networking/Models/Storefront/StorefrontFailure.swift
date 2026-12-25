@@ -152,6 +152,11 @@ public enum StorefrontFailure: Error, Sendable {
         refusal?.known
     }
 
+    /// The server read it and said no; after anything else, a fault of its own included, it may have gone through all the same.
+    var isPlainNo: Bool {
+        refusal.map { (400..<500).contains($0.status) && $0.status != 408 } ?? false
+    }
+
     /// The server's sentence, or `fallback` when it gave none a person can read.
     public func message(or fallback: String) -> String {
         switch self {
