@@ -222,7 +222,9 @@ final class ListingItemModel {
         for fact in facts {
             if case let .failure(problem) = value(of: fact) { found.append((fact.key, problem.words)) }
         }
-        if draft.picksUp, let words = Self.problem(in: draft.pickup, none: "Say when it can be picked up.") { found.append(("pickup", words)) }
+        if draft.picksUp, let words = Self.problem(in: draft.pickup, none: "Say when it can be picked up.") {
+            found.append(("pickup", words))
+        }
         if draft.delivers {
             if let words = Self.problem(in: draft.delivery, none: "Say when you can bring it.") { found.append(("delivery", words)) }
             if !isFree, (DealMoney.cents(typed: draft.price) ?? 0) > 100_000 { found.append(("price", "Up to $1,000.")) }
@@ -237,7 +239,9 @@ final class ListingItemModel {
     private static func problem(in hours: [ListingItemDraft.Hours], none: String) -> String? {
         if hours.isEmpty { return none }
         if hours.contains(where: \.window.days.isEmpty) { return "Choose at least one day." }
-        if hours.contains(where: { $0.window.from >= $0.window.to }) { return "A day has to end after it starts. For a night, add two times." }
+        if hours.contains(where: { $0.window.from >= $0.window.to }) {
+            return "A day has to end after it starts. For a night, add two times."
+        }
         return nil
     }
 

@@ -40,8 +40,9 @@ struct ListingComposeReviewStep: View {
         )
         summary.append(ReviewSummaryRow(label: "Price", value: priceSummary))
         if viewModel.asksItem {
-            if !viewModel.item.factsText.isEmpty { summary.append(ReviewSummaryRow(label: "About it", value: viewModel.item.factsText)) }
-            summary.append(ReviewSummaryRow(label: "Pickup and delivery", value: viewModel.item.handoffText))
+            let facts = viewModel.item.factsText
+            if !facts.isEmpty { summary.append(ReviewSummaryRow(label: "About it", value: facts.dotsStay)) }
+            summary.append(ReviewSummaryRow(label: "Pickup and delivery", value: viewModel.item.handoffText.dotsStay))
         } else {
             summary.append(ReviewSummaryRow(label: "Fulfillment", value: viewModel.form.fulfillment.label))
         }

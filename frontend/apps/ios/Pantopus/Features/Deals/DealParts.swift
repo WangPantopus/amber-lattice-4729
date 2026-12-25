@@ -57,9 +57,11 @@ struct DealNote: View {
 }
 
 extension String {
-    /// "Sat–Sun · 9–5": the dot stays with what it follows, never first on a line, and a dash holds its two sides together.
+    /// "Sat–Sun · 9–5": the dot stays with what it follows, never first on a line, and a dash holds its two sides together, as
+    /// a cross does ("84 × 36 × 33 in").
     var dotsStay: String {
         replacingOccurrences(of: " · ", with: "\u{00A0}· ")
+            .replacingOccurrences(of: " \u{00D7} ", with: "\u{00A0}\u{00D7}\u{00A0}")
             .replacingOccurrences(of: "\u{2013}", with: "\u{2060}\u{2013}\u{2060}")
     }
 }
