@@ -222,6 +222,8 @@ struct TakenCareOfView: View {
                 ],
                 identifier: "takenCare.overview"
             )
+        } else {
+            Color.clear
         }
     }
 

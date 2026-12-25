@@ -85,6 +85,8 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
     public let startsAt: String?
     public let endsAt: String?
     public let scope: GigBidScope?
+    /// `complete`, `partial`, `unknown` or `none`; nil on a task from before the list.
+    public let scopeState: String?
     /// The task changed after this bid: it waits until the helper has confirmed it.
     public let scopeOutdated: Bool?
     /// The rows a waiting counter-offer also asks for.
@@ -116,6 +118,7 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
         startsAt: String? = nil,
         endsAt: String? = nil,
         scope: GigBidScope? = nil,
+        scopeState: String? = nil,
         scopeOutdated: Bool? = nil,
         counterInclude: [GigCounterInclude]? = nil
     ) {
@@ -144,6 +147,7 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
         self.startsAt = startsAt
         self.endsAt = endsAt
         self.scope = scope
+        self.scopeState = scopeState
         self.scopeOutdated = scopeOutdated
         self.counterInclude = counterInclude
     }
@@ -176,6 +180,7 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
         case startsAt = "starts_at"
         case endsAt = "ends_at"
         case scope
+        case scopeState = "scope_state"
         case scopeOutdated = "scope_outdated"
         case counterInclude = "counter_include"
     }

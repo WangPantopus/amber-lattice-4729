@@ -71,6 +71,7 @@ extension BidDTO {
             startsAt: startsAt ?? other.startsAt,
             endsAt: endsAt ?? other.endsAt,
             scope: scope ?? other.scope,
+            scopeState: scopeState ?? other.scopeState,
             scopeOutdated: scopeOutdated ?? other.scopeOutdated,
             counterInclude: counterInclude ?? other.counterInclude
         )

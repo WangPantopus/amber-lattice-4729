@@ -591,28 +591,11 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     public func requestEditBid(_ dto: BidDTO) {
         guard let gigId = dto.gigId else { return }
         // A task that says what it includes is answered row by row; one from before the list keeps the older form.
-        if GigScopeFlags.shared.isOn {
-            Task {
-                if await gig(gigId)?.requirements != nil {
-                    formTarget = BidFormTarget(gigId: gigId)
-                } else {
-                    openOlderForm(dto, gigId: gigId)
-                }
-            }
-            return
+        if GigScopeFlags.shared.isOn, dto.scopeState != nil {
+            formTarget = BidFormTarget(gigId: gigId)
+        } else {
+            openOlderForm(dto, gigId: gigId)
         }
-        openOlderForm(dto, gigId: gigId)
-    }
-
-    private func gig(_ id: String) async -> GigDTO? {
-        let detail: GigDetailResponse? = try? await api.request(GigsEndpoints.detail(id: id))
-        return detail?.gig
-    }
-
-    /// The counter also asks for work: what it is stands on the task's page.
-    private func asksForMore(gigId: String) async -> Bool {
-        let mine: GigMyBidResponse? = try? await api.request(GigViewerBidEndpoints.myBid(gigId: gigId))
-        return mine?.bid?.counterInclude?.isEmpty == false
     }
 
     private func openOlderForm(_ dto: BidDTO, gigId: String) {
@@ -736,7 +719,7 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     public func acceptCounter(_ dto: BidDTO) async {
         guard let gigId = dto.gigId, let counter = dto.counterAmount,
               let index = bids.firstIndex(where: { $0.id == dto.id }) else { return }
-        if GigScopeFlags.shared.isOn, await asksForMore(gigId: gigId) {
+        if GigScopeFlags.shared.isOn, dto.counterInclude?.isEmpty == false {
             // What else is asked for is read on the task's page before anyone says yes to it.
             onOpenBid(dto)
             return
@@ -1043,6 +1026,10 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
     /// a sentence prefix when the backend lands a `poster: {…}` field
     /// (planned with the P3 enrichment PR).
     private static func subtitle(for dto: BidDTO, now: Date) -> String {
+        // The poster can't take it until the helper has looked at it again.
+        if GigScopeFlags.isOnAnywhere, dto.scopeOutdated == true, dto.status == "pending" {
+            return "The task changed. Check your bid."
+        }
         var parts: [String] = []
         if let category = dto.gig?.category, !category.isEmpty {
             parts.append(humanizeCategory(category))
