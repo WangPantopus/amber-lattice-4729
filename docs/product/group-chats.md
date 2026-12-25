@@ -55,7 +55,8 @@ as it is.
 - A group's `last_message_preview`, and `preview` on a live `message:new`, say who wrote it: "Maria: See you at six", "You: On
   my way", "Maria started the group". Show them as they are.
 - A line about the group ends a run of one person's messages, so the next one shows its sender's name.
-- Someone who left or was removed sees "You're no longer in it" and what was said before, not who is in the group now.
+- Someone who left or was removed sees "You're no longer in it" and what was said before, not who is in the group now: the
+  server sends them only their own entry in `participants`, a `member_count` of 0 and `role: null`.
 - A message in a group reaches a phone twice: as the message, and as a `sync:changed` that names its room. No app reads the
   group again for the second: it reads its details when a system line arrives, or once the group has been quiet for ten
   seconds (someone removed right after a message gets no line of their own).
