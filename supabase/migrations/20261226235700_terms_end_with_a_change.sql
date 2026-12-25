@@ -1,38 +1,11 @@
 -- The deal agent: terms two people settled on end when what they are about becomes something else, and an item held for an account that is gone goes
 -- back on sale (docs/product/deal-agent/05-negotiation-contract.md, section 3; design, pages 10 and 12).
--- Backwards compatible: yes. Only a task with a list has a version, and without a settled discussion, or an accepted offer that is deleted, the new
--- triggers do nothing. Before or after the backend, in either order.
+-- Backwards compatible: yes. Three triggers, which do nothing without a settled discussion or an accepted offer that is deleted. What counts as another
+-- version of a task is in 20261226235500. Before or after the backend, in either order.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
--- 1. A task at another address is another job: the helper counted the way there. As count_gig_scope_version before (20261226020000), and a place more
--- than two miles from the old one raises the version too, so that bids are confirmed again and nobody is booked for it by an old yes. A corrected
--- house number or a nearer pin doesn't.
-CREATE OR REPLACE FUNCTION public.count_gig_scope_version() RETURNS trigger
-LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
-BEGIN
- IF OLD.status = 'open' AND (OLD.requirements IS NOT NULL OR NEW.requirements IS NOT NULL) AND (
-   NEW.requirements IS DISTINCT FROM OLD.requirements OR NEW.category IS DISTINCT FROM OLD.category
-   OR NEW.estimated_duration IS DISTINCT FROM OLD.estimated_duration OR NEW.schedule_type IS DISTINCT FROM OLD.schedule_type
-   OR NEW.scheduled_start IS DISTINCT FROM OLD.scheduled_start OR NEW.time_window_start IS DISTINCT FROM OLD.time_window_start
-   OR NEW.time_window_end IS DISTINCT FROM OLD.time_window_end
-   OR coalesce(NOT public.st_dwithin(NEW.exact_location, OLD.exact_location, 3219), false)) AND NEW.status = 'open' THEN
-  -- Someone is paying for a bid on it as it was. Taking a bid locks this row first, so the two can't cross.
-  IF EXISTS (SELECT FROM public."GigBid" WHERE gig_id = OLD.id AND status = 'pending_payment') THEN
-   RAISE EXCEPTION 'GIG_SCOPE_CHECKOUT' USING ERRCODE = '23514';
-  END IF;
-  NEW.scope_version := OLD.scope_version + 1;
- ELSE
-  NEW.scope_version := OLD.scope_version;
- END IF;
- RETURN NEW;
-END $$;
-DROP TRIGGER count_gig_scope_version ON public."Gig";
-CREATE TRIGGER count_gig_scope_version BEFORE UPDATE OF requirements, scope_version, category, estimated_duration, schedule_type,
-  scheduled_start, time_window_start, time_window_end, exact_location ON public."Gig"
-  FOR EACH ROW EXECUTE FUNCTION public.count_gig_scope_version();
-
--- A task that is another one now: nobody has agreed to that. The two are told by the job, as of any end ("Terms are off"). A bid that was sent
+-- 1. A task that is another one now: nobody has agreed to that. The two are told by the job, as of any end ("Terms are off"). A bid that was sent
 -- already is asked to be confirmed again, as before.
 CREATE FUNCTION public.end_terms_of_changed_gig() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '3s' AS $$

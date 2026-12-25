@@ -7,7 +7,7 @@
 ## Changes
 
 - **December 25, 2026, from reading the server against the design ([14-checked-server.md](./14-checked-server.md)). No field is new:**
-  - **Settled terms end when their task or item becomes another one:** what it asks for, its time or length, a place more than two miles away; for an item a corrected fact, the price or the hours. State `closed`, "Terms are off", and both can be told. What was held for them is free again.
+  - **Settled terms end when their task or item becomes another one:** what it asks for, its time or length, a place more than half a mile away; for an item a corrected fact, the price or the hours. State `closed`, "Terms are off", and both can be told. What was held for them is free again.
   - **A pass by the other person is always told,** also while an instruction runs. When Pantopus itself gives up, its owner reads "No agreement with Jamie", which opens the discussion with the last terms.
   - **Pantopus never begins** where a bid or an offer was made by hand before, also one that was countered, taken back or passed over.
   - **A pickup hour the seller names themself** counts as one of theirs, also outside the listing's hours.
