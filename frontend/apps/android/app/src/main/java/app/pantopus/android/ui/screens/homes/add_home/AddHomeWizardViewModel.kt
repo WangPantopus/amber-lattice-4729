@@ -1128,7 +1128,7 @@ open class AddHomeWizardViewModel
                 "BUSINESS" -> "This appears to be a business address. Check your residential address."
                 "MULTIPLE_MATCHES" -> "More than one address matched. Enter the complete street and unit."
                 "UNDELIVERABLE", "LOW_CONFIDENCE" -> "We could not verify this address. Check the details and try again."
-                else -> "Address verification is unavailable. Try again."
+                else -> "We can't check addresses right now. This is on our side, not your address. Please try again later."
             }
 
         private fun validId(value: String?): Boolean =
